@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationAction,
+  ENDED_ADMISSION_STATES,
   type Principal,
   scopesForRole,
   type WorkspaceRole,
@@ -11,6 +12,8 @@ import {
   callerFor,
   createAuthorizationPolicy,
   createPullRequestService,
+  createSessionService,
+  repositoryBinding,
   type SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -23,32 +26,67 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { markAwaitingTakeover } from "../sessions/index.ts";
 import { createPostgresSessionOutcomes } from "../sessions/session-outcomes.ts";
 import { insertDecisionModel } from "../testing/decision-model.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { allowFor } from "../testing/member-manage-allow.ts";
 import {
   clearSessionCleanup,
   seedSessionCleanup,
 } from "../testing/session-cleanups.ts";
-import { makeFixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
+import {
+  makeFixtureRelease,
+  sessionPinColumns,
+  TEST_MODEL,
+} from "../testing/spec-pins.ts";
 import { createDatabaseAgentAuthority } from "./agent-authority.ts";
 import { createPostgresMemberStore } from "./members.ts";
 import { createPostgresSessionShareStore } from "./session-shares.ts";
+import { lockSessionWriter } from "./session-writer.ts";
 
-// The admin's two acts on a frozen session, under the real policy and stores.
+// The admin's two acts on a frozen session. Each step before the one under
+// test is the product's own: the member is disabled, the session ended and the
+// pull request closed by their services. Written by hand: what a worker and git
+// would have left (a new session, its push) and the cleanup's hiding, which
+// only its retention sweep does. GitHub is a fake.
 
 const ws = randomUUID();
-const people = {
-  admin: randomUUID(),
-  member: randomUUID(),
-  leaver: randomUUID(),
-};
+const admin = randomUUID();
+const member = randomUUID();
 const channel = randomUUID();
+const CATALOG = {
+  connections: {},
+  repositories: {
+    app: {
+      url: "https://github.com/acme/app.git",
+      branch: "main",
+      auth: { kind: "github_app" as const, registered: true },
+    },
+  },
+};
 
 let client: PGlite;
 let db: Database;
 let releaseId: string;
+let agentId: string;
+let teamId: string;
+
+async function newMember(id: string = randomUUID(), role = "member") {
+  await db
+    .insert(schema.users)
+    .values({ id, email: `${id}@example.invalid`, displayName: role });
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId: ws, userId: id, role: role as WorkspaceRole });
+  // Inside the agent, so its workspace sessions are theirs to see.
+  await db.insert(schema.memberTeamMembers).values({
+    id: randomUUID(),
+    workspaceId: ws,
+    teamId,
+    userId: id,
+  });
+  return id;
+}
 
 beforeAll(async () => {
   client = await migratedPGlite();
@@ -61,29 +99,14 @@ beforeAll(async () => {
     .select({ agentId: schema.agentReleases.agentId })
     .from(schema.agentReleases)
     .where(eq(schema.agentReleases.id, releaseId));
-  const agentId = release?.agentId as string;
-  for (const [who, id] of Object.entries(people)) {
-    await db
-      .insert(schema.users)
-      .values({ id, email: `${id}@example.invalid`, displayName: who });
-    await db.insert(schema.memberships).values({
-      workspaceId: ws,
-      userId: id,
-      role: who === "admin" ? "admin" : "member",
-    });
-  }
-  const teamId = await fixtureTeam(db, ws);
+  agentId = release?.agentId as string;
+  teamId = await fixtureTeam(db, ws);
   await db
     .update(schema.agents)
     .set({ managingTeamId: teamId, activeReleaseId: releaseId })
     .where(eq(schema.agents.id, agentId));
-  // Inside the agent, so its workspace sessions are theirs to see.
-  await db.insert(schema.memberTeamMembers).values({
-    id: randomUUID(),
-    workspaceId: ws,
-    teamId,
-    userId: people.member,
-  });
+  await newMember(admin, "admin");
+  await newMember(member);
   const installationId = randomUUID();
   await db.insert(schema.slackInstallations).values({
     id: installationId,
@@ -121,8 +144,9 @@ beforeAll(async () => {
 
 afterAll(() => client.close());
 
+/** A session only its person sees, as a new one is made. */
 async function session(
-  options: { inChannel?: boolean; frozen?: boolean; open?: boolean } = {},
+  options: { inChannel?: boolean; by?: string } = {},
 ): Promise<string> {
   const id = randomUUID();
   await db.insert(schema.sessions).values({
@@ -131,23 +155,69 @@ async function session(
     workspaceId: ws,
     repoUrl: "https://example.invalid/repo.git",
     branch: "main",
-    createdByUserId: people.leaver,
+    createdByUserId: options.by ?? (await newMember()),
     parentConversationId: options.inChannel ? channel : null,
     agentReleaseId: releaseId,
-    status: "stopped",
+    status: "idle",
     title: "titled",
     titleSource: "user",
-    ...(options.frozen ? { takeoverRequiredAt: new Date() } : {}),
+    ...sessionPinColumns(TEST_MODEL),
   });
-  if (!options.open) {
-    await db.insert(schema.sessionShares).values({
-      sessionId: id,
-      ownerId: ws,
-      workspaceId: ws,
-      scope: "private",
-      revision: 1,
-    });
-  }
+  await db.insert(schema.sessionShares).values({
+    sessionId: id,
+    ownerId: ws,
+    workspaceId: ws,
+    scope: "private",
+    revision: 1,
+  });
+  return id;
+}
+
+function callerOf(userId: string) {
+  const role: WorkspaceRole = userId === admin ? "admin" : "member";
+  const principal: Principal = {
+    kind: "user",
+    id: userId,
+    workspace_id: ws,
+    role,
+    scopes: [...scopesForRole(role)],
+  };
+  return {
+    principal,
+    caller: { ...callerFor(principal, { kind: "web" }, "r"), ownerId: ws },
+  };
+}
+
+const members = () =>
+  createPostgresMemberStore(
+    db,
+    { stoppedOutside: async () => {} } as never,
+    async () => {},
+  );
+
+async function disable(userId: string) {
+  const by = {
+    principal: callerOf(admin).caller,
+    workspaceId: ws,
+    userId: admin,
+  };
+  expect(
+    await members().setAccess({
+      decision: allowFor(by),
+      actor: by,
+      userId,
+      scope: "membership",
+      disabled: true,
+      reason: null,
+      receiptId: randomUUID(),
+    }),
+  ).toMatchObject({ outcome: "changed" });
+}
+
+async function frozenSession(options: { inChannel?: boolean } = {}) {
+  const by = await newMember();
+  const id = await session({ ...options, by });
+  await disable(by);
   return id;
 }
 
@@ -167,28 +237,12 @@ const policy = (kind: "member" | "guest" = "member") =>
     linkedSlack: { kindOf: async () => ({ kind, external: false }) },
   });
 
-function callerOf(who: keyof typeof people) {
-  const role: WorkspaceRole = who === "admin" ? "admin" : "member";
-  const principal: Principal = {
-    kind: "user",
-    id: people[who],
-    workspace_id: ws,
-    role,
-    scopes: [...scopesForRole(role)],
-  };
-  return { principal, caller: callerFor(principal, { kind: "web" }, "r") };
-}
-
 async function reasonOf(
   sessionId: string,
   action: AuthorizationAction,
-  options: {
-    adminEnd?: true;
-    justification?: string;
-    who?: keyof typeof people;
-  } = {},
+  options: { adminEnd?: true; justification?: string; who?: string } = {},
 ) {
-  const { caller } = callerOf(options.who ?? "admin");
+  const { caller } = callerOf(options.who ?? admin);
   const justification = options.justification ?? "left the company";
   const decision = await policy().authorize({
     subject: { ...caller.subject, justification },
@@ -204,28 +258,158 @@ async function reasonOf(
   return decision.reason_code;
 }
 
-const end = (sessionId: string) =>
-  reasonOf(sessionId, "session.control", { adminEnd: true });
 const CLOSE = "session.admin_close_pull_requests";
+
+const answerOf = (call: Promise<unknown>) =>
+  call.then(
+    (value) => ({ value }),
+    (error: SessionServiceError) => ({
+      code: error.code,
+      message: error.message,
+      details: error.details,
+    }),
+  );
+
+// A part the act under test must not reach.
+const unused = new Proxy(
+  {},
+  {
+    get: () => () => {
+      throw new Error("not reached");
+    },
+  },
+) as never;
+
+const sessionService = () => {
+  const deps: Record<string | symbol, unknown> = {
+    authorization: policy(),
+    controls: createPostgresSessionControl(db),
+    now: () => new Date(),
+  };
+  return createSessionService(
+    new Proxy(deps, {
+      get: (held, key) => (key in held ? held[key] : unused),
+    }) as never,
+  );
+};
+const revisionOf = async (sessionId: string) => {
+  const [row] = await db
+    .select({ revision: schema.sessions.revision })
+    .from(schema.sessions)
+    .where(eq(schema.sessions.id, sessionId));
+  return row?.revision ?? 0;
+};
+
+/** The session service's end: an admin's with a reason, else the person's own. */
+async function terminate(sessionId: string, who: string = admin) {
+  const body = { expected_revision: await revisionOf(sessionId) };
+  return answerOf(
+    sessionService().terminateSession(callerOf(who).caller, sessionId, {
+      idempotencyKey: randomUUID(),
+      body,
+      ...(who === admin && { justification: "left the company" }),
+    }),
+  );
+}
+async function closeByOwner(sessionId: string, who: string) {
+  const body = { expected_revision: await revisionOf(sessionId) };
+  return answerOf(
+    sessionService().closeSession(callerOf(who).caller, sessionId, {
+      idempotencyKey: randomUUID(),
+      body,
+    }),
+  );
+}
+const ENDED_NOW = { value: expect.anything() };
+
+// What GitHub holds, by pull request number.
+const forge = new Map<
+  number,
+  { head: string; state: "open" | "closed"; mergedAt: Date | null }
+>();
+
+const urlOf = (number: number) => `https://github.com/acme/app/pull/${number}`;
+
+/** A push of the session and the pull request the platform opened for it. */
+async function openPullRequest(sessionId: string, number: number) {
+  const receiptId = randomUUID();
+  const pushRequestId = randomUUID();
+  const head = `agent/${sessionId}`;
+  await db.insert(schema.receipts).values({
+    id: receiptId,
+    ownerId: ws,
+    operation: "create_push_request",
+    targetRef: { session_id: sessionId },
+  });
+  await db.insert(schema.pushRequests).values({
+    id: pushRequestId,
+    ownerId: ws,
+    sessionId,
+    repositoryId: "app",
+    repositoryBinding: repositoryBinding(
+      "app",
+      CATALOG.repositories.app as never,
+    ),
+    checkpointRevision: 0,
+    gitCommit: "a".repeat(40),
+    targetBranch: head,
+    state: "pushed",
+    requestedBy: { kind: "user", id: admin },
+    requestReceiptId: receiptId,
+    decidedBy: { kind: "user", id: admin },
+    decidedAt: new Date(),
+    decisionReceiptId: receiptId,
+  });
+  await createPostgresPullRequests(db).savePullRequest({
+    ownerId: ws,
+    sessionId,
+    pushRequestId,
+    actor: {
+      principal: { kind: "user", id: admin },
+      actor_user_id: admin,
+      agent_id: null,
+    },
+    repositoryId: "app",
+    number,
+    url: urlOf(number),
+    title: "t",
+    head,
+    base: "main",
+    created: true,
+  });
+  forge.set(number, { head, state: "open", mergedAt: null });
+}
 
 function close(
   sessionId: string,
-  who: keyof typeof people = "admin",
+  who: string = admin,
   kind: "member" | "guest" = "member",
 ) {
-  const unused = new Proxy(
-    {},
-    {
-      get: () => () => {
-        throw new Error("not reached");
-      },
-    },
-  ) as never;
+  const read = (number: number) => ({
+    number,
+    url: urlOf(number),
+    headSha: "a".repeat(40),
+    base: "main",
+    ...forge.get(number),
+  });
   const service = createPullRequestService({
     authorization: policy(kind),
     store: createPostgresPullRequests(db),
-    gate: unused,
-    catalog: unused,
+    gate: {
+      grant: async () => ({
+        api: {
+          getPullRequest: async (number: number) => ({
+            pullRequest: read(number),
+          }),
+          setPullRequestState: async (number: number) => {
+            const held = forge.get(number);
+            if (held) held.state = "closed";
+            return read(number);
+          },
+        },
+      }),
+    } as never,
+    catalog: CATALOG as never,
     redact: (line: string) => line,
     attribution: unused,
     consoleOrigin: "https://console.example.com",
@@ -239,48 +423,136 @@ function close(
   );
 }
 
-/** The write an admin's end makes once the policy has allowed it. */
-function terminate(sessionId: string) {
-  const { caller } = callerOf("admin");
-  return createPostgresSessionControl(db).terminateAtomic({
-    principal: { ...caller, ownerId: ws },
-    sessionId,
-    idempotencyKey: randomUUID(),
-    payloadHash: "terminate",
-    expectedRevision: null as never,
-    reason: "left the company",
-    adminReason: "left the company",
-    now: new Date(),
+/** The refresher's next pass, reading what GitHub holds. */
+async function refresh(sessionId: string) {
+  const store = createPostgresSessionOutcomes(db);
+  const claimed = await store.claim({
+    quotaKey: randomUUID(),
+    repositoryIds: ["app"],
+    max: 500,
+    leaseMs: 60_000,
   });
+  for (const outcome of claimed) {
+    if (outcome.sessionId !== sessionId) {
+      await store.finish(outcome, { kind: "release" });
+      continue;
+    }
+    const held = forge.get(outcome.number);
+    const merged = held?.mergedAt ?? null;
+    await store.finish(outcome, {
+      kind: "state",
+      state: merged ? "merged" : (held?.state ?? "open"),
+      mergedAt: merged,
+      closedAt: held?.state === "closed" ? new Date() : null,
+      metadata: {
+        title: "t",
+        merge_commit_sha: null,
+        additions: 1,
+        deletions: 0,
+        changed_files: 1,
+        commits: 1,
+      },
+      fileChanges: merged ? { added: 1, modified: 2, removed: 3 } : null,
+    });
+  }
 }
 
-const answerOf = (call: Promise<unknown>) =>
-  call.then(
-    (value) => ({ value }),
-    (error: SessionServiceError) => ({
-      code: error.code,
-      message: error.message,
-      details: error.details,
-    }),
-  );
+const frozenList = () => members().listFrozenSessions(ws, 200);
+const listedRow = async (sessionId: string) =>
+  (await frozenList()).items.find((item) => item.sessionId === sessionId);
+const openNumbers = async (sessionId: string) =>
+  (await listedRow(sessionId))?.openPullRequests.map((pull) => pull.number);
 
-const frozenList = () =>
-  createPostgresMemberStore(
-    db,
-    undefined as never,
-    undefined as never,
-  ).listFrozenSessions(ws, 200);
-const listedIds = async () =>
-  (await frozenList()).items.map((item) => item.sessionId);
+describe("from a private channel to the last pull request", () => {
+  test("disabled, listed, ended, closed, gone", async () => {
+    const by = await newMember();
+    const withPulls = await session({ inChannel: true, by });
+    await openPullRequest(withPulls, 11);
+    await openPullRequest(withPulls, 12);
+    const bare = await session({ inChannel: true, by });
+    const before = (await frozenList()).total;
+    await disable(by);
+    expect((await frozenList()).total).toBe(before + 2);
+    expect(await openNumbers(withPulls)).toEqual([11, 12]);
+    expect(await openNumbers(bare)).toEqual([]);
+
+    expect(await terminate(withPulls)).toEqual(ENDED_NOW);
+    expect(await terminate(bare)).toEqual(ENDED_NOW);
+    expect((await frozenList()).total).toBe(before);
+    expect(await listedRow(bare)).toBeUndefined();
+    const row = await listedRow(withPulls);
+    expect(ENDED_ADMISSION_STATES).toContain(row?.admissionState ?? "active");
+    expect(await openNumbers(withPulls)).toEqual([11, 12]);
+    // No other act, the end again included.
+    expect(await terminate(withPulls)).toMatchObject({
+      code: "SESSION_STOPPED",
+    });
+    for (const action of ["session.control", "session.recover"] as const) {
+      expect(await reasonOf(withPulls, action)).toBe("not_found");
+    }
+
+    // One GitHub answers for another branch is left open, and said so.
+    const head = forge.get(12)?.head as string;
+    forge.set(12, { head: "other", state: "open", mergedAt: null });
+    expect(await close(withPulls)).toEqual({
+      pull_requests: [
+        { number: 11, state: "closed" },
+        { number: 12, state: "open" },
+      ],
+    });
+    expect(await openNumbers(withPulls)).toEqual([12]);
+    forge.set(12, { head, state: "open", mergedAt: null });
+    await close(withPulls);
+    expect(await listedRow(withPulls)).toBeUndefined();
+  });
+
+  test("a pull request settled on GitHub takes the row with it", async () => {
+    const frozen = await frozenSession();
+    await openPullRequest(frozen, 13);
+    expect(await terminate(frozen)).toEqual(ENDED_NOW);
+    expect(await openNumbers(frozen)).toEqual([13]);
+    const held = forge.get(13);
+    if (held) held.state = "closed";
+    await refresh(frozen);
+    expect(await listedRow(frozen)).toBeUndefined();
+  });
+
+  test("one closed before its person left is not added", async () => {
+    const by = await newMember();
+    const closed = await session({ by });
+    await openPullRequest(closed, 15);
+    expect(await closeByOwner(closed, by)).toEqual(ENDED_NOW);
+    const before = (await frozenList()).total;
+    await disable(by);
+    expect((await frozenList()).total).toBe(before);
+    expect(await listedRow(closed)).toBeUndefined();
+  });
+
+  test("one its person had stopped shows only for a pull request", async () => {
+    const by = await newMember();
+    const withPull = await session({ by });
+    await openPullRequest(withPull, 14);
+    const bare = await session({ by });
+    expect(await terminate(withPull, by)).toEqual(ENDED_NOW);
+    expect(await terminate(bare, by)).toEqual(ENDED_NOW);
+    const before = (await frozenList()).total;
+    await disable(by);
+    expect((await frozenList()).total).toBe(before);
+    expect(await openNumbers(withPull)).toEqual([14]);
+    expect(await listedRow(bare)).toBeUndefined();
+    expect(await terminate(withPull)).toMatchObject({
+      code: "SESSION_STOPPED",
+    });
+  });
+});
 
 describe("frozen sessions and the admin's acts", () => {
   test("the admin's two acts, and no other", async () => {
-    const frozen = await session({ inChannel: true, frozen: true });
-    expect(await end(frozen)).toBe("ok");
+    const frozen = await frozenSession({ inChannel: true });
+    expect(await reasonOf(frozen, "session.control", { adminEnd: true })).toBe(
+      "ok",
+    );
     expect(await reasonOf(frozen, CLOSE)).toBe("ok");
-    expect(await answerOf(close(frozen))).toEqual({
-      value: { pull_requests: [] },
-    });
     // Pause, interrupt, resume and close of the session ask session.control
     // without the admin's mark.
     for (const action of [
@@ -305,60 +577,71 @@ describe("frozen sessions and the admin's acts", () => {
     expect(
       await reasonOf(frozen, "session.control", {
         adminEnd: true,
-        who: "member",
+        who: member,
       }),
     ).toBe("not_found");
     const live = await session({ inChannel: true });
-    expect(await end(live)).toBe("not_found");
+    expect(await terminate(live)).toMatchObject({ code: "NOT_FOUND" });
     expect(await reasonOf(live, CLOSE)).toBe("not_found");
   });
 
-  test("the admin's end is written, as the policy allowed it", async () => {
-    const frozen = await session({ inChannel: true, frozen: true });
-    expect(await terminate(frozen)).toMatchObject({ outcome: "accepted" });
-    const live = await session({ inChannel: true });
-    expect(await terminate(live)).toMatchObject({ outcome: "not_found" });
+  test("an ordinary session is still ended with a reason", async () => {
+    expect(await terminate(await session())).toEqual(ENDED_NOW);
   });
 
-  test("an ordinary session is still ended with a reason, frozen or not", async () => {
-    expect(await end(await session())).toBe("ok");
-    expect(await end(await session({ frozen: true }))).toBe("ok");
+  // The write judges again; the policy never lets these reach it.
+  test("the reason passes the door for the end alone", async () => {
+    const frozen = await frozenSession({ inChannel: true });
+    const [row] = await db
+      .select()
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, frozen));
+    const refusal = async (action: "session.control" | "session.recover") =>
+      (
+        await lockSessionWriter(db, {
+          principal: callerOf(admin).caller,
+          action,
+          justified: true,
+        })
+      ).refusal(row as never);
+    expect(await refusal("session.control")).toBeNull();
+    expect(await refusal("session.recover")).toBe("not_found");
   });
 
-  test("a member is refused the close of a session they can see", async () => {
-    const shared = await session({ frozen: true, open: true });
-    expect(await answerOf(close(shared, "member"))).toMatchObject({
-      code: "FORBIDDEN",
+  // Only its person sees a frozen session, so a member finds none.
+  test("a member is refused the close", async () => {
+    const frozen = await frozenSession();
+    expect(await answerOf(close(frozen, member))).toMatchObject({
+      code: "NOT_FOUND",
     });
   });
 
   test("the close's answer where it does not act", async () => {
     const live = await session({ inChannel: true });
-    const hiddenInChannel = await session({ inChannel: true, frozen: true });
-    const hiddenShared = await session({ frozen: true, open: true });
+    const hiddenInChannel = await frozenSession({ inChannel: true });
+    const hidden = await frozenSession();
     await hide(hiddenInChannel);
-    await hide(hiddenShared);
+    await hide(hidden);
     for (const kind of ["member", "guest"] as const) {
-      const missing = await answerOf(close(randomUUID(), "admin", kind));
+      const missing = await answerOf(close(randomUUID(), admin, kind));
       expect(missing).toMatchObject({ code: "NOT_FOUND" });
-      for (const id of [live, await session(), hiddenInChannel, hiddenShared]) {
-        expect(await answerOf(close(id, "admin", kind))).toEqual(missing);
+      for (const id of [live, await session(), hiddenInChannel, hidden]) {
+        expect(await answerOf(close(id, admin, kind))).toEqual(missing);
       }
     }
   });
 
   test("the list and a restore", async () => {
-    const frozen = await session({ inChannel: true, frozen: true });
+    const frozen = await frozenSession({ inChannel: true });
     const before = await frozenList();
-    expect(await listedIds()).toContain(frozen);
+    expect(await listedRow(frozen)).toBeDefined();
     await hide(frozen);
-    expect(await listedIds()).not.toContain(frozen);
+    expect(await listedRow(frozen)).toBeUndefined();
     expect((await frozenList()).total).toBe(before.total - 1);
     const cleanups = createPostgresSessionCleanupAdmin(db);
-    const viewer = { userId: people.admin, apiKeyId: null, agentIds: [] };
     const { items } = await cleanups.list({
       workspaceId: ws,
-      viewer,
+      viewer: { userId: admin, apiKeyId: null, agentIds: [] },
       list: "deleted",
       cursor: undefined,
       limit: 50,
@@ -370,107 +653,18 @@ describe("frozen sessions and the admin's acts", () => {
     await cleanups.restore({
       workspaceId: ws,
       sessionId: frozen,
-      userId: people.admin,
-      principal: callerOf("admin").caller,
+      userId: admin,
+      principal: callerOf(admin).caller,
       receiptId: randomUUID(),
     });
-    expect(await listedIds()).toContain(frozen);
+    expect(await listedRow(frozen)).toBeDefined();
     expect((await frozenList()).total).toBe(before.total);
     expect(await answerOf(close(frozen))).toEqual({
       value: { pull_requests: [] },
     });
     await clearSessionCleanup(db, frozen);
   });
-
-  test("a pull request just closed is not listed as open", async () => {
-    const frozen = await session({ frozen: true });
-    const url = "https://github.com/acme/app/pull/7";
-    await db.insert(schema.sessionOutcomes).values({
-      id: randomUUID(),
-      ownerId: ws,
-      sessionId: frozen,
-      type: "github_pull_request",
-      url,
-      externalId: "7",
-      state: "open",
-      stateChangedAt: new Date(),
-    });
-    const listed = async () =>
-      (await frozenList()).items.find((item) => item.sessionId === frozen)
-        ?.openPullRequests;
-    expect(await listed()).toEqual([{ url, number: 7 }]);
-    const { principal } = callerOf("admin");
-    await createPostgresPullRequests(db).recordStateChange({
-      ownerId: ws,
-      sessionId: frozen,
-      pushRequestId: randomUUID(),
-      actor: { kind: "user", id: people.admin },
-      principal,
-      operation: "close_pull_request",
-      url,
-      outcome: "closed",
-      result: {
-        push_request_id: randomUUID(),
-        created: false,
-        repository_id: "app",
-        number: 7,
-        url,
-        head: "agent/x",
-        base: null,
-        verdict: "allow",
-        refusal: null,
-        state: "closed",
-        changed: true,
-      },
-    } as never);
-    expect(await listed()).toEqual([]);
-  });
 });
-
-async function openPullRequest(sessionId: string, number: number) {
-  await db.insert(schema.sessionOutcomes).values({
-    id: randomUUID(),
-    ownerId: ws,
-    sessionId,
-    type: "github_pull_request",
-    url: `https://github.com/acme/app/pull/${number}`,
-    externalId: String(number),
-    state: "open",
-    stateChangedAt: new Date(),
-  });
-}
-
-/** A pull request the refresher can read, then closed or found merged here. */
-async function adminSettled(number: number, outcome: "closed" | "merged") {
-  await insertDecisionModel(db);
-  const sessionId = await session({ frozen: true });
-  const url = `https://github.com/acme/app/pull/${number}`;
-  await db.insert(schema.sessionOutcomes).values({
-    id: randomUUID(),
-    ownerId: ws,
-    sessionId,
-    type: "github_pull_request",
-    repositoryId: "app",
-    url,
-    externalId: String(number),
-    state: "open",
-    stateChangedAt: new Date(),
-  });
-  const record = () =>
-    createPostgresPullRequests(db).recordStateChange({
-      ownerId: ws,
-      sessionId,
-      pushRequestId: randomUUID(),
-      actor: { kind: "user", id: people.admin },
-      principal: callerOf("admin").principal,
-      operation: "close_pull_request",
-      url,
-      outcome,
-      result: { number, url, state: "closed" },
-    } as never);
-  await record();
-  return { sessionId, record };
-}
 
 const judgmentsOf = (sessionId: string) =>
   db
@@ -485,43 +679,28 @@ const judged = (sessionId: string) =>
     .set({ status: "succeeded" })
     .where(eq(schema.achievementJudgments.sessionId, sessionId));
 
-async function refreshed(sessionId: string, state: "closed" | "merged") {
-  const store = createPostgresSessionOutcomes(db);
-  const claimed = await store.claim({
-    quotaKey: randomUUID(),
-    repositoryIds: ["app"],
-    max: 50,
-    leaseMs: 60_000,
-  });
-  const mine = claimed.find((item) => item.sessionId === sessionId);
-  if (!mine) throw new Error("not due for a read");
-  await store.finish(mine, {
-    kind: "state",
-    state,
-    mergedAt: state === "merged" ? new Date() : null,
-    closedAt: new Date(),
-    metadata: {
-      title: "t",
-      merge_commit_sha: null,
-      additions: 1,
-      deletions: 0,
-      changed_files: 1,
-      commits: 1,
-    },
-    fileChanges:
-      state === "merged" ? { added: 1, modified: 2, removed: 3 } : null,
-  });
-  const [row] = await db
-    .select()
-    .from(schema.sessionOutcomes)
-    .where(eq(schema.sessionOutcomes.sessionId, sessionId));
-  return row;
-}
+const outcomeOf = async (sessionId: string) =>
+  (
+    await db
+      .select()
+      .from(schema.sessionOutcomes)
+      .where(eq(schema.sessionOutcomes.sessionId, sessionId))
+  )[0];
 
 describe("what an admin's close leaves for the refresher", () => {
   test("a merged pull request is still read, and judged once", async () => {
-    const { sessionId } = await adminSettled(51, "merged");
-    const row = await refreshed(sessionId, "merged");
+    await insertDecisionModel(db);
+    const frozen = await frozenSession();
+    await openPullRequest(frozen, 51);
+    await judged(frozen);
+    const before = (await judgmentsOf(frozen)).length;
+    const held = forge.get(51);
+    if (held) Object.assign(held, { state: "closed", mergedAt: new Date() });
+    expect(await close(frozen)).toEqual({
+      pull_requests: [{ number: 51, state: "merged" }],
+    });
+    await refresh(frozen);
+    const row = await outcomeOf(frozen);
     expect(row).toMatchObject({
       state: "merged",
       filesAdded: 1,
@@ -529,88 +708,21 @@ describe("what an admin's close leaves for the refresher", () => {
       filesRemoved: 3,
     });
     expect(row?.mergedAt).not.toBeNull();
-    expect(await judgmentsOf(sessionId)).toHaveLength(1);
+    expect(await judgmentsOf(frozen)).toHaveLength(before + 1);
   });
 
   test("a closed pull request is judged once", async () => {
-    const { sessionId, record } = await adminSettled(61, "closed");
-    expect(await judgmentsOf(sessionId)).toHaveLength(1);
-    await judged(sessionId);
-    await record();
-    const row = await refreshed(sessionId, "closed");
-    expect(row?.closedAt).not.toBeNull();
-    expect(await judgmentsOf(sessionId)).toHaveLength(1);
-  });
-});
-
-const ended = (sessionId: string) =>
-  db
-    .update(schema.sessions)
-    .set({ admissionState: "closed" })
-    .where(eq(schema.sessions.id, sessionId));
-
-// What the refresher writes when GitHub answers.
-const settle = (number: number, state: "merged" | "closed") =>
-  db
-    .update(schema.sessionOutcomes)
-    .set({ state })
-    .where(
-      eq(
-        schema.sessionOutcomes.url,
-        `https://github.com/acme/app/pull/${number}`,
-      ),
-    );
-
-const listedRow = async (sessionId: string) =>
-  (await frozenList()).items.find((item) => item.sessionId === sessionId);
-
-describe("a frozen session that was ended", () => {
-  test("stays listed, uncounted, until its last pull request is settled", async () => {
-    const frozen = await session({ inChannel: true, frozen: true });
-    await openPullRequest(frozen, 11);
-    await openPullRequest(frozen, 12);
-    const before = (await frozenList()).total;
-    await ended(frozen);
-    expect(await listedRow(frozen)).toMatchObject({
-      admissionState: "closed",
-      openPullRequests: [{ number: 11 }, { number: 12 }],
-    });
-    expect((await frozenList()).total).toBe(before - 1);
-    expect(await reasonOf(frozen, CLOSE)).toBe("ok");
-    await settle(11, "closed");
-    expect(await listedRow(frozen)).toMatchObject({
-      openPullRequests: [{ number: 12 }],
-    });
-    await settle(12, "merged");
-    expect(await listedRow(frozen)).toBeUndefined();
-  });
-
-  test("takes no other act", async () => {
-    const frozen = await session({ inChannel: true, frozen: true });
-    await openPullRequest(frozen, 21);
-    await ended(frozen);
-    expect(await terminate(frozen)).toMatchObject({ outcome: "rejected" });
-    for (const action of ["session.control", "session.recover"] as const) {
-      expect(await reasonOf(frozen, action)).toBe("not_found");
-    }
-  });
-
-  test("is left out while the cleanup hides it", async () => {
-    const frozen = await session({ frozen: true });
-    await openPullRequest(frozen, 31);
-    await ended(frozen);
-    await hide(frozen);
-    expect(await listedRow(frozen)).toBeUndefined();
-    await clearSessionCleanup(db, frozen);
-  });
-
-  // Last: it marks every open private session of the person.
-  test("one that ended before its requester left was never frozen", async () => {
-    const earlier = await session();
-    await openPullRequest(earlier, 41);
-    await ended(earlier);
-    await markAwaitingTakeover(db, people.leaver, ws);
-    expect(await listedRow(earlier)).toBeUndefined();
-    expect(await answerOf(close(earlier))).toMatchObject({ code: "NOT_FOUND" });
+    await insertDecisionModel(db);
+    const frozen = await frozenSession();
+    await openPullRequest(frozen, 61);
+    await judged(frozen);
+    const before = (await judgmentsOf(frozen)).length;
+    await close(frozen);
+    expect(await judgmentsOf(frozen)).toHaveLength(before + 1);
+    await judged(frozen);
+    await close(frozen);
+    await refresh(frozen);
+    expect((await outcomeOf(frozen))?.closedAt).not.toBeNull();
+    expect(await judgmentsOf(frozen)).toHaveLength(before + 1);
   });
 });

@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { ListFrozenSessionsResponse } from "@werft-ai/contracts";
+import {
+  ENDED_ADMISSION_STATES,
+  type ListFrozenSessionsResponse,
+} from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberPage } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -86,22 +89,26 @@ describe("a disabled member's frozen sessions", () => {
     ).toBeNull();
   });
 
-  test("an ended session offers the pull request close alone", async () => {
-    renderAt(
-      PAGE,
-      routes({
-        [LIST]: listed([row(ENDED_SESSION, { admission_state: "closed" })]),
-      }),
-    );
-    const table = await screen.findByRole("table", { name: "얼린 세션" });
-    expect(table.textContent).toContain("끝남");
-    expect(table.textContent).not.toContain("얼림");
-    expect(
-      within(table)
-        .getAllByRole("button")
-        .map((button) => button.getAttribute("aria-label")),
-    ).toEqual([`${ENDED_SESSION}의 PR 닫기`]);
-  });
+  // The admin's end leaves a session stopped; only a recovery closes it.
+  test.each(ENDED_ADMISSION_STATES)(
+    "a %s session offers the pull request close alone",
+    async (admission_state) => {
+      renderAt(
+        PAGE,
+        routes({
+          [LIST]: listed([row(ENDED_SESSION, { admission_state })]),
+        }),
+      );
+      const table = await screen.findByRole("table", { name: "얼린 세션" });
+      expect(table.textContent).toContain("끝남");
+      expect(table.textContent).not.toContain("얼림");
+      expect(
+        within(table)
+          .getAllByRole("button")
+          .map((button) => button.getAttribute("aria-label")),
+      ).toEqual([`${ENDED_SESSION}의 PR 닫기`]);
+    },
+  );
 
   test("says rows were cut when the list is full, whatever it counts", async () => {
     const full = Array.from({ length: 200 }, () =>

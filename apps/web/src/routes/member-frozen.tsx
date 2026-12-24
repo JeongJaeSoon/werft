@@ -171,7 +171,7 @@ export function MemberFrozenScreen() {
                     variant="nowrap"
                     className={PHONE_LINE}
                   >
-                    {row.admission_state === "closed" ? (
+                    {ENDED.has(row.admission_state) ? (
                       <StatusText status="done">
                         {t("members.frozen.ended")}
                       </StatusText>

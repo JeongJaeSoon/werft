@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ControlAcceptedResponse,
+  ENDED_ADMISSION_STATES,
   KILL_RECEIPT_OPERATIONS,
   type TerminateReceiptResult,
   TURN_AGENT_DELETED_REASON,
@@ -9,6 +10,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   CloseSessionInput,
+  EndedAdmissionState,
   PauseSessionInput,
   RecoveryDecisionInput,
   RenameSessionInput,
@@ -628,6 +630,18 @@ export function createPostgresSessionControl(
             outcome: "admission_conflict",
             admissionState: session.admissionState,
             currentRevision: session.revision,
+          };
+        }
+        // A frozen session that has ended is listed only for its pull
+        // requests; nothing else is left to do to it.
+        if (
+          input.adminReason !== undefined &&
+          session.takeoverRequiredAt !== null &&
+          ENDED_ADMISSION_STATES.includes(session.admissionState)
+        ) {
+          return {
+            outcome: "rejected",
+            admissionState: session.admissionState as EndedAdmissionState,
           };
         }
         // A session on the legacy pod lifecycle (pod_id without an

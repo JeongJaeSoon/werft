@@ -1,4 +1,8 @@
-import { isWorkspaceManager, type SessionStatus } from "@werft-ai/contracts";
+import {
+  ENDED_ADMISSION_STATES,
+  isWorkspaceManager,
+  type SessionStatus,
+} from "@werft-ai/contracts";
 import type {
   FrozenSessionRecord,
   MemberStore,
@@ -19,7 +23,7 @@ import {
   exists,
   inArray,
   isNull,
-  ne,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -404,7 +408,9 @@ export function createPostgresMemberStore(
       workspaceId: string,
       limit: number,
     ): Promise<{ items: FrozenSessionRecord[]; total: number }> {
-      const notEnded = ne(sessions.admissionState, "closed");
+      const notEnded = notInArray(sessions.admissionState, [
+        ...ENDED_ADMISSION_STATES,
+      ]);
       const rows = await db
         .select({
           sessionId: sessions.id,
@@ -425,7 +431,6 @@ export function createPostgresMemberStore(
             eq(sessions.workspaceId, workspaceId),
             sessionFrozen(),
             // An ended one stays while there is a pull request left to close.
-            // It was frozen first: only an open session is ever marked.
             or(
               notEnded,
               exists(
