@@ -362,6 +362,37 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     expect(await routes().bindStandalone(route(mine))).toBe("gone");
   });
 
+  test("a session whose share changed since it was found is not bound; one bound before is no longer found", async () => {
+    const widen = (id: string) =>
+      db
+        .update(sessionShares)
+        .set({ scope: "workspace" })
+        .where(eq(sessionShares.sessionId, id));
+    const mine = await session();
+    const beside = await session();
+    const r = route(mine);
+    expect(await routes().openTask(r)).toEqual({ kind: "standalone" });
+    await widen(mine);
+    expect(await routes().bindStandalone(r)).toBe("gone");
+    expect(await parentOf(mine)).toBe(null);
+    expect(await openLinks(mine)).toEqual([]);
+
+    const b = route(beside);
+    expect(await routes().bindStandalone(b)).toBe("bound");
+    const turn = {
+      ...toolTurn(dm, { kind: "dm", personUserId: person }),
+      thread: {
+        teamId: TEAM,
+        channelId: b.thread.channelId,
+        ts: b.thread.threadTs,
+      },
+    };
+    expect(await listed(turn)).toContain(beside);
+    await widen(beside);
+    expect(await listed(turn)).not.toContain(beside);
+    expect(await routes().openTask(b)).toBe(null);
+  });
+
   test("a thread another session holds is not taken, and nothing of the bind stays", async () => {
     const first = await session();
     const second = await session();

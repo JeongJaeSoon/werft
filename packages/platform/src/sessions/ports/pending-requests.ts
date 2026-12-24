@@ -61,6 +61,11 @@ export type AnswerRequestInput = {
   // came from and the session.approve decision that let it through.
   approval: { surface: SurfaceKind; decisionId: string };
   /**
+   * The Slack channel the answer was pressed in. A Slack answer without one is
+   * held to the rule of a direct message.
+   */
+  channelId?: string | undefined;
+  /**
    * Who answered, kept with an allow: each later call a session allow
    * covers, and the call a parked allow's grant is spent on, judges this
    * subject again.
@@ -84,7 +89,7 @@ export type AnswerRequestResult =
       outcome: "invalid";
       reason: string;
       /** For refusals a client may explain in its own words. */
-      reasonCode?: "note_not_accepted" | "answer_too_long";
+      reasonCode?: "note_not_accepted" | "answer_too_long" | "session_shared";
     }
   // A parked request whose session could not be resumed from it: refused
   // before the answer is kept, so no group is left closed on a session

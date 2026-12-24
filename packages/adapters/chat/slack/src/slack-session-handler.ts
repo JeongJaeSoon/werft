@@ -82,6 +82,7 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
+import { leaveShared } from "./slack-shared-work.ts";
 import {
   budgetZeroNoticeTo,
   callerLimitedNotice,
@@ -228,6 +229,7 @@ export function createSlackSessionHandler(
       ...agent,
       slackAppId: claim.slackAppId,
       teamId: claim.teamId,
+      threadTs,
       ...placeOf(event.channel, dm, threadTs, event.ts),
     };
     // Not told who wrote, to the last try: the post ends with no turn made,
@@ -236,7 +238,6 @@ export function createSlackSessionHandler(
       if (!slackInboundLastTry(claim.attempts)) return;
       await deps.notices.record({
         ...writtenAt,
-        threadTs,
         slackUserId,
         reason: "author_unconfirmed",
         notice: { message: "authorUnconfirmed" },
@@ -1903,7 +1904,6 @@ export function createSlackSessionHandler(
     const tellGaveUp = async () => {
       await deps.notices.record({
         ...writtenAt,
-        threadTs,
         slackUserId: event.user,
         reason: "input_failed",
         notice: { message: "failed" },
@@ -2156,7 +2156,6 @@ export function createSlackSessionHandler(
     const opening = {
       ...writtenAt,
       claim,
-      threadTs,
       readerSlackUserId: reader,
     };
     if (command === null && found !== null && sessionId === null) {
@@ -2558,6 +2557,7 @@ export function createSlackSessionHandler(
       slackCallerOf(decision, requestId),
       (batch?.posts ?? []).map((post) => post.kind),
     );
+    const writer = { ...writtenAt, caller, readerSlackUserId: event.user };
     // A stop word alone in a thread its open work is bound to, by its
     // requester or anyone the session lets control it: the work stops and
     // the message is no input. Anyone else's goes on as input.
@@ -2578,14 +2578,9 @@ export function createSlackSessionHandler(
       const stopped = await stopRequest(caller, found, sessionId);
       if (stopped) return;
     }
-    if (
-      found !== null &&
-      sessionId !== null &&
-      found.openedByTs !== event.ts &&
-      mentioned &&
-      !dm
-    ) {
-      await waitOutClosedWork(found, sessionId);
+    if (found !== null && sessionId !== null && found.openedByTs !== event.ts) {
+      if (dm) await leaveShared(deps, writer, found.id, sessionId);
+      else if (mentioned) await waitOutClosedWork(found, sessionId);
     }
     // Work stopped or paused: no turn and a line, unless this mention resumes
     // it for its turn. A bot's mention waits where the bot talk goes nowhere.
@@ -2761,6 +2756,10 @@ export function createSlackSessionHandler(
         link.openedByTs !== event.ts
       ) {
         await waitOutClosedWork(link, link.sessionId, true, mentioned);
+      }
+      // Shown to more people since the look above.
+      if (dm && error.code === "NOT_FOUND" && joined !== null) {
+        await leaveShared(deps, writer, link.id, joined);
       }
       deps.logger.warn("Slack input refused by the session", {
         ...ids,

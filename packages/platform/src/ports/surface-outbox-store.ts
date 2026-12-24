@@ -886,6 +886,8 @@ export type SurfacePromptCard = {
   display: PendingRequestDisplay | ({ kind: "push" } & PushRequestDisplay);
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
+  /** More than its person sees the session. */
+  sessionShared?: boolean;
 };
 
 export type SurfaceOutboxSettle =
