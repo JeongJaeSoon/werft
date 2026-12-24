@@ -459,7 +459,6 @@ import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
-import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
 import { PostgresSessionNotifier } from "./session-notifier.ts";
@@ -480,6 +479,7 @@ import {
 } from "./storage-counter-check.ts";
 import { installedToolCatalogView } from "./tool-catalogs.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
+import { wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
 // The sessions API is storage-backed, so a process without a database would
@@ -2031,8 +2031,7 @@ const authorizerListener =
                     db,
                     logger,
                     sessionBudget: installationConfig.sessionBudget,
-                    modelCallRecordsDropped:
-                      counters.modelCallRecordsDropped.add,
+                    counters,
                   }),
                   ...(githubMcpGrantKey === null
                     ? {}
@@ -2231,7 +2230,7 @@ const app = createApiApp({
     registerPauseRoutes(router, sessions);
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
-    registerUsageRoutes(router, usage);
+    wireUsageRoutes(router, usage, { db, authorization, catalog, counters });
     registerInstallationSettingsRoutes(router, settingsDocument);
     registerSettingsConsoleRoutes(router, settingsConsole);
     registerLoginProviderRoutes(router, providerAdmin);

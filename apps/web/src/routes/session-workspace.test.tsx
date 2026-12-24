@@ -104,8 +104,7 @@ describe("a closed session's kept workspace", () => {
       `/sessions/${SESSION_ID}?tab=info`,
       routes({ task, workspace_retained_until: "2099-01-01T00:00:00.000Z" }),
     );
-    const closed = await screen.findByRole("region", { name: "닫힌 이유" });
-    expect(closed.textContent).toContain("닫는 조건에 따라 저절로 닫혔습니다.");
+    await screen.findByText(/닫는 조건에 따라 저절로 닫혔습니다\./);
     await waitFor(async () =>
       expect((await detailsRow("작업 공간 보관"))?.textContent).toContain(
         "까지",

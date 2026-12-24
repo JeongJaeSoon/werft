@@ -297,14 +297,18 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     return sessionId;
   }
 
-  /** What the gate writes for a token, at `at` seconds from now. */
-  async function minted(sessionId: string, at: number) {
+  /** What the gate writes for a token asked for, at `at` seconds from now. */
+  async function asked(
+    sessionId: string,
+    at: number,
+    status: "succeeded" | "failed" = "failed",
+  ) {
     const id = await createPostgresGitHubGateStore(db).recordReceipt({
       ownerId: workspaceId,
       sessionId,
       actor: null,
       operation: "mint_github_token",
-      status: "succeeded",
+      status,
       result: { session_id: sessionId, purpose: "clone" },
       error: null,
     });
@@ -764,12 +768,15 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     const seen: string[] = [];
     // The visible ones are older; the private ones crowd the latest.
     for (let i = 0; i < AGENT_GITHUB_ACTIVITY_LIMIT + 5; i += 1) {
-      seen.push(await minted(visible, 100 + i));
+      seen.push(await asked(visible, 100 + i));
     }
     const kept: string[] = [];
     for (let i = 0; i < AGENT_GITHUB_ACTIVITY_LIMIT + 5; i += 1) {
-      kept.push(await minted(hidden, 1000 + i));
+      kept.push(await asked(hidden, 1000 + i));
     }
+    // Newer than all of them, and listed for nobody: a token handed out.
+    await asked(visible, 2000, "succeeded");
+    await asked(hidden, 2000, "succeeded");
 
     const admin = await activity(cookies.admin);
     expect(admin).toHaveLength(AGENT_GITHUB_ACTIVITY_LIMIT);
@@ -812,7 +819,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     const otherReleaseId = createAgentReleaseResponseSchema.parse(
       await otherRelease.json(),
     ).release.id;
-    const foreign = await minted(await session(otherReleaseId, adminId), 5000);
+    const foreign = await asked(await session(otherReleaseId, adminId), 5000);
     const items = await activity(cookies.admin);
     expect(items.map((item) => item.id)).not.toContain(foreign);
   });

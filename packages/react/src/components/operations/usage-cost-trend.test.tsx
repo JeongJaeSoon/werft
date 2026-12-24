@@ -419,7 +419,7 @@ describe("비용 추이 카드", () => {
     expect(box?.contains(head)).toBe(true);
     // The note that sends the reader to the day counts stays under the table.
     expect(box?.nextElementSibling?.textContent).toBe(
-      "7일씩 묶었습니다. 마지막 묶음이 오늘까지이고, 첫 묶음은 더 짧을 수 있습니다(표에 날 수). 추정값이라 프로바이더 청구액과 다를 수 있습니다.",
+      "7일씩 묶었습니다. 마지막 묶음이 오늘까지이고, 첫 묶음은 더 짧을 수 있습니다(표에 날 수). 추정값이라 모델 회사의 청구액과 다를 수 있습니다.",
     );
   });
 

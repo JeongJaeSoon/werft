@@ -15,6 +15,12 @@ const PLATFORM = "packages/platform/src";
 
 type Call = readonly [file: string, call: string];
 
+const MODEL_CALLS: readonly Call[] = [
+  [`${DB}/usage/model-call-reads.ts`, "seenOnly("],
+  [`${DB}/usage/model-call-reach.ts`, "sessionVisibleTo("],
+  [`${DB}/usage/model-call-reach.ts`, "conversationVisibleTo("],
+];
+
 const READS: Record<string, readonly Call[] | string> = {
   "/v1/sessions": [
     [`${DB}/sessions/postgres-unit-of-work.ts`, "sessionFilter("],
@@ -85,6 +91,7 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/routines/{id}": [
     [`${DB}/routines/routine-store.ts`, "sessionVisibleTo("],
+    [`${DB}/routines/routine-store.ts`, "sessionCostSeenBy("],
   ],
   "/v1/agents/{id}/github/activity": [
     [`${DB}/github/agent-github.ts`, "sessionVisibleTo("],
@@ -95,6 +102,9 @@ const READS: Record<string, readonly Call[] | string> = {
   "/v1/usage/achievements": [
     [`${DB}/usage/usage-reader.ts`, "sessionVisibleTo("],
   ],
+  "/v1/usage/model-calls": MODEL_CALLS,
+  "/v1/usage/model-calls/find": MODEL_CALLS,
+  "/v1/usage/model-calls/{id}": MODEL_CALLS,
   "/v1/usage/tools/{name}/calls": [
     [`${DB}/sessions/tool-call-pages.ts`, "sessionVisibleTo("],
   ],
@@ -122,6 +132,12 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",
+  "/v1/workspace/egress-requests": [
+    [`${DB}/sessions/egress-access-reads.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/{id}/egress-requests": [
+    [`${DB}/sessions/egress-access-reads.ts`, "sessionVisibleTo("],
+  ],
   "/v1/agents/{id}/emergency-stop":
     "agent.emergency_stop: totals only, of every session the stop would reach",
   "/v1/achievement-rules": "the title is the achievement's: no session named",

@@ -220,7 +220,7 @@ describe("the tests that bun run test:changed picks", () => {
       ["packages/contracts/src/shared/settings.ts"],
       packages,
       targets,
-      () => discover(root, ["tests", "packages", "apps", "examples"]),
+      () => discover(root, ["tests", "packages", "apps"]),
       (file) => directImports(root, file),
     );
     const files = made.run === "test" ? made.files : [];

@@ -137,6 +137,7 @@ export function SlackDangerRows({
     <>
       {identity ? (
         <DangerZoneRow
+          stackOnPhone
           title={t("slack.revokeTitle")}
           description={t("slack.revokeWarning")}
           actionLabel={t("slack.revoke")}
@@ -145,6 +146,7 @@ export function SlackDangerRows({
         />
       ) : null}
       <DangerZoneRow
+        stackOnPhone
         title={t("slack.deleteTitle")}
         description={t("slack.deleteWarning")}
         actionLabel={t("workspace.delete")}

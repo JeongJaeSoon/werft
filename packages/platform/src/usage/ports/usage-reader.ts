@@ -622,4 +622,13 @@ export interface UsageReader extends LimitsReader {
     filter: UsageSummaryFilter,
     tools: UsageToolsFilter & { name?: string },
   ): Promise<{ date: string; calls: number; failed: number }[]>;
+  /** As usageToolDays, per UTC hour of a period of a day at most. */
+  usageToolHours(
+    filter: UsageSummaryFilter,
+    tools: {
+      period: { since: Date; until: Date };
+      agentId?: string;
+      name?: string;
+    },
+  ): Promise<{ since: Date; calls: number; failed: number }[]>;
 }

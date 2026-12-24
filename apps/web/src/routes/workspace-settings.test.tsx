@@ -362,7 +362,7 @@ describe("워크스페이스 설정", () => {
     const user = await setupUser();
     await user.click(toggle);
     await screen.findByText(
-      "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트 권한 탭에서 끈 에이전트는 쓰지 않습니다.",
+      "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트의 연결 탭에서 끈 에이전트는 쓰지 않습니다.",
     );
     expect(
       api.calls.filter((c) => c.path === SEARCH).map((c) => c.body),
