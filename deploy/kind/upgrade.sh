@@ -273,6 +273,12 @@ prefix_kept() {
   echo "${name}: first ${count} events kept, $(wc -l <"$work/ids-now-${name}" | tr -d ' ') now"
 }
 worker_pods() { k get pods -l "werft.session-id=$1" -o name | sort; }
+# What the Pods ask of the node against what it has: whether the next one
+# schedules, and how close a release is to the point where it would not.
+node_room() {
+  echo "node requests, $1 (allocatable $(kubectl get nodes -o jsonpath='{.items[0].status.allocatable.memory}')):"
+  kubectl describe nodes | grep -E '^ +(cpu|memory) +[0-9]+[^ ]* +\('
+}
 settle_receipt() {
   local receipt="$1" what="$2" status="" _
   for _ in $(seq 1 120); do
@@ -303,6 +309,7 @@ worker_before="$(worker_pods "$s1")"
 [ "$(echo "$worker_before" | grep -c .)" = 1 ] || fail "S1 does not have exactly one worker Pod: ${worker_before}"
 echo "S1 waits on ${request_before} in ${worker_before}"
 wait_turn "$s2" 1
+node_room "two workers, installed release"
 revision="$(get "/v1/sessions/${s2}" | jq .revision)"
 paused="$(post "/v1/sessions/${s2}/pause" "$(jq -nc --argjson r "$revision" '{expected_revision: $r, reason: "upgrade test"}')")"
 settle_receipt "$(echo "$paused" | jq -r .receipt_id)" pause
@@ -527,6 +534,7 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$restored" = "$checkpoint_before" ] || fail "S2 resumed from revision ${restored}, not the ${checkpoint_before} it paused at"
   post "/v1/sessions/${s2}/messages" "$(jq -nc --arg m 'GATE-SPEC {"id":"upgrade-second","steps":[],"final":"turn two done"}' '{message: $m}')" >/dev/null
   wait_turn "$s2" 2
+  node_room "after the upgrade"
   [ "$(pod_image "$s2")" = "${image_repo}-worker@${worker_new}" ] || fail "S2 runs $(pod_image "$s2"), not this checkout's worker"
   echo "S2 resumed from ${FROM_RELEASE}'s checkpoint revision ${restored} and ran turn 2 on this checkout's worker"
   pass
