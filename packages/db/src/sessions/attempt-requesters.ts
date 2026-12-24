@@ -95,6 +95,91 @@ export async function creditedRequesterKindOf(
     : turnRequesterKindOf(db, workspaceId, turn);
 }
 
+/** The posts the turns came from, each once a session. */
+async function postsOf(db: Database, ids: readonly number[]) {
+  if (ids.length === 0) return [];
+  const rows = rowsOf<{ session: string; direct: Record<string, unknown>[] }>(
+    await db.execute(sql`
+      SELECT t.session_id AS session, t.sources->'direct' AS direct FROM turns t
+      WHERE t.id = ANY(${sql.param(ids)}::bigint[])
+        AND t.sources->'direct' IS NOT NULL`),
+  );
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  const posts = rows.flatMap(({ session, direct }) =>
+    direct.map((post) => ({
+      session,
+      team: text(post.team_id),
+      channel: text(post.channel_id),
+      ts: text(post.ts),
+    })),
+  );
+  return eachOnce(posts);
+}
+
+const eachOnce = <T>(rows: readonly T[]): T[] => [
+  ...new Map(rows.map((row) => [JSON.stringify(row), row])).values(),
+];
+
+type Who = { kind: string | null; id: string | null };
+
+/**
+ * How many posts or people one statement is asked of. PostgreSQL compiles a
+ * statement it guesses costly, which takes it about a second each time; it
+ * counts an array given to it, and judging a person is guessed at some 200.
+ */
+const AT_ONCE = 200;
+
+function* inParts<T>(rows: readonly T[]) {
+  for (let at = 0; at < rows.length; at += AT_ONCE) {
+    yield rows.slice(at, at + AT_ONCE);
+  }
+}
+
+/** Who wrote each of the posts; a null `kind` for one nobody knows. */
+async function authorsOf(
+  db: Database,
+  workspaceId: string,
+  posts: Awaited<ReturnType<typeof postsOf>>,
+): Promise<Who[]> {
+  const authors: Who[] = [];
+  for (const some of inParts(posts)) {
+    authors.push(
+      ...rowsOf<Who>(
+        await db.execute(sql`
+          SELECT DISTINCT i.requester_kind AS kind, i.requester_id AS id
+          FROM unnest(${sql.param(some.map((post) => post.session))}::uuid[],
+            ${sql.param(some.map((post) => post.team))}::text[],
+            ${sql.param(some.map((post) => post.channel))}::text[],
+            ${sql.param(some.map((post) => post.ts))}::text[])
+            AS post (session_id, team_id, channel_id, ts)
+          LEFT JOIN (conversation_inputs i JOIN turns own ON own.id = i.turn_id)
+            ON i.workspace_id = ${workspaceId}::uuid
+            AND i.slack_team_id = post.team_id
+            AND i.slack_channel_id = post.channel_id
+            AND i.slack_ts = post.ts
+            AND own.session_id = post.session_id`),
+      ),
+    );
+  }
+  return authors;
+}
+
+/** Who answered what the turns asked. */
+async function answerersOf(
+  db: Database,
+  ids: readonly number[],
+): Promise<Who[]> {
+  if (ids.length === 0) return [];
+  return rowsOf<Who>(
+    await db.execute(sql`
+      SELECT DISTINCT 'user' AS kind, p.answered_by->>'actor_user_id' AS id
+      FROM turns t
+      JOIN pending_requests p ON p.session_id = t.session_id
+        AND p.turn_id = t.id AND p.answer_sequence IS NOT NULL
+      WHERE t.id = ANY(${sql.param(ids)}::bigint[])`),
+  );
+}
+
 /**
  * Whether everyone whose words the turns take in is known to be inside the
  * agent now (`insideAgent`): who asked, and for a session's turn (`id`) also
@@ -117,50 +202,50 @@ export async function askedInsideAgent(
         ),
     )
     .map(askerOf);
-  const ids = JSON.stringify(asked.flatMap((turn) => turn.id ?? []));
+  const ids = asked.flatMap((turn) => turn.id ?? []);
+  const who = eachOnce<Who>([
+    ...askers,
+    ...(await authorsOf(db, agent.workspaceId, await postsOf(db, ids))),
+    ...(await answerersOf(db, ids)),
+  ]);
+  if (who.length === 0) return false;
+  if (who.some(({ kind, id }) => kind === null || id === null)) return false;
+  for (const some of inParts(who)) {
+    if (!(await allInsideAgent(db, agent, some))) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether each is somebody inside the agent. Whose account an id is and where
+ * they stand are read in one statement, so of one moment.
+ */
+async function allInsideAgent(
+  db: Database,
+  agent: { workspaceId: string; agentId: string },
+  who: readonly Who[],
+): Promise<boolean> {
   const [row] = rowsOf<{ inside: boolean | null }>(
     await db.execute(sql`
-      WITH turn AS (
-        SELECT t.id, t.session_id, t.sources FROM turns t
-        WHERE t.id IN (
-          SELECT value::bigint FROM jsonb_array_elements_text(${ids}::jsonb))
-      ), who AS (
-        SELECT a.kind, a.id
-        FROM jsonb_to_recordset(${JSON.stringify(askers)}::jsonb)
-          AS a (kind text, id text)
-        UNION ALL
-        SELECT i.requester_kind, i.requester_id
-        FROM turn
-        CROSS JOIN LATERAL jsonb_array_elements(turn.sources->'direct') post
-        LEFT JOIN conversation_inputs i ON i.workspace_id = ${agent.workspaceId}::uuid
-          AND i.slack_team_id = post->>'team_id'
-          AND i.slack_channel_id = post->>'channel_id'
-          AND i.slack_ts = post->>'ts'
-          AND i.turn_id IN (
-            SELECT own.id FROM turns own WHERE own.session_id = turn.session_id)
-        UNION ALL
-        SELECT 'user', p.answered_by->>'actor_user_id'
-        FROM turn
-        JOIN pending_requests p ON p.session_id = turn.session_id
-          AND p.turn_id = turn.id AND p.answer_sequence IS NOT NULL
-      ), person AS (
-        SELECT CASE
-          WHEN who.kind = 'slack_user' THEN (
-            SELECT la.user_id FROM linked_accounts la
-            WHERE la.workspace_id = ${agent.workspaceId}::uuid
-              AND la.provider = 'slack' AND la.status <> 'revoked'
-              AND la.external_user_id = who.id
-            LIMIT 1)
-          WHEN who.id !~* ${UUID.source} THEN NULL
-          WHEN who.kind = 'user' THEN who.id::uuid
-          WHEN who.kind = 'api_key' THEN (
-            SELECT k.created_by_user_id FROM api_keys k
-            WHERE k.id = who.id::uuid)
-          WHEN who.kind = 'routine' THEN (
-            SELECT r.created_by_user_id FROM routines r
-            WHERE r.id = who.id::uuid)
+      WITH person AS MATERIALIZED (
+        SELECT DISTINCT CASE named.kind
+          WHEN 'slack_user' THEN la.user_id
+          WHEN 'user' THEN named.uuid
+          WHEN 'api_key' THEN k.created_by_user_id
+          WHEN 'routine' THEN r.created_by_user_id
           END AS id
-        FROM who
+        FROM (
+          SELECT who.kind, who.id, CASE WHEN who.id ~* ${UUID.source}
+            THEN who.id::uuid END AS uuid
+          FROM unnest(${sql.param(who.map(({ kind }) => kind))}::text[],
+            ${sql.param(who.map(({ id }) => id))}::text[]) AS who (kind, id)
+        ) named
+        LEFT JOIN linked_accounts la ON named.kind = 'slack_user'
+          AND la.workspace_id = ${agent.workspaceId}::uuid
+          AND la.provider = 'slack' AND la.status <> 'revoked'
+          AND la.external_user_id = named.id
+        LEFT JOIN api_keys k ON named.kind = 'api_key' AND k.id = named.uuid
+        LEFT JOIN routines r ON named.kind = 'routine' AND r.id = named.uuid
       )
       SELECT bool_and(person.id IS NOT NULL AND ${insideAgent(
         db,
