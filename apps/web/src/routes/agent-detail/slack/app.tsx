@@ -290,6 +290,8 @@ export function SlackAppSection({
       ? app.data.events
       : null;
   const unchecked = events && events.state !== "verified" ? events : null;
+  // Apps checked before the URL was recorded have none.
+  const unsent = unchecked?.url === null && unchecked.state === "pending";
   return section(null, {
     rows: (
       <SettingRow
@@ -387,17 +389,12 @@ export function SlackAppSection({
                 <Badge variant="amber">{t("slack.manifestSync.needed")}</Badge>
               ) : null}
               {unchecked ? (
-                // Apps checked before the URL was recorded have none.
                 <Badge
-                  variant={
-                    unchecked.url === null && unchecked.state === "pending"
-                      ? "gray"
-                      : EVENTS_BADGE[unchecked.state]
-                  }
+                  variant={unsent ? "gray" : EVENTS_BADGE[unchecked.state]}
                 >
                   {t("slack.eventsUrl.title")}:{" "}
                   {t(
-                    unchecked.url === null && unchecked.state === "pending"
+                    unsent
                       ? "slack.eventsUrl.unsent"
                       : `slack.eventsUrl.${unchecked.state}`,
                   )}

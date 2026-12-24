@@ -2117,6 +2117,20 @@ describe("Slack management", () => {
     });
   }
 
+  for (const [state, text] of [
+    ["pending", "이벤트 Request URL: 아직 보내지 않음"],
+    ["failed", "이벤트 Request URL: 등록 실패"],
+  ] as const) {
+    test(`says of a Request URL not recorded and ${state}: ${text}`, async () => {
+      renderAt(
+        DETAIL,
+        subscribed({ state, checked_at: null, url: null }, undefined),
+      );
+      const app = await screen.findByRole("region", { name: "Slack 앱" });
+      expect(await within(app).findByText(text)).toBeDefined();
+    });
+  }
+
   test("reads an app verified before its Request URL was recorded as verified", async () => {
     renderAt(
       DETAIL,
@@ -4089,6 +4103,30 @@ describe("M1 judgment records behind the Slack tab", () => {
         ["미룸", "0"],
       ],
     ]);
+  });
+
+  test("a judged channel goes by its name in Slack, and by its ID when Slack does not know it", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          channels: ["C123", "C456"].map((channel_id) => ({
+            ...JUDGMENTS.channels[0],
+            channel_id,
+          })),
+        }),
+      [`GET ${PATH}/slack-channels`]: () =>
+        json(200, {
+          items: [
+            { id: "C456", name: "unknown", state: "unknown" },
+            { id: "C123", name: "team-ops", state: "known" },
+          ],
+        }),
+    });
+    const table = await screen.findByRole("table", { name: "채널별 판단" });
+    expect(await within(table).findByText("#team-ops")).toBeDefined();
+    expect(within(table).getByText("채널 ID: C456")).toBeDefined();
   });
 
   test("each channel's posts dropped as listening stopped are a column of their own; an api that sends none reads as 0", async () => {

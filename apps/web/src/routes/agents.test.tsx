@@ -3029,6 +3029,7 @@ describe("게시 전 에이전트", () => {
     expect(
       within(basics).getByText(`${CONNECTION} · ${CARD.model}`),
     ).toBeDefined();
+    expect(within(basics).getByText("위의 모델과 같게")).toBeDefined();
     expect(within(basics).queryAllByRole("combobox")).toHaveLength(0);
     expect(within(basics).queryAllByRole("switch")).toHaveLength(0);
     const held = basics.querySelector("[data-status=held]") as HTMLElement;
@@ -4905,6 +4906,68 @@ describe("편집 중 다른 곳의 저장", () => {
     expect(refusal.textContent).toContain("연결이 제공하지 않는 모델입니다");
     expect(document.body.textContent).not.toContain("model_not_in_connection");
     expect(api.calls.some((c) => c.method === "PATCH")).toBe(true);
+  });
+
+  for (const [name, judgment_model, readable, warned] of [
+    ["연결이 제공하면 경고가 없다", "claude-sonnet-5", true, 0],
+    ["연결에 없으면 경고한다", "claude-legacy-4", true, 1],
+    ["연결 목록을 못 읽으면 없다고 하지 않는다", "claude-legacy-4", false, 0],
+  ] as const) {
+    test(`저장된 판단 모델: ${name}`, async () => {
+      const server = agentServer({ card: { ...CARD, judgment_model } });
+      await seedRelease(server);
+      renderAt(CARD_TAB, {
+        ...meOk,
+        ...server.routes,
+        ...(readable
+          ? {}
+          : {
+              "GET /v1/connections": () =>
+                apiError(503, "BACKEND_UNAVAILABLE", "unreadable"),
+            }),
+      });
+      const judge = (await screen.findByLabelText(
+        "판단 모델",
+      )) as HTMLSelectElement;
+      await (readable
+        ? waitFor(() => expect(judge.options.length).toBeGreaterThan(2))
+        : screen.findByText(/^모델 목록을 불러오지 못해/));
+      expect(judge.value).toBe(judgment_model);
+      expect(
+        screen.queryAllByText(/^이 판단 모델은 연결의 모델 목록에 없어/),
+      ).toHaveLength(warned);
+    });
+  }
+
+  test("이름 창은 저장하는 동안 두 단추를 잠그고 한 번만 보낸다", async () => {
+    const server = agentServer();
+    const answer = Promise.withResolvers<void>();
+    const patch = `PATCH /v1/agents/${AGENT_ID}` as const;
+    const { api } = renderAt(CARD_TAB, {
+      ...meOk,
+      ...server.routes,
+      [patch]: async (request: Request) => {
+        await answer.promise;
+        return server.routes[patch](request);
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "이름 바꾸기" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("이름"), " 2");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    for (const name of ["취소", "저장하는 중…"]) {
+      const button = await within(dialog).findByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      await user.click(button);
+    }
+    expect(patchesOf(api)).toHaveLength(1);
+    answer.resolve();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
   });
 
   test("연결 목록을 못 읽으면 이유를 보이고, 고를 모델은 저장된 것뿐이다", async () => {
