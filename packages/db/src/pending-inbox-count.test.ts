@@ -33,6 +33,7 @@ import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
+  agents,
   agentUsage,
   agentVersions,
   apiKeys,
@@ -426,6 +427,10 @@ describe("the inbox counts every open request", () => {
 
   test("names the agent to whoever may use it, and to its requester outside it only that there is one", async () => {
     const w = await world();
+    await db
+      .update(agents)
+      .set({ activeReleaseId: w.releaseId, activationRevision: 0 })
+      .where(eq(agents.id, w.agentId));
     await ask(w, w.people.requester, "console");
     const { service } = wire();
     const said = async (person: Person) =>
