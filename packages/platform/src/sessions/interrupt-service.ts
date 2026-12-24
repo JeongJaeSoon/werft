@@ -51,6 +51,7 @@ export function createInterruptService(deps: {
       await requirePermitted(authorization, actor, "session.control", {
         kind: "session",
         id: sessionId,
+        session_act: "interrupt",
       });
       const result = await store.interruptAtomic({
         principal: actor,

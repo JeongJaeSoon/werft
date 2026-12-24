@@ -186,7 +186,9 @@ export function ApprovalInbox({
       session: {
         id: item.session_id,
         title: item.session_title,
-        agent: item.agent_name ?? t("session.agent.none"),
+        agent:
+          item.agent_name ??
+          t(item.agent_hidden ? "session.agent.hidden" : "session.agent.none"),
       },
       items: [],
     };

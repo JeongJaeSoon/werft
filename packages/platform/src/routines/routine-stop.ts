@@ -1,4 +1,4 @@
-import type { RoutineSkipReason } from "@werft-ai/contracts";
+import type { RoutineRunReason } from "@werft-ai/contracts";
 
 // When a routine stops itself, and when one run has used its token allowance.
 // Pure.
@@ -7,17 +7,18 @@ import type { RoutineSkipReason } from "@werft-ai/contracts";
 export const ROUTINE_STOP_AFTER = 3;
 
 /** How one scheduled time ended: run through, or skipped or failed and why. */
-export type RoutineRunResult = "succeeded" | RoutineSkipReason;
+export type RoutineRunResult = "succeeded" | RoutineRunReason;
 
 /**
  * Whether a skip counts toward stopping the routine. A server that was down,
  * a Slack that could not say who is in a channel or whether another
  * organization shares it, instructions that wait for a member, an agent no
- * admin has given a budget, or a provider that refuses the connection's key is
- * not the routine's fault, and a look-around run with nothing changed to look
- * at did not fail: these neither count nor clear the streak.
+ * admin has given a budget, a provider that refuses the connection's key, or a
+ * message a run rests on being deleted is not the routine's fault, and a
+ * look-around run with nothing changed to look at did not fail: these neither
+ * count nor clear the streak.
  */
-export function countsTowardStop(reason: RoutineSkipReason): boolean {
+export function countsTowardStop(reason: RoutineRunReason): boolean {
   switch (reason) {
     case "previous_run_open":
     case "failed":
@@ -38,6 +39,7 @@ export function countsTowardStop(reason: RoutineSkipReason): boolean {
     case "writer_unconfirmed":
     case "sharing_unconfirmed":
     case "unchanged":
+    case "source_deleted":
       return false;
   }
 }
