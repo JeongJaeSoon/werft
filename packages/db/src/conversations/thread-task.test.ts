@@ -210,8 +210,39 @@ describe("the thread's task a By The Way turn reads", () => {
       titleSources: [],
       status: expect.any(String),
       createdAt: expect.any(Date),
+      told: false,
       eventsAfter: undefined,
     });
+  });
+
+  test("[보안] a task told of other channels gives its thread no name, and says it was; one told of none is as any other", async () => {
+    const ts = newThread();
+    const id = await session();
+    await link(id, ts);
+    const viewer: SessionViewer = {
+      userId,
+      apiKeyId: null,
+      agentIds: [agentId],
+      privateChannels: [],
+    };
+    for (const [channels, told] of [
+      [["C0ELSE"], true],
+      [null, true],
+      [[], false],
+    ] as const) {
+      await db
+        .update(sessions)
+        .set({
+          closedToGuests: true,
+          toldChannelIds: channels?.slice() ?? null,
+        })
+        .where(eq(sessions.id, id));
+      expect(await taskIn(turnIn(ts), viewer)).toMatchObject({
+        sessionId: id,
+        title: told ? null : "deploy the docs",
+        told,
+      });
+    }
   });
 
   test("with more than 30 events, the cursor is the one just before the newest 30", async () => {
