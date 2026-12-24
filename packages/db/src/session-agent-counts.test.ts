@@ -2,22 +2,33 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { CountSessionsQuery } from "@werft-ai/contracts";
-import { countSessionsResponseSchema } from "@werft-ai/contracts";
+import {
+  countSessionsResponseSchema,
+  TURN_WORKER_OWNERSHIP_LOST_REASON,
+} from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionReader } from "./index.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresUsageReader,
+} from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
   agents,
+  attempts,
+  executions,
   memberTeams,
+  pendingRequests,
   sessionShares,
   sessions,
+  turns,
 } from "./schema.ts";
 import { idOf, joinTeam, person } from "./testing/people.ts";
+import { seedSessionCleanup } from "./testing/session-cleanups.ts";
 import { makeFixtureRelease, sessionPinColumns } from "./testing/spec-pins.ts";
 
 const ws = randomUUID();
@@ -67,6 +78,56 @@ async function session(
   await db
     .insert(sessionShares)
     .values({ sessionId: id, ownerId: ws, workspaceId: ws, scope });
+  return id;
+}
+
+/** The session's one turn, a worker's lost lease having ended it. */
+const cutOff = (sessionId: string) =>
+  db.insert(turns).values({
+    message: "go",
+    sequence: 1,
+    sessionId,
+    status: "failed",
+    terminalReason: TURN_WORKER_OWNERSHIP_LOST_REASON,
+  });
+
+/** The session waits for an answer to a question it was parked on. */
+async function asking(sessionId: string) {
+  const [turn] = await db
+    .insert(turns)
+    .values({ message: "go", sequence: 1, sessionId, status: "queued" })
+    .returning({ id: turns.id });
+  if (!turn) throw new Error("no turn");
+  const [executionId, attemptId] = [randomUUID(), randomUUID()];
+  await db.insert(executions).values({
+    id: executionId,
+    sessionId,
+    backend: "local_docker",
+    generation: 0,
+    desiredState: "stopped",
+    observedState: "stopped",
+  });
+  await db.insert(attempts).values({
+    id: attemptId,
+    sessionId,
+    executionId,
+    leaseEpoch: 0,
+    executionGeneration: 0,
+    authRevision: 0,
+    state: "exited",
+    leaseExpiresAt: new Date(0),
+  });
+  await db.insert(pendingRequests).values({
+    requestId: randomUUID(),
+    sessionId,
+    turnId: turn.id,
+    attemptId,
+    kind: "question",
+    payload: {},
+    inputHash: "h",
+    parkedAt: new Date(),
+    expiresAt: sql`now() + interval '1 day'`,
+  });
 }
 
 beforeAll(async () => {
@@ -176,4 +237,87 @@ test("the rows add up to the counts, for each reader and filter", async () => {
   expect(
     (await count(member, { agent_id: secrets[0]?.id, by: "agent" })).agents,
   ).toEqual([]);
+});
+
+/** The list a figure opens, read to its end. */
+async function listed(
+  userId: string,
+  status: "running" | "needs_input" | "idle",
+) {
+  const ids: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await createPostgresSessionReader(db).listSessions(
+      ws,
+      { status, limit: 2, ...(cursor === undefined ? {} : { cursor }) },
+      viewerOf(userId),
+    );
+    ids.push(...page.items.map(({ id }) => id));
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor !== undefined);
+  return ids;
+}
+
+test("each figure is the length of the list it opens, for readers of different rights, with sessions hidden, cleaned up, cut off and waiting", async () => {
+  const installed = async () =>
+    (
+      await createPostgresUsageReader(db).installationUsage({
+        costUsd: Number.POSITIVE_INFINITY,
+        tokens: null,
+      })
+    ).sessions;
+  const before = await installed();
+  const [hidden] = secrets;
+  const lost = [
+    await session("idle", known.releaseId),
+    await session("idle", hidden?.releaseId, "private", member),
+  ];
+  for (const id of lost) await cutOff(id);
+  const waiting = [
+    await session("running", known.releaseId),
+    await session("running", hidden?.releaseId, "private", member),
+  ];
+  for (const id of waiting) await asking(id);
+  const cleaned = [
+    await session("idle", known.releaseId),
+    await session("idle", hidden?.releaseId, "private", member),
+    await session("running", known.releaseId),
+  ];
+  for (const sessionId of cleaned)
+    await seedSessionCleanup(db, {
+      sessionId,
+      workspaceId: ws,
+      state: "deleted",
+    });
+
+  const figures = async (userId: string) => {
+    const { counts, agents = [] } = await count(userId, { by: "agent" });
+    const lists: Record<string, number> = {};
+    for (const status of ["running", "needs_input", "idle"] as const) {
+      const ids = await listed(userId, status);
+      expect(new Set(ids).size, status).toBe(ids.length);
+      for (const id of cleaned) expect(ids).not.toContain(id);
+      expect(ids.length, status).toBe(counts[status]);
+      expect(
+        agents.reduce((sum, row) => sum + row.sessions[status], 0),
+        status,
+      ).toBe(ids.length);
+      lists[status] = ids.length;
+    }
+    return lists;
+  };
+  expect(await listed(member, "idle")).toEqual(expect.arrayContaining(lost));
+  expect(await figures(member)).toEqual({
+    running: 3,
+    needs_input: 2,
+    idle: 6,
+  });
+  // Outside the team that manages the known agent, and of the hidden ones.
+  expect(await figures(colleague)).not.toEqual(await figures(member));
+
+  // The installation's own figures take the same sessions for idle.
+  const after = await installed();
+  expect(after.counted.idle - before.counted.idle).toBe(lost.length);
+  expect(after.needsInput - before.needsInput).toBe(waiting.length);
+  expect(after.running).toBe(before.running);
 });

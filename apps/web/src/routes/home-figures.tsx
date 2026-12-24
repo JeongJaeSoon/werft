@@ -28,7 +28,7 @@ import {
 } from "@werft-ai/ui";
 import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useCan, useHasPermission } from "../auth/guard.tsx";
 import { AgentTile } from "../components/agent-avatar.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -69,8 +69,8 @@ export function useNowCounts(byAgent: boolean) {
 
 /**
  * The sessions running, waiting and idle now, and the slots in use. With
- * `line`, the sessions in line for a slot are a figure of their own, and
- * whoever does not run the installation is led to their own sessions.
+ * `line`, the sessions in line for a slot are a figure of their own. A figure
+ * of sessions leads to the list of those it counts, for whoever may read it.
  */
 export function NowFigures({
   now,
@@ -84,7 +84,9 @@ export function NowFigures({
   const operator = useHasPermission("usage.installation_read");
   const limits = useInstallationLimits(operator);
   const counts = useNowCounts(apart && !operator);
-  const list = apart && !operator ? "/my-sessions" : "/sessions";
+  const lists = useCan("sessions:read");
+  const listOf = (status: "running" | "needs_input" | "idle") =>
+    lists ? <Link to="/sessions" search={{ status }} /> : undefined;
   const running = useQuery({
     queryKey: scopedKey(client, "home-running"),
     queryFn: () =>
@@ -148,7 +150,7 @@ export function NowFigures({
                   .join(" · ")
               : undefined
           }
-          link={<Link to={list} search={{ status: "running" }} />}
+          link={listOf("running")}
         />
         <Stat
           label={t("home.now.waiting")}
@@ -162,14 +164,14 @@ export function NowFigures({
               </span>
             ) : undefined
           }
-          link={<Link to={list} search={{ status: "needs_input" }} />}
+          link={listOf("needs_input")}
         />
         <Stat
           label={t("home.now.idle")}
           value={figure(figures?.idle)}
           note={t("home.now.idleNote")}
           wrap={true}
-          link={<Link to={list} search={{ status: "idle" }} />}
+          link={listOf("idle")}
         />
         {operator ? (
           <Stat
@@ -233,17 +235,21 @@ function Stat({
   readonly note: ReactNode;
   /** A fixed sentence wraps; a session's title is cut. */
   readonly wrap?: boolean;
-  /** The screen that lists what the figure counts. */
-  readonly link: ReactElement<{ className?: string; children?: ReactNode }>;
+  /** The screen that lists what the figure counts; none for whoever may not read it. */
+  readonly link:
+    | ReactElement<{ className?: string; children?: ReactNode }>
+    | undefined;
 }) {
   return (
     // Two to a row, a last one alone takes the row.
     <li className="grid min-w-0 @max-3xl:last:odd:col-span-2">
       {cloneElement(
-        link,
+        link ?? <div />,
         {
-          className:
-            "block min-w-0 rounded-[var(--werft-radius-card)] bg-surface-sunken p-3 text-foreground no-underline hover:bg-hover @3xl:p-4",
+          className: cn(
+            "block min-w-0 rounded-[var(--werft-radius-card)] bg-surface-sunken p-3 text-foreground @3xl:p-4",
+            link && "no-underline hover:bg-hover",
+          ),
         },
         <Text key="label" variant="meta" className="block">
           {label}

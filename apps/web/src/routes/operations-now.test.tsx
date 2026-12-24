@@ -183,23 +183,24 @@ describe("지금 도는 것", () => {
     ).toBeTruthy();
   });
 
-  const seenByMember = (counts: unknown) =>
+  const seenByMember = (counts: unknown, self = memberMe()) =>
     renderAt(
       "/operations",
       {
         ...reader(() => json(200, FLOW)),
-        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/auth/me": () => json(200, self),
         "GET /v1/sessions/counts": () => json(200, counts),
       },
       "ko",
       "warn",
     );
 
-  test("구성원은 세 숫자와 에이전트별 지금만 보고, 둘은 한 답에서 와 더하면 같으며, 숫자를 누르면 자기 세션 목록이다", async () => {
+  test("구성원은 세 숫자와 에이전트별 지금만 보고, 둘은 한 답에서 와 더하면 같으며, 숫자를 누르면 같은 상태의 세션 관리다", async () => {
     setSystemTime(NOW);
     const known = crypto.randomUUID();
     const { api } = seenByMember({
-      counts: { ...COUNTS.counts, idle: 7 },
+      // Those cut off are idle too.
+      counts: { ...COUNTS.counts, idle: 7, cut_off: 3 },
       total: 12,
       agents: [
         {
@@ -251,7 +252,7 @@ describe("지금 도는 것", () => {
       });
       const sum = rows.reduce((total, row) => total + Number(row[column]), 0);
       expect(figure.textContent).toStartWith(`${name}${sum}`);
-      expect(figure.getAttribute("href")).toBe(`/my-sessions?status=${status}`);
+      expect(figure.getAttribute("href")).toBe(`/sessions?status=${status}`);
     }
     expect(
       api.calls
@@ -260,6 +261,20 @@ describe("지금 도는 것", () => {
     ).toBe(true);
     for (const path of ["/v1/limits", "/v1/execution-queue"])
       expect(api.calls.some((call) => call.path === path)).toBe(false);
+  });
+
+  test("세션 목록을 읽을 수 없는 사람의 숫자에는 링크가 없다", async () => {
+    setSystemTime(NOW);
+    const self = memberMe();
+    seenByMember(COUNTS, {
+      ...self,
+      scopes: self.scopes.filter((scope) => scope !== "sessions:read"),
+    });
+    await screen.findByText("1,000+");
+    for (const name of ["진행 중", "답변 대기", "쉬는 중"]) {
+      expect(screen.getByText(name).closest("li")).toBeTruthy();
+      expect(screen.getByText(name).closest("a")).toBeNull();
+    }
   });
 
   test("에이전트별 수를 보내지 않는 옛 api면 구성원에게 세 숫자만 서고, 설치의 자리와 줄을 읽지도 않는다", async () => {

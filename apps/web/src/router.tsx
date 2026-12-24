@@ -302,16 +302,10 @@ const session = createRoute({
 const mySessions = createRoute({
   getParentRoute: () => authed,
   path: "/my-sessions",
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): Pick<SessionsSearch, "status"> => {
-    const { status } = sessionsSearch(search);
-    return status ? { status } : {};
-  },
-  beforeLoad: ({ search }) => {
+  beforeLoad: () => {
     throw redirect({
       to: "/sessions",
-      search: { ...search, relation: "started" },
+      search: { relation: "started" },
       replace: true,
     });
   },

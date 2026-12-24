@@ -445,15 +445,4 @@ describe("the work side's rows", () => {
     await waitFor(() => expect(history.location.pathname).toBe("/sessions"));
     expect(history.location.search).toBe("?relation=started");
   });
-
-  test("/my-sessions keeps the status it is opened with", async () => {
-    const { history } = renderAt("/my-sessions?status=idle", {
-      ...signedIn,
-      ...workRoutes({}),
-    });
-    await waitFor(() => expect(history.location.pathname).toBe("/sessions"));
-    expect(
-      Object.fromEntries(new URLSearchParams(history.location.search)),
-    ).toEqual({ relation: "started", status: "idle" });
-  });
 });
