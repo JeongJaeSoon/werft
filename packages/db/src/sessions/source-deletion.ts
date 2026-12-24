@@ -118,7 +118,6 @@ export async function endSourceDeletedSession(
       payloadHash: TURN_SOURCE_DELETED_REASON,
       expectedRevision: row.revision,
       reason: TURN_SOURCE_DELETED_REASON,
-      quiet: true,
       now: new Date(),
     });
     if (outcome === "accepted") return;
