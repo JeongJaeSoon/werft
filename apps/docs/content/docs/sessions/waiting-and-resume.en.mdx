@@ -237,8 +237,8 @@ A turn that carries the work on runs with the permissions of the person who firs
 | Reason | To carry on |
 |---|---|
 | The same failure came three times in a row, or three of the turns it started failed | Write in the session or its Slack thread |
-| The turns it started were stopped by a budget or the session's limit | Raise the budget or limit, then write in the session or its Slack thread |
-| The agent's budget for this month ran short | An admin raises the monthly budget, or the next month starts |
+| The agent's budget for this month ran short | It carries on by itself once an admin raises the monthly budget, or the next month starts |
+| The session reached the [session limit](/usage-and-limits) | It carries on by itself once an admin raises the session limit |
 | The session was stopped, or waits for a person's answer | Resume the session, or answer |
 | The provider refuses the model connection's key or model | It carries on by itself once an admin fixes the [model connection](/run-server/self-hosting/model-connections) |
 | The end date passed. It is seven days unless you name another | Ask again |
@@ -246,6 +246,8 @@ A turn that carries the work on runs with the permissions of the person who firs
 | What it waited for happened, in a session a guest or an unconfirmed person took part in | A member writes in the session or its Slack thread |
 | The turn that was pushing stopped or failed, so its push was canceled | Ask again |
 | Someone pressed **Turn off** | Ask again |
+
+A turn stopped by the budget or the session limit does not count as a failure. However often that happens, the wait stays until its end date. If nothing was raised by then, it ends and says why.
 
 Nothing carries on while the workspace is under an emergency stop or the agent is stopped. Once the stop is lifted, the server looks at what happened in the meantime and carries on from there.
 

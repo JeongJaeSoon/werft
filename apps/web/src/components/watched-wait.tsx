@@ -53,6 +53,7 @@ const STATE_LABEL = {
 const HELD_LABEL = {
   same_failure: "waits.held.same_failure",
   budget: "waits.held.budget",
+  session_limit: "waits.held.session_limit",
   work_stopped: "waits.held.work_stopped",
 } as const satisfies Record<WaitHeldReason, MessageKey>;
 
@@ -106,6 +107,7 @@ const NEXT_LABEL = {
   waking: "waits.next.waking",
   same_failure: "waits.next.same_failure",
   budget: "waits.next.budget",
+  session_limit: "waits.next.session_limit",
   work_stopped: "waits.next.work_stopped",
   done: "waits.next.done",
   push_cancelled: "waits.next.push_cancelled",

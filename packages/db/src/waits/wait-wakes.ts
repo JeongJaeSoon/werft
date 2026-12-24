@@ -8,12 +8,14 @@ import {
   UNFINISHED_TURN_STATUSES,
   WAIT_TARGET_KIND_VALUES,
   type WaitHeldCause,
+  type WaitHeldReason,
   type WaitId,
   type WaitNotice,
   type WaitSeen,
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
+  budgetExceeded,
   budgetHeldNextCheckAt,
   budgetHeldVerdict,
   budgetTakesAgentWork,
@@ -24,16 +26,18 @@ import {
   outcomeSeenIn,
   pushFailureShape,
   pushStands,
+  type SessionBudget,
   sessionWorkClosed,
   WAIT_PUSH_LOOK_EVERY_MS,
   type WaitReadStore,
+  type WaitRefusal,
   waitExpired,
   waitLength,
   waitTurnInput,
   wakeVerdict,
   wokenTurnsFailed,
 } from "@werft-ai/platform";
-import { and, eq, gt, max, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, max, type SQL, sql } from "drizzle-orm";
 import {
   createPostgresSessionShareStore,
   turnRowPlace,
@@ -47,11 +51,16 @@ import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import { budgetNextMonthStart } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { agents, sessions, turns } from "../schema.ts";
+import {
+  agents,
+  budgetLimits,
+  installationConfig,
+  sessions,
+  turns,
+} from "../schema.ts";
 import {
   type AskerKindParticipation,
   askerNow,
-  budgetRefusedOnTurn,
   type CutTurnRequesterParticipation,
   carryingOnNeedsPerson,
   enqueueWithin,
@@ -62,10 +71,15 @@ import {
   sessionCleanedUpAt,
   turnAwaitsInput,
   turnCallerRefusal,
+  withinBudget,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { heldCauseOf } from "./held-cause.ts";
+import {
+  heldCauseOf,
+  type WokenTurnCause,
+  wokenTurnCause,
+} from "./held-cause.ts";
 import { nextCallRefused } from "./next-call.ts";
 import {
   cancelWait,
@@ -249,8 +263,13 @@ async function expiredNotice(
   tx: Database,
   wait: SessionWait,
 ): Promise<WaitNotice> {
-  if (wait.heldReason === "budget" && wait.state === "held" && wait.heldAt) {
-    return { is: "expired", while: "budget", heldAt: wait.heldAt };
+  const { state, heldReason, heldAt } = wait;
+  if (
+    state === "held" &&
+    heldAt !== null &&
+    (heldReason === "budget" || heldReason === "session_limit")
+  ) {
+    return { is: "expired", while: heldReason, heldAt };
   }
   // Something it has not carried on from leaves it nothing more to check.
   const waiting = wait.state === "waiting" && wait.nextCheckAt !== null;
@@ -643,12 +662,34 @@ const sessionIdle = (sessionId: SQL) => sql<boolean>`NOT EXISTS (
   SELECT 1 FROM turns t WHERE t.session_id = ${sessionId}
     AND t.status IN (${sqlLiterals(UNFINISHED_TURN_STATUSES)}))`;
 
+const sessionWithinLimit = (budget: SessionBudget) => sql`EXISTS (
+  SELECT 1 FROM ${sessions} WHERE ${sessions.id} = w.session_id
+    AND ${withinBudget(budget)})`;
+
+/**
+ * Whether the limit that holds `w` was raised for it. A call can be refused
+ * for what it would cost while the session is still within its limit, so one
+ * within it goes on only where the limit was saved since the refused turn was
+ * woken: once for each save, or a refusal would wake it over and over.
+ */
+const sessionLimitLifted = (budget: SessionBudget) => sql`(
+  ${sessionWithinLimit(budget)} AND (w.woken_at IS NULL OR EXISTS (
+    SELECT 1 FROM ${installationConfig}
+    WHERE ${inArray(installationConfig.key, [
+      "session_cost_limit_usd",
+      "session_token_limit",
+    ])} AND ${installationConfig.updatedAt} > w.woken_at)))`;
+
 /**
  * The waits something is to be done with now. Only candidates: each is
  * judged again under its session's lock. While the agent is paused or the
  * workspace stopped a wait only ends; it is judged once they run again.
  */
-async function waitsToJudge(db: Database, now: Date) {
+async function waitsToJudge(
+  db: Database,
+  sessionBudget: SessionBudget,
+  now: Date,
+) {
   return rowsOf<{ id: WaitId; workspace_id: WorkspaceId; session_id: string }>(
     await db.execute(sql`
       SELECT w.id, w.workspace_id, w.session_id
@@ -661,9 +702,11 @@ async function waitsToJudge(db: Database, now: Date) {
         OR (w.state = 'waking' AND NOT ${wokenTurnUnfinished})
         OR (a.status = 'active' AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
           AND ((w.state = 'waiting' AND w.next_check_at IS NULL
-              AND (${sessionIdle(sql`s.id`)} OR ${workStopped}))
+              AND (${sessionIdle(sql`s.id`)} OR ${workStopped}
+                OR NOT ${sessionWithinLimit(sessionBudget)}))
             OR (w.state = 'held' AND CASE w.held_reason
               WHEN 'budget' THEN w.next_check_at <= ${timestamp(now)}
+              WHEN 'session_limit' THEN ${sessionLimitLifted(sessionBudget)}
               WHEN 'work_stopped' THEN ${sessionIdle(sql`s.id`)} AND NOT ${workStopped}
               ELSE ${sessionIdle(sql`s.id`)} AND ${personWroteSinceHeld} END))))
       ORDER BY w.created_at, w.id`),
@@ -721,7 +764,13 @@ async function queueWokenTurn(
   return sequence;
 }
 
-type WokenTurn = { sequence: number; status: TurnStatus; refused: boolean };
+type WokenTurn = {
+  sequence: number;
+  status: TurnStatus;
+  /** Why it did none of its work; null for one that worked. */
+  cause: WokenTurnCause | null;
+  createdAt: Date;
+};
 
 /**
  * The turn the wait last woke, or the one that went on with it: a woken turn
@@ -731,10 +780,11 @@ async function lastWokenTurn(
   tx: Database,
   wait: SessionWait,
 ): Promise<WokenTurn | undefined> {
-  const [turn] = rowsOf<WokenTurn>(
+  const [turn] = rowsOf<
+    Omit<WokenTurn, "createdAt"> & { created_at: Date | string }
+  >(
     await tx.execute(sql`
-      SELECT t.sequence, t.status,
-        ${budgetRefusedOnTurn(sql`t.session_id`, sql`t.id`)} AS refused
+      SELECT t.sequence, t.status, t.created_at, ${wokenTurnCause} AS cause
       FROM turns t
       WHERE t.session_id = ${wait.place.sessionId}::uuid
         AND t.requester_auth ->> 'method' = 'wait'
@@ -742,27 +792,91 @@ async function lastWokenTurn(
           OR t.sequence = ${wait.place.armedTurnSequence})
       ORDER BY t.sequence DESC LIMIT 1`),
   );
-  return turn;
+  return turn && { ...turn, createdAt: new Date(turn.created_at) };
 }
 
-/** Whether a woken turn that ended did none of its work, for any reason. */
-const didNothing = ({ status, refused }: WokenTurn) =>
-  status === "failed" || (status === "completed" && refused);
+/**
+ * The refusal that kept a woken turn from its work and passes once an amount
+ * is raised. A model of unknown price is none: no amount lets it through.
+ */
+function refusalOf(turn: WokenTurn | undefined): WaitRefusal | null {
+  switch (turn?.cause) {
+    case "budget":
+    case "limits":
+      return "budget";
+    case "session_limit":
+      return "session_limit";
+    default:
+      return null;
+  }
+}
 
 /**
  * The wait's shapes with what became of the woken turn that armed it:
  * arming it did not finish that turn's work.
  */
-async function shapesSinceArmed(
+function shapesSinceArmed(
+  wait: SessionWait,
+  turn: WokenTurn | undefined,
+  shapes: readonly string[],
+): readonly string[] {
+  if (turn?.sequence !== wait.place.armedTurnSequence || refusalOf(turn)) {
+    return shapes;
+  }
+  return nextFailureShapes(shapes, {
+    kind: turn.cause === null ? "turn_done" : "turn_failed",
+  });
+}
+
+/** Whether the agent's budget was set anew since the wait last woke a turn. */
+async function budgetSetSinceWoken(
+  tx: Database,
+  { workspaceId, agentId, wokenAt }: SessionWait,
+): Promise<boolean> {
+  if (wokenAt === null) return false;
+  const [set] = await tx
+    .select({ at: budgetLimits.updatedAt })
+    .from(budgetLimits)
+    .where(
+      and(
+        eq(budgetLimits.workspaceId, workspaceId),
+        eq(budgetLimits.subject, "agent"),
+        eq(budgetLimits.subjectId, agentId),
+        gt(budgetLimits.updatedAt, wokenAt),
+      ),
+    );
+  return set !== undefined;
+}
+
+/**
+ * Holds the wait and tells the person who asked. `cause` is what refused its
+ * turns the model, where something did.
+ */
+async function holdWait(
   tx: Database,
   wait: SessionWait,
+  { reason, cause }: { reason: WaitHeldReason; cause: WaitHeldCause | null },
   shapes: readonly string[],
-): Promise<readonly string[]> {
-  const turn = await lastWokenTurn(tx, wait);
-  if (turn?.sequence !== wait.place.armedTurnSequence) return shapes;
-  return nextFailureShapes(shapes, {
-    kind: didNothing(turn) ? "turn_failed" : "turn_done",
+  parts: WaitWakeParts,
+  now: Date,
+): Promise<WaitStep> {
+  let nextCheckAt: Date | null = null;
+  if (reason === "budget") {
+    // Raised while the turn it refused still ran: no later save looks at it.
+    nextCheckAt =
+      cause !== null && (await budgetSetSinceWoken(tx, wait))
+        ? now
+        : await nextBudgetCheck(tx, wait, now);
+  }
+  await moveWait(tx, wait.workspaceId, wait.id, {
+    to: "held",
+    reason,
+    now,
+    nextCheckAt,
+    failureShapes: shapes,
   });
+  await tellStopped(tx, wait, { is: "held", reason, cause }, parts, now);
+  return "held";
 }
 
 /** A wait whose woken turn ended without arming it again. */
@@ -779,12 +893,16 @@ async function afterWokenTurn(
   switch (turn.status) {
     case "completed":
     case "failed": {
-      if (!didNothing(turn)) {
+      if (turn.cause === null) {
         await endWait(tx, wait, "done", parts, now);
         return "ended";
       }
-      // Read and judged again at once: the agent's budget holds the wait
-      // there, and a third turn that did nothing stops it.
+      const refusal = refusalOf(turn);
+      if (refusal !== null) {
+        const held = { reason: refusal, cause: refusal };
+        return holdWait(tx, wait, held, shapes, parts, now);
+      }
+      // Read and judged again at once: a third turn that failed stops it.
       await moveWait(tx, wait.workspaceId, wait.id, {
         to: "waiting",
         nextCheckAt: now,
@@ -801,20 +919,8 @@ async function afterWokenTurn(
         await endWait(tx, wait, "asker_gone", parts, now);
         return "ended";
       }
-      await moveWait(tx, wait.workspaceId, wait.id, {
-        to: "held",
-        reason: "work_stopped",
-        now,
-        nextCheckAt: null,
-      });
-      await tellStopped(
-        tx,
-        wait,
-        { is: "held", reason: "work_stopped" },
-        parts,
-        now,
-      );
-      return "held";
+      const held = { reason: "work_stopped", cause: null } as const;
+      return holdWait(tx, wait, held, wait.failureShapes, parts, now);
     }
     default:
       return null;
@@ -842,10 +948,12 @@ async function nextBudgetCheck(
 async function resumeHeld(
   tx: Database,
   wait: SessionWait,
+  sessionBudget: SessionBudget,
   parts: WaitWakeParts,
   now: Date,
 ): Promise<WaitStep> {
-  if (wait.heldReason === "budget") {
+  const { heldReason } = wait;
+  if (heldReason === "budget") {
     const verdict = budgetHeldVerdict({
       now,
       expiresAt: wait.expiresAt,
@@ -860,6 +968,17 @@ async function resumeHeld(
         WHERE id = ${wait.id}::uuid`);
       return null;
     }
+  }
+  if (heldReason === "session_limit") {
+    // Two passes may both have found it lifted: the first took it on.
+    const [lifted] = rowsOf(
+      await tx.execute(sql`
+        SELECT 1 FROM agent_waits w WHERE w.id = ${wait.id}::uuid
+          AND ${sessionLimitLifted(sessionBudget)}`),
+    );
+    if (lifted === undefined) return null;
+  }
+  if (heldReason === "budget" || heldReason === "session_limit") {
     const armedBy = requesterRootOf(await armingTurnOf(tx, wait));
     const { root } = await askerNow(tx, wait.workspaceId, armedBy, parts);
     const { sessionId } = wait.place;
@@ -867,7 +986,8 @@ async function resumeHeld(
       wait.heldAt !== null &&
       !(await carryingOnNeedsPerson(tx, { sessionId, root }))
     ) {
-      const resumed = { is: "resumed", heldAt: wait.heldAt, now } as const;
+      const { heldAt } = wait;
+      const resumed = { is: "resumed", from: heldReason, heldAt, now } as const;
       await parts.tell(tx, wait, resumed, now);
     }
   }
@@ -883,6 +1003,7 @@ async function judgeHappened(
   tx: Database,
   wait: SessionWait,
   session: SessionRow,
+  sessionBudget: SessionBudget,
   parts: WaitWakeParts,
   shapes: readonly string[],
   now: Date,
@@ -896,16 +1017,29 @@ async function judgeHappened(
       SELECT ${sessionIdle(sql`s.id`)} AS idle, ${workStopped} AS stopped
       FROM sessions s WHERE s.id = ${session.id}::uuid`),
   );
+  // Past its limit nothing of the session is launched, what is in line included.
+  const overLimit = budgetExceeded(session, sessionBudget);
   // The turn before it may do this one's work too: judged once it ended.
-  if (facts === undefined || !(facts.idle || facts.stopped)) return null;
+  if (facts === undefined || !(facts.idle || facts.stopped || overLimit)) {
+    return null;
+  }
   const armedBy = await armingTurnOf(tx, wait);
   const asker = await askerStands(tx, wait, session, armedBy, parts);
   if (asker.stands === "agent_paused") return null;
-  const counted = await shapesSinceArmed(tx, wait, shapes);
-  const seen = nextFailureShapes(
-    counted,
-    outcomeSeenIn(event.kind, event.facts),
-  );
+  const woken = await lastWokenTurn(tx, wait);
+  const refusal = refusalOf(woken);
+  const counted = shapesSinceArmed(wait, woken, shapes);
+  // What a refused turn was woken for was counted then, and nothing was done
+  // about it since.
+  const seen =
+    refusal === null
+      ? nextFailureShapes(counted, outcomeSeenIn(event.kind, event.facts))
+      : counted;
+  // One that armed the wait before it was refused has not held it for that.
+  const armedRefused =
+    woken?.sequence === wait.place.armedTurnSequence &&
+    (wait.heldAt === null || wait.heldAt < woken.createdAt);
+  const refusedBy = overLimit ? "session_limit" : armedRefused ? refusal : null;
   const { sessionId } = wait.place;
   const place =
     asker.stands === "no"
@@ -922,6 +1056,7 @@ async function judgeHappened(
     budgetTakesAgentWork: budgetTakesAgentWork(
       await parts.budgetOf(tx, workspaceId, agentId),
     ),
+    refusedBy,
     failureShapes: seen,
     turnsFailed: wokenTurnsFailed(counted),
   });
@@ -932,31 +1067,15 @@ async function judgeHappened(
       return "ended";
     }
     case "hold": {
+      const { reason } = verdict;
+      const cause =
+        reason === "same_failure"
+          ? await refusedCause(tx, wait, now)
+          : reason === refusedBy
+            ? refusedBy
+            : null;
       // The event stays received, to be judged again with the shape it has.
-      await moveWait(tx, workspaceId, id, {
-        to: "held",
-        reason: verdict.reason,
-        now,
-        nextCheckAt:
-          verdict.reason === "budget"
-            ? await nextBudgetCheck(tx, wait, now)
-            : null,
-        failureShapes: shapes,
-      });
-      await tellStopped(
-        tx,
-        wait,
-        {
-          is: "held",
-          reason: verdict.reason,
-          ...(verdict.reason === "same_failure"
-            ? { cause: await refusedCause(tx, wait, now) }
-            : {}),
-        },
-        parts,
-        now,
-      );
-      return "held";
+      return holdWait(tx, wait, { reason, cause }, shapes, parts, now);
     }
     case "wake": {
       // No call nobody asked for goes there: the wait goes on with this same
@@ -986,6 +1105,7 @@ async function judgeHappened(
 /** Judges one wait and does what it says, in one transaction. */
 function judgeWait(
   db: Database,
+  sessionBudget: SessionBudget,
   parts: WaitWakeParts,
   candidate: { id: WaitId; workspace_id: WorkspaceId; session_id: string },
 ): Promise<WaitStep> {
@@ -1032,9 +1152,11 @@ function judgeWait(
     if (workspaceStopped || !(await agentActive(tx, wait.agentId))) return null;
     // Hidden by the cleanup: what happened stays until it is restored.
     if (await sessionCleanedUpAt(tx, session.ownerId, session.id)) return null;
-    if (wait.state === "held") return resumeHeld(tx, wait, parts, now);
+    if (wait.state === "held") {
+      return resumeHeld(tx, wait, sessionBudget, parts, now);
+    }
     if (wait.nextCheckAt !== null) return null;
-    return judgeHappened(tx, wait, session, parts, shapes, now);
+    return judgeHappened(tx, wait, session, sessionBudget, parts, shapes, now);
   });
 }
 
@@ -1050,13 +1172,15 @@ export type WaitWakesApplied = Record<NonNullable<WaitStep>, number> & {
  */
 export async function runWaitWakes(
   db: Database,
+  sessionBudget: SessionBudget,
   parts: WaitWakeParts,
   onError: (waitId: WaitId, error: unknown) => void,
 ): Promise<WaitWakesApplied> {
   const applied = { woken: 0, held: 0, ended: 0, waiting: 0, failed: 0 };
-  for (const candidate of await waitsToJudge(db, await dbNow(db))) {
+  const candidates = await waitsToJudge(db, sessionBudget, await dbNow(db));
+  for (const candidate of candidates) {
     try {
-      const step = await judgeWait(db, parts, candidate);
+      const step = await judgeWait(db, sessionBudget, parts, candidate);
       if (step !== null) applied[step] += 1;
     } catch (error) {
       applied.failed += 1;

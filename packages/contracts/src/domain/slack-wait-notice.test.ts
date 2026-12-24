@@ -75,8 +75,23 @@ const LINES: [WaitNoticeSubject["kind"], WaitNotice, string][] = [
   ],
   [
     "pr_checks",
-    { is: "resumed", heldAt, now },
+    { is: "resumed", from: "budget", heldAt, now },
     `${HELD} 예산 부족으로 멈췄다가 ${NOW} 예산이 열려 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "held", reason: "session_limit", cause: "session_limit" },
+    `세션 한도에 닿아 PR #412 일을 멈췄어요. 세션 한도가 오르면 ${UNTIL}까지 이어서 해요. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "resumed", from: "session_limit", heldAt, now },
+    `${HELD} 세션 한도에 닿아 멈췄다가 ${NOW} 한도가 올라 이어서 해요.`,
+  ],
+  [
+    "pr_checks",
+    { is: "expired", while: "session_limit", heldAt },
+    `${HELD}부터 세션 한도에 닿아 멈춰 있다가 ${UNTIL} 끝나는 날이 지나 PR #412 일을 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 세션 한도를 올려 달라고 한 뒤 말해 주세요.`,
   ],
   [
     "pr_checks",

@@ -129,10 +129,17 @@ export const slackWaitNotices: WaitNotices = async (tx, wait, notice, now) => {
       if (named) forMembers = notice;
     }
   }
-  if (notice.is === "held" && notice.cause) {
-    if (await readBy(readByOutsider, tx, wait, link, asker)) {
-      shown = { ...notice, cause: "withheld" };
-    }
+  const saysLimit =
+    (notice.is === "held" && notice.cause) ||
+    (notice.is === "resumed" && notice.from === "session_limit") ||
+    (notice.is === "expired" && notice.while === "session_limit");
+  if (saysLimit && (await readBy(readByOutsider, tx, wait, link, asker))) {
+    // Going on speaks for itself: the turn's reply follows.
+    if (notice.is === "resumed") return;
+    shown =
+      notice.is === "held"
+        ? { ...notice, cause: "withheld" }
+        : { is: "expired", while: "unfinished" };
   }
   const textOf = (said: WaitNotice) => {
     const text = waitNoticeText(

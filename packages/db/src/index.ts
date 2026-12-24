@@ -673,8 +673,9 @@ export const createPostgresWaitReadStore = (
 /** The reconciler's pass that wakes the waits armed in sessions. */
 export const runWaitWakes = (
   db: Database,
-  onError: Parameters<typeof runWaitWakesWith>[2],
-) => runWaitWakesWith(db, waitWakeParts, onError);
+  sessionBudget: Parameters<typeof runWaitWakesWith>[1],
+  onError: Parameters<typeof runWaitWakesWith>[3],
+) => runWaitWakesWith(db, sessionBudget, waitWakeParts, onError);
 
 /** The stopped waits an inbox lists, a deleted source's title withheld. */
 export const createPostgresStoppedWaitStore = (db: Database) =>

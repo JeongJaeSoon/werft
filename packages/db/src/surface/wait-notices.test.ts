@@ -37,8 +37,10 @@ import {
   askedPush,
   checksSeen,
   endTurn,
+  saveSessionLimit,
   setWaitBudget,
   turnsOf,
+  WAIT_SESSION_BUDGET,
   type WaitWorld,
   waitDue,
   waitPastEnd,
@@ -118,7 +120,7 @@ const posted = async () =>
   ).map(({ body }) => body.text.replaceAll(DAY_TOKEN, "DAY"));
 
 const wake = () =>
-  runWaitWakes(db, (_, error) => {
+  runWaitWakes(db, WAIT_SESSION_BUDGET, (_, error) => {
     throw error;
   });
 
@@ -184,6 +186,17 @@ const refuseLast = async (refused: Record<string, unknown>) =>
   });
 
 const BUDGET_REFUSAL = { budget_owner: "agent" };
+const LIMIT_REFUSAL = { session_limit: "spend" };
+const PRICE_REFUSAL = { session_limit: "unknown_price_tokens" };
+
+/** Woken once, the turn refused the model so: held at once. */
+async function refusedOnce(id: WaitId, refusal: Record<string, unknown>) {
+  await read(id);
+  expect((await wake()).woken).toBe(1);
+  await refuseLast(refusal);
+  await endLast("completed");
+  expect((await wake()).held).toBe(1);
+}
 
 /** Woken three times, each turn refused the model so, or failing for null. */
 async function refusedThrice(
@@ -217,6 +230,8 @@ async function failThrice(id: WaitId) {
 
 const HELD_BUDGET =
   "The agent's budget for this month ran short, so work on PR #412 has stopped. It carries on if the budget opens again before DAY. Ask a workspace admin to raise its monthly budget.";
+const HELD_LIMIT =
+  "The session reached its limit, so work on PR #412 has stopped. It carries on if the limit is raised before DAY. Ask a workspace admin to raise the session limit.";
 const HELD_FAILURE =
   "The same failure came three times in a row, so work on PR #412 has stopped. Write in this thread and it carries on, until DAY.";
 const EXPIRED =
@@ -286,24 +301,28 @@ describe("a wait that goes no further", () => {
     const UNTOLD = SLACK_NOTICE_MESSAGES.en.budgetUntold;
 
     test.each([
+      ["the agent's month", BUDGET_REFUSAL, HELD_BUDGET],
+      ["the session's limit", LIMIT_REFUSAL, HELD_LIMIT],
+    ])(
+      "once, by %s: the line says when it goes on by itself",
+      async (_, refusal, text) => {
+        await membersAlone();
+        await refusedOnce(await armedWait(db, world), refusal);
+        expect(await lines()).toEqual([
+          { text: `<@${ASKER}> ${text}`, calls: [ASKER] },
+        ]);
+      },
+    );
+
+    test.each([
       [
-        "by the agent's month",
-        [BUDGET_REFUSAL, BUDGET_REFUSAL, BUDGET_REFUSAL],
-        `The agent's budget for this month ran short, ${COUNTS}`,
-      ],
-      [
-        "by the session's limit",
-        Array(3).fill({ session_limit: "spend" }),
-        `The session's limit was reached, ${COUNTS}`,
-      ],
-      [
-        "by both",
-        [BUDGET_REFUSAL, { session_limit: "spend" }, BUDGET_REFUSAL],
-        `A budget or limit was reached, ${COUNTS}`,
+        "for a price nobody knows",
+        Array(3).fill(PRICE_REFUSAL),
+        `The model's price is not known, ${COUNTS}`,
       ],
       [
         "twice, and failing once",
-        [BUDGET_REFUSAL, BUDGET_REFUSAL, null],
+        [PRICE_REFUSAL, PRICE_REFUSAL, null],
         "At times a budget or limit was reached, and at times it failed for another reason.",
       ],
     ])("%s, the line says that and no amount", async (_, refusals, text) => {
@@ -318,47 +337,34 @@ describe("a wait that goes no further", () => {
       expect(line?.text).not.toContain("$");
     });
 
-    test("with the checks still failing, the third failure stops it for that too", async () => {
-      await membersAlone();
-      const id = await armedWait(db, world);
-      for (const _ of [1, 2]) {
-        await read(id, checksSeen(["lint"]));
-        expect((await wake()).woken).toBe(1);
-        await refuseLast({ session_limit: "spend" });
-        await endLast("failed");
-        await wake();
-      }
-      await read(id, checksSeen(["lint"]));
-      expect((await wake()).held).toBe(1);
-      expect((await lines()).map(({ text }) => text)).toEqual([
-        expect.stringContaining(`The session's limit was reached, ${COUNTS}`),
-      ]);
-    });
-
     test("where who reads the channel is not known, it says so all the same: no one is known to be an outsider", async () => {
       await membersAlone();
       await db.delete(slackChannelMemberCache);
-      await refusedThrice(
-        await armedWait(db, world),
-        Array(3).fill(BUDGET_REFUSAL),
-      );
-      expect((await lines())[0]?.text).toContain(
-        "The agent's budget for this month ran short",
-      );
+      await refusedOnce(await armedWait(db, world), LIMIT_REFUSAL);
+      expect((await lines())[0]?.text).toContain(HELD_LIMIT);
     });
 
-    test("held for the budget itself after that, it says when that opens", async () => {
+    test("the session's limit raised, it says so with no call; never raised, its end says why", async () => {
       await membersAlone();
       const id = await armedWait(db, world);
-      await refusedThrice(id, Array(3).fill(BUDGET_REFUSAL));
-      await sendInput(db, world.asker, world.sessionId, "try again");
-      await endLast("completed");
-      await wake();
-      await setWaitBudget(db, world, null);
-      await read(id);
-      expect((await wake()).held).toBe(1);
-      expect((await lines()).slice(1).map(({ text }) => text)).toEqual([
-        `<@${ASKER}> ${HELD_BUDGET}`,
+      await refusedOnce(id, LIMIT_REFUSAL);
+      await saveSessionLimit(db, world, 51);
+      expect((await wake()).waiting).toBe(1);
+      await refusedOnce(id, LIMIT_REFUSAL);
+      await waitPastEnd(db, id);
+      expect((await wake()).ended).toBe(1);
+      const held = { text: `<@${ASKER}> ${HELD_LIMIT}`, calls: [ASKER] };
+      expect(await lines()).toEqual([
+        held,
+        {
+          text: "This stopped on DAY when the session reached its limit. The limit was raised on DAY, so work carries on.",
+          calls: [],
+        },
+        held,
+        {
+          text: `<@${ASKER}> Work had been stopped since DAY as the session reached its limit, and the end date, DAY, has passed, so I've stopped waiting on PR #412. If you still need it, ask a workspace admin to raise the session limit, then tell me to carry on.`,
+          calls: [ASKER],
+        },
       ]);
     });
 
@@ -382,12 +388,20 @@ describe("a wait that goes no further", () => {
       async (_, set) => {
         await membersAlone();
         await db.update(surfaceBindings).set(set);
-        await refusedThrice(
-          await armedWait(db, world),
-          Array(3).fill(BUDGET_REFUSAL),
-        );
+        await refusedOnce(await armedWait(db, world), BUDGET_REFUSAL);
+        // Nor of the session's limit, as it goes on and at its end.
+        world = { ...world, sessionId: await waitSession(db, world) };
+        await db.update(sessionLinks).set({ sessionId: world.sessionId });
+        const id = await armedWait(db, world);
+        await refusedOnce(id, LIMIT_REFUSAL);
+        await saveSessionLimit(db, world, 51);
+        expect((await wake()).waiting).toBe(1);
+        await refusedOnce(id, LIMIT_REFUSAL);
+        await waitPastEnd(db, id);
+        await wake();
         expect((await lines()).map(({ text }) => text)).toEqual([
-          `<@${ASKER}> ${UNTOLD}`,
+          ...Array(3).fill(`<@${ASKER}> ${UNTOLD}`),
+          `<@${ASKER}> The end date, DAY, has passed, so work on PR #412 won't carry on. Tell me to carry on if you still need it.`,
         ]);
       },
     );

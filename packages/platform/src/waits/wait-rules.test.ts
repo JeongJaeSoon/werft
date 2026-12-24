@@ -30,6 +30,7 @@ import {
   WAIT_NOTICE_VALUES,
   type WaitNotice,
   type WaitOutcomeSeen,
+  type WaitRefusal,
   type WaitVerdict,
   waitLength,
   waitMoveAllowed,
@@ -46,6 +47,7 @@ const open = {
   expiresAt: EXPIRES,
   place: "open" as const,
   budgetTakesAgentWork: true,
+  refusedBy: null as WaitRefusal | null,
   failureShapes: [] as readonly string[],
   turnsFailed: 0,
 };
@@ -454,13 +456,14 @@ describe("the end date", () => {
 });
 
 describe("the order a wake is judged in", () => {
-  test("end date, then place, then budget, then the same failure", () => {
+  test("end date, then place, then budget, then what refused the turn, then the same failure", () => {
     const three = [LINT, LINT, LINT];
     const all = {
       ...open,
       now: new Date(EXPIRES.getTime() + 1),
       place: "closed" as const,
       budgetTakesAgentWork: false,
+      refusedBy: "session_limit" as const,
       failureShapes: three,
     };
     expect(wakeVerdict(all)).toEqual({ outcome: "end", reason: "expired" });
@@ -481,14 +484,20 @@ describe("the order a wake is judged in", () => {
       outcome: "hold",
       reason: "budget",
     });
-    expect(
-      wakeVerdict({
-        ...all,
-        now: open.now,
-        place: "open",
-        budgetTakesAgentWork: true,
-      }),
-    ).toEqual({ outcome: "hold", reason: "same_failure" });
+    const paid = {
+      ...all,
+      now: open.now,
+      place: "open",
+      budgetTakesAgentWork: true,
+    } as const;
+    expect(wakeVerdict(paid)).toEqual({
+      outcome: "hold",
+      reason: "session_limit",
+    });
+    expect(wakeVerdict({ ...paid, refusedBy: null })).toEqual({
+      outcome: "hold",
+      reason: "same_failure",
+    });
   });
 });
 

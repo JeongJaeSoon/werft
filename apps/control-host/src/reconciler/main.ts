@@ -234,7 +234,12 @@ export async function reconcilerPass(
   await runWaitWakePass({
     logger,
     dryRun,
-    wake: (onError) => runWaitWakes(db, onError),
+    wake: async (onError) =>
+      runWaitWakes(
+        db,
+        await installationConfigOf(db, logger).sessionBudget(),
+        onError,
+      ),
   });
   await runSharedTakeoverRelease({
     logger,

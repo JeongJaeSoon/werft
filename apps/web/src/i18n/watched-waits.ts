@@ -14,6 +14,7 @@ export const watchedWaitsKo = {
   "waits.ended": "끝난 것",
   "waits.held.same_failure": "같은 실패 세 번",
   "waits.held.budget": "월 예산의 80%를 씀",
+  "waits.held.session_limit": "세션 한도에 닿음",
   "waits.held.work_stopped": "세션이 멈춰 있음",
   "waits.stuck.connection": "모델 연결 문제",
   "waits.end.done": "할 일을 마침",
@@ -82,6 +83,8 @@ export const watchedWaitsKo = {
     "같은 실패가 세 번 이어져 멈췄습니다. 스레드에서 에이전트에게 이어서 해 달라고 하면 다시 시작합니다.",
   "waits.next.budget":
     "이번 달 예산의 80%를 써서 에이전트가 스스로 하는 일이 멈췄습니다. {date}까지 예산이 다시 열리면 저절로 이어서 합니다. 바로 이어 가려면 스레드에서 에이전트에게 말하세요.",
+  "waits.next.session_limit":
+    "세션 한도에 닿아 이어 가지 못하고 있습니다. {date}까지 세션 한도가 오르면 저절로 이어서 합니다. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.",
   "waits.next.work_stopped":
     "세션이 사람의 답을 기다리거나 멈춰 있어 이어 가지 못했습니다. {date}까지 세션이 다시 움직이면 저절로 이어서 합니다.",
   "waits.next.expired":
@@ -120,6 +123,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.ended": "Ended",
   "waits.held.same_failure": "same failure 3 times",
   "waits.held.budget": "80% of the budget used",
+  "waits.held.session_limit": "session limit reached",
   "waits.held.work_stopped": "its session is stopped",
   "waits.stuck.connection": "model connection problem",
   "waits.end.done": "Work done",
@@ -189,6 +193,8 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
     "It paused after the same failure three times. Ask the agent in the thread to go on, and it starts again.",
   "waits.next.budget":
     "80% of this month's budget is used, so the agent's own work is paused. If the budget opens again by {date}, it goes on by itself. To go on now, tell the agent in the thread.",
+  "waits.next.session_limit":
+    "Its session reached its limit, so it cannot go on. If the session limit is raised by {date}, it goes on by itself. Ask a workspace admin to raise the session limit.",
   "waits.next.work_stopped":
     "Its session is stopped or waiting for a person's answer, so it could not go on. If the session moves again by {date}, it goes on by itself.",
   "waits.next.expired":
@@ -228,6 +234,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.ended": "終了したもの",
   "waits.held.same_failure": "同じ失敗が3回",
   "waits.held.budget": "月間予算の80%を使用",
+  "waits.held.session_limit": "セッションの上限に到達",
   "waits.held.work_stopped": "セッションが停止中",
   "waits.stuck.connection": "モデル接続の問題",
   "waits.end.done": "作業を完了",
@@ -296,6 +303,8 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
     "同じ失敗が3回続いたため停止しました。スレッドでエージェントに続きを頼むと再開します。",
   "waits.next.budget":
     "今月の予算の80%を使ったため、エージェントの自発的な作業が停止しています。{date}までに予算が再び使えるようになれば自動で続けます。すぐに続けるには、スレッドでエージェントに伝えてください。",
+  "waits.next.session_limit":
+    "セッションの上限に達したため、続けられずにいます。{date}までにセッションの上限が上がれば自動で続けます。ワークスペースの管理者にセッションの上限を上げてもらってください。",
   "waits.next.work_stopped":
     "セッションが停止しているか人の回答を待っているため、続けられませんでした。{date}までにセッションが再び動けば自動で続けます。",
   "waits.next.expired":

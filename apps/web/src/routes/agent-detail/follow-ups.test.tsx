@@ -268,6 +268,12 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       "12월 21일까지 예산이 다시 열리면 저절로 이어서 합니다.",
     ],
     [
+      "the session's limit",
+      { state: "held", held_reason: "session_limit" },
+      "멈춤 · 세션 한도에 닿음",
+      "12월 21일까지 세션 한도가 오르면 저절로 이어서 합니다.",
+    ],
+    [
       "turns refused by the budget",
       { state: "held", held_reason: "same_failure", held_cause: "budget" },
       "멈춤 · 월 예산이 모자라 이어 가지 못함",

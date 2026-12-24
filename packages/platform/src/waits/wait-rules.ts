@@ -13,8 +13,9 @@ import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
 
 /**
  * The moves a wait's state may make, and only these. `waking` goes back to
- * `waiting` when the woken turn arms again, to `held` when that turn is cut
- * off by the budget, and to `ended` when it arms nothing more. A held wait
+ * `waiting` when the woken turn arms again or fails, to `held` when that turn
+ * is stopped, or refused by the budget or the session's limit, and to `ended`
+ * when it did its work and arms nothing more. A held wait
  * is never woken straight: it goes back to `waiting` and is judged again.
  */
 export const WAIT_TRANSITIONS: Readonly<
@@ -126,7 +127,8 @@ export type WaitOutcomeSeen =
   | { kind: "failed"; shape: string }
   // The checks passed: their failures start over, the woken turns' do not.
   | { kind: "passed" }
-  // A woken turn failed, or a budget refused it.
+  // A woken turn failed. One a budget or limit refused did not: it goes on
+  // once that is lifted, and changes no count.
   | { kind: "turn_failed" }
   // A woken turn did its work.
   | { kind: "turn_done" }
@@ -189,6 +191,9 @@ export type WaitPlaceStands =
   | "asker_gone"
   | "needs_person";
 
+/** The refusals that pass once an amount is raised, so no failure of the wait's. */
+export type WaitRefusal = Extract<WaitHeldReason, "budget" | "session_limit">;
+
 export type WaitVerdict =
   | { outcome: "wake" }
   | { outcome: "hold"; reason: WaitHeldReason }
@@ -196,16 +201,17 @@ export type WaitVerdict =
 
 /**
  * What to do with a waiting wait whose thing happened, judged in this order:
- * its end date, its place, the agent's budget for its own work, then the
- * same failure three times (`failureShapes` already holds the one just
- * seen) or `turnsFailed` woken turns that did nothing. Only `wake` queues a
- * turn.
+ * its end date, its place, the agent's budget for its own work, what else
+ * would refuse the turn (`refusedBy`), then the same failure three times
+ * (`failureShapes` already holds the one just seen) or `turnsFailed` woken
+ * turns that did nothing. Only `wake` queues a turn.
  */
 export function wakeVerdict(facts: {
   now: Date;
   expiresAt: Date;
   place: WaitPlaceStands;
   budgetTakesAgentWork: boolean;
+  refusedBy: WaitRefusal | null;
   failureShapes: readonly string[];
   turnsFailed: number;
 }): WaitVerdict {
@@ -220,6 +226,9 @@ export function wakeVerdict(facts: {
     return { outcome: "hold", reason: "work_stopped" };
   }
   if (!facts.budgetTakesAgentWork) return { outcome: "hold", reason: "budget" };
+  if (facts.refusedBy !== null) {
+    return { outcome: "hold", reason: facts.refusedBy };
+  }
   if (
     facts.turnsFailed >= WAIT_SAME_FAILURE_TIMES ||
     repeatRunTimes(facts.failureShapes) >= WAIT_SAME_FAILURE_TIMES

@@ -34,6 +34,8 @@ export const WAIT_HELD_REASON_VALUES = [
   "same_failure",
   // The agent's month reached the share its own work may spend.
   "budget",
+  // Its session reached the limit the installation holds every session to.
+  "session_limit",
   // Its session waits on a person, stopped, or has a turn cut off.
   "work_stopped",
 ] as const;
@@ -76,7 +78,7 @@ export type WaitEndReason = (typeof WAIT_END_REASON_VALUES)[number];
 
 /** The holds and ends the person who asked must hear of: they may have to act. */
 export type WaitStopReason =
-  | Extract<WaitHeldReason, "same_failure" | "budget">
+  | Exclude<WaitHeldReason, "work_stopped">
   | Extract<WaitEndReason, "expired" | "asker_gone" | "needs_person">;
 
 // The inbound event box: one row for each thing from outside on its way to

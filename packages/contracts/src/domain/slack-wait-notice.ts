@@ -19,10 +19,10 @@ export type WaitNoticeSubject = {
  * A line Werft posts about a wait in the thread it was armed in: `armed`,
  * which carries [Turn off]; `held`, it stopped, for its turns being refused
  * the model where `cause` says of what, which outsiders are not told
- * (`withheld`); `resumed`, the budget it was
+ * (`withheld`); `resumed`, the budget or limit it was
  * held for opened; `expired`, its end date passed, `while` it still waited,
  * for its pull request to open or for what comes after, was held for the
- * budget, had something it had not carried on from, or could not carry on
+ * budget or limit, had something it had not carried on from, or could not carry on
  * from as the provider refuses its model connection, which members alone may
  * read; `asker_gone`, the person it was for may no longer give the agent
  * work; and `needs_person`, what it waited for came (`seen`) and the agent
@@ -35,12 +35,12 @@ export type WaitNotice =
       reason: WaitHeldReason;
       cause?: WaitHeldCause | "withheld" | null;
     }
-  | { is: "resumed"; heldAt: Date; now: Date }
+  | { is: "resumed"; from: "budget" | "session_limit"; heldAt: Date; now: Date }
   | {
       is: "expired";
       while: "waiting" | "not_opened" | "unfinished" | "connection";
     }
-  | { is: "expired"; while: "budget"; heldAt: Date }
+  | { is: "expired"; while: "budget" | "session_limit"; heldAt: Date }
   | { is: "asker_gone" }
   | { is: "needs_person"; seen: WaitSeen };
 
@@ -70,13 +70,14 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       held: Readonly<Record<WaitHeldReason, string>>;
       /** Instead of `held.same_failure`. */
       refused: Readonly<Record<WaitHeldCause, string>>;
-      resumed: string;
+      resumed: Readonly<Record<"budget" | "session_limit", string>>;
       /** A pull request with no number yet, where the others name one. */
       newPullRequest: string;
       expired: {
         waiting: ByTarget;
         not_opened: string;
         budget: string;
+        session_limit: string;
         unfinished: string;
         connection: string;
       };
@@ -99,6 +100,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "같은 실패가 세 번 이어져 {pr} 일을 멈췄어요. 이 스레드에 글을 쓰면 {until}까지 이어서 해요.",
       budget:
         "이번 달 에이전트 예산이 부족해 {pr} 일을 멈췄어요. 예산이 다시 열리면 {until}까지 이어서 해요. 워크스페이스 어드민에게 월 예산을 올려 달라고 해 주세요.",
+      session_limit:
+        "세션 한도에 닿아 {pr} 일을 멈췄어요. 세션 한도가 오르면 {until}까지 이어서 해요. 워크스페이스 어드민에게 세션 한도를 올려 달라고 해 주세요.",
       work_stopped:
         "작업이 멈춰 있어 {pr} 일을 이어서 하지 못했어요. 작업이 다시 이어지면 {until}까지 이어서 해요.",
     },
@@ -115,7 +118,11 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} 일을 이어 가지 못해 멈췄어요. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있어요. 예산이나 한도를 확인한 뒤 이 스레드에서 다시 부르면 {until}까지 이어서 해요.",
     },
     newPullRequest: "새 PR",
-    resumed: "{held} 예산 부족으로 멈췄다가 {now} 예산이 열려 이어서 해요.",
+    resumed: {
+      budget: "{held} 예산 부족으로 멈췄다가 {now} 예산이 열려 이어서 해요.",
+      session_limit:
+        "{held} 세션 한도에 닿아 멈췄다가 {now} 한도가 올라 이어서 해요.",
+    },
     expired: {
       waiting: {
         pr_checks:
@@ -129,6 +136,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{until}까지 PR이 열리지 않아 그만 기다려요. 더 기다리려면 말해 주세요.",
       budget:
         "{held}부터 예산이 없어 멈춰 있다가 {until} 끝나는 날이 지나 {pr} 일을 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 월 예산을 올려 달라고 한 뒤 말해 주세요.",
+      session_limit:
+        "{held}부터 세션 한도에 닿아 멈춰 있다가 {until} 끝나는 날이 지나 {pr} 일을 그만 기다려요. 이어 가려면 워크스페이스 어드민에게 세션 한도를 올려 달라고 한 뒤 말해 주세요.",
       unfinished:
         "{until} 끝나는 날이 지나 {pr} 일을 이어서 하지 않아요. 이어 가려면 말해 주세요.",
       connection:
@@ -166,6 +175,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "同じ失敗が3回続いたため、{pr} の対応を止めました。このスレッドに書き込むと、{until} まで続けます。",
       budget:
         "今月のエージェント予算が足りないため、{pr} の対応を止めました。予算が使えるようになれば、{until} まで続けます。ワークスペースの管理者に月間予算を上げてもらってください。",
+      session_limit:
+        "セッションの上限に達したため、{pr} の対応を止めました。セッションの上限が上がれば、{until} まで続けます。ワークスペースの管理者にセッションの上限を上げてもらってください。",
       work_stopped:
         "タスクが止まっているため、{pr} の対応を続けられませんでした。タスクが再開すれば、{until} まで続けます。",
     },
@@ -182,8 +193,12 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} の対応を続けられなかったため止めました。予算または上限に達した回と、別の理由で失敗した回があります。予算または上限を確認したあと、このスレッドでもう一度呼び出すと、{until} まで続けます。",
     },
     newPullRequest: "新しい PR",
-    resumed:
-      "{held} に予算不足で止まりましたが、{now} に予算が使えるようになったため続けます。",
+    resumed: {
+      budget:
+        "{held} に予算不足で止まりましたが、{now} に予算が使えるようになったため続けます。",
+      session_limit:
+        "{held} にセッションの上限に達して止まりましたが、{now} に上限が上がったため続けます。",
+    },
     expired: {
       waiting: {
         pr_checks:
@@ -197,6 +212,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{until} までに PR が作成されなかったため、待つのをやめます。さらに待つ場合は知らせてください。",
       budget:
         "{held} から予算がなく止まっていましたが、{until} の期限を過ぎたため、{pr} を待つのをやめます。続ける場合は、ワークスペースの管理者に月間予算を上げてもらってから知らせてください。",
+      session_limit:
+        "{held} からセッションの上限に達して止まっていましたが、{until} の期限を過ぎたため、{pr} を待つのをやめます。続ける場合は、ワークスペースの管理者にセッションの上限を上げてもらってから知らせてください。",
       unfinished:
         "{until} の期限を過ぎたため、{pr} の対応を続けません。続ける場合は知らせてください。",
       connection:
@@ -237,6 +254,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "The same failure came three times in a row, so work on {pr} has stopped. Write in this thread and it carries on, until {until}.",
       budget:
         "The agent's budget for this month ran short, so work on {pr} has stopped. It carries on if the budget opens again before {until}. Ask a workspace admin to raise its monthly budget.",
+      session_limit:
+        "The session reached its limit, so work on {pr} has stopped. It carries on if the limit is raised before {until}. Ask a workspace admin to raise the session limit.",
       work_stopped:
         "The task is stopped, so work on {pr} could not carry on. It does once the task goes on again, until {until}.",
     },
@@ -253,8 +272,12 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "Work on {pr} could not carry on and has stopped. At times a budget or limit was reached, and at times it failed for another reason. Check the budget or limit, then call me again in this thread and it carries on, until {until}.",
     },
     newPullRequest: "the new PR",
-    resumed:
-      "This stopped on {held} for lack of budget. The budget opened again on {now}, so work carries on.",
+    resumed: {
+      budget:
+        "This stopped on {held} for lack of budget. The budget opened again on {now}, so work carries on.",
+      session_limit:
+        "This stopped on {held} when the session reached its limit. The limit was raised on {now}, so work carries on.",
+    },
     expired: {
       waiting: {
         pr_checks:
@@ -268,6 +291,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "The pull request was not opened by {until}, so I've stopped waiting. Tell me if I should wait longer.",
       budget:
         "Work had been stopped since {held} for lack of budget, and the end date, {until}, has passed, so I've stopped waiting on {pr}. If you still need it, ask a workspace admin to raise its monthly budget, then tell me to carry on.",
+      session_limit:
+        "Work had been stopped since {held} as the session reached its limit, and the end date, {until}, has passed, so I've stopped waiting on {pr}. If you still need it, ask a workspace admin to raise the session limit, then tell me to carry on.",
       unfinished:
         "The end date, {until}, has passed, so work on {pr} won't carry on. Tell me to carry on if you still need it.",
       connection:
@@ -317,11 +342,11 @@ function messageOf(
       if (notice.cause === "withheld") {
         return SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(false)];
       }
-      return notice.cause
+      return notice.reason === "same_failure" && notice.cause
         ? messages.refused[notice.cause]
         : messages.held[notice.reason];
     case "resumed":
-      return messages.resumed;
+      return messages.resumed[notice.from];
     case "expired":
       return notice.while === "waiting"
         ? messages.expired.waiting[kind]
