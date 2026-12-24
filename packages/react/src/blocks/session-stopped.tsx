@@ -14,14 +14,16 @@ import { useBlockText } from "./text.ts";
 
 /**
  * Whether a message would start the session over now: from `stopped` the
- * start_fresh decision opens the new context first.
+ * start_fresh decision opens the new context first, which only who controls
+ * the session makes.
  */
 export function startsOver(session: SessionDetail): boolean {
+  const decided = session.admission_state === "stopped";
   return (
     session.stopped_before_answer != null &&
-    session.available_actions?.includes(
-      session.admission_state === "stopped" ? "start_fresh" : "message",
-    ) === true
+    !(decided && session.controllable === false) &&
+    session.available_actions?.includes(decided ? "start_fresh" : "message") ===
+      true
   );
 }
 

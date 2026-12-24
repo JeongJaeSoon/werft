@@ -1083,8 +1083,7 @@ const ACTIONS_BY_ADMISSION: Partial<
 > = {
   active: ["pause", "restart", "terminate"],
   pausing: ["resume", "terminate"],
-  // A restart leaves the admission as it is: the new context starts with
-  // the resume.
+  // A restart leaves it paused: the new context starts with the resume.
   paused: ["resume", "restart", "terminate"],
   resuming: ["terminate"],
   recovery_required: ["terminate"],

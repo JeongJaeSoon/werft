@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
   ANSWERABLE_PENDING_REQUESTS_MAX,
-  type EndingNoticeItem,
   type SessionId,
   type StoppedWaitItem,
   slackMessageUrl,
@@ -17,7 +16,6 @@ import type {
   WatchItem,
 } from "@werft-ai/contracts/watches-api";
 import type { InboundEvent } from "../inbound/ports/inbound-event-store.ts";
-import type { EndingNoticeStore } from "../sessions/ports/session-endings.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type {
   StoppedWaitStore,
@@ -120,7 +118,7 @@ const byNewest = (
     : Number(a.at < b.at) - Number(a.at > b.at);
 
 /** The sessions the person sees, by the doors the policy finds open to them. */
-async function viewerOf(
+export async function watchViewerOf(
   authorization: AuthorizationPolicy,
   caller: Caller,
 ): Promise<SessionViewer> {
@@ -151,7 +149,7 @@ export function createStoppedWaitService({
       const waits = await stopped.list({
         workspaceId: caller.ownerId as WorkspaceId,
         askedBy,
-        viewer: await viewerOf(authorization, caller),
+        viewer: await watchViewerOf(authorization, caller),
         limit: ANSWERABLE_PENDING_REQUESTS_MAX,
       });
       return waits.map((wait) => ({
@@ -179,43 +177,6 @@ export function createStoppedWaitService({
   };
 }
 export type StoppedWaitService = ReturnType<typeof createStoppedWaitService>;
-
-/**
- * The closed sessions whose unconfirmed work a person's inbox lists, until
- * they open each. One they can no longer see is listed without its title.
- */
-export function createEndingNoticeService({
-  authorization,
-  notices,
-}: {
-  authorization: AuthorizationPolicy;
-  notices: EndingNoticeStore;
-}) {
-  return {
-    async list(caller: Caller): Promise<EndingNoticeItem[]> {
-      const rows = await notices.list({
-        workspaceId: caller.ownerId,
-        userId: watchReaderOf(caller),
-        viewer: await viewerOf(authorization, caller),
-        limit: ANSWERABLE_PENDING_REQUESTS_MAX,
-      });
-      return rows.map((row) => ({
-        id: row.id,
-        session_id: row.sessionId,
-        session: row.session,
-        agent_name: row.agentName,
-        asked_as: row.as,
-        told_at: row.toldAt.toISOString(),
-      }));
-    },
-
-    async markSeen(caller: Caller, id: string): Promise<void> {
-      const userId = watchReaderOf(caller);
-      if (!(await notices.markSeen({ userId, id }))) throw NOT_FOUND();
-    },
-  };
-}
-export type EndingNoticeService = ReturnType<typeof createEndingNoticeService>;
 
 /**
  * Turns a wait off as `caller`: a signed-in person, or the one linked to the
@@ -328,7 +289,7 @@ export function createWatchService(deps: {
           agentId !== null && (await followUps.isInside(caller, agentId))
             ? null
             : person,
-        viewer: await viewerOf(authorization, caller),
+        viewer: await watchViewerOf(authorization, caller),
       };
       const waiting = await waits.page({ ...scope, state, cursor, limit });
       const rows = [

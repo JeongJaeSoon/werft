@@ -223,6 +223,18 @@ describe("a session that stopped before its first answer", () => {
     ]);
   });
 
+  test("one left stopped offers no start to whoever may write to it but not control it", async () => {
+    show(
+      session({
+        admission_state: "stopped",
+        status: "stopped",
+        available_actions: ["terminate", "start_fresh"],
+        controllable: false,
+      }),
+    );
+    expect(buttonsOf(await notice())).not.toContain("새 문맥으로 시작");
+  });
+
   test("whoever may only read it is told who can start it again, with no button", async () => {
     show(session(), {
       "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),

@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import { scopesForRole } from "@werft-ai/contracts";
+import { testCaller } from "@werft-ai/testkit/callers";
+import {
+  type AuthorizationPolicy,
+  callerFor,
+} from "../access-control/policy.ts";
 import {
   GitHubCallError,
   GitHubGateError,
@@ -7,7 +13,10 @@ import {
   type GitHubWork,
 } from "../github/ports/github-gate.ts";
 import type { EndingAnswer, EndingLook } from "./ports/session-endings.ts";
-import { createSessionEndingReads } from "./session-ending-reads.ts";
+import {
+  createEndingNoticeService,
+  createSessionEndingReads,
+} from "./session-ending-reads.ts";
 
 const COMMIT = randomBytes(20).toString("hex");
 const SESSION = randomUUID();
@@ -149,4 +158,37 @@ test("asks as the session's own read of the repository, and one it may not read 
   });
   expect(refused.outcome).toBe("unknown");
   expect(refused.works[0]?.purpose).toBe("clone");
+});
+
+test("a notice is marked seen by the person it is for; anyone else's is 404, and a key is refused", async () => {
+  const id = randomUUID();
+  const asker = randomUUID();
+  const workspace = randomUUID();
+  const service = createEndingNoticeService({
+    authorization: {} as AuthorizationPolicy,
+    notices: {
+      list: async () => [],
+      markSeen: async (input) => input.userId === asker && input.id === id,
+    },
+  });
+  const person = (userId: string) =>
+    callerFor(
+      {
+        kind: "user",
+        id: userId,
+        workspace_id: workspace,
+        role: "member",
+        scopes: [...scopesForRole("member")],
+      },
+      { kind: "web" },
+      randomUUID(),
+    );
+  await service.markSeen(person(asker), id);
+  const refusal = (code: string) => expect.objectContaining({ code });
+  await expect(service.markSeen(person(randomUUID()), id)).rejects.toEqual(
+    refusal("NOT_FOUND"),
+  );
+  const key = testCaller(workspace);
+  await expect(service.markSeen(key, id)).rejects.toEqual(refusal("FORBIDDEN"));
+  await expect(service.list(key)).rejects.toEqual(refusal("FORBIDDEN"));
 });

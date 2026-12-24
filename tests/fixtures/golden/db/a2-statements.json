@@ -523,8 +523,7 @@
     "insert into \"events\" (\"id\", \"session_id\", \"type\", \"payload\", \"neutral\", \"turn_id\", \"attempt_id\", \"source_sequence\", \"occurred_at\", \"created_at\") values (default, $1, $2, $3, default, $4, $5, default, $6, default)",
     "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload",
     "insert into \"receipts\" (\"id\", \"owner_id\", \"operation\", \"target_ref\", \"status\", \"result\", \"error\", \"created_at\", \"updated_at\", \"actor\", \"request_id\") values ($1, $2, $3, $4, $5, $6, default, clock_timestamp(), clock_timestamp(), $7, $8)",
-    "insert into \"idempotency_keys\" (\"principal\", \"operation\", \"resource\", \"key\", \"payload_hash\", \"receipt_id\", \"created_at\") values ($1, $2, $3, $4, $5, $6, default)",
-    "! ReferenceError"
+    "insert into \"idempotency_keys\" (\"principal\", \"operation\", \"resource\", \"key\", \"payload_hash\", \"receipt_id\", \"created_at\") values ($1, $2, $3, $4, $5, $6, default)"
   ],
   "sessionStops.cancelQueued (a thread's queued input)": [
     "select \"execution_id\" from \"sessions\" where (\"sessions\".\"id\" = $1 and \"sessions\".\"owner_id\" = $2) limit $3",

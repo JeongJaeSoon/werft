@@ -433,9 +433,7 @@ export function closeAtomic(
       },
     );
     // A person's close; the platform's own ends no work of anyone's.
-    if (input.by === undefined || input.by === OPERATOR_CLI) {
-      await recordEnding(tx, session, receiptId);
-    }
+    if (input.by === undefined) await recordEnding(tx, session, receiptId);
     return { outcome: "accepted", response, into };
   });
 }

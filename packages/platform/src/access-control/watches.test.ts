@@ -23,11 +23,7 @@ import type {
 import type { ConversationFollowUpService } from "./conversation-follow-ups.ts";
 import { type AuthorizationPolicy, type Caller, callerFor } from "./policy.ts";
 import { SessionServiceError } from "./service-errors.ts";
-import {
-  createEndingNoticeService,
-  createStoppedWaitService,
-  createWatchService,
-} from "./watches.ts";
+import { createStoppedWaitService, createWatchService } from "./watches.ts";
 
 const WORKSPACE = crypto.randomUUID() as WorkspaceId;
 const AGENT = crypto.randomUUID() as AgentId;
@@ -466,27 +462,6 @@ describe("the stopped waits of a person's inbox", () => {
     );
     const key = testCaller(WORKSPACE);
     expect(await codeOf(service.markSeen(key, stopped.id))).toBe("FORBIDDEN");
-    expect(await codeOf(service.list(key))).toBe("FORBIDDEN");
-  });
-});
-
-describe("the ended sessions' notices of the inbox", () => {
-  const id = crypto.randomUUID();
-  const service = createEndingNoticeService({
-    authorization,
-    notices: {
-      list: async () => [],
-      markSeen: async (input) => input.userId === ASKER && input.id === id,
-    },
-  });
-
-  test("are marked seen by the person they are for; anyone else's is 404, and a key is refused", async () => {
-    await service.markSeen(person(ASKER), id);
-    expect(await codeOf(service.markSeen(person(MEMBER), id))).toBe(
-      "NOT_FOUND",
-    );
-    const key = testCaller(WORKSPACE);
-    expect(await codeOf(service.markSeen(key, id))).toBe("FORBIDDEN");
     expect(await codeOf(service.list(key))).toBe("FORBIDDEN");
   });
 });
