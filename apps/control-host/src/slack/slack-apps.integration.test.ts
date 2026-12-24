@@ -853,7 +853,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
 
     test("the row is written creating before Slack is asked, and a lost answer leaves it", async () => {
       const { slack, apps } = service();
-      const { workspaceId } = await withToken(slack);
+      const { workspaceId, owner } = await withToken(slack);
       const agentId = await agent(workspaceId);
       let rowsWhenAsked: unknown[] = [];
       slack.state.next.create = async () => {
@@ -864,13 +864,13 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         throw new SlackApiError("apps.manifest.create", "timeout", false);
       };
       await expect(
-        apps.createAgentAppAsOperator(workspaceId, agentId, {
+        apps.createAgentApp(owner.principal, agentId, {
           replace_uncertain: false,
         }),
       ).rejects.toMatchObject({ code: "BACKEND_UNAVAILABLE" });
       expect(rowsWhenAsked).toEqual([{ state: "creating", appId: null }]);
       const retried = await apps
-        .createAgentAppAsOperator(workspaceId, agentId, {
+        .createAgentApp(owner.principal, agentId, {
           replace_uncertain: false,
         })
         .catch((caught) => caught);
@@ -909,16 +909,12 @@ integration("Slack apps and the config token on PostgreSQL", () => {
 
     test("the same agent again returns the same Slack app, and its secrets are sealed under the app", async () => {
       const { slack, apps } = service();
-      const { workspaceId } = await withToken(slack);
+      const { workspaceId, owner } = await withToken(slack);
       const agentId = await agent(workspaceId);
-      const created = await apps.createAgentAppAsOperator(
-        workspaceId,
-        agentId,
-        {
-          replace_uncertain: false,
-        },
-      );
-      const again = await apps.createAgentAppAsOperator(workspaceId, agentId, {
+      const created = await apps.createAgentApp(owner.principal, agentId, {
+        replace_uncertain: false,
+      });
+      const again = await apps.createAgentApp(owner.principal, agentId, {
         replace_uncertain: false,
       });
       expect(created.created).toBe(true);
@@ -1041,13 +1037,9 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       const { slack, apps } = service();
       const { workspaceId, owner } = await withToken(slack);
       const agentId = await agent(workspaceId);
-      const created = await apps.createAgentAppAsOperator(
-        workspaceId,
-        agentId,
-        {
-          replace_uncertain: false,
-        },
-      );
+      const created = await apps.createAgentApp(owner.principal, agentId, {
+        replace_uncertain: false,
+      });
       const deleted = await apps.deleteApp(
         owner.principal,
         workspaceId,

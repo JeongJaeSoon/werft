@@ -237,8 +237,6 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "egress_bundle_places",
     "egress_bundles",
     "egress_cas",
-    "env_variable_grants",
-    "env_variables",
     "extension_attachments",
     "extension_bundles",
     "github_apps",

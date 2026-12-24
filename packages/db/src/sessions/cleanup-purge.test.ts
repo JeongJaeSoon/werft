@@ -108,8 +108,7 @@ async function closedSession(): Promise<Seeded> {
       last_turn_at = now() - interval '44 days',
       updated_at = now() - interval '44 days',
       title = ${words}, claude_session_id = ${words},
-      task_request = ${JSON.stringify({ text: words })}::jsonb,
-      env_start = ${JSON.stringify({ NOTE: words })}::jsonb
+      task_request = ${JSON.stringify({ text: words })}::jsonb
     WHERE id = ${sessionId}::uuid`);
   const [turn] = rowsOf<{ id: number }>(
     await db.execute(sql`
@@ -1038,7 +1037,7 @@ describe("the rows of a purged session", () => {
     expect(
       rowsOf(
         await db.execute(sql`
-          SELECT title, claude_session_id, task_request, env_start,
+          SELECT title, claude_session_id, task_request,
             runtime_spec, spec_source, spec_source_digest, spec_digest,
             platform_prompt, checkpoint_revision, owner_id, model,
             cost_usd::text, admission_state, repository_mode,
@@ -1050,7 +1049,6 @@ describe("the rows of a purged session", () => {
         title: null,
         claude_session_id: null,
         task_request: null,
-        env_start: null,
         runtime_spec: null,
         spec_source: null,
         spec_source_digest: null,

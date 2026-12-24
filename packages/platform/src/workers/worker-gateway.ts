@@ -647,7 +647,7 @@ export function createWorkerGateway(
         slug: string;
         apiBase: string;
       }) => Promise<string | null>;
-      // Pins an unpinned primary repository at claim (decision D11). Absent,
+      // Pins an unpinned primary repository at claim. Absent,
       // such a session's commits keep the image's author.
       commitPin?: {
         resolver: Pick<GitHubConnectionResolver, "resolve">;
@@ -669,8 +669,8 @@ export function createWorkerGateway(
   const { work, catalog, checkpoints, pending, neutralize } = deps;
 
   // Only a primary repository on a console App: the App it is pinned to
-  // pushes and opens its pull requests, so that App's bot wrote the commits
-  // (decision D11). Undefined leaves the field off the claim; null tells the
+  // pushes and opens its pull requests, so that App's bot wrote the commits.
+  // Undefined leaves the field off the claim; null tells the
   // worker to use the image's author.
   async function gitAuthorOf(
     attribution: (typeof deps)["attribution"],

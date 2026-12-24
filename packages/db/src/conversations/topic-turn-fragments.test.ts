@@ -24,11 +24,11 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import {
   createPostgresSlackSourceMarkStore,
   purgeUnknownSlackSourceMarks,
 } from "../surface/slack-source-marks.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
@@ -387,12 +387,7 @@ describe("topic turn fragments", () => {
     expect(await answersIn()).toEqual(["kept"]);
 
     expect(await source().recordsDeletedAt(ref())).toBeNull();
-    expect(
-      await deleteConversationRecords(db, {
-        conversationId,
-        by: `${personId}@example.invalid`,
-      }),
-    ).toMatchObject({ outcome: "deleted" });
+    await removeAllRecords(db, conversationId);
     expect(await answersIn()).toEqual([]);
     // What a live session that held those turns is dropped by.
     expect(await source().recordsDeletedAt(ref())).toBeInstanceOf(Date);

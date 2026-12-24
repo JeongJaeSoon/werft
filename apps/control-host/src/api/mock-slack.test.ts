@@ -298,15 +298,9 @@ describe("fake Slack Web API", () => {
     expect(order).toEqual(["held, 1 call taken", "let go", "answered"]);
   });
 
-  test("beside the mock IdP, its own bot still answers auth.test", async () => {
+  test("on the mock IdP's port, a config token handed out over HTTP is taken", async () => {
     const idp = await startMockSlackOidc({ webApi: createFakeSlackWebApi() });
     try {
-      const answer = await post(
-        `${idp.listenUrl}/api/auth.test`,
-        {},
-        "mock-bot-token",
-      );
-      expect(answer).toMatchObject({ ok: true, user_id: "U0MOCKBOT" });
       const minted = (await (
         await fetch(`${idp.listenUrl}/fake/config-tokens`, { method: "POST" })
       ).json()) as { refresh_token: string };

@@ -29,6 +29,7 @@ import {
   unknownBudgetByAccount,
 } from "@werft-ai/db";
 import { withAdminTeam } from "@werft-ai/db/testing/fixture-agent";
+import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import {
   admitsBudgetReserve,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
@@ -436,22 +437,24 @@ describe("reservations of unknown end of an ended turn", () => {
       const userId = crypto.randomUUID();
       const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
       const token = CONVERSATION_TURN_PERMIT_TOKEN_PREFIX + crypto.randomUUID();
-      const permit = await store().issueTurnPermitAtomic({
-        turnId,
-        tokenHash: hashConversationCallToken(token),
-        workspaceId,
-        agentId,
-        conversationId,
-        topicId,
-        requester: { kind: "user", id: userId },
-        releaseId: null,
-        root: { kind: "user", userId },
-        connectionId: CONNECTION,
-        path: "/v1/messages",
-        ...LIMITS,
-        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
-        ttlMs: 180_000,
-      });
+      const permit = await issueTurnPermit(
+        db,
+        {
+          turnId,
+          tokenHash: hashConversationCallToken(token),
+          workspaceId,
+          agentId,
+          conversationId,
+          topicId,
+          releaseId: null,
+          connectionId: CONNECTION,
+          path: "/v1/messages",
+          ...LIMITS,
+          callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+          ttlMs: 180_000,
+        },
+        { kind: "user", userId },
+      );
       expect(permit.outcome).toBe("issued");
       const callId: ConversationCallId = conversationCallIdSchema.parse(
         crypto.randomUUID(),

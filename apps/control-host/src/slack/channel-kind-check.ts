@@ -144,20 +144,13 @@ export function slackChannelKindCheck(deps: {
     const place = run.queue.shift() as ChannelSessionPlace;
     state.askedAt = now();
     try {
-      const { changed, unconfirmed, noInstall } = await followChannelKind(
-        bindings,
-        place,
-        {
-          kindOf,
-          ref: { run_id: run.id },
-          reason: "daily_channel_kind_check",
-          by: "scheduled_check",
-          // Members are not read here: who loses the sessions is not counted.
-          peopleLosing: null,
-        },
-      );
-      // With no install Slack was not asked, whether or not it was narrowed.
-      if (unconfirmed !== null || noInstall !== null) run.unconfirmed += 1;
+      const { changed, asked } = await followChannelKind(bindings, place, {
+        kindOf,
+        ref: { run_id: run.id },
+        reason: "daily_channel_kind_check",
+        by: "scheduled_check",
+      });
+      if (!asked) run.unconfirmed += 1;
       run.sessionsMoved += changed?.moves.length ?? 0;
       if (changed !== null && changed.binding !== "unchanged") {
         run.bindingsChanged += 1;

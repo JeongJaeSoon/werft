@@ -60,6 +60,7 @@ import {
   TEST_MODEL,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
+import { issueTurnPermit } from "../testing/turn-permit.ts";
 import { createPostgresWorkspaceEmergencyStopStore } from "./workspace-emergency-stop.ts";
 
 // An emergency stop of a whole workspace by one of its admins: every open
@@ -375,9 +376,7 @@ async function channelOf(
   const permit = hashConversationCallToken(randomUUID());
   const operatorTurn = async (tokenHash = permit) => {
     const turnId = conversationTurnIdSchema.parse(randomUUID());
-    const issued = await createPostgresConversationCalls(
-      db,
-    ).issueTurnPermitAtomic({
+    const issued = await issueTurnPermit(db, {
       turnId,
       tokenHash,
       workspaceId: w.workspaceId,
@@ -392,8 +391,6 @@ async function channelOf(
       maxRequestBytes: 4_096,
       callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
       ttlMs: 180_000,
-      requester: { kind: "operator", id: "ops@host" },
-      root: { kind: "key", keyKind: "operator", createdByUserId: null },
     });
     return issued.outcome;
   };
@@ -633,10 +630,9 @@ describe("an admin stops the whole workspace", () => {
       ),
     ).toEqual([[requestId, "workspace_emergency_stopped"]]);
 
-    // Answered as its agent's stop's tests answer: the session's owner.
     const answer = () =>
       display.answerAtomic({
-        principal: { ...OWNER, requestId: randomUUID() },
+        principal: { ...w.admin, ownerId: OWNER.ownerId },
         sessionId: worker.sessionId,
         idempotencyKey: randomUUID(),
         payloadHash: randomUUID(),

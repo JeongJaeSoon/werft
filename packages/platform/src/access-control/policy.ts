@@ -253,8 +253,8 @@ function authorityScopes(reading: {
   return [...principal.scopes];
 }
 
-// A personal key looks as its creator; an agent key, or a key from before
-// workspaces, is no member and looks as itself.
+// A personal key looks as its creator; an agent key is no member and looks as
+// itself.
 function viewerOf(reading: {
   principal: AuthenticatedPrincipal;
   keyCreator?: { userId: string };
@@ -403,9 +403,6 @@ export function createAuthorizationPolicy(
     workspaceId: string,
     sessionId: string,
   ): Promise<"ok" | "role" | "self_approval"> {
-    // A caller from before workspaces (a legacy key) has no members beside it
-    // to answer for, nor another key to approve instead.
-    if (reading.principal.workspace_id === null) return "ok";
     const viewer = viewerOf(reading);
     const same = (a: string | null, b: string | null) =>
       a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
@@ -457,9 +454,7 @@ export function createAuthorizationPolicy(
   }
   // A tool permission or question card, by the approver table. Only a
   // signed-in person answers one: a key, personal or an agent's, never does,
-  // and the key that made the session is told so with its own reason. A
-  // caller with no workspace is no person of one, so this table does not
-  // judge it.
+  // and the key that made the session is told so with its own reason.
   async function mayApprove(
     reading: Extract<IdentityReading, { status: "ok" }>,
     outsider: OutsiderStanding,
@@ -471,7 +466,6 @@ export function createAuthorizationPolicy(
     "ok" | "role" | "self_approval" | "not_found" | "member_approval_only"
   > {
     const { principal } = reading;
-    if (principal.workspace_id === null) return "ok";
     if (principal.kind !== "user") {
       if (principal.kind === "api_key") {
         const origin = await sessions.originOf(workspaceId, sessionId);
@@ -1063,7 +1057,6 @@ export function createAuthorizationPolicy(
     // the agent theirs.
     const judgesUse =
       action === "session.submit" &&
-      principal.workspace_id !== null &&
       (resource.release_id !== undefined || resource.id !== null);
     // A start on web, api and Slack alike. An agent key is inside its own
     // agent, the only one the ceiling above lets it reach. A Slack start on an
@@ -1237,15 +1230,7 @@ export function createAuthorizationPolicy(
           return none;
         }
         const { principal } = reading;
-        // As mayApprove: an operator from before workspaces answers, within
-        // its key's agent if it has one; no other key ever does.
-        if (principal.workspace_id === null) {
-          const keyAgent = reading.keyAgentId?.toLowerCase();
-          return places.map(
-            (at) =>
-              keyAgent === undefined || at.agentId?.toLowerCase() === keyAgent,
-          );
-        }
+        // As mayApprove: no key ever answers.
         if (principal.kind !== "user") return none;
         // A place does not say which public channel it is: one at a time.
         const outsider = await outsiderOf(reading, subject.surface);
@@ -1312,7 +1297,6 @@ export function createAuthorizationPolicy(
       });
       if (
         reading.status !== "ok" ||
-        reading.principal.workspace_id === null ||
         ownerScope !== ownerScopeOf(reading.principal)
       ) {
         return null;

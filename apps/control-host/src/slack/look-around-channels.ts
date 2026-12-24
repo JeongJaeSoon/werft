@@ -35,9 +35,9 @@ import {
 } from "@werft-ai/platform";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import {
-  OPERATOR_TURN_MAX_REQUEST_BYTES,
-  OPERATOR_TURN_MAX_TOKENS,
-  OPERATOR_TURN_TAKE_MS,
+  TURN_MAX_REQUEST_BYTES,
+  TURN_MAX_TOKENS,
+  TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
 
 const isSkip = (reason: string): reason is LookAroundChannelSkip =>
@@ -147,9 +147,9 @@ export function createLookAroundChannelWakes(deps: {
       releaseId: release.id,
       connectionId: release.connection_id,
       model,
-      maxTokens: OPERATOR_TURN_MAX_TOKENS,
-      maxRequestBytes: OPERATOR_TURN_MAX_REQUEST_BYTES,
-      ttlMs: OPERATOR_TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
+      maxTokens: TURN_MAX_TOKENS,
+      maxRequestBytes: TURN_MAX_REQUEST_BYTES,
+      ttlMs: TURN_TAKE_MS + CONVERSATION_TURN_LEASE_MS,
       // No judgment and no post stand behind it: the write above reads none.
       topicId: "" as ConversationTopicId,
       judgmentId: "" as ConversationJudgmentId,
@@ -179,7 +179,7 @@ export function createLookAroundChannelWakes(deps: {
             endpoint: connection.provider.endpoint,
             auth: { kind: "egress_token", token: issued.token },
           },
-          call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
+          call: { max_tokens: TURN_MAX_TOKENS },
           input: { id: inputId, text },
           fresh_input: {
             id: conversationInputIdSchema.parse(crypto.randomUUID()),
@@ -194,7 +194,7 @@ export function createLookAroundChannelWakes(deps: {
           // No one waits on it.
           priorityClass: "scheduled",
           requester: { kind: "agent", id: agentId },
-          takeBy: new Date(at.getTime() + OPERATOR_TURN_TAKE_MS),
+          takeBy: new Date(at.getTime() + TURN_TAKE_MS),
           now: at,
           leaseBy: new Date(channel.createdAt + LOOK_AROUND_CHANNEL_OPEN_MS),
         },

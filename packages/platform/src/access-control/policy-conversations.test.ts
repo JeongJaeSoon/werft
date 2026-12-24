@@ -639,7 +639,7 @@ describe("every conversation decision", () => {
     );
   });
 
-  test("refuses every API key, personal or the agent's (decision 44)", async () => {
+  test("refuses every API key, personal or the agent's", async () => {
     const key = (
       creator: Who | null,
     ): { subject: AuthorizationSubject; identity: IdentityReader } => {
@@ -948,7 +948,7 @@ describe("task.spawn on Slack", () => {
     }
   });
 
-  test("refuses a key, and a bot that stands in for its agent (decision 44)", async () => {
+  test("refuses a key, and a bot that stands in for its agent", async () => {
     const key: Principal = {
       kind: "api_key",
       id: "019a0000-0000-7000-8000-0000000000f1",

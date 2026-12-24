@@ -679,14 +679,14 @@ describe("session writes under a stopped installation", () => {
           pins: null,
         });
         const sessionId = "11111111-1111-4111-8111-111111111111";
-        const ownerId = "owner-a";
+        const ownerId = crypto.randomUUID();
         const caller = testCaller(ownerId);
         const actor = {
           principal: {
             kind: "api_key" as const,
             id: "key",
             owner_id: ownerId,
-            workspace_id: null,
+            workspace_id: ownerId,
             scopes: ["sessions:write" as const],
           },
           ownerId,

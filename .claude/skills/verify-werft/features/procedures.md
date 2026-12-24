@@ -868,34 +868,34 @@ grep -E '\((pass|fail|skip)\)' "$EVIDENCE/ci-<job>.log" | grep -F '<test name>'
 
 ## P-CONVERSATION-RUNTIME — 대화 런타임의 턴 하나
 
-전제: mock Slack run에 런타임 overlay를 더해 띄운다. `up.sh infra/compose.mock-slack.yml infra/compose.conversation-runtime.yml`(P-SLACK-SETUP처럼 버리는 `PLATFORM_SECRET_KEY`를 같은 호출에서 준다). doctor 목록에 `conversation-runtime running healthy`가 있어야 한다. P-SLACK-SETUP까지 끝낸 뒤, owner의 Slack 사람(`U0MOCK`)을 잇고(P-A0의 `a0_link owner U0MOCK`), 채널 하나를 만들어 binding `on`으로 켜고, 멘션 하나를 보낸다. 그 멘션이 대화와 주제 행을 만든다. 운영자 명령은 그 둘의 id를 받는다. DB는 읽기만 한다. 런타임 컨테이너의 환경을 읽는 probe는 쓰지 않는다(agent-guard가 막는다).
+전제: mock Slack run에 런타임 overlay를 더해 띄운다. `up.sh infra/compose.mock-slack.yml infra/compose.conversation-runtime.yml`(P-SLACK-SETUP처럼 버리는 `PLATFORM_SECRET_KEY`를 같은 호출에서 준다). doctor 목록에 `conversation-runtime running healthy`가 있어야 한다. P-SLACK-SETUP까지 끝낸 뒤, owner의 Slack 사람(`U0MOCK`)을 잇고(P-A0의 `a0_link owner U0MOCK`), 채널 하나를 만들어 binding `on`으로 켜고, 대화 스위치를 `on`까지 올린 뒤 멘션 하나를 보낸다. DB는 읽기만 한다. 런타임 컨테이너의 환경을 읽는 probe는 쓰지 않는다(agent-guard가 막는다).
 
 ```sh
-# Actor: stack operator. a0_mock·a0_val·a0_sql은 P-A0의 것.
+# Actor: stack operator. a0_event·a0_mock·a0_sql은 P-A0의 것.
 PUB=$(a0_mock /fake/channels "$(jq -nc --arg app "$APP" '{app_id:$app, channels:[{name:"t2-runtime", bot_member:true, user_ids:["U0MOCK"]}]}')" | jq -r '.channels[0].id')
 ap_as owner
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$PUB\",\"mode\":\"on\",\"home\":true}"
-node "$U" "$RUN" slack-event "$AID" mention "$PUB" 2
-a0_val "select c.id, t.id from conversations c join conversation_topics t on t.conversation_id=c.id where c.agent_id='$AID'"   # CID|TOPIC을 ids.sh에 적는다
-ap_compose exec -T api bun run apps/control-host/src/cli/conversation-turn.ts --workspace "$WS" --agent "$AID" --conversation "$CID" --topic "$TOPIC" --text 'GATE-SPEC {"id":"t2-verify","steps":[],"final":"conversation runtime verify"}'; echo "exit=$?"
+ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | tail -1
+ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"on"}' | tail -1
+a0_event "$AID" mention "$PUB" 2 "" 'GATE-SPEC {"id":"t2-verify","steps":[{"tool":"mcp__conversation__reply","input":{"body":"conversation runtime verify","reason":"asked directly"}}],"final":"done"}'
+a0_settle; sleep 5
 ap_compose logs --no-log-prefix conversation-runtime | grep conversation_turn
-ap_compose logs --no-log-prefix api | grep "Operator conversation turn"
-a0_sql "select root_kind, requester_user_id, call_class, call_key, attempt, state, tokens, conversation_turn_id from conversation_calls"
-a0_sql "select origin, state, requester_kind from conversation_turns where origin = 'm2'"
-a0_sql "select calls, refusal, expires_at > now() as live from conversation_turn_permits"
+a0_sql "select root_kind, requester_user_id, call_class, call_key, attempt, state, conversation_turn_id from conversation_calls"
+a0_sql "select id, origin, state, requester_kind, decision, answer_text from conversation_turns where origin = 'm2'"
+a0_sql "select calls, tool_calls, refusal from conversation_turn_permits"
 ap_compose exec -T api bun -e 'const r = await fetch("http://fake-messages:4011/requests?spec=t2-verify"); console.log(await r.text())'
 ap_compose logs --no-log-prefix egress-proxy | grep conversation_call_id
 docker inspect "$(ap_compose ps -q conversation-runtime)" --format 'readonly={{.HostConfig.ReadonlyRootfs}} mounts={{len .Mounts}} networks={{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'
 ap_compose exec -T conversation-runtime sh -c 'ls -A /conversation | wc -l'
 ```
 
-기대: 명령은 `{"outcome":"ended",…,"turn":{"outcome":"completed","text":"conversation runtime verify"},"recorded":"no_decision"}`와 exit 0. 턴에는 도구가 실리므로 fake 모델은 `CALL-SPEC`(도구 없는 호출용)을 읽지 않고 `GATE-SPEC`을 읽는다. 런타임 로그는 `conversation_turn.started`·`ended`(`outcome:"completed"`)·`reported`(`reported:"recorded"`) 세 줄이고 id만 있다(입력·답·토큰 없음). API 로그 한 줄에 `operator_user`·`operator_host`와 `turn_outcome:"completed"`. 원장은 턴의 provider 호출마다 한 줄이고(fake 모델 턴은 한 줄), 줄마다 proxy가 그 요청을 물을 때 예약되어 따로 정산된다: `root_kind` `key`, `requester_user_id` 비어 있음, `call_class` `m2`, `call_key` `operator-<turn id>:m2`, `attempt`는 턴 안 호출 순번(1부터), `state` `settled`, `conversation_turn_id`는 명령이 출력한 `turn_id`. 턴 줄은 `m2`·`no_decision`·`operator`, 허가 줄은 `calls`가 원장 줄 수와 같고 `refusal` 비어 있음. 운영자 턴은 `call_key`의 `operator-` 접두어로 다른 호출과 갈린다. fake 모델 기록은 `spec_id:"t2-verify"` 한 건이고, `tools`는 `mcp__conversation__`의 여덟 개(읽기 넷과 결정 넷)뿐이다. proxy 로그는 `purpose:"provider"`와 그 호출 id, status 200. inspect는 `readonly=true mounts=0`이고 network는 `…_conversation-runtime` 하나다. 주제 디렉터리는 1개다. 주제 세션이 10분 동안 살아 있기 때문이다.
+기대: 턴에는 도구가 실리므로 fake 모델은 `CALL-SPEC`(도구 없는 호출용)을 읽지 않고 `GATE-SPEC`을 읽는다. 런타임 로그는 `conversation_turn.started`·`ended`(`outcome:"completed"`)·`reported`(`reported:"recorded"`) 세 줄이고 id만 있다(입력·답·토큰 없음). 원장은 턴의 provider 호출마다 한 줄이고(이 대본은 결정 하나와 마무리로 두 줄), 줄마다 proxy가 그 요청을 물을 때 예약되어 따로 정산된다: `root_kind` `user`, `requester_user_id`는 연결한 owner, `call_class` `m2`, `call_key` `<turn id>:m2`, `attempt`는 턴 안 호출 순번(1부터), `state` `settled`. 턴 줄은 `m2`·`decided`·`user`·`reply`·`conversation runtime verify`, 허가 줄은 `calls`가 원장 줄 수와 같고 `tool_calls` 1, `refusal` 비어 있음. fake 모델 기록은 `spec_id:"t2-verify"` 두 건(`step` 0, 1)이고, `tools`는 모두 `mcp__conversation__`로 시작한다. proxy 로그는 `purpose:"provider"`와 그 호출 id, status 200. inspect는 `readonly=true mounts=1`(등록 소켓)이고 network는 `…_conversation-runtime` 하나다. 주제 디렉터리는 1개다. 주제 세션이 10분 동안 살아 있기 때문이다.
 
 같은 주제로 10분 안에 턴을 더 보내면 같은 엔진에서 이어진다. 런타임 안 `/proc/*/status`의 `claude` pid가 턴 사이에 그대로이고, proxy 로그에는 턴마다 자기 호출 id로 status 200이 한 줄씩 남는다. 세션이 본 멘션을 지우고(`slack-event "$AID" delete "$PUB" 2 0`) 턴을 보내면 새 pid로 시작한다. `ap_compose restart conversation-runtime` 뒤에는 주제 디렉터리 0개, `claude` 프로세스 없음이고 다음 턴은 `completed`다. fake 모델 기록(`/requests`)에는 메시지 본문이 없어서 새 세션의 첫 요청 내용은 여기서 보지 못한다. 그것은 `tests/conversation-runtime-flow.test.ts`가 본다.
 
-결정 도구는 `GATE-SPEC`의 `steps`로 부른다(예: `{"tool":"mcp__conversation__reply","input":{"body":"…","reason":"…"}}`, 그 뒤 `final`). 명령의 `recorded`가 `decided`이고, 턴 행에 `decision`·`decision_reason`이 남으며 `answer_text`는 reply의 본문일 때만 채워진다. 결정 뒤에도 턴은 `completed`로 끝난다. permit이 decided 턴의 provider 호출을 받기 때문이다. `slack_outbox`·`sessions`·`turns` 줄 수는 그대로다(a1). 없는 task id의 `route_to_task`는 거절되어 `no_decision`이다. 같은 턴의 두 번째 결정과 결정 뒤의 읽기 도구는 거절되며, 둘 다 `conversation_turn_permits.tool_calls`에 더해지지 않는다. 읽은 글이 지워진 턴은 `voided_by_delete`다. mock 스레드는 bot이 쓴 글만 알므로 `a0_mock /fake/threads`로 U0MOCK 답글(`1792800005.000001`)을 심는다. 그다음 `read_thread` 뒤의 결정 step에 `delayMs`를 주고, 그사이 `slack-event "$AID" delete "$PUB" 5 2`로 지운다. 그 턴의 엔진은 마지막 provider 호출이 거절되어 `failed`(`api_error`, exit 3)로 끝나고, 기록은 `voided_by_delete`다.
+결정 도구는 `GATE-SPEC`의 `steps`로 부른다(예: `{"tool":"mcp__conversation__reply","input":{"body":"…","reason":"…"}}`, 그 뒤 `final`). 턴 행에 `decision`·`decision_reason`이 남으며 `answer_text`는 reply의 본문일 때만 채워진다. 결정 뒤에도 턴은 `completed`로 끝난다. permit이 decided 턴의 provider 호출을 받기 때문이다. 없는 task id의 `route_to_task`는 거절되어 `no_decision`이다. 같은 턴의 두 번째 결정과 결정 뒤의 읽기 도구는 거절되며, 둘 다 `conversation_turn_permits.tool_calls`에 더해지지 않는다. 읽은 글이 지워진 턴은 `voided_by_delete`다. mock 스레드는 bot이 쓴 글만 알므로 `a0_mock /fake/threads`로 U0MOCK 답글(`1792800005.000001`)을 심는다. 그다음 `read_thread` 뒤의 결정 step에 `delayMs`를 주고, 그사이 `slack-event "$AID" delete "$PUB" 5 2`로 지운다. 그 턴의 엔진은 마지막 provider 호출이 거절되어 `failed`(`api_error`)로 끝나고, 기록은 `voided_by_delete`다.
 
-런타임을 끄면 거절된다. `ap_compose stop conversation-runtime` 뒤 45초(런타임이 묻는 간격의 두 배)를 기다려 같은 명령을 돌리면 `{"outcome":"no_runtime"}`와 exit 3이고 원장 줄 수는 그대로다. overlay 없이 띄운 run에서는 exit 4("The conversation runtime is off for this API")다. 런타임 안에서 다른 서비스로 직접 가는 길이 없는 것은 `ap_compose exec -T conversation-runtime bun -e`로 `node:net` 연결을 시도해 본다: `egress-proxy:3128`·`3129`만 열리고 `api`·`postgres`·`fake-messages`는 이름이 풀리지 않는다. 소스: `apps/control-host/src/api/conversation-runtime.ts`, `apps/control-host/src/cli/conversation-turn.ts`, `apps/worker/src/conversation/`.
+런타임을 끄면 멘션은 기다린다. `ap_compose stop conversation-runtime` 뒤 새 seq로 멘션을 보내면 답이 없고 원장 줄 수는 그대로다. `ap_compose start conversation-runtime` 뒤 몇 초 안에 그 턴이 `decided`가 된다. 런타임 안에서 다른 서비스로 직접 가는 길이 없는 것은 `ap_compose exec -T conversation-runtime bun -e`로 `node:net` 연결을 시도해 본다: `egress-proxy:3128`·`3129`만 열리고 `api`·`postgres`·`fake-messages`는 이름이 풀리지 않는다. 소스: `apps/control-host/src/api/conversation-runtime.ts`, `apps/worker/src/conversation/`.
 
 ## P-WEBDM-WRITE — 웹 DM에 글 쓰기
 

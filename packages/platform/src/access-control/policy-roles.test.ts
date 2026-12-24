@@ -23,7 +23,7 @@ import {
 } from "./policy.ts";
 import { requirePermitted } from "./require-permitted.ts";
 
-// Design 4.1, the role table: one row per action, one column per subject.
+// The role table has one row per action and one column per subject.
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT_A = "019a0000-0000-7000-8000-00000000a0a1";
@@ -340,7 +340,7 @@ const TABLE: [
   ["복구 결정", "session.recover", { kind: "session", id: SESSION_A }, "oxxoo"],
 ];
 
-describe("design 4.1 role table", () => {
+describe("role table", () => {
   test("assignments affect only the named actions and the key creator's own access", async () => {
     const session = { kind: "session", id: SESSION_A } as const;
     const team = {

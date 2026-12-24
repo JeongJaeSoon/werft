@@ -1272,12 +1272,6 @@ async function channelKindChanged(
     // A conversation made below needs the agent too (its foreign key).
     const held = await lockChannelSessions(tx, place);
     await lockPlaceAgent(tx, place);
-    // Who loses each session, read before the binding or a share is written:
-    // the visibility the plan read.
-    const losing =
-      kind === "private_channel" && held.size > 0
-        ? ((await change?.peopleLosing?.(tx, [...held])) ?? null)
-        : null;
     let binding: ChannelKindChanged["binding"] = "unchanged";
     const current = UUID.test(place.installationId)
       ? await lockBinding(
@@ -1328,14 +1322,7 @@ async function channelKindChanged(
       }
     }
     await moveRevokedBindings(tx, place, kind);
-    const plan = await moveChannelSessionScope(
-      tx,
-      place,
-      kind,
-      held,
-      change,
-      losing,
-    );
+    const plan = await moveChannelSessionScope(tx, place, kind, held, change);
     const told = await tellChannelNowPublic(tx, place, current, plan, change);
     return { binding, told, ...plan };
   });

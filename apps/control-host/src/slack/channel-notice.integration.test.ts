@@ -145,7 +145,11 @@ describe(`channel notice sweep on ${ENGINE}`, () => {
       installationId,
       slackTeam,
       rollout: (rollout: "off" | "shadow") =>
-        setConversationRollout(db, { ...place, rollout, by: "operator_cli" }),
+        setConversationRollout(db, {
+          ...place,
+          rollout,
+          by: { userId: admin },
+        }),
     };
   }
   type SlackAgent = Awaited<ReturnType<typeof slackAgent>>;

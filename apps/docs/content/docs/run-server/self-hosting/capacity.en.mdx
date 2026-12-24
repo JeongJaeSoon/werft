@@ -250,7 +250,7 @@ If you still need the room, go in this order.
 
 1. In the `get pods` output above, find which session holds the room by `werft.session-id`.
 2. If the session is idle, wait for the idle worker time (default 120 seconds) to pass; the worker then goes by itself. A worker with background work left waits 30 more minutes, then stops that work and goes. It does not wait longer when only the `start` servers of a repository configuration are left.
-3. If the session is no longer needed, close it. This cannot be undone. If you cannot close it in the console, use the command in [Close a session without an API key](/run-server/self-hosting/recover#api-key-없이-세션-내리기).
+3. If the session is no longer needed, close it. This cannot be undone. If you cannot close it in the console, follow [Close a session without an API key](/run-server/self-hosting/recover#api-key-없이-세션-내리기).
 
 There is no operator command that brings down only the worker at once and keeps the session.
 
