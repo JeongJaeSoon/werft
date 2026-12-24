@@ -1311,13 +1311,24 @@ describe("UsageBasis", () => {
 });
 
 describe("OPERATIONS_MESSAGES format", () => {
-  test("토큰은 세 말 모두 시안 꼴로 쓴다: 백만부터 M 한 자리, 천부터 K", () => {
+  test("토큰은 세 말 모두 시안 꼴로 쓴다: 백만부터 M 한 자리, 천부터 K, 만보다 작으면 K도 한 자리", () => {
+    const shown = {
+      123_456_789: "123.5M",
+      1_000_000: "1.0M",
+      999_500: "1.0M",
+      999_499: "999K",
+      10_400: "10K",
+      9_960: "10K",
+      4_200: "4.2K",
+      1_000: "1K",
+      999: "999",
+      0: "0",
+    };
     for (const locale of ["ko", "en", "ja"] as const)
-      expect(
-        [123_456_789, 1_000_000, 999_500, 999_499, 1_000, 999, 0].map(
-          OPERATIONS_MESSAGES[locale].format.tokens,
-        ),
-      ).toEqual(["123.5M", "1.0M", "1.0M", "999K", "1K", "999", "0"]);
+      for (const [count, text] of Object.entries(shown))
+        expect(OPERATIONS_MESSAGES[locale].format.tokens(Number(count))).toBe(
+          text,
+        );
   });
 
   test("단가 미상 호출이 있는 비용은 세션 화면과 같은 꼴로, 없으면 금액만 쓴다", () => {

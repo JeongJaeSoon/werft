@@ -38,7 +38,7 @@ export interface OperationsFormat {
   readonly percent: (a: number, b: number) => string;
   /** A `cost_usd` string as "$1,045.48". */
   readonly usd: (amount: string | number) => string;
-  /** A token count, written the same in every language: "38.2M", "512K". */
+  /** A token count, written the same in every language: "38.2M", "512K", "4.2K". */
   readonly tokens: (n: number) => string;
   /** "2 GB", "512 MB". */
   readonly bytes: (n: number) => string;
@@ -378,7 +378,7 @@ function format(
       n >= 999_500
         ? `${(n / 1e6).toFixed(1)}M`
         : n >= 1e3
-          ? `${Math.round(n / 1e3)}K`
+          ? `${n < 1e4 ? Math.round(n / 100) / 10 : Math.round(n / 1e3)}K`
           : String(Math.round(n)),
     bytes: (n) =>
       n >= 1073741824
