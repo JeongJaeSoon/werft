@@ -153,6 +153,8 @@ describe("agent waits", () => {
         wakeCount: 0,
         wokenAt: null,
         nextCheckAt: new Date("2026-12-18T00:05:00.000Z"),
+        authorCheckAt: null,
+        authorChecks: 0,
         createdAt: NOW,
         endedAt: null,
         endReason: null,

@@ -202,6 +202,13 @@ export function unaskedTurnText(
   return { text: target.body, sources: [target.ts] };
 }
 
+/** A post this old by the time its unasked turn is made may have been answered. */
+const LATE_ANSWER_MS = 60_000;
+
+/** Ends the input of an unasked turn made that late. */
+export const LATE_ANSWER_LINE =
+  "This message was posted a while ago. Read its thread first, and give no reply if someone has answered it since or the talk has moved on.";
+
 /**
  * The speaker of M1's judgments that spoke: each made the agent's unasked turn,
  * once its rollout is on. A turn not made, but for the rollout, says why on the
@@ -216,7 +223,15 @@ export function createUnsolicitedTurnSpeaker(deps: {
 }): M1Speaker {
   return {
     async speak(spoken) {
-      const fitted = unaskedTurnText(spoken.target, spoken.context);
+      const late =
+        Date.now() - Number(spoken.target.ts) * 1000 > LATE_ANSWER_MS
+          ? `\n\n${LATE_ANSWER_LINE}`
+          : "";
+      const fitted = unaskedTurnText(
+        spoken.target,
+        spoken.context,
+        CONVERSATION_TURN_TEXT_MAX - late.length,
+      );
       const started: UnsolicitedTurnStart =
         fitted === null
           ? { outcome: "too_long" }
@@ -235,7 +250,7 @@ export function createUnsolicitedTurnSpeaker(deps: {
               teamId: spoken.teamId,
               channelId: spoken.channelId,
               target: { inputId: spoken.target.inputId, ts: spoken.target.ts },
-              text: fitted.text,
+              text: `${fitted.text}${late}`,
               sources: fitted.sources,
               ...(spoken.answerBy === undefined
                 ? {}

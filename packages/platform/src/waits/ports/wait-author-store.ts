@@ -1,7 +1,4 @@
-import type {
-  AskedAuthor,
-  AuthorStanding,
-} from "../../conversations/text-authors.ts";
+import type { AskedAuthor, AuthorStanding } from "../../conversations/index.ts";
 
 /**
  * A wait kept from going on only by writers Slack said nothing of when a turn

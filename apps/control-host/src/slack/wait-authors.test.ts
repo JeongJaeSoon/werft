@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { SlackRateLimitedError } from "@werft-ai/chat-slack";
 import type { SlackUser, WaitId } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -22,10 +23,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { slackCarriedAuthors } from "../wiring/carried-authors.ts";
-import {
-  checkWaitAuthors,
-  SlackRateLimitedError,
-} from "../wiring/chat-slack.ts";
+import { checkWaitAuthors } from "../wiring/chat-slack.ts";
 
 /**
  * A wait whose session took a post when Slack did not say who its writer is:
@@ -96,7 +94,7 @@ const ask = () =>
             calls.push(id);
             return null;
           },
-          channelInfo: async () => {
+          channelSharing: async () => {
             throw new Error("Slack did not answer");
           },
         } as Parameters<typeof slackCarriedAuthors>[0]["slack"],

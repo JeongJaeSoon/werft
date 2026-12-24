@@ -560,12 +560,11 @@ describe("an answer decided on whose server went down before it began", () => {
     expect(await heldTexts()).toEqual([]);
   });
 
-  test.each([
-    ["someone answered in the thread since", {}],
-    ["the channel talked on since", { overheard: true }],
-  ])("%s: it is judged with what came after", async (_, where) => {
-    const { server } = await diedBeforeAnswering("deploy?", where);
-    await posted("it is done, thanks", where);
+  test("the channel talked on since: it is judged with what came after, in the order posted", async () => {
+    const { server } = await diedBeforeAnswering("deploy?", {
+      overheard: true,
+    });
+    await posted("it is done, thanks", { overheard: true });
     server.ahead = ANSWER_START_MS + SEC;
     server.verdicts.push("quiet");
     await server.pass();

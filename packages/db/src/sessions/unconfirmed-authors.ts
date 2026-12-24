@@ -1,8 +1,4 @@
-import {
-  type AskedAuthor,
-  type AuthorStanding,
-  textAuthorsOf,
-} from "@werft-ai/platform";
+import { type TextAuthor, textAuthorsOf } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
@@ -11,11 +7,16 @@ import { rowsOf } from "../statement-rows.ts";
 // Writers a turn of the session took unconfirmed (`turns.text_authors`),
 // because Slack did not say then what they are.
 
+type Named = Extract<TextAuthor, { kind: "slack_user" | "bot" }>;
+type Writer = { kind: Named["kind"]; teamId: string; id: string | null };
+/** One to ask about, with the channels a bot's posts are in. */
+type AskedWriter = Writer & { channelIds: string[] };
+
 const tookUnconfirmed = (sessionId: string) => sql`
   session_id = ${sessionId}::uuid
     AND text_authors @> '[{"standing": "unknown"}]'::jsonb`;
 
-const keyOf = ({ kind, teamId, id }: Omit<AskedAuthor, "channelIds">) =>
+const keyOf = ({ kind, teamId, id }: Writer) =>
   JSON.stringify([kind, teamId, id]);
 
 /**
@@ -30,10 +31,10 @@ export async function unconfirmedAuthors(
     db: Database,
     workspaceId: string,
     sources: unknown,
-  ) => Promise<AskedAuthor[]>,
-): Promise<AskedAuthor[]> {
-  const people = new Map<string, AskedAuthor>();
-  const bots = new Map<string, AskedAuthor | null>();
+  ) => Promise<AskedWriter[]>,
+): Promise<AskedWriter[]> {
+  const people = new Map<string, AskedWriter>();
+  const bots = new Map<string, AskedWriter | null>();
   for (const turn of rowsOf<{ sources: unknown; text_authors: unknown }>(
     await db.execute(sql`
       SELECT sources, text_authors FROM ${turns}
@@ -77,11 +78,11 @@ export async function unconfirmedAuthors(
 export async function confirmTextAuthors(
   tx: Database,
   sessionId: string,
-  standings: readonly AuthorStanding[],
+  standings: readonly (Writer & Pick<Named, "standing">)[],
 ): Promise<void> {
   const known = standings.filter(({ standing }) => standing !== "unknown");
   if (known.length === 0) return;
-  const column = (of: (one: AuthorStanding) => string | null) =>
+  const column = (of: (one: (typeof known)[number]) => string | null) =>
     sql`${sql.param(known.map(of))}::text[]`;
   await tx.execute(sql`
     UPDATE ${turns} SET text_authors = (

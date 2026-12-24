@@ -13,6 +13,7 @@ import {
 import {
   createUnsolicitedTurnSpeaker,
   endMentionTurns,
+  LATE_ANSWER_LINE,
   type MentionTurnDue,
   UNASKED_REFERENCE_LINE,
   type UnsolicitedTurnRequest,
@@ -532,6 +533,20 @@ describe("createUnsolicitedTurnSpeaker", () => {
       sources: ["1.2", "1.1"],
     });
     expect(written).toEqual([]);
+  });
+
+  test("a post that waited over a minute is answered only after its thread is read as it is now", async () => {
+    const { speaker, requests } = speakerWith({ outcome: "duplicate" });
+    for (const ageMs of [30_000, 90_000]) {
+      const spoken = spokenOf();
+      spoken.target.ts = ((Date.now() - ageMs) / 1000).toFixed(6);
+      spoken.context = [];
+      await speaker.speak(spoken);
+    }
+    expect(requests.map(({ text }) => text)).toEqual([
+      "where is the doc?",
+      `where is the doc?\n\n${LATE_ANSWER_LINE}`,
+    ]);
   });
 
   test("a turn not made says why on the judgment, but for the rollout off; a duplicate, nothing", async () => {
