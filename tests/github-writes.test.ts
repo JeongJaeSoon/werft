@@ -132,6 +132,9 @@ const METHODS: {
     readPullRequest: {
       read: ({ work }, actor) => work.readPullRequest(actor, SESSION, 7),
     },
+    hasBranch: {
+      read: ({ work }, actor) => work.hasBranch(actor, SESSION, "app", "main"),
+    },
     rerun: { write: ({ work }, actor) => work.rerun(actor, SESSION, 42, {}) },
     review: {
       write: ({ work }, actor) =>
@@ -449,6 +452,11 @@ describe("what a caller writes to GitHub", () => {
       [`${ACTION}/change-request/pull-request-admin-close.ts`]: [
         "setPullRequestState",
       ],
+      // Opens what `schedule` judged and wrote down.
+      [`${ACTION}/change-request/pull-request-scheduled.ts`]: [
+        "createPullRequest",
+        "updatePullRequestBody",
+      ],
       [`${ACTION}/change-request/pull-request-service.ts`]: [
         "createPullRequest",
         "mergePullRequest",
@@ -463,6 +471,7 @@ describe("what a caller writes to GitHub", () => {
       ],
     });
     expect(granted.sort()).toEqual([
+      `${ACTION}/change-request/pull-request-scheduled.ts`,
       `${ACTION}/change-request/pull-request-service.ts`,
       // Pushes what a push request or a session's own git push holds, each
       // judged before it is sent.

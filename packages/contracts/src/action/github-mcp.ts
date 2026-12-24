@@ -175,6 +175,8 @@ export const LISTED_REPOSITORY_STATUS_VALUES = [
 export const REPOSITORY_ATTACH_REFUSAL_VALUES = [
   "repository_not_allowed",
   "allowed_in_newer_release",
+  // Not the repository the call says the person named.
+  "not_the_requested_repository",
 ] as const;
 export type RepositoryAttachRefusal =
   (typeof REPOSITORY_ATTACH_REFUSAL_VALUES)[number];
@@ -297,6 +299,13 @@ export const waitedRepositoryAttachmentSchema =
   repositoryAttachmentSchema.safeExtend({
     final: z.boolean(),
     repository_instructions: z.string().optional(),
+    /**
+     * Whether GitHub has the call's `requested_branch`; null when it could
+     * not be read. Absent until the repository is attached.
+     */
+    requested_branch: z
+      .object({ name: z.string(), exists: z.boolean().nullable() })
+      .optional(),
   });
 
 /**
@@ -793,13 +802,15 @@ export const GITHUB_MCP_TOOLS = {
     actionClass: "repository.read",
     writesAtOnce: false,
     forAnyRequester: true,
-    description: `List the repositories this session works with, ${LIST_REPOSITORIES_LIMIT_DEFAULT} a page (\`limit\` 1 to ${LIST_REPOSITORIES_LIMIT_MAX}): the one named when the session was created, and those the agent's settings allow it to attach. Listing fetches nothing and changes nothing. \`status\` is \`attached\` (the platform lists it as added to the session; \`remote\` is the git remote name it was given, \`origin\` for the repository named when the session was created), \`pending\` or \`failed\` (its fetch is running, or ended with an error; \`failure\` \`restore_failed\` means it could not be fetched again at \`commit\`, the commit this session recorded for it, so the session no longer fetches it, and attaching it again fetches the branch's current tip), \`not_attached\` (allowed, not added yet), \`allowed_in_newer_release\` (only the agent's newer settings allow it, not the ones this turn runs on) or \`revoked\` (it was added, but the agent's settings no longer allow it; its working copy stays, and it has no \`remote\`). \`next_cursor\` is non-null when more follow; \`cursor\` takes it for the next page. \`query\` keeps those whose id or name contains it. Each repository's \`meaning\` is its status in plain words.`,
+    description: `List the repositories this session works with, ${LIST_REPOSITORIES_LIMIT_DEFAULT} a page (\`limit\` 1 to ${LIST_REPOSITORIES_LIMIT_MAX}): the one named when the session was created, and those the agent's settings allow it to attach. Listing fetches nothing and changes nothing. \`status\` is \`attached\` (the platform lists it as added to the session; \`remote\` is the git remote name it was given, \`origin\` for the repository named when the session was created), \`pending\` or \`failed\` (its fetch is running, or ended with an error; \`failure\` \`restore_failed\` means it could not be fetched again at \`commit\`, the commit this session recorded for it, so the session no longer fetches it, and attaching it again fetches the branch's current tip), \`not_attached\` (allowed, not added yet), \`allowed_in_newer_release\` (only the agent's newer settings allow it, not the ones this turn runs on) or \`revoked\` (it was added, but the agent's settings no longer allow it; its working copy stays, and it has no \`remote\`). \`next_cursor\` is non-null when more follow; \`cursor\` takes it for the next page. \`query\` keeps those whose id or name contains it. A repository that is not listed cannot be used in this session; whether there is one of that name is not said. Each repository's \`meaning\` is its status in plain words.`,
     refusals: GITHUB_WORK_REFUSALS,
   },
   attach_repository: {
     arguments: z
       .object({
         repository_id: z.string().min(1).max(128),
+        requested_repository: z.string().min(1).max(256).optional(),
+        requested_branch: z.string().min(1).max(255).optional(),
         wait_seconds: waitSecondsSchema,
       })
       .strict(),
@@ -808,12 +819,8 @@ export const GITHUB_MCP_TOOLS = {
     actionClass: "repository.read",
     writesAtOnce: false,
     forAnyRequester: true,
-    description: `Attach one allowed repository to the session as a git remote named \`repository_id\`, with its default branch fetched to \`<repository_id>/<branch>\`. A session has no repository in its workspace until one is attached (or was named when the session was created). A new attach is recorded on the session; a repository already attached, or the session's own, is answered as attached with nothing new recorded. One \`list_repositories\` shows as \`restore_failed\` is fetched anew, at the branch's current tip. It is meant for a repository whose code the task reads or changes, and \`list_repositories\` needs no attach. \`status\` is \`pending\` while the fetch runs. \`wait_seconds\` (0 to ${GITHUB_MCP_WAIT_SECONDS_MAX}, default 0) holds the answer until the fetch ends or the seconds have passed; \`final\` is false when the fetch was still running at the end of the wait. Attaching an attached repository changes nothing, so a repeat with the same arguments is safe. A failure that comes from the connection (an \`upstream connection failed\` answer, or HTTP 502 or 503) is transient and says nothing about the repository; \`repository_not_allowed\` is a refusal by the agent's settings, not a connection failure. The fetch leaves no working tree, so Read, Glob and Grep cannot see the repository; it is read with Bash, for example \`git ls-tree -r <repository_id>/<branch>\`, \`git show <repository_id>/<branch>:<path>\` or \`git grep <pattern> <repository_id>/<branch>\`. A session without Bash can attach a repository but cannot read it. A change to it is committed in the workspace itself, on a branch such as one made with \`git switch -c <branch> <repository_id>/<branch>\`. A git worktree or clone is not part of what a push or checkpoint holds: one outside the workspace is left out, and one inside it that git does not ignore is a nested repository the checkpoint refuses. The answer's \`repository_instructions\` is written by Werft, not fetched from the repository: its Repository setup block, when there is one, lists commands that Werft asks to have run, every due one before the request goes on, even one the request does not seem to need, under the usual permission and approval rules. The command lines inside it come from the repository.`,
-    refusals: [
-      ...GITHUB_WORK_REFUSALS,
-      "repository_not_allowed",
-      "allowed_in_newer_release",
-    ],
+    description: `Attach one allowed repository to the session as a git remote named \`repository_id\`, with its default branch fetched to \`<repository_id>/<branch>\`. A session has no repository in its workspace until one is attached (or was named when the session was created). A new attach is recorded on the session; a repository already attached, or the session's own, is answered as attached with nothing new recorded. \`requested_repository\` is the repository's name as the person wrote it, given whenever they wrote one: when \`repository_id\` is another repository, the call is refused with \`not_the_requested_repository\` and attaches nothing, and is made again only once the person has said that they mean it. \`requested_branch\` is the branch they named to work on: once the repository is attached, the answer's \`requested_branch\` says whether GitHub has it (\`exists\` true, false, or null when that could not be read). One that exists is fetched with \`git fetch <repository_id> <branch>:refs/remotes/<repository_id>/<branch>\` and worked on from there; one that does not is not made in its place unless the person asked for a new branch. One \`list_repositories\` shows as \`restore_failed\` is fetched anew, at the branch's current tip. It is meant for a repository whose code the task reads or changes, and \`list_repositories\` needs no attach. \`status\` is \`pending\` while the fetch runs. \`wait_seconds\` (0 to ${GITHUB_MCP_WAIT_SECONDS_MAX}, default 0) holds the answer until the fetch ends or the seconds have passed; \`final\` is false when the fetch was still running at the end of the wait. Attaching an attached repository changes nothing, so a repeat with the same arguments is safe. A failure that comes from the connection (an \`upstream connection failed\` answer, or HTTP 502 or 503) is transient and says nothing about the repository; \`repository_not_allowed\` is a refusal by the agent's settings, not a connection failure, and is the same whether or not there is such a repository. The fetch leaves no working tree, so Read, Glob and Grep cannot see the repository; it is read with Bash, for example \`git ls-tree -r <repository_id>/<branch>\`, \`git show <repository_id>/<branch>:<path>\` or \`git grep <pattern> <repository_id>/<branch>\`. A session without Bash can attach a repository but cannot read it. A change to it is committed in the workspace itself, on a branch such as one made with \`git switch -c <branch> <repository_id>/<branch>\`. A git worktree or clone is not part of what a push or checkpoint holds: one outside the workspace is left out, and one inside it that git does not ignore is a nested repository the checkpoint refuses. The answer's \`repository_instructions\` is written by Werft, not fetched from the repository: its Repository setup block, when there is one, lists commands that Werft asks to have run, every due one before the request goes on, even one the request does not seem to need, under the usual permission and approval rules. The command lines inside it come from the repository.`,
+    refusals: [...GITHUB_WORK_REFUSALS, ...REPOSITORY_ATTACH_REFUSAL_VALUES],
   },
 } as const satisfies Record<string, GitHubMcpToolDefinition>;
 

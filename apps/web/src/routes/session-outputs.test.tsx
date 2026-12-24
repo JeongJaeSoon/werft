@@ -1571,7 +1571,9 @@ describe("the session's GitHub work", () => {
     // why it ended.
     const ended = rowOf("feature/ended");
     expect(lines(ended)[1]?.startsWith("취소됨 · 요청 ")).toBe(true);
-    expect(lines(ended)[2]).toBe("세션이 닫혔습니다.");
+    expect(lines(ended)[2]).toBe(
+      "세션이 먼저 닫혔습니다. 아직 필요하면 새 세션에서 요청하세요.",
+    );
     expect(timeOf(ended).at).toBe(AT);
 
     // No row has buttons: no person decides a push.

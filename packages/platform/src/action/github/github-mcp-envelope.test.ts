@@ -232,6 +232,7 @@ function server(
         ],
         truncated: false,
       }),
+      hasBranch: answer(true),
       readPullRequest: async () => {
         throw new Error("the sample reads by push request");
       },

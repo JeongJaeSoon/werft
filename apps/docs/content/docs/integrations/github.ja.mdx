@@ -234,6 +234,8 @@ PR は、リポジトリに指定したブランチに向けて開く。マー�
 GitHub 設定があるエージェントのセッションは既定でリポジトリなしで始まり、必要なリポジトリだけを組み込み MCP ツール `list_repositories` と `attach_repository({ repository_id })` で添付する。エージェント許可リストとワークスペース上限に含まれるリポジトリだけを人承認なしで添付できる。
 
 - 添付したリポジトリは作業スペースに `<repository_id>` リモートとして追加され、既定ブランチが `<repository_id>/<branch>` として取得される。変更時は `git switch -c <ブランチ> <repository_id>/<branch>` でブランチを作って commit する。
+- 人が指定したリポジトリを使えなければ、エージェントは使えないと答えて止まる。別のリポジトリを添付しようとすると、サーバーが `not_the_requested_repository` で拒否する。一覧にないリポジトリが実際にあるかどうかは伝えない。
+- 人が指定したブランチがあるかどうかは、リポジトリを添付した後に GitHub で確認して答える（`requested_branch`）。なければ、同じ名前で新しく作らず、ないと答える。
 - 取得の上限は **300 秒**・**2 GiB** である。超過すると `fetch_timeout` または `fetch_too_large` で失敗する。取得中は `pending`（`final: false`）を返し、`wait_seconds`（0〜7 秒）で完了を待てる。
 - 添付ごとに `attach_repository` [receipt](/approvals/request#receipts) が残ります。一時的な接続失敗（502・503）は再試行できます。`repository_not_allowed` は設定の変更が必要です。`allowed_in_newer_release` は、エージェントの変更後の設定がそのリポジトリをすでに許可していることを表します。セッションは次のターンから変更後の設定を使うため、次のメッセージを送った後に添付できます。新しいセッションが必要なのは、プレビューのセッションと、変更後の設定を適用できなかったセッションだけです。
 - 別 worker でセッションが復元（restore）されると、最初に取得した commit で再添付される。リモートからその commit が消えていれば `repository_restore_failed` イベントが残り、`failed`（`restore_failed`）状態になる。

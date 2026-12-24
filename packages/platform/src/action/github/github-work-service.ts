@@ -39,6 +39,7 @@ import {
 } from "../change-request/push-decision.ts";
 import type {
   PullRequestReadable,
+  RepositoryReadable,
   Reviewable,
   WorkflowRunnable,
 } from "../ports/capabilities.ts";
@@ -46,7 +47,10 @@ import { ForgeCredentialError } from "../ports/forge.ts";
 
 /** The grant this service holds: workflow runs, and the read and review of one pull request. */
 type WorkGrant = GrantWith<
-  WorkflowRunnable & Reviewable & Pick<PullRequestReadable, "getPullRequest">
+  WorkflowRunnable &
+    Reviewable &
+    Pick<PullRequestReadable, "getPullRequest"> &
+    Pick<RepositoryReadable, "hasBranch">
 >;
 
 export interface GitHubWorkStore
@@ -392,6 +396,35 @@ export function createGitHubWorkService(deps: {
         grant.api.getPullRequest(number),
       );
       return pullRequestReadOf(pullRequest, redact);
+    },
+
+    /**
+     * Whether an attached repository has `branch`, read with the token a
+     * fetch of it gets; null when GitHub could not be read.
+     */
+    async hasBranch(
+      actor: PushActor,
+      sessionId: string,
+      repositoryId: string,
+      branch: string,
+    ): Promise<boolean | null> {
+      try {
+        const grant = await granted(actor, sessionId, "read", {
+          purpose: "clone",
+          repositoryId,
+        });
+        return await grant.api.hasBranch(branch);
+      } catch (error) {
+        if (
+          error instanceof GitHubCallError ||
+          error instanceof ForgeCredentialError ||
+          (error instanceof SessionServiceError &&
+            error.code === "BACKEND_UNAVAILABLE")
+        ) {
+          return null;
+        }
+        throw error;
+      }
     },
 
     async rerun(

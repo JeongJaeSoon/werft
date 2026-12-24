@@ -133,6 +133,8 @@ export const ACTION_REFUSAL_CODES = {
   no_repository: byPolicy,
   repository_not_allowed: byPolicy,
   allowed_in_newer_release: byPolicy,
+  // `attach_repository`: not the repository the call says the person named.
+  not_the_requested_repository: actionRefusalSpec("platform"),
   github_disabled: byPolicy,
   feature_off: byPolicy,
   default_branch: byPolicy,
