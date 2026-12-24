@@ -90,6 +90,7 @@ export function MemoryCeilingSetting() {
       rows={
         value === undefined ? null : (
           <SettingRow
+            stackOnPhone
             title={t("memoryAccess.ceiling.row")}
             description={t(`memoryAccess.ceiling.does.${value}`)}
             meta={
