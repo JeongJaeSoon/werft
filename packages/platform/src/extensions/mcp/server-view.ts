@@ -158,6 +158,7 @@ export const heldToolCount = ({ connection }: WorkspaceMcpServerRecord) =>
 /** A server read with a person's own connection, as that person sees it. */
 export function personalMcpConnectionViewOf(
   record: WorkspaceMcpServerRecord,
+  unusable: PersonalMcpConnection["unusable"] | null = null,
 ): PersonalMcpConnection {
   const { connection } = record;
   // A row left by a disconnect still names the kind it had.
@@ -176,5 +177,6 @@ export function personalMcpConnectionViewOf(
     },
     tool_count: heldToolCount(record),
     bearer_last4: authKind === "bearer" ? record.bearerLast4 : null,
+    ...(unusable ? { unusable } : {}),
   };
 }

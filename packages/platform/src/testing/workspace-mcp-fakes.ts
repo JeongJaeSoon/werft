@@ -615,6 +615,9 @@ export function memoryWorkspaceMcpStore(
     async agentListsUnread() {
       return [];
     },
+    async serversOnForPerson() {
+      return new Set();
+    },
     async saveTools(input) {
       workspaceOnly(input.subject);
       if (input.check === null || inactive.has(input.check.actorUserId))

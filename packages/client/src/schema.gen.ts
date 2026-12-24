@@ -4463,7 +4463,7 @@ export interface paths {
         };
         /**
          * The workspace's MCP servers with the caller's own connection
-         * @description Any member signed in to the console as a person, for their own connection only; never an API key. Every server of the workspace that takes people's own connections, with the caller's connection to it: never another person's, nor the workspace's. `accepted_auth_kinds` names the ways in it takes (`oauth`, `bearer` or both) and `connection.auth_kind` the one the caller used. A server whose calls go without a credential, or whose `connection_layers` leave out `user`, is not listed. Nothing uses a person's connection yet.
+         * @description Any member signed in to the console as a person, for their own connection only; never an API key. The servers of the workspace that take people's own connections and that an agent the caller may use has on, with the caller's connection to each: never another person's, nor the workspace's. An admin is judged the same way. A server the caller connected stays listed when that is no longer so, with `unusable` saying why: its connection can then only be disconnected. `accepted_auth_kinds` names the ways in it takes (`oauth`, `bearer` or both) and `connection.auth_kind` the one the caller used. A server whose calls go without a credential, or whose `connection_layers` leave out `user`, is not listed. A connection is used in the caller's direct messages with an agent and in the sessions only they see, and nowhere else.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -4486,7 +4486,7 @@ export interface paths {
         get?: never;
         /**
          * Put in the caller's own static token for a server
-         * @description Any member signed in to the console as a person, for their own connection only; never an API key. For a server whose `accepted_auth_kinds` names `bearer`; another answers 400 `not_bearer`, and one that takes no person's connection 400 `layer_off`. Replaces the caller's own token or sign-in, and no one else's, then reads the server's tools with it. Writes a `set_workspace_mcp_credential` receipt with `subject` `user:<id>`, never the token.
+         * @description Any member signed in to the console as a person, for their own connection only; never an API key. A server that no agent the caller may use has on answers 404, as a missing one does; when they connected it before, everything but its disconnect answers 400 `no_agent`. For a server whose `accepted_auth_kinds` names `bearer`; another answers 400 `not_bearer`, and one that takes no person's connection 400 `layer_off`. Replaces the caller's own token or sign-in, and no one else's, then reads the server's tools with it. Writes a `set_workspace_mcp_credential` receipt with `subject` `user:<id>`, never the token.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4509,7 +4509,7 @@ export interface paths {
         put?: never;
         /**
          * Start connecting the caller's own account to a server
-         * @description Any member signed in to the console as a person, for their own connection only; never an API key. As the workspace's sign-in, with the same client and `redirect_uri`, but for the caller's own connection: the console's callback page finishes it with POST /v1/linked-accounts/mcp-servers/{id}/oauth/complete. Bound to the caller, it expires in 10 minutes. A server that takes no OAuth answers 400 `not_oauth`, one that takes no person's connection 400 `layer_off`. Needs `CONSOLE_ORIGIN`.
+         * @description Any member signed in to the console as a person, for their own connection only; never an API key. A server that no agent the caller may use has on answers 404, as a missing one does; when they connected it before, everything but its disconnect answers 400 `no_agent`. As the workspace's sign-in, with the same client and `redirect_uri`, but for the caller's own connection: the console's callback page finishes it with POST /v1/linked-accounts/mcp-servers/{id}/oauth/complete. Bound to the caller, it expires in 10 minutes. A server that takes no OAuth answers 400 `not_oauth`, one that takes no person's connection 400 `layer_off`. Needs `CONSOLE_ORIGIN`.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4531,7 +4531,7 @@ export interface paths {
         put?: never;
         /**
          * Finish connecting the caller's own account to a server
-         * @description Any member signed in to the console as a person, for their own connection only; never an API key. Only the caller's own sign-in in progress is finished, before it expires and while they are still a member; another person's, or the workspace's, answers 400 `oauth_state_invalid`. The tokens are stored for the caller alone and a `connect_workspace_mcp_server` receipt with `subject` `user:<id>` written.
+         * @description Any member signed in to the console as a person, for their own connection only; never an API key. A server that no agent the caller may use has on answers 404, as a missing one does; when they connected it before, everything but its disconnect answers 400 `no_agent`. Only the caller's own sign-in in progress is finished, before it expires and while they are still a member; another person's, or the workspace's, answers 400 `oauth_state_invalid`. The tokens are stored for the caller alone and a `connect_workspace_mcp_server` receipt with `subject` `user:<id>` written.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4553,7 +4553,7 @@ export interface paths {
         put?: never;
         /**
          * Read a server's tools again with the caller's own connection
-         * @description Any member signed in to the console as a person, for their own connection only; never an API key. Lists the server's tools with the caller's stored credential, as connecting does. The list is the caller's alone: `tool_count` is all of it any answer gives. A server the caller has not connected answers 400.
+         * @description Any member signed in to the console as a person, for their own connection only; never an API key. A server that no agent the caller may use has on answers 404, as a missing one does; when they connected it before, everything but its disconnect answers 400 `no_agent`. Lists the server's tools with the caller's stored credential, as connecting does. The list is the caller's alone: `tool_count` is all of it any answer gives. A server the caller has not connected answers 400.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4575,7 +4575,7 @@ export interface paths {
         put?: never;
         /**
          * Disconnect the caller's own account from a server
-         * @description Any member signed in to the console as a person, for their own connection only; never an API key. Deletes the caller's own stored tokens (a static token too) and asks the authorization server to revoke them (best effort; `revoked` null when there was nothing to revoke or no endpoint). No one else's connection is touched; an admin has no way to disconnect a member's, which goes when the member leaves the workspace. Writes a `disconnect_workspace_mcp_server` receipt with `subject` `user:<id>`.
+         * @description Any member signed in to the console as a person, for their own connection only; never an API key. A server that no agent the caller may use has on answers 404, as a missing one does; when they connected it before, everything but its disconnect answers 400 `no_agent`. Deletes the caller's own stored tokens (a static token too) and asks the authorization server to revoke them (best effort; `revoked` null when there was nothing to revoke or no endpoint). No one else's connection is touched; an admin has no way to disconnect a member's, which goes when the member leaves the workspace. Writes a `disconnect_workspace_mcp_server` receipt with `subject` `user:<id>`.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -18825,6 +18825,8 @@ export interface components {
             };
             bearer_last4: string | null;
             tool_count?: number | null;
+            /** @enum {string} */
+            unusable?: "layer_off" | "no_agent";
         };
         PersonalMcpConnectionList: {
             items: components["schemas"]["PersonalMcpConnection"][];

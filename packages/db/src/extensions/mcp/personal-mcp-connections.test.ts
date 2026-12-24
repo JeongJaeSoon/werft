@@ -23,8 +23,11 @@ import { createPostgresMemberStore } from "../../index.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import { receipts, workspaces } from "../../schema.ts";
+import { fixtureAgent } from "../../testing/fixture-agent.ts";
+import { fixtureTeam } from "../../testing/fixture-team.ts";
 import { allowFor } from "../../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../../testing/people.ts";
+import { makeFixtureRelease, releaseAgent } from "../../testing/spec-pins.ts";
 import { createPostgresWorkspaceMcpStore } from "./workspace-mcp.ts";
 
 const fresh = () => randomBytes(18).toString("base64url");
@@ -78,8 +81,18 @@ describe("a person's own MCP connections", () => {
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
     const admin = await person(db, ws, "admin");
     const member = await person(db, ws, "member");
-    return { ws, admin, member };
+    // An agent open to the workspace, which has every server on.
+    const { agentId } = await releaseAgent(
+      db,
+      await makeFixtureRelease(db, { workspaceId: ws }),
+    );
+    return { ws, admin, member, agentId };
   }
+
+  const turnOff = (workspaceId: string, agentId: string, serverId: string) =>
+    db
+      .insert(schema.agentWorkspaceMcpServersOff)
+      .values({ workspaceId, agentId, serverId });
 
   const keyOf = (ws: string, creator: Caller) =>
     callerFor(
@@ -370,6 +383,71 @@ describe("a person's own MCP connections", () => {
         .from(schema.secretValues)
         .where(eq(schema.secretValues.workspaceId, ws)),
     ).toEqual([]);
+  });
+
+  test("a server no agent the person may use has on is no server to them, an admin among them; one they connected before is theirs only to disconnect", async () => {
+    const { ws, admin, member, agentId } = await world();
+    const context = setup();
+    const { service } = context;
+    const server = await service.create(admin, {
+      name: `docs-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "oauth",
+      accepted_auth_kinds: ["oauth", "bearer"],
+    });
+    await signIn(context, member, server.id);
+    // A draft only its admins reach: a member's use is not counted by it.
+    const draft = await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId: ws,
+      slug: `draft-${randomUUID().slice(0, 8)}`,
+      name: "draft",
+      managingTeamId: await fixtureTeam(db, ws),
+    });
+    await turnOff(ws, agentId, server.id);
+
+    const waysIn = (caller: Caller, id: string) => [
+      service.putPersonalBearerToken(caller, id, { token: fresh() }),
+      service.startPersonalOAuth(caller, id),
+      service.completePersonalOAuth(caller, id, {
+        code: "example-code",
+        state: "example-state",
+      }),
+      service.refreshPersonalTools(caller, id),
+    ];
+    const answers = (runs: Promise<unknown>[]) =>
+      Promise.all(runs.map(refusal));
+    const other = await person(db, ws, "member");
+    expect((await service.listPersonal(other)).items).toEqual([]);
+    const missing = await answers([
+      ...waysIn(other, randomUUID()),
+      service.disconnectPersonal(other, randomUUID()),
+    ]);
+    expect(missing[0]?.code).toBe("NOT_FOUND");
+    expect(
+      await answers([
+        ...waysIn(other, server.id),
+        service.disconnectPersonal(other, server.id),
+      ]),
+    ).toEqual(missing);
+
+    expect((await service.listPersonal(member)).items).toMatchObject([
+      { server_id: server.id, unusable: "no_agent" },
+    ]);
+    expect(await answers(waysIn(member, server.id))).toEqual(
+      Array(4).fill({ code: "BAD_REQUEST", reason: "no_agent" }),
+    );
+    const cut = await service.disconnectPersonal(member, server.id);
+    expect(cut.connection.connection.state).toBe("none");
+    expect((await service.listPersonal(member)).items).toEqual([]);
+
+    // The draft has it on, and an admin may use every agent.
+    expect((await service.listPersonal(admin)).items).toHaveLength(1);
+    await turnOff(ws, draft, server.id);
+    expect((await service.listPersonal(admin)).items).toEqual([]);
+    expect(await answers(waysIn(admin, server.id))).toEqual(
+      missing.slice(0, 4),
+    );
   });
 
   test("a person who leaves the workspace loses the connection they put in", async () => {

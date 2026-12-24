@@ -32,6 +32,7 @@ import {
 import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { serversOnForPerson } from "./person-mcp-servers.ts";
 import { agentOnlyToolsOf } from "./tool-rules.ts";
 import {
   acceptedOf,
@@ -1191,6 +1192,9 @@ export function createPostgresWorkspaceMcpStore(
     },
 
     ...toolListWrites(db),
+
+    serversOnForPerson: (workspaceId, userId) =>
+      serversOnForPerson(db, workspaceId.toLowerCase(), userId),
 
     setToolRules(input) {
       const ws = input.workspaceId.toLowerCase();

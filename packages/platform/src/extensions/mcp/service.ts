@@ -965,6 +965,33 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     record.acceptedAuthKinds.length > 0 &&
     record.connectionLayers.includes("user");
 
+  /**
+   * The caller, for a server some agent they may use has on: without one it
+   * is no server to them, unless they connected it while there was one, and
+   * then theirs is only to disconnect.
+   */
+  async function personalWriter(
+    caller: Caller,
+    serverId: string,
+    disconnects = false,
+  ): Promise<Writer> {
+    const writer = await selfWriter(caller);
+    const { ownerId } = caller;
+    const { actorUserId } = writer.check;
+    if ((await store.serversOnForPerson(ownerId, actorUserId)).has(serverId)) {
+      return writer;
+    }
+    const record = await store.get(ownerId, serverId, writer.subject);
+    if (record === null || record.connection.state === "none") {
+      throw NOT_FOUND();
+    }
+    if (disconnects) return writer;
+    throw refused(
+      "no_agent",
+      "No agent you can use has this server on: your connection can only be disconnected",
+    );
+  }
+
   return {
     ...service,
 
@@ -1001,11 +1028,27 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       return view(await readAgain(caller, serverId, writer));
     },
 
-    /** The workspace's servers that take a person's connection, with the caller's own. */
+    /**
+     * The servers the caller may connect their own account to, and each they
+     * connected already, whether or not it can be used now.
+     */
     async listPersonal(caller: Caller): Promise<PersonalMcpConnectionList> {
-      const { subject } = await selfWriter(caller, false);
-      const records = await store.list(caller.ownerId, subject);
-      return { items: records.filter(takesPersonal).map(personal) };
+      const { check, subject } = await selfWriter(caller, false);
+      const { ownerId } = caller;
+      const records = await store.list(ownerId, subject);
+      const on = await store.serversOnForPerson(ownerId, check.actorUserId);
+      return {
+        items: records.flatMap((record) => {
+          const unusable = !takesPersonal(record)
+            ? "layer_off"
+            : on.has(record.id)
+              ? null
+              : "no_agent";
+          return unusable === null || record.connection.state !== "none"
+            ? [personal(record, unusable)]
+            : [];
+        }),
+      };
     },
 
     /** The caller's own static token for a server that takes one. */
@@ -1014,7 +1057,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
       body: PutWorkspaceMcpBearerTokenRequest,
     ): Promise<PersonalMcpConnection> {
-      const writer = await selfWriter(caller);
+      const writer = await personalWriter(caller, serverId);
       const saved = await saveToken(caller, serverId, body, writer);
       return personal(await readTools(saved, writer));
     },
@@ -1024,7 +1067,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       caller: Caller,
       serverId: string,
     ): Promise<PersonalMcpConnection> {
-      const writer = await selfWriter(caller);
+      const writer = await personalWriter(caller, serverId);
       return personal(await readAgain(caller, serverId, writer));
     },
 
@@ -1032,7 +1075,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       caller: Caller,
       serverId: string,
     ): Promise<StartWorkspaceMcpOAuthResponse> {
-      return startSignIn(caller, serverId, await selfWriter(caller));
+      const writer = await personalWriter(caller, serverId);
+      return startSignIn(caller, serverId, writer);
     },
 
     async completePersonalOAuth(
@@ -1040,7 +1084,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       serverId: string,
       body: CompleteWorkspaceMcpOAuthRequest,
     ): Promise<PersonalMcpConnection> {
-      const writer = await selfWriter(caller);
+      const writer = await personalWriter(caller, serverId);
       const signedIn = await finishSignIn(caller, serverId, body, writer);
       return personal(await readTools(signedIn, writer));
     },
@@ -1049,7 +1093,8 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       caller: Caller,
       serverId: string,
     ): Promise<DisconnectPersonalMcpConnectionResponse> {
-      const cutOff = await cut(caller, serverId, await selfWriter(caller));
+      const writer = await personalWriter(caller, serverId, true);
+      const cutOff = await cut(caller, serverId, writer);
       return { connection: personal(cutOff.record), revoked: cutOff.revoked };
     },
 

@@ -497,6 +497,13 @@ export const personalMcpConnectionSchema = z
      * they have not been read since connecting. Absent from a release before it.
      */
     tool_count: z.number().int().nonnegative().nullable().optional(),
+    /**
+     * Why the caller's connection cannot be used now, only disconnected:
+     * `layer_off`, the server takes no person's connection any more;
+     * `no_agent`, no agent the caller may use has the server on. Absent while
+     * it can be, and from a release before it.
+     */
+    unusable: z.enum(["layer_off", "no_agent"]).optional(),
   })
   .strict();
 export type PersonalMcpConnection = z.infer<typeof personalMcpConnectionSchema>;

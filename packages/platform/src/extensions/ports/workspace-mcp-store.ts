@@ -371,6 +371,11 @@ export interface WorkspaceMcpServerStore {
     | { outcome: "saved"; record: WorkspaceMcpServerRecord }
     | { outcome: "not_found" | "actor_inactive" | "stale" }
   >;
+  /** The ids of the servers that some agent the person may use has on. */
+  serversOnForPerson(
+    workspaceId: string,
+    userId: string,
+  ): Promise<ReadonlySet<string>>;
   /**
    * The active agents' connections whose tools were not read since they were
    * made. A person's is never among them: theirs is read when they ask.

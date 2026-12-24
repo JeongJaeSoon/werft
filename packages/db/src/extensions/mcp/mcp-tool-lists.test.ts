@@ -71,6 +71,8 @@ describe("the tools a server lists to each account", () => {
       slug: `agent-${randomUUID().slice(0, 8)}`,
       name: "agent",
     });
+    // Open to the workspace: whoever has an agent to use may connect.
+    await makeFixtureRelease(db, { workspaceId: ws });
     const shown = new Map<string, unknown[]>();
     const remote = fakeRemote({ toolsOf: (value) => shown.get(value) });
     const account = (...tools: unknown[]) => {
