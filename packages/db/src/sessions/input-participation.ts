@@ -6,6 +6,7 @@ import {
 import type { SessionInputOrigin } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import type { turns } from "../schema.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
 
 /**
  * What a turn is stored with of where its input came from. The acceptance
@@ -111,6 +112,8 @@ export type SessionInputParticipation<Part = unknown> = {
       from: InputFrom<Part> | null;
     },
   ): Promise<{ deleted: true } | { deleted: false; sources: TurnSources }>;
+  /** As SessionSourceParticipation's, for a turn a person goes on from. */
+  directSourceEditedSince: SessionSourceParticipation["directSourceEditedSince"];
   /**
    * Keeps the input where its surface keeps inputs, beside the turn just
    * written. `agentOf` reads the session's agent when the surface needs it.
@@ -216,6 +219,9 @@ export const withoutSurface: SessionInputParticipation = {
   },
   async inputSources() {
     return { deleted: false, sources: null };
+  },
+  async directSourceEditedSince() {
+    return false;
   },
   async takeInput() {},
   async attachLink() {

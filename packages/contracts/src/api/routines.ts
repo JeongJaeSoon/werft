@@ -87,6 +87,14 @@ export const createRoutineRequestSchema = z
   .strict();
 export type CreateRoutineRequest = z.infer<typeof createRoutineRequestSchema>;
 
+/** The instructions as the caller read them, changed or not. */
+export const saveRoutineInstructionsRequestSchema = z
+  .object({ instructions: messageInputSchema })
+  .strict();
+export type SaveRoutineInstructionsRequest = z.infer<
+  typeof saveRoutineInstructionsRequestSchema
+>;
+
 /** The agent's routines on, and their runs due within the next 24 hours. */
 export const routineCountsSchema = z
   .object({
@@ -102,6 +110,8 @@ export const routineAllowedSchema = z
     pause: z.boolean(),
     resume: z.boolean(),
     delete: z.boolean(),
+    /** Saves its instructions. Absent from a server older than the field. */
+    save_instructions: z.boolean().optional(),
   })
   .strict();
 export type RoutineAllowed = z.infer<typeof routineAllowedSchema>;
@@ -127,6 +137,14 @@ export const routineSchema = z
         "`ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.",
     }),
     paused_reason: z.enum(["person", "misses", "ignored"]).nullable(),
+    held_reason: z
+      .enum(["guest_instructions", "writer_unconfirmed"])
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field.",
+      }),
     next_run_at: timestampSchema.nullable(),
     consecutive_misses: z.int().min(0),
     created_by_user_id: userIdSchema.nullable(),
@@ -182,6 +200,8 @@ export const routineRunSchema = z
         "budget_zero",
         "provider_refused",
         "membership_unconfirmed",
+        "guest_instructions",
+        "writer_unconfirmed",
         "channel_shared",
         "sharing_unconfirmed",
         "unchanged",

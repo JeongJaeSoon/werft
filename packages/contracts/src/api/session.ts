@@ -473,6 +473,7 @@ export const INPUT_WAIT_STATE_VALUES = [
 ] as const;
 export const inputWaitStateSchema = z.enum(INPUT_WAIT_STATE_VALUES);
 export const PENDING_REQUEST_KIND_VALUES = ["permission", "question"] as const;
+export type PendingRequestKind = (typeof PENDING_REQUEST_KIND_VALUES)[number];
 
 export const inputWaitSchema = z
   .object({

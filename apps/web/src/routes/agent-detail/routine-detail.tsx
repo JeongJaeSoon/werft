@@ -64,6 +64,7 @@ import {
 } from "../../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-not-found.tsx";
 import { ProposalStart, proposalsKey } from "./conversation-turn-detail.tsx";
+import { RoutineHeld } from "./routine-held.tsx";
 import {
   KindBadge,
   labelOf,
@@ -115,6 +116,8 @@ const RUN_REASON = {
   budget_zero: "agent.routines.run.reason.budget_zero",
   provider_refused: "agent.routines.run.reason.provider_refused",
   membership_unconfirmed: "agent.routines.run.reason.membership_unconfirmed",
+  guest_instructions: "agent.routines.run.reason.guest_instructions",
+  writer_unconfirmed: "agent.routines.run.reason.writer_unconfirmed",
   channel_shared: "agent.routines.run.reason.channel_shared",
   sharing_unconfirmed: "agent.routines.run.reason.sharing_unconfirmed",
   unchanged: "agent.routines.run.reason.unchanged",
@@ -397,6 +400,7 @@ function RoutineView({
       {routine.state === "ended" ? (
         <Text variant="sub">{t("agent.routines.detail.ended")}</Text>
       ) : null}
+      <RoutineHeld routine={routine} />
       <section>
         {/* The label column is as wide as its longest label, as in the prototype, also on a phone. */}
         <KeyValueList

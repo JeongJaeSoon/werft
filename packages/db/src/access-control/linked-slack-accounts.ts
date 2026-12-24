@@ -4,7 +4,7 @@ import {
   heldKindOf,
   type LinkedSurfaceAccount,
   type LinkedSurfaceAccountStore,
-  storedKindOf,
+  storedStandingOf,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
@@ -107,6 +107,22 @@ export function createPostgresLinkedSlackAccountStore(
 }
 
 /**
+ * The person a personal key is of, for a turn from before such a key's named
+ * its person; null for any other key.
+ */
+export async function personalKeyOwner(
+  db: Database,
+  keyId: string | null,
+): Promise<string | null> {
+  if (keyId === null || !UUID.test(keyId)) return null;
+  const [key] = await db
+    .select({ userId: apiKeys.createdByUserId })
+    .from(apiKeys)
+    .where(and(eq(apiKeys.id, keyId), eq(apiKeys.kind, "personal")));
+  return key?.userId ?? null;
+}
+
+/**
  * Whether the guest setting, as it reads now, keeps a turn from the person it
  * is known they are: a guest or someone of another organization. One not told
  * of now is left as they were when they asked.
@@ -143,19 +159,14 @@ export async function storedRequester(
       ? null
       : { kind: told?.kind ?? "unconfirmed", userId: null };
   }
-  let userId = requester.kind === "user" ? requester.id : null;
-  // A turn from before a personal key's named its person names the key.
-  if (requester.kind === "api_key" && UUID.test(requester.id ?? "")) {
-    const [key] = await db
-      .select({ userId: apiKeys.createdByUserId })
-      .from(apiKeys)
-      .where(
-        and(eq(apiKeys.id, requester.id ?? ""), eq(apiKeys.kind, "personal")),
-      );
-    userId = key?.userId ?? null;
-  }
+  const userId =
+    requester.kind === "user"
+      ? requester.id
+      : requester.kind === "api_key"
+        ? await personalKeyOwner(db, requester.id)
+        : null;
   if (userId === null || !UUID.test(userId)) return null;
-  const kind = storedKindOf(
+  const { kind } = storedStandingOf(
     await createPostgresLinkedSlackAccountStore(db).accountsOf(
       workspaceId,
       userId,
@@ -174,11 +185,42 @@ export async function heldRequesterKind(
   workspaceId: string,
   requester: { kind: string | null; id: string | null },
 ): Promise<HeldKind | null> {
-  const stored = await storedRequester(db, workspaceId, requester);
-  if (stored === null) return null;
-  const { kind, userId } = stored;
-  return heldKindOf(
-    kind,
-    userId === null ? null : await findLiveRole(db, userId, workspaceId),
+  return heldOf(
+    db,
+    workspaceId,
+    await storedRequester(db, workspaceId, requester),
   );
+}
+
+const heldOf = async (
+  db: Database,
+  workspaceId: string,
+  stored: Awaited<ReturnType<typeof storedRequester>>,
+): Promise<HeldKind | null> =>
+  stored === null
+    ? null
+    : heldKindOf(
+        stored.kind,
+        stored.userId === null
+          ? null
+          : await findLiveRole(db, stored.userId, workspaceId),
+      );
+
+/**
+ * The same of a user for what they write and what their work is lent, where
+ * another organization's person is `external` whatever their role: the setting
+ * does not hold an admin who is one, who is still no member.
+ */
+export async function outsideKindOfUser(
+  db: Database,
+  workspaceId: string,
+  userId: string | null,
+): Promise<HeldKind | null> {
+  const stored = await storedRequester(db, workspaceId, {
+    kind: "user",
+    id: userId,
+  });
+  return stored?.kind === "external"
+    ? "external"
+    : heldOf(db, workspaceId, stored);
 }

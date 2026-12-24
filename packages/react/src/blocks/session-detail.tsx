@@ -385,7 +385,12 @@ export function SessionDetail({
     });
   };
   const continueTurn = (turnId: string, label?: string) =>
-    cutOff && turnId === lostTurnId && detail.admission_state === "active" ? (
+    cutOff &&
+    turnId === lostTurnId &&
+    // Whoever presses asks for these words as their own: whose they were is
+    // to be seen first.
+    last?.created_by?.display_name &&
+    detail.admission_state === "active" ? (
       <ContinueTurn
         sessionId={id}
         turnId={turnId}

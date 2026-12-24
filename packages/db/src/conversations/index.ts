@@ -73,6 +73,7 @@ export {
 export {
   channelMarksSettledAt,
   directSourceDeletedAt,
+  directSourceEditedSince,
   firstTurnDeletedAt,
   lockedDeletedSource,
   lockedReadChanges,

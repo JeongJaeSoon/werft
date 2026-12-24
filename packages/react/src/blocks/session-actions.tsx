@@ -47,6 +47,7 @@ import {
   useSessionControl,
 } from "../sessions.ts";
 import { useSlowPending } from "../slow-pending.ts";
+import { noteRefusal } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
 import { useBlockText } from "./text.ts";
 
@@ -243,19 +244,6 @@ const SESSION_REFUSALS = [
   "CHECKPOINT_UNAVAILABLE",
 ] as const;
 
-// Why the API refused an answer's text, from `error.details.reason_code`.
-const NOTE_REFUSALS = ["answer_too_long"] as const;
-
-function noteRefusal(error: ApiError) {
-  if (error.code !== "BAD_REQUEST") return undefined;
-  const { details } = error;
-  const reason =
-    typeof details === "object" && details !== null && "reason_code" in details
-      ? details.reason_code
-      : undefined;
-  return NOTE_REFUSALS.find((known) => known === reason);
-}
-
 // A command the server took whose parked turn a caller limit held back: the
 // one line says both.
 const CALLER_LIMITED = {
@@ -276,10 +264,10 @@ function useHeldBack() {
 export function useRefusal(refusal: SessionActionProps["refusal"]) {
   const { t } = useBlockText();
   return (error: ApiError) => {
-    const code = SESSION_REFUSALS.find((known) => known === error.code);
-    if (code) return t(`session.refused.${code}`);
     const note = noteRefusal(error);
     if (note) return t(`session.refused.note.${note}`);
+    const code = SESSION_REFUSALS.find((known) => known === error.code);
+    if (code) return t(`session.refused.${code}`);
     return refusal?.(error) ?? t("session.command.refused");
   };
 }
