@@ -187,7 +187,7 @@ async function drawChoice(
       }),
     };
   }
-  if (prefix !== "prompt" && prefix !== "push") {
+  if (claim.detached || (prefix !== "prompt" && prefix !== "push")) {
     if (await store.turnWaits(claim)) return open;
     return {
       rendered: "done",
