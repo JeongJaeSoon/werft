@@ -33,6 +33,11 @@ export const sessionRecordKo = {
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
   "session.record.toolsSkipped.agentTurn":
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 턴에서는 워크스페이스에 연결된 도구를 쓰지 않았습니다. 구성원이 글을 쓰면 이어서 할 수 있습니다",
+  "session.record.ownAccount.signInAgent":
+    "{server}: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했습니다",
+  "session.record.ownAccount.signInWorkspace":
+    "{server}: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했습니다",
+  "session.record.ownAccount.none": "{server}: 에이전트 계정으로 했습니다",
 } as const;
 
 export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
@@ -69,6 +74,11 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
     "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used",
   "session.record.toolsSkipped.agentTurn":
     "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used in the turn the agent carried on by itself. It can go on once a member writes",
+  "session.record.ownAccount.signInAgent":
+    "{server}: your own account needs signing in to again, so this was done on the agent's account",
+  "session.record.ownAccount.signInWorkspace":
+    "{server}: your own account needs signing in to again, so this was done on the workspace's account",
+  "session.record.ownAccount.none": "{server}: done on the agent's account",
 };
 
 export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
@@ -105,4 +115,10 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
     "この作業にゲストまたは確認できない人が加わったため、ワークスペースに接続されたツールは使いませんでした",
   "session.record.toolsSkipped.agentTurn":
     "この作業にゲストまたは確認できない人が加わったため、エージェントが自分で続けたターンでは、ワークスペースに接続されたツールは使いませんでした。メンバーが書き込むと続けられます",
+  "session.record.ownAccount.signInAgent":
+    "{server}: 個人のアカウントに再ログインが必要なため、エージェントのアカウントで行いました",
+  "session.record.ownAccount.signInWorkspace":
+    "{server}: 個人のアカウントに再ログインが必要なため、ワークスペースのアカウントで行いました",
+  "session.record.ownAccount.none":
+    "{server}: エージェントのアカウントで行いました",
 };

@@ -134,6 +134,21 @@ export function SessionRecord({
       }),
     }));
     for (const turn of turns ?? []) {
+      for (const { server, reason, used } of turn.own_accounts_unused ?? []) {
+        notices.push({
+          kind: "notice",
+          id: `own-account:${turn.turn_id}:${server}`,
+          at: turn.ended_at ?? turn.created_at,
+          text: t(
+            reason === "not_connected"
+              ? "session.record.ownAccount.none"
+              : used === "agent"
+                ? "session.record.ownAccount.signInAgent"
+                : "session.record.ownAccount.signInWorkspace",
+            { server },
+          ),
+        });
+      }
       if (turn.workspace_tools_skipped === undefined) continue;
       notices.push({
         kind: "notice",

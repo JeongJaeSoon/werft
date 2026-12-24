@@ -10,7 +10,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
-import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresWorkspaceMcpEgressStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -739,6 +742,76 @@ test("a call on the account is recorded under it while that connection stands", 
   });
   await setConnection(`user:${owner}`, { state: "none" });
   expect((await call(own.generation)).outcome).toBe("reconnected");
+});
+
+test("why the person's own account was not used is told where it would have come first, and nowhere else", async () => {
+  const unused = async () => (await state()).ownAccountUnused;
+  await connect(`agent:${slackWorld.agentId}`);
+  expect(await unused()).toBeNull();
+  await setConnection(`user:${owner}`, {
+    state: "needs_reauth",
+    reauthReason: "expired",
+  });
+  expect(await unused()).toEqual({ reason: "sign_in_again" });
+  await db
+    .delete(workspaceMcpConnections)
+    .where(eq(workspaceMcpConnections.subject, `user:${owner}`));
+  expect(await unused()).toEqual({
+    reason: "not_connected",
+    writes: [TOOLS.workspace],
+  });
+  await setConnection(`agent:${slackWorld.agentId}`, {
+    toolList: {
+      tools: [{ name: TOOLS.workspace, description: null, readOnly: true }],
+      skipped: 0,
+      unlistable: null,
+      incomplete: null,
+      generation: 3,
+      readAt: new Date().toISOString(),
+    },
+  });
+  expect(await unused()).toEqual({ reason: "not_connected", writes: [] });
+  // Another's words would have kept it out anyway.
+  await turn(1, { status: "running", ...asked(await member()) });
+  expect(await unused()).toBeNull();
+});
+
+test("a turn names each server it called on another account once, from its own calls alone", async () => {
+  const { ownerId } = await state();
+  const call = (server: string, result: object, turnId = "1") =>
+    insertUnlinkedReceipt(db, {
+      id: randomUUID(),
+      ownerId,
+      requestId: null,
+      operation: "call_mcp",
+      targetRef: { session_id: sessionId, turn_id: turnId, request_id: null },
+      status: "accepted",
+      result: { server_id: server, ...result },
+    });
+  const read = async () =>
+    (await createPostgresSessionReader(db).getTurn(ownerId, sessionId, "1"))
+      ?.own_accounts_unused;
+  await call("quiet", { connection_owner: "agent" });
+  await call(
+    "later",
+    { connection_owner: "agent", own_account_unused: "not_connected" },
+    "2",
+  );
+  expect(await read()).toBeUndefined();
+  for (let calls = 0; calls < 2; calls += 1) {
+    await call("tracker", {
+      connection_owner: "workspace",
+      own_account_unused: "sign_in_again",
+    });
+    await call("docs", {
+      connection_owner: "agent",
+      own_account_unused: "not_connected",
+    });
+  }
+  expect(await read()).toEqual([
+    { server: "docs", reason: "not_connected", used: "agent" },
+    { server: "tracker", reason: "sign_in_again", used: "workspace" },
+  ]);
 });
 
 test("an audit read is told whose connection each of a turn's tools used, from the calls on record", async () => {

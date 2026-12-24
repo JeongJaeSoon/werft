@@ -292,6 +292,41 @@ describe("whose connection a workspace MCP call goes out on", () => {
     }
   });
 
+  test("the receipt keeps that the person's own was not used: always while it is to be signed in to, and with none connected only for a write on the agent's", async () => {
+    const audience = { kind: "personal", insideAgent: true } as const;
+    const kept = async (
+      ownAccountUnused: NonNullable<
+        WorkspaceMcpSessionState["ownAccountUnused"]
+      > | null,
+      over: Partial<WorkspaceMcpSessionState> = {},
+    ) => {
+      const at = world({ audience, ownAccountUnused, ...over });
+      await at.goesOutOn();
+      return at.calls[0]?.result.own_account_unused;
+    };
+    const writes = state.tools.map((tool) => tool.split("__").at(-1) ?? "");
+    const none = (tools: string[]) => ({
+      reason: "not_connected" as const,
+      writes: tools,
+    });
+    const onWorkspace = { agentConnection: null };
+    expect([
+      await kept({ reason: "sign_in_again" }),
+      await kept({ reason: "sign_in_again" }, onWorkspace),
+      await kept(none(writes)),
+      await kept(none(writes), onWorkspace),
+      await kept(none([])),
+      await kept(null),
+    ]).toEqual([
+      "sign_in_again",
+      "sign_in_again",
+      "not_connected",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("a tool is judged on the list of the account the call uses, and one that account is not listed is refused with that said", async () => {
     const own = { ...state.agentConnection, tools: [], unlisted: state.tools };
     const agentLacks = { agentConnection: own as never };

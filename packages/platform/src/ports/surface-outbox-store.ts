@@ -7,6 +7,7 @@ import type {
   ConversationInputId,
   ConversationKind,
   ConversationTurnId,
+  OwnAccountUnused,
   PendingQuestion,
   PermissionClassifier,
   SessionRefusedLimit,
@@ -680,6 +681,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * could not be confirmed, took part in its work; said under its answer.
    */
   githubRefused?: true | null;
+  /**
+   * The MCP servers the turn called on another account than the person's own,
+   * said under its answer; absent or null when none.
+   */
+  ownAccountsUnused?: readonly OwnAccountUnused[] | null;
   /**
    * The addresses off the lists that the egress refused in the turn, in any
    * of its attempts, each once, by first refusal; absent or null when none

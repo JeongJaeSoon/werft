@@ -299,6 +299,13 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A GitHub tool refused for the same people; never says who.
   githubRefused:
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 이어서 요청하면 쓸 수 있어요",
+  // Where a person's own MCP account would have come first
+  // (ownAccountsUnusedText).
+  ownAccountSignInAgent:
+    "{servers}: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+  ownAccountSignInWorkspace:
+    "{servers}: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+  ownAccountNone: "{servers}: 에이전트 계정으로 했어요",
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
@@ -704,6 +711,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業にゲストまたは確認できない人が参加したため、エージェントが自分で続けた今回の作業では、接続されたツールを使いませんでした。メンバーが書き込むと続けられます",
     githubRefused:
       "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが続けて依頼すれば使えます",
+    ownAccountSignInAgent:
+      "{servers}: 個人のアカウントに再ログインが必要なため、エージェントのアカウントで行いました。Webコンソールのマイアカウントから再ログインできます",
+    ownAccountSignInWorkspace:
+      "{servers}: 個人のアカウントに再ログインが必要なため、ワークスペースのアカウントで行いました。Webコンソールのマイアカウントから再ログインできます",
+    ownAccountNone: "{servers}: エージェントのアカウントで行いました",
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
@@ -1054,6 +1066,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A guest or someone who could not be confirmed took part in this work, so the agent did not use connected tools while carrying on by itself. It can go on once a member writes here",
     githubRefused:
       "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. They work when a workspace member asks next",
+    ownAccountSignInAgent:
+      "{servers}: your own account needs signing in to again, so this was done on the agent's account. Sign in again under My account in the web console",
+    ownAccountSignInWorkspace:
+      "{servers}: your own account needs signing in to again, so this was done on the workspace's account. Sign in again under My account in the web console",
+    ownAccountNone: "{servers}: done on the agent's account",
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",

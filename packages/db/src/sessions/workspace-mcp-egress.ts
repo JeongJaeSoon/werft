@@ -504,13 +504,15 @@ export function createPostgresWorkspaceMcpEgressStore(
                   ran,
                 ),
             });
-      // One to be signed in to again is as none (`usedMcpConnection`).
-      const persons =
+      const holdsOwn =
         holderId !== null &&
-        holderConnection?.state === "active" &&
         audience?.kind === "personal" &&
         (await ownAccountHolder(db, workspaceId, input.sessionId, ran)) ===
-          holderId &&
+          holderId;
+      // One to be signed in to again is as none (`usedMcpConnection`).
+      const persons =
+        holdsOwn &&
+        holderConnection?.state === "active" &&
         !(await allowedBeforeConnecting(db, {
           ...input,
           server: started,
@@ -518,6 +520,25 @@ export function createPostgresWorkspaceMcpEgressStore(
         }))
           ? { userId: holderId as UserId, ...holderConnection }
           : null;
+      const ownAccountUnused = (() => {
+        if (!holdsOwn) return null;
+        if (holderConnection !== null) {
+          return holderConnection.state === "needs_reauth"
+            ? { reason: "sign_in_again" as const }
+            : null;
+        }
+        const listed =
+          row === undefined || agentConnection === null
+            ? null
+            : listedTo(row, agentConnection);
+        const rules = listed && toolRulesOf(listed);
+        return {
+          reason: "not_connected" as const,
+          writes: (listed?.tools ?? [])
+            .map(({ name }) => name)
+            .filter((tool) => rules && mcpToolKind(rules, tool) === "write"),
+        };
+      })();
       const callableOn = (own: NonNullable<typeof holderConnection>) =>
         callableTools(
           started,
@@ -563,6 +584,7 @@ export function createPostgresWorkspaceMcpEgressStore(
                 authKind: persons.authKind,
                 ...callableOn(persons),
               },
+        ownAccountUnused,
         audience,
         ...callableTools(started, row, by),
         turnId,

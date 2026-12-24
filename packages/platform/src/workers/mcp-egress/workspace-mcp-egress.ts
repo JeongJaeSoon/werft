@@ -26,6 +26,7 @@ import {
   registeredUpstream,
 } from "../private-upstream.ts";
 import {
+  ownAccountUnusedResult,
   usedConnectionMark,
   usedConnectionResult,
   usedMcpConnection,
@@ -375,6 +376,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           server_id: request.server,
           workspace_server_id: state.serverId,
           ...usedConnectionResult(chosen),
+          ...ownAccountUnusedResult(state.ownAccountUnused, chosen, tool),
           tool,
           place: state.answersIn,
           ...(state.recoveredBy === undefined

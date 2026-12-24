@@ -190,3 +190,21 @@ export const usedConnectionResult = (used: WorkspaceMcpUsedConnection) => ({
     : {}),
   connection_auth_kind: used.authKind,
 });
+
+/**
+ * What a call's receipt keeps for the line under its turn's answer: any call
+ * while the person's own account is to be signed in to again, and with none
+ * connected only a write under the agent's.
+ */
+export function ownAccountUnusedResult(
+  unused: WorkspaceMcpSessionState["ownAccountUnused"],
+  used: WorkspaceMcpUsedConnection,
+  tool: string,
+) {
+  const told =
+    unused?.reason === "sign_in_again" ||
+    (unused?.reason === "not_connected" &&
+      used.owner === "agent" &&
+      unused.writes.includes(tool));
+  return told ? { own_account_unused: unused.reason } : {};
+}

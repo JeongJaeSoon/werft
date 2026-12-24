@@ -295,6 +295,42 @@ describe("the activity tab's record", () => {
     },
   );
 
+  test.each([
+    [
+      "ko",
+      "mail: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했습니다",
+      "docs: 에이전트 계정으로 했습니다",
+    ],
+    [
+      "en",
+      "mail: your own account needs signing in to again, so this was done on the agent's account",
+      "docs: done on the agent's account",
+    ],
+    [
+      "ja",
+      "mail: 個人のアカウントに再ログインが必要なため、エージェントのアカウントで行いました",
+      "docs: エージェントのアカウントで行いました",
+    ],
+  ] as const)(
+    "%s: a turn says which server it called on another account than the person's own",
+    (locale, signIn, none) => {
+      const { rows } = record({
+        locale,
+        turns: [
+          turn("1", "2026-12-19T01:01:00.000Z", {
+            own_accounts_unused: [
+              { server: "docs", reason: "not_connected", used: "agent" },
+              { server: "mail", reason: "sign_in_again", used: "agent" },
+            ],
+          }),
+        ],
+      });
+      const said = rows.map((row) => row.what);
+      expect(said).toContain(signIn);
+      expect(said).toContain(none);
+    },
+  );
+
   const DUE = "2026-12-19T04:00:00.000Z";
   const wakeup = (
     id: string,

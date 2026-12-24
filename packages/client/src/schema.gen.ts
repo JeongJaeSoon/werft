@@ -11236,6 +11236,14 @@ export interface components {
              * @enum {string}
              */
             workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
+            /** @description The MCP servers the turn called on another account than the person's own, in a session only they see, by name: `sign_in_again`, they are to sign in to their account again; `not_connected`, they connected none and a tool that writes was called on the agent's. `used` is the account it was called on. Absent when there is none, and from a server before the field. */
+            own_accounts_unused?: {
+                server: string;
+                /** @enum {string} */
+                reason: "sign_in_again" | "not_connected";
+                /** @enum {string} */
+                used: "agent" | "workspace";
+            }[];
         };
         TurnDetail: {
             turn_id: string;
@@ -11364,6 +11372,14 @@ export interface components {
              * @enum {string}
              */
             workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
+            /** @description The MCP servers the turn called on another account than the person's own, in a session only they see, by name: `sign_in_again`, they are to sign in to their account again; `not_connected`, they connected none and a tool that writes was called on the agent's. `used` is the account it was called on. Absent when there is none, and from a server before the field. */
+            own_accounts_unused?: {
+                server: string;
+                /** @enum {string} */
+                reason: "sign_in_again" | "not_connected";
+                /** @enum {string} */
+                used: "agent" | "workspace";
+            }[];
             result: unknown | null;
             usage: unknown | null;
             attempts: {
@@ -12247,6 +12263,14 @@ export interface components {
                      * @enum {string}
                      */
                     workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
+                    /** @description The MCP servers the turn called on another account than the person's own, in a session only they see, by name: `sign_in_again`, they are to sign in to their account again; `not_connected`, they connected none and a tool that writes was called on the agent's. `used` is the account it was called on. Absent when there is none, and from a server before the field. */
+                    own_accounts_unused?: {
+                        server: string;
+                        /** @enum {string} */
+                        reason: "sign_in_again" | "not_connected";
+                        /** @enum {string} */
+                        used: "agent" | "workspace";
+                    }[];
                     /**
                      * @description True when `audit_slack_text_hidden` emptied `message`.
                      * @default false

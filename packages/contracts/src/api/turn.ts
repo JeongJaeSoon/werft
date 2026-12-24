@@ -216,6 +216,19 @@ export const turnSummarySchema = z.object({
       description:
         "Why the turn did not use the workspace's MCP servers: `shared_channel`, its Slack channel is shared with another organization or one is invited to it; `requester`, a Slack guest or a person of another organization took part in the request; `unconfirmed`, Slack could not tell either; `earlier_requester`, such a person took part in another turn of the same work; `agent_turn`, the same, in a turn the agent carried on by itself. Absent when none was held back so, and from a server before the field.",
     }),
+  own_accounts_unused: z
+    .array(
+      z.object({
+        server: z.string(),
+        reason: z.enum(["sign_in_again", "not_connected"]),
+        used: z.enum(["agent", "workspace"]),
+      }),
+    )
+    .optional()
+    .meta({
+      description:
+        "The MCP servers the turn called on another account than the person's own, in a session only they see, by name: `sign_in_again`, they are to sign in to their account again; `not_connected`, they connected none and a tool that writes was called on the agent's. `used` is the account it was called on. Absent when there is none, and from a server before the field.",
+    }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
   result: z.unknown().nullable(),
@@ -233,6 +246,10 @@ export type PostSessionMessageResponse = z.infer<
   typeof postSessionMessageResponseSchema
 >;
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
+/** One server a turn called on another account than the person's own. */
+export type OwnAccountUnused = NonNullable<
+  TurnSummary["own_accounts_unused"]
+>[number];
 export type TurnContext = z.infer<typeof turnContextSchema>;
 export type TurnTiming = z.infer<typeof turnTimingSchema>;
 export type TurnDetail = z.infer<typeof turnDetailSchema>;

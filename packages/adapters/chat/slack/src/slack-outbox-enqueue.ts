@@ -11,6 +11,7 @@ import {
   eventToolCall,
   inBudgetTimeZone,
   isLostWorkerTurnReason,
+  ownAccountsUnusedText,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
   slackMirrorCorrelationIdSchema,
@@ -811,6 +812,13 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.githubRefused !== true || card !== null || retrying || alone !== null
         ? null
         : SLACK_NOTICE_MESSAGES[locale].githubRefused;
+    const otherAccount =
+      !turn.ownAccountsUnused?.length ||
+      card !== null ||
+      retrying ||
+      alone !== null
+        ? null
+        : ownAccountsUnusedText(locale, turn.ownAccountsUnused);
     const blocked =
       !turn.egressDenied?.length || card !== null || retrying || alone !== null
         ? null
@@ -830,7 +838,9 @@ export async function enqueueSlackTurnAnswers(deps: {
         : direct && addresses !== null
           ? addresses
           : SLACK_NOTICE_MESSAGES[locale].egressDeniedWithheld;
-    const unused = [skipped, githubRefused].filter((line) => line !== null);
+    const unused = [skipped, githubRefused, otherAccount].filter(
+      (line) => line !== null,
+    );
     const below = [...(direct ? unused : []), denied].filter(
       (line) => line !== null,
     );

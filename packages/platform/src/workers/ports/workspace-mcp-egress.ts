@@ -130,6 +130,15 @@ export type WorkspaceMcpSessionState = WorkspaceMcpCallableTools & {
         authKind: "oauth" | "bearer";
       } & WorkspaceMcpCallableTools)
     | null;
+  /**
+   * Why that person's own account is not there, where it would have come
+   * first: they are to sign in to it again, or connected none, with the tools
+   * (bare names) that write as the agent's own account is listed them.
+   */
+  ownAccountUnused?:
+    | { reason: "sign_in_again" }
+    | { reason: "not_connected"; writes: readonly string[] }
+    | null;
   /** Null when neither has a connection of their own: nothing to choose. */
   audience: WorkspaceMcpAudience | null;
   /** The turn the attempt is running, by its public id; null between turns. */
@@ -224,6 +233,8 @@ export type WorkspaceMcpCallRecord = {
     /** Whose, of a person's own. */
     connection_user_id?: UserId;
     connection_auth_kind: "none" | "oauth" | "bearer";
+    /** The turn's answer says the person's own account was not used, and why. */
+    own_account_unused?: "sign_in_again" | "not_connected";
     tool: string;
     /** `answersIn` when the call went out. */
     place: readonly string[];

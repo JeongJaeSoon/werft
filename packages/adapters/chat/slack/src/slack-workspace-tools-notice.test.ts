@@ -148,6 +148,35 @@ test("the GitHub tools' line goes where the connected tools' does, in each langu
   ]);
 });
 
+test("a direct message's answer says once, under it, which servers were called on another account than the person's own", async () => {
+  const ownAccountsUnused = [
+    { server: "docs", reason: "not_connected", used: "agent" },
+    { server: "mail", reason: "sign_in_again", used: "workspace" },
+    { server: "sheets", reason: "not_connected", used: "agent" },
+    { server: "tracker", reason: "sign_in_again", used: "agent" },
+  ] as const;
+  const inDm = { channelId: "D0ASKER", ownAccountsUnused };
+  expect(await textsFor([turn(1, inDm)])).toEqual([
+    {
+      kind: "reply",
+      text: [
+        `${await answer()}\n`,
+        "`docs`, `sheets`: 에이전트 계정으로 했어요",
+        "`mail`: 개인 계정에 다시 로그인해야 해서 워크스페이스 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+        "`tracker`: 개인 계정에 다시 로그인해야 해서 에이전트 계정으로 했어요. 웹 콘솔의 내 계정에서 다시 로그인할 수 있어요",
+      ].join("\n"),
+      to: null,
+    },
+  ]);
+  for (const [locale, said] of [
+    ["en", "`docs`, `sheets`: done on the agent's account"],
+    ["ja", "`docs`, `sheets`: エージェントのアカウントで行いました"],
+  ] as const) {
+    const [reply] = await textsFor([turn(1, { ...inDm, locale })]);
+    expect(reply?.text).toContain(said);
+  }
+});
+
 test.each(["again", "gave_up"] as const)(
   "a turn cut off with its worker (%s) says only that",
   async (cutTurnRetry) => {

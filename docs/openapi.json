@@ -12882,6 +12882,38 @@
               "earlier_requester",
               "agent_turn"
             ]
+          },
+          "own_accounts_unused": {
+            "description": "The MCP servers the turn called on another account than the person's own, in a session only they see, by name: `sign_in_again`, they are to sign in to their account again; `not_connected`, they connected none and a tool that writes was called on the agent's. `used` is the account it was called on. Absent when there is none, and from a server before the field.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "server": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "sign_in_again",
+                    "not_connected"
+                  ]
+                },
+                "used": {
+                  "type": "string",
+                  "enum": [
+                    "agent",
+                    "workspace"
+                  ]
+                }
+              },
+              "required": [
+                "server",
+                "reason",
+                "used"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -13427,6 +13459,38 @@
               "earlier_requester",
               "agent_turn"
             ]
+          },
+          "own_accounts_unused": {
+            "description": "The MCP servers the turn called on another account than the person's own, in a session only they see, by name: `sign_in_again`, they are to sign in to their account again; `not_connected`, they connected none and a tool that writes was called on the agent's. `used` is the account it was called on. Absent when there is none, and from a server before the field.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "server": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "sign_in_again",
+                    "not_connected"
+                  ]
+                },
+                "used": {
+                  "type": "string",
+                  "enum": [
+                    "agent",
+                    "workspace"
+                  ]
+                }
+              },
+              "required": [
+                "server",
+                "reason",
+                "used"
+              ],
+              "additionalProperties": false
+            }
           },
           "result": {
             "anyOf": [
@@ -16650,6 +16714,38 @@
                         "earlier_requester",
                         "agent_turn"
                       ]
+                    },
+                    "own_accounts_unused": {
+                      "description": "The MCP servers the turn called on another account than the person's own, in a session only they see, by name: `sign_in_again`, they are to sign in to their account again; `not_connected`, they connected none and a tool that writes was called on the agent's. `used` is the account it was called on. Absent when there is none, and from a server before the field.",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "server": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "sign_in_again",
+                              "not_connected"
+                            ]
+                          },
+                          "used": {
+                            "type": "string",
+                            "enum": [
+                              "agent",
+                              "workspace"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "server",
+                          "reason",
+                          "used"
+                        ],
+                        "additionalProperties": false
+                      }
                     },
                     "message_hidden": {
                       "default": false,
