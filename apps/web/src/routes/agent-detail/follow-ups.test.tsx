@@ -595,6 +595,45 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     ).toBe(`/sessions/${SESSION_ID}`);
   });
 
+  test("a wait for a reply names no pull request: not in its row, its details, or the question that turns it off", async () => {
+    const reply = wait({
+      session_id: null,
+      target: {
+        kind: "slack_reply",
+        repository: null,
+        pull_request_number: null,
+        branch: null,
+        url: null,
+      },
+      note: "답을 보고 이어서 하기",
+      events: [
+        event({
+          kind: "slack_reply",
+          state: "dropped",
+          drop_reason: "not_a_person",
+        }),
+      ],
+    });
+    renderAt(
+      TAB,
+      adminRoutes(() => page([reply])),
+    );
+    const { row, details, user } = await opened();
+    expect(row.textContent).toContain("스레드에 답글이 오면");
+    expect(details.textContent).toContain(
+      "Slack답글이 옴넘기지 않음 · 구성원이 쓴 것이 아님",
+    );
+    expect(details.textContent).not.toContain("GitHub");
+    await user.click(within(row).getByRole("button", { name: /끄기/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "이 스레드의 답글을 더 기다리지 않습니다",
+    );
+    for (const { textContent } of [row, details, dialog]) {
+      expect(textContent).not.toContain("PR");
+    }
+  });
+
   test("a value a later server adds still lists, as unknown", async () => {
     // Production only warns on an answer outside the contract.
     renderAt(

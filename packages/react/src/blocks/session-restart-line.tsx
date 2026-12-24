@@ -12,6 +12,7 @@ const WAITS_ON = {
   pr_checks: "session.restart.on.pr_checks",
   pr_review: "session.restart.on.pr_review",
   pr_merged: "session.restart.on.pr_merged",
+  slack_reply: "session.restart.on.slack_reply",
 } as const;
 
 const BLOCKS = {
@@ -30,6 +31,7 @@ function titleOf(t: BlockText, item: RestartedItem): string {
   if (item.type === "follow_up") return t("session.restart.followUp");
   const { kind, pull_request_number: number } = item.target;
   const what = t(known(WAITS_ON, kind) ?? "session.restart.wait.unknown");
+  if (kind === "slack_reply") return what;
   return number === null
     ? t("session.restart.wait.opening", { what })
     : t("session.restart.wait", { number, what });

@@ -41,6 +41,7 @@ const TARGET_LABEL = {
   pr_checks: "waits.on.pr_checks",
   pr_review: "waits.on.pr_review",
   pr_merged: "waits.on.pr_merged",
+  slack_reply: "waits.on.slack_reply",
 } as const satisfies Record<string, MessageKey>;
 
 const STATE_LABEL = {
@@ -142,9 +143,17 @@ export function dayOf(value: string, locale: Locale): string {
   }).format(new Date(value));
 }
 
-/** "PR #491 · CI가 끝나면", or "PR을 여는 중 · CI가 끝나면" while it has no number. */
-export function waitTitle(t: Translate, { state, target }: Wait): string {
+/** Whether it waits for a reply in its thread, not on a pull request. */
+export const onReply = ({ target }: Wait) => target.kind === "slack_reply";
+
+/**
+ * "PR #491 · CI가 끝나면", or "PR을 여는 중 · CI가 끝나면" while it has no
+ * number; "스레드에 답글이 오면" for a reply.
+ */
+export function waitTitle(t: Translate, wait: Wait): string {
+  const { state, target } = wait;
   const what = t(labelOf(TARGET_LABEL, target.kind) ?? "waits.unknown");
+  if (onReply(wait)) return what;
   const number = target.pull_request_number;
   if (number !== null) return t("waits.title", { number, what });
   return t(
@@ -231,8 +240,15 @@ export function WaitWhen({ wait }: { readonly wait: Wait }) {
   );
 }
 
-function EventWhat({ event }: { readonly event: WaitEvent }) {
+function EventWhat({
+  wait,
+  event,
+}: {
+  readonly wait: Wait;
+  readonly event: WaitEvent;
+}) {
   const { t } = useI18n();
+  if (onReply(wait)) return t("waits.event.reply");
   if (event.push_failure !== null) {
     return withNodes((vars) => t("waits.event.pushFailed", vars), {
       code: <Code className="wrap-anywhere">{event.push_failure}</Code>,
@@ -264,7 +280,10 @@ function resultOf(t: Translate, wait: Wait, event: WaitEvent): string {
   const reason =
     event.state === "received"
       ? stuckOn(wait)
-      : event.drop_reason && labelOf(DROP_LABEL, event.drop_reason);
+      : event.drop_reason === "not_a_person" && onReply(wait)
+        ? // A bot's post is never recorded: it is a guest's or an outsider's.
+          "waits.drop.not_a_member"
+        : event.drop_reason && labelOf(DROP_LABEL, event.drop_reason);
   // The server names no cause for one that broke on the way.
   const why =
     reason ?? (event.state === "failed" ? "waits.failed.unknown" : null);
@@ -272,6 +291,7 @@ function resultOf(t: Translate, wait: Wait, event: WaitEvent): string {
 }
 
 function expiredKey(target: Wait["target"]): MessageKey {
+  if (target.kind === "slack_reply") return "waits.next.expiredReply";
   if (target.pull_request_number === null) return "waits.next.notOpened";
   return target.kind === "pr_review"
     ? "waits.next.expiredReview"
@@ -327,20 +347,24 @@ export function WaitDetails({
           variant="grid"
           className={DETAIL_COLUMNS}
           items={[
-            {
-              label: t("waits.detail.pullRequest"),
-              value: target.url ? (
-                <Link href={target.url} target="_blank" rel="noreferrer">
-                  {name}
-                  <ExternalLink
-                    aria-hidden="true"
-                    className="ms-1 inline size-3"
-                  />
-                </Link>
-              ) : (
-                name
-              ),
-            },
+            ...(onReply(wait)
+              ? []
+              : [
+                  {
+                    label: t("waits.detail.pullRequest"),
+                    value: target.url ? (
+                      <Link href={target.url} target="_blank" rel="noreferrer">
+                        {name}
+                        <ExternalLink
+                          aria-hidden="true"
+                          className="ms-1 inline size-3"
+                        />
+                      </Link>
+                    ) : (
+                      name
+                    ),
+                  },
+                ]),
             // The note goes when the wait ends.
             ...(wait.note === null
               ? []
@@ -399,10 +423,14 @@ export function WaitDetails({
                   className="text-subtle-foreground"
                 />
                 <span className="text-subtle-foreground">
-                  {event.push_failure === null ? "GitHub" : "Werft"}
+                  {onReply(wait)
+                    ? "Slack"
+                    : event.push_failure === null
+                      ? "GitHub"
+                      : "Werft"}
                 </span>
                 <span className="min-w-0 wrap-anywhere @max-2xl:basis-full">
-                  <EventWhat event={event} />
+                  <EventWhat wait={wait} event={event} />
                 </span>
                 <span>{resultOf(t, wait, event)}</span>
                 {event.state === "delivered" && wait.session_id !== null ? (

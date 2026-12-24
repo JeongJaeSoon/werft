@@ -5,7 +5,7 @@ import { ConfirmDialog, FieldError } from "@werft-ai/ui";
 import { useRole } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { agentRefusal } from "./agent-refusal.ts";
-import { type Watch, waitTitle } from "./watched-wait.tsx";
+import { onReply, type Watch, waitTitle } from "./watched-wait.tsx";
 
 /**
  * Asks once before one thing an agent watches is turned off. It stays open
@@ -68,7 +68,13 @@ export function TurnOffWatchDialog({
       }}
       title={t("waits.off.title")}
       target={isWait ? waitTitle(t, watch.wait) : watch.follow_up.note}
-      consequence={t(isWait ? "waits.off.body" : "agent.followUps.cancelBody")}
+      consequence={t(
+        !isWait
+          ? "agent.followUps.cancelBody"
+          : onReply(watch.wait)
+            ? "waits.off.bodyReply"
+            : "waits.off.body",
+      )}
       confirmLabel={t("waits.off")}
       cancelLabel={t("common.cancel")}
       busy={turnOff.isPending}

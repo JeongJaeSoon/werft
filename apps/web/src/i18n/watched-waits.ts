@@ -5,6 +5,7 @@ export const watchedWaitsKo = {
   "waits.on.pr_checks": "CI가 끝나면",
   "waits.on.pr_review": "리뷰가 달리면",
   "waits.on.pr_merged": "머지되면",
+  "waits.on.slack_reply": "스레드에 답글이 오면",
   "waits.unknown": "알 수 없음",
   "waits.until": "{date}까지",
   "waits.state.waiting": "기다리는 중",
@@ -62,6 +63,7 @@ export const watchedWaitsKo = {
   "waits.event.review.CHANGES_REQUESTED": "리뷰가 달림: 수정 요청 ({author})",
   "waits.event.review.COMMENTED": "리뷰가 달림: 의견 ({author})",
   "waits.event.review.other": "리뷰가 달림 ({author})",
+  "waits.event.reply": "답글이 옴",
   "waits.event.merged": "머지됨",
   "waits.event.closed": "머지되지 않고 닫힘",
   "waits.event.pushFailed": "PR을 올리지 못함 ({code})",
@@ -72,6 +74,7 @@ export const watchedWaitsKo = {
   "waits.failed.unknown": "까닭을 알 수 없음",
   "waits.drop.not_repository_writer": "쓰기 권한이 없는 사람",
   "waits.drop.not_a_person": "사람이 쓴 것이 아님",
+  "waits.drop.not_a_member": "구성원이 쓴 것이 아님",
   "waits.drop.already_a_turn": "이미 다른 턴이 맡음",
   "waits.drop.target_ended": "기다리기가 먼저 끝남",
   "waits.drop.expired": "기한이 지남",
@@ -97,6 +100,8 @@ export const watchedWaitsKo = {
     "{date}까지 기다렸지만 이어서 일할 소식이 없어 끝냈고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.expiredReview":
     "{date}까지 기다렸지만 이어서 일할 리뷰가 없어 끝냈고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
+  "waits.next.expiredReply":
+    "{date}까지 기다렸지만 이어서 일할 답글이 없어 끝냈고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.notOpened":
     "{date}까지 PR이 열리지 않아 그만 기다렸고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.push_cancelled":
@@ -115,6 +120,8 @@ export const watchedWaitsKo = {
   "waits.off.title": "이 일을 더 지켜보지 않을까요?",
   "waits.off.body":
     "에이전트가 이 PR을 더 기다리지 않습니다. 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
+  "waits.off.bodyReply":
+    "에이전트가 이 스레드의 답글을 더 기다리지 않습니다. 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
   "waits.off.done": "기다리기를 껐습니다.",
   "waits.off.alreadyEnded": "이미 끝난 기다리기입니다.",
 } as const;
@@ -126,6 +133,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.on.pr_checks": "when CI finishes",
   "waits.on.pr_review": "when a review comes in",
   "waits.on.pr_merged": "when it merges",
+  "waits.on.slack_reply": "When someone replies in the thread",
   "waits.unknown": "Unknown",
   "waits.until": "until {date}",
   "waits.state.waiting": "Waiting",
@@ -184,6 +192,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
     "Review: changes requested ({author})",
   "waits.event.review.COMMENTED": "Review: comment ({author})",
   "waits.event.review.other": "Review ({author})",
+  "waits.event.reply": "A reply came",
   "waits.event.merged": "Merged",
   "waits.event.closed": "Closed without merging",
   "waits.event.pushFailed": "Push failed ({code})",
@@ -194,6 +203,7 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.failed.unknown": "cause unknown",
   "waits.drop.not_repository_writer": "no write access",
   "waits.drop.not_a_person": "not from a person",
+  "waits.drop.not_a_member": "not from a member",
   "waits.drop.already_a_turn": "another turn has it",
   "waits.drop.target_ended": "the wait ended first",
   "waits.drop.expired": "time ran out",
@@ -219,6 +229,8 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
     "It waited until {date}, but nothing came that it could act on, so it ended and told the person who asked. To have it wait longer, tell the agent in the thread.",
   "waits.next.expiredReview":
     "It waited until {date}, but no review came that it could act on, so it ended and told the person who asked. To have it wait longer, tell the agent in the thread.",
+  "waits.next.expiredReply":
+    "It waited until {date}, but no reply came that it could act on, so it ended and told the person who asked. To have it wait longer, tell the agent in the thread.",
   "waits.next.notOpened":
     "The pull request was not opened by {date}, so it stopped waiting and told the person who asked. To have it wait longer, tell the agent in the thread.",
   "waits.next.push_cancelled":
@@ -238,6 +250,8 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.off.title": "Stop watching this?",
   "waits.off.body":
     "The agent stops waiting on this pull request. Ask again in the thread to set a new one.",
+  "waits.off.bodyReply":
+    "The agent stops waiting for a reply in this thread. Ask again in the thread to set a new one.",
   "waits.off.done": "Turned off the wait.",
   "waits.off.alreadyEnded": "That wait had already ended.",
 };
@@ -249,6 +263,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.on.pr_checks": "CIが終わったら",
   "waits.on.pr_review": "レビューが付いたら",
   "waits.on.pr_merged": "マージされたら",
+  "waits.on.slack_reply": "スレッドに返信が来たら",
   "waits.unknown": "不明",
   "waits.until": "{date}まで",
   "waits.state.waiting": "待機中",
@@ -306,6 +321,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.event.review.CHANGES_REQUESTED": "レビュー: 修正依頼（{author}）",
   "waits.event.review.COMMENTED": "レビュー: コメント（{author}）",
   "waits.event.review.other": "レビュー（{author}）",
+  "waits.event.reply": "返信が届いた",
   "waits.event.merged": "マージ済み",
   "waits.event.closed": "マージされずにクローズ",
   "waits.event.pushFailed": "プッシュできなかった（{code}）",
@@ -316,6 +332,7 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.failed.unknown": "原因不明",
   "waits.drop.not_repository_writer": "書き込み権限のない人",
   "waits.drop.not_a_person": "人が書いたものではない",
+  "waits.drop.not_a_member": "メンバーが書いたものではない",
   "waits.drop.already_a_turn": "別のターンが担当済み",
   "waits.drop.target_ended": "待機が先に終了",
   "waits.drop.expired": "期限切れ",
@@ -341,6 +358,8 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
     "{date}まで待ちましたが、作業を続けられる動きがなかったため終了し、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
   "waits.next.expiredReview":
     "{date}まで待ちましたが、作業を続けられるレビューがなかったため終了し、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
+  "waits.next.expiredReply":
+    "{date}まで待ちましたが、作業を続けられる返信がなかったため終了し、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
   "waits.next.notOpened":
     "{date}までにPRが作成されなかったため待つのをやめ、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
   "waits.next.push_cancelled":
@@ -361,6 +380,8 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.off.title": "この見守りをやめますか？",
   "waits.off.body":
     "エージェントはこのPRを待たなくなります。スレッドでもう一度頼むと、新しく設定できます。",
+  "waits.off.bodyReply":
+    "エージェントはこのスレッドの返信を待たなくなります。スレッドでもう一度頼むと、新しく設定できます。",
   "waits.off.done": "待機をオフにしました。",
   "waits.off.alreadyEnded": "その待機はすでに終わっていました。",
 };
