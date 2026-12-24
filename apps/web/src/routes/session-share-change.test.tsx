@@ -310,6 +310,58 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     }
   });
 
+  const LEAVES_SLACK = {
+    ko: "저장하면 Slack 스레드에는 더 올리지 않고 웹에서만 이어 갑니다. 다시 넓혀도 스레드에 이어지지 않으며, 이미 올라간 글은 채널에 남습니다.",
+    en: "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Widening it later does not reconnect the thread, and messages already posted stay in the channel.",
+    ja: "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。あとで広げてもスレッドにはつながらず、投稿済みのメッセージはチャンネルに残ります。",
+  };
+  const slackSession = { ...detail, channel: "slack" } as SessionDetail;
+
+  test.each([
+    ["ko", "누가 보나 바꾸기"],
+    ["en", "Change who can see it"],
+    ["ja", "表示できる人を変更"],
+  ] as const)(
+    "%s: Slack에서 시작한 세션은 좁히는 칸을 고르면 저장하기 전에 스레드가 어떻게 되는지 말한다",
+    async (locale, change) => {
+      renderAt(
+        `/sessions/${SESSION_ID}?tab=info`,
+        await routes({ session: slackSession }),
+        locale,
+      );
+      const user = await setupUser();
+      await user.click(await screen.findByRole("button", { name: change }));
+      const dialog = await screen.findByRole("dialog");
+      const [workspace, ...narrower] = within(dialog).getAllByRole("radio");
+      const said = () => within(dialog).queryByText(LEAVES_SLACK[locale]);
+      expect(said()).toBeNull();
+      expect(narrower).toHaveLength(2);
+      for (const choice of narrower) {
+        await user.click(choice);
+        expect(said()).toBeTruthy();
+      }
+      if (workspace) await user.click(workspace);
+      expect(said()).toBeNull();
+    },
+  );
+
+  test.each([
+    ["웹에서 시작한 세션", detail, shareOf()],
+    [
+      "이미 고른 팀이 보는 세션",
+      slackSession,
+      shareOf({ scope: "team", team_ids: [TEAM_ID] }),
+    ],
+  ])("%s은 스레드를 말하지 않는다", async (_, session, share) => {
+    renderAt(
+      `/sessions/${SESSION_ID}?tab=info`,
+      await routes({ session, share }),
+    );
+    const { user, dialog } = await openChange();
+    await user.click(radio(dialog, "나만 보기"));
+    expect(within(dialog).queryByText(LEAVES_SLACK.ko)).toBeNull();
+  });
+
   test("그사이 나만 보기로 좁혀져 409 private_session이면 넓힐 수 없다고 말하고 공유를 다시 읽는다", async () => {
     const { api } = renderAt(
       `/sessions/${SESSION_ID}?tab=info`,
@@ -341,6 +393,45 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
 });
 
 describe("세션 공유 바꾸기: 나만 보는 세션", () => {
+  test("Slack에서 시작한 세션을 나만 보게 바꾼 뒤에도 기다리는 승인에 웹에서 답한다", async () => {
+    const user = await setupUser();
+    const served = await routes({
+      session: { ...detail, channel: "slack" } as SessionDetail,
+      share: shareOf({ scope: "private" }),
+    });
+    let open = [
+      {
+        kind: "permission",
+        request_id: "req_1",
+        turn_id: "1",
+        attempt_id: "att_1",
+        created_at: AT,
+        expires_at: "2099-01-01T00:00:00.000Z",
+        tool: "Bash",
+        input: { command: "ls" },
+      },
+    ];
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...served,
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: open }),
+      [`POST /v1/sessions/${SESSION_ID}/answers`]: () => {
+        open = [];
+        return json(202, {
+          receipt_id: crypto.randomUUID(),
+          receipt_status: "accepted",
+        });
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "허용" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "허용" })).toBeNull(),
+    );
+    expect(
+      api.calls.find((call) => call.path.endsWith("/answers"))?.body,
+    ).toEqual({ request_id: "req_1", kind: "permission", action: "allow" });
+  });
+
   test("넓히는 칸 없이 이어가기만 두고, 기억한 값이 나만 보기여도 팀이 보기를 고른 채 새 세션을 연다", async () => {
     const remembersPrivate = {
       ...me(),
