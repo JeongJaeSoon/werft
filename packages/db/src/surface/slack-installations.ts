@@ -181,6 +181,7 @@ export async function verifySlackInstallation(
         status: "verified",
         botUserId: input.botUserId,
         verifiedAt: DB_NOW,
+        ...(current.status === "verified" ? {} : { connectedAt: DB_NOW }),
       })
       .where(eq(slackInstallations.id, current.id))
       .returning(columns);

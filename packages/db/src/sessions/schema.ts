@@ -30,7 +30,10 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
-import type { TextAuthor } from "@werft-ai/platform";
+import {
+  MEMBER_NOTICE_RECEIPT_OPERATIONS,
+  type TextAuthor,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -1145,6 +1148,12 @@ export const receipts = pgTable(
   (table) => [
     index("receipts_owner_created_at_idx").on(table.ownerId, table.createdAt),
     index("receipts_request_idx").on(table.requestId),
+    // Every `slack` pass looks for the few receipts a person is told of.
+    index("receipts_member_notice_idx")
+      .on(table.ownerId, table.createdAt)
+      .where(
+        sql`${table.operation} IN (${sqlLiterals(MEMBER_NOTICE_RECEIPT_OPERATIONS)})`,
+      ),
     // The terminate deadline sweep runs every scheduler and reconciler pass
     // and must not read the whole receipt history to find the few open ones.
     // An execution revocation is swept the same way.

@@ -111,6 +111,7 @@ import {
   type RoutinePauser,
   type RoutinePress,
 } from "./slack-routine-notice.ts";
+import { slackAgentSender, slackNamedPost } from "./slack-sender-name.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
 import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
 
@@ -160,6 +161,8 @@ export type SlackInteractionDeps = {
     Pick<SlackBotSender, "postEphemeral">;
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
   outbox: SurfaceOutboxCards & Pick<SurfaceOutboxWriter, "readerLocale">;
+  /** The name an agent's posts go out under. */
+  agentName(agentId: string): Promise<string | null>;
   /** The web page where a person links their Slack account. */
   connectUrl: string;
   logger: SlackInboxLogger;
@@ -243,7 +246,13 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       // Every answer to a press goes through here: none reaches a channel the
       // bot was removed from, whichever step failed first.
       if (await channelLeftFor(pressed.agentId, pressed, pressed)) return;
-      await deps.slack.postEphemeral(pressed.botToken, {
+      const agentName = await deps.agentName(pressed.agentId);
+      const post = slackNamedPost(
+        (input: Parameters<SlackBotSender["postEphemeral"]>[1]) =>
+          deps.slack.postEphemeral(pressed.botToken, input),
+        slackAgentSender({ agentName }),
+      );
+      await post({
         channelId: pressed.channelId,
         userId: pressed.userId,
         threadTs: pressed.threadTs,

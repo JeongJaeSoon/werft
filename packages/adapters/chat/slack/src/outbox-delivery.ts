@@ -36,7 +36,6 @@ import {
   SLACK_OUTBOX_MESSAGES,
   type SlackTextGuard,
   sessionUrl,
-  slackAgentSender,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
   slackOutboxGuard,
@@ -48,6 +47,11 @@ import {
   classifySlackSendResult,
   SLACK_SEND_MAX_ATTEMPTS,
 } from "./slack-send-result.ts";
+import {
+  missingScope,
+  slackAgentSender,
+  slackNamedPost,
+} from "./slack-sender-name.ts";
 
 /** The longest Retry-After the outbox honours before asking again. */
 export const SLACK_RETRY_AFTER_MAX_MS = 5 * 60_000;
@@ -170,11 +174,6 @@ function outcomeOf(settle: SurfaceOutboxSettle): DeliveryOutcome {
   }
 }
 
-const missingScope = (response: SlackSendResponse) =>
-  typeof response.body === "object" &&
-  response.body !== null &&
-  (response.body as { error?: unknown }).error === "missing_scope";
-
 // Why Slack took no edit: the post is gone, or still there and frozen.
 const editRefusal = (response: SlackSendResponse) => {
   const error =
@@ -228,22 +227,12 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
     if (presentation.kind !== "instruction") {
-      // The agent's own row goes under its name, and a task's under its
-      // title too. Slack posted nothing when it refused the name to an app
-      // without chat:write.customize; the row goes once more as the app.
-      let username = slackAgentSender(postedAs);
-      const post = async (
-        input: Parameters<SlackBotSender["postMessage"]>[1],
-      ) => {
-        if (username === null) return deps.slack.postMessage(botToken, input);
-        const named = await deps.slack.postMessage(botToken, {
-          ...input,
-          username,
-        });
-        if (!missingScope(named)) return named;
-        username = null;
-        return deps.slack.postMessage(botToken, input);
-      };
+      // The agent's own row goes under its name, a task's under its title too.
+      const post = slackNamedPost(
+        (input: Parameters<SlackBotSender["postMessage"]>[1]) =>
+          deps.slack.postMessage(botToken, input),
+        slackAgentSender(postedAs),
+      );
       if (presentation.kind === "text") return post(target);
       const response = await post({ ...target, blocks: presentation.blocks });
       if (!presentation.fallback) return response;
@@ -350,8 +339,14 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     userId: string,
     text: string,
     guard: SlackTextGuard,
+    postedAs: SurfaceOutboxPostedAs | null,
     label: SurfaceAiLabel | undefined,
   ) => {
+    const post = slackNamedPost(
+      (input: Parameters<SlackBotSender["postEphemeral"]>[1]) =>
+        deps.slack.postEphemeral(botToken, input),
+      slackAgentSender(postedAs),
+    );
     const target = {
       channelId: claim.channelId,
       userId,
@@ -360,16 +355,9 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       text,
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
-    if (presentation.kind !== "blocks") {
-      return deps.slack.postEphemeral(botToken, target);
-    }
-    const response = await deps.slack.postEphemeral(botToken, {
-      ...target,
-      blocks: presentation.blocks,
-    });
-    return blocksRefused(response)
-      ? deps.slack.postEphemeral(botToken, target)
-      : response;
+    if (presentation.kind !== "blocks") return post(target);
+    const response = await post({ ...target, blocks: presentation.blocks });
+    return blocksRefused(response) ? post(target) : response;
   };
 
   // A reaction is the same however often it is asked for: Slack answers
@@ -558,6 +546,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
           claim.surfaceUserId,
           text,
           guard,
+          postedAs,
           label,
         );
         // Refused for good, or its person is one Slack shows no ephemeral

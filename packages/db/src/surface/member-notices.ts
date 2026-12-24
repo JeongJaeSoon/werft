@@ -1,0 +1,323 @@
+import { randomUUID } from "node:crypto";
+import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import {
+  MEMBER_NOTICE_RECEIPT_OPERATIONS,
+  MEMBER_NOTICE_WINDOW_MS,
+  type MemberNotice,
+  type MemberNoticeClaim,
+  type MemberNoticeInput,
+  type MemberNoticeQueued,
+  type MemberNoticeSettle,
+  type MemberNoticeSkip,
+  type MemberNoticeStore,
+} from "@werft-ai/platform";
+import { and, eq, sql } from "drizzle-orm";
+import { DB_NOW, fromDbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import { slackInstallations, slackMemberNotices } from "../schema.ts";
+import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+/** Longer than any send: a try older than this died with its process. */
+const SEND_LOST_AFTER_MS = 5 * 60_000;
+
+// Of person `u` and the app's install `i`: whether they are an active member
+// of its workspace, and the account they have linked in its Slack team now.
+const recipient = sql`
+  (u.disabled_at IS NULL AND EXISTS (
+    SELECT 1 FROM memberships m
+    WHERE m.workspace_id = i.workspace_id AND m.user_id = u.id
+      AND m.disabled_at IS NULL)) AS member,
+  (SELECT la.external_user_id FROM linked_accounts la
+   WHERE la.workspace_id = i.workspace_id AND la.user_id = u.id
+     AND la.provider = 'slack' AND la.status = 'active'
+     AND la.external_tenant = i.team_id
+     AND la.external_user_id ~ '^[UW][A-Z0-9]+$') AS linked_id`;
+type Recipient = { member: boolean; linked_id: string | null };
+
+const unreachable = (to: Recipient): MemberNoticeSkip | null => {
+  if (!to.member) return "not_a_member";
+  return to.linked_id === null ? "not_linked" : null;
+};
+
+/**
+ * Queues one notice from the workspace's own Slack app to one person. It asks
+ * Slack nothing and may join the caller's transaction. The one way in for
+ * every such notice: who may be told, and that they are told once, is decided
+ * here and again as it is sent.
+ */
+export async function enqueueMemberNotice(
+  db: Database,
+  input: MemberNoticeInput,
+): Promise<MemberNoticeQueued> {
+  const [to] = rowsOf<
+    Recipient & { slack_app_id: string; installation_id: string }
+  >(
+    await db.execute(sql`
+      SELECT a.id AS slack_app_id, i.id AS installation_id, ${recipient}
+      FROM slack_apps a
+      JOIN slack_installations i ON i.app_id = a.app_id
+        AND i.workspace_id = a.workspace_id
+      JOIN users u ON u.id = ${input.userId}::uuid
+      WHERE a.workspace_id = ${input.workspaceId}::uuid
+        AND a.kind = 'link' AND a.state = 'created'
+        AND i.status = 'verified' AND i.connected_at IS NOT NULL
+      ORDER BY i.connected_at DESC
+      LIMIT 1`),
+  );
+  if (to === undefined) return "not_connected";
+  const skip = unreachable(to);
+  const [row] = await db
+    .insert(slackMemberNotices)
+    .values({
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      slackAppId: to.slack_app_id,
+      installationId: to.installation_id,
+      sourceKey: input.sourceKey,
+      kind: input.kind,
+      userId: input.userId,
+      slackUserId: to.linked_id,
+      createdAt: DB_NOW,
+      ...(skip === null
+        ? { status: "pending", facts: input.facts }
+        : {
+            status: "skipped",
+            errorCode: skip,
+            facts: {},
+            settledAt: DB_NOW,
+          }),
+    })
+    .onConflictDoNothing()
+    .returning({ id: slackMemberNotices.id });
+  if (row === undefined) return "duplicate";
+  return skip === null ? "queued" : "skipped";
+}
+
+// Who each receipt `r` is told to, and of what. An upgrade that named the
+// primary owner moved nothing, and a key its owner revoked is no news.
+const owedByReceipt = sql`
+  CROSS JOIN LATERAL (
+    SELECT 'api_key_revoked' AS kind,
+           r.result ->> 'owner_user_id' AS user_id,
+           jsonb_build_object('key_name', r.result ->> 'name') AS facts
+    WHERE r.operation = 'revoke_api_key' AND r.result ->> 'by_admin' = 'true'
+      AND r.actor ->> 'actor_user_id' IS DISTINCT FROM r.result ->> 'owner_user_id'
+    UNION ALL
+    SELECT 'primary_owner_received', r.result ->> 'user_id',
+           jsonb_build_object('from_name', CASE
+             WHEN r.operation = 'transfer_primary_owner' THEN (
+               SELECT p.display_name FROM users p
+               WHERE p.id::text = r.result ->> 'previous_user_id') END)
+    WHERE r.operation = 'transfer_primary_owner'
+      OR (r.operation = 'set_primary_owner' AND r.result ->> 'via' = 'operator_cli')
+    UNION ALL
+    SELECT 'primary_owner_given', r.result ->> 'previous_user_id',
+           jsonb_build_object(
+             'to_name', (SELECT p.display_name FROM users p
+                         WHERE p.id::text = r.result ->> 'user_id'),
+             'by', CASE WHEN r.operation = 'transfer_primary_owner'
+                        THEN 'self' ELSE 'operator' END)
+    WHERE r.operation = 'transfer_primary_owner'
+      OR (r.operation = 'set_primary_owner' AND r.result ->> 'via' = 'operator_cli')
+  ) owed`;
+
+/** The notices of the workspaces' own Slack apps, and their one-time sends. */
+export function createPostgresMemberNoticeStore(
+  db: Database,
+): MemberNoticeStore {
+  return {
+    async collect(limit) {
+      const owed = rowsOf<{
+        workspace_id: string;
+        user_id: string;
+        source_key: string;
+        notice: MemberNotice;
+      }>(
+        await db.execute(sql`
+          SELECT i.workspace_id, u.id AS user_id,
+                 'receipt:' || r.id::text AS source_key,
+                 jsonb_build_object('kind', owed.kind, 'facts', owed.facts) AS notice
+          FROM slack_apps a
+          JOIN slack_installations i ON i.app_id = a.app_id
+            AND i.workspace_id = a.workspace_id
+          JOIN receipts r ON r.owner_id = i.workspace_id::text
+            AND r.operation IN (${sqlLiterals(MEMBER_NOTICE_RECEIPT_OPERATIONS)})
+            AND r.status = 'succeeded'
+            AND r.created_at >= greatest(i.connected_at, ${fromDbNow(-MEMBER_NOTICE_WINDOW_MS)})
+          ${owedByReceipt}
+          JOIN users u ON u.id::text = owed.user_id
+          WHERE a.kind = 'link' AND a.state = 'created'
+            AND i.status = 'verified' AND i.connected_at IS NOT NULL
+            AND NOT EXISTS (
+              SELECT 1 FROM slack_member_notices n
+              WHERE n.workspace_id = i.workspace_id
+                AND n.source_key = 'receipt:' || r.id::text
+                AND n.kind = owed.kind AND n.user_id = u.id)
+          ORDER BY r.created_at, r.id
+          LIMIT ${limit}`),
+      );
+      let queued = 0;
+      for (const row of owed) {
+        const put = await enqueueMemberNotice(db, {
+          ...row.notice,
+          workspaceId: row.workspace_id,
+          userId: row.user_id,
+          sourceKey: row.source_key,
+        });
+        if (put === "queued") queued += 1;
+      }
+      return queued;
+    },
+
+    claim: () =>
+      db.transaction(async (tx) => {
+        const close = (
+          id: string,
+          status: "skipped" | "failed",
+          errorCode: string,
+        ) =>
+          tx
+            .update(slackMemberNotices)
+            .set({ status, errorCode, facts: {}, settledAt: DB_NOW })
+            .where(eq(slackMemberNotices.id, id));
+        await tx
+          .update(slackMemberNotices)
+          .set({
+            status: "uncertain",
+            errorCode: "send_interrupted",
+            facts: {},
+            settledAt: DB_NOW,
+          })
+          .where(
+            and(
+              eq(slackMemberNotices.status, "sending"),
+              sql`${slackMemberNotices.attemptedAt} < ${fromDbNow(-SEND_LOST_AFTER_MS)}`,
+            ),
+          );
+        for (;;) {
+          const [row] = rowsOf<
+            Recipient & {
+              id: string;
+              workspace_id: string;
+              workspace_name: string;
+              slack_app_id: string;
+              slack_user_id: string;
+              notice: MemberNotice;
+              locale: UserLocale | null;
+              connected: boolean;
+            }
+          >(
+            await tx.execute(sql`
+              SELECT n.id, n.workspace_id, w.name AS workspace_name,
+                     n.slack_app_id, n.slack_user_id, u.locale,
+                     jsonb_build_object('kind', n.kind, 'facts', n.facts) AS notice,
+                     (a.state = 'created' AND i.status = 'verified'
+                       AND i.connected_at <= n.created_at) IS TRUE AS connected,
+                     ${recipient}
+              FROM slack_member_notices n
+              JOIN workspaces w ON w.id = n.workspace_id
+              JOIN slack_apps a ON a.id = n.slack_app_id
+              JOIN slack_installations i ON i.id = n.installation_id
+              JOIN users u ON u.id = n.user_id
+              WHERE n.status = 'pending'
+                AND n.next_attempt_at <= clock_timestamp()
+              ORDER BY n.next_attempt_at, n.id
+              LIMIT 1
+              FOR UPDATE OF n SKIP LOCKED`),
+          );
+          if (row === undefined) return null;
+          if (!row.connected) {
+            await close(row.id, "failed", "app_disconnected");
+            continue;
+          }
+          const skip =
+            unreachable(row) ??
+            (row.linked_id === row.slack_user_id ? null : "account_changed");
+          if (skip !== null) {
+            await close(row.id, "skipped", skip);
+            continue;
+          }
+          const [taken] = await tx
+            .update(slackMemberNotices)
+            .set({
+              status: "sending",
+              attempts: sql`${slackMemberNotices.attempts} + 1`,
+              attemptedAt: DB_NOW,
+            })
+            .where(eq(slackMemberNotices.id, row.id))
+            .returning({ attempts: slackMemberNotices.attempts });
+          if (!taken) throw new Error(`member notice ${row.id} vanished`);
+          return {
+            ...row.notice,
+            id: row.id,
+            workspaceId: row.workspace_id,
+            workspaceName: row.workspace_name,
+            slackAppId: row.slack_app_id,
+            slackUserId: row.slack_user_id,
+            locale: row.locale ?? DEFAULT_USER_LOCALE,
+            attempts: taken.attempts,
+          } satisfies MemberNoticeClaim;
+        }
+      }),
+
+    settle: (claim, result) =>
+      db.transaction(async (tx) => {
+        const [settled] = await tx
+          .update(slackMemberNotices)
+          .set(settledColumns(result))
+          .where(
+            and(
+              eq(slackMemberNotices.id, claim.id),
+              eq(slackMemberNotices.status, "sending"),
+              eq(slackMemberNotices.attempts, claim.attempts),
+            ),
+          )
+          .returning({
+            installationId: slackMemberNotices.installationId,
+          });
+        if (!settled || result.status !== "failed" || !result.disconnected) {
+          return;
+        }
+        // Not an install made again since this try read its token.
+        await tx
+          .update(slackInstallations)
+          .set({ status: "revoked", revokedAt: DB_NOW })
+          .where(
+            and(
+              eq(slackInstallations.id, settled.installationId),
+              eq(slackInstallations.status, "verified"),
+              sql`${slackInstallations.connectedAt} < (
+                SELECT n.attempted_at FROM slack_member_notices n
+                WHERE n.id = ${claim.id}::uuid)`,
+            ),
+          );
+      }),
+  };
+}
+
+function settledColumns(result: MemberNoticeSettle) {
+  switch (result.status) {
+    case "pending":
+      return {
+        status: result.status,
+        errorCode: result.errorCode,
+        nextAttemptAt: fromDbNow(result.retryInMs),
+      };
+    case "sent":
+      return {
+        status: result.status,
+        slackTs: result.slackTs,
+        errorCode: null,
+        facts: {},
+        settledAt: DB_NOW,
+      };
+    default:
+      return {
+        status: result.status,
+        errorCode: result.errorCode,
+        facts: {},
+        settledAt: DB_NOW,
+      };
+  }
+}

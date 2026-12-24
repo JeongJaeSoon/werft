@@ -37,6 +37,7 @@ export type {
   ListenPressResult,
 } from "./slack-listen-press.ts";
 export * from "./slack-manifest.ts";
+export * from "./slack-member-notice.ts";
 export * from "./slack-mrkdwn.ts";
 export * from "./slack-notice-sink.ts";
 export * from "./slack-oidc.ts";
@@ -58,6 +59,7 @@ export type { RoutinePauser, RoutinePress } from "./slack-routine-notice.ts";
 export * from "./slack-routine-run-over.ts";
 export * from "./slack-secret-service.ts";
 export * from "./slack-send-result.ts";
+export * from "./slack-sender-name.ts";
 export * from "./slack-session-handler.ts";
 export * from "./slack-session-place.ts";
 export * from "./slack-session-status.ts";

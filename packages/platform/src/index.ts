@@ -116,6 +116,7 @@ export * from "./surface/channel-introduction-pass.ts";
 export * from "./surface/proactive.ts";
 export * from "./surface/shadow-day.ts";
 export * from "./surface/ports/channel-introduction-store.ts";
+export * from "./surface/ports/member-notice-store.ts";
 export * from "./surface/ports/publish-dm-store.ts";
 export * from "./surface/ports/publish-notice-store.ts";
 export * from "./surface/ports/welcome-due-store.ts";

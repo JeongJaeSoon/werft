@@ -4,6 +4,7 @@ import {
   slackNoticeText,
 } from "@werft-ai/contracts";
 import {
+  agentNameOf,
   createPostgresAgentStore,
   createPostgresConversationStore,
   createPostgresJudgmentBufferStore,
@@ -46,8 +47,11 @@ import {
   type createSlackInteractionService,
   PROPOSAL_NOTICES,
   readOwnReply,
+  type SlackBotSender,
   sessionUrl,
+  slackAgentSender,
   slackBotToken,
+  slackNamedPost,
   slackWerftNoticeEphemeral,
   type TaskProposalStarter,
 } from "./chat-slack.ts";
@@ -131,7 +135,12 @@ export function slackTaskProposalStarter(
           agentId: pressed.agentId,
         })) ?? DEFAULT_USER_LOCALE;
       const { message: _message, admins: _admins, ...link } = notice;
-      await deps.botApi.postEphemeral(botToken, {
+      const post = slackNamedPost(
+        (input: Parameters<SlackBotSender["postEphemeral"]>[1]) =>
+          deps.botApi.postEphemeral(botToken, input),
+        slackAgentSender({ agentName: await agentNameOf(db, pressed.agentId) }),
+      );
+      await post({
         channelId: press.channelId,
         userId: press.slackUserId,
         threadTs: press.threadTs,
@@ -296,7 +305,14 @@ export function slackTaskProposalStarter(
                 surfaceUserId: press.slackUserId,
                 agentId: press.agentId,
               })) ?? DEFAULT_USER_LOCALE;
-            const sent = await deps.botApi.postMessage(botToken, {
+            const post = slackNamedPost(
+              (input: Parameters<SlackBotSender["postMessage"]>[1]) =>
+                deps.botApi.postMessage(botToken, input),
+              slackAgentSender({
+                agentName: await agentNameOf(db, press.agentId),
+              }),
+            );
+            const sent = await post({
               channelId: proposal.thread.channelId,
               threadTs: "",
               ...slackWerftNoticeEphemeral(

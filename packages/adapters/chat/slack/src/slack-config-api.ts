@@ -789,7 +789,10 @@ export interface SlackBotSender {
   ): Promise<SlackSendResponse>;
   /** `users.info`'s 48px profile image; null when Slack names none. */
   userImage(botToken: string, userId: string): Promise<string | null>;
-  /** `chat.postEphemeral`; Slack's `message_ts` comes back as `ts`. */
+  /**
+   * `chat.postEphemeral`; Slack's `message_ts` comes back as `ts`. `username`
+   * as `postMessage` takes it.
+   */
   postEphemeral(
     botToken: string,
     input: {
@@ -798,6 +801,7 @@ export interface SlackBotSender {
       /** "" for the channel itself, outside any thread. */
       threadTs: string;
       text: string;
+      username?: string;
       blocks?: unknown[];
     },
   ): Promise<SlackSendResponse>;
@@ -1466,6 +1470,7 @@ export function createSlackBotApi(
         user: input.userId,
         ...(input.threadTs === "" ? {} : { thread_ts: input.threadTs }),
         text: input.text,
+        ...(input.username === undefined ? {} : { username: input.username }),
         ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
         link_names: false,
       });

@@ -7,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  agentNameOf,
   CommitNoticeSender,
   createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
@@ -144,6 +145,8 @@ import {
   type SlackInboxDrain,
   type SlackNoticeSink,
   setMentionThreadStatus,
+  slackAgentSender,
+  slackNamedPost,
   slackOriginWording,
   slackWerftNoticeEphemeral,
 } from "../wiring/chat-slack.ts";
@@ -186,6 +189,7 @@ import {
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
 import { slackLookAroundChannels } from "./look-around-channels.ts";
+import { slackMemberNoticeStep } from "./member-notices.ts";
 import {
   slackPublishDms,
   slackPublishNoticeStep,
@@ -608,7 +612,7 @@ function slackSessionServices(deps: {
  */
 type TaskRequester = Pick<
   PendingConversationTask,
-  "turnId" | "workspaceId" | "subject"
+  "turnId" | "workspaceId" | "agentId" | "subject"
 > & {
   thread: Pick<
     PendingConversationTask["thread"],
@@ -626,6 +630,7 @@ export async function tellSlackRequester(
     slack: Pick<SlackOutbound["api"], "postEphemeral">;
     botToken: SlackOutbound["botToken"];
     outbox: Pick<SurfaceOutboxWriter, "readerLocale">;
+    agentName(agentId: string): Promise<string | null>;
   },
   task: TaskRequester,
   notice: SlackNotice,
@@ -647,7 +652,12 @@ export async function tellSlackRequester(
         surfaceUserId: slackUserId,
       })) ?? DEFAULT_USER_LOCALE;
     const { message, ...link } = notice;
-    const sent = await deps.slack.postEphemeral(token, {
+    const post = slackNamedPost(
+      (input: Parameters<SlackOutbound["api"]["postEphemeral"]>[1]) =>
+        deps.slack.postEphemeral(token, input),
+      slackAgentSender({ agentName: await deps.agentName(task.agentId) }),
+    );
+    const sent = await post({
       channelId: task.thread.channelId,
       userId: slackUserId,
       // Asked in the channel itself: nobody has opened its thread yet.
@@ -711,7 +721,11 @@ export function slackConversationTasks(deps: {
     connectUrl: slackConnectUrl(consoleOriginFrom(deps.environment)),
     logger,
     tellRequester: (task: TaskRequester, notice: SlackNotice) =>
-      tellSlackRequester(deps, task, notice),
+      tellSlackRequester(
+        { ...deps, agentName: (agentId) => agentNameOf(db, agentId) },
+        task,
+        notice,
+      ),
   };
   const notices = createOutboxSlackNoticeSink(deps.outbox);
   const tasks = {
@@ -1243,6 +1257,10 @@ export async function main(
         slackPublishDms({ db, outbox, logger })({ limit: settings.batchSize }),
       logger,
       "DMs",
+    );
+    await slackMemberNoticeStep(
+      { db, slack: slackApi, botToken, consoleOrigin, logger },
+      { limit: settings.batchSize, deadline },
     );
     // After the publish notices, before the outbox: a welcome it enqueues
     // goes out in this pass, so no welcome waits longer than one pass.
