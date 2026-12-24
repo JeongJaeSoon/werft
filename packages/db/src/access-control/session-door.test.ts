@@ -478,7 +478,7 @@ describe("a session passes the door of where it was asked for, then its share", 
   test("a turn already let in rechecks the share alone, save that a key passes no private channel", async () => {
     const still = async (apiKeyId: string | null) =>
       named(
-        await submittedSessionsInShare(db, [...sessionOf.values()], {
+        await submittedSessionsInShare(db, ws, [...sessionOf.values()], {
           userId: people.inside,
           apiKeyId,
         }),

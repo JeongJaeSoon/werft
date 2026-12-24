@@ -84,6 +84,7 @@ import {
   uuidOrNull,
 } from "./conversation-visibility.ts";
 import { guestsAlone } from "./guest-work.ts";
+import { outsideKindOfUser } from "./linked-slack-accounts.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 
@@ -260,16 +261,18 @@ const presentIn = (viewer: SessionViewer): readonly string[] =>
  * which of the sessions are still shared with who asked. Slack membership
  * cannot be queried under the session lock, so a person's door is the
  * policy's call. A key never passes a private channel's, including when the
- * channel became private later.
+ * channel became private later. One told of other channels goes on for no
+ * one known to be a guest by now.
  */
 export async function submittedSessionsInShare(
   db: Database,
+  workspaceId: string,
   sessionIds: readonly string[],
   viewer: SessionViewerIdentity,
 ): Promise<Set<string>> {
   const person = viewer.userId !== null && viewer.apiKeyId === null;
   const rows = await db
-    .select({ id: sessions.id })
+    .select({ id: sessions.id, closedToGuests: sessions.closedToGuests })
     .from(sessions)
     .where(
       and(
@@ -281,7 +284,13 @@ export async function submittedSessionsInShare(
         ),
       ),
     );
-  return new Set(rows.map((row) => row.id));
+  const kind = rows.some((row) => row.closedToGuests)
+    ? await outsideKindOfUser(db, workspaceId, viewer.userId)
+    : null;
+  const outside = kind === "guest" || kind === "external";
+  return new Set(
+    rows.flatMap((row) => (row.closedToGuests && outside ? [] : [row.id])),
+  );
 }
 
 // Past `door`, the share's own rule; a channel's share has no other.
