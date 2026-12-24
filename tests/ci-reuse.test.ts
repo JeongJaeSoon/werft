@@ -132,7 +132,6 @@ function run(env: Record<string, string> = {}, at = sha.merge) {
       TESTS: "true",
       HELM: "true",
       K8S: "true",
-      SDK_PACK: "false",
       UI_PACK: "true",
       DOCS_ONLY: "false",
       DOMAINS: JSON.stringify(domains),
@@ -246,7 +245,6 @@ describe("ci-reuse.sh", () => {
       helm: "true",
       // The PR plan left k8s-smoke out; the push still runs it.
       k8s: "false",
-      sdk_pack: "false",
       ui_pack: "true",
     });
   });
@@ -319,7 +317,6 @@ describe("ci-reuse.sh", () => {
       unit_parts: "",
       helm: String(reuseIndependent),
       k8s: "false",
-      sdk_pack: "false",
       ui_pack: String(reuseIndependent),
     });
     expect(r.why).toContain(why);
