@@ -8,6 +8,7 @@ import {
   costWithUnknownPrice,
   OPERATIONS_MESSAGES,
   shortSessionId,
+  useMinute,
 } from "@werft-ai/react/components";
 import {
   Badge,
@@ -44,7 +45,7 @@ import {
 } from "../../components/brand-marks.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { useSessionStatus } from "../session-overview.tsx";
+import { useSessionRowStatus } from "../session-overview.tsx";
 import { sessionCountsQuery } from "../sessions.tsx";
 import { usagePeriod, usageSummaryQuery } from "../usage.tsx";
 import {
@@ -294,7 +295,7 @@ function NewestSessions({ agentId }: { readonly agentId: string }) {
 
 function RecentSession({ session }: { readonly session: SessionSummary }) {
   const { t, locale } = useI18n();
-  const { dot, status } = useSessionStatus(session);
+  const { dot, status, detail } = useSessionRowStatus(session, useMinute(true));
   const name =
     session.title ??
     (session.title_deleted_at
@@ -321,6 +322,7 @@ function RecentSession({ session }: { readonly session: SessionSummary }) {
       </TableCell>
       <TableCell variant="nowrap" keepOnPhone={true}>
         <StatusText status={dot}>{status}</StatusText>
+        {detail}
       </TableCell>
       <TableCell variant="nowrap" className="text-subtle-foreground">
         {when}

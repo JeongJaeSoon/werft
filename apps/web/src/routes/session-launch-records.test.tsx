@@ -87,17 +87,21 @@ const routes = (session: SessionDetail) => ({
 
 describe("the session's isolation level and launch records", () => {
   for (const [locale, line] of [
-    ["ko", "이 세션은 '표준' 수준으로 돌고 있습니다."],
-    ["en", "This session is running at the Standard level."],
-    ["ja", "このセッションは「標準」レベルで動いています。"],
+    ["ko", "실행 격리 수준표준"],
+    ["en", "Execution isolation levelStandard"],
+    ["ja", "実行の分離レベル標準"],
   ] as const) {
-    test(`says the running level by its name in ${locale}`, async () => {
+    test(`the details tab names the running level in ${locale}`, async () => {
       renderAt(
-        `/sessions/${SESSION_ID}`,
+        `/sessions/${SESSION_ID}?tab=info`,
         routes(detail({ isolation_level: "standard" })),
         locale,
       );
-      expect(await screen.findByText(line)).toBeTruthy();
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-slot=session-info]")?.textContent,
+        ).toContain(line),
+      );
       expect(document.body.textContent).not.toMatch(RUNTIME_NAMES);
     });
   }

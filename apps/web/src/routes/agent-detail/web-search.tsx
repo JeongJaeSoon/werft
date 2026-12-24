@@ -74,7 +74,7 @@ export function AgentWebSearch({ agentId }: { readonly agentId: string }) {
           description={t("agentWebSearch.hint")}
           status={
             <Text as="span" variant="sub">
-              {t(on ? "workspace.guestOn" : "workspace.guestOff")}
+              {t(on ? "workspace.switchOn" : "workspace.switchOff")}
             </Text>
           }
           meta={

@@ -1,9 +1,6 @@
 export const sessionListKo = {
   "sessionList.column.title": "제목",
   "sessionList.column.agent": "에이전트",
-  "sessionList.column.channel": "채널",
-  "sessionList.column.started": "시작 시각",
-  "sessionList.column.duration": "소요 시간",
   "sessionList.inProgress": "끝나지 않음",
   "sessionList.admin.running": "진행 중",
   "sessionList.admin.turnTimeHint": "끝난 턴의 합, 지금 도는 턴은 빠짐",
@@ -16,14 +13,14 @@ export const sessionListKo = {
   "sessionList.clearFilters": "필터 지우기",
   "sessionList.column.status": "상태",
   "sessionList.relation.label": "관계",
-  "sessionList.relation.all": "모든 관계",
-  "sessionList.relation.started": "내가 시작",
+  "sessionList.relation.all": "볼 수 있는 모든 것",
+  "sessionList.relation.started": "내가 시작한 것",
   "sessionList.relation.shared": "공유받음",
   "sessionList.relation.administered": "관리하는 에이전트",
-  "sessionList.agent.all": "모든 에이전트",
   "sessionList.open": "세션 열기: {name}",
   "sessionList.unknown": "—",
   "sessionList.agentNone": "에이전트 없음",
+  "sessionList.agent.all": "모든 에이전트",
   "sessionList.agentHidden": "볼 수 없는 에이전트",
   "sessionList.agentArchived": "보관됨",
   "sessionList.hidden":
@@ -31,6 +28,8 @@ export const sessionListKo = {
   "sessionList.hidden.one":
     "볼 수 없는 세션 1개: 남의 DM이나 비공개 세션, 또는 내가 들어가 있지 않은 비공개 채널의 세션",
   "sessionList.adminTitle": "세션 관리",
+  "sessionList.adminIntro":
+    "수는 워크스페이스의 모든 세션, 목록은 내가 볼 수 있는 세션입니다.",
   "sessionList.admin.requester": "요청자",
   "sessionList.admin.source": "시작한 곳",
   "sessionList.admin.id": "ID",
@@ -39,26 +38,23 @@ export const sessionListKo = {
   "sessionList.admin.cost": "비용",
   "sessionList.admin.costSum": "비용 합계",
   "sessionList.admin.pageCount": "이 쪽 {count}개",
-  "session.takeover.notice":
-    "요청자가 비활성화되어 이 세션은 인계를 기다립니다. 인계하면 내가 요청자가 되고, 쌓인 입력이 다시 실행됩니다.",
-  "session.takeover.open": "세션 인계하기",
-  "session.takeover.title": "이 세션을 인계할까요?",
-  "session.takeover.description": "사유는 감사 기록에 남습니다.",
-  "session.takeover.reason": "사유",
-  "session.takeover.reasonOptional": "사유 (선택)",
-  "session.takeover.reasonRequired":
-    "나에게 공유되지 않은 세션이라 사유가 필요합니다.",
-  "session.takeover.reasonTooLong": "사유는 {max}자까지 쓸 수 있습니다.",
-  "session.takeover.cancel": "취소",
-  "session.takeover.submit": "인계하기",
-  "session.takeover.submitting": "인계하는 중…",
-  "session.takeover.done": "세션을 인계했습니다. 이제 내가 요청자입니다.",
+  "sessionList.source.routine": "루틴",
+  "mySessions.intro": "내가 시작한 세션입니다.",
+  "mySessions.tab.ended": "끝남",
+  "mySessions.count": "{count}개",
+  "mySessions.when": "때",
+  "mySessions.empty":
+    "아직 세션이 없습니다. 에이전트에게 일을 맡기거나, 대화하다 길어지는 일을 세션으로 이어 갈 수 있습니다.",
+  "sessionList.departed": "요청자가 나간 열린 세션만 보는 중입니다.",
+  "sessionList.departed.clear": "필터 지우기",
   "sessionList.adminStop": "관리자 종료",
   "sessionList.adminStop.label": "관리자 종료: {name}",
   "session.adminStop.what":
-    "이 세션을 바로 멈춥니다. 도는 턴이 있으면 실패로 끝나고, 기다리던 승인과 질문은 취소됩니다. 바깥에 이미 한 일은 되돌리지 않습니다.",
+    "이 세션을 바로 멈춥니다. 하던 일이 있으면 실패로 끝나고, 기다리던 승인과 질문은 취소됩니다. 바깥에 이미 한 일은 되돌리지 않습니다.",
   "session.adminStop.undo":
-    "요청자는 멈춘 세션을 재개할 수 없고, 이어서 하려면 이 에이전트로 새 세션을 엽니다.",
+    "요청자는 멈춘 세션을 재개할 수 없고, 이어서 하려면 이 에이전트와 새 세션을 엽니다.",
+  "session.adminStop.who": "워크스페이스 어드민만 할 수 있습니다.",
+  "session.adminStop.preview": "세션 요청자에게 보이는 글",
   "session.adminStop.reason": "이유",
   "session.adminStop.reasonHint":
     "감사 기록에 남고, 멈춘 이유로 요청자에게도 보입니다. {max}자까지.",
@@ -70,8 +66,8 @@ export const sessionListKo = {
   "session.adminStop.meta": "관리자 종료 · {at}",
   "session.adminStop.refused":
     "관리자가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
-  "session.shareChange": "바꾸기",
-  "session.shareChange.label": "누가 보나 바꾸기",
+  "session.shareChange": "변경",
+  "session.shareChange.label": "누가 보나 변경",
   "session.shareChange.title": "누가 보나",
   "session.shareChange.description":
     "이 세션을 볼 사람을 고릅니다. 저장하면 바로 바뀝니다.",
@@ -88,6 +84,8 @@ export const sessionListKo = {
     "지정한 사람을 그대로 둡니다. 이 창에서는 사람을 더하거나 빼지 않습니다.",
   "session.shareChange.privateWarning":
     "좁히면 다시 넓힐 수 없습니다. 이 세션은 나만 보게 되고, 팀과 이어가려면 새 팀 세션을 엽니다.",
+  "session.shareChange.leavesSlack":
+    "저장하면 Slack 스레드에는 더 올리지 않고 웹에서만 이어 갑니다. 다시 넓혀도 스레드에 이어지지 않으며, 이미 올라간 글은 채널에 남습니다.",
   "session.shareChange.teams": "팀",
   "session.shareChange.teamsLoading": "내 팀을 읽는 중…",
   "session.shareChange.teamsFailed": "내 팀 목록을 읽지 못했습니다.",
@@ -110,9 +108,6 @@ export const sessionListKo = {
 export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.column.title": "Title",
   "sessionList.column.agent": "Agent",
-  "sessionList.column.channel": "Channel",
-  "sessionList.column.started": "Started",
-  "sessionList.column.duration": "Duration",
   "sessionList.inProgress": "Not finished",
   "sessionList.admin.running": "In progress",
   "sessionList.admin.turnTimeHint":
@@ -126,14 +121,14 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.clearFilters": "Clear filters",
   "sessionList.column.status": "Status",
   "sessionList.relation.label": "Relation",
-  "sessionList.relation.all": "Any relation",
+  "sessionList.relation.all": "Everything I can see",
   "sessionList.relation.started": "Started by me",
   "sessionList.relation.shared": "Shared with me",
   "sessionList.relation.administered": "Agents I manage",
-  "sessionList.agent.all": "All agents",
   "sessionList.open": "Open session: {name}",
   "sessionList.unknown": "—",
   "sessionList.agentNone": "No agent",
+  "sessionList.agent.all": "All agents",
   "sessionList.agentHidden": "Agent you can't view",
   "sessionList.agentArchived": "Archived",
   "sessionList.hidden":
@@ -141,6 +136,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.hidden.one":
     "1 session you can't see: another person's DM or private session, or one in a private channel you are not in",
   "sessionList.adminTitle": "Sessions",
+  "sessionList.adminIntro":
+    "Counts cover every session in the workspace; the list shows the sessions you can see.",
   "sessionList.admin.requester": "Requested by",
   "sessionList.admin.source": "Started from",
   "sessionList.admin.id": "ID",
@@ -149,28 +146,23 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.cost": "Cost",
   "sessionList.admin.costSum": "Total cost",
   "sessionList.admin.pageCount": "{count} on this page",
-  "session.takeover.notice":
-    "This session's requester was disabled, so it waits for a takeover. Take it over to become its requester; its queued input then runs again.",
-  "session.takeover.open": "Take over session",
-  "session.takeover.title": "Take over this session?",
-  "session.takeover.description": "The reason is kept in the audit log.",
-  "session.takeover.reason": "Reason",
-  "session.takeover.reasonOptional": "Reason (optional)",
-  "session.takeover.reasonRequired":
-    "This session is not shared with you, so a reason is required.",
-  "session.takeover.reasonTooLong":
-    "The reason can be at most {max} characters.",
-  "session.takeover.cancel": "Cancel",
-  "session.takeover.submit": "Take over",
-  "session.takeover.submitting": "Taking over…",
-  "session.takeover.done":
-    "You took over the session and are now its requester.",
+  "sessionList.source.routine": "Routine",
+  "mySessions.intro": "Sessions you started.",
+  "mySessions.tab.ended": "Ended",
+  "mySessions.count": "Total {count}",
+  "mySessions.when": "When",
+  "mySessions.empty":
+    "No sessions yet. Start a session with an agent, or continue a longer conversation as a session.",
+  "sessionList.departed": "Showing only open sessions whose requester left.",
+  "sessionList.departed.clear": "Clear filter",
   "sessionList.adminStop": "Admin stop",
   "sessionList.adminStop.label": "Admin stop: {name}",
   "session.adminStop.what":
     "Stops this session at once. A running turn ends as failed, and pending approvals and questions are cancelled. What was already done outside is not undone.",
   "session.adminStop.undo":
     "The requester cannot resume it; to go on, they start a new session with this agent.",
+  "session.adminStop.who": "Only workspace admins can do this.",
+  "session.adminStop.preview": "What the session's requester sees",
   "session.adminStop.reason": "Reason",
   "session.adminStop.reasonHint":
     "Kept in the audit log and shown to the requester as the stop reason. Up to {max} characters.",
@@ -202,6 +194,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "The named people stay as they are; this window does not add or remove anyone.",
   "session.shareChange.privateWarning":
     "Once narrowed, it cannot be widened again. Only you will see this session; to carry on with your team, open a new team session.",
+  "session.shareChange.leavesSlack":
+    "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Widening it later does not reconnect the thread, and messages already posted stay in the channel.",
   "session.shareChange.teams": "Teams",
   "session.shareChange.teamsLoading": "Reading your teams…",
   "session.shareChange.teamsFailed": "Could not read your teams.",
@@ -223,9 +217,6 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
 export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.column.title": "タイトル",
   "sessionList.column.agent": "エージェント",
-  "sessionList.column.channel": "チャネル",
-  "sessionList.column.started": "開始",
-  "sessionList.column.duration": "所要時間",
   "sessionList.inProgress": "未完了",
   "sessionList.admin.running": "進行中",
   "sessionList.admin.turnTimeHint":
@@ -239,14 +230,14 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.clearFilters": "フィルターをクリア",
   "sessionList.column.status": "状態",
   "sessionList.relation.label": "関係",
-  "sessionList.relation.all": "すべての関係",
-  "sessionList.relation.started": "自分が開始",
+  "sessionList.relation.all": "見られるものすべて",
+  "sessionList.relation.started": "自分が開始したもの",
   "sessionList.relation.shared": "共有されたもの",
   "sessionList.relation.administered": "管理するエージェント",
-  "sessionList.agent.all": "すべてのエージェント",
   "sessionList.open": "セッションを開く: {name}",
   "sessionList.unknown": "—",
   "sessionList.agentNone": "エージェントなし",
+  "sessionList.agent.all": "すべてのエージェント",
   "sessionList.agentHidden": "表示できないエージェント",
   "sessionList.agentArchived": "アーカイブ済み",
   "sessionList.hidden":
@@ -254,6 +245,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.hidden.one":
     "見られないセッション 1件: 他の人のDMか非公開セッション、または参加していない非公開チャンネルのセッション",
   "sessionList.adminTitle": "セッション管理",
+  "sessionList.adminIntro":
+    "件数はワークスペースのすべてのセッション、一覧はあなたが見られるセッションです。",
   "sessionList.admin.requester": "依頼者",
   "sessionList.admin.source": "開始元",
   "sessionList.admin.id": "ID",
@@ -262,27 +255,24 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.cost": "費用",
   "sessionList.admin.costSum": "費用合計",
   "sessionList.admin.pageCount": "このページ {count}件",
-  "session.takeover.notice":
-    "依頼者が無効化されたため、このセッションは引き継ぎを待っています。引き継ぐとあなたが依頼者になり、たまっている入力がまた実行されます。",
-  "session.takeover.open": "セッションを引き継ぐ",
-  "session.takeover.title": "このセッションを引き継ぎますか？",
-  "session.takeover.description": "理由は監査記録に残ります。",
-  "session.takeover.reason": "理由",
-  "session.takeover.reasonOptional": "理由（任意）",
-  "session.takeover.reasonRequired":
-    "あなたに共有されていないセッションのため、理由が必要です。",
-  "session.takeover.reasonTooLong": "理由は{max}文字までです。",
-  "session.takeover.cancel": "キャンセル",
-  "session.takeover.submit": "引き継ぐ",
-  "session.takeover.submitting": "引き継ぎ中…",
-  "session.takeover.done":
-    "セッションを引き継ぎました。あなたが依頼者になりました。",
+  "sessionList.source.routine": "ルーティン",
+  "mySessions.intro": "自分が開始したセッションです。",
+  "mySessions.tab.ended": "終了",
+  "mySessions.count": "{count}件",
+  "mySessions.when": "日時",
+  "mySessions.empty":
+    "セッションはまだありません。エージェントに作業を依頼するか、長くなる会話をセッションとして続けられます。",
+  "sessionList.departed":
+    "依頼者がいなくなった進行中のセッションのみ表示しています。",
+  "sessionList.departed.clear": "フィルターを解除",
   "sessionList.adminStop": "管理者による終了",
   "sessionList.adminStop.label": "管理者による終了: {name}",
   "session.adminStop.what":
     "このセッションをすぐに止めます。実行中のターンは失敗で終わり、待っていた承認と質問は取り消されます。外部で済んだことは元に戻りません。",
   "session.adminStop.undo":
     "依頼者は止めたセッションを再開できません。続けるには、このエージェントで新しいセッションを開きます。",
+  "session.adminStop.who": "ワークスペースの管理者だけが実行できます。",
+  "session.adminStop.preview": "セッションの依頼者に表示される文",
   "session.adminStop.reason": "理由",
   "session.adminStop.reasonHint":
     "監査ログに残り、停止理由として依頼者にも表示されます。{max} 文字まで。",
@@ -314,6 +304,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "指定した人はそのままにします。この画面では人を追加・削除しません。",
   "session.shareChange.privateWarning":
     "狭めると再び広げられません。このセッションは自分だけが見られるようになり、チームと続けるには新しいチームのセッションを開きます。",
+  "session.shareChange.leavesSlack":
+    "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。あとで広げてもスレッドにはつながらず、投稿済みのメッセージはチャンネルに残ります。",
   "session.shareChange.teams": "チーム",
   "session.shareChange.teamsLoading": "自分のチームを読み込んでいます…",
   "session.shareChange.teamsFailed": "自分のチーム一覧を読み込めませんでした。",

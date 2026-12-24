@@ -2,9 +2,20 @@ export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
-export { attemptRequestersOf } from "./attempt-requesters.ts";
+export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
+export {
+  askedInsideAgent,
+  attemptRequestersOf,
+  carryingOnNeedsPerson,
+  creditedRequesterKindOf,
+  outsideRoutineOfTurn,
+  requestAskedOnlyBy,
+  requesterSlackKindOf,
+  turnRequesterKindOf,
+} from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
+export { readCheckpointPointer } from "./checkpoint-pointer.ts";
 export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
@@ -12,7 +23,10 @@ export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
-export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
+export {
+  type CutTurnRequesterParticipation,
+  requesterStands,
+} from "./cut-turn-retry.ts";
 export {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -24,6 +38,9 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
+export { placedFor } from "./egress-bundle-match.ts";
+export { createPostgresEgressForwardRead } from "./egress-forward.ts";
+export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
 export {
   cancelWaitingRequests,
   cutTurnsOf,
@@ -35,12 +52,13 @@ export {
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
-export { executionQueueFlow, withModelLine } from "./execution-queue.ts";
+export { executionQueueFlow, seatSessions } from "./execution-queue.ts";
 export {
   attemptHolds,
   attemptStartedAt,
   holdAttemptFence,
 } from "./fence.ts";
+export { sessionFrozen } from "./frozen.ts";
 export {
   type HiddenSession,
   hiddenSession,
@@ -72,7 +90,10 @@ export {
 } from "./mcp-egress.ts";
 export {
   lockSessionUnlessClosed,
+  type MemoryReaders,
   markMemoryMounted,
+  memoryAccessOfNext,
+  memoryAccessSince,
   memorySessionOf,
   memoryTurnOf,
 } from "./memory-turns.ts";
@@ -114,6 +135,7 @@ export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
   attemptEndedTurn,
   newTurnQueue,
+  personWaitsOnTurn,
   runningTurnPersonFlags,
 } from "./queue-keys.ts";
 export {
@@ -141,7 +163,13 @@ export {
   mayHaveRepositories,
   sessionRepositoryInputs,
 } from "./repository-inputs.ts";
-export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
+export {
+  approvalPlaceOf,
+  requesterOfPlace,
+  requesterRootOf,
+  rootOf,
+} from "./request-places.ts";
+export { requesterDeparted } from "./requester-departed.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
@@ -211,10 +239,13 @@ export {
   fromSessions,
   joinSession,
   leftJoinSession,
+  linkedSessionNarrowed,
   parentConversationOf,
+  privateSession,
   type SessionRowName,
   sessionAdmission,
   sessionExecutionRevoked,
+  sessionIsPrivate,
   sessionRuntimeKind,
   sessionsJoined,
   sessionsRowId,
@@ -251,7 +282,6 @@ export { writeSystemReceipt } from "./system-receipts.ts";
 export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
-  takeOverSession,
 } from "./takeover-marks.ts";
 export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
 export {
@@ -265,7 +295,7 @@ export {
   toolCallTotals,
   toolDescriptionsOf,
 } from "./tool-calls.ts";
-export { carriedTurnRefusal } from "./turn-caller-limit.ts";
+export { carriedTurnRefusal, turnCallerRefusal } from "./turn-caller-limit.ts";
 export { slotOnItsWayBack } from "./turn-end-return.ts";
 export {
   type AfterTurnResultAlias,
@@ -344,6 +374,6 @@ export {
 } from "./worker-startup-totals.ts";
 export {
   confirmExecutionGone,
-  readCheckpointPointer,
   type WorkerSources,
 } from "./worker-unit-of-work.ts";
+export type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";

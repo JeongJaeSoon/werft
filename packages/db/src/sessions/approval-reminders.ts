@@ -12,6 +12,7 @@ import {
   approversOf,
   reminderRecipients,
   remindersDue,
+  requesterAt,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import {
@@ -121,12 +122,13 @@ async function recipientsOf(
   if (at === null || at.workspaceId === null || at.agentId === null) {
     return null;
   }
+  const requesterUserId = requesterAt(at);
   const candidates: ApproverCandidate[] = [];
   for await (const page of approverCandidatePages(
     db,
     at.workspaceId,
     at.agentId,
-    at.requesterUserId,
+    requesterUserId,
   )) {
     candidates.push(...page);
   }
@@ -147,7 +149,7 @@ async function recipientsOf(
     stages.flatMap((stage) =>
       reminderRecipients(stage, {
         place: at.place,
-        requesterUserId: at.requesterUserId,
+        requesterUserId,
         approvers: inChannel,
       }).map(async (recipient) => ({
         stage,
@@ -177,7 +179,11 @@ async function tell(
     sessionId: string;
     turnRowId: number;
     to: NonNullable<Awaited<ReturnType<typeof recipientsOf>>>;
-    text: (stage: ApprovalReminderStage, locale: UserLocale) => string;
+    text: (
+      stage: ApprovalReminderStage,
+      locale: UserLocale,
+      inThread: boolean,
+    ) => string;
   },
 ): Promise<boolean> {
   let wrote = false;
@@ -188,10 +194,13 @@ async function tell(
       turnRowId: input.turnRowId,
       stage,
       recipient,
-      text: (locale: UserLocale) => input.text(stage, locale),
+      text: (locale: UserLocale) => input.text(stage, locale, false),
     };
     if (recipient.as === "requester") {
-      const line = await notices.line(tx, row);
+      const line = await notices.line(tx, {
+        ...row,
+        text: (locale) => input.text(stage, locale, true),
+      });
       if (line === "enqueued") wrote = true;
       if (line !== "no_thread") continue;
     }
@@ -283,11 +292,12 @@ export async function remindParkedGroups(
         sessionId: group.sessionId,
         turnRowId,
         to,
-        text: (stage, locale) =>
+        text: (stage, locale, inThread) =>
           approvalWaitText(locale, {
             stage: stage === "parked" || stage === "last" ? stage : "reminder",
             expiresAt: group.expiresAt,
             place: to.place,
+            inThread,
           }),
       });
     });
@@ -312,7 +322,7 @@ export async function tellParkExpired(
   return tell(tx, deps.notices, {
     ...input,
     to,
-    text: (_stage, locale) =>
-      approvalWaitText(locale, { stage: "expired", place: to.place }),
+    text: (_stage, locale, inThread) =>
+      approvalWaitText(locale, { stage: "expired", place: to.place, inThread }),
   });
 }

@@ -4850,9 +4850,10 @@ describe("architecture", () => {
     ]);
   });
 
-  // A path that lends a credential by who asked calls the one judge, and only
-  // the memory folder, which judges a turn as it is handed out, reads a turn's
-  // requester beside it. A new path adds its file to the first list.
+  // A path that lends a credential by who asked calls the one judge. Beside it
+  // a turn's requester is read by the memory folder, which judges a turn as it
+  // is handed out, and for an approval, which judges the whole session. A new
+  // path adds its file to the first list.
   test("who asked for an attempt's turns is read in one place and judged by one function", async () => {
     const callers = async (name: string) => {
       const found: string[] = [];
@@ -4868,12 +4869,30 @@ describe("architecture", () => {
     };
     expect(await callers("attemptRequesterRefusal")).toEqual([
       "packages/db/src/github/mcp-egress.ts",
+      "packages/db/src/sessions/workspace-stamp.ts",
+      "packages/db/src/waits/wait-arm.ts",
+      "packages/platform/src/extensions/api-connections/request-service.ts",
       "packages/platform/src/workers/attempt-requesters.ts",
       "packages/platform/src/workers/mcp-egress/workspace-mcp-egress.ts",
     ]);
+    expect(await callers("turnRequesterKindOf")).toEqual([
+      "packages/db/src/access-control/guest-work.ts",
+      "packages/db/src/sessions/attempt-requesters.ts",
+      "packages/db/src/sessions/cut-turn-retry.ts",
+    ]);
     expect(await callers("requesterSlackKindOf")).toEqual([
       "packages/db/src/sessions/attempt-requesters.ts",
-      "packages/db/src/sessions/memory-turns.ts",
+      // Lends nothing: who reads a line in the thread, for its words.
+      "packages/db/src/surface/wait-notices.ts",
+    ]);
+    // Whether the agent may carry on by itself: the same file's answer.
+    expect(await callers("carryingOnNeedsPerson")).toEqual([
+      "packages/db/src/sessions/attempt-requesters.ts",
+      "packages/db/src/waits/wait-wakes.ts",
+    ]);
+    expect(await callers("creditedRequesterKindOf")).toEqual([
+      "packages/db/src/memory/memory-store.ts",
+      "packages/db/src/sessions/attempt-requesters.ts",
     ]);
   });
 

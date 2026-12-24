@@ -29,6 +29,7 @@ import {
   pendingRequests,
   permissionGrants,
   queueMessages,
+  sessionShares,
   sessions,
   turnContinuations,
   turns,
@@ -39,7 +40,9 @@ import {
 import { lineEntries } from "./sessions/line-facts.ts";
 import { actionable, heldAfterExpiry } from "./sessions/pending-status.ts";
 import { parkDueRequests } from "./sessions/timed-park.ts";
+import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { rowsOf } from "./statement-rows.ts";
+import { redrawParkedCards } from "./surface/parked-card-redraws.ts";
 import {
   type TestWorker,
   testWorkerGateway,
@@ -580,6 +583,140 @@ describe("a drain park, whose session stays active", () => {
   });
 });
 
+/** A request's posted card, seeded without the Slack rows it hangs off. */
+async function postedCard(
+  sessionId: string,
+  requestId: string,
+  settleState: "abandoned" | null = null,
+  row: { dedupeKey?: string; settleClaimToken?: string } = {},
+) {
+  const id = crypto.randomUUID();
+  await client.exec("SET session_replication_role = replica");
+  await db.insert(schema.slackOutbox).values({
+    id,
+    workspaceId: crypto.randomUUID(),
+    agentId: crypto.randomUUID(),
+    slackAppId: crypto.randomUUID(),
+    installationId: crypto.randomUUID(),
+    kind: "input_notice",
+    channelId: "C0ROOM",
+    threadTs: "1.1",
+    sessionId,
+    body: { text: "card" },
+    dedupeKey: `prompt:${crypto.randomUUID()}:${requestId}`,
+    status: "sent",
+    slackTs: "2.2",
+    settleState,
+    settleRendered: "open",
+    ...(row.settleClaimToken === undefined
+      ? {}
+      : { settleLeaseExpiresAt: new Date(Date.now() + 60_000) }),
+    ...row,
+  });
+  await client.exec("SET session_replication_role = origin");
+  return async () => {
+    const [row] = await db
+      .select({
+        state: schema.slackOutbox.settleState,
+        rendered: schema.slackOutbox.settleRendered,
+      })
+      .from(schema.slackOutbox)
+      .where(eq(schema.slackOutbox.id, id));
+    return row;
+  };
+}
+
+describe("a posted card, when a park moves its request's expiry", () => {
+  const owed = { state: "due", rendered: null };
+
+  test("is owed a redraw when the worker goes, and another request's is not", async () => {
+    const turn = await parking();
+    const card = await postedCard(turn.sessionId, turn.requestId);
+    const other = await postedCard(turn.sessionId, "req_other");
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: turn.executionId,
+      now: new Date(),
+    });
+    expect(await card()).toEqual(owed);
+    expect(await other()).toEqual({ state: null, rendered: "open" });
+  });
+
+  test("is owed a redraw when the worker finalizes the parked turn", async () => {
+    const turn = await asking();
+    const card = await postedCard(turn.sessionId, turn.requestId);
+    const gone = await postedCard(turn.sessionId, turn.requestId, "abandoned");
+    await gateway().finalize(turn.principal, {
+      ...turn.scope,
+      finalize_key: `${turn.scope.attempt_id}:${turn.scope.turn_id}`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "interrupted",
+        reason: "input_wait_parked",
+        result: null,
+        usage: null,
+      },
+      checkpoint: {
+        revision: 0,
+        manifest_ref: `sessions/${turn.sessionId}/checkpoints/0000000000/${turn.scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
+        manifest_sha256: "d".repeat(64),
+      },
+    });
+    expect(await card()).toEqual(owed);
+    expect(await gone()).toEqual({ state: "abandoned", rendered: "open" });
+  });
+
+  test("leaves another session's card and a push card, and wakes the sender only for a card it owes", async () => {
+    const turn = await asking();
+    const elsewhere = await asking();
+    const theirs = await postedCard(elsewhere.sessionId, turn.requestId);
+    const push = await postedCard(turn.sessionId, turn.requestId, null, {
+      dedupeKey: `push:${crypto.randomUUID()}:${turn.requestId}`,
+    });
+    let wakes = 0;
+    await client.listen(SLACK_WAKE_CHANNEL, () => {
+      wakes += 1;
+    });
+    const redraw = (requestId: string) =>
+      db.transaction((tx) =>
+        redrawParkedCards(tx, {
+          sessionId: turn.sessionId,
+          requestIds: [requestId],
+        }),
+      );
+    await redraw(turn.requestId);
+    expect(wakes).toBe(0);
+    expect(await theirs()).toEqual({ state: null, rendered: "open" });
+    expect(await push()).toEqual({ state: null, rendered: "open" });
+    await postedCard(turn.sessionId, turn.requestId);
+    await redraw(turn.requestId);
+    expect(wakes).toBe(1);
+  });
+
+  test("leaves a card being drawn owed past that draw", async () => {
+    const turn = await asking();
+    const drawn = async (claim?: string) => {
+      const requestId = `req_${crypto.randomUUID()}`;
+      await postedCard(turn.sessionId, requestId, null, {
+        ...(claim === undefined ? {} : { settleClaimToken: claim }),
+      });
+      await redrawParkedCards(db, {
+        sessionId: turn.sessionId,
+        requestIds: [requestId],
+      });
+      const [row] = await db
+        .select({
+          rev: schema.slackOutbox.settleUncertainRev,
+          at: schema.slackOutbox.settleUncertainLatestAt,
+        })
+        .from(schema.slackOutbox)
+        .where(sql`${schema.slackOutbox.dedupeKey} LIKE ${`%:${requestId}`}`);
+      return [row?.rev, row?.at !== null];
+    };
+    expect(await drawn(crypto.randomUUID())).toEqual([1, true]);
+    expect(await drawn()).toEqual([0, false]);
+  });
+});
+
 describe("what the turn that carries a park on is told stays refused", () => {
   const classifier = { verdict: "blocked" as const, reason: "Looks risky" };
   const HASH_A = "a".repeat(64);
@@ -610,15 +747,21 @@ describe("what the turn that carries a park on is told stays refused", () => {
     });
   }
 
-  test("a call auto mode refused that a person then denied, in that turn and not in the next", async () => {
+  test("a call auto mode refused that a person then denied, in that turn and in those after it, until a person's own message starts one", async () => {
     const turn = await parked({ classifier });
-    await send(turn.sessionId, "and one more thing");
+    await send(turn.sessionId, "a script's");
+    await sendAs(await person(), turn.sessionId, "and one more thing");
     await answerCode(turn.sessionId, turn.requestId, "deny");
     const worker = await resumedWorker(turn.sessionId);
 
-    const carrying = await nextOf(worker);
-    expect(carrying.refused_calls).toEqual([{ input_hash: HASH_A }]);
-    await finish(worker, carrying.turn_id);
+    for (const message of ["carries it on", "a script's"]) {
+      const next = await nextOf(worker);
+      expect([message, next.refused_calls]).toEqual([
+        message,
+        [{ input_hash: HASH_A, outcome: "denied" }],
+      ]);
+      await finish(worker, next.turn_id);
+    }
     expect((await nextOf(worker)).refused_calls).toBeUndefined();
   });
 
@@ -629,7 +772,7 @@ describe("what the turn that carries a park on is told stays refused", () => {
     await sendAs(await person(), turn.sessionId, "go on");
     const worker = await resumedWorker(turn.sessionId);
     expect((await nextOf(worker)).refused_calls).toEqual([
-      { input_hash: HASH_A },
+      { input_hash: HASH_A, outcome: "expired" },
     ]);
   });
 
@@ -666,7 +809,10 @@ describe("what the turn that carries a park on is told stays refused", () => {
 
     expect(
       (await nextOf(await resumedWorker(turn.sessionId))).refused_calls,
-    ).toEqual([{ input_hash: HASH_A }, { input_hash: HASH_B }]);
+    ).toEqual([
+      { input_hash: HASH_A, outcome: "denied" },
+      { input_hash: HASH_B, outcome: "denied" },
+    ]);
   });
 });
 
@@ -714,6 +860,41 @@ describe("a park every request of which expired unanswered", () => {
       [turn.requestId, true],
     ]);
     expect(listed?.[0]?.on_expiry).toBe("hold");
+  });
+
+  test("a private session no person started is no exception: the request expires, its turn is over, and the session stays paused", async () => {
+    const turn = await parked();
+    await db
+      .insert(workspaces)
+      .values({ id: OWNER.ownerId, slug: "ws-unstarted", name: "ws" });
+    await db
+      .update(sessions)
+      .set({ workspaceId: OWNER.ownerId, createdByUserId: null })
+      .where(eq(sessions.id, turn.sessionId));
+    await db.insert(sessionShares).values({
+      sessionId: turn.sessionId,
+      ownerId: OWNER.ownerId,
+      workspaceId: OWNER.ownerId,
+      scope: "private",
+    });
+    await lapse(turn.requestId);
+
+    expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([turn.sessionId]);
+
+    const [request] = await db
+      .select({ settledOutcome: pendingRequests.settledOutcome })
+      .from(pendingRequests)
+      .where(eq(pendingRequests.requestId, turn.requestId));
+    expect(request?.settledOutcome).toBe("expired");
+    expect(await line(turn.sessionId)).toEqual([
+      [1, "interrupted", "first input"],
+    ]);
+    expect(await slotsOf(turn.sessionId)).toBe(0);
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: "awaiting_input",
+    });
+    expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([]);
   });
 
   test("its session reads the wait expired once the request lapses, before a pass settles it, as its list already does", async () => {

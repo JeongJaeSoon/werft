@@ -14,6 +14,7 @@ import {
 } from "./access-control/workspace-settings.ts";
 import * as schema from "./schema.ts";
 import { memberships, receipts, users, workspaces } from "./schema.ts";
+import { withGuestUseOpen } from "./testing/linked-slack.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -58,48 +59,52 @@ integration("the Slack guest setting on PostgreSQL", () => {
     return userId;
   }
 
-  test("off until a stored true says otherwise", async () => {
+  test("with guest use open, off until a stored true says otherwise", async () => {
     const setting = createPostgresSlackGuestSetting(db);
-    expect(await setting.enabled(await workspace())).toBe(false);
-    expect(
-      await setting.enabled(await workspace({ slack_guest_enabled: "true" })),
-    ).toBe(false);
-    expect(
-      await setting.enabled(await workspace({ slack_guest_enabled: true })),
-    ).toBe(true);
-    expect(await setting.enabled(randomUUID())).toBe(false);
-  });
-
-  test("only an active owner or admin writes it, beside the other settings", async () => {
-    const workspaceId = await workspace({ audit_retention_days: 45 });
-    const setting = createPostgresSlackGuestSetting(db);
-    const set = (actorUserId: string, enabled: boolean, id = workspaceId) =>
-      setting.setSlackGuestEnabled({ workspaceId: id, actorUserId, enabled });
-
-    expect(await set(await joined(workspaceId, "member"), true)).toBe(false);
-    expect(await set(await joined(workspaceId, "admin", true), true)).toBe(
-      false,
-    );
-    expect(await setting.enabled(workspaceId)).toBe(false);
-
-    const admin = await joined(workspaceId, "admin");
-    expect(await set(admin, true)).toBe(true);
-    expect(await setting.enabled(workspaceId)).toBe(true);
-    const owner = await joined(workspaceId, "admin");
-    expect(await set(owner, false)).toBe(true);
-    expect(await setting.enabled(workspaceId)).toBe(false);
-
-    const [row] = await db
-      .select({ settings: workspaces.settings })
-      .from(workspaces)
-      .where(eq(workspaces.id, workspaceId));
-    expect(row?.settings).toEqual({
-      audit_retention_days: 45,
-      slack_guest_enabled: false,
+    await withGuestUseOpen(async () => {
+      expect(await setting.enabled(await workspace())).toBe(false);
+      expect(
+        await setting.enabled(await workspace({ slack_guest_enabled: "true" })),
+      ).toBe(false);
+      expect(
+        await setting.enabled(await workspace({ slack_guest_enabled: true })),
+      ).toBe(true);
+      expect(await setting.enabled(randomUUID())).toBe(false);
     });
-    // An admin of one workspace is no one in another.
-    expect(await set(admin, true, await workspace())).toBe(false);
   });
+
+  test("with guest use open, only an active owner or admin writes it, beside the other settings", () =>
+    withGuestUseOpen(async () => {
+      const workspaceId = await workspace({ audit_retention_days: 45 });
+      const setting = createPostgresSlackGuestSetting(db);
+      const set = (actorUserId: string, enabled: boolean, id = workspaceId) =>
+        setting.setSlackGuestEnabled({ workspaceId: id, actorUserId, enabled });
+
+      expect(await set(await joined(workspaceId, "member"), true)).toBe(false);
+      expect(await set(await joined(workspaceId, "admin", true), true)).toBe(
+        false,
+      );
+      expect(await setting.enabled(workspaceId)).toBe(false);
+
+      const admin = await joined(workspaceId, "admin");
+      expect(await set(admin, true)).toBe(true);
+      expect(await setting.enabled(workspaceId)).toBe(true);
+      const owner = await joined(workspaceId, "admin");
+      expect(await set(owner, false)).toBe(true);
+      expect(await setting.enabled(workspaceId)).toBe(false);
+
+      const [row] = await db
+        .select({ settings: workspaces.settings })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId));
+      expect(row?.settings).toEqual({
+        audit_retention_days: 45,
+        slack_guest_enabled: false,
+      });
+      // An admin of one workspace is no one in another.
+      expect(await set(admin, true, await workspace())).toBe(false);
+    }));
+
   test("the WebFetch host check: only an active owner or admin writes it, with a receipt naming them", async () => {
     const workspaceId = await workspace({ slack_guest_enabled: true });
     const setting = createPostgresWebFetchPreflightSetting(db);

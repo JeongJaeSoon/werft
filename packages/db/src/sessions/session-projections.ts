@@ -3,7 +3,11 @@ import type { Database } from "../queries.ts";
 import { sessions, type turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { CLOSE } from "./drain.ts";
-import { type SessionAlias, sessionAlias } from "./session-fragments.ts";
+import {
+  condition,
+  type SessionAlias,
+  sessionAlias,
+} from "./session-fragments.ts";
 
 // What a session row says, as another domain's statement reads it: one
 // statement, one snapshot. A builder statement over several tables names a
@@ -80,6 +84,49 @@ export const leftJoinSession = (session: "e.session_id") =>
  */
 export const shareScopeOf = (session: "sessions") =>
   sql`coalesce((SELECT ss.scope FROM session_shares ss WHERE ss.session_id = ${sql.raw(session)}.id), 'workspace')`;
+
+/**
+ * Whether `session` is shown to its person alone, the one kind a direct
+ * message goes to. No share row reads as `workspace`, so it is false.
+ */
+export const privateSession = (session: SessionAlias) =>
+  condition(sql`EXISTS (SELECT 1 FROM session_shares psh
+    WHERE psh.session_id = ${session}.id AND psh.scope = 'private')`);
+
+/**
+ * Whether the session link `l` names is shown to fewer people than a channel
+ * it was asked in: any scope but the workspace's and the channel's own.
+ */
+export const linkedSessionNarrowed = condition(
+  sql`EXISTS (SELECT 1 FROM session_shares nsh
+    WHERE nsh.session_id = l.session_id
+      AND nsh.scope NOT IN ('workspace', 'private_channel'))`,
+);
+
+/** `privateSession` of one session; under its row's lock no share changes. */
+export async function sessionIsPrivate(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  return (
+    rowsOf(
+      await tx.execute(sql`SELECT 1 FROM sessions s
+        WHERE s.id = ${sessionId}::uuid AND ${privateSession(sessionAlias("s"))}`),
+    ).length > 0
+  );
+}
+
+/**
+ * Whether what is said at `place` is a direct message and the session, its row
+ * held, is one more than its person sees: such a session takes none.
+ */
+export const sharedToDm = async (
+  tx: Database,
+  sessionId: string,
+  place: { channel_id?: string | undefined } | undefined,
+) =>
+  place?.channel_id?.startsWith("D") === true &&
+  !(await sessionIsPrivate(tx, sessionId));
 
 /** The workspace of the session `session` names: a query to put in parentheses. */
 export const workspaceOfSession = (session: "s.id") =>

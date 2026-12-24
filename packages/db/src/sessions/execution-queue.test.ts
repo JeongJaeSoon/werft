@@ -7,6 +7,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import { launchSession } from "../testing/launches.ts";
+import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureRelease, makeFixtureRelease } from "../testing/spec-pins.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
@@ -182,7 +183,10 @@ describe("the execution queue over the last hour", () => {
   });
 });
 
-describe("the agents waiting in the scheduler's line", () => {
+// The sessions `newPartitionedSession` makes are queued: in no count here.
+const NO_SESSIONS = { running: 0, needsInput: 0, idle: 0 };
+
+describe("the agents now", () => {
   /** A session of `release` whose first input joined the line `ago` s back. */
   async function waitingFor(release: string | null, ago: number) {
     const session = await newPartitionedSession(db, "queue-agents");
@@ -238,16 +242,19 @@ describe("the agents waiting in the scheduler's line", () => {
     expect(flow.agents).toEqual([
       {
         agent: await agentOf(second),
+        sessions: NO_SESSIONS,
         seatLine: { waiting: 1, oldestWaitSec: 300 },
         modelLine: null,
       },
       {
         agent: await agentOf(first),
+        sessions: NO_SESSIONS,
         seatLine: { waiting: 2, oldestWaitSec: 100 },
         modelLine: null,
       },
       {
         agent: null,
+        sessions: NO_SESSIONS,
         seatLine: { waiting: 1, oldestWaitSec: 10 },
         modelLine: null,
       },
@@ -301,24 +308,126 @@ describe("the agents waiting in the scheduler's line", () => {
     expect(flow.agents).toEqual([
       {
         agent: await agentOf(first),
+        sessions: NO_SESSIONS,
         seatLine: { waiting: 1, oldestWaitSec: 100 },
         modelLine: { waiting: 2, oldestWaitSec: 500 },
       },
       {
         agent: await agentOf(second),
+        sessions: NO_SESSIONS,
         seatLine: { waiting: 1, oldestWaitSec: 300 },
         modelLine: null,
       },
       {
         agent: await agentOf(third),
+        sessions: NO_SESSIONS,
         seatLine: null,
         modelLine: { waiting: 1, oldestWaitSec: 50 },
       },
       {
         agent: null,
+        sessions: NO_SESSIONS,
         seatLine: null,
         modelLine: { waiting: 1, oldestWaitSec: 5 },
       },
+    ]);
+  });
+
+  test("counts each agent's sessions as the installation's figures count them, an agent with nothing in line behind those with", async () => {
+    const [first, second] = [
+      await fixtureRelease(db),
+      await makeFixtureRelease(db),
+    ];
+    const inStatus = async (
+      release: string | null,
+      status: (typeof sessions.$inferSelect)["status"],
+    ) => {
+      const id = await waitingFor(release, 0);
+      await db
+        .delete(schema.unassignedSessions)
+        .where(eq(schema.unassignedSessions.sessionId, id));
+      await db.update(sessions).set({ status }).where(eq(sessions.id, id));
+      return id;
+    };
+    /** Parked on a question a person can still answer. */
+    const asks = async (id: string) => {
+      const [asked] = await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.sessionId, id));
+      if (asked === undefined) throw new Error("no turn");
+      const executionId = `exec-${id}`;
+      await db.insert(schema.executions).values({
+        id: executionId,
+        sessionId: id,
+        backend: "local_docker",
+        generation: 0,
+        desiredState: "stopped",
+        observedState: "stopped",
+      });
+      await db.insert(schema.attempts).values({
+        id: `att-${id}`,
+        sessionId: id,
+        executionId,
+        leaseEpoch: 0,
+        executionGeneration: 0,
+        authRevision: 0,
+        state: "exited",
+        leaseExpiresAt: new Date(0),
+      });
+      await db.insert(schema.pendingRequests).values({
+        requestId: `req-${id}`,
+        sessionId: id,
+        turnId: asked.id,
+        attemptId: `att-${id}`,
+        kind: "question",
+        payload: {},
+        inputHash: "h",
+        parkedAt: new Date(),
+        expiresAt: sql`now() + interval '1 day'`,
+      });
+    };
+    await inStatus(second, "running");
+    await asks(await inStatus(second, "running"));
+    // Parked: idle in the table, waiting for an answer to every reader.
+    await asks(await inStatus(second, "idle"));
+    await inStatus(second, "idle");
+    await inStatus(null, "idle");
+    // In none of the three.
+    await inStatus(second, "stopped");
+    await inStatus(second, "failed");
+    const hidden = await inStatus(second, "idle");
+    const [workspace] = await db
+      .select({ id: schema.workspaces.id })
+      .from(schema.workspaces);
+    if (workspace === undefined) throw new Error("no workspace");
+    await seedSessionCleanup(db, {
+      sessionId: hidden,
+      workspaceId: workspace.id,
+      state: "deleted",
+    });
+
+    const { agents: rows } = await executionQueueFlow(db, HOUR, ANY_SPEND);
+
+    expect(
+      rows.map(({ agent, sessions: now, seatLine }) => [
+        agent?.id ?? null,
+        now,
+        seatLine?.waiting ?? 0,
+      ]),
+    ).toEqual([
+      [(await agentOf(first)).id, NO_SESSIONS, 1],
+      [(await agentOf(second)).id, { running: 1, needsInput: 2, idle: 1 }, 0],
+      [null, { running: 0, needsInput: 0, idle: 1 }, 0],
+    ]);
+    const { sessions: all } =
+      await createPostgresUsageReader(db).installationUsage(ANY_SPEND);
+    const sum = (status: keyof typeof NO_SESSIONS) =>
+      rows.reduce((total, row) => total + row.sessions[status], 0);
+    expect([sum("running"), sum("needsInput"), sum("idle")]).toEqual([
+      all.running,
+      all.needsInput,
+      all.counted.idle,
     ]);
   });
 

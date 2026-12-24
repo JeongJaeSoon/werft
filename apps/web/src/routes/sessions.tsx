@@ -5,12 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  Link,
-  useNavigate,
-  useParams,
-  useSearch,
-} from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
@@ -18,7 +13,11 @@ import type {
   SessionRelation,
   SessionStatus,
 } from "@werft-ai/contracts";
-import { queryKeysOf, readOnceMore } from "@werft-ai/core";
+import {
+  queryKeysOf,
+  readOnceMore,
+  waitingSessionsQuery,
+} from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   type SessionActionProps,
@@ -27,6 +26,9 @@ import {
 } from "@werft-ai/react/blocks";
 import { piledCountText } from "@werft-ai/react/components";
 import {
+  Alert,
+  AlertActions,
+  AlertDescription,
   Button,
   EmptyState,
   type ItemCountTone,
@@ -36,16 +38,17 @@ import {
   TabsList,
   TabsTrigger,
   Text,
-  Link as TextLink,
 } from "@werft-ai/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { agentQuery } from "../api/queries.ts";
+import { Lock } from "lucide-react";
 import {
-  useHasPermission,
-  useMe,
-  useRole,
-  useScopeReason,
-} from "../auth/guard.tsx";
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { agentsQuery } from "../api/queries.ts";
+import { useHasPermission, useMe, useScopeReason } from "../auth/guard.tsx";
 import {
   budgetZeroRefusal,
   useBudgetZeroOnSession,
@@ -66,13 +69,12 @@ import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
-import { idParam } from "./operations-search.ts";
+import { scheduleText } from "./agent-detail/routines.tsx";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
 import { useAgentStopOnSession } from "./session-agent-stop.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
-import { SessionTakeover } from "./session-takeover.tsx";
 import { SessionTaskClosing } from "./session-task.tsx";
 
 export function loadError(error: unknown, onRetry: () => void) {
@@ -87,39 +89,24 @@ export const SESSION_FILTERS = [
   "needs_input",
   "running",
   "idle",
-  "cut_off",
-  "stopped",
   "failed",
-] as const satisfies readonly (SessionStatus | "cut_off")[];
+] as const satisfies readonly SessionStatus[];
 export type SessionFilter = (typeof SESSION_FILTERS)[number];
 
-/**
- * A tab's query. The idle tab leaves out the sessions the cut-off tab lists,
- * so the tabs never share a row.
- */
-function statusQuery(status: SessionFilter) {
-  if (status === "cut_off") {
-    return { status: "idle", last_turn_cut_off: "true" } as const;
-  }
-  if (status === "idle") {
-    return { status, last_turn_cut_off: "false" } as const;
-  }
-  return { status };
-}
+/** The tab an address names. `cut_off` had a tab of its own; those sessions are idle. */
+const filterNamed = (status: unknown) =>
+  SESSION_FILTERS.find(
+    (name) => name === (status === "cut_off" ? "idle" : status),
+  );
 
 /** A tab's count of the sessions listed; `counts.idle` counts the cut-off sessions too. */
 function tabCount(
   { counts }: Pick<CountSessionsResponse, "counts">,
   status: SessionFilter | "all",
 ): number {
-  if (status === "all") {
-    const { cut_off: _, ...statuses } = counts;
-    return Object.values(statuses).reduce((sum, n) => sum + n, 0);
-  }
-  // A server older than cut_off leaves it out: none are cut off then.
-  return status === "idle"
-    ? counts.idle - (counts.cut_off ?? 0)
-    : counts[status];
+  if (status !== "all") return counts[status];
+  const { cut_off: _, ...statuses } = counts;
+  return Object.values(statuses).reduce((sum, n) => sum + n, 0);
 }
 
 /** The tab's sessions an admin cannot see, which the server counts for no one else. */
@@ -132,8 +119,6 @@ const hiddenCount = (
 const PILED_TABS: readonly (SessionFilter | "all")[] = [
   "all",
   "idle",
-  "cut_off",
-  "stopped",
   "failed",
 ];
 
@@ -147,7 +132,6 @@ const countText = (count: number, status: SessionFilter | "all") =>
  */
 const FILTER_COUNT_TONE: Partial<Record<SessionFilter, ItemCountTone>> = {
   needs_input: "attention",
-  cut_off: "danger",
   failed: "danger",
 };
 
@@ -164,14 +148,19 @@ export interface SessionsSearch {
   readonly status?: SessionFilter;
   /** Absent for every relation, the API's own default. */
   readonly relation?: SessionRelationFilter;
-  /** One agent's sessions, as its own screen links to them. */
+  /** One agent's sessions; absent for every agent's. */
   readonly agent_id?: string;
+  /**
+   * With `agent_id`, only its open sessions whose requester left, as the
+   * agent's page links to them.
+   */
+  readonly left?: 1;
   /** Absent on the first page. */
   readonly page?: number;
 }
 
 /** Rows on one page of the sessions list. */
-export const SESSIONS_PAGE_SIZE = 15;
+export const SESSIONS_PAGE_SIZE = 12;
 
 /**
  * The list's filters as the address holds them; a screen beside the list
@@ -179,16 +168,19 @@ export const SESSIONS_PAGE_SIZE = 15;
  */
 export type SessionsFilterState = Omit<SessionsSearch, "page">;
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 /**
  * The address after a filter change: a field left out keeps its value, null
- * clears it, and the page goes back to the first.
+ * clears it, and the page goes back to the first. `left` is of the agent it
+ * came with, so another agent, or none, ends it.
  */
 export function withSessionsFilter(
   current: SessionsFilterState,
   change: {
     readonly status?: SessionFilter | null;
     readonly relation?: SessionRelationFilter | null;
-    readonly agent_id?: null;
+    readonly agent_id?: string | null;
   },
 ): SessionsSearch {
   const status =
@@ -197,25 +189,36 @@ export function withSessionsFilter(
     change.relation === undefined
       ? current.relation
       : (change.relation ?? undefined);
-  const agentId = change.agent_id === null ? undefined : current.agent_id;
+  const agentId =
+    change.agent_id === undefined
+      ? current.agent_id
+      : (change.agent_id ?? undefined);
   return {
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
     ...(agentId ? { agent_id: agentId } : {}),
+    ...(current.left && change.agent_id === undefined
+      ? { left: current.left }
+      : {}),
   };
 }
 
 export function sessionsSearch(
   search: Record<string, unknown>,
 ): SessionsSearch {
-  const status = SESSION_FILTERS.find((name) => name === search.status);
+  const status = filterNamed(search.status);
   const relation = SESSION_RELATIONS.find((name) => name === search.relation);
+  const agentId = search.agent_id;
   const page = pageParam(search.page);
-  const agentId = idParam(search.agent_id);
   return {
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
-    ...(agentId ? { agent_id: agentId } : {}),
+    ...(typeof agentId === "string" && UUID.test(agentId)
+      ? {
+          agent_id: agentId,
+          ...(search.left === 1 ? { left: 1 as const } : {}),
+        }
+      : {}),
     ...(page ? { page } : {}),
   };
 }
@@ -250,18 +253,6 @@ export function SessionTabs({
   const { t } = useI18n();
   const navigate = useNavigate();
   const cleanups = useHasPermission("session.admin_list");
-  // A server older than cut_off ignores the filter, so its tab would list
-  // every idle session; it waits for one that counts.
-  const statuses = SESSION_FILTERS.filter(
-    (name) =>
-      name !== "cut_off" ||
-      counts?.counts.cut_off !== undefined ||
-      counts === undefined,
-  );
-  const statusLabel = (name: SessionFilter) =>
-    name === "cut_off"
-      ? t("session.status.ownershipLost")
-      : t(`sessions.status.${name}`);
   const row = useRef<HTMLDivElement>(null);
   const counted = Boolean(counts);
   // A phone's row is wider than the page, and its last tab is a screen of its
@@ -282,7 +273,7 @@ export function SessionTabs({
       onValueChange={(next) =>
         next === "cleanups"
           ? void navigate({ to: "/sessions/cleanups" })
-          : onPick(SESSION_FILTERS.find((name) => name === next) ?? null)
+          : onPick(filterNamed(next) ?? null)
       }
     >
       {/* The rule runs the table's width; the kit's bar, 1px past each tab, sits on it. */}
@@ -294,7 +285,7 @@ export function SessionTabs({
         // overhang does not scroll.
         className="w-auto justify-start gap-4.5 overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none] max-md:-mx-4 max-md:px-4 md:w-full"
       >
-        {["all" as const, ...statuses].map((name) => (
+        {(["all", ...SESSION_FILTERS] as const).map((name) => (
           <TabsTrigger
             key={name}
             value={name}
@@ -308,7 +299,11 @@ export function SessionTabs({
             countTone={name === "all" ? undefined : FILTER_COUNT_TONE[name]}
             className={trigger}
           >
-            {name === "all" ? t("sessionList.filter.all") : statusLabel(name)}
+            {t(
+              name === "all"
+                ? "sessionList.filter.all"
+                : `sessions.status.${name}`,
+            )}
           </TabsTrigger>
         ))}
         {cleanups ? (
@@ -327,18 +322,22 @@ export function SessionsScreen() {
   // unknown `status` still reaches this route's search.
   const address = sessionsSearch(useSearch({ from: "/authed/sessions" }));
   const tab = address.status ?? "all";
-  const { relation, agent_id: agentId } = address;
+  const { status, relation, agent_id: agentId, left } = address;
   const navigate = useNavigate({ from: "/sessions" });
   const [query, setQuery] = useState("");
   const q = useSearchTerm(query);
   const search = useRef<HTMLInputElement>(null);
-  const counts = useSessionCounts({
+  const narrowed = {
     ...(relation ? { relation } : {}),
     ...(agentId ? { agent_id: agentId } : {}),
+    ...(left ? { requester_departed: "true" as const } : {}),
     ...(q ? { q } : {}),
-  });
+  };
+  const counts = useSessionCounts(narrowed);
   const listed = counts.data && tabCount(counts.data, tab);
   const hidden = counts.data ? hiddenCount(counts.data, tab) : 0;
+  // Everyone else's counts are of the sessions they can see.
+  const countsAll = useHasPermission("session.admin_list");
   // A new filter leaves `page` out, so it opens on the first page.
   const go = (next: SessionsSearch) =>
     void navigate({
@@ -347,7 +346,6 @@ export function SessionsScreen() {
       // the back button with filter entries.
       replace: true,
     });
-  const { status } = address;
   // Each page is its own entry, so the back button returns to the last one.
   const goToPage = useCallback<GoToPage>(
     (page, options) =>
@@ -356,11 +354,12 @@ export function SessionsScreen() {
           ...(status ? { status } : {}),
           ...(relation ? { relation } : {}),
           ...(agentId ? { agent_id: agentId } : {}),
+          ...(left ? { left } : {}),
           ...(page > 1 ? { page } : {}),
         },
         replace: options?.replace ?? false,
       }),
-    [navigate, status, relation, agentId],
+    [navigate, status, relation, agentId, left],
   );
   const pickRelation = (next: string) =>
     go(
@@ -376,7 +375,10 @@ export function SessionsScreen() {
     search.current?.focus();
   };
   return (
-    <Page title={t("sessionList.adminTitle")} description={t("sessions.intro")}>
+    <Page
+      title={t("sessionList.adminTitle")}
+      description={t(countsAll ? "sessionList.adminIntro" : "sessions.intro")}
+    >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <div className="flex min-w-0 flex-col gap-4">
           <SessionTabs
@@ -413,21 +415,34 @@ export function SessionsScreen() {
                 ),
               ]}
             />
-            {agentId ? (
-              <AgentFilter
-                agentId={agentId}
-                onClear={() =>
-                  go(withSessionsFilter(address, { agent_id: null }))
-                }
-              />
-            ) : null}
+            <AgentFilter
+              value={agentId}
+              onChange={(next) =>
+                go(withSessionsFilter(address, { agent_id: next }))
+              }
+            />
           </div>
+          {left ? (
+            <Alert>
+              <AlertDescription>{t("sessionList.departed")}</AlertDescription>
+              <AlertActions>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    go(withSessionsFilter(address, { agent_id: null }));
+                    search.current?.focus();
+                  }}
+                >
+                  {t("sessionList.departed.clear")}
+                </Button>
+              </AlertActions>
+            </Alert>
+          ) : null}
           <SessionsView
             filter={{
-              ...(tab === "all" ? {} : { status: tab }),
-              ...(relation ? { relation } : {}),
-              ...(agentId ? { agent_id: agentId } : {}),
-              ...(q ? { q } : {}),
+              ...(status ? { status } : {}),
+              ...narrowed,
             }}
             total={
               // "1,000+" is no total: the pages run on by the list alone.
@@ -440,45 +455,64 @@ export function SessionsScreen() {
             page={address.page ?? 1}
             onPageChange={goToPage}
             onClear={clear}
+            note={
+              hidden > 0 ? (
+                <Text variant="meta" className="flex items-center gap-1.5">
+                  <Lock
+                    aria-hidden="true"
+                    strokeWidth={1.5}
+                    className="size-3.5 flex-none"
+                  />
+                  {hidden === 1
+                    ? t("sessionList.hidden.one")
+                    : t("sessionList.hidden", {
+                        count: countText(hidden, tab),
+                      })}
+                </Text>
+              ) : null
+            }
           />
-          {hidden > 0 ? (
-            <Text variant="meta">
-              {hidden === 1
-                ? t("sessionList.hidden.one")
-                : t("sessionList.hidden", { count: countText(hidden, tab) })}
-            </Text>
-          ) : null}
         </div>
       </div>
     </Page>
   );
 }
 
-/** The agent an address keeps the list to, and the way back to every agent's. */
+/** Keeps the list and its counts to one agent of those the viewer can see. */
 function AgentFilter({
-  agentId,
-  onClear,
+  value,
+  onChange,
 }: {
-  readonly agentId: string;
-  readonly onClear: () => void;
+  readonly value: string | undefined;
+  readonly onChange: (agentId: string | null) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const agent = useQuery(agentQuery(client, agentId));
+  const agents = useQuery(agentsQuery(client));
+  const options = (agents.data?.items ?? []).map(
+    ({ id, name }) => [id, name] as const,
+  );
   return (
     <SelectFilter
       label={t("sessionList.column.agent")}
-      value={agentId}
-      onChange={onClear}
+      value={value ?? "all"}
+      onChange={(next) => onChange(next === "all" ? null : next)}
       options={[
         ["all", t("sessionList.agent.all")],
-        [
-          agentId,
-          agent.data?.agent.name ??
-            t(
-              agent.isError ? "sessionList.agentHidden" : "sessionList.unknown",
-            ),
-        ],
+        ...options,
+        // One an address names that the list does not: shown, so it can be cleared.
+        ...(value && !options.some(([id]) => id === value)
+          ? [
+              [
+                value,
+                t(
+                  agents.isPending
+                    ? "sessionList.unknown"
+                    : "sessionList.agentHidden",
+                ),
+              ] as const,
+            ]
+          : []),
       ]}
     />
   );
@@ -495,6 +529,9 @@ const statusLists = (client: ApiClient) =>
 function useFollowListRefresh() {
   const { client } = useWerft();
   const queryClient = useQueryClient();
+  // Never read here, only held in the cache: a refresh of a query the cache
+  // does not have tells no one.
+  useQuery({ ...waitingSessionsQuery(client), enabled: false });
   useEffect(() => {
     const keys = queryKeysOf(client);
     const followed = new Set([
@@ -520,7 +557,12 @@ function useFollowListRefresh() {
   }, [client, queryClient]);
 }
 
-interface SessionsFilter extends SessionsFilterState {
+interface SessionsFilter
+  extends Pick<SessionsFilterState, "relation" | "agent_id"> {
+  /** One status, or several with commas between, as the API takes them. */
+  readonly status?: string;
+  readonly admission_state?: string;
+  readonly requester_departed?: "true";
   readonly q?: string;
 }
 
@@ -528,7 +570,7 @@ interface SessionsFilter extends SessionsFilterState {
  * One query whatever the filters, so a new filter keeps the last answer on
  * screen until its own arrives instead of mounting an empty list.
  */
-function useListedSessions(filter: SessionsFilter) {
+export function useListedSessions(filter: SessionsFilter) {
   const { client } = useWerft();
   return useInfiniteQuery({
     // Never the full list's own key, which home reads at the API's default
@@ -539,10 +581,7 @@ function useListedSessions(filter: SessionsFilter) {
         client.GET("/v1/sessions", {
           params: {
             query: {
-              ...(filter.status ? statusQuery(filter.status) : {}),
-              ...(filter.relation ? { relation: filter.relation } : {}),
-              ...(filter.agent_id ? { agent_id: filter.agent_id } : {}),
-              ...(filter.q ? { q: filter.q } : {}),
+              ...filter,
               ...(pageParam ? { cursor: pageParam } : {}),
               limit: SESSIONS_PAGE_SIZE,
             },
@@ -592,7 +631,10 @@ function SessionsView({
   page,
   onPageChange,
   onClear,
+  note,
 }: {
+  /** Under the rows, or under the words that say there are none. */
+  readonly note: ReactNode;
   readonly filter: SessionsFilter;
   /** The tab's count, for the same relation and search. */
   readonly total: number | undefined;
@@ -623,28 +665,35 @@ function SessionsView({
     return loadError(sessions.error, () => void sessions.refetch());
   }
   if (!read) {
-    if (filter.relation || filter.agent_id || filter.q) {
-      return (
-        <EmptyState
-          className="w-full"
-          title={t("sessionList.noMatch")}
-          description={t("sessionList.noMatchHint")}
-          action={
-            <Button type="button" variant="outline" size="sm" onClick={onClear}>
-              {t("sessionList.clearFilters")}
-            </Button>
-          }
-        />
-      );
-    }
     return (
-      <EmptyState
-        title={
-          filter.status === undefined
-            ? t("sessions.empty")
-            : t("sessionList.filter.empty")
-        }
-      />
+      <>
+        {filter.relation || filter.agent_id || filter.q ? (
+          <EmptyState
+            className="w-full"
+            title={t("sessionList.noMatch")}
+            description={t("sessionList.noMatchHint")}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onClear}
+              >
+                {t("sessionList.clearFilters")}
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            title={
+              filter.status === undefined
+                ? t("sessions.empty")
+                : t("sessionList.filter.empty")
+            }
+          />
+        )}
+        {note}
+      </>
     );
   }
   return (
@@ -660,6 +709,7 @@ function SessionsView({
       ) : (
         <CursorListFailure list={sessions} page={listed} />
       )}
+      {note}
       {/* The last filter's pages would lead past the new one's rows. */}
       {!stale && isPaged(listed) ? <ListPagination list={listed} /> : null}
     </div>
@@ -685,32 +735,23 @@ const SESSION_REFUSALS = {
 } as const;
 
 export function SessionDetailScreen() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { id } = useParams({ from: "/authed/sessions/$id" });
   const { tab } = sessionSearch(useSearch({ from: "/authed/sessions/$id" }));
   const navigate = useNavigate({ from: "/sessions/$id" });
   const unavailable = useUnavailable();
   const agentStop = useAgentStopOnSession(id);
   const budgetZero = useBudgetZeroOnSession(id);
-  const [takenOver, setTakenOver] = useState<string | null>(null);
   const principal = useMe()?.principal;
-  // The admin side's session list is a workspace admin's screen to work in.
-  const admin = useRole() === "admin";
   const phoneHeaderSlot = usePhoneHeaderSlot();
   return (
     // The screen fills the shell's main area, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
       <SessionDetail
-        adminView={
-          admin
-            ? (label) => (
-                <TextLink asChild className="font-normal">
-                  <Link to="/sessions">{label}</Link>
-                </TextLink>
-              )
-            : undefined
-        }
         id={id}
+        routineSchedule={({ schedule, time_zone }) =>
+          scheduleText(t, locale, schedule, time_zone)
+        }
         budgetLink={budgetZero.link}
         setsBudget={budgetZero.sets}
         budgetZeroSaid={budgetZero.said}
@@ -735,12 +776,6 @@ export function SessionDetailScreen() {
             {budgetZero.notice}
             {session ? <AdminStopNotice session={session} /> : null}
             {session ? <SessionTaskClosing session={session} /> : null}
-            <SessionTakeover
-              id={id}
-              session={session}
-              done={takenOver === id}
-              onDone={() => setTakenOver(id)}
-            />
           </>
         )}
         shareAction={(session, share) => (

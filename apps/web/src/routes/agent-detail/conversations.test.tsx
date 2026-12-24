@@ -633,6 +633,34 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     expect(document.activeElement).toBe(button);
   });
 
+  test.each([
+    ["provider_refused", "모델 연결에 문제가 있어 모델을 부르지 못함"],
+    ["api_error", "남긴 까닭이 없습니다"],
+    [null, "남긴 까닭이 없습니다"],
+  ] as const)(
+    "a turn that ended with the detail %s says %s where its reason goes, and names no connection or key",
+    async (end_detail, said) => {
+      const failed = turn(1, {
+        state: "no_decision",
+        decision: null,
+        end_reason: "engine_failed",
+        end_detail,
+      });
+      serve([failed], detail(1, { turn: failed, answer: null }));
+      const user = await setupUser();
+      await user.click(
+        await within(await table()).findByRole("button", {
+          name: /대화 턴 자세히 보기/,
+        }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "대화 자세히" });
+      const reason = (
+        await within(dialog).findByRole("heading", { name: "판단 까닭" })
+      ).closest("section");
+      expect(reason?.textContent).toBe(`판단 까닭${said}`);
+    },
+  );
+
   test("a click on the row itself opens it too", async () => {
     serve([turn(1)], detail(1));
     const user = await setupUser();

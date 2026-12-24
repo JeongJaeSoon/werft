@@ -122,7 +122,7 @@ function renderTimeline(
     [...view.container.querySelectorAll("[data-slot=checkpoint]")] as Element[];
   const moreButton = () =>
     [...view.container.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("이전 체크포인트 더 보기"),
+      button.textContent?.includes("이전 저장 지점 더 보기"),
     );
   return { view, urls, rows, moreButton };
 }
@@ -137,7 +137,7 @@ const page = (
   next_cursor,
 });
 
-describe("체크포인트 타임라인의 쪽 읽기", () => {
+describe("저장 지점 타임라인의 쪽 읽기", () => {
   test("첫 쪽 10개와 더 보기 단추, 누르면 다음 쪽을 한 번 읽어 12개가 되고 단추가 사라진다", async () => {
     const { urls, rows, moreButton } = renderTimeline({
       "": page(range(12, 3), "c1"),
@@ -162,17 +162,17 @@ describe("체크포인트 타임라인의 쪽 읽기", () => {
     expect(moreButton()).toBeUndefined();
   });
 
-  test("체크포인트가 없으면 빈 글을 보인다", async () => {
+  test("저장 지점이 없으면 빈 글을 보인다", async () => {
     const { view } = renderTimeline({ "": page([]) });
     await waitFor(() =>
       expect(view.container.textContent).toContain(
-        "아직 체크포인트가 없습니다.",
+        "아직 저장 지점이 없습니다.",
       ),
     );
   });
 });
 
-describe("체크포인트 줄", () => {
+describe("저장 지점 줄", () => {
   test("지금 줄은 '지금'과 data-current를, 버린 줄은 '새로 시작하며 버림'을, 정리된 줄은 '저장본 정리됨'을 보인다", async () => {
     const { rows } = renderTimeline({
       "": page([
@@ -218,8 +218,10 @@ describe("체크포인트 줄", () => {
       { turns: [randomUUID(), known] },
     );
     await waitFor(() => expect(rows().length).toBe(2));
-    expect(rows()[0]?.textContent).toContain("턴 2 · 바뀐 파일 없음");
-    expect(rows()[1]?.textContent).not.toContain("턴");
+    expect(rows()[0]?.textContent).toContain(
+      "2번째 메시지 뒤 · 바뀐 파일 없음",
+    );
+    expect(rows()[1]?.textContent).not.toContain("메시지 뒤");
   });
 
   test("저장소 있는 세션에서 changes가 null이면 세지 못했다고 적는다", async () => {
@@ -897,7 +899,7 @@ describe("줄 수와 공백", () => {
     expect(openCards()[0]?.textContent).toContain("파일 3개 +9 −1");
   });
 
-  test("줄이기만 한 체크포인트는 줄 둘째 줄과 카드 meta에 '파일 2개 −4'를 적고 '+0'은 적지 않는다", async () => {
+  test("줄이기만 한 저장 지점은 줄 둘째 줄과 카드 meta에 '파일 2개 −4'를 적고 '+0'은 적지 않는다", async () => {
     const { rows } = renderTimeline({
       "": page([
         checkpoint(1, {
@@ -955,11 +957,11 @@ describe("저장소 없는 세션의 안내 칸이 서는 때", () => {
     );
   });
 
-  test("저장소가 없어도 체크포인트가 없으면 안내 칸 대신 빈 글만 있다", async () => {
+  test("저장소가 없어도 저장 지점이 없으면 안내 칸 대신 빈 글만 있다", async () => {
     const { view } = renderTimeline({ "": page([]) }, { repository: false });
     await waitFor(() =>
       expect(view.container.textContent).toContain(
-        "아직 체크포인트가 없습니다.",
+        "아직 저장 지점이 없습니다.",
       ),
     );
     expect(view.container.textContent).not.toContain(
@@ -975,7 +977,7 @@ describe("저장소 없는 세션의 안내 칸이 서는 때", () => {
     await waitFor(() => expect(rows().length).toBe(1));
     const paragraphs = [...view.container.querySelectorAll("p")];
     const hint = paragraphs.find((p) =>
-      p.textContent?.includes("에이전트가 작업 공간을 저장한 곳"),
+      p.textContent?.includes("에이전트가 작업 공간을 저장한 지점"),
     );
     const notice = paragraphs.find((p) =>
       p.textContent?.includes("저장소 없는 세션은"),
@@ -1131,7 +1133,7 @@ describe("카드가 말하는 것", () => {
     await waitFor(() => expect(openCards().length).toBe(1));
     const text = openCards()[0]?.textContent ?? "";
     expect(text).toContain("지금");
-    expect(text).toContain("턴 2");
+    expect(text).toContain("2번째 메시지 뒤");
     expect(text).toContain("파일 2개");
     expect(text).toMatch(/오늘 \d{2}:\d{2}/);
     act(() => first.blur());
@@ -1167,7 +1169,7 @@ describe("읽기 실패와 더 보기", () => {
     );
     expect(failed.rows().length).toBe(0);
     expect(failed.view.container.textContent).not.toContain(
-      "아직 체크포인트가 없습니다.",
+      "아직 저장 지점이 없습니다.",
     );
     failed.view.unmount();
 

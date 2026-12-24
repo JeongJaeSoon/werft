@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import {
   CONVERSATION_READ_TOOL_NAMES,
   CONVERSATION_READ_TOOL_VALUES,
@@ -19,7 +20,7 @@ import type {
   RuntimeModule,
   RuntimeProcessObserver,
 } from "@werft-ai/runtime-core";
-import { MemoryFolder } from "../memory-folder.ts";
+import { MemoryFolder, memoryFolderPath } from "../memory-folder.ts";
 import {
   type ConversationTools,
   REPOSITORY_READ_INSTRUCTIONS,
@@ -147,6 +148,9 @@ function goesOn(
     session.startedFor === startedFor(turn) &&
     // No check, or one that could not be made, drops it.
     turn.topic_session === "keep" &&
+    // One started with the memory folder is not for a turn that has none.
+    (turn.memory !== undefined ||
+      !existsSync(memoryFolderPath(session.directory.home))) &&
     session.bytes + bytesOf(continuedText(turn)) + TURN_OVERHEAD_BYTES <=
       maxBytes
   );

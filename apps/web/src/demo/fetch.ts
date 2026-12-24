@@ -64,6 +64,18 @@ function findResponse(
   return best;
 }
 
+/** A tool's calls are recorded once; the `outcome` asked for picks among them. */
+function ofOutcome(json: unknown, outcome: string | null): unknown {
+  const calls = (json as { calls?: readonly { outcome?: string }[] } | null)
+    ?.calls;
+  return outcome === null || calls === undefined
+    ? json
+    : {
+        ...(json as object),
+        calls: calls.filter((call) => call.outcome === outcome),
+      };
+}
+
 /**
  * Moves each timestamp by `deltaMs` and each date by `days`. The caller counts
  * the days between UTC dates: rounding the delta would move a day's figures
@@ -175,7 +187,8 @@ export function createDemoFetch(
         request.signal,
       );
     if (found.status === 204) return new Response(null, { status: 204 });
-    return new Response(shiftTimes(JSON.stringify(found.json), delta, days), {
+    const json = ofOutcome(found.json, url.searchParams.get("outcome"));
+    return new Response(shiftTimes(JSON.stringify(json), delta, days), {
       status: found.status,
       headers: { "content-type": "application/json" },
     });

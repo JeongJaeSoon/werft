@@ -42,6 +42,7 @@ import {
 } from "../schema.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
 import { finishClose, recordDrainedTaskClose } from "./close-control.ts";
+import { closedSession } from "./closed-session.ts";
 import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import { earliestUnknownTurn } from "./control-locks.ts";
 import type { ControlResultEvent } from "./control-observability.ts";
@@ -493,6 +494,7 @@ export function refuseExitWithoutSources(
 ): void {
   refuseWithoutSources(sources, [
     "lockedDeletedSource",
+    "directSourceEditedSince",
     "inputReadable",
     "continuedSources",
   ]);
@@ -893,10 +895,7 @@ export async function writeExitSession(
             : paused
               ? { admissionState: "paused" as const }
               : closedNow
-                ? {
-                    status: "stopped" as const,
-                    admissionState: "closed" as const,
-                  }
+                ? closedSession("drain")
                 : pauseFailed
                   ? pauseFailedInto === "active"
                     ? { admissionState: "active" as const }

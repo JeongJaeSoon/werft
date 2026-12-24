@@ -1,8 +1,9 @@
 import { type SessionScope, scopesForRole } from "@werft-ai/contracts";
 import { type Principal, roleHolds } from "@werft-ai/platform";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
+import { sessionFrozen } from "../sessions/index.ts";
 import { lockWritePermission } from "./permission-store.ts";
 import {
   keyReaches,
@@ -73,7 +74,7 @@ export async function lockSessionWriter(
           : null;
       if (
         (await lockSessionReach(tx, requester, session)) !== "ok" &&
-        !(justified && !(await behindDoor(tx, session.id)))
+        !(justified && !(await behindDoor(tx, session.id, action)))
       ) {
         return "not_found";
       }
@@ -82,11 +83,22 @@ export async function lockSessionWriter(
   };
 }
 
-async function behindDoor(tx: Database, sessionId: string): Promise<boolean> {
+// Shut to a reason, except that the admin's end passes it on a frozen
+// session, as the policy does.
+async function behindDoor(
+  tx: Database,
+  sessionId: string,
+  action: SessionWrite["action"],
+): Promise<boolean> {
   const [door] = await tx
-    .select({ behind: behindPrivateChannel })
+    .select({
+      behind: behindPrivateChannel,
+      frozen: sql<boolean>`(${sessionFrozen()})`,
+    })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  return door?.behind === true;
+  return (
+    door?.behind === true && !(action === "session.control" && door.frozen)
+  );
 }

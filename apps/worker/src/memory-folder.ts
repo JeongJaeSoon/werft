@@ -307,6 +307,10 @@ export class MemoryFolder {
   // Out of the workspace since an off turn: nothing is laid out or read
   // there until a turn that may read it, though the server's files stay.
   private cleared = false;
+  // Whole as `files` and `deferred` say. While it is not, what is missing
+  // was never there for a turn to delete: nothing of it is handed in, until
+  // it is laid out whole again.
+  private laidOut = false;
   private readonly files = new Map<
     string,
     { body: string; revision: number | null }
@@ -330,6 +334,7 @@ export class MemoryFolder {
 
   /** Lays the files out afresh and closes the folder. */
   layOut(): void {
+    this.laidOut = false;
     this.discard();
     if (this.cleared) return;
     mkdirSync(this.path, { mode: 0o700 });
@@ -348,23 +353,23 @@ export class MemoryFolder {
       writeFileSync(target, body, { mode: 0o600 });
     }
     this.close();
+    this.laidOut = true;
   }
 
   /**
    * Opens the folder to a turn that may write it and closes it for one that
    * may only read it. An off turn has no folder: it is taken out, and laid
-   * out again for a later turn that may read it.
+   * out again for a later turn that may read it, as is one that could not be
+   * laid out whole before.
    */
   turnStarts(access: MemoryAccess | undefined): void {
-    if (access === "off") {
-      this.cleared = true;
+    this.cleared = access === "off";
+    if (this.cleared) {
+      this.laidOut = false;
       this.discard();
       return;
     }
-    if (this.cleared) {
-      this.cleared = false;
-      this.layOut();
-    }
+    if (!this.laidOut) this.layOut();
     if (access === "read_write") openMemoryFolder(this.home);
     else this.close();
   }
@@ -383,8 +388,8 @@ export class MemoryFolder {
    * listed at all is named as the turn, and none of its files as deleted.
    */
   changes(): MemoryChange[] {
-    // Taken out, its files are not gone: none is named deleted.
-    if (this.cleared) return [];
+    // Taken out or not whole, its files are not gone: none is named deleted.
+    if (!this.laidOut) return [];
     const found = new Map<string, Buffer>();
     const refused = new Map<
       string,

@@ -19,6 +19,8 @@ import {
   activateAgentResponseSchema,
   addAgentAdminRequestSchema,
   addTeamMemberRequestSchema,
+  adminClosePullRequestsRequestSchema,
+  adminClosePullRequestsResponseSchema,
   adminRestoreSessionExecutionResponseSchema,
   adminRevokeSessionExecutionResponseSchema,
   adminSessionExecutionRequestSchema,
@@ -31,6 +33,7 @@ import {
   agentCallerLimitsSchema,
   agentDetailSchema,
   agentDmSettingsSchema,
+  agentEmergencyStopPreviewSchema,
   agentEmergencyStopRequestSchema,
   agentEmergencyStopResponseSchema,
   agentGitHubActivityResponseSchema,
@@ -63,6 +66,8 @@ import {
   auditSlackTextRequestSchema,
   auditSlackTextResponseSchema,
   auditTargetsQuerySchema,
+  auditToolCallsRequestSchema,
+  auditToolCallsResponseSchema,
   authMeResponseSchema,
   BOT_SCOPES,
   bootstrapRequestSchema,
@@ -118,6 +123,7 @@ import {
   credentialLifetimesResponseSchema,
   decideEgressAllowRequestSchema,
   deleteAgentResponseSchema,
+  deleteApiConnectionResponseSchema,
   deleteConversationRuntimeTokenResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteGitHubAppResponseSchema,
@@ -203,6 +209,7 @@ import {
   listAchievementTypesResponseSchema,
   listAdministeredAgentsResponseSchema,
   listAdminSessionsResponseSchema,
+  listAgentApiConnectionsResponseSchema,
   listAgentBudgetAlertsResponseSchema,
   listAgentBudgetsQuerySchema,
   listAgentBudgetsResponseSchema,
@@ -213,6 +220,7 @@ import {
   listAgentsQuerySchema,
   listAgentsResponseSchema,
   listAnswerablePendingRequestsResponseSchema,
+  listApiConnectionsResponseSchema,
   listApiKeysQuerySchema,
   listApiKeysResponseSchema,
   listAuditActorsResponseSchema,
@@ -223,6 +231,8 @@ import {
   listConversationTurnsQuerySchema,
   listConversationTurnsResponseSchema,
   listDepartedRequesterSessionsResponseSchema,
+  listDmMessagesQuerySchema,
+  listDmMessagesResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
   listEgressAccessesQuerySchema,
@@ -231,6 +241,7 @@ import {
   listEgressAllowRequestsResponseSchema,
   listEgressDenialSummariesQuerySchema,
   listEgressDenialSummariesResponseSchema,
+  listFrozenSessionsResponseSchema,
   listGitHubAppsResponseSchema,
   listGitHubRepositoriesResponseSchema,
   listInvitesResponseSchema,
@@ -270,8 +281,6 @@ import {
   listSettingsConnectionsResponseSchema,
   listSettingsModelPricesResponseSchema,
   listSlackBindingsResponseSchema,
-  listTakeoversQuerySchema,
-  listTakeoversResponseSchema,
   listTeamsQuerySchema,
   listTeamsResponseSchema,
   listTurnsQuerySchema,
@@ -445,6 +454,7 @@ import {
   type SessionScope,
   SLACK_INSTALL_STATE_TTL_SECONDS,
   saveAgentResponseSchema,
+  saveRoutineInstructionsRequestSchema,
   scheduledPullRequestResponseSchema,
   searchSlackChannelsQuerySchema,
   searchSlackChannelsResponseSchema,
@@ -458,7 +468,6 @@ import {
   sessionUsageResponseSchema,
   setAccessRequestSchema,
   setAccessResponseSchema,
-  setAgentApiConnectionRequestSchema,
   setAgentManagingTeamRequestSchema,
   setAgentManagingTeamResponseSchema,
   setAgentProactiveRequestSchema,
@@ -522,7 +531,6 @@ import {
   startWorkspaceMcpOAuthResponseSchema,
   submitPullRequestReviewRequestSchema,
   submitPullRequestReviewResponseSchema,
-  takeOverSessionRequestSchema,
   taskProposalParamsSchema,
   teamBudgetLimitResponseSchema,
   teamChangeResponseSchema,
@@ -566,8 +574,12 @@ import {
   usageOutcomesResponseSchema,
   usagePeopleQuerySchema,
   usagePeopleResponseSchema,
+  usageSeatTimeQuerySchema,
+  usageSeatTimeResponseSchema,
   usageSeriesQuerySchema,
   usageSeriesResponseSchema,
+  usageSessionsQuerySchema,
+  usageSessionsResponseSchema,
   usageSummaryQuerySchema,
   usageSummaryResponseSchema,
   usageToolCallsParamsSchema,
@@ -606,6 +618,12 @@ import {
   listTaskProposalsResponseSchema,
   skipTaskProposalParamsSchema,
 } from "@werft-ai/contracts/task-proposals-api";
+import {
+  cancelWaitResponseSchema,
+  listWatchesQuerySchema,
+  listWatchesResponseSchema,
+  waitParamsSchema,
+} from "@werft-ai/contracts/watches-api";
 import { z } from "zod";
 import {
   API_INFO_DESCRIPTION,
@@ -637,6 +655,7 @@ const requestComponents = {
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListFollowUpsQuery: listFollowUpsQuerySchema,
+  ListWatchesQuery: listWatchesQuerySchema,
   ListTaskProposalsQuery: listTaskProposalsQuerySchema,
   ListEgressAccessesQuery: listEgressAccessesQuerySchema,
   ListLaunchRecordsQuery: listLaunchRecordsQuerySchema,
@@ -645,6 +664,7 @@ const requestComponents = {
   ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
   ListEgressAllowRequestsQuery: listEgressAllowRequestsQuerySchema,
   ListAgentEgressAllowRequestsQuery: listAgentEgressAllowRequestsQuerySchema,
+  ListDmMessagesQuery: listDmMessagesQuerySchema,
   ListDmTopicsQuery: listDmTopicsQuerySchema,
   ReadDmTopicQuery: readDmTopicQuerySchema,
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
@@ -652,7 +672,6 @@ const requestComponents = {
   ListMyTeamsQuery: listMyTeamsQuerySchema,
   ListMembersQuery: listMembersQuerySchema,
   MemberPhotoQuery: memberPhotoQuerySchema,
-  ListTakeoversQuery: listTakeoversQuerySchema,
   ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
   AuditTargetsQuery: auditTargetsQuerySchema,
   CountSessionsQuery: countSessionsQuerySchema,
@@ -665,6 +684,8 @@ const requestComponents = {
   UsageBreakdownQuery: usageBreakdownQuerySchema,
   UsageAgentCostsQuery: usageAgentCostsQuerySchema,
   UsagePeopleQuery: usagePeopleQuerySchema,
+  UsageSeatTimeQuery: usageSeatTimeQuerySchema,
+  UsageSessionsQuery: usageSessionsQuerySchema,
   UsageToolsQuery: usageToolsQuerySchema,
   UsageToolCallsQuery: usageToolCallsQuerySchema,
   PostSessionMessageRequest: postSessionMessageRequestSchema,
@@ -767,9 +788,12 @@ const requestComponents = {
   CreateTeamRequest: createTeamRequestSchema,
   SetSessionShareRequest: setSessionShareRequestSchema,
   AuditReadRequest: auditReadRequestSchema,
+  AuditToolCallsRequest: auditToolCallsRequestSchema,
+  AuditToolCallsResponse: auditToolCallsResponseSchema,
   AdminTerminateSessionRequest: adminTerminateSessionRequestSchema,
+  AdminClosePullRequestsRequest: adminClosePullRequestsRequestSchema,
+  AdminClosePullRequestsResponse: adminClosePullRequestsResponseSchema,
   AdminSessionExecutionRequest: adminSessionExecutionRequestSchema,
-  TakeOverSessionRequest: takeOverSessionRequestSchema,
   UpdateTeamRequest: updateTeamRequestSchema,
   SetTeamManagingChannelRequest: setTeamManagingChannelRequestSchema,
   AddTeamMemberRequest: addTeamMemberRequestSchema,
@@ -816,7 +840,7 @@ const responseComponents = {
     listAnswerablePendingRequestsResponseSchema,
   ListDepartedRequesterSessionsResponse:
     listDepartedRequesterSessionsResponseSchema,
-  ListTakeoversResponse: listTakeoversResponseSchema,
+  ListFrozenSessionsResponse: listFrozenSessionsResponseSchema,
   SessionShare: sessionShareSchema,
   SetSessionShareResponse: setSessionShareResponseSchema,
   AuditReadResponse: auditReadResponseSchema,
@@ -982,6 +1006,8 @@ const responseComponents = {
   UsageBreakdownResponse: usageBreakdownResponseSchema,
   UsageAgentCostsResponse: usageAgentCostsResponseSchema,
   UsagePeopleResponse: usagePeopleResponseSchema,
+  UsageSeatTimeResponse: usageSeatTimeResponseSchema,
+  UsageSessionsResponse: usageSessionsResponseSchema,
   UsageToolsResponse: usageToolsResponseSchema,
   UsageToolCallsResponse: usageToolCallsResponseSchema,
   SessionUsageResponse: sessionUsageResponseSchema,
@@ -1053,7 +1079,9 @@ const responseComponents = {
   CreateApiConnectionResponse: createApiConnectionResponseSchema,
   PutApiConnectionKeyRequest: putApiConnectionKeyRequestSchema,
   PutApiConnectionKeyResponse: putApiConnectionKeyResponseSchema,
-  SetAgentApiConnection: setAgentApiConnectionRequestSchema,
+  DeleteApiConnectionResponse: deleteApiConnectionResponseSchema,
+  ListApiConnectionsResponse: listApiConnectionsResponseSchema,
+  ListAgentApiConnectionsResponse: listAgentApiConnectionsResponseSchema,
   PutWorkspaceMcpBearerTokenRequest: putWorkspaceMcpBearerTokenRequestSchema,
   PutWorkspaceMcpOAuthClientRequest: putWorkspaceMcpOAuthClientRequestSchema,
   StartWorkspaceMcpOAuthResponse: startWorkspaceMcpOAuthResponseSchema,
@@ -1135,8 +1163,11 @@ const responseComponents = {
   ConversationAuditReadResponse: conversationAuditReadResponseSchema,
   ListFollowUpsResponse: listFollowUpsResponseSchema,
   CancelFollowUpResponse: cancelFollowUpResponseSchema,
+  ListWatchesResponse: listWatchesResponseSchema,
+  CancelWaitResponse: cancelWaitResponseSchema,
   StartTaskProposalResponse: startTaskProposalResponseSchema,
   ListTaskProposalsResponse: listTaskProposalsResponseSchema,
+  ListDmMessagesResponse: listDmMessagesResponseSchema,
   ListDmTopicsResponse: listDmTopicsResponseSchema,
   ReadDmTopicResponse: readDmTopicResponseSchema,
   PostDmMessageRequest: postDmMessageRequestSchema,
@@ -1149,6 +1180,7 @@ const responseComponents = {
   AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
   AgentDmSettings: agentDmSettingsSchema,
   AgentWebSearch: agentWebSearchSchema,
+  AgentEmergencyStopPreview: agentEmergencyStopPreviewSchema,
   AgentEmergencyStopResponse: agentEmergencyStopResponseSchema,
   ReenableAgentResponse: reenableAgentResponseSchema,
   AgentBudgetLimitResponse: agentBudgetLimitResponseSchema,
@@ -1162,6 +1194,7 @@ const responseComponents = {
   RoutineCounts: routineCountsSchema,
   CreateRoutineRequest: createRoutineRequestSchema,
   RoutineReceiptResponse: routineReceiptResponseSchema,
+  SaveRoutineInstructionsRequest: saveRoutineInstructionsRequestSchema,
   GetRoutineQuery: getRoutineQuerySchema,
   RoutineDetail: routineDetailSchema,
   DeleteRoutineResponse: deleteRoutineResponseSchema,
@@ -1227,7 +1260,7 @@ export const OPENAPI_TAGS = [
   {
     name: "Admin",
     description:
-      "See and stop every session of the workspace, read a session outside its share with an audited reason, decide recovery for any session, and take over the sessions of members who were offboarded. Admins, signed in. Every operation here refuses an API key except the recovery decision, which also takes a key holding `sessions:recover`, but only for sessions the key can already see.",
+      "See and stop every session of the workspace, read a session outside its share with an audited reason, decide recovery for any session, and end the frozen sessions of disabled members without reading them. Admins, signed in. Every operation here refuses an API key except the recovery decision, which also takes a key holding `sessions:recover`, but only for sessions the key can already see.",
   },
   {
     name: "Members",
@@ -1402,6 +1435,8 @@ export type RouteDeclaration = {
 };
 
 const CONFLICTS = [400, 401, 404, 409];
+const GITHUB_WRITE_MEMBERS_ONLY =
+  "With `reason_code: member_approval_only` when a guest, or someone who can't be confirmed as a member, asks for it in a session that counts as a member's work, signed in or with a personal key.";
 // Every sign-in route that takes a token (setup, invite, reset, provider).
 const TOKEN_REQUESTS_LIMITED =
   "More than 30 of these requests from one client network (an IPv4 address or an IPv6 /64) within a minute, whatever they answered (`Retry-After` is the time left).";
@@ -2052,6 +2087,7 @@ const EXAMPLE_CONVERSATION_RUNTIME_TOKEN = {
   revoked_at: null,
   revoke_reason: null,
   held_turns: 1,
+  responding: true,
 } as const;
 
 /** Every key at its default, nothing saved, on an installation that archives. */
@@ -2847,13 +2883,13 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/slack-guest",
     operationId: "setSlackGuest",
     tag: "Workspace settings",
-    summary: "Let Slack guests call agents, or stop them (admin)",
+    summary: "Stop Slack guests from calling agents (admin)",
     description:
-      "Off by default. While off, a Slack guest (`is_restricted`) who calls an agent is refused with `guest_disabled`; while on, a guest still has to link their Slack account. The same holds on the console and for a personal key, by the Slack account the person linked: while off, a guest uses no agent and sees no conversation or session that came from Slack; while on, only those of the channels they are in now. A linked account Slack cannot tell of is held to this setting until it can, save an admin's; `slack_account` in GET /v1/auth/me says so. Slack Connect users from other organizations are refused either way. An app with Slack's agent features on is closed to guests by Slack itself. The current value is `workspace.settings.slack_guest_enabled` in GET /v1/auth/me.",
+      "Slack guests cannot use agents in this version, so the setting reads as off and `true` is refused with 422. A Slack guest (`is_restricted`) who calls an agent is refused with `guest_disabled`. The same holds on the console and for a personal key, by the Slack account the person linked: a guest uses no agent and sees no conversation or session that came from Slack. A linked account Slack cannot tell of is held to this until it can, save an admin's; `slack_account` in GET /v1/auth/me says so. Slack Connect users from other organizations are refused as well. The current value is `workspace.settings.slack_guest_enabled` in GET /v1/auth/me.",
     auth: "session",
     body: "SlackGuestRequest",
     success: { status: 200, schema: "SlackGuestResponse" },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 413, 422, 503],
     idempotent: false,
   },
   {
@@ -4689,7 +4725,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getInstallationConfig",
     tag: "Installation settings",
     summary: "Execution settings for the whole installation",
-    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\`, \`workspace_paused_ttl_sec\` and \`workspace_detached_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, a paused one with a checkpoint to resume from, and an open one whose worker left (counted from then, and only if its checkpoint covers its last turn) keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume or input restores from the checkpoint. While any of the three is blocked, none of these sessions' workspaces is reclaimed. \`workspace_detached_ttl_sec\` is absent from an API older than it. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. No setting turns parks off. The values apply to every workspace of the installation. \`packages_redirect_overlaps\` is not a setting: the saved \`packages_redirect_hosts\` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. \`allowed_address_refusals\` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as \`packages_redirect_host\` or \`resolves_to_private\`, each \`host:port\` once with its \`reason\`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. \`budget_time_zone\` (an IANA time zone name, default \`UTC\`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. \`budget_time_zone_change\` is not a setting: \`{previous, applies_from}\` while a saved zone waits for that 1st, \`previous\` cutting months until \`applies_from\`, and null once the saved zone cuts them. A second change in the same month keeps \`previous\` and \`applies_from\`. Absent from an API older than it. \`slack_channel_kind_check_utc_minute\` (0 to 1439, default 240, which is 04:00 UTC) and \`slack_channel_kind_check_interval_hours\` (1 to 168, default 24) say when the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from that minute of 1970-01-01. A change applies from the next check due.`,
+    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\`, \`workspace_paused_ttl_sec\` and \`workspace_detached_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, a paused one with a checkpoint to resume from, and an open one whose worker left (counted from then, and only if its checkpoint covers its last turn) keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume or input restores from the checkpoint. While any of the three is blocked, none of these sessions' workspaces is reclaimed. \`workspace_detached_ttl_sec\` is absent from an API older than it. \`workspace_reuse\` is whether a session that rested comes back to the workspace volume it left where that still matches its checkpoint; off, no volume is marked and no mark is used. Read at each claim and each worker exit; absent from an API older than it. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. No setting turns parks off. The values apply to every workspace of the installation. \`packages_redirect_overlaps\` is not a setting: the saved \`packages_redirect_hosts\` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. \`allowed_address_refusals\` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as \`packages_redirect_host\` or \`resolves_to_private\`, each \`host:port\` once with its \`reason\`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. \`budget_time_zone\` (an IANA time zone name, default \`UTC\`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. \`budget_time_zone_change\` is not a setting: \`{previous, applies_from}\` while a saved zone waits for that 1st, \`previous\` cutting months until \`applies_from\`, and null once the saved zone cuts them. A second change in the same month keeps \`previous\` and \`applies_from\`. Absent from an API older than it. \`slack_channel_kind_check_utc_minute\` (0 to 1439, default 240, which is 04:00 UTC) and \`slack_channel_kind_check_interval_hours\` (1 to 168, default 24) say when the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from that minute of 1970-01-01. A change applies from the next check due.`,
     auth: "session",
     success: {
       status: 200,
@@ -4825,6 +4861,7 @@ export const API_ROUTE_DECLARATIONS = [
           revoked_at: "2026-12-16T09:05:00.000Z",
           revoke_reason: "operator",
           held_turns: 0,
+          responding: false,
         },
         ended_turn_ids: ["5f0c3a52-0a43-4b62-9d0e-2c1b8a7e6f11"],
         receipt_id: "9b6d2f0e-7a1c-4e55-8f3a-6c2d1e0b4a97",
@@ -4910,10 +4947,8 @@ export const API_ROUTE_DECLARATIONS = [
           "account.link",
           "agent.create",
           "agent.manage",
-          "agent.restore",
           "agent.admin.manage",
           "agent.ownerless.manage",
-          "credential.bind",
           "binding.manage",
           "session.audit_read",
           "session.admin_list",
@@ -5370,7 +5405,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Change who sees the session",
     description:
-      "`private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. A session that is `private` now stays so: any other scope is 409 `REVISION_CONFLICT` with `reason_code` `private_session`, whoever asks, and the team goes on in a new session. Narrowing a shared session to `private` is allowed and is then kept. A preview is 409 with `preview_session`, a private channel's session with `private_channel_session`. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null). A session moved because its Slack channel changed kind gets one too, whose `reason` is `slack_channel_converted` (Slack's message of the change), `slack_message_channel_kind` (a message showed the channel's kind had changed) or `operator_private_channel_migration` (the operator command).",
+      "`private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. A session that is `private` now stays so: any other scope is 409 `REVISION_CONFLICT` with `reason_code` `private_session`, whoever asks, and the team goes on in a new session. Narrowing a shared session to `private` is allowed and is then kept, save that a session no person started (an agent key's, a routine's) is 409 with `session_without_starter`. A preview is 409 with `preview_session`, a private channel's session with `private_channel_session`. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null). A session moved because its Slack channel changed kind gets one too, whose `reason` is `slack_channel_converted` (Slack's message of the change), `slack_message_channel_kind` (a message showed the channel's kind had changed) or `operator_private_channel_migration` (the operator command).",
     auth: "session",
     body: "SetSessionShareRequest",
     success: { status: 200, schema: "SetSessionShareResponse" },
@@ -5389,6 +5424,20 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     body: "AuditReadRequest",
     success: { status: 200, schema: "AuditReadResponse" },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/sessions/{id}/turns/{turn_id}/audit-tool-calls",
+    operationId: "auditReadSessionToolCalls",
+    tag: "Admin",
+    summary: "Read one turn's tool calls outside the share, with a reason",
+    description:
+      "The workspace's primary owner only, as `POST /v1/sessions/{id}/audit-read`; other admins, members and API keys get `403`. Returns the tool calls of one turn, oldest first, with each call's input and result as the session screen is sent them, subagents' calls included. Calls of a turn whose instruction was deleted in Slack carry their names alone. The `audit_slack_text_hidden` setting does not change tool inputs or results. Values are masked when they are stored; this read masks nothing further. There is no search and no download.\n\nSend `justification_category`, `justification` and `justification_reference` as for the session's audit read. Each allowed or refused request is recorded with the turn's number. A read that cannot be recorded returns nothing.",
+    auth: "session",
+    body: "AuditToolCallsRequest",
+    success: { status: 200, schema: "AuditToolCallsResponse" },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
@@ -5505,7 +5554,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Stop any session of the workspace, with a reason",
     description:
-      "Admins, whatever the session's share. The `justification` is recorded with the decision and becomes the stop reason. The session's `admin_termination` then says when and why (not who), and its requester can no longer resume it or start it fresh (403 FORBIDDEN, `details.reason_code` `admin_terminated`), only start a new session; this holds for a session already stopped too. Otherwise as `POST /v1/sessions/{id}/terminate`.",
+      "Admins, whatever the session's share; a private channel's session outside their reach is stopped this way only while frozen. The `justification` is recorded with the decision and becomes the stop reason. The session's `admin_termination` then says when and why (not who), and its requester can no longer resume it or start it fresh (403 FORBIDDEN, `details.reason_code` `admin_terminated`), only start a new session; this holds for a session already stopped too. Otherwise as `POST /v1/sessions/{id}/terminate`.",
     auth: "session",
     body: "AdminTerminateSessionRequest",
     success: { status: 202, schema: "TerminateSessionResponse" },
@@ -5521,6 +5570,26 @@ export const API_ROUTE_DECLARATIONS = [
         "SESSION_CLOSED",
       ],
     },
+  },
+  {
+    method: "post",
+    path: "/v1/admin/sessions/{id}/pull-requests/close",
+    operationId: "adminCloseSessionPullRequests",
+    tag: "Admin",
+    summary: "Close a frozen session's open pull requests",
+    description:
+      "Admins, signed in. Closes, as the GitHub App, each open pull request of a session whose requester was disabled. It reads nothing of the session: the answer is pull request numbers and states only. A pull request already closed or merged answers that state. One that could not be closed answers `open`, and the same request tries it again. The `justification` is recorded with the decision, and each pull request leaves a `close_pull_request` receipt. A session that is not frozen answers 404, as one that is not there does. A frozen session that began in a private channel is closed this way too.",
+    auth: "session",
+    body: "AdminClosePullRequestsRequest",
+    requestExample: { justification: "Offboarding, ticket OPS-12" },
+    success: {
+      status: 200,
+      schema: "AdminClosePullRequestsResponse",
+      description: "Where each open pull request ended up.",
+      example: { pull_requests: [{ number: 7, state: "closed" }] },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
   },
   {
     method: "post",
@@ -5806,7 +5875,6 @@ export const API_ROUTE_DECLARATIONS = [
         "SESSION_CLOSING",
         "SESSION_CLOSED",
         "CHECKPOINT_UNAVAILABLE",
-        "TAKEOVER_REQUIRED",
         "SOURCE_DELETED",
         "AGENT_NOT_RUNNABLE",
       ],
@@ -5966,6 +6034,7 @@ export const API_ROUTE_DECLARATIONS = [
       403: ["FORBIDDEN"],
       409: [
         "CONTROL_SUPERSEDED",
+        "REQUEST_STALE",
         "SESSION_PAUSED",
         "SESSION_RESUMING",
         "SESSION_STOPPED",
@@ -5973,12 +6042,13 @@ export const API_ROUTE_DECLARATIONS = [
         "SESSION_CLOSING",
         "SESSION_CLOSED",
         "CHECKPOINT_UNAVAILABLE",
-        "TAKEOVER_REQUIRED",
         "SOURCE_DELETED",
       ],
       413: ["PAYLOAD_TOO_LARGE", "STORAGE_LIMIT_EXCEEDED"],
     },
     errorNotes: {
+      REQUEST_STALE:
+        "`details.reason_code` says why the turn's input is not run again: `source_edited`, its Slack message was edited since; `writer_unnamed`, asked for on the console, of a turn with no `created_by`. Nothing is queued: send what is needed as a new message.",
       NOT_FOUND:
         "Also when `turn_id` names no turn of the session that its worker's lost lease ended.",
       CONTROL_SUPERSEDED:
@@ -6056,7 +6126,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Open requests you may answer",
     description:
-      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.",
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer give the agent work) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. The field is absent from a server older than it. The call changes nothing.",
     scope: "read",
     auth: "session",
     success: {
@@ -6166,7 +6236,6 @@ export const API_ROUTE_DECLARATIONS = [
         "REQUEST_STALE",
         "RECOVERY_REQUIRED",
         "CHECKPOINT_UNAVAILABLE",
-        "TAKEOVER_REQUIRED",
         "SOURCE_DELETED",
       ],
     },
@@ -6215,8 +6284,7 @@ export const API_ROUTE_DECLARATIONS = [
       ],
     },
     errorNotes: {
-      FORBIDDEN:
-        "Also with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's agent settings do not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`).",
+      FORBIDDEN: `Also with \`details.refusal: repository_not_allowed\` when \`repository_id\` names a repository the session's agent settings do not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is \`deny\` (a retired push approval switch or \`ask\` saved before reads as \`deny\`). ${GITHUB_WRITE_MEMBERS_ONLY}`,
       PUSH_REQUEST_OPEN:
         "Here: the session already has an open request (`requested`, `approved`, `pushing`) to this repository and branch, or an earlier request's pull request stage there is still `due` or `opening`; requests to other branches or repositories are not held back.",
       CHECKPOINT_UNAVAILABLE:
@@ -6391,6 +6459,7 @@ export const API_ROUTE_DECLARATIONS = [
       409: ["GITHUB_REFUSED"],
     },
     errorNotes: {
+      FORBIDDEN: GITHUB_WRITE_MEMBERS_ONLY,
       BACKEND_UNAVAILABLE:
         "Here: GitHub refused or failed the dispatch; the message never repeats the inputs.",
     },
@@ -6451,6 +6520,7 @@ export const API_ROUTE_DECLARATIONS = [
       403: ["FORBIDDEN", "GITHUB_REFUSED"],
       409: ["GITHUB_REFUSED"],
     },
+    errorNotes: { FORBIDDEN: GITHUB_WRITE_MEMBERS_ONLY },
     idempotent: false,
   },
   {
@@ -6658,7 +6728,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "What the workspace's achievement rules counted in the session",
     description:
-      "The session's achievements in force, oldest first, and its latest judgment. Only the platform's judge writes achievements: when the session's evidence appears or changes (a pull request opened, merged or closed, a review submitted, a checkpoint whose `out/` files differ from its parent's) a judgment is queued in the same transaction, one queued per session, while the installation has a decision model (an enabled `openai_decisions` connection); without one nothing is queued, and a judgment already queued ends `skipped` with `judge_unavailable` and counts nothing, `always` rules included. The judge takes a queued judgment once two minutes have passed since the last such change. It pairs each rule in use with the session's evidence of its type's `evidence_kind`. An `always` rule counts every pair at no cost; one rule family counts a piece of evidence of a session once (`evidence_id`: the outcome id, the `out/` path, or null for the conversation). `title` and `link` are the pull request or review as `owner/repo#number` and its URL, the file's path and the session's console path, or the session's title and console path. `payload` is set only for the built-in types (`pull_request`, `code_review`, `document`). `review_state` is `auto` for pull request and review evidence, counted at once, and `needs_review` for `out/` files and the conversation, counted once a person confirms them; `confirmed` and `rejected` are a person's decision (`POST /v1/achievements/{id}/review`), which a later judgment never changes. `rule_title`, `rule_version` and `type_key` name the rule version that counted it and its type. `threshold` is the workspace threshold its judgment held a `luna` rule's `probability` against, kept with that judgment; null when that judgment asked the judge nothing. `rejudged_after_merge` is true for pull request evidence counted by a judgment made after the pull request merged, in a session with a judgment made before the merge.\n\n`judgment_count` is the session's finished judgments and `judge_cost_usd` what their judge calls cost, apart from the session's own cost. `judge_estimated_call_count` counts those calls whose usage never came back, counted from an estimate (the request's bytes over four as input tokens, no output tokens); it is absent from a server older than the field.\n\n`judgment` is null before the session's first. Its `trigger` is `evidence`, `turns` (every `every_n_turns` turns, with a rule of `conversation` evidence in use), `idle` (the session's run ended idle, paused or closed, with `on_idle` on) or `manual`; `evidence_change` is `pr_merged` for an `evidence` judgment when one of the session's pull requests merged after the judgment before it was made and by the time this one was, and null otherwise. Its `status` is `queued`, `running`, `succeeded` (with `error_code: judge_refused` when the judge refused a pair, which then is no achievement and is not asked again), `failed`, `deferred` (the workspace's judgment calls spent `daily_budget_usd` for the UTC day; taken again after the next UTC midnight, or two minutes after a new trigger, when `always` rules count the new evidence and `luna` pairs wait again) or `skipped` (`error_code: judge_unavailable`: a `luna` rule had evidence and the workspace's connection does not reach a judge; `session_limit`: the session's other judgments that called the judge reached `max_per_session`). A try that fails is queued again 1, 5 and 30 minutes later, then ends `failed`, with the `error_code` of its last failure: `judge_timeout` (no answer within 10 seconds), `judge_http_error` (an error status, or the judge was not reached), `judge_bad_response` (an answer of another shape); `error_code: outputs_unavailable` says the checkpoint's `out/` list could not be read, and the achievements that need no `out/` list are written all the same. Reading changes nothing.",
+      "The session's achievements in force, oldest first, and its latest judgment. Only the platform's judge writes achievements: when the session's evidence appears or changes (a pull request opened, merged or closed, a review submitted, a checkpoint whose `out/` files differ from its parent's) a judgment is queued in the same transaction, one queued per session, while the installation has a decision model (an enabled `openai_decisions` connection); without one nothing is queued, and a judgment already queued ends `skipped` with `judge_unavailable` and counts nothing, `always` rules included. The judge takes a queued judgment once two minutes have passed since the last such change. It pairs each rule in use with the session's evidence of its type's `evidence_kind`. An `always` rule counts every pair at no cost; one rule family counts a piece of evidence of a session once (`evidence_id`: the outcome id, the `out/` path, or null for the conversation). `title` and `link` are the pull request or review as `owner/repo#number` and its URL, the file's path and the session's console path, or the session's title and console path. `payload` is set only for the built-in types (`pull_request`, `code_review`, `document`). `review_state` is `auto` for pull request and review evidence, counted at once, and `needs_review` for `out/` files and the conversation, counted once a person confirms them; `confirmed` and `rejected` are a person's decision (`POST /v1/achievements/{id}/review`), which a later judgment never changes. `rule_title`, `rule_version` and `type_key` name the rule version that counted it and its type. `threshold` is the workspace threshold its judgment held a `luna` rule's `probability` against, kept with that judgment; null when that judgment asked the judge nothing. `rejudged_after_merge` is true for pull request evidence counted by a judgment made after the pull request merged, in a session with a judgment made before the merge.\n\n`judgment_count` is the session's finished judgments and `judge_cost_usd` what their judge calls cost, apart from the session's own cost; it is absent, with `judge_estimated_call_count`, for a reader who is not told the session's `cost_usd`. `judge_estimated_call_count` counts those calls whose usage never came back, counted from an estimate (the request's bytes over four as input tokens, no output tokens); it is absent from a server older than the field.\n\n`judgment` is null before the session's first. Its `trigger` is `evidence`, `turns` (every `every_n_turns` turns, with a rule of `conversation` evidence in use), `idle` (the session's run ended idle, paused or closed, with `on_idle` on) or `manual`; `evidence_change` is `pr_merged` for an `evidence` judgment when one of the session's pull requests merged after the judgment before it was made and by the time this one was, and null otherwise. Its `status` is `queued`, `running`, `succeeded` (with `error_code: judge_refused` when the judge refused a pair, which then is no achievement and is not asked again), `failed`, `deferred` (the workspace's judgment calls spent `daily_budget_usd` for the UTC day; taken again after the next UTC midnight, or two minutes after a new trigger, when `always` rules count the new evidence and `luna` pairs wait again) or `skipped` (`error_code: judge_unavailable`: a `luna` rule had evidence and the workspace's connection does not reach a judge; `session_limit`: the session's other judgments that called the judge reached `max_per_session`). A try that fails is queued again 1, 5 and 30 minutes later, then ends `failed`, with the `error_code` of its last failure: `judge_timeout` (no answer within 10 seconds), `judge_http_error` (an error status, or the judge was not reached), `judge_bad_response` (an answer of another shape); `error_code: outputs_unavailable` says the checkpoint's `out/` list could not be read, and the achievements that need no `out/` list are written all the same. Reading changes nothing.",
     scope: "read",
     auth: "session",
     success: {
@@ -6824,6 +6894,7 @@ export const API_ROUTE_DECLARATIONS = [
       409: ["GITHUB_REFUSED"],
     },
     errorNotes: {
+      FORBIDDEN: GITHUB_WRITE_MEMBERS_ONLY,
       BACKEND_UNAVAILABLE:
         "Here: no token for the reviewer App (not installed on the repository; the receipt names the App), or GitHub refused or failed the review (a commit not in the pull request, an approval of the App's own pull request; the receipt has GitHub's status).",
     },
@@ -7053,7 +7124,6 @@ export const API_ROUTE_DECLARATIONS = [
         "CHECKPOINT_UNAVAILABLE",
         "PAUSE_COMMITTING",
         "PENDING_REQUESTS_OPEN",
-        "TAKEOVER_REQUIRED",
         "SOURCE_DELETED",
         "AGENT_NOT_RUNNABLE",
       ],
@@ -7308,7 +7378,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Disable a member of the workspace",
     description:
-      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again or the session is taken over. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.",
+      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again. Admins may end them from `GET /v1/admin/frozen-sessions`. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT), the primary owner (409 REVISION_CONFLICT, `details.reason_code: primary_owner`). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -7378,16 +7448,37 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
-    path: "/v1/takeovers",
-    operationId: "listTakeovers",
+    path: "/v1/admin/frozen-sessions",
+    operationId: "listFrozenSessions",
     tag: "Admin",
-    summary: "Sessions waiting for an admin to take them over",
+    summary: "List the sessions frozen because their requester was disabled",
     description:
-      "Private sessions frozen because their requester was disabled, oldest wait first, at most 200; `total` counts them all. Each takes no further input until an admin takes it over. `agent_id` keeps the sessions created for that agent, and `session_id` that one session if it is waiting. API keys are refused.",
+      "Private sessions that take no further input because the person who asked for them was disabled, longest frozen first, at most 200. `total` counts them all. A row has identifiers, state, times and the open pull requests by number and link, never a title or other text of the session. Owners and admins. API keys are refused.",
     auth: "session",
-    query: "ListTakeoversQuery",
-    success: { status: 200, schema: "ListTakeoversResponse" },
-    errors: [400, 401, 403, 503],
+    success: {
+      status: 200,
+      schema: "ListFrozenSessionsResponse",
+      description: "The frozen sessions, longest frozen first.",
+      example: {
+        items: [
+          {
+            session_id: EXAMPLE_SESSION_ID,
+            agent_id: null,
+            departed_user_id: EXAMPLE_USER_ID,
+            status: "stopped",
+            admission_state: "active",
+            revision: 4,
+            created_at: "2026-10-11T00:00:00.000Z",
+            frozen_at: "2026-10-12T00:00:00.000Z",
+            open_pull_requests: [
+              { number: 7, url: "https://github.com/acme/app/pull/7" },
+            ],
+          },
+        ],
+        total: 1,
+      },
+    },
+    errors: [401, 403, 503],
   },
   {
     method: "get",
@@ -7413,21 +7504,6 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [401, 403, 404, 503],
-  },
-  {
-    method: "post",
-    path: "/v1/sessions/{id}/takeover",
-    operationId: "takeOverSession",
-    tag: "Admin",
-    summary: "Become the requester of an offboarded member's session",
-    description:
-      "The caller becomes the session's requester and its queued input runs again. A session shared with less than the whole workspace and not with the caller needs a `justification`, kept on the decision and the receipt; without one it answers 403 with `reason_code` `justification_required`. A `private_channel` session is taken over instead by a current member of its channel who may write to it, with no justification asked; anyone else, an admin included, gets 404. The body may be empty. API keys are refused.",
-    auth: "session",
-    body: "TakeOverSessionRequest",
-    success: { status: 200, schema: "ReceiptAcceptedResponse" },
-    errors: [400, 401, 403, 404, 409, 413, 503],
-    errorCodes: { 409: ["REQUEST_STALE"] },
-    idempotent: false,
   },
   {
     method: "post",
@@ -7826,7 +7902,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Register an API connection",
     description:
-      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Connections start disabled for every agent. This writes a create_api_connection receipt.",
+      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. This writes a create_api_connection receipt.",
     auth: "session",
     screenPending: true,
     body: "CreateApiConnectionRequest",
@@ -7850,45 +7926,188 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspace/api-connections/{id}/key",
     operationId: "putApiConnectionKey",
     tag: "Workspace settings",
-    summary: "Register or replace a connection key",
+    summary: "Set or replace a connection's key",
     description:
-      "Workspace administrators can set a key for the workspace or for one agent in it. Supply a printable ASCII value of at least eight bytes for every registered field. The response and set_api_connection_key receipt include only each value's last four characters. Each successful save creates a new version.",
+      "Workspace administrators can set the workspace connection's key. Supply a printable ASCII value of at least eight bytes for every registered field. A saved value is never returned, not even in part. Each successful save creates a new version and writes a set_api_connection_key receipt.",
     auth: "session",
     screenPending: true,
     body: "PutApiConnectionKeyRequest",
     requestExample: {
-      subject: { kind: "workspace" },
       fields: [{ field_no: 1, value: "example-value-0000" }],
     },
     success: {
       status: 200,
       schema: "PutApiConnectionKeyResponse",
-      description:
-        "The saved version and the last four characters of each field value.",
-      example: { version: 1, fields: [{ field_no: 1, last4: "0000" }] },
+      description: "The saved version.",
+      example: { version: 1 },
     },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
   {
-    method: "put",
-    path: "/v1/workspace/api-connections/{id}/agents/{agent_id}",
-    operationId: "setAgentApiConnection",
+    method: "delete",
+    path: "/v1/workspace/api-connections/{id}",
+    operationId: "deleteApiConnection",
     tag: "Workspace settings",
-    summary: "Enable or disable a connection for an agent",
+    summary: "Delete an API connection",
     description:
-      "Workspace administrators can change the switch for an agent in this workspace. This writes a set_agent_api_connection receipt.",
+      "Workspace administrators can delete a workspace connection with its key. No agent's session gets it from its next request, and its hosts close unless they are allowed apart. This writes a delete_api_connection receipt.",
     auth: "session",
     screenPending: true,
-    body: "SetAgentApiConnection",
-    requestExample: { enabled: true },
     success: {
       status: 200,
-      schema: "SetAgentApiConnection",
-      description: "The saved switch state.",
-      example: { enabled: true },
+      schema: "DeleteApiConnectionResponse",
+      description: "The ID of the connection that is gone.",
+      example: { id: "019a0000-0000-7000-8000-0000000000c1" },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/api-connections",
+    operationId: "listApiConnections",
+    tag: "Workspace settings",
+    summary: "List API connections",
+    description:
+      "Workspace administrators can list the workspace's connections: their hosts, their fields, who last changed them and when a key last went out. No key or part of a key is returned.",
+    auth: "session",
+    screenPending: true,
+    success: {
+      status: 200,
+      schema: "ListApiConnectionsResponse",
+      description: "The connections, by name.",
+      example: {
+        connections: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000c1",
+            name: "METRICS_TOKEN",
+            hosts: [{ host: "metrics.example.com", port: 443 }],
+            fields: [
+              {
+                env_name: "METRICS_TOKEN",
+                env_name_usable: true,
+                placement: "bearer",
+                param_name: null,
+              },
+            ],
+            opens_hosts: true,
+            updated_at: "2026-01-01T00:00:00.000Z",
+            updated_by: "019a0000-0000-7000-8000-0000000000a1",
+            last_used_at: null,
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/api-connections",
+    operationId: "listAgentApiConnections",
+    tag: "Agents",
+    summary: "List an agent's API connections",
+    description:
+      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. No key or part of a key is returned.",
+    auth: "session",
+    screenPending: true,
+    success: {
+      status: 200,
+      schema: "ListAgentApiConnectionsResponse",
+      description: "The connections, by name.",
+      example: {
+        connections: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000c2",
+            name: "METRICS_TOKEN",
+            hosts: [{ host: "metrics.example.com", port: 443 }],
+            fields: [
+              {
+                env_name: "METRICS_TOKEN",
+                env_name_usable: true,
+                placement: "bearer",
+                param_name: null,
+              },
+            ],
+            opens_hosts: false,
+            updated_at: "2026-01-01T00:00:00.000Z",
+            updated_by: "019a0000-0000-7000-8000-0000000000a1",
+            level: "agent",
+            overridden: false,
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/api-connections",
+    operationId: "createAgentApiConnection",
+    tag: "Agents",
+    summary: "Register an API connection for an agent",
+    description:
+      "Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. This writes a create_api_connection receipt.",
+    auth: "session",
+    screenPending: true,
+    body: "CreateApiConnectionRequest",
+    requestExample: {
+      name: "METRICS_TOKEN",
+      hosts: [{ host: "metrics.example.com" }],
+      fields: [{ field_no: 1, env_name: "METRICS_TOKEN", placement: "bearer" }],
+    },
+    success: {
+      status: 201,
+      schema: "CreateApiConnectionResponse",
+      description: "The ID of the registered connection.",
+      example: { id: "019a0000-0000-7000-8000-0000000000c2" },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["ALREADY_EXISTS"] },
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/api-connections/{connection_id}/key",
+    operationId: "putAgentApiConnectionKey",
+    tag: "Agents",
+    summary: "Set or replace the key of an agent's connection",
+    description:
+      "Agent administrators can set the key of the agent's own connection. The connection's hosts stay as they were registered. This writes a set_api_connection_key receipt.",
+    auth: "session",
+    screenPending: true,
+    body: "PutApiConnectionKeyRequest",
+    requestExample: {
+      fields: [{ field_no: 1, value: "example-value-0000" }],
+    },
+    success: {
+      status: 200,
+      schema: "PutApiConnectionKeyResponse",
+      description: "The saved version.",
+      example: { version: 1 },
     },
     errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/agents/{id}/api-connections/{connection_id}",
+    operationId: "deleteAgentApiConnection",
+    tag: "Agents",
+    summary: "Delete an agent's API connection",
+    description:
+      "Agent administrators can delete the agent's own connection with its key. A workspace connection of the same variable name applies again from the next request. This writes a delete_api_connection receipt.",
+    auth: "session",
+    screenPending: true,
+    success: {
+      status: 200,
+      schema: "DeleteApiConnectionResponse",
+      description: "The ID of the connection that is gone.",
+      example: { id: "019a0000-0000-7000-8000-0000000000c2" },
+    },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -9176,7 +9395,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's conversation turns, newest first",
     description:
-      "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; `introduce` for the agent's own turn that introduced it in a channel a person invited it to, which starts nothing; `propose_routine` for a person's turn in a Slack channel that drafted the scheduled run they asked for, which runs nothing until someone starts it; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision. `withheld` is always false. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn listed. Only the turns of conversations the caller may view are listed: a DM's to its person alone, a private channel's (or one no binding calls public) to its members now; the others are left out without a line or a count. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.",
+      "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it, or `provider_refused` when a person's message went unanswered because the model provider refused the connection's key or model (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; `introduce` for the agent's own turn that introduced it in a channel a person invited it to, which starts nothing; `propose_routine` for a person's turn in a Slack channel that drafted the scheduled run they asked for, which runs nothing until someone starts it; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision. `withheld` is always false. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn listed. Only the turns of conversations the caller may view are listed: a DM's to its person alone, a private channel's (or one no binding calls public) to its members now; the others are left out without a line or a count. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListConversationTurnsQuery",
     success: {
@@ -9389,14 +9608,150 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Start a task the agent proposed, as its requester",
     description:
-      "Presses the proposal's [Start] as the caller's own Slack account linked in the proposal's Slack team, as if they had pressed it in its thread: the same judgment makes the caller the task's requester (their linked account, `task.spawn`, a private channel's membership), the proposal starts once whoever presses it in Slack or here, and one past its time does not start. `result` is `started`, `already_started` (someone started it first; nothing opens), `expired`, `refused` (the caller may not ask for a task there) or `unavailable` (it cannot start now). A refusal or a task that did not open is also told to the caller in Slack, as a press there is; a line that cannot be sent changes no result. With no active Slack account of the caller's linked in that team nothing is pressed: `result` is `refused` and `reason` `unlinked`; `reason` is null otherwise. The proposal's id is the `id` of GET /v1/task-proposals or the `proposal.id` of GET /v1/agents/{id}/conversation-turns/{turn_id}. Those inside the agent may press it: the workspace's admins, the agent's admins and the live members of its managing team; anyone else, a proposal of another agent's, or none, answers 404. A task started from a thread carries that thread on, so one who may not view the proposal's conversation (the proposal is `withheld` to them) is refused with 403 FORBIDDEN and `details.reason_code` `conversation_withheld`, and nothing is pressed; that decision is recorded. The console says so in its own words (ko: \"이 대화를 볼 수 있는 사람만 시작할 수 있습니다.\"). Signed in; API keys are refused.",
+      "Presses the proposal's [Start] as the caller's own Slack account linked in the proposal's Slack team, as if they had pressed it in its thread: the same judgment makes the caller the task's requester (their linked account, `task.spawn`, a private channel's membership), the proposal starts once whoever presses it in Slack or here, and one past its time does not start. `result` is `started`, `already_started` (someone started it first; nothing opens), `expired`, `refused` (the caller may not ask for a task there) or `unavailable` (it cannot start now). A refusal or a task that did not open is also told to the caller in Slack, as a press there is; a line that cannot be sent changes no result. With no active Slack account of the caller's linked in that team nothing is pressed: `result` is `refused` and `reason` `unlinked`; `reason` is null otherwise. `session_id` names the session the proposal opened, on `started` and `already_started` alike, when the caller may read it; it is left out when they may not and when no session is open yet. The proposal's id is the `id` of GET /v1/task-proposals or the `proposal.id` of GET /v1/agents/{id}/conversation-turns/{turn_id}. Those inside the agent may press it: the workspace's admins, the agent's admins and the live members of its managing team; anyone else, a proposal of another agent's, or none, answers 404. A task started from a thread carries that thread on, so one who may not view the proposal's conversation (the proposal is `withheld` to them) is refused with 403 FORBIDDEN and `details.reason_code` `conversation_withheld`, and nothing is pressed; that decision is recorded. The console says so in its own words (ko: \"이 대화를 볼 수 있는 사람만 시작할 수 있습니다.\"). Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
       schema: "StartTaskProposalResponse",
       description: "What the press came to.",
-      example: { result: "started", reason: null },
+      example: {
+        result: "started",
+        reason: null,
+        session_id: "019a0000-0000-7000-8000-0000000000e1",
+      },
     },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/watches",
+    operationId: "listWatches",
+    tag: "Agents",
+    summary: "What agents are watching, newest first",
+    description:
+      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something on GitHub a session waits for (`target`): the checks of a pull request, a review of it, or its merge. When it happens, the server starts the session's next turn. A wait can be on a push of the session that is still on its way: `target.branch` names its branch, and `target.pull_request_number` is null until the pull request it opens has a number. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session (`same_failure`), once the agent has monthly budget again (`budget`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed), `asker_gone` (the person who asked may no longer give the agent work) or `needs_person`. Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session, `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review), `superseded` (the agent set the same wait again before going on from it), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListWatchesQuery",
+    success: {
+      status: 200,
+      schema: "ListWatchesResponse",
+      description: "A page of the follow-ups and waits the caller may see.",
+      example: {
+        items: [
+          {
+            type: "wait",
+            wait: {
+              id: "019a0000-0000-7000-8000-0000000000e1",
+              agent_id: "019a0000-0000-7000-8000-0000000000b1",
+              session_id: "019a0000-0000-7000-8000-000000000001",
+              state: "waiting",
+              held_reason: null,
+              connection_refused: false,
+              end_reason: null,
+              target: {
+                kind: "pr_checks",
+                repository: "acme/api",
+                pull_request_number: 491,
+                branch: null,
+                url: "https://github.com/acme/api/pull/491",
+              },
+              asked_by: {
+                kind: "user",
+                user_id: "019a0000-0000-7000-8000-0000000000a1",
+              },
+              created_at: "2026-12-14T05:02:00.000Z",
+              expires_at: "2026-12-21T05:02:00.000Z",
+              held_at: null,
+              ended_at: null,
+              slack_thread: {
+                team_id: "T0123456",
+                channel_id: "C0123456",
+                thread_ts: "1763942400.000100",
+                url: "https://slack.com/archives/C0123456/p1763942400000100",
+              },
+              note: "Fix the failing test and push again",
+              events: [
+                {
+                  id: "019a0000-0000-7000-8000-0000000000e2",
+                  kind: "pr_checks",
+                  received_at: "2026-12-14T05:20:00.000Z",
+                  state: "delivered",
+                  drop_reason: null,
+                  turn_id: "2",
+                  checks: { failed_count: 1, failed: ["unit"] },
+                  review: null,
+                  merged: null,
+                  push_failure: null,
+                },
+              ],
+            },
+          },
+        ],
+        next_cursor: null,
+        open_count: 1,
+        ended_count: 0,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/waits/{wait_id}/cancel",
+    operationId: "cancelWait",
+    tag: "Agents",
+    summary: "Turn off a wait",
+    description:
+      "Ends the wait with `end_reason` `cancelled_by_person` and clears its note, so nothing starts a turn for it any more. A turn it already started runs on. Those with `routine.manage` on the agent may turn off any of its waits, and the person who asked (`asked_by.user_id`) their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `cancel_wait` receipt on the agent. A wait that had ended already is returned as it is with `receipt_id` null and nothing written, so two calls at once end it once. Signed in; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "CancelWaitResponse",
+      description: "Ended; the receipt, or null when it had ended already.",
+      example: {
+        wait: {
+          id: "019a0000-0000-7000-8000-0000000000e1",
+          agent_id: "019a0000-0000-7000-8000-0000000000b1",
+          session_id: "019a0000-0000-7000-8000-000000000001",
+          state: "ended",
+          held_reason: null,
+          connection_refused: false,
+          end_reason: "cancelled_by_person",
+          target: {
+            kind: "pr_checks",
+            repository: "acme/api",
+            pull_request_number: 491,
+            branch: null,
+            url: "https://github.com/acme/api/pull/491",
+          },
+          asked_by: {
+            kind: "user",
+            user_id: "019a0000-0000-7000-8000-0000000000a1",
+          },
+          created_at: "2026-12-14T05:02:00.000Z",
+          expires_at: "2026-12-21T05:02:00.000Z",
+          held_at: null,
+          ended_at: "2026-12-14T06:00:00.000Z",
+          slack_thread: null,
+          note: null,
+          events: [],
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/waits/{wait_id}/seen",
+    operationId: "markWaitSeen",
+    tag: "Agents",
+    summary: "Mark a stopped wait as seen",
+    description:
+      "Takes the wait out of `stopped_waits` in GET /v1/pending-requests. It is listed there again if it stops again later. The wait itself does not change. Only the person who asked for the wait may call this; for anyone else it answers 404. Signed in; API keys are refused.",
+    auth: "session",
+    success: { status: 204, description: "Marked as seen." },
     errors: [401, 403, 404, 503],
     idempotent: false,
   },
@@ -9580,6 +9935,55 @@ export const API_ROUTE_DECLARATIONS = [
           },
         ],
         next_cursor: null,
+        dm_enabled: true,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/dm/messages",
+    operationId: "listDmMessages",
+    tag: "Agents",
+    summary: "The caller's own DM with the agent, across its topics",
+    description:
+      "The signed-in person's own DM with the agent as one conversation: the newest `limit` messages of all its topics (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Each message has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `session_ids`: the sessions the message opened, in the order they opened. A session the caller may not read, or one the cleanup of unused sessions hid, is left out. A Slack message's text is read from its topic's Slack thread, as in the topic's read. `open` is true while a turn of any topic waits or runs: read again until it is false. `dm_enabled` and `rollout_on` are as in the topic list. Whoever calls, a workspace's admins included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListDmMessagesQuery",
+    success: {
+      status: 200,
+      schema: "ListDmMessagesResponse",
+      description: "A page of the caller's own DM, oldest first.",
+      example: {
+        messages: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000e1",
+            topic_id: "019a0000-0000-7000-8000-0000000000d1",
+            session_ids: [],
+            source: "web",
+            sent_at: "2026-12-07T05:02:00.000Z",
+            body: "How is the staging deploy configured?",
+            body_state: null,
+            slack: null,
+            mirror: "not_target",
+            not_started: null,
+            turns: [
+              {
+                id: "019a0000-0000-7000-8000-0000000000c1",
+                attempt: 1,
+                state: "ended",
+                waiting: null,
+                started_at: "2026-12-07T05:02:00.000Z",
+                ended_at: "2026-12-07T05:02:09.000Z",
+                decision: "reply",
+                end_reason: "decided",
+                answer: "The staging deploy reads its settings from …",
+              },
+            ],
+          },
+        ],
+        next_cursor: null,
+        open: false,
         dm_enabled: true,
       },
     },
@@ -9923,6 +10327,27 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/agents/{id}/emergency-stop",
+    operationId: "previewAgentEmergencyStop",
+    tag: "Agents",
+    summary: "Count what an emergency stop of the agent would stop",
+    description:
+      "How many of the agent's sessions have not ended (`open_sessions`), and how many of its turns, in sessions and conversations, are under way (`running_turns`), as of this read. The counts cover sessions the caller may not see, since the stop reaches them too, and name none of them. For whoever may stop the agent: admins and the agent's admins, signed in; anyone else is 403, API keys too. An id that is no agent of this workspace, or a deleted one, is 404. Changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentEmergencyStopPreview",
+      description: "The counts now; more may start before the stop.",
+      example: {
+        agent_id: "019a0000-0000-7000-8000-0000000000b1",
+        open_sessions: 6,
+        running_turns: 1,
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
     method: "post",
     path: "/v1/agents/{id}/emergency-stop",
     operationId: "emergencyStopAgent",
@@ -10257,6 +10682,32 @@ export const API_ROUTE_DECLARATIONS = [
       example: { routine: EXAMPLE_ROUTINE, receipt_id: EXAMPLE_RECEIPT_ID },
     },
     errors: [400, 401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/routines/{id}/instructions",
+    operationId: "saveRoutineInstructions",
+    tag: "Agents",
+    summary: "Save a routine's instructions",
+    description:
+      "Keeps `instructions`, changed or not, as the word of whoever saves them; runs from then on are asked them. A routine with a `held_reason` opens runs again once a member of the workspace saves it. For those who read the agent and may turn the routine on again, judged as `resume` is, its 403 `not_channel_member` and 503 included. A paused routine stays paused; one that ended is 400 `no_run_left`. Writes a `save_routine_instructions` receipt. Signed in; API keys are refused.",
+    auth: "session",
+    body: "SaveRoutineInstructionsRequest",
+    requestExample: {
+      instructions:
+        "Sum up yesterday's failed deploys and who is looking at each.",
+    },
+    success: {
+      status: 200,
+      schema: "RoutineReceiptResponse",
+      description: "Saved; the receipt that records it.",
+      example: {
+        routine: { ...EXAMPLE_ROUTINE, held_reason: null },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
   {
@@ -13011,7 +13462,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getExecutionQueueFlow",
     tag: "Limits & receipts",
     summary: "How the execution queue moved over the last hour",
-    description: `Only the workspace's admins, signed in, read it, as \`GET /v1/limits\`: any other member gets 403. Every owner's turns count; the window is the ${EXECUTION_QUEUE_WINDOW_SEC} seconds before \`refreshed_at\`.\n\n\`ended_turns\` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n\`claim_wait_p95_ms\` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: \`GET /v1/limits\` gives how many wait (\`usage.queued_input_count\`, \`usage.sessions_in_line\`).\n\nEach figure is null, not 0, when no turn is behind it.\n\n\`history\` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting \`i * minute_sec\` seconds after \`from\`, the last entry the current minute. \`sessions_in_line\` counts as \`GET /v1/limits\` does, \`execution_slots_used\` is the slots held, and \`execution_slot_limit\` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in. A server older than it leaves \`history\` out.`,
+    description: `Only the workspace's admins, signed in, read it, as \`GET /v1/limits\`: any other member gets 403. Every owner's turns count; the window is the ${EXECUTION_QUEUE_WINDOW_SEC} seconds before \`refreshed_at\`.\n\n\`ended_turns\` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n\`claim_wait_p95_ms\` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: \`GET /v1/limits\` gives how many wait (\`usage.queued_input_count\`, \`usage.sessions_in_line\`).\n\nEach figure is null, not 0, when no turn is behind it.\n\n\`history\` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting \`i * minute_sec\` seconds after \`from\`, the last entry the current minute. \`sessions_in_line\` counts as \`GET /v1/limits\` does, \`execution_slots_used\` is the slots held, and \`execution_slot_limit\` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in. A server older than it leaves \`history\` out.\n\n\`agents\` lists every agent with a session running, waiting for an answer or idle, or with something waiting in a line now: the longest wait first, then the most sessions running or waiting for an answer. Its \`sessions\` counts every session, whoever may read it; a server older than it leaves \`sessions\` out and lists only the agents that wait.\n\n\`seat_sessions\` names the sessions holding a slot now, the slot held longest first, and only those the caller may read. It never says that others were left out. A server older than it leaves it out.`,
     auth: "session",
     success: {
       status: 200,
@@ -13022,6 +13473,31 @@ export const API_ROUTE_DECLARATIONS = [
         refreshed_at: "2026-10-11T08:15:43.000Z",
         ended_turns: 42,
         claim_wait_p95_ms: 8150,
+        agents: [
+          {
+            agent: {
+              id: "0197e6a0-0000-7000-8000-0000000000a1",
+              slug: "reviewer",
+              name: "Reviewer",
+            },
+            sessions: { running: 1, needs_input: 4, idle: 14 },
+            seat_line: { waiting: 2, oldest_wait_sec: 95 },
+            model_line: null,
+          },
+        ],
+        seat_sessions: [
+          {
+            session_id: "0197e6a0-0000-7000-8000-000000000001",
+            title: "Summarize the week's pull requests",
+            agent: {
+              id: "0197e6a0-0000-7000-8000-0000000000a1",
+              name: "Reviewer",
+            },
+            created_by: null,
+            status: "running",
+            held_since: "2026-10-11T08:03:10.000Z",
+          },
+        ],
       },
     },
     errors: [401, 403, 503],
@@ -13406,6 +13882,48 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/usage/seat-time",
+    operationId: "getUsageSeatTime",
+    tag: "Limits & receipts",
+    summary: "How long workers held execution seats, by team and isolation",
+    description:
+      "Adds up the time the workspace's session workers held an execution seat within `[since, until)`, one row per managing team and isolation level, most time first. A seat held for one hour is 3600 `seat_seconds`. A seat taken before `since`, given back after `until` or still held counts only the part inside the period. The time is never turned into money and never counts against a budget.\n\n`team` is the team that manages the session's agent now, so an agent that moved takes its past seats along. It is null for sessions of no agent, whose `agent_count` is 0. `isolation_level` is the level the worker ran at, which can be lower than the agent's setting. `agent_count` is how many agents held those seats: an agent whose workers ran at two levels counts once in each row. `team_id` and `agent_id` keep that team's and that agent's seats.\n\nCleaning up a session removes its seat records too, so a period longer than the installation keeps unused sessions reads lower than what was used.\n\n`since` and `until` work as in `GET /v1/usage/summary`, and the period spans at most 366 days. The workspace's admins alone read it: anyone else gets 403, for their own team's agents too. It names no session and changes nothing.",
+    scope: "read",
+    auth: "session",
+    query: "UsageSeatTimeQuery",
+    success: {
+      status: 200,
+      schema: "UsageSeatTimeResponse",
+      description: "Seat time per team and isolation level.",
+      example: {
+        period: {
+          since: "2026-10-01T00:00:00.000Z",
+          until: "2026-10-08T00:00:00.000Z",
+        },
+        refreshed_at: "2026-10-08T00:00:00.000Z",
+        rows: [
+          {
+            team: {
+              id: "019a0000-0000-7000-8000-0000000000d1",
+              name: "Platform",
+            },
+            isolation_level: "standard",
+            agent_count: 3,
+            seat_seconds: 151200,
+          },
+          {
+            team: null,
+            isolation_level: "highest",
+            agent_count: 0,
+            seat_seconds: 5400,
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 503],
+  },
+  {
+    method: "get",
     path: "/v1/usage/tools",
     operationId: "getUsageTools",
     tag: "Limits & receipts",
@@ -13486,7 +14004,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Recent or slowest calls of one tool, and its calls per day",
     description:
-      "Lists the calls of the tool `name` whose `tool_use` event was stored in `[since, until)`, with the scopes, period and `agent_id` of `GET /v1/usage/tools`; the period spans at most 366 days. `sort=recent` (the default) lists the latest `occurred_at` first, `sort=slowest` the longest `duration_ms` first with untimed calls last; ties go to the later event. Read the next page with `next_cursor`, which is null on the last page; a cursor from the other sort is 400.\n\n`calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included. Calls show up within one reconciler pass of being stored. It changes nothing.",
+      "Lists the calls of the tool `name` whose `tool_use` event was stored in `[since, until)`, with the scopes, period and `agent_id` of `GET /v1/usage/tools`; the period spans at most 366 days. `sort=recent` (the default) lists the latest `occurred_at` first, `sort=slowest` the longest `duration_ms` first with untimed calls last; ties go to the later event. Read the next page with `next_cursor`, which is null on the last page; a cursor from the other sort is 400. `outcome` lists only the calls that ended so (`outcome=failed` for the failed ones); keep it the same from page to page. A server older than the parameter ignores it and lists every call.\n\n`calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included, whatever `outcome` asks for. Calls show up within one reconciler pass of being stored. It changes nothing.",
     scope: "read",
     auth: "session",
     query: "UsageToolCallsQuery",
@@ -13518,6 +14036,48 @@ export const API_ROUTE_DECLARATIONS = [
         per_day: [
           { date: "2026-10-23", calls: 0 },
           { date: "2026-10-24", calls: 2 },
+        ],
+      },
+    },
+    errors: [400, 401, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/usage/sessions",
+    operationId: "getUsageSessions",
+    tag: "Limits & receipts",
+    summary: "The sessions that cost the most in a period",
+    description:
+      "Lists the sessions created in `[since, until)` that cost the most, largest `cost_usd` first. The scopes, period, `team_id` and `agent_id` work as in `GET /v1/usage/breakdown`, and the period spans at most 366 days. `limit` is how many sessions to list at most: 10 by default, up to 50. There is no next page.\n\nA session is listed only when the caller may both open it and read what it cost, which goes for the workspace's admins too. The others are left out of the list but still count in the period's total, so its costs may add up to less than that. A session with no recorded cost is not listed.\n\n`cost_usd`, `token_count` and `run_seconds` cover the whole life of the session, even past `until`. `cost_complete` is false while a turn has no reported cost, or when a call used a model with no price: the session then cost more than `cost_usd`. `title` is null for a session without a title or whose title is withheld, `agent` for a session of no agent or, with `agent_hidden` true as in `GET /v1/sessions`, of an agent the caller is not told of, and `created_by` when no person started it, as with a routine. It changes nothing.",
+    scope: "read",
+    auth: "session",
+    query: "UsageSessionsQuery",
+    success: {
+      status: 200,
+      schema: "UsageSessionsResponse",
+      description: "The costliest sessions the caller may read.",
+      example: {
+        period: {
+          since: "2026-10-01T00:00:00.000Z",
+          until: "2026-10-08T00:00:00.000Z",
+        },
+        refreshed_at: "2026-10-08T00:00:00.000Z",
+        sessions: [
+          {
+            session_id: EXAMPLE_SESSION_ID,
+            title: "Fix the flaky login test",
+            agent: {
+              id: "019a0000-0000-7000-8000-0000000000a1",
+              name: "Reviewer",
+            },
+            agent_hidden: false,
+            created_by: null,
+            created_at: "2026-10-04T09:14:03.120Z",
+            cost_usd: "14.820000",
+            cost_complete: true,
+            token_count: 812400,
+            run_seconds: 9660,
+          },
         ],
       },
     },
@@ -13864,9 +14424,9 @@ function queryParameters(schema: JsonSchema, operation: string) {
 }
 
 function paramsSchemaFor(path: string): z.ZodObject {
-  if (path === "/v1/workspace/api-connections/{id}/key")
+  if (path.startsWith("/v1/workspace/api-connections/{id}"))
     return apiConnectionParamsSchema;
-  if (path === "/v1/workspace/api-connections/{id}/agents/{agent_id}")
+  if (path.startsWith("/v1/agents/{id}/api-connections/{connection_id}"))
     return agentApiConnectionParamsSchema;
   if (path === "/v1/receipts/{id}") return receiptIdParamsSchema;
   if (path.startsWith("/v1/admin/session-cleanups/"))
@@ -13910,6 +14470,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/agents/{id}/follow-ups/{follow_up_id}/cancel") {
     return followUpParamsSchema;
   }
+  if (path.startsWith("/v1/waits/{wait_id}/")) return waitParamsSchema;
   if (path === "/v1/task-proposals/{proposal_id}/skip") {
     return skipTaskProposalParamsSchema;
   }

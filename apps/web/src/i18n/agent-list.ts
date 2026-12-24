@@ -51,7 +51,6 @@ export const agentListKo = {
   "agents.state.published": "게시됨",
   "agents.status.active": "활성",
   "agents.status.on": "켜짐",
-  "agents.status.draft": "초안",
   "agents.status.paused": "일시 정지",
   "agents.status.archived": "보관됨",
   "agents.ownerless.alert": "관리자가 없는 에이전트 {count}개",
@@ -115,7 +114,6 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.state.published": "Published",
   "agents.status.active": "Active",
   "agents.status.on": "On",
-  "agents.status.draft": "Draft",
   "agents.status.paused": "Paused",
   "agents.status.archived": "Archived",
   "agents.ownerless.alert": "{count} agents have no admin",
@@ -160,7 +158,6 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.state.published": "公開済み",
   "agents.status.active": "有効",
   "agents.status.on": "オン",
-  "agents.status.draft": "下書き",
   "agents.status.paused": "一時停止",
   "agents.status.archived": "アーカイブ済み",
   "agents.intro":

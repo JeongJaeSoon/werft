@@ -16,6 +16,7 @@ import {
   type LookAroundRunMark,
   type LookAroundStopStore,
   nextFailStreak,
+  type Principal,
   type RoutineCreateInput,
   type RoutinePausedReason,
   type RoutineRecord,
@@ -30,6 +31,8 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
+  callerKindOf,
+  routineHoldOf,
   sessionCostSeenBy,
   sessionVisibleTo,
   userDisplayName,
@@ -270,16 +273,21 @@ async function recordResult(
 export async function insertRoutine(
   executor: Database,
   input: RoutineCreateInput,
+  /** Null only where no caller is known: the record then says so. */
+  principal: Principal | null,
 ): Promise<RoutineRecord> {
+  const kind = principal && (await callerKindOf(executor, principal));
   const [row] = rowsOf<RoutineRow>(
     await executor.execute(sql`
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
-        name, instructions, schedule, time_zone, installation_id,
+        name, instructions, instructions_by_user_id, instructions_by_kind,
+        schedule, time_zone, installation_id,
         channel_id, thread_ts, run_token_max, kind, sources, state,
         next_run_at, maker_checked)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
+        ${kind && input.createdByUserId}::uuid, ${kind},
         ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
         ${input.installationId}::uuid, ${input.channelId},
         ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
@@ -307,7 +315,9 @@ const receiptTarget = (routine: RoutineRecord) => ({
 
 export function createPostgresRoutineStore(db: Database): RoutineStore {
   return {
-    create: (input) => insertRoutine(db, input),
+    create: (input) => insertRoutine(db, input, null),
+
+    holdOf: (routineId) => routineHoldOf(db, routineId),
 
     async find(workspaceId, routineId) {
       const [row] = rowsOf<RoutineRow>(
@@ -812,7 +822,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             receiptId: existing.receiptId,
           };
         }
-        const routine = await insertRoutine(tx, input);
+        const routine = await insertRoutine(tx, input, audit.principal);
         await insertAcceptance(
           tx,
           principalReceipt(audit.principal, {
@@ -875,6 +885,32 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           resource: { kind: "routine", id: routine.id },
           workspaceId,
           result: { state_before: before.state, state_after: routine.state },
+        });
+        return { routine, receiptId };
+      }),
+
+    saveInstructionsAudited: (workspaceId, routineId, instructions, audit) =>
+      db.transaction(async (tx) => {
+        const kind = await callerKindOf(tx, audit.principal);
+        const [row] = rowsOf<RoutineRow & { changed: boolean }>(
+          await tx.execute(sql`
+            UPDATE routines r SET instructions = ${instructions},
+              instructions_by_user_id = ${audit.principal.actor?.userId ?? null}::uuid,
+              instructions_by_kind = ${kind}
+            FROM (SELECT id, instructions FROM routines
+              WHERE id = ${routineId}::uuid FOR UPDATE) before
+            WHERE r.id = before.id AND r.workspace_id = ${workspaceId}::uuid
+              AND r.state IN ('on', 'paused')
+            RETURNING r.*, before.instructions <> r.instructions AS changed`),
+        );
+        if (row === undefined) return null;
+        const routine = routineOf(row);
+        const receiptId = await writeSucceededReceipt(tx, audit.principal, {
+          id: audit.receiptId,
+          operation: "save_routine_instructions",
+          resource: { kind: "routine", id: routine.id },
+          workspaceId,
+          result: { changed: row.changed },
         });
         return { routine, receiptId };
       }),

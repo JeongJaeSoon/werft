@@ -63,14 +63,17 @@ export {
   deleteRuntimeTurns,
   lockedTurnReadDeleted,
   markTurnGaveUp,
+  markTurnProviderRefused,
   proposalEffectWriter,
   recordRouteEffect,
   recordTaskEffect,
+  runtimeTurnsOf,
   turnThreads,
 } from "./conversation-turns.ts";
 export {
   channelMarksSettledAt,
   directSourceDeletedAt,
+  directSourceEditedSince,
   firstTurnDeletedAt,
   lockedDeletedSource,
   lockedReadChanges,
@@ -113,6 +116,7 @@ export {
   sessionWorkClosed,
   threadWorkAdmission,
   threadWorkSession,
+  workAdmission,
 } from "./session-work.ts";
 export {
   takeMentionCarried,
@@ -137,6 +141,7 @@ export {
   turnProposal,
   withdrawForThreadWork,
 } from "./task-proposals.ts";
+export { turnClosedToAsker } from "./turn-asker.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {

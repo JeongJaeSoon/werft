@@ -64,6 +64,14 @@ describe("slackNoticeFor", () => {
     });
   });
 
+  test("a guest is not sent to an admin for a setting nobody can turn on", () => {
+    for (const locale of USER_LOCALE_VALUES) {
+      expect(SLACK_NOTICE_MESSAGES[locale].guestDisabled).not.toMatch(
+        /관리자|어드민|부탁|요청|admin|ask|管理者|依頼/i,
+      );
+    }
+  });
+
   test("a mute's line says what still comes, in each language", () => {
     expect(
       (["ko", "en", "ja"] as const).map(

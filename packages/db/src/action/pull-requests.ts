@@ -30,6 +30,7 @@ import {
 import {
   insertPrincipalReceipt,
   queueAchievementJudgment,
+  sessionFrozen,
 } from "../sessions/index.ts";
 
 type Row = typeof pullRequests.$inferSelect;
@@ -507,6 +508,31 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
       return row?.agentId ?? null;
     },
 
+    async isFrozenSession(ownerId, sessionId) {
+      const [row] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.id, sessionId),
+            eq(sessions.ownerId, ownerId),
+            sessionFrozen(),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
+    },
+
+    async listPullRequestSources(ownerId, sessionId) {
+      const rows = await db
+        .select({ id: pushRequests.id })
+        .from(pushRequests)
+        .innerJoin(sessions, eq(sessions.id, pushRequests.sessionId))
+        .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
+        .orderBy(asc(pushRequests.createdAt), asc(pushRequests.id));
+      return rows.map((row) => row.id);
+    },
+
     async findSource(ownerId, sessionId, pushRequestId) {
       const [row] = await db
         .select()
@@ -591,11 +617,17 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
       return insertReceipt(db, input);
     },
 
-    recordStateChange({ url, ...input }) {
+    recordStateChange({ url, outcome, ...input }) {
       return db.transaction(async (tx) => {
         const receiptId = await insertReceipt(tx, input);
         // closed_at too: the refresher skips one closed over 30 days ago. The
         // lease too: a read that began before this change must not finish.
+        const changed = and(
+          eq(sessionOutcomes.sessionId, input.sessionId),
+          eq(sessionOutcomes.type, "github_pull_request"),
+          eq(sessionOutcomes.url, url),
+          ne(sessionOutcomes.state, "merged"),
+        );
         await tx
           .update(sessionOutcomes)
           .set({
@@ -604,14 +636,20 @@ export function createPostgresPullRequests(db: Database): PullRequestStore {
             leaseToken: null,
             leaseExpiresAt: null,
           })
-          .where(
-            and(
-              eq(sessionOutcomes.sessionId, input.sessionId),
-              eq(sessionOutcomes.type, "github_pull_request"),
-              eq(sessionOutcomes.url, url),
-              ne(sessionOutcomes.state, "merged"),
-            ),
-          );
+          .where(changed);
+        // A close is written at once, so the refresher sees no change and the
+        // judgment is queued here. A merge is left for its read: a merged row
+        // is never read again, and only that read fills it.
+        if (outcome === "closed") {
+          const moved = await tx
+            .update(sessionOutcomes)
+            .set({ state: "closed", stateChangedAt: new Date() })
+            .where(and(changed, eq(sessionOutcomes.state, "open")))
+            .returning({ id: sessionOutcomes.id });
+          if (moved.length > 0) {
+            await queueAchievementJudgment(tx, input.sessionId);
+          }
+        }
         return receiptId;
       });
     },

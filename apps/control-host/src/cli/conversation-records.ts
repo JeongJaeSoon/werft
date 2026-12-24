@@ -33,9 +33,14 @@ export const CONVERSATION_RECORDS_EXIT = {
 
 const USAGE = `Usage: bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation_id> --by <admin's address> [--dry-run]
   delete     deletes the agent's engagement rows in the channel, the channel's summary with its
-             history, and the agent's buffered messages of the conversation. Messages those name
-             that no turn holds are marked deleted first, and the sessions with one among their
-             sources stop. Sessions, turns, their inputs, events, transcripts and checkpoints stay.
+             history, the agent's buffered messages of the conversation, and the conversation's
+             own turns, routine turns included, with the database's copy of their Slack posts. A
+             post not sent yet is not sent. Messages those name that no session's turn holds are
+             marked deleted first, and the sessions with one among their sources stop. Sessions,
+             their turns, inputs, events, transcripts and checkpoints stay, and so do posts already
+             in Slack. The turn of a routine run that has not started its work stays too: run this
+             again once it has. It can be run again: it deletes what the conversation then has of
+             the above.
   --by       a live admin of the conversation's workspace, kept as who deleted
   --dry-run  counts what would go and changes nothing
 Environment: DATABASE_URL (required), and the API's object store settings. The deletion is recorded
@@ -130,6 +135,8 @@ async function run(
           summary_lines: result.counts.summaryLines,
           buffered: result.counts.buffered,
           turns: result.counts.turns,
+          posts: result.counts.posts,
+          introductions: result.counts.introductions,
           marked: result.counts.marked,
           sessions_stopped: result.sessionsStopped,
         },

@@ -48,8 +48,9 @@ export type GateStep = {
   /**
    * More of the input, read from the conversation: each value is a pattern,
    * and the field takes the first group of its first match in the user
-   * texts, each up to its spec (which holds the pattern itself). For an id
-   * only the prompt can tell; no match leaves it out.
+   * texts, each up to its spec (which holds the pattern itself), or else in
+   * the newest tool result that matches. For an id only the prompt or an
+   * earlier step can tell; no match leaves it out.
    */
   read?: Record<string, string>;
   tool: string;
@@ -318,11 +319,30 @@ function inputOf(
     .flatMap(blocksOf)
     .map((block) => block.text?.split(SPEC_MARKER)[0])
     .join("\n");
+  const sources = [said, ...toolResultTextsIn(messages).reverse()];
   const read = Object.entries(step.read ?? {}).map(([field, pattern]) => [
     field,
-    new RegExp(pattern).exec(said)?.[1],
+    sources
+      .map((source) => new RegExp(pattern).exec(source)?.[1])
+      .find((value) => value !== undefined),
   ]);
   return { ...step.input, ...Object.fromEntries(read) };
+}
+
+/** What each tool result in the conversation says, in order. */
+function toolResultTextsIn(messages: readonly Message[]): string[] {
+  return messages
+    .filter((message) => message?.role === "user")
+    .flatMap(blocksOf)
+    .filter((block) => block.type === "tool_result")
+    .map((block) =>
+      blocksOf({
+        role: "user",
+        content: (block as { content?: unknown }).content,
+      })
+        .map((part) => part.text ?? "")
+        .join("\n"),
+    );
 }
 
 /** The spec is followed by whatever the engine appends to a prompt. */

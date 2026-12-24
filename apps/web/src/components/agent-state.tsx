@@ -1,6 +1,7 @@
 import type { Agent, AgentListItem } from "@werft-ai/contracts";
 import { StatusDot, type StatusDotStatus, StatusText } from "@werft-ai/ui";
-import { useI18n } from "../i18n/i18n.tsx";
+import type { ReactNode } from "react";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
 type AgentState =
   | "draft"
@@ -68,7 +69,7 @@ const STATE_DOT = {
 } as const satisfies Record<AgentState, StatusDotStatus>;
 
 const STATE_TEXT = {
-  draft: "agents.status.draft",
+  draft: "agents.state.draft",
   active: "agents.status.on",
   awaitingBudget: "budgetZero.state",
   paused: "agents.status.paused",
@@ -103,9 +104,78 @@ export function AgentStateText({
     );
   return (
     <StatusText status={STATE_DOT[state]} data-state={state}>
-      {t(
-        state === "draft" && !listed ? "agents.state.draft" : STATE_TEXT[state],
-      )}
+      {t(STATE_TEXT[state])}
     </StatusText>
+  );
+}
+
+/** What an agent is at, for the people who use it: the answer waits on a person, it works, it rests, it has no budget, or a stop holds it. */
+export type RosterState = "wait" | "run" | "idle" | "budget" | "stop";
+
+/** An emergency stop, then a budget of 0, holds the agent whatever else it does; then a request waiting on a person, then work in flight. */
+export function rosterState(agent: AgentListItem): RosterState {
+  const listed = listedAgentState(agent);
+  if (listed === "emergencyStopped") return "stop";
+  if (listed === "awaitingBudget") return "budget";
+  if ((agent.summary?.needs_input_count ?? 0) > 0) return "wait";
+  return (agent.summary?.running_count ?? 0) > 0 ? "run" : "idle";
+}
+
+export const ROSTER_TEXT = {
+  wait: "sessions.status.needs_input",
+  run: "roster.status.run",
+  idle: "sessions.status.idle",
+  budget: "budgetZero.state",
+  stop: "agent.estop.status",
+} as const satisfies Record<RosterState, MessageKey>;
+
+const ROSTER_DOT = {
+  wait: "wait",
+  run: "run",
+  idle: "idle",
+  budget: "wait",
+  stop: "failed",
+} as const satisfies Record<RosterState, StatusDotStatus>;
+
+export function RosterStateText({ state }: { readonly state: RosterState }) {
+  const { t } = useI18n();
+  return (
+    <StatusText status={ROSTER_DOT[state]} data-state={state}>
+      {t(ROSTER_TEXT[state])}
+    </StatusText>
+  );
+}
+
+/** The dot is colour only, so its name goes beside it for screen readers. */
+export function Dot({
+  status,
+  children,
+}: {
+  readonly status: StatusDotStatus;
+  readonly children: ReactNode;
+}) {
+  return (
+    <>
+      <StatusDot status={status} />
+      <span className="sr-only">, {children}</span>
+    </>
+  );
+}
+
+/** The same state where only the dot has room. */
+export function RosterStateDot({
+  agent,
+  said = false,
+}: {
+  readonly agent: AgentListItem;
+  /** The words beside it already name the state. */
+  readonly said?: boolean;
+}) {
+  const { t } = useI18n();
+  const state = rosterState(agent);
+  return said ? (
+    <StatusDot status={ROSTER_DOT[state]} />
+  ) : (
+    <Dot status={ROSTER_DOT[state]}>{t(ROSTER_TEXT[state])}</Dot>
   );
 }

@@ -4,6 +4,7 @@ import { achievementsEn } from "./achievements.ts";
 import { agentAccessEn } from "./agent-access.ts";
 import { agentAdminsEn } from "./agent-admins.ts";
 import { agentBudgetEn } from "./agent-budget.ts";
+import { agentBudgetsEn } from "./agent-budgets.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
 import { agentDockerEn } from "./agent-docker.ts";
 import { agentEmergencyStopEn } from "./agent-emergency-stop.ts";
@@ -66,6 +67,7 @@ import { skillReviewEn } from "./skill-review.ts";
 import { slackChannelKindCheckEn } from "./slack-channel-kind-check.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
+import { watchedWaitsEn } from "./watched-waits.ts";
 import { workspaceEn } from "./workspace.ts";
 import { workspaceMcpEn } from "./workspace-mcp.ts";
 
@@ -481,6 +483,7 @@ export const en: Record<MessageKey, string> = {
   ...agentOverviewEn,
   ...agentAdminsEn,
   ...agentBudgetEn,
+  ...agentBudgetsEn,
   ...permissionsEn,
   ...agentUsageEn,
   ...modelsEn,
@@ -524,6 +527,7 @@ export const en: Record<MessageKey, string> = {
   ...agentAccessEn,
   ...agentConversationsEn,
   ...agentFollowUpsEn,
+  ...watchedWaitsEn,
   ...agentProposalsEn,
   ...agentRoutinesEn,
   ...agentMemoryEn,

@@ -4,6 +4,7 @@ import { achievementsKo } from "./achievements.ts";
 import { agentAccessKo } from "./agent-access.ts";
 import { agentAdminsKo } from "./agent-admins.ts";
 import { agentBudgetKo } from "./agent-budget.ts";
+import { agentBudgetsKo } from "./agent-budgets.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
 import { agentDockerKo } from "./agent-docker.ts";
 import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
@@ -65,6 +66,7 @@ import { skillReviewKo } from "./skill-review.ts";
 import { slackChannelKindCheckKo } from "./slack-channel-kind-check.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
+import { watchedWaitsKo } from "./watched-waits.ts";
 import { workspaceKo } from "./workspace.ts";
 import { workspaceMcpKo } from "./workspace-mcp.ts";
 
@@ -482,6 +484,7 @@ export const ko = {
   ...agentOverviewKo,
   ...agentAdminsKo,
   ...agentBudgetKo,
+  ...agentBudgetsKo,
   ...permissionsKo,
   ...agentUsageKo,
   ...modelsKo,
@@ -525,6 +528,7 @@ export const ko = {
   ...agentAccessKo,
   ...agentConversationsKo,
   ...agentFollowUpsKo,
+  ...watchedWaitsKo,
   ...agentProposalsKo,
   ...agentRoutinesKo,
   ...agentMemoryKo,

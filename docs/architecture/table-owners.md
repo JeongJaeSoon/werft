@@ -120,6 +120,7 @@
 | `budget_limits` | `limits` | Kiel |
 | `budget_reservations` | `limits` | Kiel |
 | `conversation_calls` | `limits` | Kiel |
+| `model_calls` | `limits` | Kiel. 모델 호출 시도마다 한 줄로 결과와 걸린 시간을 적는다. 돈의 셈은 이 표를 읽지 않는다. 물음과 답, 오류 글은 없고, 지우지 않는다 |
 | `provider_call_line` | `limits` | Kiel |
 | `provider_exchanges` | `limits` | Kiel |
 | `provider_line_outs` | `limits` | Kiel. 서 있는 모델 호출 줄이 둘째 등급 호출을 내보낼 때마다 그 줄의 주인 키로 한 줄. 1분 지난 줄은 그 줄이 다음에 낡은 줄을 지울 때 지운다 |
@@ -172,6 +173,7 @@
 | `egress_bundles` | `sessions` | Kiel. 이름 붙은 주소 묶음. 붙인 곳이 없으면 아무것도 열지 않는다. 콘솔의 옛 꼴 행은 "default"(워크스페이스 전체)와 "agent:<에이전트 id>" 묶음에 든다(`sessions/egress-destinations.ts`) |
 | `egress_cas` | `sessions` | Kiel. 풀어 보는 HTTPS에 쓰는 설치의 인증 기관(CA). 서명하는 것 하나(`current`), 넘겨받을 것 하나(`next`), 물러난 것(`retired`, 공개 인증서만 24시간). 개인키는 master key로 봉해 두고, 봉한 키 칸은 `sessions/egress-ca.ts`만 읽는다 |
 | `egress_denials` | `sessions` | Kiel |
+| `egress_requests` | `extensions` | Takelage. API 연결 주소로 나간 요청 한 줄씩: 세션, turn, 연결, 어느 단위의 키, method, 주소, query 값을 가린 경로. 키 값은 두지 않는다. 세션 정리 뒤에도 남는다 |
 | `events` | `sessions` | Kiel |
 | `executions` | `sessions` | Kiel |
 | `execution_queue_samples` | `sessions` | Kiel. scheduler pass가 분마다 한 줄 쓰고 하루 지난 줄을 지운다(`sessions/queue-samples.ts`) |
@@ -252,5 +254,6 @@
 | `provider_usage_totals` | `usage` | 걸침. trigger가 쓴다(세션 데이터 집계) |
 | `session_model_usage` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
-| `agent_waits` | `waits` | Wache. 에이전트가 "이 일이 생기면 이어서 할게요"를 건 한 줄. 걸 때부터 끝날 때까지 한 줄이고, 깨어나 다시 걸어도 같은 줄이다. 자리(세션, 또는 대화 스레드와 건 턴)와 대상(PR 체크·리뷰·머지, Slack 스레드 답장)이 같은 열린 줄은 하나이고 다시 걸면 바뀐다. 메모는 열려 있는 동안만 남는다. 세션 정리에서 남긴다 |
+| `inbound_events` | `inbound` | Wache. 바깥에서 에이전트로 온 일(GitHub를 읽어 본 것, 기다리기에 닿은 Slack 스레드 답장)과 그 결말 한 줄. 글은 담지 않는다. 지우지 않고, 결말 칸만 한 번 고친다. 세션 정리에서 남긴다 |
+| `agent_waits` | `waits` | Wache. 에이전트가 "이 일이 생기면 이어서 할게요"를 건 한 줄. 걸 때부터 끝날 때까지 한 줄이고, 깨어나 다시 걸어도 같은 줄이다. 자리(세션 또는 대화 스레드. 둘 다 마지막으로 건 턴을 함께 적는다)와 대상(PR 체크·리뷰·머지, Slack 스레드 답장)이 같은 열린 줄은 하나이고 다시 걸면 바뀐다. 메모는 열려 있는 동안만 남는다. 세션 정리에서 남긴다 |
 <!-- table-owners:end -->

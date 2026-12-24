@@ -135,8 +135,44 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0617-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.17`
+
+<a id="사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스" />
+#### Release to check for "Only me" sessions no person started
+
+From this release, only the person who started an "Only me" session answers its requests. A session an agent key or a routine started has no such person, so nobody can answer. Connect to the database to find these sessions. The query only reads, and you can run it before or after the upgrade.
+
+```sql
+SELECT s.id, s.admission_state, s.revision, s.created_at
+FROM sessions s
+JOIN session_shares sh ON sh.session_id = s.id
+WHERE sh.scope = 'private' AND s.created_by_user_id IS NULL
+ORDER BY s.created_at DESC;
+```
+
+- New requests are refused at once, and requests that were already open expire when their time is up. The session stays paused after that, without holding an execution slot.
+- "Only me" cannot be widened. To carry on the work, create a new session with `share_scope` set to `workspace`. The conversation and the workspace files do not move over.
+- To end a session that is left, a workspace admin uses the admin stop in [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션), with a reason and the `revision` found above as `expected_revision`.
+
+<a id="세션-인수가-없어지는-릴리스" />
+#### Release that removes session takeover
+
+- Session takeover (`POST /v1/sessions/{id}/takeover`) is gone. Nobody carries on the frozen session of a person who left; an admin ends it and closes its open pull requests without opening its content. Change any script that calls takeover.
+- `GET /v1/takeovers` is now `GET /v1/admin/frozen-sessions`.
+- A new message to a frozen session gets `403 FORBIDDEN` (`details.reason_code: requester_inactive`).
+- In a console tab opened before the upgrade, the takeover dialog fails. Reload the tab.
+- This change has no database migration and deletes nothing from the database.
+
 <a id="v0616-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.16`
+
+<a id="게스트가-에이전트를-쓸-수-없는-릴리스" />
+#### The release where guests cannot use agents
+
+From this release, Slack guests cannot call or answer agents. Tell teams that work with guests before you upgrade ([guest use](/integrations/slack#guest-use)).
+
+Upgrade the api before the web. If the web changes first, the "costliest sessions" and seat-time cards on the usage page report that they could not load until the api is upgraded.
 
 <a id="예산을-정하지-않은-에이전트가-멈추는-릴리스" />
 #### The release that stops agents with no budget

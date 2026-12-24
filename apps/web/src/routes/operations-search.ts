@@ -6,6 +6,9 @@ import {
   type UsageSplit,
 } from "@werft-ai/react/components";
 
+/** The seats chart on /operations, for the figures that link to it. */
+export const SEATS_ID = "seats";
+
 export interface OperationsSearch {
   readonly scope?: UsageSummaryScope;
   readonly days?: UsagePeriod;

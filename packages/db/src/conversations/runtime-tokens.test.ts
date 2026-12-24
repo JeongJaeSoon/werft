@@ -392,6 +392,35 @@ describe("the runtime token table", () => {
         },
       },
     ]);
+    // What no person did is in every workspace's record, with no actor.
+    await db.query(
+      "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'ws-runtime', 'ws')",
+      [deleting.workspaceId],
+    );
+    await store.enroll({
+      tokenHash: hashToken(bearer()),
+      seat: "werft-conversation-runtime-1",
+      runtimeId: randomUUID(),
+      via: { kind: "kubernetes", podUid: randomUUID() },
+      now: at(2),
+    });
+    await store.forgetSilent(at(3));
+    const { rows: system } = await db.query<Record<string, unknown>>(
+      "SELECT owner_id, operation, actor FROM receipts WHERE actor IS NULL ORDER BY operation",
+    );
+    expect(system).toEqual([
+      {
+        owner_id: deleting.workspaceId,
+        operation: "enroll_conversation_runtime_token",
+        actor: null,
+      },
+      {
+        owner_id: deleting.workspaceId,
+        operation: "expire_conversation_runtime_token",
+        actor: null,
+      },
+    ]);
+
     // Everything kept but the hash column itself, as text.
     const written = JSON.stringify([
       receipts,

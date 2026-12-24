@@ -45,12 +45,7 @@ import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
 import { agentsMdPreface } from "./instruction-files.ts";
-import {
-  droppedInputLine,
-  harvestsTurn,
-  releasedDropped,
-  unsaidOf,
-} from "./memory-folder.ts";
+import { droppedInputLine, harvestsTurn, unsaidOf } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
   NOTHING_WAITING,
@@ -59,6 +54,7 @@ import {
 } from "./park-readiness.ts";
 import { PendingRequestRegistry } from "./pending-requests.ts";
 import { permissionPolicyDigest } from "./permission-policy.ts";
+import { releaseWithDropped } from "./release-dropped.ts";
 import {
   claimSecrets,
   SecretScrubber,
@@ -109,6 +105,7 @@ import {
 } from "./worker-host-types.ts";
 import { WakeupNotices } from "./worker-host-wakeups.ts";
 import { WorkspaceQuota } from "./workspace-quota.ts";
+import { sealBeforeRelease } from "./workspace-reuse.ts";
 import { captureBudgetMs } from "./yield-preflight.ts";
 
 export type { WorkerLogger };
@@ -1094,11 +1091,11 @@ export class WorkerHost {
         }
         const { timeouts } = this.options;
         const idleFor = performance.now() - lastInputAt;
-        const handover = next.stop_background === true;
-        if (handover || this.wakeups.idledOut(run, idleFor, timeouts)) {
+        const asked = this.owedCapture.stopAskedBy(next);
+        if (this.wakeups.idledOut(run, idleFor, timeouts, next)) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
-            handover ? null : idleFor - timeouts.idleTimeoutMs,
+            asked ?? idleFor - timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
           if (ready === "uncovered") {
@@ -1110,7 +1107,7 @@ export class WorkerHost {
           if (ready === "wait") continue;
           this.stop({
             kind: "idle",
-            reason: idleStopReason(handover, performance.now() - lastInputAt),
+            reason: idleStopReason(asked, performance.now() - lastInputAt),
           });
           return;
         }
@@ -1419,12 +1416,15 @@ export class WorkerHost {
       checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
       const unsaid = unsaidOf(this.startup.earlierDropped, this.turnDropped);
+      // A turn without memory is told nothing of its files, their names
+      // included: the lines wait for one that may read them.
+      const off = input.memory_access === "off";
       const lines = [
         this.startup.unrestoredLine,
-        this.unmergedLine,
+        off ? undefined : this.unmergedLine,
         this.wakeups.droppedLine(),
         this.owedCapture.restartLine(),
-        droppedInputLine(unsaid.paths, unsaid.more),
+        off ? undefined : droppedInputLine(unsaid.paths, unsaid.more),
         this.startup.memoryDirectory === undefined
           ? undefined
           : this.options.memory?.folderNotice(),
@@ -1441,17 +1441,14 @@ export class WorkerHost {
         this.options.memory?.noticeSent();
         this.owedCapture.restartLineSent();
         this.startup.unrestoredLine = undefined;
-        this.unmergedLine = undefined;
-        this.startup.earlierDropped = undefined;
-        this.earlierUnsent = false;
-        this.turnDropped = [];
-      } else if (unsaid.paths.length > 0 || unsaid.more > 0) {
-        // Unseen by the engine, and the finalize drops the server's copy: kept
-        // for the next turn, or for the release when this attempt ends first.
-        this.startup.earlierDropped = unsaid;
-        this.earlierUnsent = true;
-        this.turnDropped = [];
       }
+      const told = turn.sent && !off;
+      if (told) this.unmergedLine = undefined;
+      // Unseen by the engine, and the finalize drops the server's copy: kept
+      // for the next turn, or for the release when this attempt ends first.
+      this.startup.earlierDropped = told ? undefined : unsaid;
+      this.earlierUnsent = !told;
+      this.turnDropped = [];
       // The engine's terminal ends the turn; the deadline ends one it never
       // answers, which heartbeats alone would otherwise keep leased forever.
       const settlement = await Promise.race([
@@ -3005,6 +3002,13 @@ export class WorkerHost {
       });
     }
     const releasable = await this.settleBeforeRelease();
+    // Under the lease still: the server seals nothing for an attempt without.
+    // Nor is a disk this attempt did not build anything to vouch for.
+    const vouched = !this.startup.leftoverDisk;
+    if (releasable && vouched && !this.ownerLost && !this.released) {
+      const within = this.withinGrace(this.options.timeouts.requestTimeoutMs);
+      await sealBeforeRelease(this.options, this.scope, this.logger, within);
+    }
     // Beating until here, not only until the engine is gone: the event tail
     // and the pending flush can outlast the lease, and one that lapses
     // meanwhile is fenced by the reconciler with the turn unknown.
@@ -3061,31 +3065,14 @@ export class WorkerHost {
     await this.tracing?.shutdown(TELEMETRY_SHUTDOWN_MS);
   }
 
-  /**
-   * A release that carries what the attempt's read-write turns changed and
-   * no turn of it was told, for the session's next attempt. A gateway older
-   * than the field refuses the request for it: sent again without it once,
-   * the paths go untold.
-   */
   private releaseCarrying(request: ReleaseRequest): Promise<ReleaseResponse> {
-    const gateway = this.options.gateway;
     const unsent = this.earlierUnsent ? this.startup.earlierDropped : undefined;
-    const dropped = releasedDropped(
-      [...new Set([...(unsent?.paths ?? []), ...this.turnDropped])],
+    return releaseWithDropped(
+      this.options.gateway,
+      request,
+      [...(unsent?.paths ?? []), ...this.turnDropped],
       unsent?.more,
     );
-    if (dropped === undefined) return gateway.release(request);
-    return gateway
-      .release({ ...request, memory_dropped: dropped })
-      .catch((error: unknown) => {
-        if (
-          error instanceof WorkerGatewayRequestError &&
-          error.code === "BAD_REQUEST"
-        ) {
-          return gateway.release(request);
-        }
-        throw error;
-      });
   }
 
   /**

@@ -1,7 +1,7 @@
 import {
-  authorizationSubjectSchema,
   GITHUB_MCP_SERVER,
   type GitHubMcpTool,
+  givenSubjectSchema,
   MCP_TOOL_PREFIX,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
@@ -16,54 +16,66 @@ type JudgedAllow = {
   sessionId: string;
   ownerScope: string;
   allow: GivenAllow;
+  /** Kept for the session, past the call it answered. */
+  lasting: boolean;
   requestId: string;
 };
 
 /**
- * Whether the person who gave an allow may still approve in the session,
- * judged as they stand now on the request they answered: their Slack click's
- * channel no longer stands in for the member check. A subject that cannot be
- * read is a no; a policy that throws is the caller's to judge.
+ * Only `allowed` lets the call run. `refused` is the policy's own no, and
+ * `undecided` a fault: nothing is known of the person's rights then.
  */
-export async function giverMayApprove(
+export type GiverJudgment = "allowed" | "refused" | "undecided";
+
+/**
+ * Whether the person who gave an allow may still approve in the session,
+ * judged as they stand now on the request they answered. A policy that throws
+ * is the caller's to judge.
+ */
+export async function judgeGiver(
   authorization: AuthorizationPolicy,
   call: JudgedAllow,
-): Promise<boolean> {
-  const subject = authorizationSubjectSchema.safeParse(call.allow.subject);
-  if (!subject.success) return false;
-  const { channel_id: _clicked, ...surface } = subject.data.surface;
+): Promise<GiverJudgment> {
+  const subject = givenSubjectSchema.safeParse(call.allow.subject);
+  if (!subject.success) return "undecided";
   const decision = await authorization.authorize({
-    subject: { ...subject.data, surface },
+    subject: subject.data,
     action: "session.approve",
     resource: {
       kind: "session",
       id: call.sessionId,
       owner_scope: call.ownerScope,
       pending_request_id: call.allow.requestId,
+      ...(call.lasting ? { lasting: true } : {}),
     },
     request_id: call.requestId,
   });
-  return decision.outcome === "allow";
+  if (decision.outcome === "allow") return "allowed";
+  return decision.reason_code === "error" ? "undecided" : "refused";
 }
 
 /**
- * giverMayApprove, with a policy that throws a no: it is told to onError, so
+ * judgeGiver, with a policy that throws undecided: it is told to onError, so
  * a store fault is not mistaken for a person who may no longer approve.
  */
-export async function allowStillStands(
+export async function judgeGiverSafely(
   authorization: AuthorizationPolicy,
   call: JudgedAllow,
   onError?: (error: unknown) => void,
-): Promise<boolean> {
+): Promise<GiverJudgment> {
   try {
-    return await giverMayApprove(authorization, call);
+    return await judgeGiver(authorization, call);
   } catch (error) {
     try {
       onError?.(error);
     } catch {}
-    return false;
+    return "undecided";
   }
 }
+
+const allowStillStands = async (
+  ...judged: Parameters<typeof judgeGiverSafely>
+) => (await judgeGiverSafely(...judged)) === "allowed";
 
 /**
  * Why a call of a tool the engine asks a person for (merge, review, a
@@ -114,7 +126,12 @@ export async function callApproved(
   const judged = (allow: GivenAllow) =>
     allowStillStands(
       deps.authorization,
-      { ...context, ownerScope: approval.ownerScope, allow },
+      {
+        ...context,
+        ownerScope: approval.ownerScope,
+        allow,
+        lasting: approval.kind === "kept",
+      },
       (error) => deps.onJudgeError?.(error, context),
     );
   if (approval.kind === "spent") {

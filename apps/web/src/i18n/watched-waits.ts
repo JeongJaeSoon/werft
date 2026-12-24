@@ -1,0 +1,321 @@
+export const watchedWaitsKo = {
+  "waits.title": "PR #{number} · {what}",
+  "waits.title.opening": "PR을 여는 중 · {what}",
+  "waits.title.notOpened": "열리지 않은 PR · {what}",
+  "waits.on.pr_checks": "CI가 끝나면",
+  "waits.on.pr_review": "리뷰가 달리면",
+  "waits.on.pr_merged": "머지되면",
+  "waits.unknown": "알 수 없음",
+  "waits.until": "{date}까지",
+  "waits.state.waiting": "기다리는 중",
+  "waits.state.waking": "이어서 하는 중",
+  "waits.state.held": "멈춤",
+  "waits.state.ended": "끝남",
+  "waits.ended": "끝난 것",
+  "waits.held.same_failure": "같은 실패 세 번",
+  "waits.held.budget": "월 예산의 80%를 씀",
+  "waits.held.work_stopped": "세션이 멈춰 있음",
+  "waits.stuck.connection": "모델 연결 문제",
+  "waits.end.done": "할 일을 마침",
+  "waits.end.expired": "기한이 지남",
+  "waits.end.cancelled_by_person": "사람이 끔",
+  "waits.end.cancelled_by_agent": "에이전트가 거둠",
+  "waits.end.push_cancelled": "PR을 올리지 못함",
+  "waits.end.place_gone": "세션이 닫힘",
+  "waits.end.asker_gone": "요청한 사람의 권한이 없어짐",
+  "waits.end.needs_person": "구성원이 글을 쓰면 이어 감",
+  "waits.cause.budget": "월 예산이 모자라 이어 가지 못함",
+  "waits.cause.session_limit": "세션 한도에 닿아 이어 가지 못함",
+  "waits.cause.unknown_price": "모델 단가를 몰라 이어 가지 못함",
+  "waits.cause.limits": "예산이나 한도에 닿아 이어 가지 못함",
+  "waits.cause.mixed": "이어 가지 못함",
+  "waits.next.needs_person":
+    "기다리던 일이 끝났고, 요청한 사람에게 알렸습니다. 이 세션에는 게스트이거나 확인되지 않은 사람이 참여해 에이전트가 스스로 이어 가지 않습니다. 구성원이 글을 쓰면 이어서 합니다.",
+  "waits.next.refused.budget":
+    "이번 달 에이전트 예산이 모자라 이어 가지 못해 멈췄습니다. 월 예산을 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+  "waits.next.refused.session_limit":
+    "세션 한도에 닿아 이어 가지 못해 멈췄습니다. 세션 한도를 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+  "waits.next.refused.unknown_price":
+    "모델의 단가를 알 수 없어 이어 가지 못해 멈췄습니다. 워크스페이스 어드민에게 알려 주세요. 고친 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+  "waits.next.refused.limits":
+    "예산이나 한도에 닿아 이어 가지 못해 멈췄습니다. 예산이나 한도를 올린 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+  "waits.next.refused.mixed":
+    "이어 가지 못해 멈췄습니다. 예산이나 한도에 닿은 때도 있고, 다른 까닭으로 실패한 때도 있습니다. 예산이나 한도를 확인한 뒤 스레드에서 에이전트를 다시 부르면 이어서 합니다.",
+  "waits.detail.pullRequest": "기다리는 PR",
+  "waits.detail.note": "이어서 할 일",
+  "waits.detail.setAt": "건 때",
+  "waits.detail.until": "끝나는 날",
+  "waits.detail.asker": "요청한 사람",
+  "waits.detail.thread": "스레드",
+  "waits.events.title": "들어온 것",
+  "waits.events.none": "아직 들어온 것이 없습니다.",
+  "waits.event.checksFailed": "CI 끝남: 실패 {count} ({names})",
+  "waits.event.checksPassed": "CI 끝남: 모두 통과",
+  "waits.event.review.APPROVED": "리뷰가 달림: 승인 ({author})",
+  "waits.event.review.CHANGES_REQUESTED": "리뷰가 달림: 수정 요청 ({author})",
+  "waits.event.review.COMMENTED": "리뷰가 달림: 의견 ({author})",
+  "waits.event.review.other": "리뷰가 달림 ({author})",
+  "waits.event.merged": "머지됨",
+  "waits.event.closed": "머지되지 않고 닫힘",
+  "waits.event.pushFailed": "PR을 올리지 못함 ({code})",
+  "waits.result.received": "보류",
+  "waits.result.delivered": "이어서 일함",
+  "waits.result.dropped": "넘기지 않음",
+  "waits.result.failed": "실패",
+  "waits.failed.unknown": "까닭을 알 수 없음",
+  "waits.drop.not_repository_writer": "쓰기 권한이 없는 사람",
+  "waits.drop.not_a_person": "사람이 쓴 것이 아님",
+  "waits.drop.already_a_turn": "이미 다른 턴이 맡음",
+  "waits.drop.target_ended": "기다리기가 먼저 끝남",
+  "waits.drop.expired": "기한이 지남",
+  "waits.drop.superseded": "그 뒤에 새로 바뀜",
+  "waits.drop.asker_gone": "요청한 사람의 권한이 없어짐",
+  "waits.drop.needs_person": "구성원의 글을 기다림",
+  "waits.openConversation": "대화 보기",
+  "waits.next.waiting":
+    "{date}까지 소식이 없으면 그만 기다리고 요청한 사람에게 알립니다.",
+  "waits.next.connection":
+    "소식은 왔지만 모델 연결에 문제가 있어 이어 가지 못하고 있습니다. {date}까지 연결이 다시 되면 저절로 이어서 합니다. 워크스페이스 어드민에게 알려 주세요.",
+  "waits.next.waking":
+    "들어온 소식으로 에이전트가 이어서 일하고 있습니다. 더 기다릴 것이 없으면 여기서 끝납니다.",
+  "waits.next.same_failure":
+    "같은 실패가 세 번 이어져 멈췄습니다. 스레드에서 에이전트에게 이어서 해 달라고 하면 다시 시작합니다.",
+  "waits.next.budget":
+    "이번 달 예산의 80%를 써서 에이전트가 스스로 하는 일이 멈췄습니다. {date}까지 예산이 다시 열리면 저절로 이어서 합니다. 바로 이어 가려면 스레드에서 에이전트에게 말하세요.",
+  "waits.next.work_stopped":
+    "세션이 사람의 답을 기다리거나 멈춰 있어 이어 가지 못했습니다. {date}까지 세션이 다시 움직이면 저절로 이어서 합니다.",
+  "waits.next.expired":
+    "{date}까지 기다렸지만 이어서 일할 소식이 없어 끝냈고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
+  "waits.next.expiredReview":
+    "{date}까지 기다렸지만 이어서 일할 리뷰가 없어 끝냈고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
+  "waits.next.notOpened":
+    "{date}까지 PR이 열리지 않아 그만 기다렸고, 요청한 사람에게 알렸습니다. 더 기다리게 하려면 스레드에서 에이전트에게 말하세요.",
+  "waits.next.push_cancelled":
+    "PR을 올리던 턴이 끝까지 돌지 못해 PR이 열리지 않았습니다. 이어 가려면 스레드에서 에이전트에게 말하세요.",
+  "waits.next.done": "들어온 소식으로 이어서 일했고, 더 기다릴 것이 없습니다.",
+  "waits.next.place_gone": "이어서 일할 세션이 닫혀 끝냈습니다.",
+  "waits.next.asker_gone":
+    "요청한 사람이 이 에이전트나 세션을 더 쓸 수 없어 끝냈습니다. 쓸 수 있는 사람이 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
+  "waits.off": "끄기",
+  "waits.off.title": "이 일을 더 지켜보지 않을까요?",
+  "waits.off.body":
+    "에이전트가 이 PR을 더 기다리지 않습니다. 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
+  "waits.off.done": "기다리기를 껐습니다.",
+  "waits.off.alreadyEnded": "이미 끝난 기다리기입니다.",
+} as const;
+
+export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
+  "waits.title": "PR #{number} · {what}",
+  "waits.title.opening": "Opening a PR · {what}",
+  "waits.title.notOpened": "PR never opened · {what}",
+  "waits.on.pr_checks": "when CI finishes",
+  "waits.on.pr_review": "when a review comes in",
+  "waits.on.pr_merged": "when it merges",
+  "waits.unknown": "Unknown",
+  "waits.until": "until {date}",
+  "waits.state.waiting": "Waiting",
+  "waits.state.waking": "Going on",
+  "waits.state.held": "Paused",
+  "waits.state.ended": "Ended",
+  "waits.ended": "Ended",
+  "waits.held.same_failure": "same failure 3 times",
+  "waits.held.budget": "80% of the budget used",
+  "waits.held.work_stopped": "its session is stopped",
+  "waits.stuck.connection": "model connection problem",
+  "waits.end.done": "Work done",
+  "waits.end.expired": "Time ran out",
+  "waits.end.cancelled_by_person": "Turned off",
+  "waits.end.cancelled_by_agent": "Withdrawn by the agent",
+  "waits.end.push_cancelled": "Never pushed",
+  "waits.end.place_gone": "Session closed",
+  "waits.end.asker_gone": "The person who asked lost access",
+  "waits.end.needs_person": "Goes on once a member writes",
+  "waits.cause.budget": "monthly budget ran short",
+  "waits.cause.session_limit": "session limit reached",
+  "waits.cause.unknown_price": "model price unknown",
+  "waits.cause.limits": "a budget or limit reached",
+  "waits.cause.mixed": "could not go on",
+  "waits.next.needs_person":
+    "What it waited for happened, and the person who asked was told. A guest or someone who could not be confirmed took part in this session, so the agent does not go on by itself. It goes on once a member writes.",
+  "waits.next.refused.budget":
+    "The agent's budget for this month ran short, so it could not go on and stopped. Raise the monthly budget, then call the agent again in the thread.",
+  "waits.next.refused.session_limit":
+    "The session's limit was reached, so it could not go on and stopped. Raise the session's limit, then call the agent again in the thread.",
+  "waits.next.refused.unknown_price":
+    "The model's price is not known, so it could not go on and stopped. Let a workspace admin know. Once that is fixed, call the agent again in the thread.",
+  "waits.next.refused.limits":
+    "A budget or limit was reached, so it could not go on and stopped. Raise the budget or limit, then call the agent again in the thread.",
+  "waits.next.refused.mixed":
+    "It could not go on and stopped. At times a budget or limit was reached, and at times it failed for another reason. Check the budget or limit, then call the agent again in the thread.",
+  "waits.detail.pullRequest": "Pull request",
+  "waits.detail.note": "What it does next",
+  "waits.detail.setAt": "Set",
+  "waits.detail.until": "Ends",
+  "waits.detail.asker": "Asked by",
+  "waits.detail.thread": "Thread",
+  "waits.events.title": "What came in",
+  "waits.events.none": "Nothing has come in yet.",
+  "waits.event.checksFailed": "CI finished: {count} failed ({names})",
+  "waits.event.checksPassed": "CI finished: all passed",
+  "waits.event.review.APPROVED": "Review: approved ({author})",
+  "waits.event.review.CHANGES_REQUESTED":
+    "Review: changes requested ({author})",
+  "waits.event.review.COMMENTED": "Review: comment ({author})",
+  "waits.event.review.other": "Review ({author})",
+  "waits.event.merged": "Merged",
+  "waits.event.closed": "Closed without merging",
+  "waits.event.pushFailed": "Push failed ({code})",
+  "waits.result.received": "On hold",
+  "waits.result.delivered": "Went on working",
+  "waits.result.dropped": "Not passed on",
+  "waits.result.failed": "Failed",
+  "waits.failed.unknown": "cause unknown",
+  "waits.drop.not_repository_writer": "no write access",
+  "waits.drop.not_a_person": "not from a person",
+  "waits.drop.already_a_turn": "another turn has it",
+  "waits.drop.target_ended": "the wait ended first",
+  "waits.drop.expired": "time ran out",
+  "waits.drop.superseded": "it changed since",
+  "waits.drop.asker_gone": "the person who asked lost access",
+  "waits.drop.needs_person": "waiting for a member to write",
+  "waits.openConversation": "View conversation",
+  "waits.next.waiting":
+    "If nothing comes by {date}, it stops waiting and tells the person who asked.",
+  "waits.next.connection":
+    "Something came in, but a problem with the model connection keeps the agent from going on. If the connection works again by {date}, it goes on by itself. Please let a workspace admin know.",
+  "waits.next.waking":
+    "The agent is going on with what came in. If there is nothing more to wait for, this ends here.",
+  "waits.next.same_failure":
+    "It paused after the same failure three times. Ask the agent in the thread to go on, and it starts again.",
+  "waits.next.budget":
+    "80% of this month's budget is used, so the agent's own work is paused. If the budget opens again by {date}, it goes on by itself. To go on now, tell the agent in the thread.",
+  "waits.next.work_stopped":
+    "Its session is stopped or waiting for a person's answer, so it could not go on. If the session moves again by {date}, it goes on by itself.",
+  "waits.next.expired":
+    "It waited until {date}, but nothing came that it could act on, so it ended and told the person who asked. To have it wait longer, tell the agent in the thread.",
+  "waits.next.expiredReview":
+    "It waited until {date}, but no review came that it could act on, so it ended and told the person who asked. To have it wait longer, tell the agent in the thread.",
+  "waits.next.notOpened":
+    "The pull request was not opened by {date}, so it stopped waiting and told the person who asked. To have it wait longer, tell the agent in the thread.",
+  "waits.next.push_cancelled":
+    "The turn that was pushing did not finish, so no pull request was opened. To go on, tell the agent in the thread.",
+  "waits.next.done":
+    "The agent went on with what came in, and there is nothing more to wait for.",
+  "waits.next.place_gone": "It ended because its session was closed.",
+  "waits.next.asker_gone":
+    "It ended because the person who asked can no longer use this agent or session. Someone who can may ask again in the thread to set a new one.",
+  "waits.off": "Turn off",
+  "waits.off.title": "Stop watching this?",
+  "waits.off.body":
+    "The agent stops waiting on this pull request. Ask again in the thread to set a new one.",
+  "waits.off.done": "Turned off the wait.",
+  "waits.off.alreadyEnded": "That wait had already ended.",
+};
+
+export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
+  "waits.title": "PR #{number} · {what}",
+  "waits.title.opening": "PRを作成中 · {what}",
+  "waits.title.notOpened": "作成されなかったPR · {what}",
+  "waits.on.pr_checks": "CIが終わったら",
+  "waits.on.pr_review": "レビューが付いたら",
+  "waits.on.pr_merged": "マージされたら",
+  "waits.unknown": "不明",
+  "waits.until": "{date}まで",
+  "waits.state.waiting": "待機中",
+  "waits.state.waking": "作業を続行中",
+  "waits.state.held": "停止中",
+  "waits.state.ended": "終了",
+  "waits.ended": "終了したもの",
+  "waits.held.same_failure": "同じ失敗が3回",
+  "waits.held.budget": "月間予算の80%を使用",
+  "waits.held.work_stopped": "セッションが停止中",
+  "waits.stuck.connection": "モデル接続の問題",
+  "waits.end.done": "作業を完了",
+  "waits.end.expired": "期限切れ",
+  "waits.end.cancelled_by_person": "オフにした",
+  "waits.end.cancelled_by_agent": "エージェントが取り下げ",
+  "waits.end.push_cancelled": "プッシュできなかった",
+  "waits.end.place_gone": "セッションが閉じられた",
+  "waits.end.asker_gone": "依頼した人の権限がなくなった",
+  "waits.end.needs_person": "メンバーが書き込むと続ける",
+  "waits.cause.budget": "月間予算が足りず続けられなかった",
+  "waits.cause.session_limit": "セッションの上限に達し続けられなかった",
+  "waits.cause.unknown_price": "モデルの単価がわからず続けられなかった",
+  "waits.cause.limits": "予算または上限に達し続けられなかった",
+  "waits.cause.mixed": "続けられなかった",
+  "waits.next.needs_person":
+    "待っていたことが終わり、依頼した人に知らせました。このセッションにはゲストまたは確認できない人が参加したため、エージェントは自分では続けません。メンバーが書き込むと続けます。",
+  "waits.next.refused.budget":
+    "今月のエージェント予算が足りず、続けられなかったため止まりました。月間予算を上げたあと、スレッドでエージェントをもう一度呼び出すと続けます。",
+  "waits.next.refused.session_limit":
+    "セッションの上限に達し、続けられなかったため止まりました。セッションの上限を上げたあと、スレッドでエージェントをもう一度呼び出すと続けます。",
+  "waits.next.refused.unknown_price":
+    "モデルの単価がわからず、続けられなかったため止まりました。ワークスペースの管理者に知らせてください。直したあと、スレッドでエージェントをもう一度呼び出すと続けます。",
+  "waits.next.refused.limits":
+    "予算または上限に達し、続けられなかったため止まりました。予算または上限を上げたあと、スレッドでエージェントをもう一度呼び出すと続けます。",
+  "waits.next.refused.mixed":
+    "続けられなかったため止まりました。予算または上限に達した回と、別の理由で失敗した回があります。予算または上限を確認したあと、スレッドでエージェントをもう一度呼び出すと続けます。",
+  "waits.detail.pullRequest": "待っているPR",
+  "waits.detail.note": "続けて行うこと",
+  "waits.detail.setAt": "設定日時",
+  "waits.detail.until": "終了日",
+  "waits.detail.asker": "依頼した人",
+  "waits.detail.thread": "スレッド",
+  "waits.events.title": "届いたもの",
+  "waits.events.none": "まだ何も届いていません。",
+  "waits.event.checksFailed": "CI終了: 失敗{count}件（{names}）",
+  "waits.event.checksPassed": "CI終了: すべて成功",
+  "waits.event.review.APPROVED": "レビュー: 承認（{author}）",
+  "waits.event.review.CHANGES_REQUESTED": "レビュー: 修正依頼（{author}）",
+  "waits.event.review.COMMENTED": "レビュー: コメント（{author}）",
+  "waits.event.review.other": "レビュー（{author}）",
+  "waits.event.merged": "マージ済み",
+  "waits.event.closed": "マージされずにクローズ",
+  "waits.event.pushFailed": "プッシュできなかった（{code}）",
+  "waits.result.received": "保留",
+  "waits.result.delivered": "作業を続行",
+  "waits.result.dropped": "見送り",
+  "waits.result.failed": "失敗",
+  "waits.failed.unknown": "原因不明",
+  "waits.drop.not_repository_writer": "書き込み権限のない人",
+  "waits.drop.not_a_person": "人が書いたものではない",
+  "waits.drop.already_a_turn": "別のターンが担当済み",
+  "waits.drop.target_ended": "待機が先に終了",
+  "waits.drop.expired": "期限切れ",
+  "waits.drop.superseded": "その後に更新された",
+  "waits.drop.asker_gone": "依頼した人の権限がなくなった",
+  "waits.drop.needs_person": "メンバーの書き込み待ち",
+  "waits.openConversation": "会話を見る",
+  "waits.next.waiting":
+    "{date}までに何も届かなければ待つのをやめ、依頼した人に知らせます。",
+  "waits.next.connection":
+    "待っていたものは届きましたが、モデル接続に問題があるため続けられません。{date}までに接続が復旧すれば自動で続けます。ワークスペース管理者に知らせてください。",
+  "waits.next.waking":
+    "届いた内容をもとにエージェントが作業を続けています。ほかに待つものがなければ、ここで終わります。",
+  "waits.next.same_failure":
+    "同じ失敗が3回続いたため停止しました。スレッドでエージェントに続きを頼むと再開します。",
+  "waits.next.budget":
+    "今月の予算の80%を使ったため、エージェントの自発的な作業が停止しています。{date}までに予算が再び使えるようになれば自動で続けます。すぐに続けるには、スレッドでエージェントに伝えてください。",
+  "waits.next.work_stopped":
+    "セッションが停止しているか人の回答を待っているため、続けられませんでした。{date}までにセッションが再び動けば自動で続けます。",
+  "waits.next.expired":
+    "{date}まで待ちましたが、作業を続けられる動きがなかったため終了し、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
+  "waits.next.expiredReview":
+    "{date}まで待ちましたが、作業を続けられるレビューがなかったため終了し、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
+  "waits.next.notOpened":
+    "{date}までにPRが作成されなかったため待つのをやめ、依頼した人に知らせました。さらに待たせるには、スレッドでエージェントに伝えてください。",
+  "waits.next.push_cancelled":
+    "PRを出していたターンが最後まで終わらず、PRは作成されませんでした。続けるには、スレッドでエージェントに伝えてください。",
+  "waits.next.done":
+    "届いた内容をもとに作業を続け、ほかに待つものはありません。",
+  "waits.next.place_gone":
+    "作業を続けるセッションが閉じられたため終了しました。",
+  "waits.next.asker_gone":
+    "依頼した人がこのエージェントまたはセッションを使えなくなったため終了しました。使える人がスレッドでもう一度頼むと、新しく設定できます。",
+  "waits.off": "オフにする",
+  "waits.off.title": "この見守りをやめますか？",
+  "waits.off.body":
+    "エージェントはこのPRを待たなくなります。スレッドでもう一度頼むと、新しく設定できます。",
+  "waits.off.done": "待機をオフにしました。",
+  "waits.off.alreadyEnded": "その待機はすでに終わっていました。",
+};

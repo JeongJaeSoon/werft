@@ -1,5 +1,5 @@
 import type { UsageSeriesResponse } from "@werft-ai/contracts";
-import { BarChart, ChartXAxis, StatValue } from "@werft-ai/ui";
+import { BarChart, ChartXAxis, cn, StatValue } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
 import type { OperationsFormat, UsageTrendMessages } from "./messages.ts";
@@ -17,6 +17,7 @@ export type UsageTrendKind = "sessions" | "runTime" | "tokens";
 const CHART_HEIGHT = "calc(var(--spacing) * 35)";
 // The line's plot is one unit between two buckets and PLOT tall, stretched to its box.
 const PLOT = 100;
+const TREND_STROKE = "stroke-chart-mark";
 
 const DAY_MS = 86_400_000;
 
@@ -58,7 +59,7 @@ function axisNumber(value: number, step: number): string {
   });
 }
 
-const monthDay = (date: string) =>
+export const monthDay = (date: string) =>
   `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
 /**
@@ -131,20 +132,47 @@ export function trendPath(values: readonly number[], top: number): string {
     .concat(values.length === 1 ? "h0" : "");
 }
 
-function TrendLine({
-  values,
+/** One line of a chart; with several, a dash tells it apart without its hue. */
+export interface TrendSeries {
+  readonly id: string;
+  readonly values: readonly number[];
+  readonly stroke: string;
+  readonly dash?: string | undefined;
+}
+
+/** A y axis in dollars for values up to `peak`: its top, and its ticks top first. */
+export function dollarAxis(peak: number): {
+  readonly top: number;
+  readonly ticks: readonly string[];
+} {
+  const { step, intervals } = axisScale(peak, false);
+  return {
+    top: step * intervals,
+    ticks: Array.from(
+      { length: intervals + 1 },
+      (_, index) => `$${axisNumber(step * (intervals - index), step)}`,
+    ),
+  };
+}
+
+export function TrendLine({
+  lines,
   labels,
   top,
   ticks,
+  tall = false,
 }: {
-  readonly values: readonly number[];
+  readonly lines: readonly TrendSeries[];
   readonly labels: readonly string[];
   readonly top: number;
   /** Top first, one a grid line. */
   readonly ticks: readonly string[];
-}) {
+  /** A card-wide chart's height. */
+  readonly tall?: boolean | undefined;
+}): JSX.Element {
   const steps = ticks.length - 1;
-  const width = lineWidth(values.length);
+  const width = lineWidth(labels.length);
+  const height = tall ? "h-40" : "h-27";
   // Hidden whole: the card's table carries the same buckets for screen readers.
   // The same box as a small BarChart's: ticks in 36px, 12px right of the plot.
   return (
@@ -155,7 +183,10 @@ function TrendLine({
     >
       <div
         data-axis="y"
-        className="relative h-27 w-9 text-right text-2xs text-subtle-foreground leading-4"
+        className={cn(
+          "relative w-9 text-right text-2xs text-subtle-foreground leading-4",
+          height,
+        )}
       >
         {ticks.map((tick, index) => (
           <span
@@ -173,7 +204,10 @@ function TrendLine({
         aria-hidden="true"
         viewBox={`0 0 ${width} ${PLOT}`}
         preserveAspectRatio="none"
-        className="block h-27 w-full min-w-0 border-border-strong border-b"
+        className={cn(
+          "block w-full min-w-0 border-border-strong border-b",
+          height,
+        )}
       >
         {/* A line every tick above 0; the baseline is the border. */}
         {ticks.slice(0, -1).map((_, index) => (
@@ -188,15 +222,19 @@ function TrendLine({
             vectorEffect="non-scaling-stroke"
           />
         ))}
-        <path
-          d={trendPath(values, top)}
-          className="fill-none stroke-chart-mark"
-          // A lone day's dot needs a wider cap to be seen.
-          strokeWidth={values.length === 1 ? 6 : 2}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-        />
+        {lines.map((line) => (
+          <path
+            key={line.id}
+            d={trendPath(line.values, top)}
+            className={cn("fill-none", line.stroke)}
+            // A lone day's dot needs a wider cap to be seen.
+            strokeWidth={line.values.length === 1 ? 6 : 2}
+            strokeDasharray={line.dash}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
       </svg>
       <ChartXAxis labels={labels} place="point" />
     </div>
@@ -221,17 +259,12 @@ export function CostLine({
 }): JSX.Element {
   const labels = buckets.map((bucket) => bucketLabel(bucket, unit));
   const values = buckets.map(spentOn);
-  const { step, intervals } = axisScale(Math.max(0, ...values), false);
   return (
     <>
       <TrendLine
-        values={values}
+        lines={[{ id: "cost", values, stroke: TREND_STROKE }]}
         labels={labels}
-        top={step * intervals}
-        ticks={Array.from(
-          { length: intervals + 1 },
-          (_, index) => `$${axisNumber(step * (intervals - index), step)}`,
-        )}
+        {...dollarAxis(Math.max(0, ...values))}
       />
       <table className="sr-only">
         <caption>{label}</caption>
@@ -341,7 +374,7 @@ export function UsageTrendCard({
               />
             ) : (
               <TrendLine
-                values={values}
+                lines={[{ id: kind, values, stroke: TREND_STROKE }]}
                 labels={rows.map((row) => row.label)}
                 top={yMax}
                 ticks={ticks}

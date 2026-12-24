@@ -406,6 +406,53 @@ describe("에이전트 명단 (/dm)", () => {
     ).toBe("page");
   });
 
+  test("an empty status tab reached by address shows no empty detail box", async () => {
+    renderAt("/dm?tab=wait", server({ agents: [four().idle] }));
+    expect(
+      await screen.findByText("이 상태의 에이전트가 없습니다."),
+    ).toBeDefined();
+    absent(document.querySelector("[data-slot=detail-panel]"));
+  });
+
+  test.each([
+    ["ko", "담당 팀 없음"],
+    ["en", "No managing team"],
+    ["ja", "担当チームなし"],
+  ] as const)(
+    "an agent with no team reads as no team in each language: %s",
+    async (locale, text) => {
+      const held: AgentListItem = {
+        ...workAgent("리뷰 도우미", { audienceLimited: false }),
+        managing_team_name: "Unassigned agents",
+      };
+      const routes: Routes = {
+        ...server({ agents: [held] }),
+        "GET /v1/agents/counts": () =>
+          json(200, {
+            counts: {
+              all: 1,
+              administered: 0,
+              active: 1,
+              draft: 0,
+              inactive: 0,
+              ownerless: 0,
+              slack_installed: 0,
+            },
+          }),
+      };
+      const lastCell = (at: number) =>
+        within(screen.getByRole("table")).getAllByRole("cell").at(at)
+          ?.textContent;
+      const { history } = renderAt("/dm", routes, locale);
+      await rowNames();
+      expect(lastCell(-1)).toBe(text);
+      expect(panelOf().getByText(text)).toBeDefined();
+      act(() => history.push("/agents"));
+      await waitFor(() => expect(lastCell(4)).toBe(text));
+      expect(document.body.textContent).not.toContain("Unassigned agents");
+    },
+  );
+
   test("맡긴 세션이 없으면 최근 세션 자리에 빈 안내를 보인다", async () => {
     const { idle } = four();
     renderAt("/dm", server({ agents: [idle], sessions: { [idle.id]: [] } }));
@@ -752,14 +799,12 @@ describe("에이전트 명단 (/dm)", () => {
     expect(tokens(cells[3])).toContain("tabular-nums");
   });
 
-  // At 390px the page frame leaves 358px for the line, so the sentence has
-  // to be short in every language, not only the one that was measured.
   for (const [locale, text] of [
-    ["ko", "내가 관리하거나 담당하는 에이전트입니다."],
-    ["en", "Agents you manage or are in charge of."],
-    ["ja", "管理または担当しているエージェントです。"],
+    ["ko", "내가 쓸 수 있는 에이전트입니다. 줄을 고르면 상세가 보입니다."],
+    ["en", "Agents you can use. Pick a row to see its details."],
+    ["ja", "あなたが使えるエージェントです。行を選ぶと詳細が表示されます。"],
   ] as const) {
-    test(`페이지 설명은 ${locale}에서 한 줄짜리 문구다`, async () => {
+    test(`the roster says agents you can use: ${locale}`, async () => {
       renderAt("/dm", server({ agents: [four().idle] }), locale);
       await screen.findByRole("table");
       expect(screen.getByText(text)).toBeDefined();

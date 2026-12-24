@@ -3,6 +3,7 @@ export * from "./slack-ai-label.ts";
 export * from "./slack-app-home.ts";
 export * from "./slack-app-service.ts";
 export * from "./slack-audience.ts";
+export * from "./slack-bot-names.ts";
 export * from "./slack-bot-token.ts";
 export * from "./slack-card-settle.ts";
 export * from "./slack-channel-conversion.ts";
@@ -41,6 +42,8 @@ export * from "./slack-outbox-enqueue.ts";
 export * from "./slack-outbox-render.ts";
 export * from "./slack-presentation.ts";
 export * from "./slack-prompts.ts";
+export type { TaskProposalStarter } from "./slack-proposal-notice.ts";
+export { PROPOSAL_NOTICES } from "./slack-proposal-notice.ts";
 export * from "./slack-publish-notice.ts";
 export * from "./slack-reaction.ts";
 export {
@@ -66,5 +69,6 @@ export {
 export * from "./slack-thread-reader.ts";
 export * from "./slack-thread-shadow.ts";
 export * from "./slack-token-gone.ts";
+export type { WaitPress, WaitTurner } from "./slack-wait-notice.ts";
 export * from "./slack-welcome.ts";
 export * from "./slack-welcome-sweep.ts";

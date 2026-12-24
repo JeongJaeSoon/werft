@@ -33,7 +33,10 @@ import {
 } from "../components/agent-access.tsx";
 import { AgentAvatar } from "../components/agent-avatar.tsx";
 import { useAgentManagerNames } from "../components/agent-manager-names.ts";
-import { OwnerlessAlert } from "../components/agent-ownerless.tsx";
+import {
+  DepartedRequesterSessions,
+  OwnerlessAlert,
+} from "../components/agent-ownerless.tsx";
 import {
   PreviewDialog,
   PublishDialog,
@@ -381,6 +384,7 @@ function AgentView({
       />
       <BudgetZeroBanner agent={agent} here={tab === "settings"} />
       <OwnerlessAlert agent={agent} onAdmins={() => open("permissions")} />
+      {manages ? <DepartedRequesterSessions agentId={agent.id} /> : null}
       {manages && agent.status !== "archived" ? (
         <MissingConnections agentId={agent.id} onSlack={() => open("slack")} />
       ) : null}

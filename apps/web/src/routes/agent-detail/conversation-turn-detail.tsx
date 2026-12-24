@@ -462,7 +462,12 @@ function TurnBody({
       {turn.withheld ? null : (
         <Part title={t("agent.conversations.detail.reason")}>
           <p className="m-0 wrap-anywhere whitespace-pre-wrap">
-            {turn.decision_reason ?? t("agent.conversations.detail.noReason")}
+            {turn.decision_reason ??
+              t(
+                turn.end_detail === "provider_refused"
+                  ? "agent.conversations.detail.providerRefused"
+                  : "agent.conversations.detail.noReason",
+              )}
           </p>
         </Part>
       )}

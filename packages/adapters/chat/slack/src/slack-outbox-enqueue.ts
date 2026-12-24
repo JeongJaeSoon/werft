@@ -48,6 +48,7 @@ import {
 } from "./slack-outbox-render.ts";
 import {
   consoleLink,
+  escapeMrkdwn,
   mention,
   plain,
   slackOwnershipLostNotice,
@@ -651,6 +652,30 @@ const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
         consoleOrigin,
       ).toString();
 
+/**
+ * A cut-off turn's notice with whose routine's run it was, after the
+ * routine's name, under what happened and above the button.
+ */
+function withOutsideRoutine(
+  notice: ReturnType<typeof slackOwnershipLostNotice>,
+  locale: UserLocale,
+  routine: SurfaceUnansweredTurn["outsideRoutine"],
+): typeof notice {
+  if (routine === undefined) return notice;
+  const copy = SLACK_NOTICE_MESSAGES[locale];
+  const whose =
+    routine.by === "guest"
+      ? copy.cutRoutineOfGuest
+      : copy.cutRoutineUnconfirmed;
+  const line = routine.name === null ? whose : `'${routine.name}' · ${whose}`;
+  const [happened, ...rest] = notice.blocks;
+  return {
+    // Read as mrkdwn, unlike the plain block: a routine's name is a person's.
+    text: `${notice.text}\n${escapeMrkdwn(line)}`,
+    blocks: [happened, { type: "section", text: plain(line) }, ...rest],
+  };
+}
+
 /** Enqueues the reply or failure notice of turns that lack one. */
 export async function enqueueSlackTurnAnswers(deps: {
   outbox: Pick<SurfaceOutboxDue, "unansweredTurns"> &
@@ -699,14 +724,18 @@ export async function enqueueSlackTurnAnswers(deps: {
     // run again; the last run of a cut-off turn's input says it was tried.
     const card =
       ownershipLost && !retrying
-        ? slackOwnershipLostNotice({
+        ? withOutsideRoutine(
+            slackOwnershipLostNotice({
+              locale,
+              sessionId: turn.sessionId,
+              turnId: turn.turnId,
+              reason: turn.terminalReason,
+              ...(turn.cutTurnRetry === "gave_up" ? { gaveUp: true } : {}),
+              ...(link_url === undefined ? {} : { linkUrl: link_url }),
+            }),
             locale,
-            sessionId: turn.sessionId,
-            turnId: turn.turnId,
-            reason: turn.terminalReason,
-            ...(turn.cutTurnRetry === "gave_up" ? { gaveUp: true } : {}),
-            ...(link_url === undefined ? {} : { linkUrl: link_url }),
-          })
+            turn.outsideRoutine,
+          )
         : startFresh
           ? slackStartFreshNotice({
               locale,
@@ -774,6 +803,7 @@ export async function enqueueSlackTurnAnswers(deps: {
                 requester: "workspaceToolsRequester",
                 unconfirmed: "workspaceToolsUnconfirmed",
                 earlier_requester: "workspaceToolsEarlierRequester",
+                agent_turn: "workspaceToolsAgentTurn",
               } as const
             )[turn.workspaceToolsSkipped]
           ];
@@ -796,6 +826,12 @@ export async function enqueueSlackTurnAnswers(deps: {
     const below = [...(direct ? unused : []), denied].filter(
       (line) => line !== null,
     );
+    const called =
+      turn.state === "completed" &&
+      turn.endsWait === true &&
+      turn.requesterSlackUserId !== null
+        ? `${mention(turn.requesterSlackUserId)} `
+        : "";
     const place = {
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
@@ -816,7 +852,7 @@ export async function enqueueSlackTurnAnswers(deps: {
             : "notice",
       surfaceUserId: alone,
       body: {
-        text: [text, ...below].join("\n\n"),
+        text: `${called}${[text, ...below].join("\n\n")}`,
         ...(below.length === 0 ? {} : { tail: below.join("\n\n") }),
         locale,
         ...(link_url === undefined ? {} : { link_url }),

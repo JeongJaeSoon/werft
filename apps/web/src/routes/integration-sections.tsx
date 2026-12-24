@@ -10,7 +10,6 @@ const SECTION_LABEL = {
   "slack-addresses": "workspace.addressesTitle",
   "slack-events": "workspace.eventsTitle",
   "slack-apps": "workspace.slackApps",
-  "slack-guest": "workspace.guest",
   "slack-danger": "workspace.danger",
   github: "integrations.tab.github",
   "github-apps": "github.apps.title",

@@ -85,6 +85,20 @@ export async function markTurnGaveUp(
     WHERE id = ${turnId}::uuid AND state = 'no_decision'`);
 }
 
+/**
+ * Writes on a try ended with no decision that its provider refused its call,
+ * over the engine's word. A turn with no reason kept may hold no detail.
+ */
+export async function markTurnProviderRefused(
+  tx: Database,
+  turnId: ConversationTurnId,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE conversation_turns SET end_detail = 'provider_refused'
+    WHERE id = ${turnId}::uuid AND state = 'no_decision'
+      AND end_reason IS NOT NULL`);
+}
+
 type ProposalEffect =
   | ConversationProposalEffect
   | ConversationRoutineProposalEffect;
@@ -149,6 +163,20 @@ export async function countTaskOpenFailure(
   return tried;
 }
 
+/**
+ * The turns, as `ct`, that go with their conversation's records. A routine
+ * run that has not opened its session yet keeps its turn: without it the run
+ * would queue another.
+ */
+export const runtimeTurnsOf = (conversationId: string, upTo?: string) => sql`
+  conversation_turns ct
+  WHERE ct.conversation_id = ${conversationId}::uuid
+    AND (ct.origin = 'm2' OR (ct.origin = 'routine_run' AND NOT EXISTS (
+      SELECT 1 FROM conversation_turn_queue q
+      JOIN routine_runs r ON r.id = q.input_id
+      WHERE q.turn_id = ct.id AND r.state = 'open' AND r.session_id IS NULL)))
+    ${madeBy("ct.created_at", upTo)}`;
+
 export async function deleteRuntimeTurns(
   tx: Database,
   conversationId: string,
@@ -156,10 +184,8 @@ export async function deleteRuntimeTurns(
 ) {
   return rowsOf<{ sources: StoredSourceSet | null }>(
     await tx.execute(sql`
-      DELETE FROM conversation_turns
-      WHERE conversation_id = ${conversationId}::uuid AND origin = 'm2'
-        ${madeBy("created_at", upTo)}
-      RETURNING sources`),
+      DELETE FROM ${runtimeTurnsOf(conversationId, upTo)}
+      RETURNING ct.sources`),
   );
 }
 

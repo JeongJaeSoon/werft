@@ -202,6 +202,49 @@ test("a session's read says how many members read it and the agent stop that pau
     stopped_by: null,
     reason: null,
   });
+  expect(hidden.emergency_stopped).toBe(true);
+
+  // On again: the reader learns that, and still not who or why.
+  await db
+    .update(agents)
+    .set({
+      status: "active",
+      emergencyStoppedAt: null,
+      emergencyStoppedBy: null,
+      emergencyStopReason: null,
+    })
+    .where(eq(agents.id, agentId));
+  await db.insert(receipts).values({
+    id: randomUUID(),
+    ownerId: workspaceId,
+    operation: "reenable_agent",
+    status: "succeeded",
+    targetRef: {
+      resource: { kind: "agent", id: agentId },
+      workspace_id: workspaceId,
+    },
+    result: {
+      reason: "closed",
+      emergency_stop_ended: {
+        stopped_at: stoppedAt.toISOString(),
+        stopped_by_user_id: admin,
+        reason: "a leak",
+      },
+    },
+    createdAt: new Date(),
+  });
+  const onAgain = await read();
+  expect(onAgain).toMatchObject({
+    admission_state: "paused",
+    pause_reason: "emergency_stopped",
+    emergency_stopped: false,
+    agent_emergency_stop: {
+      stopped_at: stoppedAt.toISOString(),
+      stopped_by: null,
+      reason: null,
+    },
+  });
+  expect(JSON.stringify(onAgain)).not.toContain("a leak");
 
   // A private channel's members decide who reads it: no count.
   await db.insert(sessionShares).values({

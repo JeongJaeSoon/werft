@@ -187,6 +187,7 @@ const start: Way = (heard, sharing) => {
 
 const run: Way = async (heard, sharing) => {
   const read = routineRunPlaces({
+    holdOf: async () => null,
     agents: {
       get: async () => ({
         agent: { status: "active", ownerless: false },

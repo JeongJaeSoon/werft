@@ -20,7 +20,7 @@ export const memoryAccessKo = {
     "읽고 쓰기: 지난 일을 읽고, 새로 알게 된 것을 남깁니다.",
   "memoryAccess.agent.title": "기억 설정",
   "memoryAccess.agent.hint":
-    "워크스페이스에서 정한 범위와 턴을 보낸 곳에서 쓸 수 있는 범위를 넘지 않습니다.",
+    "워크스페이스에서 정한 범위를 넘지 않습니다. 담당 팀 밖 사람이 시킨 턴과 회사 밖 사람이 볼 수 있는 채널의 턴은 기억을 읽지도 저장하지도 않습니다.",
   "memoryAccess.agent.offIsNotErase":
     "끄기는 지우기가 아닙니다. 끄면 세션에 기억 폴더를 펴지 않을 뿐, 쌓인 기억은 그대로 남습니다.",
   "memoryAccess.agent.aboveCeiling":
@@ -59,7 +59,7 @@ export const memoryAccessEn: Record<keyof typeof memoryAccessKo, string> = {
     "Read and write: agents read what they kept and save what they learn.",
   "memoryAccess.agent.title": "Memory setting",
   "memoryAccess.agent.hint":
-    "It never goes beyond what the workspace allows, or what the place a turn came from allows.",
+    "It never goes beyond what the workspace allows. Turns asked by people outside the managing team, and turns in channels people outside the company can see, neither read memory nor save to it.",
   "memoryAccess.agent.offIsNotErase":
     "Turning memory off does not erase it. Sessions just get no memory folder; what is stored stays.",
   "memoryAccess.agent.aboveCeiling":
@@ -98,7 +98,7 @@ export const memoryAccessJa: Record<keyof typeof memoryAccessKo, string> = {
     "読み書き: 残した内容を読み、新しく分かったことを保存します。",
   "memoryAccess.agent.title": "メモリ設定",
   "memoryAccess.agent.hint":
-    "ワークスペースで決めた範囲と、ターンを送った場所で使える範囲を超えません。",
+    "ワークスペースで決めた範囲を超えません。担当チーム外の人が依頼したターンと、社外の人が見られるチャンネルのターンは、メモリを読むことも保存することもありません。",
   "memoryAccess.agent.offIsNotErase":
     "オフは削除ではありません。オフにするとセッションにメモリフォルダを置かないだけで、蓄えたメモリはそのまま残ります。",
   "memoryAccess.agent.aboveCeiling":

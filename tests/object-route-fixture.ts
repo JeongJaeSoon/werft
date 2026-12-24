@@ -127,6 +127,7 @@ export async function startObjectRouteFixture(options: {
         token: authorizerToken,
         installationHosts: async () => OWN_HOSTS,
         objectStoreUrl: null,
+        observePlace: { observe: async () => undefined },
       },
       createEgressAuthorizer({
         gateway,

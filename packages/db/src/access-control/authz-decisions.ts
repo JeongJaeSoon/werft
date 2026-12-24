@@ -25,7 +25,7 @@ function decisionRow({ request, decision, ordinary }: DecisionEntry) {
   return {
     accessAxis: access?.axis ?? null,
     sessionId: access?.session_id ?? null,
-    turnId: access?.turn_id ?? null,
+    turnId: access?.turn_id ?? resource.turn_id ?? null,
     granted: decision.access?.granted ?? null,
     ruleMode: rule?.mode ?? null,
     accessPolicyRevision: policyRule?.revision ?? null,

@@ -19,7 +19,21 @@ Memory reaches a turn at one of three levels.
 | `read_only` | Folder is laid out, but changes are discarded and reverted when the turn ends |
 | `read_write` | Folder is laid out and changed files are harvested when the turn ends |
 
-The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. A turn is judged `read_write` only when a member sends it directly in a workspace-visible session (and for Slack, in a channel neither shared with an outside organization nor with a pending invitation to one); all other turns and conversation turns are `read_only`. Within a session the level can only go down, and the server re-checks the setting and ceiling at harvest time so lowering them to `read_only` mid-turn refuses that turn's harvest.
+The effective level is the lowest of three values: the **agent setting** (default `off`), the **workspace ceiling** (default `read_write`), and the **per-turn judgment**. Within a session the level can only go down, and the server re-checks all three at harvest time so lowering the setting or ceiling to `read_only` mid-turn refuses that turn's harvest.
+
+### Per-turn judgment
+
+The agent still answers a turn that may not use memory. These turns are judged `off`: they neither read memory nor save to it.
+
+- **Turns from people outside the managing team**: asked by someone who is not a managing team member, an agent admin or a workspace admin, or including such a person's post, answer or approval. A turn whose requester is unknown counts too. Routine and API key turns are judged by the person who created the routine or key.
+- **Turns whose answers people outside the company may see**: channels shared with an outside organization or with a pending invitation to one, channels and group DMs with a guest, and channels Slack could not confirm. A routine is judged by the channel it posts to.
+
+Of the remaining turns, only one a member sends directly in a workspace-visible session is `read_write`; turns from a DM, routine and API key turns, conversation turns and others are `read_only`. In a session that someone outside the managing team has taken part in, or in work started after reading other Slack posts, nothing new is remembered and saved memory may go unused, even on a managing team member's turn.
+
+The folder is emptied when a blocked turn starts, but what was already read cannot be taken back.
+
+- A session started by someone on the managing team automatically loads the beginning of the memory index (`MEMORY.md`, up to 200 lines), and it can appear in an answer if someone outside the team continues that session and asks. The same applies when someone outside the team continues a thread a managing team member started in an internal public channel, and when the channel is shared with an outside organization or gains a guest after the session started.
+- If someone outside the team answers a question while a managing team member's turn is running, that turn's changes are not saved, but the turn can still read the folder already laid out until it ends.
 
 ### Configure access levels
 

@@ -87,8 +87,6 @@ export const BUILTIN_RETRY_AFTER_SECONDS = 5;
 export const DEFAULT_UNDECIDED_HOLD_MS = 20_000;
 export const UNDECIDED_RETRY_AFTER_SECONDS = 1;
 export const MAX_ERROR_BODY_BYTES = 64 * 1024;
-/** How much of a refusing provider's error body the warn log keeps. */
-export const REFUSAL_EXCERPT_CHARS = 512;
 export const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
 export const BUDGET_EXCEEDED_ERROR_CODE = "budget_exceeded";
 // The authorizer's reason_code for a call of a turn a person stopped.
@@ -110,6 +108,10 @@ export const CREDENTIAL_REFUSAL_REASONS = new Map([
   [
     "attempt_outside_requester",
     "connected tools cannot be used for now, because a guest or someone who could not be confirmed took part in this work; call again later, or start the work as a new session",
+  ],
+  [
+    "session_outside_requester",
+    "connected tools cannot be used while you carry on by yourself, because a guest or someone who could not be confirmed took part in this work; it can go on with them once a member of the workspace writes here",
   ],
 ]);
 /**

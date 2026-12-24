@@ -1,0 +1,615 @@
+import { describe, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { SessionId } from "@werft-ai/contracts";
+import { ForgeCredentialError } from "../action/ports/forge.ts";
+import type {
+  GitHubCiRun,
+  GitHubPullRequestReview,
+  GitHubRepositoryPermission,
+} from "../action/ports/github-api.ts";
+import {
+  GitHubCallError,
+  GitHubGateError,
+  type GitHubWork,
+} from "../github/ports/github-gate.ts";
+import {
+  createWaitGitHubReader,
+  type PullRequestWaitKind,
+} from "./wait-github-read.ts";
+import { ciFailureShape } from "./wait-rules.ts";
+
+const NOW = new Date("2026-12-20T12:00:00Z");
+const MINUTE = 60_000;
+const sha = () => randomBytes(20).toString("hex");
+
+const run = (
+  name: string,
+  status = "completed",
+  conclusion: string | null = "success",
+): GitHubCiRun => ({ name, status, conclusion, html_url: null });
+
+const review = (
+  id: number,
+  author: GitHubPullRequestReview["author"],
+  submittedAt = NOW,
+): GitHubPullRequestReview => ({ id, author, state: "APPROVED", submittedAt });
+const person = (login: string) => ({ login, isBot: false });
+
+/** A pull request as GitHub holds it, a share, and what was asked of both. */
+function world() {
+  const state = {
+    headSha: sha(),
+    pull: {
+      state: "open" as "open" | "closed",
+      mergedAt: null as string | null,
+    },
+    /** By commit: a read of any other commit finds nothing. */
+    ci: new Map<
+      string,
+      {
+        checkRuns: GitHubCiRun[];
+        workflowRuns?: GitHubCiRun[];
+        truncated?: boolean;
+      }
+    >(),
+    reviewPages: [[]] as GitHubPullRequestReview[][],
+    permissions: {} as Record<string, GitHubRepositoryPermission>,
+    pushes: [] as { branch: string; onItsWay: boolean; replaced: string[] }[],
+    /** How much GitHub had been asked when they were read. */
+    askedBeforePushes: 0,
+    share: 1000,
+    fail: null as Error | null,
+    refuse: null as Error | null,
+  };
+  const works: GitHubWork[] = [];
+  const spent: [string, number][] = [];
+  const noted: unknown[] = [];
+  const asked: string[] = [];
+  const called = (what: string) => {
+    asked.push(what);
+    if (state.fail !== null) throw state.fail;
+  };
+  const api = {
+    getPullRequest: async () => {
+      called("pull");
+      return {
+        pullRequest: { head: "fix", headSha: state.headSha, ...state.pull },
+      };
+    },
+    getCommitCi: async (commit: string) => {
+      called("ci");
+      const ci = state.ci.get(commit);
+      return {
+        checkRuns: ci?.checkRuns ?? [],
+        workflowRuns: (ci?.workflowRuns ?? []).map((one) => ({
+          ...one,
+          id: 1,
+        })),
+        truncated: ci?.truncated ?? false,
+      };
+    },
+    listPullRequestReviews: async (_number: number, page: number) => {
+      called(`reviews ${page}`);
+      return {
+        reviews: state.reviewPages[page - 1] ?? [],
+        more: page < state.reviewPages.length,
+      };
+    },
+    getRepositoryPermission: async (login: string) => {
+      called(`permission ${login}`);
+      return state.permissions[login] ?? "none";
+    },
+  };
+  const reader = createWaitGitHubReader({
+    gate: {
+      grant: async (work: GitHubWork) => {
+        works.push(work);
+        if (state.refuse !== null) throw state.refuse;
+        return {
+          api,
+          unit: async () => "unit-1",
+          context: { repositoryId: work.repositoryName ? "api" : "web" },
+        } as never;
+      },
+    },
+    quota: {
+      spend: async (unit, requests) => {
+        if (state.share < requests) return false;
+        state.share -= requests;
+        spent.push([unit, requests]);
+        return true;
+      },
+      noteRateLimit: async (...note) => {
+        noted.push(note);
+      },
+    },
+    branchPushes: async () => {
+      state.askedBeforePushes = asked.length;
+      return state.pushes;
+    },
+    now: () => NOW,
+  });
+  const target = (kind: PullRequestWaitKind) => ({
+    sessionId: randomUUID() as SessionId,
+    repositoryId: "web",
+    pullRequestNumber: 7,
+    kind,
+  });
+  return { state, reader, target, works, spent, noted, asked };
+}
+
+describe("a wait on a pull request's checks", () => {
+  test("no check yet, one still running, and a list GitHub cut are not the end", async () => {
+    const { state, reader, target } = world();
+    for (const ci of [
+      { checkRuns: [] },
+      { checkRuns: [run("lint"), run("unit", "in_progress", null)] },
+      { checkRuns: [run("lint")], workflowRuns: [run("CI", "queued", null)] },
+      { checkRuns: [run("lint")], truncated: true },
+    ]) {
+      state.ci.set(state.headSha, ci);
+      expect(await reader.read(target("pr_checks"), {})).toEqual({
+        kind: "not_yet",
+        againInMs: MINUTE,
+        baseline: {},
+        ignored: [],
+        headBranch: "fix",
+      });
+    }
+  });
+
+  test("every check passed, a skipped and a neutral one among them", async () => {
+    const { state, reader, target } = world();
+    state.ci.set(state.headSha, {
+      checkRuns: [
+        run("lint"),
+        run("e2e", "completed", "skipped"),
+        run("size", "completed", "neutral"),
+      ],
+      workflowRuns: [run("CI")],
+    });
+    expect(await reader.read(target("pr_checks"), {})).toEqual({
+      kind: "happened",
+      seen: { kind: "pr_checks", headSha: state.headSha },
+      facts: {
+        pull_request_number: 7,
+        head_sha: state.headSha,
+        failed_count: 0,
+        failed: [],
+      },
+      baseline: {},
+      ignored: [],
+    });
+  });
+
+  test("the failed checks are named, and their shape is of the names alone", async () => {
+    const { state, reader, target } = world();
+    state.ci.set(state.headSha, {
+      checkRuns: [
+        run("unit", "completed", "failure"),
+        run("lint", "completed", "timed_out"),
+        run("build"),
+      ],
+      workflowRuns: [run("CI", "completed", "failure")],
+    });
+    expect(await reader.read(target("pr_checks"), {})).toMatchObject({
+      kind: "happened",
+      facts: {
+        failed_count: 2,
+        failed: ["unit", "lint"],
+        failure_shape: ciFailureShape(["lint", "unit"]),
+      },
+    });
+  });
+
+  test("a workflow run that failed with no failed check is named itself", async () => {
+    const { state, reader, target } = world();
+    state.ci.set(state.headSha, {
+      checkRuns: [run("lint")],
+      workflowRuns: [run("CI", "completed", "startup_failure")],
+    });
+    expect(await reader.read(target("pr_checks"), {})).toMatchObject({
+      facts: { failed: ["CI"] },
+    });
+  });
+
+  test("a new commit's checks are read, not the ones that passed before it", async () => {
+    const { state, reader, target } = world();
+    state.ci.set(state.headSha, { checkRuns: [run("lint")] });
+    state.headSha = sha();
+    expect(await reader.read(target("pr_checks"), {})).toMatchObject({
+      kind: "not_yet",
+    });
+  });
+
+  test("the failed checks of a commit the session pushed past are not the end, neither as it arms nor after", async () => {
+    const { state, reader, target, asked } = world();
+    state.ci.set(state.headSha, {
+      checkRuns: [run("unit", "completed", "failure")],
+    });
+    const checks = target("pr_checks");
+    const seen = async () => [
+      (await reader.readToArm({ ...checks, repository: {} })).answer.kind,
+      (await reader.read(checks, {})).kind,
+    ];
+    const push = { branch: "fix", onItsWay: false, replaced: [sha()] };
+    // Asked for in this turn, so GitHub still shows the commit before it.
+    state.pushes = [{ ...push, onItsWay: true }];
+    expect(await seen()).toEqual(["not_yet", "not_yet"]);
+    // Pushed, and GitHub has not moved the pull request's head yet.
+    state.pushes = [{ ...push, replaced: [state.headSha] }];
+    expect(await seen()).toEqual(["not_yet", "not_yet"]);
+    // Its own last commit, or a person's after it.
+    state.pushes = [
+      push,
+      { branch: "another", onItsWay: true, replaced: [state.headSha] },
+    ];
+    expect(await seen()).toEqual(["happened", "happened"]);
+    // Read after the pull request, a push that ends in between goes unseen.
+    asked.length = 0;
+    await reader.read(checks, {});
+    expect(asked).toEqual(["pull", "ci"]);
+    expect(state.askedBeforePushes).toBe(0);
+  });
+
+  test("many long names leave the facts well under what a row may take, and the count and shape whole", async () => {
+    const { state, reader, target } = world();
+    const names = Array.from(
+      { length: 90 },
+      (_, n) => `${n} ${"검".repeat(300)}`,
+    );
+    state.ci.set(state.headSha, {
+      checkRuns: names.map((name) => run(name, "completed", "failure")),
+    });
+    const reading = await reader.read(target("pr_checks"), {});
+    if (reading.kind !== "happened") throw new Error(reading.kind);
+    expect(reading.facts).toMatchObject({
+      failed_count: 90,
+      failure_shape: ciFailureShape(names),
+    });
+    expect(Buffer.byteLength(JSON.stringify(reading.facts))).toBeLessThan(8192);
+  });
+
+  test.each([
+    ["an emoji where the name is cut", `${"n".repeat(119)}🚀 e2e`],
+    ["half an emoji", "e2e \ud83d"],
+    ["a NUL", "e2e\0"],
+    ["characters that escape long", "\u0001".repeat(300)],
+    ["emoji alone", "🚀".repeat(300)],
+  ])("names with %s are ones PostgreSQL takes", async (_, name) => {
+    const { state, reader, target } = world();
+    state.ci.set(state.headSha, {
+      checkRuns: Array.from({ length: 30 }, () =>
+        run(name, "completed", "failure"),
+      ),
+    });
+    const reading = await reader.read(target("pr_checks"), {});
+    if (reading.kind !== "happened") throw new Error(reading.kind);
+    const failed = reading.facts.failed as string[];
+    expect(failed.length).toBeGreaterThan(5);
+    expect(failed.length).toBeLessThanOrEqual(20);
+    for (const kept of failed) {
+      expect(Buffer.from(kept).toString()).toBe(kept);
+      expect(kept).not.toContain("\0");
+      expect([...kept].length).toBeLessThanOrEqual(120);
+    }
+    expect(Buffer.byteLength(JSON.stringify(reading.facts))).toBeLessThan(7000);
+  });
+
+  test("a name cut at an emoji keeps it whole", async () => {
+    const { state, reader, target } = world();
+    const kept = `${"n".repeat(119)}🚀`;
+    state.ci.set(state.headSha, {
+      checkRuns: [run(`${kept} e2e`, "completed", "failure")],
+    });
+    expect(await reader.read(target("pr_checks"), {})).toMatchObject({
+      facts: { failed: [kept] },
+    });
+  });
+});
+
+describe("a wait on a pull request's merge", () => {
+  test("an open one is not the end; a merged one and one closed unmerged are, told apart", async () => {
+    const { state, reader, target } = world();
+    expect(await reader.read(target("pr_merged"), {})).toMatchObject({
+      kind: "not_yet",
+      againInMs: 5 * MINUTE,
+    });
+    state.pull = { state: "closed", mergedAt: NOW.toISOString() };
+    expect(await reader.read(target("pr_merged"), {})).toMatchObject({
+      kind: "happened",
+      seen: { kind: "pr_merged", pullRequestNumber: 7 },
+      facts: { merged: true },
+    });
+    state.pull = { state: "closed", mergedAt: null };
+    expect(await reader.read(target("pr_merged"), {})).toMatchObject({
+      kind: "happened",
+      facts: { merged: false },
+    });
+  });
+});
+
+describe("a wait on a pull request's review", () => {
+  test("only a person who may write to the repository is waited for", async () => {
+    for (const permission of ["admin", "write"] as const) {
+      const { state, reader, target } = world();
+      state.permissions = { mina: permission };
+      state.reviewPages = [[review(5, person("mina"))]];
+      expect(await reader.read(target("pr_review"), {})).toEqual({
+        kind: "happened",
+        seen: { kind: "pr_review", reviewId: "5" },
+        facts: {
+          pull_request_number: 7,
+          review_id: 5,
+          review_state: "APPROVED",
+          author: "mina",
+        },
+        baseline: {},
+        ignored: [],
+      });
+    }
+  });
+
+  test("a stranger's and a reader's review wake no one, are said why, and are not looked at again", async () => {
+    const { state, reader, target, asked } = world();
+    state.permissions = { reader: "read" };
+    state.reviewPages = [
+      [review(5, person("stranger")), review(6, person("reader"))],
+    ];
+    const reading = await reader.read(target("pr_review"), {});
+    expect(reading).toMatchObject({
+      kind: "not_yet",
+      againInMs: 5 * MINUTE,
+      baseline: { submitted_at: NOW.getTime(), review_id: 6 },
+      ignored: [
+        { reviewId: "5", reason: "not_repository_writer" },
+        { reviewId: "6", reason: "not_repository_writer" },
+      ],
+    });
+    if (reading.kind !== "not_yet") throw new Error(reading.kind);
+    asked.length = 0;
+    expect(await reader.read(target("pr_review"), reading.baseline)).toEqual({
+      ...reading,
+      ignored: [],
+    });
+    expect(asked).toEqual(["reviews 1"]);
+  });
+
+  test("a bot's review never counts, whatever it may write, nor a gone account's", async () => {
+    const { state, reader, target, asked } = world();
+    state.permissions = { "acme[bot]": "admin" };
+    state.reviewPages = [
+      [review(5, { login: "acme[bot]", isBot: true }), review(6, null)],
+    ];
+    expect(await reader.read(target("pr_review"), {})).toMatchObject({
+      kind: "not_yet",
+      ignored: [
+        { reviewId: "5", reason: "not_a_person" },
+        { reviewId: "6", reason: "not_a_person" },
+      ],
+    });
+    expect(asked).toEqual(["reviews 1"]);
+  });
+
+  test("a review is new by when it was submitted, though it was started before the last one seen", async () => {
+    const { state, reader, target } = world();
+    state.permissions = { mina: "write" };
+    const baseline = { submitted_at: NOW.getTime(), review_id: 6 };
+    state.reviewPages = [
+      [
+        review(3, person("mina"), new Date(NOW.getTime() - 1000)),
+        review(6, person("mina")),
+      ],
+    ];
+    expect(await reader.read(target("pr_review"), baseline)).toMatchObject({
+      kind: "not_yet",
+      baseline,
+      ignored: [],
+    });
+    state.reviewPages[0]?.unshift(
+      review(4, person("mina"), new Date(NOW.getTime() + 1000)),
+    );
+    expect(await reader.read(target("pr_review"), baseline)).toMatchObject({
+      kind: "happened",
+      seen: { reviewId: "4" },
+    });
+  });
+
+  test("the first review that counts is taken on whatever page it is, and the next one is left for the next read", async () => {
+    const { state, reader, target } = world();
+    state.permissions = { mina: "write" };
+    state.reviewPages = [
+      [review(5, person("stranger"))],
+      [review(6, person("mina")), review(7, person("mina"))],
+    ];
+    const first = await reader.read(target("pr_review"), {});
+    expect(first).toMatchObject({
+      seen: { reviewId: "6" },
+      ignored: [{ reviewId: "5" }],
+    });
+    if (first.kind !== "happened") throw new Error(first.kind);
+    // Read again with no turn armed since: the same review, not lost.
+    expect(
+      await reader.read(target("pr_review"), first.baseline),
+    ).toMatchObject({ seen: { reviewId: "6" }, ignored: [] });
+  });
+});
+
+describe("what a read passes and spends", () => {
+  test("each read asks the gate as the session's own, for its repository; CI by its own switch", async () => {
+    const { reader, target, works } = world();
+    const checks = target("pr_checks");
+    await reader.read(checks, {});
+    const asSession = {
+      sessionId: checks.sessionId,
+      repositoryId: "web",
+      actor: null,
+    };
+    expect(works).toEqual([
+      { ...asSession, purpose: "actions_read" },
+      { ...asSession, purpose: "pull_request_read" },
+    ]);
+    works.length = 0;
+    const merge = target("pr_merged");
+    await reader.read(merge, {});
+    expect(works).toEqual([
+      {
+        ...asSession,
+        sessionId: merge.sessionId,
+        purpose: "pull_request_read",
+      },
+    ]);
+  });
+
+  test("every request is spent before it is sent, and one the share has no room for is sent later, not refused", async () => {
+    for (const [kind, needs] of [
+      ["pr_checks", 3],
+      ["pr_merged", 1],
+      ["pr_review", 2],
+    ] as const) {
+      const { state, reader, target, spent, asked } = world();
+      state.reviewPages = [[review(5, person("mina"))]];
+      state.share = needs - 1;
+      expect(await reader.read(target(kind), {})).toEqual({
+        kind: "unread",
+        againInMs: 5 * MINUTE,
+      });
+      expect(asked).toEqual(kind === "pr_review" ? ["reviews 1"] : []);
+      spent.length = 0;
+      state.share = needs;
+      expect((await reader.read(target(kind), {})).kind).toBe("not_yet");
+      expect(spent.reduce((sum, [, requests]) => sum + requests, 0)).toBe(
+        needs,
+      );
+    }
+  });
+
+  test("a rate limit pauses the unit until GitHub's time, and the read comes back then", async () => {
+    const { state, reader, target, noted } = world();
+    const retryAt = new Date(NOW.getTime() + 20 * MINUTE);
+    state.fail = new GitHubCallError(
+      "pull request read",
+      429,
+      null,
+      { limit: 5000, remaining: 0, reset: retryAt, retryAfterSeconds: null },
+      retryAt,
+    );
+    expect(await reader.read(target("pr_merged"), {})).toEqual({
+      kind: "unread",
+      againInMs: 20 * MINUTE,
+    });
+    expect(noted).toEqual([["unit-1", { limit: 5000, pausedUntil: retryAt }]]);
+  });
+
+  test("GitHub failing or an App out of reach is read again in five minutes, a refusal by the agent's settings in an hour", async () => {
+    const { state, reader, target, noted } = world();
+    state.fail = new GitHubCallError("pull request read", 502, null);
+    expect(await reader.read(target("pr_merged"), {})).toEqual({
+      kind: "unread",
+      againInMs: 5 * MINUTE,
+    });
+    expect(noted).toEqual([]);
+    state.refuse = new ForgeCredentialError("no App");
+    expect(await reader.read(target("pr_merged"), {})).toEqual({
+      kind: "unread",
+      againInMs: 5 * MINUTE,
+    });
+    state.refuse = new GitHubGateError("feature_off", null);
+    expect(await reader.read(target("pr_merged"), {})).toEqual({
+      kind: "unread",
+      againInMs: 60 * MINUTE,
+    });
+  });
+});
+
+describe("reading to arm a wait", () => {
+  const arming = (kind: PullRequestWaitKind, repositoryName?: string) => ({
+    sessionId: randomUUID() as SessionId,
+    pullRequestNumber: 7,
+    kind,
+    repository: repositoryName === undefined ? {} : { repositoryName },
+  });
+
+  test("a review is waited for from the newest there is, whoever left it", async () => {
+    const { state, reader, spent } = world();
+    const earlier = new Date(NOW.getTime() - MINUTE);
+    state.reviewPages = [
+      // Two left at one time: the newer is the one numbered later.
+      [review(6, person("stranger")), review(5, person("mina"))],
+      [review(3, person("mina"), earlier)],
+    ];
+    expect(await reader.readToArm(arming("pr_review"))).toEqual({
+      repositoryId: "web",
+      answer: {
+        kind: "not_yet",
+        againInMs: 5 * MINUTE,
+        baseline: { submitted_at: NOW.getTime(), review_id: 6 },
+        ignored: [],
+      },
+    });
+    expect(spent).toEqual([]);
+  });
+
+  test("a repository named goes to the gate by that name, and is read as the one the gate found", async () => {
+    const { reader, works } = world();
+    const asked = arming("pr_checks", "acme/api");
+    expect(await reader.readToArm(asked)).toMatchObject({
+      repositoryId: "api",
+      answer: { kind: "not_yet" },
+    });
+    const { sessionId } = asked;
+    expect(works).toEqual([
+      {
+        sessionId,
+        repositoryName: "acme/api",
+        purpose: "pull_request_read",
+        actor: null,
+      },
+      { sessionId, repositoryId: "api", purpose: "actions_read", actor: null },
+      {
+        sessionId,
+        repositoryId: "api",
+        purpose: "pull_request_read",
+        actor: null,
+      },
+    ]);
+  });
+
+  test("a pull request with no review yet is waited for from nothing", async () => {
+    const { reader } = world();
+    expect(await reader.readToArm(arming("pr_review"))).toMatchObject({
+      answer: { baseline: {} },
+    });
+  });
+
+  test("checks already finished are answered as they are, and a refusal is the caller's to say", async () => {
+    const { state, reader } = world();
+    state.ci.set(state.headSha, { checkRuns: [run("lint")] });
+    expect(await reader.readToArm(arming("pr_checks"))).toMatchObject({
+      answer: { kind: "happened", facts: { failed_count: 0 } },
+    });
+    const refused = new GitHubGateError("feature_off", null);
+    state.refuse = refused;
+    await expect(reader.readToArm(arming("pr_checks"))).rejects.toBe(refused);
+  });
+
+  test("with no pull request to read yet, the gate still judges the reads there will be", async () => {
+    const { state, reader, works, asked } = world();
+    const sessionId = randomUUID() as SessionId;
+    const judged = async (kind: PullRequestWaitKind) => {
+      works.length = 0;
+      await reader.judgeReads({ sessionId, repositoryId: "web", kind });
+      return works.map(({ purpose }) => purpose);
+    };
+    expect(await judged("pr_checks")).toEqual([
+      "actions_read",
+      "pull_request_read",
+    ]);
+    expect(await judged("pr_review")).toEqual(["pull_request_read"]);
+    expect(works[0]).toMatchObject({ sessionId, repositoryId: "web" });
+    expect(asked).toEqual([]);
+    const refused = new GitHubGateError("feature_off", null);
+    state.refuse = refused;
+    await expect(judged("pr_checks")).rejects.toBe(refused);
+  });
+});

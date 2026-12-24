@@ -21,7 +21,7 @@ import {
  * 344px side drawer, which the page stays usable beside: pair it with
  * `<Sheet modal={false}>`. It is a named region, not a dialog; a click or
  * focus outside and Escape leave it open, and only its close button or its
- * trigger closes it.
+ * trigger closes it, unless a screen closes it in `onEscapeKeyDown`.
  */
 
 export function Sheet(props: ComponentProps<typeof Dialog>): JSX.Element {
