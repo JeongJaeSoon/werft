@@ -236,11 +236,17 @@ function check(
         fail(m, `${where}: readiness and liveness probes`);
       }
       // A role that waits for the api is not Ready, and a restart ends no wait.
+      // The image of the release before knows --health only, so it comes first.
       if (["slack", "scheduler", "reconciler"].includes(componentOf(m) ?? "")) {
         const asked = [c.startupProbe, c.livenessProbe, c.readinessProbe].map(
-          (probe) => probe?.exec?.command?.at(-1),
+          (probe) =>
+            probe?.exec?.command
+              ?.join(" ")
+              .match(/--\w+|\|\|/g)
+              ?.join(" "),
         );
-        if (asked.join(" ") !== "--alive --alive --health") {
+        const alive = "--health || --alive";
+        if (asked.join(", ") !== `${alive}, ${alive}, --health`) {
           fail(m, `${where}: probes ask ${asked.join(", ")}`);
         }
       }
