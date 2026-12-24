@@ -13,11 +13,9 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import {
-  createPostgresPushRequests,
-  recordSessionPush,
-} from "../action/index.ts";
+import { recordSessionPush } from "../action/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
+import { createPostgresPushRequests } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
