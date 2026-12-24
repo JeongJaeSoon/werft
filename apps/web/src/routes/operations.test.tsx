@@ -457,9 +457,10 @@ describe("사용량", () => {
     ]);
     expect(
       within(tabs)
-        .getByRole("link", { name: "지금 도는 것" })
-        .getAttribute("aria-current"),
-    ).toBe("page");
+        .getAllByRole("link")
+        .filter((a) => a.getAttribute("aria-current") === "page")
+        .map((a) => a.textContent),
+    ).toEqual(["지금 도는 것"]);
   });
 
   test("에이전트 예산 탭은 어드민이 아니면 없다", async () => {
@@ -643,7 +644,31 @@ describe("사용량", () => {
       "ed",
     );
     await waitFor(() => expect(toolNames()).toEqual(["Edit"]));
+    await user.type(
+      screen.getByRole("searchbox", { name: "도구 이름으로 찾기" }),
+      "zz",
+    );
+    await screen.findByText("조건에 맞는 도구가 없습니다.");
     expect(api.calls.length).toBe(before);
+  });
+
+  test("도구 활동 탭: 목록을 읽지 못하면 카드와 그래프를 비워 두지 않고 실패만 말한다", async () => {
+    setSystemTime(NOW);
+    renderAt(
+      "/operations/tools",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...usageRoutes,
+        "GET /v1/usage/tools": () => apiError(500, "internal", "boom"),
+      },
+      "ko",
+      "warn",
+    );
+    await screen.findByRole("button", { name: "다시 시도" });
+    expect(screen.queryAllByText("시간을 가장 많이 쓴 도구")).toHaveLength(0);
+    expect(document.querySelectorAll('[data-card="toolCalls"]')).toHaveLength(
+      0,
+    );
   });
 
   test("도구 활동 탭: 전체로 바꾸는 동안 앞의 실패 목록이나 없다는 말을 새 목록인 듯 두지 않고, 그래프는 남는다", async () => {

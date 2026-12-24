@@ -233,6 +233,9 @@ describe("SeatSessionsCard", () => {
       const note = view.getByText(
         "볼 수 없는 세션은 나오지 않습니다.",
       ).outerHTML;
+      expect(view.getByRole("table").getAttribute("aria-busy")).toBe(
+        String(sessions === undefined),
+      );
       view.unmount();
       return note;
     });
@@ -339,7 +342,9 @@ describe("AgentsNowCard", () => {
       ["ja", "現在動いている、または待機中のエージェントはありません。"],
     ] as const) {
       const view = withPlatform(card([]), locale);
-      expect(within(view.getByRole("table")).getByText(words)).toBeTruthy();
+      const table = view.getByRole("table");
+      expect(within(table).getByText(words)).toBeTruthy();
+      expect(table.getAttribute("aria-busy")).toBe("false");
       view.unmount();
     }
   });

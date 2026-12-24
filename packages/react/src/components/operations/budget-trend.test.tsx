@@ -29,13 +29,16 @@ const SIX = [
   agent("쓰지 않은 이", {}),
 ];
 
-const show = (agents: readonly BudgetTrendAgent[] | undefined) =>
+const show = (
+  agents: readonly BudgetTrendAgent[] | undefined,
+  to = "2026-12-03",
+) =>
   render(
     <WerftProvider client={{} as ApiClient} locale="ko" renderLink={() => null}>
       <BudgetTrendCard
         agents={agents}
         from="2026-12-01"
-        to="2026-12-03"
+        to={to}
         timeZone="Asia/Seoul"
       />
     </WerftProvider>,
@@ -91,10 +94,24 @@ describe("이번 달 누적", () => {
     expect(container.textContent).toContain("같은 시간대(Asia/Seoul)");
   });
 
+  test("달의 첫날에는 선 대신 보이는 점을 찍는다", () => {
+    const width = (to: string) => {
+      const view = show([agent("첫째", { "2026-12-01": 7 })], to);
+      const drawn = view
+        .getByRole("img")
+        .querySelector("path")
+        ?.getAttribute("stroke-width");
+      view.unmount();
+      return drawn;
+    };
+    expect([width("2026-12-01"), width("2026-12-02")]).toEqual(["6", "2"]);
+  });
+
   test("표로 바꾸면 같은 값을 날마다 읽는다", async () => {
-    const { getByRole } = show(SIX);
+    const { container, getByRole } = show(SIX);
     const user = await setupUser();
     await user.click(getByRole("button", { name: "표" }));
+    expect(container.querySelectorAll("[aria-busy=true]")).toHaveLength(0);
     const rows = within(getByRole("table"))
       .getAllByRole("row")
       .map((line) =>

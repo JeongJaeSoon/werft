@@ -120,6 +120,12 @@ describe("에이전트 예산 탭", () => {
         .getByRole("link", { name: "문서 지기" })
         .getAttribute("href"),
     ).toBe(`/agents/${ok.agent_id}?tab=settings#set-budget`);
+    // The bar warns from the percent that stops what the agent does by itself.
+    expect(
+      [...budgets.querySelectorAll('[data-slot="meter-mark"]')].map((mark) =>
+        mark.className.includes("caution"),
+      ),
+    ).toEqual([true, true, false, false]);
     const card = document.querySelector('[data-card="budgets"]');
     expect(card?.textContent).toContain("12월 · 16일째");
     expect(document.body.textContent).toContain("80%를 쓰면");
@@ -137,6 +143,7 @@ describe("에이전트 예산 탭", () => {
         page([
           row("빨리 쓰는 이", 100, 60, { converted: 20, inWorkspace: true }),
           row("새 이", 0, 0, { team: null }),
+          row("다 쓴 이", 50, 50),
         ]),
     });
     const budgets = await table();
@@ -147,6 +154,12 @@ describe("에이전트 예산 탭", () => {
     );
     expect(summaries).toEqual([
       ["$0.00 / $0.00", "청구된 비용 $0.00 · 환산한 비용 $0.00"],
+      // Already spent: no day is left to name.
+      [
+        "$50.00 / $50.00 · 100%",
+        "청구된 비용 $50.00 · 환산한 비용 $0.00",
+        "플랫폼",
+      ],
       [
         "$60.00 / $100.00 · 60%",
         "청구된 비용 $40.00 · 환산한 비용 $20.00",
@@ -225,6 +238,18 @@ describe("에이전트 예산 탭", () => {
     });
     expect(await screen.findByText("에이전트가 없습니다.")).toBeTruthy();
     expect(document.querySelector('[data-card="budget"]')).toBeNull();
+  });
+
+  test("읽는 동안에는 실패도, 에이전트가 없다는 말도 하지 않는다", async () => {
+    renderAt("/operations/limits", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/agent-budgets": () => new Promise<Response>(() => {}),
+    });
+    await screen.findByText("에이전트의 월 예산");
+    expect(screen.queryAllByRole("button", { name: /다시 시도/ })).toHaveLength(
+      0,
+    );
+    expect(screen.queryAllByText("에이전트가 없습니다.")).toHaveLength(0);
   });
 
   test("읽지 못하면 빈 표가 아니라 실패가 나오고 다시 시도할 수 있다", async () => {

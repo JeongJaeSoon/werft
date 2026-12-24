@@ -170,6 +170,29 @@ describe("살펴볼 것", () => {
     three.unmount();
     const old = review(summary(1));
     expect(old.getAllByRole("listitem")).toHaveLength(1);
+    old.unmount();
+    // Nor when no call was on a model set to $0.
+    const none = review(summary(1, []));
+    expect(none.getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  test("영어는 하나와 여럿을 가려 적는다", () => {
+    const words = (data: UsageSummaryResponse) => {
+      const view = show(
+        <CostReviewCard summary={data} modelsLink={(children) => children} />,
+        "en",
+      );
+      const text = view.container.textContent;
+      view.unmount();
+      return text;
+    };
+    const one = words(summary(1, [1]));
+    expect(one).toContain("2 items");
+    expect(one).toContain("1 call on a model without a price");
+    expect(one).toContain("1 call on a model an admin set to $0");
+    const many = words(summary(2));
+    expect(many).toContain("1 item");
+    expect(many).toContain("2 calls on models without a price");
   });
 
   test("살펴볼 것이 없으면 그렇다고 말하고, 읽는 동안에는 말하지 않으며, 실패는 그 자리에 둔다", () => {
@@ -270,6 +293,10 @@ describe("자리 시간", () => {
     ]);
     expect(cells(table)[0]?.slice(1, 3)).toEqual(["표준", "3개"]);
     expect(cells(table)[2]?.[0]).toContain("에이전트 없음");
+    // Each bar is a share of all the seat time: 6 h + 2 h + 30 min.
+    expect(
+      within(table).getAllByRole("meter")[0]?.getAttribute("aria-valuemax"),
+    ).toBe("30600");
     expect(
       within(table)
         .getAllByRole("meter")

@@ -92,15 +92,26 @@ function table(
 }
 
 describe("ToolTable", () => {
+  test("a duration under a second reads in milliseconds, and none as zero seconds", () => {
+    const { elapsed } = OPERATIONS_MESSAGES.ko.format;
+    expect([0, 12, 999, 1000].map(elapsed)).toEqual([
+      "0.0초",
+      "12ms",
+      "999ms",
+      "1.0초",
+    ]);
+  });
+
   test("a row holds the tool's calls, failures and durations, and its name opens it from the keyboard", async () => {
     const opened: string[] = [];
-    const { getAllByRole, getByRole } = withPlatform(
+    const { getAllByRole, getByRole, getByText } = withPlatform(
       table({
         tools: TOOLS,
         onOpen: (name) => opened.push(name),
         describe: (name) => (name === "Bash" ? "셸 명령" : undefined),
       }),
     );
+    expect(getByText("도구별").textContent).toBe(`도구별${TOOLS.length}`);
     expect(
       getAllByRole("columnheader").map((head) => head.textContent),
     ).toEqual([
@@ -210,6 +221,12 @@ describe("Findings", () => {
       ["자주 실패하는 도구", "없음", ""],
       ["가장 느린 도구", "없음", ""],
     ]);
+    // Only a card with nothing to name is quiet.
+    expect(
+      [...container.querySelectorAll("[data-slot=stat-value]")].map((value) =>
+        value.classList.contains("text-subtle-foreground"),
+      ),
+    ).toEqual([false, true, true]);
   });
 
   test("while it is read no card says none", () => {

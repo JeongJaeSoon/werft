@@ -2052,9 +2052,10 @@ describe("usage service", () => {
         },
       ],
     });
-    await read(user("admin"), { scope: "installation" });
+    await read(user("admin"), { scope: "installation", until: "2026-10-08" });
+    const since = new Date("2026-10-01T00:00:00.000Z");
     const options = {
-      period: { since: new Date("2026-10-01T00:00:00.000Z") },
+      period: { since },
       ownerId: WORKSPACE,
       viewer: expect.objectContaining({ userId: USER }),
     };
@@ -2068,7 +2069,14 @@ describe("usage service", () => {
         },
         { ...options, limit: 6 },
       ],
-      [{ kind: "installation" }, { ...options, limit: 10 }],
+      [
+        { kind: "installation" },
+        {
+          ...options,
+          period: { since, until: new Date("2026-10-08T00:00:00.000Z") },
+          limit: 10,
+        },
+      ],
     ]);
   });
 

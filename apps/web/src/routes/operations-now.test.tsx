@@ -267,4 +267,19 @@ describe("지금 도는 것", () => {
     expect(cards()).toEqual(CARDS.filter((name) => name !== "보관 용량"));
     expect(screen.queryByText("쓰는 자리 / 전체 자리")).toBeNull();
   });
+
+  test("둘 가운데 하나라도 읽는 동안에는 바쁘다고 알린다", async () => {
+    setSystemTime(NOW);
+    renderAt(
+      "/operations",
+      {
+        ...reader(() => json(200, FLOW)),
+        "GET /v1/limits": () => new Promise<Response>(() => {}),
+      },
+      "ko",
+      "warn",
+    );
+    const row = await screen.findByRole("link", { name: "Weekly summary" });
+    expect(row.closest('div[aria-busy="true"]') !== null).toBe(true);
+  });
 });
