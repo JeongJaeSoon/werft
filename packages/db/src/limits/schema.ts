@@ -276,6 +276,8 @@ export const modelCalls = pgTable(
         table.outputTokens,
         table.cacheCreationInputTokens,
         table.cacheReadInputTokens,
+        table.kind,
+        table.durationMs,
       )
       .where(sql`${table.workspaceId} IS NOT NULL`),
     // One session's calls, and through it an attempt's or a turn's.

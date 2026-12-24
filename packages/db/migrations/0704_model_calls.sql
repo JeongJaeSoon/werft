@@ -33,6 +33,6 @@ CREATE TABLE "model_calls" (
 -- Rows are only added, and a month is counted from the index alone where
 -- vacuum has been: after a hundredth more of them, not the fifth it waits for.
 ALTER TABLE "model_calls" SET (autovacuum_vacuum_insert_scale_factor = 0.01);--> statement-breakpoint
-CREATE INDEX "model_calls_workspace_idx" ON "model_calls" USING btree ("workspace_id","ended_at","session_id","conversation_id","agent_id","connection_id","model","ended_as","http_status","first_header_ms","input_tokens","output_tokens","cache_creation_input_tokens","cache_read_input_tokens") WHERE "model_calls"."workspace_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "model_calls_workspace_idx" ON "model_calls" USING btree ("workspace_id","ended_at","session_id","conversation_id","agent_id","connection_id","model","ended_as","http_status","first_header_ms","input_tokens","output_tokens","cache_creation_input_tokens","cache_read_input_tokens","kind","duration_ms") WHERE "model_calls"."workspace_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "model_calls_session_idx" ON "model_calls" USING btree ("session_id","ended_at") WHERE "model_calls"."session_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "model_calls_provider_request_idx" ON "model_calls" USING btree ("provider_request_id") WHERE "model_calls"."provider_request_id" IS NOT NULL;
