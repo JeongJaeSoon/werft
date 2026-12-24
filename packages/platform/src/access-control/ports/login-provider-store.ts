@@ -132,6 +132,17 @@ export interface LoginProviderAdminStore {
     | { outcome: "refused"; problem: string }
     | { outcome: "stale"; revision: number }
   >;
+  /**
+   * Sets who may join on every provider at once: `null` on all of them, or
+   * `member` on those with allowed domains, the rest left as they are.
+   * `stale`: `read` is not every provider at its revision now, and nothing
+   * is written. A provider that changes leaves its own receipt.
+   */
+  setJitRole(input: {
+    jitRole: LoginProvider["jitRole"];
+    read: readonly { id: string; revision: number }[];
+    audit: LoginProviderAudit;
+  }): Promise<{ outcome: "updated" | "stale" }>;
   /** Replaces the pinned endpoints; only while the provider is off. */
   refreshDiscovery(input: {
     id: string;

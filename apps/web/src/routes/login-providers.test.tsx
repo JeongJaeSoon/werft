@@ -112,7 +112,7 @@ describe("로그인 공급자 목록", () => {
         }),
       ]),
     );
-    const table = await screen.findByRole("table", { name: "로그인" });
+    const table = await screen.findByRole("table", { name: "로그인 서비스" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
       expect.stringContaining("Acme SSOhttps://idp.example.com초안"),
@@ -132,17 +132,17 @@ describe("로그인 공급자 목록", () => {
     ).toBe(LIST_PAGE);
   });
 
-  test("a long issuer keeps to one line cut with an ellipsis, the whole of it on hover", async () => {
+  test("a long issuer is one line cut with an ellipsis, the whole of it on hover, and wraps on a phone", async () => {
     const issuer =
       "https://login.example.test/realms/very-long-workspace-name/protocol/openid-connect";
     renderAt(LIST_PAGE, routes([provider({ issuer })]));
-    const table = await screen.findByRole("table", { name: "로그인" });
+    const table = await screen.findByRole("table", { name: "로그인 서비스" });
     const code = within(table).getByText(issuer);
     expect(code.tagName).toBe("CODE");
     expect(code.getAttribute("title")).toBe(issuer);
-    expect(code.className).not.toContain("wrap-anywhere");
     // The issuer is the line under the name, and only it is cut.
-    expect(code.className).toContain("truncate");
+    expect(code.classList).toContain("md:truncate");
+    expect(code.classList).toContain("max-md:wrap-anywhere");
     const lines = code.parentElement as HTMLElement;
     expect(lines.closest("td")).toBeTruthy();
     expect(lines.firstElementChild?.textContent).toBe("Acme SSO");
@@ -153,7 +153,7 @@ describe("로그인 공급자 목록", () => {
       LIST_PAGE,
       routes([provider(), filled({ state: "enabled", tested_at: AT })]),
     );
-    const table = await screen.findByRole("table", { name: "로그인" });
+    const table = await screen.findByRole("table", { name: "로그인 서비스" });
     const placed = [
       ...table.querySelectorAll<HTMLElement>("th, td, th *, td *"),
     ].filter(
@@ -177,9 +177,9 @@ describe("로그인 공급자 목록", () => {
   test("without CONSOLE_ORIGIN the page says why and offers no way to add one", async () => {
     renderAt(LIST_PAGE, routes([], false));
     await screen.findByText(/CONSOLE_ORIGIN/);
-    expect(screen.queryByRole("button", { name: "공급자 추가" }) === null).toBe(
-      true,
-    );
+    expect(
+      screen.queryByRole("button", { name: "로그인 서비스 추가" }) === null,
+    ).toBe(true);
   });
 
   test("adding sends the name and the issuer, and opens the new provider's page with its redirect URI", async () => {
@@ -196,7 +196,7 @@ describe("로그인 공급자 목록", () => {
     });
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "공급자 추가" }),
+      await screen.findByRole("button", { name: "로그인 서비스 추가" }),
     );
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("이름"), " Acme SSO ");
@@ -220,7 +220,7 @@ describe("로그인 공급자 목록", () => {
     });
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "공급자 추가" }),
+      await screen.findByRole("button", { name: "로그인 서비스 추가" }),
     );
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("이름"), "Acme");
@@ -826,7 +826,7 @@ describe("로그인 공급자 상세", () => {
       }),
   });
   const LAST =
-    "비밀번호 로그인이 닫혀 있는 동안에는 켜진 마지막 공급자를 끌 수 없습니다. 비밀번호 로그인을 먼저 여세요.";
+    "비밀번호 로그인이 꺼져 있는 동안에는 켜진 마지막 로그인 서비스를 끌 수 없습니다. 비밀번호 로그인을 먼저 켜세요.";
 
   test("while passwords are closed the last provider that is on is not turned off", async () => {
     renderAt(PAGE, {
@@ -886,7 +886,7 @@ describe("로그인 공급자 상세", () => {
     );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "삭제" }));
-    await screen.findByText("등록된 공급자가 없습니다.");
+    await screen.findByText("등록한 로그인 서비스가 없습니다.");
     expect(history.location.pathname).toBe(LIST_PAGE);
     expect(writes(api.calls).map((call) => call.method)).toEqual(["DELETE"]);
   });
@@ -910,6 +910,10 @@ describe("로그인 공급자 상세", () => {
     expect(shown("허용 도메인")).toContain("example.com");
     expect(shown("초대 없이 가입")).toContain("받지 않음");
     expect(shown("초대 없이 가입")).not.toContain("누구나");
+    // Decided for every service at once, so this page only points there.
+    expect(
+      screen.getByRole("link", { name: "누가 들어오나" }).getAttribute("href"),
+    ).toBe(`${LIST_PAGE}#who`);
     expect(shown("검증된 이메일")).toContain("요구함");
 
     const dialog = await openRules(user);
@@ -917,7 +921,6 @@ describe("로그인 공급자 상세", () => {
     expect(domains.value).toBe("example.com");
     await user.clear(domains);
     await user.type(domains, " Example.com,  corp.example.org ");
-    await user.selectOptions(named(dialog, "jit_role"), "member");
     await user.selectOptions(named(dialog, "require_verified_email"), "false");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await screen.findByText("저장했습니다.");
@@ -925,7 +928,6 @@ describe("로그인 공급자 상세", () => {
     expect(patch?.headers.get("If-Match")).toBe("3");
     expect(patch?.body).toEqual({
       allowed_domains: ["example.com", "corp.example.org"],
-      jit_role: "member",
       require_verified_email: false,
     });
   });
@@ -941,22 +943,18 @@ describe("로그인 공급자 상세", () => {
     );
   });
 
-  test("an emptied domain list and a turned-off join are sent as such, not left out", async () => {
+  test("an emptied domain list is sent as such, and joining is left as it is", async () => {
     const { api } = renderAt(PAGE, {
-      ...routes([
-        filled({ allowed_domains: ["example.com"], jit_role: "member" }),
-      ]),
+      ...routes([filled({ allowed_domains: ["example.com"] })]),
       [`PATCH ${API}/${ID}`]: () => json(200, { provider: filled() }),
     });
     const user = await setupUser();
     const dialog = await openRules(user);
     await user.clear(named(dialog, "allowed_domains"));
-    await user.selectOptions(named(dialog, "jit_role"), "");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await screen.findByText("저장했습니다.");
     expect(writes(api.calls)[0]?.body).toEqual({
       allowed_domains: [],
-      jit_role: null,
       require_verified_email: true,
     });
   });
@@ -1061,16 +1059,12 @@ describe("로그인 공급자 상세", () => {
       dialog.querySelectorAll('[name="require_verified_email"]'),
     ).toHaveLength(0);
     within(dialog).getByText("Google 공급자는 항상 요구합니다.");
-    await user.selectOptions(named(dialog, "jit_role"), "member");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect((await within(dialog).findByRole("alert")).textContent).toBe(
-      "초대 없이 가입을 켜려면 허용 도메인을 하나 이상 적으세요.",
+      "초대 없이 가입하는 공급자에는 허용 도메인이 하나 이상 있어야 합니다. 도메인을 적거나 “초대받은 사람만”을 켜세요.",
     );
     // What the form does not hold is not sent: the stored value stands.
-    expect(writes(api.calls)[0]?.body).toEqual({
-      allowed_domains: [],
-      jit_role: "member",
-    });
+    expect(writes(api.calls)[0]?.body).toEqual({ allowed_domains: [] });
   });
 
   test("an id that is not in the list says so", async () => {

@@ -62,11 +62,11 @@ export function AgentWorkspaceMcpTools({
                 <div className="flex flex-wrap items-center gap-2">
                   <Code className="wrap-anywhere">{tool.name}</Code>
                   <Badge variant={tool.read_only ? "blue" : "amber"}>
-                    {t(
+                    {`${t("workspaceMcp.toolRules.column.hint")}: ${t(
                       tool.read_only
                         ? "workspaceMcp.toolRules.hint.read"
                         : "workspaceMcp.toolRules.hint.write",
-                    )}
+                    )}`}
                   </Badge>
                 </div>
               </RowLines>

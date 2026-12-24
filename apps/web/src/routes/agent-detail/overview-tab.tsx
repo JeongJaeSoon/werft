@@ -39,10 +39,7 @@ import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { agentAdminsQuery } from "../../api/queries.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useAgentManagerNames } from "../../components/agent-manager-names.ts";
-import {
-  GitHubTileMark,
-  SlackTileMark,
-} from "../../components/brand-marks.tsx";
+import { GitHubTileMark, SlackMark } from "../../components/brand-marks.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { useSessionRowStatus } from "../session-overview.tsx";
@@ -435,7 +432,7 @@ function Connections({ agentId }: { readonly agentId: string }) {
     {
       tab: "slack",
       name: "Slack",
-      icon: SlackTileMark,
+      icon: SlackMark,
       read: identities,
       state: installed
         ? ({ dot: "done", text: t("slack.state.connected") } as const)

@@ -51,11 +51,6 @@ export type WebSearchDomains = z.infer<typeof webSearchDomainsSchema>;
 
 export const WORKSPACE_NAME_MAX = 120;
 export const workspaceNameSchema = z.string().min(1).max(WORKSPACE_NAME_MAX);
-export const workspaceNameInputSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(WORKSPACE_NAME_MAX);
 export const workspaceSlugSchema = z
   .string()
   .min(1)
@@ -71,13 +66,20 @@ const NAME_HIDDEN = /(?![\u200C\u200D])[\p{Cf}\p{Cs}]/gu;
 const NAME_VISIBLE = /[^\p{Default_Ignorable_Code_Point}\p{White_Space}]/u;
 /**
  * Whether a name reads as it is stored: no control character, line break or
- * character that reorders or hides text, so it cannot pass for another
- * person's name or add a line of its own where it is shown.
+ * character that reorders or hides text, so it cannot pass for another name
+ * or add a line of its own where it is shown.
  */
 export const isPlainDisplayName = (name: string): boolean =>
   name.search(NAME_BREAKS) < 0 &&
   name.search(NAME_HIDDEN) < 0 &&
   NAME_VISIBLE.test(name);
+/** A workspace name a client sends: trimmed, and visible text on one line. */
+export const workspaceNameInputSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(WORKSPACE_NAME_MAX)
+  .refine(isPlainDisplayName, "must be visible text on one line");
 /**
  * A name a client sends: the ends trimmed, then refused unless
  * `isPlainDisplayName` holds.
@@ -405,6 +407,20 @@ export const reenableWorkspaceResponseSchema = z
   })
   .strict();
 
+export const renameWorkspaceRequestSchema = z
+  .object({
+    name: workspaceNameInputSchema,
+    expected_name: workspaceNameSchema.meta({
+      description:
+        "The name as last read. Nothing changes when it is another by now.",
+    }),
+  })
+  .strict();
+/** `receipt_id` is null when the workspace already had the name. */
+export const renameWorkspaceResponseSchema = z
+  .object({ name: workspaceNameSchema, receipt_id: receiptIdSchema.nullable() })
+  .strict();
+
 export const personalMcpReviewRequestSchema = z
   .object({ personal_mcp_review_all: z.boolean() })
   .strict();
@@ -495,6 +511,13 @@ export const memberRowSchema = memberViewSchema
       description:
         "The agents the member administers, archived agents left out, by name. A team counts while it is not archived and the member has not left it. A disabled member keeps the grants listed here; they act again once the member is enabled.",
     }),
+    /**
+     * The teams the member is in, by name, archived ones left out. Absent from
+     * a server older than the field.
+     */
+    teams: z
+      .array(z.object({ id: z.uuid(), name: z.string() }).strict())
+      .exactOptional(),
     last_active_at: timestampSchema.nullable().meta({
       description:
         "When the member last used the web console: a web sign-in, or a web request, recorded at most once an hour. API key calls, Slack and session activity do not count. It stays after the web session expires, is signed out or revoked: only the member's next sign-in removes old sessions, and that sign-in is newer. Null when the member has never signed in to the web console.",
@@ -674,6 +697,9 @@ export type WebFetchPreflightResponse = z.infer<
 >;
 export type PersonalMcpReviewResponse = z.infer<
   typeof personalMcpReviewResponseSchema
+>;
+export type RenameWorkspaceResponse = z.infer<
+  typeof renameWorkspaceResponseSchema
 >;
 export type AchievementJudgeSettings = z.infer<
   typeof achievementJudgeSettingsSchema

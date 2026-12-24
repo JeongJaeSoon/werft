@@ -35,9 +35,9 @@ const CLOSE_BATCH = 100;
 const NOTICE_HEIGHT = "--werft-shell-notice-h";
 
 /**
- * Worker workspaces without a disk quota, noted on the workspace settings
- * screen for the people who run the installation (admins), for as
- * long as it runs that way.
+ * Worker workspaces without a disk quota, noted on the session rules screen
+ * for the people who run the installation (admins), for as long as it runs
+ * that way.
  */
 export function DiskQuotaNotice() {
   const { t, locale } = useI18n();
@@ -60,15 +60,15 @@ export function DiskQuotaNotice() {
     <Alert variant="amber" data-slot="no-disk-quota">
       <Text className="text-foreground">
         {status.data.profile === "test"
-          ? t("shell.noDiskQuota.test")
-          : t("shell.noDiskQuota")}{" "}
+          ? t("limits.noDiskQuota.test")
+          : t("limits.noDiskQuota")}{" "}
         <Link
           underline="always"
           href={`${docsSiteUrl(locale)}run-server/self-hosting/prepare-xfs/`}
           target="_blank"
           newTabLabel={t("shell.docsNewTab")}
         >
-          {t("shell.noDiskQuota.guide")}
+          {t("limits.noDiskQuota.guide")}
         </Link>
       </Text>
     </Alert>

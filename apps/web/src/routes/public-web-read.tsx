@@ -82,7 +82,7 @@ function ConfirmOn({
   );
 }
 
-/** The workspace's switch, on the screen only its admins open. */
+/** The workspace's switch, a row on the screen only its admins open. */
 export function WorkspacePublicWebRead({
   onOutcome,
 }: {
@@ -125,36 +125,31 @@ export function WorkspacePublicWebRead({
   });
   const label = t("publicWebRead.workspace.label");
   return (
-    <SettingsSection
-      title={t("publicWebRead.title")}
-      rows={
-        <>
-          <SettingRow
-            title={label}
-            meta={<Notes id={notesId} />}
-            status={<State on={on} />}
-            control={
-              <Switch
-                checked={on}
-                aria-label={label}
-                aria-describedby={notesId}
-                aria-disabled={save.isPending || undefined}
-                disabled={workspace === undefined}
-                onCheckedChange={(next) =>
-                  next ? setConfirming(true) : save.mutate(false)
-                }
-              />
+    <>
+      <SettingRow
+        title={label}
+        meta={<Notes id={notesId} />}
+        status={<State on={on} />}
+        control={
+          <Switch
+            checked={on}
+            aria-label={label}
+            aria-describedby={notesId}
+            aria-disabled={save.isPending || undefined}
+            disabled={workspace === undefined}
+            onCheckedChange={(next) =>
+              next ? setConfirming(true) : save.mutate(false)
             }
           />
-          <ConfirmOn
-            open={confirming}
-            busy={save.isPending}
-            onClose={() => setConfirming(false)}
-            onConfirm={() => save.mutate(true)}
-          />
-        </>
-      }
-    />
+        }
+      />
+      <ConfirmOn
+        open={confirming}
+        busy={save.isPending}
+        onClose={() => setConfirming(false)}
+        onConfirm={() => save.mutate(true)}
+      />
+    </>
   );
 }
 
