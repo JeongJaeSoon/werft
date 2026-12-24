@@ -11,6 +11,7 @@ import {
   agentReleases,
   agents,
   memberTeams,
+  providerUsage,
   sessionShares,
   sessions,
   turns,
@@ -130,7 +131,11 @@ test("each reader is listed only what they may open and price, and the limit giv
   await session("private, dearest", 90);
   await session("shared with everyone", 50, { share: "workspace" });
   await session("a colleague's own", 40, { by: colleague });
-  await session("the outsider's own", 10, { by: outsider });
+  // From the period's first moment.
+  await session("the outsider's own", 10, {
+    by: outsider,
+    at: "2026-10-05T00:00:00Z",
+  });
   const cleaned = await session("cleaned up", 80, { share: "workspace" });
   await seedSessionCleanup(db, {
     sessionId: cleaned,
@@ -213,4 +218,34 @@ test("a session's run time and starter come with it, and an unreported turn leav
   await db.insert(turns).values(turn(2, 5, null));
   const [open] = await read(colleague);
   expect(open).toMatchObject({ costComplete: false, runSeconds: 900 });
+});
+
+test("a call on a model of no known price leaves the session's cost open", async () => {
+  const id = await session("an unpriced call", 200, { by: colleague });
+  expect((await read(colleague))[0]).toMatchObject({
+    sessionId: id,
+    costComplete: true,
+  });
+  // The call stands alone here, without the attempt it belongs to.
+  await client.exec("SET session_replication_role = replica");
+  await db.insert(providerUsage).values({
+    exchangeId: randomUUID(),
+    sessionId: id,
+    attemptId: randomUUID(),
+    model: "claude-sonnet-5",
+    inputTokens: 10,
+    outputTokens: 0,
+    cacheCreationInputTokens: 0,
+    cacheCreation1hInputTokens: 0,
+    cacheReadInputTokens: 0,
+    estimated: false,
+    costUsd: 0,
+    pricedBy: "unknown",
+    priceUnknown: true,
+  });
+  await client.exec("SET session_replication_role = origin");
+  expect((await read(colleague))[0]).toMatchObject({
+    sessionId: id,
+    costComplete: false,
+  });
 });

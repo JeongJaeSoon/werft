@@ -4,9 +4,9 @@ import { rowsOf } from "../statement-rows.ts";
 
 /**
  * Runs one read with JIT off for its own transaction. PostgreSQL compiles a
- * plan it expects to be costly, and on a long period that took longer than
- * the read itself: 2.2 of the 2.3 seconds of 30 days of costliest sessions
- * among 100,000.
+ * plan it expects to be costly, and on a long period that takes longer than
+ * the read itself: 2.6 of the 2.7 seconds that 30 days of costliest sessions
+ * took among 100,000.
  */
 export async function executeWithoutJit<Row>(
   db: Database,
