@@ -30,6 +30,7 @@ import {
   createAuthorizationPolicy,
   createMemoryRefusalListService,
   SessionServiceError,
+  viewerFor,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -197,6 +198,7 @@ describe("erasing an earlier revision of an agent's memory file", () => {
     audit = createAuditLogService({
       authorization,
       reader: createPostgresAuditLogReader(db),
+      viewerFor,
     });
     await db
       .insert(workspaces)

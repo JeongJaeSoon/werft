@@ -172,8 +172,10 @@ export function findTools(
   const task = TASKS.find(
     ({ tools: names, words }) =>
       (names as readonly string[]).includes(word) ||
-      // One letter starts too many words to mean one of them.
-      words.some((one) => word.length > 1 && one.startsWith(word)),
+      // One letter starts too many words to mean one of them, but "깃" is one.
+      words.some(
+        (one) => one === word || (word.length > 1 && one.startsWith(word)),
+      ),
   );
   const ofTask = task ? taskTools(tools, task) : [];
   const rank = (tool: Tool) =>

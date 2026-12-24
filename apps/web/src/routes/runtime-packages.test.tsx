@@ -251,6 +251,7 @@ describe("a search answers alike in every console language", () => {
     expect(findTools(tools, "x").map((tool) => tool.name)).toEqual([
       "XlsxWriter",
       "openpyxl",
+      "pdftotext",
     ]);
     expect(findTools(tools, "w").map((tool) => tool.name)).toEqual([
       "XlsxWriter",

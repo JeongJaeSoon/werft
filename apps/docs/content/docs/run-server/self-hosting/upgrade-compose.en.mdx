@@ -214,6 +214,15 @@ Upgrade in this order.
 3. In **Access by member**, check the results for a few admins and members.
 4. If only the permission document is wrong, follow [Undo a change](/roles-and-permissions#undo). Once you have saved assignments, do not roll back to `v0.6.15` or earlier. Those releases do not know about assignments and would not apply your denials.
 
+<a id="턴-시간이-60분으로-고정되는-릴리스" />
+#### Release that fixes the turn time at 60 minutes
+
+From this release a turn lasts up to 60 minutes and this cannot be changed. The turn time row is gone from the session rules. A turn past 60 minutes stops before its next tool, and a new turn carries it on.
+
+- If you had saved a turn time other than 60 minutes, running workers are replaced once after the upgrade. Idle workers go at once, and busy ones go after the turn they are on.
+- The saved value is not deleted. If you roll back to the previous release, it is used again.
+- Upgrade the API before the console. The new console cannot save a workspace name or login rule through the previous release's API.
+
 <a id="v0615-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.15`
 

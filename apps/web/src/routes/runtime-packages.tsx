@@ -242,7 +242,7 @@ function RuntimePackages() {
         ) : null}
       </div>
       {term !== "" || all ? (
-        <ToolTable
+        <PackageTable
           view={view}
           onView={setView}
           title={t(
@@ -331,7 +331,7 @@ function Tasks({ tools }: { readonly tools: readonly Tool[] }) {
   );
 }
 
-function ToolTable({
+function PackageTable({
   title,
   tools,
   term,

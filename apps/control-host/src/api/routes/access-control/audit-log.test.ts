@@ -22,6 +22,7 @@ import {
   type MembershipRole,
   type ResolvedWebSession,
   type SessionViewer,
+  viewerFor,
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { generateWebSessionToken, hashWebSessionToken } from "../../auth.ts";
@@ -228,7 +229,7 @@ function appWith(
     registerRoutes: (router) =>
       registerAuditLogRoutes(
         router,
-        createAuditLogService({ authorization, reader }),
+        createAuditLogService({ authorization, reader, viewerFor }),
         options,
       ),
   });
@@ -334,7 +335,7 @@ const granting = createAuthorizationPolicy({
 });
 
 test("a target has its name, and one with none to give answers null", async () => {
-  const targets = async (names?: Record<string, string>) => {
+  const targets = async (names: Record<string, string>) => {
     const { app } = appWith({ rows: 1, names });
     const page = listAuditEventsResponseSchema.parse(
       await (await get(app, signIn("admin"))).json(),
@@ -344,7 +345,7 @@ test("a target has its name, and one with none to give answers null", async () =
   expect(await targets({ [WORKSPACE]: "Acme" })).toEqual([
     { kind: "workspace", id: WORKSPACE, name: "Acme" },
   ]);
-  expect(await targets()).toEqual([
+  expect(await targets({})).toEqual([
     { kind: "workspace", id: WORKSPACE, name: null },
   ]);
 });
@@ -370,7 +371,7 @@ test("names are looked up as the caller, on each page of an export too", async (
       ...granting,
       privateChannelsOf: async (subject) => {
         asked.push(subject.principal?.id);
-        return { agentIds: [], conversationIds: [channel] };
+        return { agentIds: [], conversationIds: [channel], pending: false };
       },
     },
   );

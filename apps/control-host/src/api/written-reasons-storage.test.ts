@@ -22,6 +22,7 @@ import {
   createAuditLogService,
   createAuthorizationPolicy,
   createWorkspaceEmergencyStopService,
+  viewerFor,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -95,6 +96,7 @@ describe("a key pasted into a reason, over the real stores", () => {
             createAuditLogService({
               authorization,
               reader: createPostgresAuditLogReader(db),
+              viewerFor,
             }),
           );
         },

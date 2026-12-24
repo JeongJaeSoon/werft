@@ -13,7 +13,7 @@ Only workspace admins can create invites, and only on the console screen. This a
 
 1. On the **Members** screen of the web console, click **Invite member**.
 2. Enter the email address and role (`admin` or `member`), then click **Create invite link**.
-3. Copy the link shown once immediately after creation and send it to the invitee. The server stores only a hash of the token; if you close the dialog without copying it, revoke the invite and create a new one.
+3. Copy the link shown once immediately after creation and send it to the invitee. The server stores only a hash of the token; if you close the dialog without copying it, withdraw the invite and create a new one.
 
 Invite links follow these rules:
 
@@ -40,7 +40,7 @@ When `CONSOLE_ORIGIN` is unset, append `accept_path` directly to the console's o
 
 ## Revoking an invite
 
-Click **Revoke** beside a pending invite. Revoking writes a `revoke_invite` receipt.
+The **Members > Invites** tab lists the invites still waiting, with who sent them, when they were created and when they expire. Click **Withdraw** on an invite and confirm. The link stops working, and withdrawing writes a `revoke_invite` receipt.
 
 | Situation | Response |
 | --- | --- |
@@ -86,19 +86,19 @@ If the provider side refuses, the invite stays unspent so the person can retry. 
 
 ## Change roles and disable members
 
-Workspace admins change roles and disable or re-enable members on the console **Members** screen only. These actions are not for API keys or scripts.
+Workspace admins change roles and disable or re-enable members on the console **Members** screen only. These actions are not for API keys or scripts. The list shows each person's teams and when they were last seen in the console. You can search by name or email and filter by role.
 
 ### Change a role
 
-1. Open the row menu (`Menu for <name>`) on the **Members** screen and choose **Edit member**.
-2. Pick `admin` or `member`, check the confirmation text (`If you change it, <name>'s role is <role>.`), and click **Change role**.
+1. Open the row menu (`Menu for <name>`) on the **Members** screen and choose **Make admin** or **Make member**.
+2. Read what changes in the dialog, then click the button with the same name.
 
 The new role takes effect immediately and writes a `change_member_role` receipt (selecting the current role returns `200` with no write).
 
 ### Disable and re-enable
 
 1. Choose **Disable** in the row menu and confirm.
-2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. It also writes a `disable_member` receipt. If the person was the last admin of any agents, the screen lists them so you can add an active member to their responsible teams. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
+2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. It also writes a `disable_member` receipt. If the person was the last admin of any agents, the screen lists them. Click **Choose their admins** to name new ones, or add an active member to their responsible teams. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
 3. Click **Re-enable** to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys.
 
 For session takeover and suspending an account across the installation, see [Offboarding members and taking over sessions](/run-server/self-hosting/users-and-keys#5-offboarding-members-and-taking-over-sessions).

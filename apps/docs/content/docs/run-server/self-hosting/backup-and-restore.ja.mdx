@@ -113,9 +113,9 @@ docker exec "$API_CONTAINER" \
   bun run apps/control-host/src/cli/checkpoint-gc.ts --dry-run
 ```
 
-2. 出力された保持・削除対象を確認し、問題なければ `--dry-run` を外して同じコマンドを実行します。セッションルールの「checkpoint 整理の試し実行」がオンなら、引数なしでも数えるだけです。
+2. 出力された保持・削除対象を確認し、問題なければ `--dry-run` を外して同じコマンドを実行します。セッションルールの「保存データの整理: 削除せず数えるだけ」がオンなら、引数なしでも数えるだけです。
 
-自動実行も dry-run のみにする場合は、コンソールの **設定 > システム設定 > セッションルール** で「checkpoint 整理の試し実行」をオンにします。次の実行から従います。`backup` はバックアップ中に `maintenance` を停止します。Kubernetes では chart の `checkpointGc.schedule` を使います。
+自動実行も dry-run のみにする場合は、コンソールの **設定 > システム設定 > セッションルール** で「保存データの整理: 削除せず数えるだけ」をオンにします。次の実行から従います。`backup` はバックアップ中に `maintenance` を停止します。Kubernetes では chart の `checkpointGc.schedule` を使います。
 
 <a id="확인" />
 ## 確認

@@ -98,7 +98,12 @@ beforeAll(async () => {
       .update(agents)
       .set({
         activeReleaseId: releaseId,
-        ...(name === "Gone" ? { deletedAt: new Date() } : {}),
+        activationRevision: 0,
+        ...(name === "Gone" && {
+          status: "archived" as const,
+          deletedAt: new Date(),
+          deletedBy: manager,
+        }),
       })
       .where(eq(agents.id, id));
     await db.insert(extensionAttachments).values({

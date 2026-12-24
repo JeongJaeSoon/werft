@@ -183,6 +183,7 @@ import {
   SKILL_DAILY_CHECK_PASS_MS,
   settingsJudgeConnections,
   turnNoApprover,
+  viewerFor,
   werftMcpToolNames,
   werftVersionOf,
   withConsoleRepositories,
@@ -2229,6 +2230,7 @@ const app = createApiApp({
       createAuditLogService({
         authorization,
         reader: createPostgresAuditLogReader(db),
+        viewerFor,
       }),
     );
     registerSlackSecretRoutes(router, slackSecrets);

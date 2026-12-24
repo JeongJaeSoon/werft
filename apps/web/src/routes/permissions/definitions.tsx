@@ -97,6 +97,7 @@ export function Definitions({
   const roles = section === "roles";
   const rows = policy[section];
   const current = rows.find(({ id }) => id === picked.id) ?? rows[0];
+  const role = policy.roles.find(({ id }) => id === current?.id);
   const change = (patch: {
     name?: string;
     groups?: string[];
@@ -218,11 +219,11 @@ export function Definitions({
                 <FieldError>{t("permissions.noName")}</FieldError>
               ) : null}
             </Field>
-            {"groups" in current ? (
+            {role ? (
               <Checks
                 section="groups"
                 policy={policy}
-                ids={current.groups}
+                ids={role.groups}
                 onChange={(groups) => change({ groups })}
               />
             ) : null}
