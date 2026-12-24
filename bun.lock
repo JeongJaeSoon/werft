@@ -336,17 +336,6 @@
         "@werft-ai/contracts": "workspace:*",
       },
     },
-    "packages/sdk": {
-      "name": "@werft-ai/sdk",
-      "version": "0.1.3",
-      "dependencies": {
-        "@werft-ai/client": "workspace:*",
-      },
-      "devDependencies": {
-        "@werft-ai/contracts": "workspace:*",
-        "tsdown": "0.23.0",
-      },
-    },
     "packages/storage": {
       "name": "@werft-ai/storage",
       "version": "0.0.0",
@@ -1346,8 +1335,6 @@
     "@werft-ai/runtime-core": ["@werft-ai/runtime-core@workspace:packages/runtime-core"],
 
     "@werft-ai/runtime-registry": ["@werft-ai/runtime-registry@workspace:packages/adapters/runtimes/registry"],
-
-    "@werft-ai/sdk": ["@werft-ai/sdk@workspace:packages/sdk"],
 
     "@werft-ai/storage": ["@werft-ai/storage@workspace:packages/storage"],
 

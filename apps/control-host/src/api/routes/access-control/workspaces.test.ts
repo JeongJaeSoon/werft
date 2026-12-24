@@ -7,6 +7,7 @@ import {
   CSRF_HEADER_VALUE,
   personalMcpReviewResponseSchema,
   REQUEST_BODY_MAX_BYTES,
+  renameWorkspaceResponseSchema,
   slackGuestResponseSchema,
   webFetchPreflightResponseSchema,
   webSearchResponseSchema,
@@ -25,6 +26,7 @@ import {
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
   type WebSearchSettingStore,
+  type WorkspaceNameStore,
 } from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
@@ -169,11 +171,29 @@ const personalMcpReview: PersonalMcpReviewSettingStore = {
   },
 };
 
+const names = new Map<string, string>();
+const RENAME_RECEIPT = "019a0000-0000-7000-8000-00000000f004";
+const workspaceName: WorkspaceNameStore = {
+  async rename({ workspaceId, name, expectedName }) {
+    if (storageDown) {
+      throw Object.assign(new Error("connection refused"), {
+        code: "ECONNREFUSED",
+      });
+    }
+    const now = names.get(workspaceId);
+    if (now === undefined) return { outcome: "not_found" };
+    if (now !== expectedName) return { outcome: "stale" };
+    names.set(workspaceId, name);
+    return { outcome: "renamed", receiptId: RENAME_RECEIPT };
+  },
+};
+
 const app = createApiApp({
   identity,
   keyStore,
   registerRoutes: (router) =>
     registerWorkspaceRoutes(router, {
+      workspaceName,
       authorization: createAuthorizationPolicy({
         identity: adminIsPrimaryOwner,
         decisions,
@@ -904,6 +924,7 @@ test("an API key is refused the review switch even by a policy that allows it, s
     registerRoutes: (router) =>
       registerWorkspaceRoutes(router, {
         authorization: allowing,
+        workspaceName,
         retention,
         auditSlackText,
         slackGuests,
@@ -983,6 +1004,106 @@ test("the review switch needs a session and a workspace that is the caller's", a
   } finally {
     storageDown = false;
   }
+});
+
+function rename(
+  auth: { cookie: string } | { key: true } | null,
+  body: unknown,
+  workspaceId = WORKSPACE,
+) {
+  return app.request(`/v1/workspaces/${workspaceId}`, {
+    method: "PATCH",
+    headers: {
+      ...(auth !== null && "cookie" in auth ? { Cookie: auth.cookie } : {}),
+      ...(auth !== null && "key" in auth
+        ? { Authorization: `Bearer ${key.plaintext}` }
+        : {}),
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+      "Content-Type": "application/json",
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+test("an admin renames the workspace from the name they read; the ends are trimmed", async () => {
+  names.set(WORKSPACE, "Acme");
+  const auth = { cookie: cookieFor("admin") };
+  const response = await rename(auth, {
+    name: `  ${"가".repeat(120)} `,
+    expected_name: "Acme",
+  });
+  expect(response.status).toBe(200);
+  expect(renameWorkspaceResponseSchema.parse(await response.json())).toEqual({
+    name: "가".repeat(120),
+    receipt_id: RENAME_RECEIPT,
+  });
+  expect(names.get(WORKSPACE)).toBe("가".repeat(120));
+
+  const late = await rename(auth, { name: "Mine", expected_name: "Acme" });
+  expect(late.status).toBe(412);
+  expect(await errorCode(late)).toBe("VERSION_MISMATCH");
+  expect(names.get(WORKSPACE)).toBe("가".repeat(120));
+});
+
+test("a member, an API key, nobody and another workspace's admin rename nothing", async () => {
+  names.set(WORKSPACE, "Acme");
+  const body = { name: "New", expected_name: "Acme" };
+  for (const refused of [body, "not json"]) {
+    expect(
+      (await rename({ cookie: cookieFor("member") }, refused)).status,
+    ).toBe(403);
+    expect((await rename({ key: true }, refused)).status).toBe(403);
+    expect((await rename(null, refused)).status).toBe(401);
+    expect(
+      (
+        await rename(
+          { cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }) },
+          refused,
+        )
+      ).status,
+    ).toBe(404);
+  }
+  // Gone, or no longer an admin, by the time the write runs.
+  names.delete(WORKSPACE);
+  expect((await rename({ cookie: cookieFor("admin") }, body)).status).toBe(404);
+  names.set(WORKSPACE, "Acme");
+  storageDown = true;
+  try {
+    expect((await rename({ cookie: cookieFor("admin") }, body)).status).toBe(
+      503,
+    );
+  } finally {
+    storageDown = false;
+  }
+  expect(names.get(WORKSPACE)).toBe("Acme");
+});
+
+test("a name that cannot be shown as written, or without the name it replaces, is refused", async () => {
+  names.set(WORKSPACE, "Acme");
+  const auth = { cookie: cookieFor("admin") };
+  for (const name of [
+    "",
+    "   ",
+    "a".repeat(121),
+    "Acme\nadmin",
+    "Acme\u0007",
+    "Acme \u202Enimda",
+    "Ac\u200Bme",
+    "\u3164",
+  ]) {
+    const response = await rename(auth, { name, expected_name: "Acme" });
+    expect(response.status, JSON.stringify(name)).toBe(400);
+  }
+  expect((await rename(auth, { name: "New" })).status).toBe(400);
+  expect(
+    (
+      await rename(
+        auth,
+        `{"name":"New",${" ".repeat(REQUEST_BODY_MAX_BYTES)}"expected_name":"Acme"}`,
+      )
+    ).status,
+  ).toBe(413);
+  expect(names.get(WORKSPACE)).toBe("Acme");
 });
 
 function setAgentAccess(

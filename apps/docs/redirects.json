@@ -2,20 +2,22 @@
   "/integrations/slack-console": "/integrations/slack",
   "/approvals/receipt": "/approvals/request#receipts",
   "/getting-started/client": {
-    "to": "/sdk",
+    "to": "/getting-started/quickstart",
     "anchors": {
-      "/sdk#client-options": [
+      "/getting-started/quickstart#create-a-client": [
         "클라이언트-옵션",
         "client-options",
         "クライアントのオプション"
       ],
-      "/sdk#separate-approval-key": [
+      "/api-keys": [
         "승인용-key-따로-쓰기",
         "a-separate-key-for-approvals",
         "承認用のキーを分けて使う"
       ],
-      "/sdk#errors": ["오류", "errors", "エラー"],
-      "/sdk#retries-and-idempotency-key": [
+      "/reference#common-rules": [
+        "오류",
+        "errors",
+        "エラー",
         "재시도와-idempotency-key",
         "retries-and-idempotency-key",
         "リトライと-idempotency-key"
@@ -33,6 +35,15 @@
       ]
     }
   },
+  "/sdk": {
+    "to": "/getting-started/quickstart",
+    "anchors": {
+      "/getting-started/quickstart#create-a-client": ["client-options"],
+      "/api-keys": ["separate-approval-key"],
+      "/reference#common-rules": ["errors", "retries-and-idempotency-key"]
+    }
+  },
+  "/reference/examples": "/reference/api-guide",
   "/messages/attachments": "/messages/send#attachments",
   "/observability": {
     "to": "/run-server/self-hosting/observability",
@@ -448,7 +459,7 @@
       ]
     }
   },
-  "/run-server/self-hosting/operate/sdk-sample": "/sdk",
+  "/run-server/self-hosting/operate/sdk-sample": "/getting-started/quickstart",
   "/run-server/self-hosting/operate/session-data-flow": {
     "to": "/run-server/self-hosting/observability",
     "anchors": {

@@ -25,7 +25,8 @@ import {
   secretOwnerRef,
 } from "@werft-ai/platform";
 import { mint } from "@werft-ai/system";
-import { slackAppView } from "./slack-app-service.ts";
+import { type SlackAppService, slackAppView } from "./slack-app-service.ts";
+import { isCodeChannelTrial } from "./slack-code-channel-trial.ts";
 import {
   SlackApiError,
   type SlackConfigApi,
@@ -175,6 +176,7 @@ export function createSlackInstallService(deps: {
   tokens: SlackConfigTokens | null;
   identities: AgentIdentityStore;
   api: SlackInstallApi & Pick<SlackConfigApi, "exportApp">;
+  manifests: Pick<SlackAppService, "recheckAgentAppEvents">;
   finalize?: SlackInstallFinalize;
   now?: () => Date;
 }) {
@@ -279,6 +281,11 @@ export function createSlackInstallService(deps: {
       ) {
         throw appGone(app);
       }
+      // The app may be older than the trial, and Slack's consent screen grants
+      // no scope the manifest lacks.
+      if (isCodeChannelTrial(agentId)) {
+        await deps.manifests.recheckAgentAppEvents(caller, agentId);
+      }
       const at = now();
       const expiresAt = new Date(
         at.getTime() + SLACK_INSTALL_STATE_TTL_SECONDS * 1000,
@@ -302,6 +309,7 @@ export function createSlackInstallService(deps: {
           clientId: app.clientId,
           redirectUrl: app.redirectUrl,
           state,
+          agentId,
         }),
         expires_at: expiresAt.toISOString(),
       };

@@ -138,6 +138,26 @@ const ROUTES: ReadonlyArray<{
     ],
   },
   {
+    method: "PUT",
+    path: `${BASE}/join`,
+    service: "setJoin",
+    body: { join: "invited", providers: [{ id: ID, revision: 4 }] },
+    invalid: [
+      { join: "invited" },
+      { join: "invited", providers: [] },
+      { join: "everyone", providers: [{ id: ID, revision: 4 }] },
+      { join: "open", providers: [{ id: ID }] },
+    ],
+    result: { providers: [PROVIDER], console_origin_configured: true },
+    status: 200,
+    args: [{ join: "invited", providers: [{ id: ID, revision: 4 }] }],
+    answer: { providers: [PROVIDER], console_origin_configured: true },
+    refusals: [
+      ["FORBIDDEN", 403],
+      ["VERSION_MISMATCH", 412],
+    ],
+  },
+  {
     method: "PATCH",
     path: `${BASE}/${ID}`,
     service: "update",
@@ -355,6 +375,7 @@ describe("sign-in provider settings routes", () => {
   test("each answer is the one its schema publishes", async () => {
     const schemas = {
       list: listLoginProvidersResponseSchema,
+      setJoin: listLoginProvidersResponseSchema,
       discover: discoverLoginProviderResponseSchema,
       create: loginProviderResponseSchema,
       update: loginProviderResponseSchema,

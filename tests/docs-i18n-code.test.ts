@@ -14,7 +14,7 @@ const SELF_HOSTING = [
   ),
 ];
 
-// CI runs only the Korean api-guide, so a translation whose commands drift
+// CI runs only the Korean guides, so a translation whose commands drift
 // from it would document a flow nobody runs. Translating prose is free; the
 // fenced code must stay byte-identical across ko, en and ja.
 function fencedBlocks(text: string): string[] {
@@ -52,7 +52,7 @@ function pageBlocks(name: string, locale?: string): string[] {
 describe("translated pages keep the Korean code blocks", () => {
   for (const page of [
     "reference/api-guide",
-    "reference/examples",
+    "getting-started/quickstart",
     ...SELF_HOSTING,
   ]) {
     const source = pageBlocks(page);
@@ -74,8 +74,8 @@ describe("translated pages keep the Korean code blocks", () => {
   }
 
   test("P01–P33 and the held pages have explicit language states", () => {
-    // P31 and P33 were the contributing page, which left the site.
-    const retired = new Set(["P31", "P33"]);
+    // P31 and P33 were the contributing page and P32 the SDK page; both left.
+    const retired = new Set(["P31", "P32", "P33"]);
     for (const id of [
       ...Array.from(
         { length: 33 },

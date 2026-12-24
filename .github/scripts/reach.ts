@@ -420,7 +420,7 @@ export function reach(
     // by that path; a path with more after it (`:269:13`, `:ro`) is not one.
     if (rootStrings && text.includes("/app/"))
       for (const [, path = ""] of text.matchAll(
-        /(?:^|[\s"'`=([])\/app\/((?:apps|packages|tests|docs|deploy|scripts|infra|examples)\/[^\s"'`:,)\]]*)(?=$|[\s"'`,)\]])/gm,
+        /(?:^|[\s"'`=([])\/app\/((?:apps|packages|tests|docs|deploy|scripts|infra)\/[^\s"'`:,)\]]*)(?=$|[\s"'`,)\]])/gm,
       )) {
         if (isFile(path)) stack.push(path);
         else if (kind(path) === "dir")
@@ -491,7 +491,7 @@ export function reach(
     if (!rootStrings || !(entries.includes(file) || file.startsWith("tests/")))
       continue;
     for (const [, spec = ""] of text.matchAll(
-      /["']((?:apps|packages|tests|docs|deploy|scripts|infra|examples)\/[^"'$\s]*)["']/g,
+      /["']((?:apps|packages|tests|docs|deploy|scripts|infra)\/[^"'$\s]*)["']/g,
     )) {
       const path = spec.replace(/\/$/, "");
       if (isFile(path)) leaf(path);

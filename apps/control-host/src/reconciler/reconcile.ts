@@ -159,6 +159,8 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<number>;
+  // GitHub webhook deliveries past their 7 days or their workspace's limit.
+  purgeGitHubWebhookDeliveries(options: { dryRun: boolean }): Promise<number>;
   // DM hand-offs to a standalone session given the closing rules a DM's task
   // has, or those taken back losing them. Before the closes below, so a
   // hand-off filled now is a task they see.
@@ -340,6 +342,13 @@ export async function runReconciler(input: {
   input.logger.info("Ended sign-in attempt windows deleted", {
     dry_run: dryRun,
     deleted_count: authAttemptsPurged,
+  });
+  const webhookDeliveriesPurged = await input.purgeGitHubWebhookDeliveries({
+    dryRun,
+  });
+  input.logger.info("Old GitHub webhook deliveries deleted", {
+    dry_run: dryRun,
+    deleted_count: webhookDeliveriesPurged,
   });
   const handOffClosing = await input.syncHandOffClosing({ dryRun, limit });
   input.logger.info("Hand-off closing rules synced", {

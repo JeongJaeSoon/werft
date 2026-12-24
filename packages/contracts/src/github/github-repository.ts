@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { workspaceParamsSchema } from "../access-control/workspaces.ts";
+import { usingAgentSchema } from "../agents/using-agent.ts";
 import { receiptIdSchema, timestampSchema } from "../shared/index.ts";
 import { githubAppPermissionsSchema } from "./github-app.ts";
 import {
@@ -221,6 +222,10 @@ export const listGitHubRepositoriesResponseSchema = z
         .extend({
           /** Agents whose active release names it. */
           agent_count: z.number().int().min(0),
+          /** The agents `agent_count` counts, by name. */
+          agents: z.array(usingAgentSchema).optional(),
+          /** When the last session that attached it was created. */
+          last_used_at: timestampSchema.nullable().optional(),
           /**
            * The connection pinned per role; null when none is, or when the
            * pinned one was removed (the gate then refuses the role's work).

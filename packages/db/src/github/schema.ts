@@ -1,9 +1,11 @@
 import {
   GITHUB_APP_ROLE_VALUES,
+  GITHUB_WEBHOOK_FAILURE_VALUES,
   type GitHubAppRole,
   type GitHubCeiling,
   type GitHubFeatures,
   type GitHubPackagesAllowEntry,
+  type GitHubWebhookFailure,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import {
@@ -98,6 +100,57 @@ export const githubApps = pgTable(
     ),
   ],
 );
+
+/**
+ * App webhook deliveries whose signature a connection's secret verified, one
+ * row per such connection. Only what the console shows: never the body, the
+ * signature or the sender's address. The reconciler keeps it short.
+ */
+export const githubWebhookDeliveries = pgTable(
+  "github_webhook_deliveries",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => githubApps.id, { onDelete: "cascade" }),
+    receivedAt: timestamp("received_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    event: text(),
+    /** `owner/name`; null for an event of no one repository. */
+    repository: text(),
+    /** Null: handled. */
+    failure: text().$type<GitHubWebhookFailure>(),
+  },
+  (table) => [
+    index("github_webhook_deliveries_connection_idx").on(
+      table.connectionId,
+      table.receivedAt,
+    ),
+    index("github_webhook_deliveries_workspace_idx").on(table.workspaceId),
+    check(
+      "github_webhook_deliveries_failure_check",
+      sql`${table.failure} IN (${sqlLiterals(GITHUB_WEBHOOK_FAILURE_VALUES)})`,
+    ),
+  ],
+);
+
+/**
+ * Requests that named a connection's App with a signature no secret
+ * verified. Anyone can send those, so they get one row per connection,
+ * whose writes stop at a limit per hour.
+ */
+export const githubWebhookMismatches = pgTable("github_webhook_mismatches", {
+  connectionId: uuid("connection_id")
+    .primaryKey()
+    .references(() => githubApps.id, { onDelete: "cascade" }),
+  lastAt: timestamp("last_at", { withTimezone: true }).notNull(),
+  /** Requests per hour since the epoch, for the last 24 of them. */
+  hours: jsonb().$type<Record<string, number>>().notNull(),
+});
 
 // A GitHub App manifest's single-use state, stored as its SHA-256.
 export const githubAppManifestStates = pgTable(

@@ -296,7 +296,7 @@ if [ -n "$base" ]; then
         apps/docs/content/*) site=true docs_content=true ;;
       esac
       case "$path" in
-        docs/quickstart.md | apps/docs/content/docs/reference/api-guide.mdx) guide=true ;;
+        docs/quickstart.md | apps/docs/content/docs/getting-started/quickstart.mdx | apps/docs/content/docs/reference/api-guide.mdx) guide=true ;;
       esac
       if ! is_doc_path "$path"; then
         printf '%s\0' "$path" >>"$code_paths"
@@ -446,7 +446,7 @@ if [ -n "$base" ]; then
 fi
 
 # ci.yml's main group drops a waiting push run for a newer push. The jobs a
-# main push plans by path (the chart checks, the packed UI library and SDK, the
+# main push plans by path (the chart checks, the packed UI library, the
 # SDK compatibility probe) then never saw what the dropped commits changed, so
 # ci.yml's push (PLAN_DROPPED=true) also plans them for those changes, by the
 # lists a pull request uses plus the publish paths, from the newest earlier
