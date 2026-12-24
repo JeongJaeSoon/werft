@@ -11,6 +11,7 @@ import { agentEmergencyStopEn } from "./agent-emergency-stop.ts";
 import { agentFollowUpsEn } from "./agent-follow-ups.ts";
 import { agentGitHubEn } from "./agent-github.ts";
 import { agentInstructionsEn } from "./agent-instructions.ts";
+import { agentIsolationEn } from "./agent-isolation.ts";
 import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
 import { agentNewEn } from "./agent-new.ts";
@@ -502,6 +503,7 @@ export const en: Record<MessageKey, string> = {
   ...agentSettingsEn,
   ...agentReleasesEn,
   ...agentDockerEn,
+  ...agentIsolationEn,
   ...agentPackagesEn,
   ...agentOverviewEn,
   ...agentAdminsEn,

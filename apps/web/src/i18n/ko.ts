@@ -11,6 +11,7 @@ import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
 import { agentFollowUpsKo } from "./agent-follow-ups.ts";
 import { agentGitHubKo } from "./agent-github.ts";
 import { agentInstructionsKo } from "./agent-instructions.ts";
+import { agentIsolationKo } from "./agent-isolation.ts";
 import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
 import { agentNewKo } from "./agent-new.ts";
@@ -501,6 +502,7 @@ export const ko = {
   ...agentSettingsKo,
   ...agentReleasesKo,
   ...agentDockerKo,
+  ...agentIsolationKo,
   ...agentPackagesKo,
   ...agentOverviewKo,
   ...agentAdminsKo,

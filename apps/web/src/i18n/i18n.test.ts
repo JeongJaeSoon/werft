@@ -59,6 +59,11 @@ import {
   agentInstructionsJa,
   agentInstructionsKo,
 } from "./agent-instructions.ts";
+import {
+  agentIsolationEn,
+  agentIsolationJa,
+  agentIsolationKo,
+} from "./agent-isolation.ts";
 import { agentListEn, agentListJa, agentListKo } from "./agent-list.ts";
 import { agentMemoryEn, agentMemoryJa, agentMemoryKo } from "./agent-memory.ts";
 import { agentNewEn, agentNewJa, agentNewKo } from "./agent-new.ts";
@@ -803,6 +808,7 @@ describe("i18n", () => {
         agentReleasesKo,
         agentPackagesKo,
         agentDockerKo,
+        agentIsolationKo,
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
@@ -879,6 +885,7 @@ describe("i18n", () => {
         agentReleasesJa,
         agentPackagesJa,
         agentDockerJa,
+        agentIsolationJa,
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
@@ -955,6 +962,7 @@ describe("i18n", () => {
         agentReleasesEn,
         agentPackagesEn,
         agentDockerEn,
+        agentIsolationEn,
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,

@@ -17267,6 +17267,12 @@ export interface components {
                 } | null;
             }[];
             docker_available?: boolean;
+            unavailable_security_levels?: {
+                /** @enum {string} */
+                level: "reduced" | "standard" | "highest";
+                /** @enum {string} */
+                reason: "isolation_level_below_lowest" | "isolation_level_unavailable";
+            }[];
             versions: {
                 /** Format: uuid */
                 id: string;
@@ -17581,6 +17587,12 @@ export interface components {
                 } | null;
             }[];
             docker_available?: boolean;
+            unavailable_security_levels?: {
+                /** @enum {string} */
+                level: "reduced" | "standard" | "highest";
+                /** @enum {string} */
+                reason: "isolation_level_below_lowest" | "isolation_level_unavailable";
+            }[];
             versions: {
                 /** Format: uuid */
                 id: string;

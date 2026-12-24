@@ -11,6 +11,7 @@ import { agentEmergencyStopJa } from "./agent-emergency-stop.ts";
 import { agentFollowUpsJa } from "./agent-follow-ups.ts";
 import { agentGitHubJa } from "./agent-github.ts";
 import { agentInstructionsJa } from "./agent-instructions.ts";
+import { agentIsolationJa } from "./agent-isolation.ts";
 import { agentListJa } from "./agent-list.ts";
 import { agentMemoryJa } from "./agent-memory.ts";
 import { agentNewJa } from "./agent-new.ts";
@@ -499,6 +500,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentSettingsJa,
   ...agentReleasesJa,
   ...agentDockerJa,
+  ...agentIsolationJa,
   ...agentPackagesJa,
   ...agentOverviewJa,
   ...agentAdminsJa,

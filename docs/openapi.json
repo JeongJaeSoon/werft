@@ -43085,6 +43085,34 @@
           "docker_available": {
             "type": "boolean"
           },
+          "unavailable_security_levels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "reduced",
+                    "standard",
+                    "highest"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "isolation_level_below_lowest",
+                    "isolation_level_unavailable"
+                  ]
+                }
+              },
+              "required": [
+                "level",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
           "versions": {
             "type": "array",
             "items": {
@@ -44748,6 +44776,34 @@
           },
           "docker_available": {
             "type": "boolean"
+          },
+          "unavailable_security_levels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "reduced",
+                    "standard",
+                    "highest"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "enum": [
+                    "isolation_level_below_lowest",
+                    "isolation_level_unavailable"
+                  ]
+                }
+              },
+              "required": [
+                "level",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
           },
           "versions": {
             "type": "array",

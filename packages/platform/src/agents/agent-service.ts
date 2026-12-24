@@ -100,6 +100,7 @@ import {
   assertLevelAvailable,
   type InstalledLevels,
   securityLevelFields,
+  unavailableLevels,
 } from "./security-level.ts";
 
 /**
@@ -737,6 +738,9 @@ export function createAgentService(deps: {
     const draftCard = draft ? cardOf(draft.version_id) : undefined;
     return {
       ...record,
+      unavailable_security_levels: unavailableLevels(
+        deps.installedIsolation?.(),
+      ),
       effective_behavior: {
         applied:
           active && activeCard
