@@ -52,7 +52,12 @@ export {
   conversationsSeenBy,
 } from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
-export { heldRequesterKind } from "./linked-slack-accounts.ts";
+export {
+  guestTurnClosed,
+  heldRequesterKind,
+  linkSpeaks,
+  storedRequester,
+} from "./linked-slack-accounts.ts";
 export {
   lockTeamsForRule,
   teamKeepsAdmin,
@@ -80,6 +85,7 @@ export {
   NO_REQUESTER,
   type Requester,
 } from "./requester-locks.ts";
+export { workspaces } from "./schema.ts";
 export {
   approverCandidatePages,
   behindPrivateChannel,
@@ -91,6 +97,7 @@ export {
   sessionCostSeenBy,
   sessionCostsSeen,
   sessionRelationIs,
+  sessionStarter,
   sessionVisibilityBranches,
   sessionVisibleTo,
   submittedSessionsInShare,

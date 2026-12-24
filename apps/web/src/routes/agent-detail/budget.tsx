@@ -58,7 +58,7 @@ export function budgetPercentOf(spent: number, limit: number): number | null {
   return of === 0n ? null : Number((micros(spent) * 100n) / of);
 }
 
-const STATE = {
+export const BUDGET_STATE = {
   ok: { key: "agentBudget.state.ok", status: "idle" },
   own: { key: "agentBudget.state.own", status: "wait" },
   stop: { key: "agentBudget.state.stop", status: "failed" },
@@ -73,7 +73,7 @@ const STATE = {
 export function budgetStateOf(
   limit: AgentBudgetLimit,
   usage: AgentBudgetUsage,
-): keyof typeof STATE {
+): keyof typeof BUDGET_STATE {
   const { spent, reserved } = usage.cost_usd;
   const percent = budgetPercentOf(spent + reserved, limit.cost_usd);
   if (percent === null) return "zero";
@@ -154,7 +154,7 @@ function Spent({
  * Whether the workspace has converted cost this month, this agent's or
  * another's. An API older than the field tells only this agent's.
  */
-const splitsSpend = ({
+export const splitsSpend = ({
   cost_usd: { converted = 0, converted_in_workspace },
 }: AgentBudgetUsage) => converted_in_workspace ?? converted > 0;
 
@@ -329,7 +329,7 @@ export function AgentBudget({
   // Text left as it stood is no change, whatever its decimals.
   const next = typed === budgetTextOf(saved) ? saved : budgetUsdOf(typed);
   const changed = next !== saved;
-  const state = STATE[budgetStateOf(limit, usage)];
+  const state = BUDGET_STATE[budgetStateOf(limit, usage)];
   const { reserved } = usage.cost_usd;
   const figures = <Spent usage={usage} limit={saved} />;
 

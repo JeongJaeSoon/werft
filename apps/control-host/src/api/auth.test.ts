@@ -11,6 +11,7 @@ import {
   type UserLocale,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
+import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import type { AuthAttemptKey } from "@werft-ai/platform";
 import {
@@ -1477,6 +1478,25 @@ describe("login, logout, me", () => {
     };
     expect(raw.workspace.settings.web_fetch_preflight).toBe(false);
     expect("future_key" in raw.workspace.settings).toBe(false);
+  });
+
+  test("me reads Slack guest use as the build has it, not as the workspace stored it", async () => {
+    const h = harness();
+    await h.bootstrap();
+    const workspace = h.identity.workspaces[0];
+    if (!workspace) throw new Error("no workspace");
+    workspace.settings = { slack_guest_enabled: true };
+    const cookie = cookieOf(await h.login());
+    const read = async () => {
+      const me = await h.app.request("/v1/auth/me", {
+        headers: { Cookie: cookie },
+      });
+      return authMeResponseSchema.parse(await me.json()).workspace?.settings
+        .slack_guest_enabled;
+    };
+    expect(await read()).toBe(false);
+    expect(await withGuestUseOpen(read)).toBe(true);
+    expect(workspace.settings).toEqual({ slack_guest_enabled: true });
   });
 
   test("me says which linked Slack account could not be told, and answers without it when that read fails", async () => {

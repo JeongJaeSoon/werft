@@ -3708,15 +3708,22 @@
     {
       "idx": 704,
       "version": "7",
-      "when": 1798076301607,
-      "tag": "0704_model_calls",
+      "when": 1798082244949,
+      "tag": "0704_attempt_stop_asked_turn",
       "breakpoints": true
     },
     {
       "idx": 705,
       "version": "7",
-      "when": 1798077298911,
-      "tag": "0705_model_call_days",
+      "when": 1798090073227,
+      "tag": "0705_model_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 706,
+      "version": "7",
+      "when": 1798090073228,
+      "tag": "0706_model_call_days",
       "breakpoints": true
     }
   ]

@@ -27,12 +27,14 @@ import {
   memoryHarvestWrite,
   type mergeMemoryLines,
   newIndexLines,
+  OPEN_MEMORY_PLACE,
   type SourceSet,
   type StoredMemoryHarvestAnswer,
   type StoredSourceSet,
   sourceSetOf,
   storedMemoryHarvestAnswer,
   storedSourceSet,
+  turnMemoryAccess,
   unionSourceSets,
 } from "@werft-ai/platform";
 import { and, eq, lt, sql } from "drizzle-orm";
@@ -248,7 +250,13 @@ async function judgedTurn(
     sessionAgentId: row.agentId as AgentId | null,
     agentAccess: (levels?.agent_access ?? "off") as MemoryAccess,
     ceiling: (levels?.ceiling ?? "read_write") as MemoryAccess,
-    turnAccess: row.memoryAccess as MemoryAccess | null,
+    // Whatever the turn's row says, where it was written is read again.
+    turnAccess: turnMemoryAccess({
+      ...OPEN_MEMORY_PLACE,
+      agentAccess: (row.memoryAccess ?? "off") as MemoryAccess,
+      ceiling: "read_write",
+      turnOrigin: row.turnOrigin,
+    }),
     mounted: row.mounted,
   });
   if (refused !== null) return refusedWhole(refused);

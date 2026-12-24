@@ -6,6 +6,7 @@ import {
 import { launchRetryDelayMs, payloadHash } from "@werft-ai/platform";
 import { and, arrayContains, eq, gt, max, ne, sql } from "drizzle-orm";
 import {
+  guestTurnClosed,
   submittedSessionsInShare,
   turnSubmitter,
 } from "../access-control/index.ts";
@@ -14,6 +15,7 @@ import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
+import { turnRequesterKindOf } from "./attempt-requesters.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import {
   type CutTurnTrace,
@@ -357,8 +359,16 @@ export async function requesterStands(
       .limit(1);
     return allows !== undefined;
   }
-  // The agent's own turn, a push follow-up: the agent is all it needs.
-  return kind === "agent";
+  // The agent's own turn. One that carries on a person's request, a push's
+  // follow-up say, is held to the guest setting as that person is.
+  return (
+    kind === "agent" &&
+    !(await guestTurnClosed(
+      tx,
+      workspaceId,
+      await turnRequesterKindOf(tx, workspaceId, cut),
+    ))
+  );
 }
 
 /**

@@ -64,6 +64,7 @@ export * from "./access-control/agent-usage-service.ts";
 export * from "./access-control/agent-identity-service.ts";
 export * from "./access-control/api-key-service.ts";
 export { type HeldKind, heldKindOf } from "./access-control/guest-standing.ts";
+export { guestUse } from "./access-control/guest-use.ts";
 export * from "./access-control/if-match.ts";
 export * from "./github/service/github-app-service.ts";
 export * from "./github/service/github-failure.ts";

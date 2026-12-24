@@ -23,7 +23,7 @@ import {
   routineWorld,
 } from "../testing/routines.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
-import { claimedSession } from "../testing/sessions.ts";
+import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { recordLookAroundInterjected } from "./look-around-interjection.ts";
 
@@ -62,10 +62,14 @@ const routine = (kind: "look_around" | "task") =>
     }),
   );
 
-/** Ends whatever runs and starts the turn at `sequence`, as the next-input does. */
+/**
+ * Ends whatever runs and starts the turn at `sequence`, as the next-input
+ * does, on a worker of its own unless one is named.
+ */
 async function starts(
   sequence: number,
   requester: { kind: string; id: string },
+  attemptId: string = crypto.randomUUID(),
 ): Promise<void> {
   await db
     .update(turns)
@@ -75,7 +79,7 @@ async function starts(
     );
   const running = {
     status: "running" as const,
-    attemptId: crypto.randomUUID(),
+    attemptId,
     startedAt: new Date(),
     requesterKind: requester.kind,
     requesterId: requester.id,
@@ -96,7 +100,7 @@ async function starts(
   if (turn === undefined) throw new Error("no turn");
   await recordLookAroundInterjected(
     db,
-    world.sessionId,
+    { sessionId: world.sessionId, attemptId },
     { id: turn.id, sequence, requesterKind: requester.kind },
     new Date(),
   );
@@ -208,6 +212,135 @@ describe("a turn that comes into a look-around run's session", () => {
     });
     expect(await readsOnly()).toBe(false);
     await starts(4, { kind: "user", id: await person() });
+    expect(await lines()).toEqual([]);
+    expect(await receiptsOf()).toEqual([]);
+  });
+
+  test("on the worker that reads only writes nothing; the first on a new worker does, once", async () => {
+    const lookAround = await routine("look_around");
+    const reader = crypto.randomUUID();
+    await starts(1, { kind: "routine", id: lookAround.id }, reader);
+    await starts(2, { kind: "user", id: await person() }, reader);
+    await starts(3, agentTurn(), reader);
+    expect(await lines()).toEqual([]);
+    expect(await receiptsOf()).toEqual([]);
+
+    const writer = crypto.randomUUID();
+    await starts(4, { kind: "user", id: await person() }, writer);
+    expect(await lines()).toEqual([
+      expect.objectContaining({ routine_id: lookAround.id }),
+    ]);
+    expect((await receiptsOf()).map(({ targetRef }) => targetRef)).toEqual([
+      expect.objectContaining({ turn_id: "4" }),
+    ]);
+    await starts(5, { kind: "user", id: await person() }, writer);
+    await starts(6, { kind: "user", id: await person() });
+    expect(await lines()).toHaveLength(1);
+  });
+
+  test("the line names the look-around run the worker ran last", async () => {
+    const [earlier, later] = [
+      await routine("look_around"),
+      await routine("look_around"),
+    ];
+    const reader = crypto.randomUUID();
+    await starts(1, { kind: "routine", id: earlier.id }, reader);
+    await starts(2, { kind: "routine", id: later.id }, reader);
+    await starts(3, { kind: "user", id: await person() }, reader);
+    await starts(4, { kind: "user", id: await person() });
+    expect(await lines()).toEqual([
+      expect.objectContaining({ routine_id: later.id }),
+    ]);
+  });
+
+  test("the agent's own turn first on the new worker leaves the line to the next person's, once", async () => {
+    const lookAround = await routine("look_around");
+    const [reader, writer] = [crypto.randomUUID(), crypto.randomUUID()];
+    await starts(1, { kind: "routine", id: lookAround.id }, reader);
+    await starts(2, { kind: "user", id: await person() }, reader);
+    await starts(3, agentTurn(), writer);
+    expect(await lines()).toEqual([]);
+
+    await starts(4, { kind: "user", id: await person() }, writer);
+    expect(await lines()).toEqual([
+      expect.objectContaining({ routine_id: lookAround.id }),
+    ]);
+    expect((await receiptsOf()).map(({ targetRef }) => targetRef)).toEqual([
+      expect.objectContaining({ turn_id: "4" }),
+    ]);
+
+    await starts(5, { kind: "user", id: await person() }, writer);
+    await starts(6, agentTurn());
+    await starts(7, { kind: "user", id: await person() });
+    expect(await lines()).toHaveLength(1);
+    expect(await receiptsOf()).toHaveLength(1);
+  });
+
+  test("a person's turn cancelled before it started leaves the line to the next one", async () => {
+    const lookAround = await routine("look_around");
+    await starts(1, { kind: "routine", id: lookAround.id });
+    await db.insert(turns).values({
+      sessionId: world.sessionId,
+      sequence: 2,
+      message: "turn 2",
+      status: "cancelled",
+      requesterKind: "user",
+      requesterId: await person(),
+    });
+    await starts(3, { kind: "user", id: await person() });
+    expect(await lines()).toEqual([
+      expect.objectContaining({ routine_id: lookAround.id }),
+    ]);
+    await starts(4, { kind: "user", id: await person() });
+    expect(await lines()).toHaveLength(1);
+    expect(await receiptsOf()).toHaveLength(1);
+  });
+
+  test("a look-around run after the line is written gets a line of its own", async () => {
+    const [earlier, later] = [
+      await routine("look_around"),
+      await routine("look_around"),
+    ];
+    await starts(1, { kind: "routine", id: earlier.id });
+    const worker = crypto.randomUUID();
+    await starts(2, { kind: "user", id: await person() }, worker);
+    await starts(3, { kind: "routine", id: later.id }, worker);
+    await starts(4, { kind: "user", id: await person() }, worker);
+    expect(await lines()).toHaveLength(1);
+    await starts(5, { kind: "user", id: await person() });
+    expect(await lines()).toEqual([
+      expect.objectContaining({ routine_id: earlier.id }),
+      expect.objectContaining({ routine_id: later.id }),
+    ]);
+    // One that ran on a worker of its own does too.
+    await starts(6, { kind: "routine", id: earlier.id });
+    await starts(7, { kind: "user", id: await person() });
+    expect(await lines()).toHaveLength(3);
+  });
+
+  test("a task routine's first turn on a new worker writes nothing, and the next person's writes the line", async () => {
+    await starts(1, {
+      kind: "routine",
+      id: (await routine("look_around")).id,
+    });
+    await starts(2, { kind: "routine", id: (await routine("task")).id });
+    expect(await lines()).toEqual([]);
+    expect(await receiptsOf()).toEqual([]);
+    await starts(3, { kind: "user", id: await person() });
+    expect(await lines()).toHaveLength(1);
+  });
+
+  test("a look-around run in another session writes nothing here", async () => {
+    const [here, lookAround, task] = [
+      world,
+      await routine("look_around"),
+      await routine("task"),
+    ];
+    world = { ...here, ...(await newPartitionedSession(db, "elsewhere")) };
+    await starts(1, { kind: "routine", id: lookAround.id });
+    world = here;
+    await starts(1, { kind: "routine", id: task.id });
+    await starts(2, { kind: "user", id: await person() });
     expect(await lines()).toEqual([]);
     expect(await receiptsOf()).toEqual([]);
   });

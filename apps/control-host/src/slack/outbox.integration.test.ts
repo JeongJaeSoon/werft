@@ -3865,6 +3865,18 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     });
     expect(open?.linkUrl).toStartWith(CONSOLE);
     expect(card.text).toContain(open?.linkUrl ?? "missing");
+    // Who sees its session: with no share row, more than its person.
+    expect(await db.select().from(schema.sessionShares)).toEqual([]);
+    expect(open?.sessionShared).toBe(true);
+    await db.insert(schema.sessionShares).values({
+      sessionId,
+      ownerId: fixture.workspaceId,
+      workspaceId: fixture.workspaceId,
+      scope: "private",
+    });
+    expect((await cardOf())?.sessionShared).toBe(false);
+    await db.update(schema.sessionShares).set({ scope: "workspace" });
+    expect((await cardOf())?.sessionShared).toBe(true);
     expect(
       await createPostgresSlackOutboxStore(db).promptCard({
         sessionId,

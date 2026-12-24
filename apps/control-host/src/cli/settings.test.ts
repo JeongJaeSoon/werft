@@ -792,7 +792,7 @@ describe("settings CLI faults", () => {
       expect(process.exitCode).toBe(1);
       expect(printed).not.toContain(planted);
       expect(printed).toBe(
-        `Error: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}`,
+        `Error: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}\ncode: 22P02`,
       );
     } finally {
       command.mockRestore();

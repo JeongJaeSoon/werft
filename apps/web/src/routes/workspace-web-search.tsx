@@ -152,7 +152,7 @@ export function WebSearchSetting({
               aria-hidden="true"
               className="min-w-6 text-right"
             >
-              {t(enabled ? "workspace.guestOn" : "workspace.guestOff")}
+              {t(enabled ? "workspace.switchOn" : "workspace.switchOff")}
             </Text>
           }
           control={

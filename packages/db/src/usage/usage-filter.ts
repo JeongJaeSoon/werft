@@ -11,6 +11,16 @@ import {
   sessions,
 } from "../schema.ts";
 
+export function periodBounds(period: { since: Date; until?: Date }) {
+  const since = sql`${period.since.toISOString()}::timestamptz`;
+  // The API's clock passed since; the database's may be a moment behind,
+  // and a period must not end before it starts.
+  const until = period.until
+    ? sql`${period.until.toISOString()}::timestamptz`
+    : sql`greatest(now(), ${since})`;
+  return { since, until };
+}
+
 // The owner's agents the narrowing names, as a condition on `agents`.
 function agentNamed(narrow: UsageNarrow): SQL {
   return and(

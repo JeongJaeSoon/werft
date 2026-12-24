@@ -1,4 +1,5 @@
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { focusManager } from "@tanstack/react-query";
 import {
   type ConversationRuntimeTokenView,
   conversationRuntimeTokensSchema,
@@ -42,6 +43,7 @@ function tokenOf(fields: Partial<Token> = {}): Token {
     revoked_at: null,
     revoke_reason: null,
     held_turns: 2,
+    responding: true,
     ...fields,
   };
 }
@@ -85,6 +87,7 @@ function tokenServer(
         revoked_at: REVOKED,
         revoke_reason: "operator",
         held_turns: 0,
+        responding: false,
       };
       rows = rows.map((r) => (r.id === token.id ? revoked : r));
       return json(200, {
@@ -182,7 +185,7 @@ describe("답하지 못하는 에이전트", () => {
       "ko",
       "warn",
     );
-    await screen.findByRole("link", { name: "사용량 자세히" });
+    await screen.findByRole("link", { name: /^쉬는 중/ });
     expect(screen.queryByText(TITLE) === null).toBe(true);
     expect(calls(api, "GET", LIST)).toHaveLength(0);
   });
@@ -309,9 +312,14 @@ describe("응답 서버", () => {
     const dropped = envToken({ revoked_at: REVOKED, held_turns: 0 });
     renderAt(PAGE, tokenServer([...revoked, dropped]).routes);
     const found = await rows();
-    reasons.forEach(([, words], index) => {
+    reasons.forEach(([reason, words], index) => {
       const row = within(found[index] as HTMLElement);
-      expect(row.getByText("연결 끊김")).toBeDefined();
+      // A server that left or was replaced was not cut by anyone.
+      const state =
+        reason === "left" || reason === "reenrolled"
+          ? "응답 없음"
+          : "연결 끊김";
+      expect(row.getByText(state)).toBeDefined();
       expect(row.getByText(words)).toBeDefined();
       expect(row.getByText(`끊은 때: ${at(REVOKED)}`)).toBeDefined();
       expect(row.queryByRole("button", { name: /연결 끊기/ }) === null).toBe(
@@ -326,6 +334,30 @@ describe("응답 서버", () => {
       screen.queryByText(/API의 env 값으로 연결한 응답 서버가 있습니다/) ===
         null,
     ).toBe(true);
+  });
+
+  test("열어 둔 화면에서 서버가 대답을 멈추면 응답 없음과 마지막 요청 시각이 보인다", async () => {
+    let responding = true;
+    const { routes } = tokenServer([tokenOf()]);
+    renderAt(PAGE, {
+      ...routes,
+      [`GET ${LIST}`]: () => json(200, { tokens: [tokenOf({ responding })] }),
+    });
+    await screen.findByText("연결됨");
+    responding = false;
+    try {
+      // The list is read again the way a returning reader's tab reads it.
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      await screen.findByText("응답 없음");
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+    expect(
+      screen.getByText(`마지막으로 요청한 때: ${at(REPORTED)}`),
+    ).toBeDefined();
   });
 
   test("이 화면이 모르는 끊은 까닭은 모른다고 보인다", async () => {

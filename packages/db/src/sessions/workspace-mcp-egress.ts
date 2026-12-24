@@ -348,15 +348,14 @@ export function createPostgresWorkspaceMcpEgressStore(
               ).get(started.id) ?? [],
             );
       // A look-around run reads only, whatever an admin allowed: a tool the
-      // server did not mark read-only is refused in its turn and between
-      // turns after it.
+      // server did not mark read-only is refused in its turn and for as long
+      // as the attempt that ran it lasts.
       if (
         row !== undefined &&
         (await attemptReadsOnly(db, {
           sessionId: input.sessionId,
           attemptId: input.attemptId,
           agentId: release.agentId,
-          running: turnId === null ? undefined : cause,
         }))
       ) {
         const prefix = `mcp__${started.name}__`;

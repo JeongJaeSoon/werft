@@ -49,6 +49,7 @@ import {
   outsideTry,
   placeRefusedTry,
   releaseKeptTurnRequest,
+  turnClosedToAsker,
   turnsHeldByToken,
 } from "../conversations/index.ts";
 import { budgetTimeZoneNow, providerRefusalsOf } from "../limits/index.ts";
@@ -719,8 +720,10 @@ export function createPostgresMentionTurnRetries(
       ) {
         return "moved";
       }
-      // As a first mention is taken only under it.
-      if (turn.rollout !== "on") return "off";
+      // As a first mention is taken only under it, and from those let in.
+      if (turn.rollout !== "on" || (await turnClosedToAsker(db, turnId))) {
+        return "off";
+      }
       if (text === null) return null;
       return {
         workspaceId: turn.workspace_id,
