@@ -1131,7 +1131,7 @@ describe("sessions list", () => {
     expect(screen.getByText("1 on this page")).toBeTruthy();
     // The start reads without its year; hovering it says how long ago.
     const time = row.querySelector("time") as HTMLElement;
-    expect(time.textContent).toMatch(/^Oct \d+, \d+:\d\d [AP]M$/);
+    expect(time.textContent).toMatch(/^Oct \d+, \d\d:\d\d$/);
     expect(
       document.getElementById(time.getAttribute("aria-describedby") ?? "")
         ?.textContent,
