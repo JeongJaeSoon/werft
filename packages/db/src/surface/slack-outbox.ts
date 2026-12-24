@@ -135,6 +135,7 @@ import {
   sessionOpen,
   sessionPaused,
   sessionRuntimeKind,
+  sessionSourcesKept,
   sessionsJoined,
   startFreshOffered,
   surfacePromptOf,
@@ -1818,6 +1819,7 @@ export function createPostgresSlackOutboxStore(
               AND (NOT session_links.muted OR r.report <> 'started')
               AND session_links.closed_at IS NULL
               AND ${sessionOpen(sessionAlias("sessions"))}
+              AND ${sessionSourcesKept(sessionAlias("sessions"))}
               AND i.status <> 'revoked'
               AND ${reportsWorkOnly(sql.raw('"session_links"'))}
           ) due

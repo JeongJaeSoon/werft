@@ -620,6 +620,10 @@ export const sessionClosed = (session: SessionAlias) =>
 export const sessionOpen = (session: SessionAlias) =>
   sql`${session}.admission_state <> 'closed'`;
 
+/** Whether `session` was not stopped on a deleted message: one that was takes no answer or decision. */
+export const sessionSourcesKept = (session: SessionAlias) =>
+  sql`${session}.source_deleted_at IS NULL`;
+
 /** Whether `session` waits on a person's recovery decision. */
 export const sessionAwaitsRecovery = (session: SessionAlias) =>
   sql`${session}.admission_state = 'recovery_required'`;
