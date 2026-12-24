@@ -32,6 +32,7 @@ import {
 import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { mcpAddressInReceipt } from "./receipt-addresses.ts";
 import {
   acceptedOf,
   connectionOf,
@@ -89,14 +90,6 @@ async function writeReceipt(
     workspaceId,
     result,
   });
-}
-
-/** Where the server is, as its receipts say it: a query may carry a key, so none is kept. */
-function addressInReceipt(url: string) {
-  const at = new URL(url);
-  at.search = "";
-  const port = at.port || (at.protocol === "https:" ? "443" : "80");
-  return { url: at.href, host_port: `${at.hostname}:${port}` };
 }
 
 /** The server row of the workspace, locked, or null. */
@@ -479,7 +472,7 @@ export function createPostgresWorkspaceMcpStore(
           {
             server_id: id,
             name: input.name,
-            ...addressInReceipt(input.url),
+            ...mcpAddressInReceipt(input.url),
             auth_kind: input.authKind,
             ...(accepted === null ? {} : { accepted_auth_kinds: accepted }),
             ...(layers === null ? {} : { connection_layers: layers }),
@@ -550,7 +543,7 @@ export function createPostgresWorkspaceMcpStore(
           {
             server_id: server.id,
             name: server.name,
-            ...addressInReceipt(server.url),
+            ...mcpAddressInReceipt(server.url),
           },
         );
         return { outcome: "deleted" as const, revocation };
@@ -1213,7 +1206,7 @@ export function createPostgresWorkspaceMcpStore(
           result: {
             server_id: row.id,
             name: row.name,
-            ...addressInReceipt(row.url),
+            ...mcpAddressInReceipt(row.url),
             auth_kind: row.authKind,
             network: "private",
             by: "env_import",

@@ -413,7 +413,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect(await store.get(ws, record.id)).toBeNull();
   });
 
-  test("the receipts of a registration and a deletion say the address and its host:port, never the query", async () => {
+  test("the receipts of a registration and a deletion say the server and its host:port, no more of the address", async () => {
     const { ws, admin } = await team();
     const { id } = await created(ws, admin, {
       url: "https://MCP.example.com/v1/mcp?team=kept-out",
@@ -428,7 +428,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     for (const { result } of said) {
       expect(result).toMatchObject({
         server_id: id,
-        url: "https://mcp.example.com/v1/mcp",
+        url: "https://mcp.example.com",
         host_port: "mcp.example.com:443",
       });
     }
@@ -467,7 +467,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
         result: {
           network: "private",
           acknowledged_private: true,
-          url: "http://mcp.lan:8080/mcp",
+          url: "http://mcp.lan:8080",
           host_port: "mcp.lan:8080",
         },
       });
@@ -516,7 +516,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
           result: {
             server_id: old.id,
             name: old.name,
-            url: old.url,
+            url: "http://mcp.lan:8080",
             host_port: "mcp.lan:8080",
             auth_kind: "none",
             network: "private",
