@@ -71,6 +71,7 @@ function auditRead(
                     }
                   : {
                       message: read?.message,
+                      author_kind: read?.channel === "slack" ? "guest" : null,
                       terminal_reason: null,
                       answer: "answer",
                     },
@@ -121,6 +122,15 @@ test("an audit read of a session leaves out Slack instructions and their titles 
   expect(answer.session.title).toBeNull();
   expect(answer.session.forked_from?.title).toBeNull();
   expect(answer.session.forks?.map((fork) => fork.title)).toEqual([null]);
+});
+
+test("an audit read says who wrote each Slack instruction it shows, and nothing of one it leaves out", async () => {
+  const kindsOf = async (hiddenTitles: Set<string> | null) =>
+    (await auditRead(hiddenTitles).read).turns.items.map(
+      (item) => item.author_kind,
+    );
+  expect(await kindsOf(null)).toEqual(["guest", "guest", null, null]);
+  expect(await kindsOf(new Set())).toEqual([null, null, null, null]);
 });
 
 test("an audit read's turns name their routine as other reads do", async () => {

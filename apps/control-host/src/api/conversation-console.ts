@@ -10,18 +10,22 @@ import {
   createPostgresWaitListStore,
   rolloutOf,
 } from "@werft-ai/db";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentStore,
+  type AuditThreadReader,
   type AuthorizationPolicy,
+  type ConversationThreadReader,
+  createAuditThreadPostTexts,
   createConversationCalls,
   createConversationFollowUpService,
   createConversationTurnListService,
   createDirectMessageReadService,
   createDirectMessageWriteService,
+  createThreadPostTexts,
   createWatchService,
   type SessionCatalog,
   type StoppedWaitService,
-  type ThreadPostTexts,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
 import { installedRuntimeKinds } from "./catalog-config.ts";
@@ -40,15 +44,22 @@ export function conversationConsoleRoutes(deps: {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
   catalog: Pick<SessionCatalog, "connections">;
-  postTexts: ThreadPostTexts;
+  threads: ConversationThreadReader;
+  auditThreads: AuditThreadReader;
   stoppedWaits: StoppedWaitService;
+  logger: StructuredLogger;
 }): (router: ApiRouter) => void {
-  const { db, authorization, agents, catalog, postTexts, stoppedWaits } = deps;
+  const { db, authorization, agents, catalog, stoppedWaits, logger } = deps;
+  const postTexts = createThreadPostTexts({ threads: deps.threads, logger });
   const turnList = createConversationTurnListService({
     authorization,
     agents,
     store: createPostgresConversationTurnListStore(db),
     postTexts,
+    auditPostTexts: createAuditThreadPostTexts({
+      threads: deps.auditThreads,
+      logger,
+    }),
   });
   const followUps = createConversationFollowUpService({
     authorization,

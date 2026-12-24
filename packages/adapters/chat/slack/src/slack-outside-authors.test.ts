@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type AuditAuthorKind,
   conversationIdSchema,
   conversationRuntimeIdSchema,
   conversationTopicIdSchema,
@@ -9,6 +10,7 @@ import {
 import {
   type ConversationThreadReader,
   type ConversationToolTurn,
+  createAuditThreadPostTexts,
   createConversationReadTools,
   createThreadPostTexts,
   READ_TOOL_DATA_NOTE,
@@ -16,7 +18,10 @@ import {
 import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
 import { createSlackAudience } from "./slack-audience.ts";
 import { createSlackBotApi } from "./slack-config-api.ts";
-import { createSlackThreadReader } from "./slack-thread-reader.ts";
+import {
+  createSlackAuditThreadReader,
+  createSlackThreadReader,
+} from "./slack-thread-reader.ts";
 import { fakeSlackValue } from "./testing/slack-fakes.ts";
 
 // One thread with posts by everyone who may write in a channel, over the
@@ -74,6 +79,10 @@ function world() {
   };
   const threads = createSlackThreadReader(readerDeps);
   const postTexts = createThreadPostTexts({ threads, logger });
+  const auditPostTexts = createAuditThreadPostTexts({
+    threads: createSlackAuditThreadReader(readerDeps),
+    logger,
+  });
   const asked = (channelId: string) => ({
     workspaceId: "w-1",
     agentId: "agent-1",
@@ -91,6 +100,10 @@ function world() {
     /** What the console's usual screens show of the same posts. */
     console: async (channelId: string) => [
       ...(await postTexts.texts(asked(channelId))).values(),
+    ],
+    /** What an audit read shows of them. */
+    audit: async (channelId: string) => [
+      ...(await auditPostTexts.texts(asked(channelId))).values(),
     ],
   };
 }
@@ -186,5 +199,77 @@ describe("a thread people outside the company write in", () => {
 
   test("the usual console screens show a member's posts alone, and nothing of a shared channel", async () => {
     await expectConsoleUnchanged(world());
+  });
+
+  test("an audit read shows every post with who wrote it, a shared channel's too, and one Slack will not tell as unconfirmed", async () => {
+    const { audit } = world();
+    const post = (user: string, authorKind: AuditAuthorKind) => ({
+      state: "read" as const,
+      text: wordsOf(user),
+      authorKind,
+    });
+    const everyone = [
+      post("U0MEMBER", "member"),
+      post("U0GUEST", "guest"),
+      post("U0ELSEWHERE", "external"),
+      post("U0UNTOLD", "unconfirmed"),
+    ];
+    expect(await audit(INSIDE)).toEqual(everyone);
+    expect(await audit(SHARED)).toEqual(everyone);
+  });
+
+  test("an audit read changes nothing of what the model or the usual screens are given next", async () => {
+    const mixed = world();
+    await mixed.audit(INSIDE);
+    await mixed.audit(SHARED);
+    await expectModelUnchanged(mixed);
+    await expectConsoleUnchanged(mixed);
+  });
+
+  test("Slack asking to wait before it says who wrote a post costs no text: that author and the rest are unconfirmed, and Slack is asked no more", async () => {
+    const { slack, audit } = world();
+    slack.rateLimit("users.info", 30, 1, 1);
+    expect(await audit(INSIDE)).toMatchObject([
+      { text: wordsOf("U0MEMBER"), authorKind: "member" },
+      { text: wordsOf("U0GUEST"), authorKind: "unconfirmed" },
+      { text: wordsOf("U0ELSEWHERE"), authorKind: "unconfirmed" },
+      { text: wordsOf("U0UNTOLD"), authorKind: "unconfirmed" },
+    ]);
+    expect(
+      slack.calls.filter(({ method }) => method === "users.info"),
+    ).toHaveLength(2);
+  });
+
+  test("a channel the app was taken out of has no text for an audit read either, and it says why", async () => {
+    const { slack, audit } = world();
+    slack.failures.set("conversations.replies", "not_in_channel");
+    expect(await audit(INSIDE)).toEqual(
+      PEOPLE.map(() => ({ state: "unavailable", why: "no_access" })),
+    );
+  });
+
+  test("an audit read shows what was posted through an app as its user's, unconfirmed while Slack will not say whose the bot is, and no bot's own", async () => {
+    const { slack, audit } = world();
+    slack.threads.set(`${INSIDE}/${TS}`, [
+      { ts: postTs(0), user: "U0GUEST", botId: "B0MIXED", text: "by an app" },
+      { ts: postTs(1), botId: "B0MIXED", text: "the agent's own" },
+      { ts: postTs(2), text: "by nobody named" },
+    ]);
+    expect(await audit(INSIDE)).toEqual([
+      { state: "read", text: "by an app", authorKind: "guest" },
+      { state: "deleted" },
+      { state: "read", text: "by nobody named", authorKind: "unconfirmed" },
+      { state: "deleted" },
+    ]);
+    const asked = world();
+    asked.slack.threads.set(`${INSIDE}/${TS}`, [
+      { ts: postTs(0), user: "U0GUEST", botId: "B0MIXED", text: "by an app" },
+    ]);
+    asked.slack.failures.set("bots.info", "fatal_error");
+    expect((await asked.audit(INSIDE))[0]).toEqual({
+      state: "read",
+      text: "by an app",
+      authorKind: "unconfirmed",
+    });
   });
 });

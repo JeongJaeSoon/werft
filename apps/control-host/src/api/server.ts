@@ -156,7 +156,6 @@ import {
   createSkillRepositoryService,
   createSkillService,
   createTaskClose,
-  createThreadPostTexts,
   createTimelineService,
   createUsageService,
   createWerftMcpServer,
@@ -725,6 +724,7 @@ const {
   welcome: slackWelcome,
   startChannels: slackStartChannels,
   threads: slackThreads,
+  auditThreads: slackAuditThreads,
 } = wireSlackBot({
   ...slackReads,
   bindings: surfaceBindingStore,
@@ -835,8 +835,10 @@ const conversationConsole = conversationConsoleRoutes({
   authorization,
   agents: agentStore,
   catalog,
-  postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
+  threads: slackThreads,
+  auditThreads: slackAuditThreads,
   stoppedWaits,
+  logger,
 });
 const agentSettings = agentSettingRoutes({
   db,

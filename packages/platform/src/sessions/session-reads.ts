@@ -645,6 +645,7 @@ export function sessionReads(
               // agent's own words, which the setting does not cover.
               message: hidden ? "" : (kept?.message ?? turn.message),
               message_hidden: hidden,
+              author_kind: hidden ? null : (kept?.author_kind ?? null),
               answer: kept?.answer ?? null,
               answer_archived: kept?.answer_archived ?? false,
               tools: tools.get(turn.turn_id) ?? [],
