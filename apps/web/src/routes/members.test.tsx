@@ -69,8 +69,8 @@ const CHANGE_TO = { admin: "어드민으로 올리기", member: "구성원으로
 
 /** Opens a row's ⋯ menu and returns it. */
 async function menuOf(user: User, name: string) {
-  await user.click(await screen.findByRole("button", { name: `${name} 메뉴` }));
-  return screen.findByRole("menu", { name: `${name} 메뉴` });
+  await user.click(await screen.findByRole("button", { name: `${name} 관리` }));
+  return screen.findByRole("menu", { name: `${name} 관리` });
 }
 
 /** Opens a row's ⋯ menu and chooses one of its items. */
@@ -140,7 +140,7 @@ function descriptionOf(element: HTMLElement) {
 function rowOf(name: string) {
   // Also while a dialog hides the page from the accessibility tree.
   return screen
-    .getByRole("button", { name: `${name} 메뉴`, hidden: true })
+    .getByRole("button", { name: `${name} 관리`, hidden: true })
     .closest("tr") as HTMLElement;
 }
 
@@ -263,8 +263,9 @@ describe("구성원 화면", () => {
     const mateRow = rowOf("Mate");
     // The time is written twice: a phone shows its shorter form.
     const seen = "10월 20일 18:0010월 20일";
+    // Without a photo, the person's letters stand before the name.
     expect(cellsOf(mateRow).map(cellText).slice(0, 5)).toEqual([
-      "Mate",
+      "MAMate",
       "활성",
       "mate@example.com",
       "문서 팀, 플랫폼 팀",
@@ -290,8 +291,6 @@ describe("구성원 화면", () => {
       undefined,
       "true",
     ]);
-    // No initials mark beside the name.
-    expect(mateRow.querySelector("[data-slot=avatar]") === null).toBe(true);
     expect(["Owner", "Mate", "Adm"].map(badgeIn)).toEqual([
       "프라이머리 오너",
       null,
@@ -324,14 +323,14 @@ describe("구성원 화면", () => {
         ),
       ...noInvites,
     });
-    await screen.findByRole("button", { name: "Mate 메뉴" });
+    await screen.findByRole("button", { name: "Mate 관리" });
     const goneRow = rowOf("Gone");
     // A click on the row opens nothing; every action is in its ⋯ menu.
     expect(
       within(goneRow)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Gone 메뉴"]);
+    ).toEqual(["Gone 관리"]);
     const user = await setupUser();
     await user.click(within(goneRow).getByText("gone@example.com"));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -359,7 +358,7 @@ describe("구성원 화면", () => {
       ...noInvites,
     });
     const region = await screen.findByRole("table", { name: "구성원 표" });
-    await screen.findByRole("button", { name: "Mate 메뉴" });
+    await screen.findByRole("button", { name: "Mate 관리" });
     expect(within(region).queryByRole("combobox")).toBeNull();
     expect(within(region).queryByRole("button", { name: /삭제/ })).toBeNull();
   });
@@ -806,7 +805,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
     const calls: string[] = [];
     renderAt("/members", routes(calls));
     const user = await setupUser();
-    const name = await screen.findByRole("button", { name: "Mate 메뉴" });
+    const name = await screen.findByRole("button", { name: "Mate 관리" });
     await askRole(user, "Mate", "admin");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -821,7 +820,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
     const calls: string[] = [];
     renderAt("/members", routes(calls));
     const user = await setupUser();
-    const name = await screen.findByRole("button", { name: "Mate 메뉴" });
+    const name = await screen.findByRole("button", { name: "Mate 관리" });
     await changeRole(user, "Mate", "admin");
     await waitFor(() => expect(calls).toEqual(["PATCH"]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -890,7 +889,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
         json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
       ...noInvites,
     });
-    const button = await screen.findByRole("button", { name: "Owner 메뉴" });
+    const button = await screen.findByRole("button", { name: "Owner 관리" });
     expect(button.getAttribute("aria-haspopup")).toBe("menu");
     expect(within(rowOf("Owner")).getByText("(나)")).toBeDefined();
     expect(within(rowOf("Mate")).queryByText("(나)")).toBeNull();
@@ -989,7 +988,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
     await waitFor(() =>
       expect(
         document.activeElement ===
-          screen.getByRole("button", { name: "Boss 메뉴" }),
+          screen.getByRole("button", { name: "Boss 관리" }),
       ).toBe(true),
     );
   });
@@ -1037,8 +1036,8 @@ function screenReads(calls: readonly { path: string; search: string }[]) {
 
 function rowNames() {
   return screen
-    .getAllByRole("button", { name: / 메뉴$/ })
-    .map((button) => button.getAttribute("aria-label")?.replace(/ 메뉴$/, ""));
+    .getAllByRole("button", { name: / 관리$/ })
+    .map((button) => button.getAttribute("aria-label")?.replace(/ 관리$/, ""));
 }
 
 const crowd = Array.from({ length: 5 }, (_, index) =>
@@ -1065,7 +1064,7 @@ describe("구성원 페이지와 서버 검색", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Person 1 메뉴" });
+    await screen.findByRole("button", { name: "Person 1 관리" });
     expect(rowNames()).toEqual(["Person 0", "Person 1"]);
     expect(screenReads(api.calls)).toEqual([""]);
 
@@ -1079,7 +1078,7 @@ describe("구성원 페이지와 서버 검색", () => {
     // A second Enter while the page is on its way asks for nothing more.
     await user.keyboard("{Enter}");
     release();
-    await screen.findByRole("button", { name: "Person 3 메뉴" });
+    await screen.findByRole("button", { name: "Person 3 관리" });
     expect(rowNames()).toEqual([
       "Person 0",
       "Person 1",
@@ -1090,7 +1089,7 @@ describe("구성원 페이지와 서버 검색", () => {
     expect(document.activeElement === more).toBe(true);
 
     await user.keyboard("{Enter}");
-    const first = await screen.findByRole("button", { name: "Person 4 메뉴" });
+    const first = await screen.findByRole("button", { name: "Person 4 관리" });
     expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
     // The button went with the last page; the keyboard lands on its row.
     await waitFor(() => expect(document.activeElement === first).toBe(true));
@@ -1147,7 +1146,7 @@ describe("구성원 페이지와 서버 검색", () => {
       expect(rowOf("Person 0").getAttribute("data-disabled")).toBe("true"),
     );
     expect(more.hasAttribute("aria-disabled")).toBe(false);
-    expect(screen.queryByRole("button", { name: "Person 2 메뉴" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Person 2 관리" })).toBeNull();
   });
 
   test("구성원을 바꾼 뒤 다시 읽기가 실패하면 더 보기 대신 다시 시도만 보인다", async () => {
@@ -1205,7 +1204,7 @@ describe("구성원 페이지와 서버 검색", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     const box = screen.getByRole("searchbox");
     await user.type(box, "Person");
     await waitFor(() => expect(screenReads(api.calls)).toContain("?q=Person"));
@@ -1246,7 +1245,7 @@ describe("구성원 페이지와 서버 검색", () => {
 
     failing = false;
     await user.click(within(alert).getByRole("button", { name: "다시 시도" }));
-    await screen.findByRole("button", { name: "Person 3 메뉴" });
+    await screen.findByRole("button", { name: "Person 3 관리" });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screenReads(api.calls)).toEqual(["", "?cursor=2", "?cursor=2"]);
   });
@@ -1271,7 +1270,7 @@ describe("구성원 페이지와 서버 검색", () => {
     await screen.findByRole("alert");
     failing = false;
     await user.keyboard("{Enter}");
-    await screen.findByRole("button", { name: "Person 3 메뉴" });
+    await screen.findByRole("button", { name: "Person 3 관리" });
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(document.activeElement === more).toBe(true);
     expect(screenReads(api.calls)).toEqual(["", "?cursor=2", "?cursor=2"]);
@@ -1284,9 +1283,9 @@ describe("구성원 페이지와 서버 검색", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     await user.click(screen.getByRole("button", { name: "더 보기" }));
-    await screen.findByRole("button", { name: "Gone 메뉴" });
+    await screen.findByRole("button", { name: "Gone 관리" });
 
     const box = screen.getByRole("searchbox", {
       name: "이름이나 이메일로 찾기",
@@ -1296,7 +1295,7 @@ describe("구성원 페이지와 서버 검색", () => {
     // The loaded rows are not filtered in the browser: the server answers.
     expect(screenReads(api.calls)).toEqual(["", "?cursor=2", "?q=PERSON"]);
     await user.click(screen.getByRole("button", { name: "더 보기" }));
-    await screen.findByRole("button", { name: "Person 3 메뉴" });
+    await screen.findByRole("button", { name: "Person 3 관리" });
     expect(screenReads(api.calls).at(-1)).toBe("?q=PERSON&cursor=2");
 
     await user.clear(box);
@@ -1344,7 +1343,7 @@ describe("구성원 페이지와 서버 검색", () => {
       reason: undefined,
     });
     await user.click(screen.getByRole("button", { name: "더 보기" }));
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     expect(await disableOf(user, "Boss")).toEqual({
       refused: false,
       reason: undefined,
@@ -1358,7 +1357,7 @@ describe("구성원 페이지와 서버 검색", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     await user.type(screen.getByRole("searchbox"), "boss");
     await waitFor(() => expect(rowNames()).toEqual(["Boss"]));
     expect(await disableOf(user, "Boss")).toEqual({
@@ -1418,7 +1417,7 @@ describe("구성원 페이지와 서버 검색", () => {
     await waitFor(() =>
       expect(
         document.activeElement ===
-          screen.getByRole("button", { name: "Mate 메뉴" }),
+          screen.getByRole("button", { name: "Mate 관리" }),
       ).toBe(true),
     );
     expect(await itemsOf(user, "Mate")).toEqual([
@@ -1437,7 +1436,7 @@ describe("구성원 페이지와 서버 검색", () => {
         apiError(409, "MEMBER_DISABLED", "The membership is disabled"),
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Mate 메뉴" });
+    await screen.findByRole("button", { name: "Mate 관리" });
     const reads = () =>
       api.calls.filter(
         (call) => call.method === "GET" && call.path === "/v1/members",
@@ -1473,7 +1472,7 @@ describe("구성원 · 팀 탭", () => {
           ],
         }),
     });
-    await screen.findByRole("button", { name: "Mate 메뉴" });
+    await screen.findByRole("button", { name: "Mate 관리" });
     const invites = await screen.findByRole("link", {
       name: "초대 기다리는 초대 1개",
     });
@@ -1512,7 +1511,7 @@ describe("구성원 · 팀 탭", () => {
       await screen.findByRole("button", { name: "구성원 초대" }),
     ).toBeDefined();
     expect(
-      await screen.findByRole("button", { name: "Owner 메뉴" }),
+      await screen.findByRole("button", { name: "Owner 관리" }),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
       true,
@@ -1526,7 +1525,7 @@ describe("구성원 · 팀 탭", () => {
         json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
       "GET /v1/invites": () => apiError(500, "INTERNAL", "boom"),
     });
-    await screen.findByRole("button", { name: "Mate 메뉴" });
+    await screen.findByRole("button", { name: "Mate 관리" });
     await waitFor(() =>
       expect(api.calls.some((c) => c.path === "/v1/invites")).toBe(true),
     );
@@ -1545,7 +1544,7 @@ describe("구성원 · 팀 탭", () => {
           : json(200, memberPage({ items: [owner], next_cursor: null })),
       ...noInvites,
     });
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     const retry = await screen.findByRole("button", { name: "다시 시도" });
     expect(screen.queryByRole("button", { name: "구성원 초대" }) === null).toBe(
       true,
@@ -1699,7 +1698,7 @@ describe("역할로 보기", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Adm 메뉴" });
+    await screen.findByRole("button", { name: "Adm 관리" });
     expect(
       within(screen.getByRole("combobox", { name: "역할" }))
         .getAllByRole("option")
@@ -1730,7 +1729,7 @@ describe("역할로 보기", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Adm 메뉴" });
+    await screen.findByRole("button", { name: "Adm 관리" });
     await pick(user, "구성원");
     expect(
       await screen.findByText("구성원 역할인 사람이 없습니다."),
@@ -1753,14 +1752,14 @@ describe("역할로 보기", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     await pick(user, "구성원");
     expect(
       await screen.findByText("구성원 역할인 사람이 없습니다."),
     ).toBeDefined();
     await user.click(screen.getByRole("button", { name: "더 보기" }));
     expect(
-      await screen.findByRole("button", { name: "Mate 메뉴" }),
+      await screen.findByRole("button", { name: "Mate 관리" }),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
   });
@@ -1791,11 +1790,11 @@ describe("역할로 보기", () => {
         },
       });
       const user = await setupUser();
-      await screen.findByRole("button", { name: "Mate 메뉴" });
+      await screen.findByRole("button", { name: "Mate 관리" });
       await pick(user, "구성원");
       await changeRole(user, "Mate", "admin");
       await waitFor(() =>
-        expect(screen.queryByRole("button", { name: "Mate 메뉴" })).toBeNull(),
+        expect(screen.queryByRole("button", { name: "Mate 관리" })).toBeNull(),
       );
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await waitFor(() =>
@@ -1826,7 +1825,7 @@ describe("역할로 보기", () => {
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Owner 메뉴" });
+    await screen.findByRole("button", { name: "Owner 관리" });
     await pick(user, "구성원");
     const more = screen.getByRole("button", { name: "더 보기" });
     const scope = more.parentElement;

@@ -54,9 +54,8 @@ const MY_TEAMS_HINT =
 const AT = "2026-10-11T00:00:00.000Z";
 // A clock in the year of AT: a date of another year is written with its year.
 const SAME_YEAR = new Date("2026-10-31T00:00:00.000Z");
-const TEAMS_INTRO =
-  "팀은 사람 묶음입니다. 에이전트의 담당 팀이나 관리자로 지정해 함께 관리하고 씁니다.";
-const MEMBERS_DESCRIPTION = "워크스페이스에 속한 사람과 역할입니다.";
+const PAGE_DESCRIPTION =
+  "워크스페이스의 사람과 팀입니다. 에이전트는 팀이 맡습니다.";
 const MEMBERS_WITHHELD = "구성원 초대와 관리는 워크스페이스 어드민이 합니다.";
 
 const mate: MemberView = {
@@ -579,10 +578,6 @@ describe("팀 화면", () => {
     const box = await screen.findByRole("searchbox", {
       name: "이름으로 팀 찾기",
     });
-    // The phone toolbar keeps its one row: only the agents list stacks it.
-    const end = document.querySelector("[data-slot=list-toolbar-end]");
-    expect(end).not.toBeNull();
-    expect(end?.className).not.toContain("flex-col");
     await user.type(box, "결제");
     await waitFor(() =>
       expect(api.calls.some((c) => c.search.startsWith("?q="))).toBe(true),
@@ -594,21 +589,13 @@ describe("팀 화면", () => {
     }
   });
 
-  test("팀 페이지 머리말은 팀 탭과 같은 팀 설명이고, 구성원 탭의 설명이 아니다", async () => {
-    const server = teamServer();
-    renderAt(`/members/teams/${TEAM_ID}`, server.routes);
-    await screen.findByRole("heading", { level: 2, name: "결제팀" });
-    expect(screen.getByText(TEAMS_INTRO)).toBeDefined();
-    expect(screen.queryByText(MEMBERS_DESCRIPTION)).toBeNull();
-  });
-
-  test("관리 권한이 없는 구성원에게도 팀 목록과 팀 상세의 머리말은 팀 설명 한 줄이다", async () => {
+  test("관리 권한이 없는 구성원에게도 팀 목록과 팀 상세의 머리말은 화면 설명 한 줄이다", async () => {
     const list = renderAt("/members/teams", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     expect(await screen.findByText("아직 속한 팀이 없습니다.")).toBeDefined();
-    expect(screen.getByText(TEAMS_INTRO)).toBeDefined();
+    expect(screen.getByText(PAGE_DESCRIPTION)).toBeDefined();
     expect(screen.queryByText(MEMBERS_WITHHELD)).toBeNull();
     list.container.remove();
 
@@ -618,14 +605,17 @@ describe("팀 화면", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     await screen.findByRole("heading", { level: 2, name: "결제팀" });
-    expect(screen.getByText(TEAMS_INTRO)).toBeDefined();
+    expect(screen.getByText(PAGE_DESCRIPTION)).toBeDefined();
     expect(screen.queryByText(MEMBERS_WITHHELD)).toBeNull();
   });
 
   test("/members/teams 로 시작할 뿐인 경로는 팀 페이지로 읽지 않는다", async () => {
-    renderAt("/members/teams-x", teamServer().routes);
-    expect(await screen.findByText(MEMBERS_DESCRIPTION)).toBeDefined();
-    expect(screen.queryByText(TEAMS_INTRO)).toBeNull();
+    renderAt("/members/teams-x", {
+      ...teamServer().routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    expect(await screen.findByText(MEMBERS_WITHHELD)).toBeDefined();
+    expect(screen.queryByText(PAGE_DESCRIPTION)).toBeNull();
   });
 
   test("팀 이름 칸은 페이지에 없고, 이름 줄의 [변경]이 이름 바꾸기 대화상자를 연다", async () => {
@@ -962,7 +952,12 @@ describe("팀 화면", () => {
     ).toEqual(["이름", "상태", "이메일", "추가한 날"]);
     expect(
       cellTexts(within(table).getAllByRole("row")[1] as HTMLElement),
-    ).toEqual(["Mate", "활성", "mate@example.com", "10월 11일 09:0010월 11일"]);
+    ).toEqual([
+      "MAMate",
+      "활성",
+      "mate@example.com",
+      "10월 11일 09:0010월 11일",
+    ]);
     // Neither a manager nor in the team: not told which agents it has.
     expect(screen.queryByRole("region", { name: "맡은 에이전트" })).toBeNull();
     expect(api.calls.some((c) => c.path === "/v1/agents")).toBe(false);
@@ -1020,7 +1015,7 @@ describe("팀 화면", () => {
       "이 화면을 볼 권한이 없습니다",
     );
     expect(
-      screen.getByRole("heading", { level: 1, name: "구성원" }),
+      screen.getByRole("heading", { level: 1, name: "구성원·팀" }),
     ).toBeDefined();
     expect(screen.getByRole("heading", { level: 2, name: "팀" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "팀 목록" })).toBeNull();
@@ -1225,11 +1220,11 @@ describe("팀 화면", () => {
     }
     // One line per cell, as on 구성원; only a lead has a badge by the name.
     expect(cellTexts(mateRow)).toEqual([
-      "Mate",
+      "MAMate",
       "활성",
       "mate@example.com",
       "10월 11일 09:0010월 11일",
-      "",
+      "관리",
     ]);
     expect(within(mateRow).queryByRole("combobox")).toBeNull();
     // The row's only button is its ⋯ menu.
@@ -1237,7 +1232,7 @@ describe("팀 화면", () => {
       within(mateRow)
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["Mate 메뉴"]);
+    ).toEqual(["Mate 관리"]);
     const filter = screen.getByRole("group", { name: "팀 역할로 보기" });
     expect(
       within(filter)
@@ -1384,9 +1379,9 @@ describe("팀 화면", () => {
 
     const removeMate = async () => {
       await user.click(
-        await screen.findByRole("button", { name: "Mate 메뉴" }),
+        await screen.findByRole("button", { name: "Mate 관리" }),
       );
-      const menu = await screen.findByRole("menu", { name: "Mate 메뉴" });
+      const menu = await screen.findByRole("menu", { name: "Mate 관리" });
       await user.click(
         within(menu).getByRole("menuitem", { name: "Mate님을 팀에서 제외" }),
       );
@@ -1486,14 +1481,14 @@ describe("팀 화면", () => {
       .getAllByRole("row")
       .find((row) => row.textContent?.includes("Mate"))
       ?.querySelector("[data-slot=badge]")?.textContent ?? null;
-  const menuButton = () => screen.findByRole("button", { name: "Mate 메뉴" });
+  const menuButton = () => screen.findByRole("button", { name: "Mate 관리" });
   /** Opens Mate's ⋯ menu and picks the item named `name`. */
   const choose = async (
     user: Awaited<ReturnType<typeof setupUser>>,
     name: string,
   ) => {
     await user.click(await menuButton());
-    const menu = await screen.findByRole("menu", { name: "Mate 메뉴" });
+    const menu = await screen.findByRole("menu", { name: "Mate 관리" });
     await user.click(within(menu).getByRole("menuitem", { name }));
   };
   const rolePatches = (api: { calls: { method: string; body?: unknown }[] }) =>
@@ -1508,7 +1503,7 @@ describe("팀 화면", () => {
     // The menu offers the other role and removal, nothing else.
     await user.click(await menuButton());
     expect(
-      within(await screen.findByRole("menu", { name: "Mate 메뉴" }))
+      within(await screen.findByRole("menu", { name: "Mate 관리" }))
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
     ).toEqual(["리드로 바꾸기", "제외"]);
@@ -1613,7 +1608,7 @@ describe("팀 화면", () => {
         }),
     });
     const user = await setupUser();
-    const other = await screen.findByRole("button", { name: "Owner 메뉴" });
+    const other = await screen.findByRole("button", { name: "Owner 관리" });
     await choose(user, "구성원으로 바꾸기");
     await waitFor(() => expect(rolePatches(api)).toHaveLength(1));
     await waitFor(() =>
@@ -1625,7 +1620,7 @@ describe("팀 화면", () => {
     await waitFor(() =>
       expect(
         screen
-          .getByRole("button", { name: "Owner 메뉴" })
+          .getByRole("button", { name: "Owner 관리" })
           .hasAttribute("aria-disabled"),
       ).toBe(false),
     );
@@ -1666,12 +1661,11 @@ describe("팀 화면", () => {
     expect(
       inactiveRow.querySelector("[data-slot=table-summary]")?.textContent,
     ).toBe(`정지됨·${owner.email}`);
-    expect(cellTexts(activeRow)[0]).toBe("Mate");
-    expect(table.querySelector('[data-slot="avatar"]')).toBeNull();
+    expect(cellTexts(activeRow)[0]).toBe("MAMate");
     // The server refuses both changes on a disabled member: its ⋯ is there,
     // named and focusable, but inert.
     const inert = within(inactiveRow).getByRole("button", {
-      name: "Owner 메뉴",
+      name: "Owner 관리",
     }) as HTMLButtonElement;
     expect(inert.getAttribute("aria-disabled")).toBe("true");
     expect(inert.disabled).toBe(false);
@@ -1683,11 +1677,11 @@ describe("팀 화면", () => {
     await user.keyboard(" ");
     expect(screen.queryByRole("menu")).toBeNull();
     // The active row's ⋯ opens.
-    const active = within(activeRow).getByRole("button", { name: "Mate 메뉴" });
+    const active = within(activeRow).getByRole("button", { name: "Mate 관리" });
     expect(active.hasAttribute("aria-disabled")).toBe(false);
     await user.click(active);
     expect(
-      (await screen.findByRole("menu", { name: "Mate 메뉴" })) === null,
+      (await screen.findByRole("menu", { name: "Mate 관리" })) === null,
     ).toBe(false);
     expect(api.calls.some((c) => c.method !== "GET")).toBe(false);
   });

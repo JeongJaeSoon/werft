@@ -1,7 +1,5 @@
 export const teamsKo = {
   "teams.title": "팀",
-  "teams.intro":
-    "팀은 사람 묶음입니다. 에이전트의 담당 팀이나 관리자로 지정해 함께 관리하고 씁니다.",
   "teams.name": "팀 이름",
   "teams.create": "팀 만들기",
   "teams.createDescription":
@@ -137,8 +135,6 @@ export const teamsKo = {
 
 export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.title": "Teams",
-  "teams.intro":
-    "A team is a group of people. Assign it as an agent's responsible team or admin to manage and use that agent together.",
   "teams.name": "Team name",
   "teams.create": "Create team",
   "teams.createDescription":
@@ -276,8 +272,6 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
 
 export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.title": "チーム",
-  "teams.intro":
-    "チームはメンバーのグループです。エージェントの担当チームや管理者に指定して、一緒に管理・利用します。",
   "teams.name": "チーム名",
   "teams.create": "チームを作成",
   "teams.createDescription":

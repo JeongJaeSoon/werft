@@ -45,6 +45,7 @@ import {
   RowAction,
   RowMenu,
   RowMenuItem,
+  SearchInput,
   SegmentedControl,
   SegmentedControlItem,
   SettingRow,
@@ -132,9 +133,7 @@ export function TeamsScreen() {
 
   if (!manages) return <MyTeams showEmpty />;
 
-  // Creating a team is the page head's button (TeamCreateButton). The intro
-  // is the page's description line, so the tab opens on the search box like
-  // the 구성원 tab does.
+  // Creating a team is the page head's button (TeamCreateButton).
   const listEmpty =
     !teams.isPending && !teams.error && items.length === 0 && query === "";
   const section = (
@@ -145,19 +144,19 @@ export function TeamsScreen() {
           : "flex min-w-0 flex-col gap-4"
       }
     >
+      <Text variant="sub">{t("teams.membersHint")}</Text>
       {isApiError(teams.error, "FORBIDDEN") || listEmpty ? null : (
-        <ListToolbar
-          filter={null}
-          search={{
-            ref: search,
-            type: "search",
-            "aria-label": t("teams.listSearch"),
-            placeholder: t("teams.listSearch"),
-            maxLength: SEARCH_MAX,
-            value: query,
-            onChange: (event) => setQuery(event.target.value),
-          }}
-        />
+        <div className="flex">
+          <SearchInput
+            ref={search}
+            type="search"
+            aria-label={t("teams.listSearch")}
+            placeholder={t("teams.listSearch")}
+            maxLength={SEARCH_MAX}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
       )}
       {teams.isPending ? (
         <StatusScreen kind="loading" />
@@ -903,9 +902,11 @@ function TeamMembers({
                     {manages && (
                       <TableCell variant="actions" keepOnPhone={true}>
                         {/* The server refuses a role change or a removal on a
-                            suspended member: its ⋯ stays, named and
+                            suspended member: its button stays, named and
                             focusable, but does not open. */}
                         <RowMenu
+                          row
+                          text={t("members.column.actions")}
                           label={t("members.menuFor", { name })}
                           disabled={inactive || busy}
                         >

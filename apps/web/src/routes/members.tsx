@@ -157,13 +157,9 @@ function MembersPage() {
   // agents page.
   return (
     <Page
-      title={t("members.title")}
+      title={t("nav.members")}
       description={t(
-        onTeams
-          ? "teams.intro"
-          : manages
-            ? "members.description"
-            : "members.withheld",
+        onTeams || manages ? "members.description" : "members.withheld",
       )}
       actions={
         path === "/members" || onInvites ? (
@@ -622,6 +618,8 @@ function MemberTable({
                 </TableCell>
                 <TableCell variant="actions" keepOnPhone={true}>
                   <RowMenu
+                    row
+                    text={t("members.column.actions")}
                     label={t("members.menuFor", { name: member.display_name })}
                     disabled={busy}
                   >

@@ -385,7 +385,7 @@ describe("app shell", () => {
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await within(nav).findByRole("link", { name: "에이전트 관리" });
     expect(within(nav).queryByRole("link", { name: "구성원·팀" })).toBeNull();
-    await screen.findByRole("heading", { level: 1, name: "구성원" });
+    await screen.findByRole("heading", { level: 1, name: "구성원·팀" });
     expect(trails()).toHaveLength(0);
   });
 

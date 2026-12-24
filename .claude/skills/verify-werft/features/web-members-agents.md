@@ -10,7 +10,7 @@ admin은 웹 콘솔 `/members`에서 초대 대화상자로 링크를 만들어 
 - `invite-signed-in` 이미 로그인한 브라우저로 링크를 열면 "이미 이 워크스페이스의 구성원입니다" 안내와 "워크스페이스로 가기"·"로그아웃하고 다른 계정으로 수락".
 - `invite-used` / `invite-expired` / `invite-invalid` 이미 쓴 링크로 수락하면 "이미 수락한 초대입니다"(본문 "이 초대는 이미 쓰였습니다. 수락한 계정으로 로그인하세요.", 링크 "로그인 화면으로"), 회수했거나 만료된 링크는 "쓸 수 없는 초대입니다"(본문 "만료됐거나 회수된 초대입니다. …"). 둘 다 비밀번호 단계에서 제출한 뒤에 나온다. 모양이 틀린 token은 열자마자 "초대 링크가 올바르지 않습니다". 세 화면 모두 "로그인 화면으로" 링크가 있고 누르면 `/login`으로 간다.
 - `member-forbidden` member로 `/members`를 열면 제목 "구성원"과 "구성원 초대와 관리는 워크스페이스 어드민이 합니다."만 보인다. 목록을 묻지 않아 서버 403도, 초대 버튼도 없다. 사이드바에도 "구성원"이 없다.
-- `role-change` 행 메뉴(`aria-label` "<이름> 메뉴")의 "어드민으로 올리기"(어드민이면 "구성원으로 내리기")가 확인 대화상자를 연다. 같은 이름의 단추를 눌러야 PATCH한다 → "<이름>의 역할을 바꿨습니다. 지금 역할은 <역할>입니다." 자기 자신의 역할은 "자기 자신의 역할은 바꿀 수 없습니다."로, 하나뿐인 admin의 역할은 "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요."로 막힌다.
+- `role-change` 행의 [관리] 메뉴(`aria-label` "<이름> 관리")의 "어드민으로 올리기"(어드민이면 "구성원으로 내리기")가 확인 대화상자를 연다. 같은 이름의 단추를 눌러야 PATCH한다 → "<이름>의 역할을 바꿨습니다. 지금 역할은 <역할>입니다." 자기 자신의 역할은 "자기 자신의 역할은 바꿀 수 없습니다."로, 하나뿐인 admin의 역할은 "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요."로 막힌다.
 - `disable` 행 메뉴의 "비활성화"는 확인 대화상자 "<이름> 계정을 비활성화할까요?"를 거친다 → "<이름> 계정을 비활성화했습니다." 비활성화된 사람의 cookie 세션은 바로 끊긴다(`ap_web`이 401). "다시 활성화"는 바로 된다 → "… 다시 활성화했습니다. 이제 다시 로그인할 수 있습니다."
 - `agent-create` `/agents/new`(`?new-agent.step=name|job|preview|channels`). ① "이름": 이름·식별자(이름에서 채워진다)·설명(선택)·담당 팀(select), "다음". 담당 팀은 필수다. 고를 수 있는 팀은 admin에게는 모든 팀, member에게는 자기가 든 팀(`GET /v1/my-teams`)이다. 하나뿐이면 저절로 골라지고, 둘 이상이면 비어 있어 "다음"이 "담당 팀을 고르세요."로 멈춘다. 없으면 폼 대신 member에게 "속한 팀이 없어 에이전트를 만들 수 없습니다. …", admin에게 "팀이 없어 … 팀 화면에서 먼저 팀을 만드세요."(링크 "팀으로")만 보인다. ② "하는 일": 모델 연결(select, 로컬 스택은 `fake-messages · anthropic`)·모델(select, 처음은 "모델을 고르세요", 로컬 스택은 `claude-sonnet-5`)·답변 언어(select, "사용자 언어 따라가기"·한국어·English·日本語), "저장하고 시험하기"(여기서 `POST /v1/agents`. 첫 설정(release)이 만들어지지만 게시 전이라 아직 쓰지 않는다: `active_release_id`가 null이고 옆 요약의 상태가 "미게시"다. 이후 나가도 에이전트는 남는다). ③ "시험": 미리보기 세션으로 써 보고 "게시"를 누르면 확인 대화상자 "이 에이전트를 게시할까요?"를 거쳐 그 설정이 지금 설정이 된다("나중에 게시"는 `/agents/<id>`로 간다). ④ "채널 연결": "Slack 앱" 구역의 "Slack 앱 만들고 설치". 워크스페이스에 App Configuration Token이 없으면 "… 앱을 만들 수 없습니다."가 보인다. 그 뒤에 admin에게는 "앱 연동 > Slack에서 토큰 등록"이, member에게는 "오너나 어드민에게 토큰 등록을 요청하세요."가 붙는다. "나중에 하기"는 `/agents/<id>`로 간다. admin·member 모두 만든다(`me.permissions`의 `agent.create`).
 - `agent-save` 상세의 "설정" 탭(`?tab=settings`)에서 "상세 설정 편집"을 누르고 고쳐 "저장"한다. 이름·설명만 바꾸면 바로 반영되고 새 버전은 생기지 않는다("이름과 설명을 저장했습니다. …"). 모델·답변 언어 같은 실행 값을 바꾸면 새 버전과 release가 만들어져 바로 그 설정을 쓴다: "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다. 카드는 버전 N입니다." 쓰지 못하면 "저장했습니다 — 버전 N. 지금 설정으로 쓰지 못했습니다: <이유>", "저장만 하고 시험하기"가 실패하면 "저장했습니다 — 버전 N. 이 설정으로는 시험할 수 없습니다: <이유>".
@@ -46,13 +46,13 @@ node $U <run id> login member                  # 같은 비밀번호로 API 로�
 역할 변경·비활성은 owner 화면에서 몬다. 확인 대화상자 둘이 동시에 열리지 않도록 하나씩 끝낸다(`click`은 `el.click()`이라 열린 modal 뒤의 버튼도 누른다).
 
 ```sh
-node $B <run id> click '[aria-label="Verify Member 메뉴"]'
+node $B <run id> click '[aria-label="Verify Member 관리"]'
 node $B <run id> click "어드민으로 올리기"
 node $B <run id> click '[role=dialog] button:last-child'                          # 대화상자의 "어드민으로 올리기" → "Verify Member의 역할을 바꿨습니다. 지금 역할은 어드민입니다."
-node $B <run id> click '[aria-label="Verify Member 메뉴"]'
+node $B <run id> click '[aria-label="Verify Member 관리"]'
 node $B <run id> click "비활성화"
 node $B <run id> click '[role=dialog] button:last-child'                          # 대화상자의 "비활성화" → "… 계정을 비활성화했습니다."
-node $B <run id> click '[aria-label="Verify Member 메뉴"]'
+node $B <run id> click '[aria-label="Verify Member 관리"]'
 node $B <run id> click "다시 활성화"
 ```
 

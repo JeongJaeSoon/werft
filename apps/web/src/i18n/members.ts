@@ -1,5 +1,4 @@
 export const membersKo = {
-  "members.title": "구성원",
   "members.empty": "아직 구성원이 없습니다.",
   "members.search": "이름이나 이메일로 찾기",
   "members.noMatch": "검색어에 맞는 구성원이 없습니다",
@@ -18,7 +17,7 @@ export const membersKo = {
   "members.you": "나",
   "members.state.active": "활성",
   "members.state.suspended": "정지됨",
-  "members.menuFor": "{name} 메뉴",
+  "members.menuFor": "{name} 관리",
   "members.roleChanged":
     "{name}의 역할을 바꿨습니다. 지금 역할은 {role}입니다.",
   "members.promote": "어드민으로 올리기",
@@ -98,7 +97,8 @@ export const membersKo = {
     "보낸 링크로는 더 가입할 수 없습니다. 다시 초대하려면 새 링크를 만들어 보내야 합니다.",
   "members.invites.withdrawn": "{email} 초대를 거뒀습니다.",
   "members.withheld": "구성원 초대와 관리는 워크스페이스 어드민이 합니다.",
-  "members.description": "워크스페이스에 속한 사람과 역할입니다.",
+  "members.description":
+    "워크스페이스의 사람과 팀입니다. 에이전트는 팀이 맡습니다.",
   "members.keys.open": "개인 API 키",
   "members.keys.title": "개인 API 키",
   "members.keys.intro":
@@ -134,7 +134,6 @@ export const membersKo = {
 };
 
 export const membersEn: Record<keyof typeof membersKo, string> = {
-  "members.title": "Members",
   "members.empty": "No members yet.",
   "members.search": "Find by name or email",
   "members.noMatch": "No members match",
@@ -153,7 +152,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.you": "You",
   "members.state.active": "Active",
   "members.state.suspended": "Suspended",
-  "members.menuFor": "Menu for {name}",
+  "members.menuFor": "Manage {name}",
   "members.roleChanged": "{name} is now {role}.",
   "members.promote": "Make admin",
   "members.promoteTitle": "Make {name} an admin?",
@@ -230,7 +229,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
     "The link you sent stops working. To invite them again, create and send a new link.",
   "members.invites.withdrawn": "The invite for {email} is withdrawn.",
   "members.withheld": "Workspace admins invite and manage members.",
-  "members.description": "The people in this workspace and their roles.",
+  "members.description": "The workspace's people and teams. Teams own agents.",
   "members.keys.open": "Personal API keys",
   "members.keys.title": "Personal API keys",
   "members.keys.intro": "Keys {name} created. Key values are not shown here.",
@@ -267,7 +266,6 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
 };
 
 export const membersJa: Record<keyof typeof membersKo, string> = {
-  "members.title": "メンバー",
   "members.empty": "メンバーはまだいません。",
   "members.search": "名前やメールで探す",
   "members.noMatch": "検索語に合うメンバーはいません",
@@ -286,7 +284,7 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.you": "自分",
   "members.state.active": "有効",
   "members.state.suspended": "停止中",
-  "members.menuFor": "{name}のメニュー",
+  "members.menuFor": "{name}の管理",
   "members.roleChanged": "{name}のロールを{role}に変更しました。",
   "members.promote": "管理者にする",
   "members.promoteTitle": "{name}さんを管理者にしますか？",
@@ -366,7 +364,8 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.invites.withdrawn": "{email}への招待を取り消しました。",
   "members.withheld":
     "メンバーの招待と管理は、ワークスペースの管理者が行います。",
-  "members.description": "このワークスペースに所属する人とロールです。",
+  "members.description":
+    "ワークスペースのメンバーとチームです。エージェントはチームが担当します。",
   "members.keys.open": "個人 API キー",
   "members.keys.title": "個人 API キー",
   "members.keys.intro":

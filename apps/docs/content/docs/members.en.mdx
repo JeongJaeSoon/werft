@@ -90,14 +90,14 @@ Workspace admins change roles and disable or re-enable members on the console **
 
 ### Change a role
 
-1. Open the row menu (`Menu for <name>`) on the **Members** screen and choose **Make admin** or **Make member**.
+1. On the **Members** screen, open **Manage** on the person's row and choose **Make admin** or **Make member**.
 2. Read what changes in the dialog, then click the button with the same name.
 
 The new role takes effect immediately and writes a `change_member_role` receipt (selecting the current role returns `200` with no write).
 
 ### Disable and re-enable
 
-1. Choose **Disable** in the row menu and confirm.
+1. Open **Manage** on the person's row, choose **Disable** and confirm.
 2. Disabling immediately cuts web logins and personal API keys in this workspace (agent keys stay active), and stops the turns that person asked for. Their private sessions freeze and take nothing more, while sessions shared with others stay open to those people. It also writes a `disable_member` receipt. If the person was the last admin of any agents, the screen lists them. Click **Choose their admins** to name new ones, or add an active member to their responsible teams. The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. Another person's queued turn then also waits for the recovery decision. A turn already running for another person finishes first.
 3. Click **Re-enable** to restore membership only; previously cut logins and personal keys do not return, so the user must sign in again and issue new keys.
 
@@ -107,7 +107,7 @@ For session takeover and suspending an account across the installation, see [Off
 
 When a member's personal API key has leaked, you can revoke that one key. Their web sign-in and other keys keep working.
 
-1. On the **Members** screen, choose **Personal API keys** in the member's row menu. You see each key's name, when it was created and when it was last used; the key value appears nowhere.
+1. On the **Members** screen, open **Manage** on the member's row and choose **Personal API keys**. You see each key's name, when it was created and when it was last used; the key value appears nowhere.
 2. Choose **Revoke** on the key, enter a reason (1–1,000 characters) and choose **Revoke key**. This cannot be undone, and the key gets `401` from its next request.
 3. The key's owner sees under **My account › Personal API keys** that an admin revoked it, when, and why. Who revoked it is kept in the audit log only.
 
