@@ -65,6 +65,10 @@ import {
 import { MemberFrozenScreen } from "./routes/member-frozen.tsx";
 import { MemberKeysScreen } from "./routes/member-keys.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
+import {
+  type ModelCallsSearch,
+  modelCallsSearch,
+} from "./routes/model-calls-search.ts";
 import { MoreScreen } from "./routes/more.tsx";
 import { MoreSettingsScreen } from "./routes/more-settings.tsx";
 import {
@@ -640,6 +644,17 @@ const operationsUsage = createRoute({
   component: lazyRouteComponent(loadOperations, "OperationsUsageScreen"),
 });
 
+const operationsModelCalls = createRoute({
+  getParentRoute: () => operations,
+  path: "model-calls",
+  validateSearch: (search: Record<string, unknown>): ModelCallsSearch =>
+    modelCallsSearch(search),
+  component: lazyRouteComponent(
+    () => import("./routes/model-calls.tsx"),
+    "OperationsModelCallsScreen",
+  ),
+});
+
 const operationsTools = createRoute({
   getParentRoute: () => operations,
   path: "tools",
@@ -768,6 +783,7 @@ const routeTree = root.addChildren([
     sessionCleanups,
     operations.addChildren([
       operationsUsage,
+      operationsModelCalls,
       operationsNow,
       operationsTools,
       operationsLimits,

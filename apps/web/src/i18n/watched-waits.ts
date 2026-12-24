@@ -102,6 +102,14 @@ export const watchedWaitsKo = {
     "에이전트가 이 PR을 더 기다리지 않습니다. 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
   "waits.off.done": "기다리기를 껐습니다.",
   "waits.off.alreadyEnded": "이미 끝난 기다리기입니다.",
+  "waits.wentOn.pr": "PR #{number}",
+  "waits.wentOn.newPr": "새 PR",
+  "waits.wentOn.checks": "{pr}의 CI가 끝나 이어서 함",
+  "waits.wentOn.review": "{pr}에 리뷰가 달려 이어서 함",
+  "waits.wentOn.merged": "{pr} 머지가 끝나 이어서 함",
+  "waits.wentOn.closed": "{pr}: 머지되지 않고 닫혀 이어서 함",
+  "waits.wentOn.pushFailed": "{pr}: 올리지 못해 이어서 함",
+  "waits.wentOn.news": "{pr}에 소식이 와 이어서 함",
 } as const;
 
 export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
@@ -210,6 +218,14 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
     "The agent stops waiting on this pull request. Ask again in the thread to set a new one.",
   "waits.off.done": "Turned off the wait.",
   "waits.off.alreadyEnded": "That wait had already ended.",
+  "waits.wentOn.pr": "PR #{number}",
+  "waits.wentOn.newPr": "New PR",
+  "waits.wentOn.checks": "Went on after CI finished on {pr}",
+  "waits.wentOn.review": "Went on after a review on {pr}",
+  "waits.wentOn.merged": "Went on after {pr} merged",
+  "waits.wentOn.closed": "Went on after {pr} closed without merging",
+  "waits.wentOn.pushFailed": "Went on after a failed push for {pr}",
+  "waits.wentOn.news": "Went on after news on {pr}",
 };
 
 export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
@@ -318,4 +334,12 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
     "エージェントはこのPRを待たなくなります。スレッドでもう一度頼むと、新しく設定できます。",
   "waits.off.done": "待機をオフにしました。",
   "waits.off.alreadyEnded": "その待機はすでに終わっていました。",
+  "waits.wentOn.pr": "PR #{number}",
+  "waits.wentOn.newPr": "新しいPR",
+  "waits.wentOn.checks": "{pr}のCIが終わったため続けて作業",
+  "waits.wentOn.review": "{pr}にレビューが付いたため続けて作業",
+  "waits.wentOn.merged": "{pr}がマージされたため続けて作業",
+  "waits.wentOn.closed": "{pr}がマージされずに閉じたため続けて作業",
+  "waits.wentOn.pushFailed": "{pr}のプッシュに失敗したため続けて作業",
+  "waits.wentOn.news": "{pr}に動きがあったため続けて作業",
 };

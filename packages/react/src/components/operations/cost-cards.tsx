@@ -196,10 +196,13 @@ export function CostliestSessionsCard({
                   const cost = session.cost_complete
                     ? usd
                     : messages.atLeast(usd);
+                  const runTime = format.elapsed(session.run_seconds * 1000);
                   const startedAt = day.format(Date.parse(session.created_at));
                   return (
                     <TableRow key={session.session_id}>
-                      <TableCell summary={`${cost} · ${agent} · ${startedAt}`}>
+                      <TableCell
+                        summary={[agent, cost, runTime, startedAt].join(" · ")}
+                      >
                         {renderLink({
                           to: "session",
                           id: session.session_id,
@@ -222,9 +225,7 @@ export function CostliestSessionsCard({
                       <TableCell variant="numeric">
                         {format.tokens(session.token_count)}
                       </TableCell>
-                      <TableCell variant="numeric">
-                        {format.elapsed(session.run_seconds * 1000)}
-                      </TableCell>
+                      <TableCell variant="numeric">{runTime}</TableCell>
                       <TableCell variant="nowrap">{startedAt}</TableCell>
                     </TableRow>
                   );

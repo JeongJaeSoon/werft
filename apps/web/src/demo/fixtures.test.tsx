@@ -231,6 +231,7 @@ describe("데모 픽스처", () => {
       "/operations",
       "/operations/tools",
       "/operations/limits",
+      "/operations/model-calls",
       "/operations/usage",
     ]) {
       cleanup();
