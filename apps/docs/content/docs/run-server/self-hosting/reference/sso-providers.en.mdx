@@ -52,6 +52,16 @@ A provider that had **Join without an invite** on with no allowed domains before
 - On a provider that vouches for addresses (Okta, Keycloak and so on), list allowed domains. Before that, check the email domains of the members who already joined in the member list. Accounts that already joined stay, but an account outside the allowed domains is refused from its next sign-in (a linked account too).
 - On a provider that does not vouch for addresses (Entra ID, OneLogin by default), do not list domains. Turn on **Invited people only** instead. With a domain list, every account without a proven address is refused, so even accounts already linked could not sign in.
 
+### Signing in again to confirm it is you [#reauth]
+
+A primary owner who signs in only with SSO, without a password, signs in again to prove who they are when they [transfer the role](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수). werft asks the IdP to sign the person in again (`max_age=0`, and `prompt=login` except for Google) and checks that `auth_time` in the returned id_token is not older than the request. It allows 60 seconds for clocks that differ. Without `auth_time`, or with an older one, the role is not transferred. Only this value decides, not the provider's name.
+
+| Provider | `auth_time` |
+| --- | --- |
+| Google Workspace | Not among the id_token fields in the public documentation. When it does not come, use the [operator command](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때) |
+| Microsoft Entra ID | Comes only after you add `auth_time` to the optional claims (ID token) of the app registration |
+| Other OIDC providers | The standard has a provider that receives `max_age` send `auth_time`. If yours does not, use the operator command |
+
 ### Google Workspace
 
 What to create at the IdP: in the Google Cloud console, create an OAuth client of type web application and put the **Redirect URI** from the screen into the authorized redirect URIs. Enter the client ID and client secret you get into werft.
@@ -212,6 +222,10 @@ The screen shows the refusals below as sentences. When calling the API directly,
 | `409 REVISION_CONFLICT` | `password_login_closed` | Tried to issue a reset link for someone other than the emergency admin while password sign-in is closed |
 | `403` | `password_login_closed` | Tried to accept an invite with a password while password sign-in is closed |
 | `403` | `session_too_old` | Tried to link or remove a sign-in method with a session more than 10 minutes after sign-in |
+| `403` | `login_time_missing` | The IdP sent no `auth_time` when the person signed in again to prove who they are ([Signing in again to confirm it is you](#reauth)) |
+| `403` | `login_time_stale` | `auth_time` is from before the request to sign in again. The IdP sent the person back on a sign-in it still held |
+| `403` | `other_account` | The person signed in again with another account than the one this session was signed in with |
+| `409 REVISION_CONFLICT` | `password_required` | An account that has a password tried to prove itself by signing in again. Use the password |
 | `409 LOGIN_LINK_REQUIRED` | | The account with the proven address already has another account of this provider linked, or an invite sign-up proved an address other than the invited one, so the provider account was not attached |
 | `409 ALREADY_EXISTS` | `login_method_linked`, `issuer_linked`, or none | `login_method_linked`: this provider account is already linked to a user (your own account included). `issuer_linked`: the linking user already has another account of the same issuer. None: tried to create another provider with the same issuer |
 | `401 UNAUTHORIZED` | `flow_elsewhere` | The browser came back without the flow cookie, or not in the session the test was started from. The usual cause is a flow started on another address than the redirect URI's (for example `localhost` against `127.0.0.1`). Start over at the redirect URI's address. Any other `401` does not say why |
