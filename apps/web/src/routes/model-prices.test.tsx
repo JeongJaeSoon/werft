@@ -146,13 +146,14 @@ describe("model prices table", () => {
         .slice(1)
         .map((cell) => cell.dataset.label),
     ).toEqual(["입력", "출력", "캐시 읽기", "단기 쓰기", "장기 쓰기"]);
-    // A long name widens its own rate on a phone rather than breaking.
-    const cacheRead = within(opus as HTMLElement).getAllByRole("cell")[3];
-    for (const name of [
-      "max-md:group-data-[stack]/table:min-w-fit",
-      "max-md:data-[label]:before:whitespace-nowrap",
-    ])
-      expect(cacheRead?.classList).toContain(name);
+    // It keeps two of them under the model; pressing the row shows the rest.
+    expect(
+      within(opus as HTMLElement)
+        .getAllByRole("cell")
+        .slice(1)
+        .filter((cell) => cell.dataset.keep !== undefined)
+        .map((cell) => cell.dataset.label),
+    ).toEqual(["입력", "출력"]);
     expect(
       within(opus as HTMLElement)
         .getByRole("img")
