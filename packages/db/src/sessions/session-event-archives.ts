@@ -269,7 +269,10 @@ function settled(sessionId: SQL, cap: number): SQL {
     sql`, `,
   );
   return sql`NOT EXISTS (SELECT 1 FROM ${turns} t
-      WHERE t.session_id = ${sessionId} AND t.status IN (${sqlLiterals(UNSETTLED_TURN_STATUSES)}))
+      WHERE t.session_id = ${sessionId} AND t.status IN (${sqlLiterals(UNSETTLED_TURN_STATUSES)})
+        -- No one decides an unknown outcome on a closed session.
+        AND NOT (t.status = 'outcome_unknown' AND EXISTS (SELECT 1 FROM ${sessions} c
+          WHERE c.id = t.session_id AND c.admission_state = 'closed')))
     AND NOT EXISTS (SELECT 1 FROM ${pendingRequests} r
       WHERE r.session_id = ${sessionId} AND r.resolved_at IS NULL)
     AND NOT EXISTS (SELECT 1 FROM ${pushRequests} p

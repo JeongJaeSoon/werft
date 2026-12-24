@@ -590,6 +590,7 @@ const workerSources = {
   ...routineCutTurnRequester,
   ...slackAskerKind,
   notices: slackSessionThreadNotices,
+  ...slackOutsideStopNotices,
   ...routineRunTokens,
 };
 

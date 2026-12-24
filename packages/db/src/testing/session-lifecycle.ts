@@ -10,6 +10,7 @@ import {
 import type { AdmissionEvent, AdmissionFacts } from "@werft-ai/platform";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import { createSessionUnitOfWorkWithoutSurface } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -20,6 +21,7 @@ import {
   ranAfter,
 } from "../sessions/context-gap.ts";
 import { createPostgresSessionControl } from "../sessions/control-unit-of-work.ts";
+import { revokeExecutionAtomic } from "../sessions/execution-revocation.ts";
 import { createPostgresTurnInterrupts } from "../sessions/interrupt-control.ts";
 import { reconcileExpiredLeases } from "../sessions/lease-reconcile.ts";
 import type { OutsideStop } from "../sessions/outside-stop.ts";
@@ -30,13 +32,15 @@ import {
   resumeLaunchesSpent,
 } from "../sessions/resume-control.ts";
 import { createPostgresSessionStops } from "../sessions/stop-control.ts";
+import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import {
   checkpointOf,
   type TestWorker,
   testWorkerGateway,
   workerOf,
 } from "./gateway.ts";
-import { confirmExecutionGone, launchSession } from "./launches.ts";
+import { launchSession } from "./launches.ts";
 import { queuedSession, sampleAppCatalog } from "./sessions.ts";
 import { fixtureRelease, TEST_MODEL } from "./spec-pins.ts";
 
@@ -69,7 +73,11 @@ export type LifecycleStep =
   | AdmissionEvent
   | "turn_failed"
   | "turn_interrupted"
-  | "turn_unknown_saved";
+  | "turn_unknown_saved"
+  /** A terminate as an api of an older image leaves it. */
+  | "older_terminate"
+  /** An operator's revocation, taken back but for the state it left. */
+  | "execution_revoked";
 
 type Moved = { refused?: string; session?: LifecycleSession } | null;
 
@@ -343,7 +351,50 @@ export function sessionLifecycle(
       if (!worker || (await rowOf(tx, sessionId)).executionId === null) {
         return null;
       }
-      await confirmExecutionGone(tx, worker.executionId);
+      await createPostgresWorkerUnitOfWork(tx, {
+        ...conversationSessionSourceParticipation,
+        companyOnly: async () => false,
+        place: async () => "unconfirmed",
+        routineOn: async () => false,
+        askerKind: async () => "unknown",
+        notices: slackSessionThreadNotices,
+        stoppedOutside: surface.stoppedOutside,
+        routineRunTokensDue: async () => () => false,
+      }).confirmExecutionGoneAtomic({
+        executionId: worker.executionId,
+        now: new Date(),
+      });
+      return {};
+    },
+    older_terminate: async (tx, session) => {
+      const before = await rowOf(tx, session.sessionId);
+      const taken = answered(
+        await controls(tx).terminateAtomic(await request(tx, session)),
+      );
+      await tx
+        .update(sessions)
+        .set(
+          before.executionId === null
+            ? { admissionState: "stopped" }
+            : { admissionState: "stopping", status: before.status },
+        )
+        .where(eq(sessions.id, session.sessionId));
+      return taken;
+    },
+    execution_revoked: async (tx, { sessionId }) => {
+      await revokeExecutionAtomic(tx, {
+        sessionId,
+        reason: "test",
+        now: new Date(),
+      });
+      await tx
+        .update(sessions)
+        .set({
+          executionRevokedAt: null,
+          executionRevokedReason: null,
+          executionRevokedBy: null,
+        })
+        .where(eq(sessions.id, sessionId));
       return {};
     },
   };

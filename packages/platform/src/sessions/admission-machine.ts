@@ -65,6 +65,7 @@ export type AdmissionFacts = {
   terminate_open: boolean;
 };
 type Condition = keyof AdmissionFacts | `not ${keyof AdmissionFacts}`;
+type Told = "paused" | "pause_failed" | "ended" | "interrupted";
 
 /**
  * Where a session goes, the control receipts the event writes or settles as
@@ -75,7 +76,7 @@ export type AdmissionMove =
   | {
       to: AdmissionState;
       receipts?: readonly string[];
-      told?: "paused" | "ended" | "interrupted";
+      told?: Told;
     }
   | { refused: string };
 
@@ -88,7 +89,7 @@ export type AdmissionCell = readonly Case[] | null;
 const go = (
   to: AdmissionState,
   receipts: readonly string[] = [],
-  told?: "paused" | "ended" | "interrupted",
+  told?: Told,
 ): AdmissionMove => ({ to, receipts, ...(told && { told }) });
 const refuse = (refused: string): AdmissionMove => ({ refused });
 const always = (move: AdmissionMove): AdmissionCell => [move];
@@ -107,6 +108,15 @@ const interrupt = (
       : refuse("not_started")),
   })),
   go(state, ["interrupt succeeded"]),
+];
+
+/** Ends the session where it stands; `overtaken` is the control it cuts short. */
+const terminate = (...overtaken: string[]): AdmissionCell => [
+  {
+    when: ["worker_bound"],
+    ...go("closed", [...overtaken, "terminate accepted"], "ended"),
+  },
+  go("closed", [...overtaken, "terminate succeeded"], "ended"),
 ];
 
 /** A state no recovery decision is for; `onTurn` refuses one on a turn. */
@@ -167,27 +177,18 @@ export const ADMISSION_MOVES: Readonly<
     pause: [
       {
         when: ["worker_held"],
-        ...go("pausing", ["pause accepted"], "paused"),
+        ...go("pausing", ["pause accepted"]),
       },
       { when: ["turn_running"], ...refuse("checkpoint_unavailable") },
       { when: ["not restore_point"], ...refuse("checkpoint_unavailable") },
       { when: ["uncovered"], ...refuse("checkpoint_unavailable") },
-      {
-        when: ["worker_bound"],
-        ...go("pausing", ["pause accepted"], "paused"),
-      },
+      { when: ["worker_bound"], ...go("pausing", ["pause accepted"]) },
       go("paused", ["pause succeeded"], "paused"),
     ],
     resume: always(refuse("rejected")),
-    terminate: [
-      {
-        when: ["worker_bound"],
-        ...go("stopping", ["terminate accepted"], "ended"),
-      },
-      go("stopped", ["terminate succeeded"], "ended"),
-    ],
+    terminate: terminate(),
     close: [
-      { when: ["worker_held"], ...go("closing", ["close accepted"], "ended") },
+      { when: ["worker_held"], ...go("closing", ["close accepted"]) },
       { when: ["turn_running"], ...refuse("checkpoint_unavailable") },
       { when: ["uncovered"], ...refuse("checkpoint_unavailable") },
       { when: ["worker_bound"], ...go("closed", ["close accepted"], "ended") },
@@ -224,7 +225,7 @@ export const ADMISSION_MOVES: Readonly<
       refuse("pause_committing"),
     ],
     terminate: always(
-      go("stopping", ["pause failed", "terminate accepted"], "ended"),
+      go("closed", ["pause failed", "terminate accepted"], "ended"),
     ),
     close: always(refuse("rejected")),
     stop: always(go("pausing")),
@@ -244,16 +245,22 @@ export const ADMISSION_MOVES: Readonly<
         when: ["gap", "not restart_asked"],
         ...go("recovery_required", ["pause failed"]),
       },
-      { when: ["not restore_point"], ...go("active", ["pause failed"]) },
-      { when: ["uncovered"], ...go("active", ["pause failed"]) },
-      go("paused", ["pause succeeded"]),
+      {
+        when: ["not restore_point"],
+        ...go("active", ["pause failed"], "pause_failed"),
+      },
+      {
+        when: ["uncovered"],
+        ...go("active", ["pause failed"], "pause_failed"),
+      },
+      go("paused", ["pause succeeded"], "paused"),
     ],
   },
   paused: {
     input: always(refuse("rejected")),
     pause: always(refuse("rejected")),
     resume: always(go("resuming", ["resume accepted"])),
-    terminate: always(go("stopped", ["terminate succeeded"], "ended")),
+    terminate: always(go("closed", ["terminate succeeded"], "ended")),
     close: always(go("closed", ["close succeeded"], "ended")),
     stop: always(go("paused")),
     restart: always(go("paused")),
@@ -268,13 +275,7 @@ export const ADMISSION_MOVES: Readonly<
     input: always(refuse("rejected")),
     pause: always(refuse("rejected")),
     resume: always(refuse("rejected")),
-    terminate: [
-      {
-        when: ["worker_bound"],
-        ...go("stopping", ["resume failed", "terminate accepted"], "ended"),
-      },
-      go("stopped", ["resume failed", "terminate succeeded"], "ended"),
-    ],
+    terminate: terminate("resume failed"),
     close: always(refuse("rejected")),
     stop: always(go("resuming")),
     restart: always(go("resuming")),
@@ -296,28 +297,39 @@ export const ADMISSION_MOVES: Readonly<
     input: always(refuse("rejected")),
     pause: always(refuse("rejected")),
     resume: always(refuse("recovery_required")),
-    terminate: always(go("stopping", ["terminate accepted"])),
+    terminate: [
+      {
+        when: ["terminate_open"],
+        ...go("closed", ["terminate accepted", "terminate failed"], "ended"),
+      },
+      go("closed", ["terminate accepted"], "ended"),
+    ],
     close: always(refuse("rejected")),
     stop: always(go("stopping")),
     restart: always(go("stopping")),
     interrupt: interrupt("stopping", "turn_running"),
     ...noDecision(WORKER_BOUND),
-    recovery_close: always(
-      go(
-        "closed",
-        ["recovery_decision succeeded", "terminate failed"],
-        "ended",
-      ),
-    ),
+    recovery_close: [
+      {
+        when: ["terminate_open"],
+        ...go(
+          "closed",
+          ["recovery_decision succeeded", "terminate failed"],
+          "ended",
+        ),
+      },
+      go("closed", ["recovery_decision succeeded"], "ended"),
+    ],
     ...NO_WORKER,
     worker_claimed: null,
     lease_expired: always(go("stopping")),
     worker_gone: [
+      { when: ["terminate_open"], ...go("closed", ["terminate succeeded"]) },
       {
         when: ["turn_running"],
-        ...go("recovery_required", ["terminate succeeded"]),
+        ...go("recovery_required", ["revoke_execution succeeded"]),
       },
-      go("stopped", ["terminate succeeded"]),
+      go("stopped", ["revoke_execution succeeded"]),
     ],
   },
   stopped: {
@@ -327,7 +339,7 @@ export const ADMISSION_MOVES: Readonly<
       { when: RESUMABLE, ...go("active", ["resume succeeded"]) },
       refuse("checkpoint_unavailable"),
     ],
-    terminate: always(go("stopped", ["terminate succeeded"])),
+    terminate: always(go("closed", ["terminate succeeded"], "ended")),
     close: [
       { when: RESUMABLE, ...go("closed", ["close succeeded"], "ended") },
       refuse("recovery_required"),
@@ -356,13 +368,7 @@ export const ADMISSION_MOVES: Readonly<
     input: always(refuse("rejected")),
     pause: always(refuse("rejected")),
     resume: always(refuse("recovery_required")),
-    terminate: [
-      {
-        when: ["worker_bound"],
-        ...go("closed", ["terminate accepted"], "ended"),
-      },
-      go("closed", ["terminate succeeded"], "ended"),
-    ],
+    terminate: terminate(),
     close: always(refuse("recovery_required")),
     stop: always(go("recovery_required")),
     restart: always(refuse("recovery_required")),
@@ -404,7 +410,9 @@ export const ADMISSION_MOVES: Readonly<
     input: always(refuse("rejected")),
     pause: always(refuse("rejected")),
     resume: always(refuse("rejected")),
-    terminate: always(go("stopping", ["close failed", "terminate accepted"])),
+    terminate: always(
+      go("closed", ["close failed", "terminate accepted"], "ended"),
+    ),
     close: always(refuse("rejected")),
     stop: always(refuse("closed")),
     restart: always(refuse("closed")),
@@ -412,27 +420,26 @@ export const ADMISSION_MOVES: Readonly<
     ...noDecision(WORKER_BOUND),
     ...workerStays("closing"),
     input_taken: inputWhileDraining("closing"),
-    turn_unknown: always(go("recovery_required", ["close failed"])),
+    turn_unknown: always(go("closing")),
     worker_claimed: null,
-    worker_gone: [
-      { when: ["turn_running"], ...go("recovery_required", ["close failed"]) },
-      {
-        when: ["gap", "not restart_asked"],
-        ...go("recovery_required", ["close failed"]),
-      },
-      { when: ["uncovered"], ...go("active", ["close failed"]) },
-      go("closed", ["close succeeded"]),
-    ],
+    worker_gone: always(go("closed", ["close succeeded"], "ended")),
   },
   closed: {
     input: always(refuse("rejected")),
     pause: always(refuse("rejected")),
     resume: always(refuse("rejected")),
-    terminate: always(refuse("rejected")),
+    terminate: [
+      { when: ["close_open"], ...refuse("replayed") },
+      { when: ["terminate_open"], ...refuse("replayed") },
+      refuse("rejected"),
+    ],
     close: always(refuse("rejected")),
     stop: always(refuse("closed")),
     restart: always(refuse("closed")),
-    interrupt: interrupt("closed", "turn_running"),
+    interrupt: [
+      { when: ["turn_running", "terminate_open"], ...refuse("replayed") },
+      ...(interrupt("closed", "turn_running") ?? []),
+    ],
     start_fresh: always(refuse("rejected")),
     abandon: always(refuse("rejected")),
     confirm_completed: always(refuse("rejected")),

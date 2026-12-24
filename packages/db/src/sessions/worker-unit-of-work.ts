@@ -190,8 +190,8 @@ import {
   carryParkedAnswers,
   closeGoneWorkerRequests,
   endOpenAttempts,
-  failDrainOnUnknownTurn,
   failLostWorkerTurns,
+  failPauseOnUnknownTurn,
   judgeExitSettlement,
   lockLaunchForExit,
   lockSessionForExit,
@@ -206,8 +206,8 @@ import {
   retireOffboardedAttempt,
   revokeCredentials,
   settleCloseReceipts,
-  settleDrainReceipt,
   settleKillReceipts,
+  settlePauseReceipt,
   settleRunEnd,
   signalNextWorker,
   writeExitSession,
@@ -241,6 +241,7 @@ import {
 } from "./legacy-configs.ts";
 import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { parkAndRedraw } from "./park-and-redraw.ts";
 import {
   type ContinuationSources,
@@ -1613,6 +1614,7 @@ async function issueCredentials(
 /** The surface's and the routines' parts a worker's side of a session reads through. */
 export type WorkerSources = HandoffSources &
   ContinuationSources &
+  OutsideStopParticipation &
   RoutinesParticipation & { notices: SessionThreadNotices };
 
 /**
@@ -2855,6 +2857,10 @@ export function createPostgresWorkerUnitOfWork(
             : boundary === "carried"
               ? "queued"
               : SESSION_STATUS_BY_TERMINAL[input.terminal.status];
+        // A person's close waits for no recovery decision: the session stays
+        // closing, and its worker's exit closes it.
+        const recovers =
+          unknownOutcome && fenced.session.admissionState !== "closing";
         expectFenced(
           await tx
             .update(sessions)
@@ -2862,7 +2868,7 @@ export function createPostgresWorkerUnitOfWork(
               status: settled,
               lastTurnAt: now,
               updatedAt: now,
-              ...(unknownOutcome
+              ...(recovers
                 ? { admissionState: "recovery_required" as const }
                 : {}),
             })
@@ -2895,8 +2901,7 @@ export function createPostgresWorkerUnitOfWork(
         // the stream ends the turn where the session now reads. Only an open
         // turn holds a question, so the stored status is the public one.
         const recovering =
-          unknownOutcome &&
-          fenced.session.admissionState !== "recovery_required";
+          recovers && fenced.session.admissionState !== "recovery_required";
         if (settled !== fenced.session.status || recovering) {
           await recordStatus(tx, {
             sessionId: fence.sessionId,
@@ -2915,9 +2920,9 @@ export function createPostgresWorkerUnitOfWork(
           });
         }
         const drain = drainOf(fenced.session.admissionState);
-        if (unknownOutcome && drain !== undefined) {
+        if (recovers && drain !== undefined) {
           // recovery_required takes the session out of its drain, so the
-          // pause or close it was draining for can no longer complete.
+          // pause it was draining for can no longer complete.
           await tx
             .update(receipts)
             .set({
@@ -3472,12 +3477,16 @@ export function confirmExecutionGone(
         observed?.observedAt && observed.observedAt > now
           ? observed.observedAt
           : now;
-      await settleDrainReceipt(tx, session, settlement, observedAt);
+      await settlePauseReceipt(tx, session, settlement, {
+        observedAt,
+        told: sources,
+      });
       await recordExitStatus(tx, session, settlement, observedAt);
       await carryParkedAnswers(tx, session, settlement, observedAt, sources);
       await settleCloseReceipts(tx, session, settlement, {
         observedAt,
         controlResults,
+        told: sources,
       });
       contextGapRaised = await raiseExitContextGap(
         tx,
@@ -3485,7 +3494,7 @@ export function confirmExecutionGone(
         settlement,
         observedAt,
       );
-      await failDrainOnUnknownTurn(tx, session, settlement, observedAt);
+      await failPauseOnUnknownTurn(tx, session, settlement, observedAt);
       await settleKillReceipts(tx, session, { now, controlResults });
       await signalNextWorker(tx, session, settlement, {
         startupOutcome,

@@ -1108,6 +1108,33 @@ async function confirmCompleted(
     .where(unknownInputReceiptOf(sessionId, turn.sequence));
 }
 
+/**
+ * The input receipts of a closed session's unknown turns stay unknown, but no
+ * longer say a recovery decision is waited for: nobody can make one.
+ */
+export async function closeUnknownInputs(
+  tx: Database,
+  sessionId: string,
+  now: Date,
+): Promise<void> {
+  await tx
+    .update(receipts)
+    .set({
+      error: {
+        code: "SESSION_CLOSED",
+        message: "the session closed before the turn's outcome was known",
+      },
+      updatedAt: now,
+    })
+    .where(
+      and(
+        inArray(receipts.operation, INPUT_RECEIPT_OPERATIONS),
+        eq(receipts.status, "unknown"),
+        sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+      ),
+    );
+}
+
 // The session ends unrecoverable. Queued input is cancelled and pending
 // requests invalidated as for terminate; an execution still bound gets the
 // same kill outbox, and whatever control receipt was waiting on that kill
@@ -1128,6 +1155,7 @@ export async function closeSessionRow(
     },
     now,
   });
+  await closeUnknownInputs(tx, session.id, now);
   await cancelParkedRequests(tx, { sessionId: session.id }, now);
   await tx
     .update(pendingRequests)

@@ -19,6 +19,7 @@ export const OUTSIDE_STOP_KEY_PREFIX = "outside_stop:";
 
 const MESSAGES = {
   paused: ["outsidePaused", "outsidePausedBy"],
+  pause_failed: ["outsidePauseFailed", "outsidePauseFailed"],
   ended: ["outsideEnded", "outsideEndedBy"],
   interrupted: ["outsideInterrupted", "outsideInterruptedBy"],
   // A message already waiting starts by itself: nothing to ask for.
@@ -114,7 +115,12 @@ async function enqueueOutsideStopNotice(
       sessionId: stop.sessionId,
       sessionLinkId: link.id,
       body: { text, locale },
-      dedupeKey: `${ofKind}${stop.key}`,
+      // The key the cut turn's own failure line would take (the adapter's
+      // slackTurnDedupeKey): this one stands in its place.
+      dedupeKey:
+        stop.cutTurn == null
+          ? `${ofKind}${stop.key}`
+          : `failure:${link.id}:${stop.cutTurn}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });

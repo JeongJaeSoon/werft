@@ -34,6 +34,7 @@ import { beginConversationTurn } from "../conversations/conversation-turns.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import {
   CREATE_SESSION,
+  createPostgresSessionControl,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   SESSIONS_RESOURCE,
@@ -42,6 +43,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   conversationTurns,
+  executions,
   memberships,
   receipts,
   sessions,
@@ -72,7 +74,11 @@ import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
-import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
+import {
+  gatewayFailure,
+  testWorkerGateway,
+  workerOf,
+} from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
@@ -1277,6 +1283,53 @@ describe("a session waiting on a decision when the channel is stopped", () => {
         });
         expect(decided.outcome).toBe("emergency_stopped");
       }
+    });
+  }
+});
+
+describe("a session a person ended when the channel is stopped", () => {
+  for (const [end, state] of [
+    ["terminateAtomic", "closed"],
+    ["closeAtomic", "closing"],
+  ] as const) {
+    test(`${state}: covered while an execution is bound to it, and closed as asked`, async () => {
+      const s = await stage();
+      const { sessionId, executionId } = s.worker;
+      const ended = await createPostgresSessionControl(db)[end]({
+        principal: OWNER,
+        sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        expectedRevision: (await sessionOf(sessionId)).revision,
+        reason: null,
+        now: new Date(),
+      });
+      if (ended.outcome !== "accepted") throw new Error(ended.outcome);
+      expect((await sessionOf(sessionId)).admissionState).toBe(state);
+      // The kill is asked for again even where an earlier one was lost.
+      await db
+        .update(executions)
+        .set({ desiredState: "running" })
+        .where(eq(executions.id, executionId));
+
+      expect((await stop(s, s.admin)).outcome).toBe("stopped");
+      const [execution] = await db
+        .select({ desired: executions.desiredState })
+        .from(executions)
+        .where(eq(executions.id, executionId));
+      expect(execution?.desired).toBe("terminated");
+      const refused = await gatewayFailure(
+        gateway.nextInput(s.worker.principal, s.worker.scope),
+      );
+      expect(refused.code).toBe("STALE_EPOCH");
+
+      await executionGone(s.worker);
+      expect((await sessionOf(sessionId)).admissionState).toBe("closed");
+      const [receipt] = await db
+        .select({ status: receipts.status })
+        .from(receipts)
+        .where(eq(receipts.id, ended.response.receipt_id));
+      expect(receipt?.status).toBe("succeeded");
     });
   }
 });

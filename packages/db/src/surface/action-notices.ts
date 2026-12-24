@@ -23,7 +23,7 @@ import {
   slackOutbox,
   users,
 } from "../schema.ts";
-import { expression } from "../sessions/index.ts";
+import { expression, sessionAdmission } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { reportsTurns } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
@@ -200,6 +200,11 @@ async function enqueueNotice(
   tx: Database,
   input: { sessionId: string; notice: ActionNotice; dedupeKey: string },
 ): Promise<"enqueued" | "duplicate" | "no_thread"> {
+  // The thread heard that the session ended: how its last work came out is
+  // on the closed session's screen.
+  if ((await sessionAdmission(tx, input.sessionId)) === "closed") {
+    return "no_thread";
+  }
   const link = await sessionNoticeThread(tx, input.sessionId);
   if (!link) return "no_thread";
   const [row] = await tx

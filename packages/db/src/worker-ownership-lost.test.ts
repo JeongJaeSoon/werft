@@ -750,7 +750,7 @@ describe("a worker that went away with no word, where no person asked for the st
     {
       name: "a terminate under way",
       ask: (worker: { sessionId: string }) => terminateAsked(worker.sessionId),
-      session: { admission: "recovery_required", status: "stopped" },
+      session: { admission: "closed", status: "stopped" },
     },
     {
       name: "an interrupt of the turn not yet settled",
@@ -794,7 +794,7 @@ describe("a worker that went away with no word, where no person asked for the st
           "closing",
         );
       },
-      session: { admission: "recovery_required", status: "failed" },
+      session: { admission: "closed", status: "stopped" },
     },
     {
       name: "a session already closed",
@@ -994,8 +994,8 @@ describe("going on from a lost turn", () => {
   });
 
   test("a turn that did not end as a lost one has nothing to go on from", async () => {
-    // Running: not a lost turn. Unknown (a person's terminate was under
-    // way): the session waits on an operator and takes no input at all.
+    // Running: not a lost turn. Unknown (a person terminated it): the
+    // session is closed and takes no input at all.
     const worker = await runningTurn();
     expect((await goOn(worker.sessionId, 1)).outcome).toBe("not_found");
     await terminateAsked(worker.sessionId);

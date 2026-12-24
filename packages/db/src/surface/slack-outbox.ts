@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  CLOSING_ADMISSION_STATES,
   type ConversationInputId,
   type RuntimeKind,
   type SessionEventPayload,
@@ -1008,13 +1009,13 @@ export function createPostgresSlackOutboxStore(
             AND (CASE WHEN ${reportsTurns(sql.raw("l2"))}
               THEN NOT EXISTS (
                 -- Past the mark with its report row not yet in. Unlike
-                -- advanceAnswered, an outcome_unknown turn with its failure
-                -- row counts as in: the session is closed, so nobody will
-                -- confirm it now.
+                -- advanceAnswered, an outcome_unknown turn owes none: the
+                -- session is closed, so nobody will confirm it now, and
+                -- unansweredTurns posts no failure for it.
                 SELECT 1 ${fromTurns("t")}
                 WHERE t.session_id = l2.session_id
                   AND t.sequence > l2.answered_through
-                  AND t.status NOT IN (${STOPPED_TURNS})
+                  AND t.status NOT IN (${STOPPED_TURNS}, 'outcome_unknown')
                   AND NOT (t.status IN (${ENDED_WITH_POST_TURNS}) AND (
                     t.created_at < l2.created_at OR EXISTS (
                       SELECT 1 FROM ${t} o
@@ -1347,6 +1348,8 @@ export function createPostgresSlackOutboxStore(
             isNull(sessionLinks.closedAt),
             ne(slackInstallations.status, "revoked"),
             inArray(joinedTurns.status, ENDED_WITH_POST),
+            // The turn a session's end cut: the thread hears of the end alone.
+            sql`NOT (${joinedTurns.status} = 'outcome_unknown' AND ${joinedSessions.admissionState} IN (${sqlLiterals(CLOSING_ADMISSION_STATES)}))`,
             // A turn from before the thread is not the thread's to answer.
             gte(joinedTurns.createdAt, sessionLinks.createdAt),
             sql`NOT EXISTS (

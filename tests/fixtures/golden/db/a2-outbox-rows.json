@@ -255,32 +255,7 @@
       "events": []
     }
   ],
-  "closed session": [
-    {
-      "sessionLinkId": "<link: closed session>",
-      "sessionId": "<session: closed session>",
-      "workspaceId": "<workspace>",
-      "agentId": "<agent>",
-      "slackAppId": "<slack app>",
-      "installationId": "<installation>",
-      "channelId": "C0A2",
-      "threadTs": "700.000009",
-      "turnId": 1,
-      "sources": null,
-      "terminalReason": null,
-      "endsWait": false,
-      "sessionPaused": false,
-      "startFreshOffered": false,
-      "requesterSlackUserId": null,
-      "locale": null,
-      "budgetRefusal": null,
-      "budgetZeroReader": null,
-      "budgetTellable": false,
-      "sessionLimit": null,
-      "state": "failed",
-      "events": []
-    }
-  ],
+  "closed session": [],
   "a failed turn": [
     {
       "sessionLinkId": "<link: a failed turn>",
@@ -385,32 +360,7 @@
       "events": []
     }
   ],
-  "a closing session's unknown turn": [
-    {
-      "sessionLinkId": "<link: a closing session's unknown turn>",
-      "sessionId": "<session: a closing session's unknown turn>",
-      "workspaceId": "<workspace>",
-      "agentId": "<agent>",
-      "slackAppId": "<slack app>",
-      "installationId": "<installation>",
-      "channelId": "C0A2",
-      "threadTs": "700.000014",
-      "turnId": 1,
-      "sources": null,
-      "terminalReason": null,
-      "endsWait": false,
-      "sessionPaused": false,
-      "startFreshOffered": true,
-      "requesterSlackUserId": null,
-      "locale": null,
-      "budgetRefusal": null,
-      "budgetZeroReader": null,
-      "budgetTellable": false,
-      "sessionLimit": null,
-      "state": "failed",
-      "events": []
-    }
-  ],
+  "a closing session's unknown turn": [],
   "a stopped session's unknown turn": [
     {
       "sessionLinkId": "<link: a stopped session's unknown turn>",

@@ -38,7 +38,7 @@ import {
   type ProviderUsage,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, type SQL, sql } from "drizzle-orm";
+import { eq, inArray, type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import {
@@ -280,6 +280,21 @@ describe("reservations of unknown end of an ended turn", () => {
     });
     expect(await unknownIds()).toContain(call.exchangeId);
     expect(await receiptsOf(call.exchangeId)).toHaveLength(0);
+  });
+
+  test("a turn of unknown outcome ended with its session, once that is closed", async () => {
+    const call = await sessionCall({ turnStatus: "outcome_unknown" });
+    const running = await sessionCall({ turnStatus: "running" });
+    await db
+      .update(schema.sessions)
+      .set({ admissionState: "closed" })
+      .where(inArray(schema.sessions.id, [call.sessionId, running.sessionId]));
+    await settle();
+    expect((await reservationOf(call.exchangeId))?.resolution).toBe(
+      "estimated",
+    );
+    // Terminated, its worker not yet seen gone: the call may still run.
+    expect((await reservationOf(running.exchangeId))?.state).toBe("reserved");
   });
 
   test("a lease not run out keeps the hold", async () => {

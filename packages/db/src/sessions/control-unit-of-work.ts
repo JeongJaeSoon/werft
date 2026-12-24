@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  CLOSING_ADMISSION_STATES,
   type ControlAcceptedResponse,
   ENDED_ADMISSION_STATES,
   KILL_RECEIPT_OPERATIONS,
@@ -46,10 +47,16 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { closeAtomic } from "./close-control.ts";
+import {
+  closeAtomic,
+  retainedIfUnsaved,
+  SESSION_CLOSED_SUBTYPE,
+} from "./close-control.ts";
+import { closedSession } from "./closed-session.ts";
 import {
   type ControlStageMeasure,
   earliestUnknownTurn,
+  endingReplay,
   openControl,
 } from "./control-locks.ts";
 import { logControlResult } from "./control-observability.ts";
@@ -58,7 +65,6 @@ import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { pauseAtomic } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import {
-  cancelParkedRequests,
   closeWorkerRequests,
   recordLostInputWait,
 } from "./pending-requests.ts";
@@ -159,7 +165,6 @@ function sessionIdFromTarget(target: unknown): string | undefined {
 type SessionRow = typeof sessions.$inferSelect;
 
 type StopBy =
-  | "terminate"
   | "execution revocation"
   | "source deletion"
   | "emergency stop"
@@ -180,44 +185,38 @@ const CANCELLED_REASONS: Partial<
 export async function cancelQueuedInput(
   tx: Database,
   sessionId: string,
-  input: { now: Date; measure?: ControlStageMeasure } & (
+  input: { now: Date } & (
     | { by: StopBy }
     | { by: "permission revocation"; turnId: number }
   ),
 ): Promise<void> {
   const { now, by } = input;
-  const measure = input.measure ?? (async (_stage, work) => work());
-  const cancelled = await measure("cancel_queued_turns_ms", () =>
-    tx
-      .update(turns)
-      .set({
-        status: "cancelled",
-        endedAt: now,
-        terminalReason: CANCELLED_REASONS[by] ?? "terminated",
-      })
-      .where(
-        and(
-          eq(turns.sessionId, sessionId),
-          eq(turns.status, "queued"),
-          input.by === "permission revocation"
-            ? eq(turns.id, input.turnId)
-            : undefined,
-        ),
-      )
-      .returning({ id: turns.id, sequence: turns.sequence }),
-  );
+  const cancelled = await tx
+    .update(turns)
+    .set({
+      status: "cancelled",
+      endedAt: now,
+      terminalReason: CANCELLED_REASONS[by] ?? "terminated",
+    })
+    .where(
+      and(
+        eq(turns.sessionId, sessionId),
+        eq(turns.status, "queued"),
+        input.by === "permission revocation"
+          ? eq(turns.id, input.turnId)
+          : undefined,
+      ),
+    )
+    .returning({ id: turns.id, sequence: turns.sequence });
   if (cancelled.length > 0) {
     // Their threads' status is the Slack role's to set back.
     await wakeSlack(tx, "turn_ended");
     const cancelledIds = cancelled.map((turn) => turn.id);
-    await measure("delete_queue_messages_ms", () =>
-      tx
-        .delete(queueMessages)
-        .where(inArray(queueMessages.turnId, cancelledIds)),
-    );
+    await tx
+      .delete(queueMessages)
+      .where(inArray(queueMessages.turnId, cancelledIds));
     // A turn that would have carried a park on never ran: its group opens
-    // again with the answers it holds, for the next resume to carry on, or
-    // for a terminate's cancel below to end.
+    // again with the answers it holds, for the next resume to carry on.
     await tx
       .delete(permissionGrants)
       .where(inArray(permissionGrants.turnId, cancelledIds));
@@ -245,38 +244,36 @@ export async function cancelQueuedInput(
     await tx
       .delete(turnContinuations)
       .where(inArray(turnContinuations.turnId, cancelledIds));
-    await measure("fail_input_receipts_ms", () =>
-      tx
-        .update(receipts)
-        .set({
-          status: "failed",
-          error: {
-            code:
-              by === "permission revocation" ? "FORBIDDEN" : "SESSION_STOPPED",
-            message: `input cancelled by ${by} before it ran`,
-          },
-          // `result` stays the acceptance response (receiptSchema.result).
-          updatedAt: now,
-        })
-        .where(
-          and(
-            inArray(receipts.operation, INPUT_RECEIPT_OPERATIONS),
-            eq(receipts.status, "accepted"),
-            sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
-            inArray(
-              sql`${receipts.targetRef}->>'turn_id'`,
-              cancelled.map((turn) => String(turn.sequence)),
-            ),
+    await tx
+      .update(receipts)
+      .set({
+        status: "failed",
+        error: {
+          code:
+            by === "permission revocation" ? "FORBIDDEN" : "SESSION_STOPPED",
+          message: `input cancelled by ${by} before it ran`,
+        },
+        // `result` stays the acceptance response (receiptSchema.result).
+        updatedAt: now,
+      })
+      .where(
+        and(
+          inArray(receipts.operation, INPUT_RECEIPT_OPERATIONS),
+          eq(receipts.status, "accepted"),
+          sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+          inArray(
+            sql`${receipts.targetRef}->>'turn_id'`,
+            cancelled.map((turn) => String(turn.sequence)),
           ),
         ),
-    );
+      );
   }
 }
 
 /**
- * What stopping a session's execution writes, apart from the session row:
- * the terminate transaction and the operator's
- * execution revocation make the same writes. Queued input is
+ * What the platform's own stop of a session's execution writes, apart from
+ * the session row: the operator's execution revocation, a deleted source and
+ * an emergency stop make the same writes. Queued input is
  * cancelled, open questions are closed, the bound generation's kill intent
  * is recorded and a pause or resume still in flight is superseded. The
  * caller holds the launch and session row locks (lockSessionForControl),
@@ -291,39 +288,23 @@ export async function stopExecution(
   input: {
     now: Date;
     by: StopBy;
-    measure?: ControlStageMeasure;
   },
 ): Promise<{
   pendingKill: boolean;
   inputWait: { waitingBefore: boolean; at: Date };
 }> {
   const { now, by } = input;
-  const measure = input.measure ?? (async (_stage, work) => work());
   const sessionId = session.id;
-  await cancelQueuedInput(tx, sessionId, { now, by, measure });
+  await cancelQueuedInput(tx, sessionId, { now, by });
   // Judged on the database clock, which is what the projection reads with;
   // the caller's clock only stamps the rows.
-  const at = await measure("database_clock_ms", () => dbNow(tx));
-  const waitingBefore = await measure("wait_before_stop_ms", () =>
-    inputWaitBefore(tx, session, at),
-  );
+  const at = await dbNow(tx);
+  const waitingBefore = await inputWaitBefore(tx, session, at);
   // A question nobody can answer any more: the worker that asked is being
   // fenced out, so an answer would land on nothing. A parked one waits for
-  // no worker and outlives the fence; a person's terminate ends the turn it
-  // would resume, as it does queued input.
-  const closed = await measure("resolve_pending_requests_ms", () =>
-    closeWorkerRequests(tx, sessionId, now),
-  );
-  // A revoked execution loses its waits the way a dead worker does; a
-  // terminate is a person ending them.
-  if (by !== "terminate") {
-    await recordLostInputWait(tx, { sessionId, closed, measure, now });
-  }
-  if (by === "terminate") {
-    await measure("cancel_parked_requests_ms", () =>
-      cancelParkedRequests(tx, { sessionId }, now),
-    );
-  }
+  // no worker and outlives the fence.
+  const closed = await closeWorkerRequests(tx, sessionId, now);
+  await recordLostInputWait(tx, { sessionId, closed, now });
   // The kill outbox. An executions row is one generation, so asking for this
   // row is asking for exactly the generation the session is bound to. The
   // scheduler carries it out and confirmExecutionGone settles the session
@@ -331,8 +312,7 @@ export async function stopExecution(
   const pendingKill = session.executionId !== null;
   if (session.executionId !== null) {
     const executionId = session.executionId;
-    const outbox = await measure("execution_stop_intent_ms", () =>
-      tx.execute<{ id: string }>(sql`
+    const outbox = await tx.execute<{ id: string }>(sql`
         WITH stopped AS (
           UPDATE ${executions}
           SET desired_state = 'terminated'
@@ -345,8 +325,7 @@ export async function stopExecution(
             AND EXISTS (SELECT 1 FROM stopped)
         )
         SELECT id FROM stopped
-      `),
-    );
+      `);
     // A bound session without its executions row is a broken invariant,
     // not evidence that nothing is running.
     if (rowsOf<{ id: string }>(outbox).length !== 1) {
@@ -360,39 +339,35 @@ export async function stopExecution(
     // row lock the caller took; replacement_count is the scheduler's CAS and
     // stays as it is.
   }
-  // A pause or close still draining is overtaken: the kill ends the
-  // execution before any checkpoint the drain was waiting for. Likewise a
-  // resume still waiting on its worker's restore.
+  // A pause still draining is overtaken: the kill ends the execution before
+  // any checkpoint the drain was waiting for. Likewise a resume still waiting
+  // on its worker's restore. A close is not: it closes however its worker goes.
   const drain = drainOf(session.admissionState);
-  if (drain !== undefined) {
-    await measure("supersede_pause_receipt_ms", () =>
-      tx
-        .update(receipts)
-        .set({
-          status: "failed",
-          error: {
-            code: "CONTROL_SUPERSEDED",
-            message: `superseded by ${by} before the ${drain.operation} completed`,
-          },
-          updatedAt: now,
-        })
-        .where(openDrainReceipt(sessionId)),
-    );
+  if (drain !== undefined && session.admissionState !== "closing") {
+    await tx
+      .update(receipts)
+      .set({
+        status: "failed",
+        error: {
+          code: "CONTROL_SUPERSEDED",
+          message: `superseded by ${by} before the ${drain.operation} completed`,
+        },
+        updatedAt: now,
+      })
+      .where(openDrainReceipt(sessionId));
   }
   if (session.admissionState === "resuming") {
-    await measure("supersede_resume_receipt_ms", () =>
-      tx
-        .update(receipts)
-        .set({
-          status: "failed",
-          error: {
-            code: "CONTROL_SUPERSEDED",
-            message: `superseded by ${by} before the resume completed`,
-          },
-          updatedAt: now,
-        })
-        .where(openResumeReceipt(sessionId)),
-    );
+    await tx
+      .update(receipts)
+      .set({
+        status: "failed",
+        error: {
+          code: "CONTROL_SUPERSEDED",
+          message: `superseded by ${by} before the resume completed`,
+        },
+        updatedAt: now,
+      })
+      .where(openResumeReceipt(sessionId));
   }
   return { pendingKill, inputWait: { waitingBefore, at } };
 }
@@ -414,7 +389,11 @@ export function stoppedAdmission(
 } {
   // A stopped session comes back from its checkpoint, never from its volume.
   const unsealed = { workspaceStamp: null };
-  if (session.admissionState === "recovery_required") return unsealed;
+  if (
+    session.admissionState === "recovery_required" ||
+    CLOSING_ADMISSION_STATES.includes(session.admissionState)
+  )
+    return unsealed;
   return pendingKill
     ? { ...unsealed, admissionState: "stopping" as const }
     : {
@@ -439,7 +418,6 @@ export async function announceStopped(
     into: ReturnType<typeof stoppedAdmission>;
     inputWait: { waitingBefore: boolean; at: Date };
     extra: Record<string, unknown>;
-    measure?: ControlStageMeasure;
     now: Date;
   },
 ) {
@@ -452,7 +430,6 @@ export async function announceStopped(
       sessionId: session.id,
       ...input.inputWait,
       turnRowId: null,
-      ...(input.measure ? { measure: input.measure } : {}),
     });
     return;
   }
@@ -463,10 +440,89 @@ export async function announceStopped(
       await awaitingInputAt(tx, session.id, input.inputWait.at),
     ),
     extra: { admission_state: into.admissionState, ...input.extra },
-    ...(input.measure ? { measure: input.measure } : {}),
     turnRowId: null,
     now: input.now,
   });
+}
+
+/** The stream's two records of a session a person's terminate closed. */
+export async function recordTerminated(
+  tx: Database,
+  session: SessionRow,
+  input: {
+    extra: Record<string, unknown>;
+    cancelledTurnCount: number;
+    measure?: ControlStageMeasure;
+    now: Date;
+  },
+): Promise<void> {
+  const { now } = input;
+  await recordStatus(tx, {
+    sessionId: session.id,
+    phase: "stopped",
+    extra: {
+      admission_state: "closed",
+      closed_by: TERMINATE,
+      ...input.extra,
+    },
+    ...(input.measure ? { measure: input.measure } : {}),
+    turnRowId: null,
+    now,
+  });
+  await recordEvent(tx, {
+    sessionId: session.id,
+    type: "system",
+    payload: {
+      type: "system",
+      subtype: SESSION_CLOSED_SUBTYPE,
+      closed_by: TERMINATE,
+      checkpoint_revision: hasRestorePoint(session)
+        ? restoreBaseRevision(session)
+        : null,
+      cancelled_turn_count: input.cancelledTurnCount,
+    },
+    turnRowId: null,
+    now,
+  });
+}
+
+/**
+ * An api from before a terminate closed at once left the session `stopping`
+ * with that terminate's receipt open. Its exit closes it here, before the
+ * steps that judge the exit, so they see the closed session they would have
+ * seen. A stop only the platform asked for (execution revocation) is left.
+ */
+export async function closeIfTerminated(
+  tx: Database,
+  session: SessionRow,
+  now: Date,
+): Promise<SessionRow> {
+  if (session.admissionState !== "stopping") return session;
+  const [asked] = await tx
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.operation, TERMINATE),
+        inArray(receipts.status, ["accepted", "unknown"]),
+        sql`${receipts.targetRef}->>'session_id' = ${session.id}`,
+      ),
+    )
+    .limit(1);
+  if (asked === undefined) return session;
+  const [closed] = await tx
+    .update(sessions)
+    .set({
+      revision: sql`${sessions.revision} + 1`,
+      ...closedSession("other"),
+      ...(await retainedIfUnsaved(tx, session)),
+      updatedAt: now,
+    })
+    .where(eq(sessions.id, session.id))
+    .returning();
+  if (!closed) throw new Error(`Session ${session.id} vanished mid-exit`);
+  await recordTerminated(tx, closed, { extra: {}, cancelledTurnCount: 0, now });
+  return closed;
 }
 
 type TerminateTelemetryOptions = {
@@ -617,7 +673,11 @@ export function createPostgresSessionControl(
           startedAt,
           measure,
         });
-        if ("done" in opened) return opened.done;
+        if ("done" in opened) {
+          return opened.done.outcome === "rejected"
+            ? ((await endingReplay(tx, sessionId)) ?? opened.done)
+            : opened.done;
+        }
         const { session, now } = opened;
         // Not every move into recovery_required moves the revision, and from
         // there a terminate closes for good: a caller who decided on another
@@ -652,112 +712,58 @@ export function createPostgresSessionControl(
           return { outcome: "unsupported" };
         }
 
-        const extra = {
-          reason: input.reason,
-          actor: { owner_id: input.principal.ownerId },
-        };
-        let pendingKill: boolean;
-        if (session.admissionState === "recovery_required") {
-          // A stop has nowhere to lead a session waiting on a recovery
-          // decision, so a person's terminate closes it as a recovery close
-          // does. A bound execution gets the kill intent, and the receipt
-          // settles once its absence is observed; the session stays closed.
-          pendingKill = session.executionId !== null;
-          const { cancelledTurnCount } = await measure("close_session_ms", () =>
-            closeSessionRow(
-              tx,
-              session,
-              now,
-              "superseded by a terminate that closed the session",
-            ),
-          );
-          await recordStatus(tx, {
-            sessionId,
-            phase: "stopped",
-            extra: {
-              admission_state: "closed",
-              closed_by: TERMINATE,
-              ...extra,
-            },
-            measure,
-            turnRowId: null,
-            now,
-          });
-          await recordEvent(tx, {
-            sessionId,
-            type: "system",
-            payload: {
-              type: "system",
-              subtype: "session_closed",
-              closed_by: TERMINATE,
-              checkpoint_revision: hasRestorePoint(session)
-                ? restoreBaseRevision(session)
-                : null,
-              cancelled_turn_count: cancelledTurnCount,
-            },
-            turnRowId: null,
-            now,
-          });
-        } else {
-          const stopped = await stopExecution(tx, session, {
-            now,
-            by: TERMINATE,
-            measure,
-          });
-          pendingKill = stopped.pendingKill;
-          const into = stoppedAdmission(session, pendingKill);
-          // a stopped session with nothing to kill is already where
-          // this leads. Moving its revision would only turn away the next
-          // control of a client that read it, over a change that never was.
-          if (session.admissionState !== "stopped" || pendingKill) {
-            await measure("update_session_ms", () =>
-              tx
-                .update(sessions)
-                .set({
-                  revision: sql`${sessions.revision} + 1`,
-                  leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-                  updatedAt: now,
-                  ...into,
-                })
-                .where(eq(sessions.id, sessionId)),
-            );
-          }
-          await announceStopped(tx, {
+        // Closed at once, a turn still running or not. A bound execution gets
+        // the kill intent, and the receipt settles once its absence is
+        // observed; the turn it cut reads unknown from then.
+        const pendingKill = session.executionId !== null;
+        const retained = await retainedIfUnsaved(tx, session);
+        const { cancelledTurnCount } = await measure("close_session_ms", () =>
+          closeSessionRow(
+            tx,
             session,
-            into,
-            inputWait: stopped.inputWait,
-            extra,
-            measure,
             now,
-          });
-        }
-        // Also over a session already stopped: the admin's stop is what
-        // keeps its requester from resuming it.
-        if (input.adminReason !== undefined) {
-          const adminStop = {
-            at: now.toISOString(),
-            reason: input.adminReason,
-          };
-          await tx
-            .update(sessions)
-            .set({ adminStop })
-            .where(eq(sessions.id, sessionId));
-        }
+            "superseded by a terminate that closed the session",
+          ),
+        );
+        // Kept from here, not from the exit: the volume's cleanup takes a
+        // closed session's as soon as its slot is free.
+        await tx
+          .update(sessions)
+          .set({
+            ...retained,
+            workspaceStamp: null,
+            // The admin's stop is what tells its requester who ended it.
+            ...(input.adminReason === undefined
+              ? {}
+              : {
+                  adminStop: {
+                    at: now.toISOString(),
+                    reason: input.adminReason,
+                  },
+                }),
+          })
+          .where(eq(sessions.id, sessionId));
+        await recordTerminated(tx, session, {
+          extra: {
+            reason: input.reason,
+            actor: { owner_id: input.principal.ownerId },
+          },
+          cancelledTurnCount,
+          now,
+          measure,
+        });
 
         const receiptId = randomUUID();
         const response: ControlAcceptedResponse = {
           receipt_id: receiptId,
           receipt_status: pendingKill ? "accepted" : "succeeded",
         };
-        // One already on its way out was ended before this asked.
-        if (!ENDED_ADMISSION_STATES.includes(session.admissionState)) {
-          await hold.stoppedOutside(tx, {
-            sessionId,
-            kind: "ended",
-            actorUserId: input.principal.actor?.userId ?? null,
-            key: receiptId,
-          });
-        }
+        await hold.stoppedOutside(tx, {
+          sessionId,
+          kind: "ended",
+          actorUserId: input.principal.actor?.userId ?? null,
+          key: receiptId,
+        });
         const unconfirmedTurnId = pendingKill
           ? null
           : await measure("earliest_unknown_turn_ms", () =>

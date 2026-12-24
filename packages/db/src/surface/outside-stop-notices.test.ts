@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { slackNoticeText } from "@werft-ai/contracts";
+import type { WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -14,8 +15,14 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions, turns } from "../schema.ts";
 import { stopRequesterTurns } from "../sessions/departed-turns.ts";
-import { testWorkerGateway } from "../testing/gateway.ts";
-import { claimedSession } from "../testing/sessions.ts";
+import {
+  deliverTurn,
+  finishTurn,
+  type TestWorker,
+  testWorkerGateway,
+} from "../testing/gateway.ts";
+import { confirmExecutionGone } from "../testing/launches.ts";
+import { claimedSession, claimLaunch, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { slackOutsideStopNotices } from "./outside-stop-notices.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
@@ -23,6 +30,8 @@ import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 let client: PGlite;
 let db: Database;
+let gateway: WorkerGateway;
+let worker: TestWorker;
 let sessionId: string;
 let ownerId: string;
 
@@ -58,10 +67,11 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   ownerId = randomUUID();
-  const gateway = testWorkerGateway(db, CATALOG);
-  const worker = await claimedSession(db, gateway, { ownerId });
-  await gateway.nextInput(worker.principal, worker.scope);
-  sessionId = worker.sessionId;
+  gateway = testWorkerGateway(db, CATALOG);
+  const claimed = await claimedSession(db, gateway, { ownerId });
+  await gateway.nextInput(claimed.principal, claimed.scope);
+  worker = claimed;
+  sessionId = claimed.sessionId;
 
   // Only the rows the notice and the outbox read.
   await client.exec("SET session_replication_role = replica");
@@ -125,7 +135,7 @@ afterEach(async () => {
 const principal = () =>
   ({
     ownerId,
-    actor: { principal: ownerId, userId: ACTOR },
+    actor: { principal: { kind: "user", id: ACTOR }, userId: ACTOR },
   }) as unknown as Parameters<
     ReturnType<typeof createPostgresTurnInterrupts>["interruptAtomic"]
   >[0]["principal"];
@@ -133,7 +143,7 @@ const principal = () =>
 async function told(): Promise<string[]> {
   const rows = await db.execute(sql`
     SELECT body ->> 'text' AS text FROM slack_outbox
-    WHERE dedupe_key LIKE 'outside_stop:%' ORDER BY created_at, id`);
+    WHERE kind = 'failure_notice' ORDER BY created_at, id`);
   return (rows as unknown as { rows: { text: string }[] }).rows.map(
     (row) => row.text,
   );
@@ -176,16 +186,39 @@ const interrupt = (fromThread?: true) =>
     ...(fromThread ? { fromThread } : {}),
   });
 
-test("a pause is told once, and again only for a later pause", async () => {
+test("a pause is told once, when it has held and not when it was asked for", async () => {
   expect((await pause()).outcome).toBe("accepted");
   expect((await pause()).outcome).toBe("rejected");
+  await finishTurn(gateway, worker, "1");
+  expect(await told()).toEqual([]);
+  await confirmExecutionGone(db, worker.executionId);
   expect(await told()).toEqual([said("outsidePausedBy", NAME)]);
-  await db
-    .update(sessions)
-    .set({ admissionState: "active" })
-    .where(eq(sessions.id, sessionId));
+});
+
+test("a pause whose worker went away under the turn says so, in place of the turn's own failure", async () => {
   await pause();
-  expect(await told()).toHaveLength(2);
+  await confirmExecutionGone(db, worker.executionId);
+  expect(await told()).toEqual([said("outsidePauseFailed")]);
+  expect(await createPostgresSlackOutboxStore(db).unansweredTurns(10)).toEqual(
+    [],
+  );
+  // As the line says, the thread's next message is taken up.
+  await sendInput(db, { ownerId }, sessionId, "go on");
+  const next = await claimLaunch(db, gateway, sessionId);
+  expect(await deliverTurn(gateway, next.worker)).toBe("2");
+});
+
+test("a close is told once its worker is gone, however it went", async () => {
+  const closed = await createPostgresSessionControl(db).closeAtomic(
+    await control(),
+  );
+  expect(closed.outcome).toBe("accepted");
+  expect(await told()).toEqual([]);
+  await confirmExecutionGone(db, worker.executionId);
+  expect(await told()).toEqual([said("outsideEndedBy", NAME)]);
+  expect(await createPostgresSlackOutboxStore(db).unansweredTurns(10)).toEqual(
+    [],
+  );
 });
 
 test("stopping a turn parked for an answer is told", async () => {
@@ -340,8 +373,8 @@ for (const [place, change] of [
 ] as const) {
   test(`no name is said in ${place}`, async () => {
     await client.exec(change);
-    await pause();
-    expect(await told()).toEqual([said("outsidePaused")]);
+    await terminate();
+    expect(await told()).toEqual([said("outsideEnded")]);
   });
 }
 
@@ -372,7 +405,7 @@ test("a muted thread is told too", async () => {
     { id: LINK, sessionId },
     true,
   );
-  await pause();
+  await terminate();
   const store = createPostgresSlackOutboxStore(db);
   const going: string[] = [];
   for (const claim of await store.claim({ limit: 20, leaseMs: 30_000 })) {
@@ -381,5 +414,5 @@ test("a muted thread is told too", async () => {
       going.push(claim.body.text);
     }
   }
-  expect(going).toEqual([said("outsidePausedBy", NAME)]);
+  expect(going).toEqual([said("outsideEndedBy", NAME)]);
 });
