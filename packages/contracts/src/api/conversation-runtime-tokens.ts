@@ -42,7 +42,7 @@ export const conversationRuntimeTokenSchema = z
     turns_at_once: z.number().int().min(1).nullable(),
     reported_at: timestampSchema.nullable(),
     revoked_at: timestampSchema.nullable(),
-    /** Null on a live token, and on an env token the environment stopped naming. */
+    /** Null on a live token, and on an env token no operator took back. */
     revoke_reason: z.enum(CONVERSATION_RUNTIME_REVOKE_REASON_VALUES).nullable(),
     /** Turns it holds now. */
     held_turns: z.number().int().min(0),

@@ -193,8 +193,8 @@ mkdir -p "$out/workers"
 echo "$project" >"$out/project"
 
 # --otel-ingest: trace export on, to the collector of tests/otel-ingest,
-# and the conversation runtime on with a bearer of this run's own. Only this
-# stack's; the compose defaults stay as they are.
+# and the conversation runtime on. Only this stack's; the compose defaults
+# stay as they are.
 otel_files=()
 if [ -n "$otel" ]; then
   otel_files=(-f infra/compose.conversation-runtime.yml -f tests/otel-ingest/compose.yml)

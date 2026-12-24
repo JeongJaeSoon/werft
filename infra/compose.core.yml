@@ -463,13 +463,6 @@ services:
       # repository call is refused.
       EGRESS_AUTHORIZER_PORT: *egress-authorizer-port
       EGRESS_AUTHORIZER_TOKEN: *egress-authorizer-token
-      # The conversation runtime's bearer, optional where the runtime can enrol
-      # (compose.conversation-runtime.yml). Set, or with the enrolment socket's
-      # volume mounted, the API serves that runtime's routes and an operator's
-      # conversation-turn command; otherwise neither. _PREVIOUS is a bearer being rotated out, taken beside the current one
-      # until the runtime has restarted on the new value.
-      CONVERSATION_RUNTIME_TOKEN: ${CONVERSATION_RUNTIME_TOKEN:-}
-      CONVERSATION_RUNTIME_TOKEN_PREVIOUS: ${CONVERSATION_RUNTIME_TOKEN_PREVIOUS:-}
       # Where the API sends the call that names a session after its first
       # turn: the proxy's credential listener, which meters it on the
       # session. Empty turns it off and sessions keep their first message.
@@ -549,8 +542,8 @@ services:
   # The conversation runtime: the worker image started on its other entry
   # point, one process for every agent's conversation turns. Off here: the
   # overlay compose.conversation-runtime.yml turns it on, puts the egress
-  # proxy on its network and gives it and the API their shared bearer. That
-  # network is internal and holds the proxy alone, so the runtime asks the
+  # proxy on its network and mounts the socket it enrols for a bearer through.
+  # That network is internal and holds the proxy alone, so the runtime asks the
   # API for turns through the forward proxy and sends each turn's one
   # provider call to the credential route with that turn's token. It holds
   # no provider key and checks out nothing, and nothing connects to it. Its
@@ -564,11 +557,6 @@ services:
     # until its lease (150s) is up: the lease and 15s to cut and report one.
     stop_grace_period: 165s
     environment:
-      # The runtime bearer opens its own routes and the ingest listener for
-      # spans of the turn it holds, up to 300 s after that turn ends.
-      # The runtime enrols for a bearer of its own and runs on this one only
-      # when the API cannot enrol it. Empty, it keeps asking to be enrolled.
-      CONVERSATION_RUNTIME_TOKEN: ${CONVERSATION_RUNTIME_TOKEN:-}
       CONVERSATION_TOPICS_DIR: /conversation
       WORKER_GATEWAY_URL: *worker-gateway-url
       WORKER_EGRESS_CREDENTIAL_URL: http://egress-proxy:3129

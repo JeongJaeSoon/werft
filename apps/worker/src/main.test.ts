@@ -145,7 +145,7 @@ describe("each entry point names its lines", () => {
       expect(line).toMatchObject({
         service: "werft-conversation-runtime",
         version: "v7.7.7",
-        event: "conversation_runtime.turns_at_once",
+        message: "Ignored removed settings: CONVERSATION_RUNTIME_TOKEN",
       });
     } finally {
       await rm(root, { recursive: true, force: true });
