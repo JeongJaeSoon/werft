@@ -1570,7 +1570,6 @@ const EXAMPLE_WORKSPACE_MCP_SERVER_ID = "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40";
 const EXAMPLE_PERSONAL_MCP_CONNECTION = {
   server_id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
   name: "tracker",
-  url: "https://mcp.example.com/v1/mcp",
   accepted_auth_kinds: ["oauth", "bearer"],
   connection: {
     state: "active",
