@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
-import { deleteRecordsAsV0616 } from "@werft-ai/db/testing/earlier-record-deletes";
+import { deleteRecordsAsV0616 } from "@werft-ai/db/testing/conversation-records";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
   appliedRecordId,

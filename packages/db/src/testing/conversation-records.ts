@@ -4,6 +4,11 @@ import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { removeConversationRecords } from "../surface/conversation-records.ts";
 
+export {
+  deleteRecordsAsV0616,
+  deleteRecordsAsV0617,
+} from "./earlier-record-deletes.ts";
+
 /** Of every record there is: up to a time none was made after. */
 export const removeAllRecords = (db: Database, conversationId: string) =>
   removeConversationRecords(db, {
