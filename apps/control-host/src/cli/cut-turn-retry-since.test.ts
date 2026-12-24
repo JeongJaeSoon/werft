@@ -148,6 +148,7 @@ afterEach(async () => {
 async function run(
   argv: string[],
   read: (namespace: string, name: string) => Promise<DeploymentRead>,
+  refusedOpens = 0,
 ) {
   const out: string[] = [];
   const err: string[] = [];
@@ -161,6 +162,7 @@ async function run(
     err: (line) => err.push(line),
     async openDatabase() {
       opened += 1;
+      if (opened <= refusedOpens) throw new Error("connection refused");
       return { db, close: async () => {} };
     },
     readDeployment: read,
@@ -243,6 +245,13 @@ describe("the cut-turn-retry-since command", () => {
     await noteFreshDatabase(db, false);
     const ran = await run(AFTER_ROLLOUT, async () => DONE);
     expect(ran.slept).toEqual([30_000]);
+  });
+
+  test("a database that does not say whether this is the first rollout is waited for", async () => {
+    await noteFreshDatabase(db, true);
+    const ran = await run(AFTER_ROLLOUT, async () => DONE, 1);
+    expect(ran.slept).toEqual([30_000]);
+    expect(await written()).toEqual(expect.any(String));
   });
 
   test("a rollout not over in time writes nothing, says so in one line, and exits 0", async () => {
