@@ -109,7 +109,7 @@ const ZEROED = {
   models: [{ model: "claude-sonnet-5", call_count: 1, token_count: 1_100_000 }],
 };
 const LINE =
-  "관리자가 0원으로 바꿈: claude-sonnet-5 호출 1건, 토큰 110만개는 비용에 들어가지 않습니다";
+  "관리자가 0원으로 바꿈: claude-sonnet-5 호출 1건, 토큰 1.1M개는 비용에 들어가지 않습니다";
 
 describe("세션 상세: 관리자가 0원으로 바꾼 모델의 호출", () => {
   for (const [who, signedIn] of [

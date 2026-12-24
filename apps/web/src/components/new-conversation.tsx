@@ -311,7 +311,9 @@ export function NewConversation({
                 }}
                 disabled={create.isPending}
                 aria-labelledby={legendId}
-                className="max-h-51 gap-0 overflow-y-auto rounded-control border"
+                // One column no wider than the box: a long description would
+                // push the state dot out of it.
+                className="max-h-51 grid-cols-1 gap-0 overflow-y-auto rounded-control border"
               >
                 {listed.map((each) => (
                   <Field
