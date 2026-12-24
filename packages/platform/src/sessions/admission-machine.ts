@@ -1,7 +1,17 @@
 import type { AdmissionState } from "@werft-ai/contracts";
 
-/** What a person or a caller asks of a session. */
-export const ADMISSION_REQUESTS = [
+/** What a worker tells of the session it holds; refused from one that lost it. */
+const WORKER_CALLS = [
+  "worker_ready",
+  "restore_mismatch",
+  "input_taken",
+  "turn_ended",
+  "turn_unknown",
+  "worker_released",
+] as const;
+
+export const ADMISSION_EVENTS = [
+  // What a person or a caller asks of the session.
   "input",
   "pause",
   "resume",
@@ -15,65 +25,46 @@ export const ADMISSION_REQUESTS = [
   "confirm_completed",
   "recovery_close",
   "retry_restore",
-] as const;
-
-/** What a worker tells of the session it holds; refused from one that lost it. */
-export const ADMISSION_WORKER_CALLS = [
-  "worker_ready",
-  "restore_mismatch",
-  "input_taken",
-  "turn_ended",
-  "turn_unknown",
-  "worker_released",
-] as const;
-
-/** What the platform sees of a worker from outside. */
-export const ADMISSION_WORKER_SIGHTINGS = [
+  ...WORKER_CALLS,
+  // What the platform sees of a worker from outside.
   "worker_claimed",
   "lease_expired",
   "worker_gone",
 ] as const;
-
-export const ADMISSION_EVENTS = [
-  ...ADMISSION_REQUESTS,
-  ...ADMISSION_WORKER_CALLS,
-  ...ADMISSION_WORKER_SIGHTINGS,
-] as const;
 export type AdmissionEvent = (typeof ADMISSION_EVENTS)[number];
 
 /** What a cell may ask of the session besides its state. */
-export const ADMISSION_CONDITIONS = [
+export type AdmissionFacts = {
   /** An execution is bound, whether or not its worker still holds the lease. */
-  "worker_bound",
+  worker_bound: boolean;
   /** The bound worker still holds the session. */
-  "worker_held",
-  "turn_running",
-  "turn_queued",
+  worker_held: boolean;
+  turn_running: boolean;
+  turn_queued: boolean;
   /** A person's interrupt of the running turn is not settled. */
-  "interrupt_asked",
+  interrupt_asked: boolean;
   /** A turn's outcome is unknown and nobody decided on it. */
-  "unknown_turn",
+  unknown_turn: boolean;
   /** The checkpoint was taken at or after that turn. */
-  "unknown_covered",
+  unknown_covered: boolean;
   /** A checkpoint a worker may restore. */
-  "restore_point",
+  restore_point: boolean;
   /** A turn ran that no such checkpoint holds. */
-  "uncovered",
+  uncovered: boolean;
   /** The same, and no start_fresh wrote it off. */
-  "gap",
+  gap: boolean;
   /** A person asked for a restart, which writes it off at the next claim. */
-  "restart_asked",
+  restart_asked: boolean;
   /** A start_fresh over the unknown turn would give up more than that turn. */
-  "work_to_lose",
+  work_to_lose: boolean;
   /** Failed restores of its checkpoint are what stopped it. */
-  "restore_failed",
+  restore_failed: boolean;
   /** The worker never got ready, and was the last one to be tried. */
-  "last_try",
-  "close_open",
-  "terminate_open",
-] as const;
-export type AdmissionCondition = (typeof ADMISSION_CONDITIONS)[number];
-export type AdmissionFacts = Readonly<Record<AdmissionCondition, boolean>>;
+  last_try: boolean;
+  close_open: boolean;
+  terminate_open: boolean;
+};
+type Condition = keyof AdmissionFacts | `not ${keyof AdmissionFacts}`;
 
 /**
  * Where a session goes, the control receipts the event writes or settles as
@@ -89,7 +80,7 @@ export type AdmissionMove =
   | { refused: string };
 
 type Case = AdmissionMove & {
-  when?: readonly (AdmissionCondition | `not ${AdmissionCondition}`)[];
+  when?: readonly Condition[];
 };
 /** The first case whose conditions all hold; null where the event cannot happen. */
 export type AdmissionCell = readonly Case[] | null;
@@ -458,13 +449,10 @@ export const ADMISSION_MOVES: Readonly<
   },
 };
 
-const holds = (
-  facts: AdmissionFacts,
-  condition: AdmissionCondition | `not ${AdmissionCondition}`,
-) =>
+const holds = (facts: AdmissionFacts, condition: Condition) =>
   condition.startsWith("not ")
-    ? !facts[condition.slice(4) as AdmissionCondition]
-    : facts[condition as AdmissionCondition];
+    ? !facts[condition.slice(4) as keyof AdmissionFacts]
+    : facts[condition as keyof AdmissionFacts];
 
 /** The table's answer: its own case, so a test can tell which ones it reached. */
 export function admissionMove(
@@ -473,7 +461,7 @@ export function admissionMove(
   facts: AdmissionFacts,
 ): AdmissionMove | null {
   if (
-    (ADMISSION_WORKER_CALLS as readonly string[]).includes(event) &&
+    (WORKER_CALLS as readonly string[]).includes(event) &&
     !facts.worker_held
   ) {
     return refuse("stale_worker");
