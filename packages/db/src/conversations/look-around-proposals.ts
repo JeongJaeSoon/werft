@@ -11,9 +11,13 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type ConversationTaskDraft,
+  LOOK_AROUND_CHANNEL_SHARED_CODE,
+  LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   type LookAroundProposalStore,
   lookAroundProposalSkip,
   lookAroundTargetKey,
+  OUTSIDERS_PRESENT_CODE,
+  OUTSIDERS_UNCONFIRMED_CODE,
   type StartableTaskProposal,
   type StoredSourceSet,
   type TaskProposalStore,
@@ -411,6 +415,57 @@ export const lookedAtChannels = sql`(
     ORDER BY lc.channel_id), '[]'::json)
   FROM look_around_channels lc
   WHERE lc.run_id = rr.id AND lc.state = 'read')`;
+
+// The agent's home channel in the routine `r`'s install.
+const homeOf = (more: SQL = sql``) => sql`(
+  SELECT h.external_surface_id FROM surface_bindings h
+  WHERE h.agent_id = r.agent_id AND h.installation_id = r.installation_id
+    AND h.surface = 'slack' AND h.home AND h.status = 'ready'
+    AND h.revoked_at IS NULL ${more})`;
+/** That home channel, while the agent is not turned off there. */
+export const liveHome = homeOf(sql`AND h.mode <> 'off'`);
+
+/**
+ * Withdraws the open proposals whose card, or the post it was to go under,
+ * did not go up: nobody saw them, and an open one would keep a later run from
+ * proposing the same thing. So is one for the agent's home channel while there
+ * is none to post in. One for its routine's own channel held back for who
+ * shares it stays, as does any whose send may have reached Slack:
+ * `missing_ts` is one Slack took without naming its post.
+ */
+export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
+  await db.execute(sql`
+    UPDATE task_proposals p SET state = 'withdrawn', ended_at = now(),
+      withdrawn_reason = CASE
+        WHEN o.error_code IN (${LOOK_AROUND_CHANNEL_SHARED_CODE},
+          ${OUTSIDERS_PRESENT_CODE}) THEN 'home_outsiders'
+        WHEN o.error_code IN (${LOOK_AROUND_SHARING_UNCONFIRMED_CODE},
+          ${OUTSIDERS_UNCONFIRMED_CODE}) THEN 'home_unconfirmed'
+        ELSE 'unposted' END
+    FROM slack_outbox o, routine_runs rr, routines r
+    WHERE p.source_kind = 'look_around' AND p.state = 'open'
+      AND rr.id = p.routine_run_id AND r.id = rr.routine_id
+      AND o.dedupe_key IN ('look_around_proposal:' || p.id::text,
+        'look_around_post:' || p.routine_run_id::text)
+      AND o.status = 'failed'
+      AND coalesce(o.error_code, '') <> 'missing_ts'
+      AND (${watchedOtherChannels} OR coalesce(o.error_code, '') NOT IN (
+        ${LOOK_AROUND_CHANNEL_SHARED_CODE},
+        ${LOOK_AROUND_SHARING_UNCONFIRMED_CODE}))`);
+  await db.execute(sql`
+    UPDATE task_proposals p SET state = 'withdrawn', ended_at = now(),
+      withdrawn_reason =
+        CASE WHEN ${homeOf()} IS NULL THEN 'no_home' ELSE 'home_off' END
+    FROM routine_runs rr, routines r
+    WHERE p.source_kind = 'look_around' AND p.state = 'open'
+      AND p.expires_at > now()
+      AND rr.id = p.routine_run_id AND rr.state <> 'open'
+      AND r.id = rr.routine_id
+      AND ${watchedOtherChannels} AND ${liveHome} IS NULL
+      AND NOT EXISTS (SELECT 1 FROM slack_outbox o
+        WHERE o.dedupe_key IN ('look_around_proposal:' || p.id::text,
+          'look_around_post:' || p.routine_run_id::text))`);
+}
 
 /**
  * Where a look-around proposal `p` stands, as a subquery of one row or none:

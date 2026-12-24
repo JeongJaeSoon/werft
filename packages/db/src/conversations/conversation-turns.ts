@@ -18,7 +18,7 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import { madeBy } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
-import { conversationTurns } from "../schema.ts";
+import { conversationTopics, conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { lockSlackChannelMarks } from "./source-mark-lock.ts";
@@ -71,6 +71,42 @@ export async function insertWebInputTurn(
       COALESCE(${input.receivedAt ?? null}::timestamptz, now())
     )`);
   return id;
+}
+
+/**
+ * Writes a running turn no one asked for, the agent's own and charged as root
+ * none, under a channel topic of its own: no other turn goes on from what this
+ * one read. Its topic's id.
+ */
+export async function insertOwnTurn(
+  tx: Database,
+  input: {
+    workspaceId: string;
+    agentId: string;
+    conversationId: ConversationId;
+    turnId: ConversationTurnId;
+    releaseId: string | null;
+    installationId: string;
+  },
+): Promise<ConversationTopicId> {
+  const { workspaceId, agentId, conversationId } = input;
+  const place = { workspaceId, agentId, conversationId };
+  const topicId = randomUUID() as ConversationTopicId;
+  await tx
+    .insert(conversationTopics)
+    .values({ id: topicId, ...place, conversationKind: "channel" });
+  await tx.insert(conversationTurns).values({
+    id: input.turnId,
+    ...place,
+    topicId,
+    origin: "m2",
+    state: "running",
+    requesterKind: "agent",
+    requesterId: agentId,
+    releaseId: input.releaseId,
+    slackInstallationId: input.installationId,
+  });
+  return topicId;
 }
 
 /**

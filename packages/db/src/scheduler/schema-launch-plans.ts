@@ -21,8 +21,8 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { sessions } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
-import { sessions } from "./schema.ts";
 
 /** The skills and MCP servers a worker was given: names, never their settings. */
 export type LaunchExtensions = Pick<LaunchRecord, "skills" | "mcp_servers">;

@@ -61,6 +61,7 @@ export {
 export {
   countTaskOpenFailure,
   deleteRuntimeTurns,
+  insertOwnTurn,
   lockedTurnReadDeleted,
   markTurnGaveUp,
   markTurnProviderRefused,
@@ -107,9 +108,11 @@ export {
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
 export {
+  liveHome,
   lookedAtChannels,
   offered,
   watchedOtherChannels,
+  withdrawUnpostedLookArounds,
 } from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";

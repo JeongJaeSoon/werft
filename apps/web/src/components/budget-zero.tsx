@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Agent } from "@werft-ai/contracts";
+import { ENDED_ADMISSION_STATES } from "@werft-ai/core";
 import { useSession, useWerft } from "@werft-ai/react";
 import type { SessionActionProps } from "@werft-ai/react/blocks";
 import {
@@ -18,8 +19,6 @@ import { useAgentAdmin } from "./agent-access.tsx";
 type NamedAdmins = NonNullable<Agent["awaiting_budget"]>;
 // Stands in for an agent not read yet; nothing is asked about it.
 const NO_AGENT = { id: "", managing_team_id: "" };
-// Sessions that take no message whatever the budget.
-const ENDED = new Set(["stopping", "stopped", "closing", "closed"]);
 
 /** The admins to ask, two by name and the rest counted; "" for none. */
 export function adminNames(
@@ -104,7 +103,11 @@ export function useBudgetZeroOnSession(id: string): {
   }, [stopped, agentId, client, queryClient]);
   const link =
     agentId === undefined ? null : <AgentBudgetLink agentId={agentId} />;
-  if (!session || !agent?.awaiting_budget || ENDED.has(session.admission_state))
+  if (
+    !session ||
+    !agent?.awaiting_budget ||
+    ENDED_ADMISSION_STATES.includes(session.admission_state)
+  )
     return { notice: null, unavailable: {}, link, sets, said: false };
   const why = t("budgetZero.session");
   return {

@@ -17,6 +17,7 @@ import {
 import { sql } from "drizzle-orm";
 import { channelKindOf, conversationSeenBy } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
+import { expireRoutineProposalOf } from "../routines/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationTurnLocale } from "../surface/index.ts";
 import {
@@ -322,9 +323,7 @@ export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
         await tx.execute(sql`
           UPDATE task_proposals SET state = 'expired', ended_at = now()
           WHERE turn_id = ${turnId}::uuid AND state = 'open'`);
-        await tx.execute(sql`
-          UPDATE routine_proposals SET state = 'expired'
-          WHERE turn_id = ${turnId}::uuid AND state = 'open'`);
+        await expireRoutineProposalOf(tx, turnId);
       });
     },
 

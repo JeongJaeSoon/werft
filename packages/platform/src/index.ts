@@ -390,6 +390,7 @@ export {
 export * from "./action/change-request/push-request-service.ts";
 export * from "./sessions/session-outcome-service.ts";
 export * from "./sessions/session-repository.ts";
+export * from "./sessions/admission-machine.ts";
 export * from "./sessions/public-status.ts";
 export * from "./sessions/receipt-agent-refs.ts";
 export * from "./sessions/session-forks.ts";

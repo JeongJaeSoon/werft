@@ -1,7 +1,5 @@
-import { randomUUID } from "node:crypto";
 import type {
   ConversationDecision,
-  ConversationTopicId,
   ConversationTurnDecision,
   ConversationTurnId,
   ConversationTurnState,
@@ -14,9 +12,12 @@ import type {
   LookAroundChannelStore,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { insertTurnPermitIn, shareAgentRow } from "../conversations/index.ts";
+import {
+  insertOwnTurn,
+  insertTurnPermitIn,
+  shareAgentRow,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { conversationTopics, conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 type Row = {
@@ -147,29 +148,16 @@ export function createPostgresLookAroundChannels(
           workspaceId: place.workspaceId,
           agentId: place.agentId,
           conversationId: place.conversationId,
-          // One of its own: no other turn goes on from what this one read.
-          topicId: randomUUID() as ConversationTopicId,
         };
-        const { topicId, ...conversation } = scope;
-        await tx.insert(conversationTopics).values({
-          id: topicId,
-          ...conversation,
-          conversationKind: "channel",
-        });
-        await tx.insert(conversationTurns).values({
-          id: turn.turnId,
+        const topicId = await insertOwnTurn(tx, {
           ...scope,
-          origin: "m2",
-          state: "running",
-          // No one asks: the agent's own turn, charged as root none.
-          requesterKind: "agent",
-          requesterId: place.agentId,
+          turnId: turn.turnId,
           releaseId: turn.releaseId,
-          slackInstallationId: place.installationId,
+          installationId: place.installationId,
         });
         const issued = await insertTurnPermitIn(
           tx,
-          { ...turn, ...scope },
+          { ...turn, ...scope, topicId },
           { kind: "none" },
         );
         if (issued.outcome !== "issued") {
