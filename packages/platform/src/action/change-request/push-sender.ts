@@ -80,7 +80,12 @@ export function createPushSender(deps: {
     target: PushTarget & { branch: string },
     push: Pick<
       GitPushInput,
-      "directory" | "bundles" | "commit" | "remoteBase" | "deadline"
+      | "directory"
+      | "bundles"
+      | "commit"
+      | "remoteBase"
+      | "deadline"
+      | "stillAllowed"
     >,
     /** Names the push in the log. */
     fields: Readonly<Record<string, unknown>>,

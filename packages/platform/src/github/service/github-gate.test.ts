@@ -146,7 +146,7 @@ function fakeConnection(
     granted?: GitHubPermissions;
     /** The installation a repository is under; default one for all. */
     unit?: (repo: RepoRef) => string;
-    /** A session token asked for fails with this ForgeCredentialError. */
+    /** Any token asked for fails with this ForgeCredentialError. */
     credentialError?: string;
   } = {},
 ) {
@@ -177,6 +177,9 @@ function fakeConnection(
       options.installed === undefined ? true : options.installed,
     credential: async (repo, permissions, use) => {
       issued.push({ repo, permissions, use });
+      if (options.credentialError !== undefined) {
+        throw new ForgeCredentialError(options.credentialError);
+      }
       if (refuse) throw new GitHubPermissionError("422");
       const { granted } = options;
       if (
@@ -1071,6 +1074,45 @@ describe("credentials and receipts", () => {
     expect(JSON.stringify(receipts)).not.toContain(
       first?.gitCredential.password ?? "?",
     );
+  });
+
+  test("a refused token request leaves a failed receipt for a clone, a push and a pull request, on a configured connection as on a console's", async () => {
+    const failing = { credentialError: "not installed" };
+    for (const [made, connection] of [
+      [
+        harness({ author: fakeConnection("author", failing) }),
+        { connection_id: null },
+      ],
+      [
+        harness({
+          registered: {
+            author: [registered(CONNECTION_A, 101, true, failing).entry],
+          },
+        }),
+        { connection_id: CONNECTION_A, pin_state: "pinned_unreachable" },
+      ],
+    ] as const) {
+      const { grant, receipts } = made;
+      for (const purpose of ["clone", "push", "pull_request"] as const) {
+        const before = receipts.length;
+        const error = await (grant({ purpose }) as Promise<unknown>).catch(
+          (caught: unknown) => caught,
+        );
+        expect(error).toBeInstanceOf(ForgeCredentialError);
+        expect((error as ForgeCredentialError).receiptId).toBe(
+          `receipt-${before + 1}`,
+        );
+        expect(receipts).toHaveLength(before + 1);
+        const { result, ...receipt } = receipts[before] ?? {};
+        expect(receipt).toMatchObject({ status: "failed", error: null });
+        expect(result).toMatchObject({
+          repository_id: "app",
+          role: "author",
+          ...connection,
+        });
+        expect("pin_state" in (result ?? {})).toBe("pin_state" in connection);
+      }
+    }
   });
 
   test("a release read gets a contents:read token of its own and a receipt on the workspace; the session's clone still mints its own", async () => {
@@ -2418,7 +2460,12 @@ describe("sessionGrant", () => {
       github: settings({
         repositories: ["app", "docs"],
         // No switch adds a write.
-        features: features({ workflows: true, actions: true, review: true }),
+        features: features({
+          workflows: true,
+          actions: true,
+          review: true,
+          merge: true,
+        }),
       }),
     });
     const permissions = {

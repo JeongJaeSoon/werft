@@ -304,7 +304,7 @@ worker 이미지에는 GitHub CLI(`gh`, `/usr/local/bin/gh`, 이미지 크기 �
 GitHub를 켠 에이전트의 공유 세션은 `GH_TOKEN`과 `GITHUB_TOKEN`에 세션마다 다른 자리표시 값을 받고, `api.github.com:443`은 허용 주소에 없어도 열린다. egress proxy가 HTTPS를 풀어 요청마다 API에 묻는다.
 
 - `Authorization`이 자리표시 값이면 GitHub App의 읽기 전용 token으로 바꾼다. token은 그 세션이 쓸 수 있는 저장소로 자른다. `GET`·`HEAD`와 `POST /graphql` 밖의 요청은 `403`(`github_read_only`)과 쓸 수 있는 길의 안내로 거절한다.
-- 자리표시 값이 아닌 인증 값은 떼고, 인증 없는 요청으로 보낸다. 대화에 붙여 넣은 token은 GitHub로 나가지 않는다.
+- 자리표시 값이 아닌 인증 값은 떼고, 인증 없는 요청으로 보낸다. 대화에 붙여 넣은 token은 `api.github.com`으로 나가지 않는다.
 - 요청마다 세션, 턴, 에이전트, 메서드, 경로, 명의를 적은 줄을 token을 붙이기 전에 쓴다. 쓰지 못하면 token을 붙이지 않는다.
 - 허용 주소에 `api.github.com:443` 줄이 있으면 그 줄의 메서드와 경로 안에서만 열리고, 차단 줄이 있으면 닫힌다.
 

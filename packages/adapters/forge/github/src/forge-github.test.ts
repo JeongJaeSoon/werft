@@ -284,6 +284,31 @@ describe("a GitHub App connection", () => {
     }
   });
 
+  test("a repository under another installation than the named one gets no token, and the log says so", async () => {
+    const fake = await startFakeGitHub({
+      appId: 101,
+      installationId: 2,
+      publicKey,
+    });
+    try {
+      await fake.createRepository("acme", "app", { "README.md": "hello\n" });
+      const { connection, warnings } = appConnection({ apiBase: fake.origin });
+      await expect(
+        connection.credential(repo, READ, "session"),
+      ).rejects.toBeInstanceOf(ForgeCredentialError);
+      expect(fake.tokenRequests).toEqual([]);
+      expect(warnings).toEqual([
+        {
+          message:
+            "GitHub token refused: the installation set for the connection does not cover the repository",
+          repository: "acme/app",
+        },
+      ]);
+    } finally {
+      await fake.stop();
+    }
+  });
+
   test("concurrent asks for the same token issue it once", async () => {
     const { connection } = appConnection();
     const before = github.tokenRequests.length;

@@ -486,6 +486,9 @@ export function createGitPusher(
           files,
         };
       }
+      if (!(await input.stillAllowed())) {
+        return refused("push_failed", "the push is no longer allowed");
+      }
       const pushed = await git(
         inRepo([
           "push",

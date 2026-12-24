@@ -892,9 +892,14 @@ function issuer(
   const fixed = credentials.installationId;
   const findInstallation = async (repo: RepoRef) => {
     const found = await installationFor(client, auth, repo);
-    return found === null || (fixed !== undefined && found.id !== fixed)
-      ? null
-      : found;
+    if (found !== null && fixed !== undefined && found.id !== fixed) {
+      logger?.warn(
+        "GitHub token refused: the installation set for the connection does not cover the repository",
+        { repository: `${repo.owner}/${repo.name}` },
+      );
+      return null;
+    }
+    return found;
   };
   const issue = async (
     installationId: number,

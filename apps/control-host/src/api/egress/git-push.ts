@@ -60,17 +60,18 @@ export function routeGitPush<
       if (asked) {
         return answer(
           "advertisement",
-          await deps.push.advertise(grant, repositoryId),
+          await deps.push.advertise(grant, repositoryId, request.signal),
         );
       }
-      const body = await readAtMost(request, MAX_PUSH_BYTES);
-      if (body === null) {
-        return problem(413, "PAYLOAD_TOO_LARGE", "The push is too large");
-      }
-      return answer(
-        "result",
-        await deps.push.receive(grant, repositoryId, body, request.signal),
+      const result = await deps.push.receive(
+        grant,
+        repositoryId,
+        () => readAtMost(request, MAX_PUSH_BYTES),
+        request.signal,
       );
+      return result === null
+        ? problem(413, "PAYLOAD_TOO_LARGE", "The push is too large")
+        : answer("result", result);
     } catch (error) {
       deps.logger.error("Session push failed", {
         session_id: grant.sessionId,

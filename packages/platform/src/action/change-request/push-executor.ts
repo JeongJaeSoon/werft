@@ -145,6 +145,7 @@ export function createPushExecutor(deps: {
           bundles: source.files,
           commit: job.gitCommit,
           deadline,
+          stillAllowed: async () => true,
         },
         { push_request_id: job.id },
       );

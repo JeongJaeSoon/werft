@@ -616,13 +616,9 @@ export function createGitHubGate(deps: {
             connection_id: connectionId,
           });
         }
-        // An App registered but not installed on the repository (a reviewer,
-        // or a console connection pinned there): the attempt still leaves
-        // its receipt.
-        if (
-          error instanceof ForgeCredentialError &&
-          (work.purpose === "review" || connectionId !== null)
-        ) {
+        // Not installed there, or GitHub failing: the attempt still leaves
+        // its receipt, whatever kind of connection it is.
+        if (error instanceof ForgeCredentialError) {
           const receiptId = await receipt(
             "failed",
             {

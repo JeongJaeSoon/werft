@@ -332,7 +332,7 @@ The worker image bundles the GitHub CLI (`gh`, `/usr/local/bin/gh`, adding about
 A shared session of an agent with GitHub on gets a placeholder of its own in `GH_TOKEN` and `GITHUB_TOKEN`, and `api.github.com:443` opens to it without an allowed address. The egress proxy inspects the HTTPS and asks the API about each request.
 
 - When `Authorization` carries the placeholder, it is swapped for a read-only GitHub App token limited to the repositories the session may use. Anything but `GET`, `HEAD` and `POST /graphql` is refused with `403` (`github_read_only`) and a hint of the way that works.
-- Any other credential is removed and the request goes out without one. A token pasted into the conversation does not reach GitHub.
+- Any other credential is removed and the request goes out without one. A token pasted into the conversation does not reach `api.github.com`.
 - A row with the session, turn, agent, method, path and identity is written for each request before the token is attached. If it cannot be written, no token is attached.
 - If the allowed addresses have a row for `api.github.com:443`, only that row's methods and paths are open, and a block row closes it.
 

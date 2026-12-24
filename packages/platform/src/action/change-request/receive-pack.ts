@@ -47,11 +47,12 @@ export function pushRefusedAtOnce(reason: string): string {
 /**
  * What a client asked for and the pack behind it, null for a body that is
  * neither. No command at all is the empty request git sends ahead of a large
- * push.
+ * push. The reading stops at the first command past `most`.
  */
 export function readPush(
   body: Uint8Array,
-): { commands: PushCommand[]; pack: Uint8Array } | null {
+  most: number,
+): { commands: PushCommand[]; pack: Uint8Array } | "too_many" | null {
   const bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
   const commands: PushCommand[] = [];
   for (let at = 0; ; ) {
@@ -65,6 +66,7 @@ export function readPush(
     if (text.startsWith("shallow ")) continue;
     const [, , to, ref] = COMMAND.exec(text) ?? [];
     if (to === undefined || ref === undefined) return null;
+    if (commands.length === most) return "too_many";
     commands.push({ ref, commit: to === NO_COMMIT ? null : to });
   }
 }

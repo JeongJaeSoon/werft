@@ -145,7 +145,12 @@ Inside a session, the agent uses built-in MCP tools for the same operations: `op
 <a id="approved-tool-calls" />
 ### Tool calls a person approved
 
-For tools that need a person's approval, such as a merge, a review approval or a workflow run, the server checks the approval record again just before it runs the call, even when a worker skips the engine's approval step and calls the server directly. The person who approved must still be able to approve in that session at that moment. Someone removed as an agent manager, gone from the workspace or out of the private channel can no longer approve. The Slack channel they clicked in does not stand in for this check. On a refusal the agent gets `forbidden` and a reason code as the tool result.
+Who decides on a merge, a review approval or a workflow run depends on the session's [permission mode](/agents/permissions).
+
+- **`auto`** (Claude models): the engine's classifier decides. A merge the user asked for in the conversation can run without a person being asked again, and the server does not look for an approval record. It checks only the feature switch, that this session opened the pull request, and GitHub's own checks and rulesets. For a repository where a person must look first, turn **Merge own pull requests** off or require a review with a GitHub ruleset.
+- **`default`** (other models): a person has to approve, and the server checks the approval record as described below.
+
+For these tools in `default` mode, the server checks the approval record again just before it runs the call, even when a worker skips the engine's approval step and calls the server directly. The person who approved must still be able to approve in that session at that moment. Someone removed as an agent manager, gone from the workspace or out of the private channel can no longer approve. The Slack channel they clicked in does not stand in for this check. On a refusal the agent gets `forbidden` and a reason code as the tool result.
 
 | Reason code | Meaning | What to do |
 | --- | --- | --- |
@@ -176,7 +181,7 @@ Other kinds of session work like this.
 | Private session, in your own name | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) |
 | Shared session, "as my own account" | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) | Next step (not verified yet) |
 
-The token attached to REST and GraphQL reads the contents and pull requests of the repositories the session may use, and CI results too when **Edit workflow files and view CI results** is on. A credential Werft did not hand out, such as a token pasted into the conversation, is not sent to GitHub. That request goes out signed in as no one and reads only what is public. No token is attached, and the request is refused with the reason, for a turn asked for by a guest or someone who could not be confirmed, a turn whose requester can no longer use the session, and an agent whose monthly budget is `0` or spent.
+The token attached to REST and GraphQL reads the contents and pull requests of the repositories the session may use, and CI results too when **Edit workflow files and view CI results** is on. A credential Werft did not hand out, such as a token pasted into the conversation, is not sent to `api.github.com`. That request goes out signed in as no one and reads only what is public. No token is attached, and the request is refused with the reason, for a turn asked for by a guest or someone who could not be confirmed, a turn whose requester can no longer use the session, and an agent whose monthly budget is `0` or spent.
 
 ### `git push` inside a session [#git-push]
 
@@ -186,7 +191,7 @@ The server takes the push first, runs the same checks as for a push request, and
 - Nothing is overwritten by force. A push that would drop commits of the remote branch is refused on any branch, whether it uses `--force`, `--force-with-lease` or a `+` refspec. Fetch the remote branch, build on it and push again.
 - It goes out only while **Push policy** is `allow`.
 - A push that changes workflow files goes out with a token that may do so only when **Edit workflow files and view CI results** is on.
-- One push carries up to `32` MiB of new content. For more, use the built-in tool `request_push`. Git LFS files cannot be uploaded.
+- One push carries up to `32` MiB of new content. For more, use the built-in tool `request_push`. One push takes up to `50` branches; push more of them in parts. Git LFS files cannot be uploaded.
 - Each branch leaves a `push` receipt with the session, turn, branch, the commits before and after, and `identity: github_app`.
 
 ## When a push is refused
@@ -196,7 +201,7 @@ The API fast-forward pushes the pinned commit to `refs/heads/agent/<session-id>`
 | `refusal` | Error code | Meaning |
 | --- | --- | --- |
 | `non_fast_forward` | `REVISION_CONFLICT` | The remote branch commit is not an ancestor of the commit to push |
-| `target_refused` | `FORBIDDEN` | The target branch of a push request is not `agent/<session-id>` or `agent/<session-id>-<suffix>`, or a `git push` sent a tag or tried to delete a branch |
+| `target_refused` | `FORBIDDEN` | The target branch of a push request is not `agent/<session-id>` or `agent/<session-id>-<suffix>`, or a `git push` sent a tag, tried to delete a branch or named more than `50` branches |
 | `default_branch` | `FORBIDDEN` | The branch is the catalog branch or the remote default branch |
 | `no_push_credential` | `FORBIDDEN` | No push credential is configured for the repository |
 | `catalog_changed` | `CATALOG_MISMATCH` | Repository URL or auth changed or was removed after the request |

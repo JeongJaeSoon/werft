@@ -74,7 +74,50 @@ type Session = {
   base: string;
   /** Stands in front of the pusher's git. */
   git: GitCommandRunner;
+  /** Fails what the session is judged on. */
+  unjudged: boolean;
 };
+
+type Push = ReturnType<typeof createSessionPush>;
+type Deps = Parameters<typeof createSessionPush>[0];
+
+/** One host's push for several sessions, as the API has it. */
+function sharedHost() {
+  const of = new Map<string, Deps>();
+  const at = (sessionId: string) => {
+    const deps = of.get(sessionId);
+    if (deps === undefined) throw new Error("no such session");
+    return deps;
+  };
+  let push: Push | undefined;
+  return (sessionId: string, deps: Deps): Push => {
+    of.set(sessionId, deps);
+    push ??= createSessionPush({
+      ...deps,
+      store: {
+        sessionState: (id, attempt) => at(id).store.sessionState(id, attempt),
+        recordToolCall: (input) =>
+          at(input.sessionId).store.recordToolCall(input),
+        recordRequesterRefusal: (input) =>
+          at(input.sessionId).store.recordRequesterRefusal(input),
+      },
+      lendRefusal: (attempt) => at(attempt.sessionId).lendRefusal(attempt),
+      pushRequests: (authorization) => ({
+        judgeSessionPush: (actor, id, repository) =>
+          at(id)
+            .pushRequests(authorization)
+            .judgeSessionPush(actor, id, repository),
+      }),
+      record: (record) => at(record.sessionId).record(record),
+      sender: {
+        access: (target) => at(target.sessionId).sender.access(target),
+        send: (target, ...rest) =>
+          at(target.sessionId).sender.send(target, ...rest),
+      },
+    });
+    return push;
+  };
+}
 
 const packet = (text: string) =>
   `${(text.length + 4).toString(16).padStart(4, "0")}${text}`;
@@ -82,7 +125,13 @@ const packet = (text: string) =>
 let made = 0;
 
 /** A session with one repository, on the fake GitHub and in a working copy. */
-async function session(change: Partial<Session> = {}) {
+async function session(
+  change: Partial<Session> = {},
+  host: {
+    pushTimeMs?: number;
+    push?: (sessionId: string, deps: Deps) => Push;
+  } = {},
+) {
   made += 1;
   const name = `app-${made}`;
   const sessionId = `00000000-0000-4000-8000-${String(made).padStart(12, "0")}`;
@@ -97,6 +146,7 @@ async function session(change: Partial<Session> = {}) {
     issued: [],
     base: "main",
     git: defaultGitRunner,
+    unjudged: false,
     ...change,
   };
   const directory = join(root, name);
@@ -210,7 +260,9 @@ async function session(change: Partial<Session> = {}) {
   const logger = { info: () => {}, warn: () => {}, error: () => {} } as never;
   const records: SessionPushRecord[] = [];
   const calls: string[] = [];
-  const push = createSessionPush({
+  let judged = 0;
+  const deps: Deps = {
+    ...(host.pushTimeMs === undefined ? {} : { pushTimeMs: host.pushTimeMs }),
     store: {
       sessionState: async () =>
         settings.state === null
@@ -237,7 +289,11 @@ async function session(change: Partial<Session> = {}) {
         calls.push(`refused: ${reason}`);
       },
     },
-    lendRefusal: async () => settings.lendRefusal,
+    lendRefusal: async () => {
+      judged += 1;
+      if (settings.unjudged) throw new Error("down");
+      return settings.lendRefusal;
+    },
     pushRequests: (authorization) =>
       createPushRequestService({
         authorization,
@@ -269,7 +325,11 @@ async function session(change: Partial<Session> = {}) {
     receiver: pusher,
     logger,
     tempRoot: spool,
-  });
+  };
+  const push = (host.push ?? ((_, own) => createSessionPush(own)))(
+    sessionId,
+    deps,
+  );
   const grantKey = randomBytes(32);
   const server = Bun.serve({
     port: 0,
@@ -297,7 +357,26 @@ async function session(change: Partial<Session> = {}) {
     calls,
     url,
     authorization,
+    push,
+    attempt: { sessionId, attemptId },
+    /** Takes `settings.base` into the catalog, as a saved change does. */
+    applyBase: () => {
+      catalog.repositories.app = { ...entry, branch: settings.base };
+    },
+    /** How often the session has been judged. */
+    judged: () => judged,
     left: () => readdir(spool),
+    /** What the push's own directories hold, in bytes. */
+    async held() {
+      const files = await readdir(spool, {
+        recursive: true,
+        withFileTypes: true,
+      });
+      const sizes = files
+        .filter((file) => file.isFile())
+        .map((file) => Bun.file(join(file.parentPath, file.name)).size);
+      return sizes.reduce((sum, size) => sum + size, 0);
+    },
     remote: () => github.refs("acme", name),
     /** Pushes the fake GitHub was sent for this repository. */
     sentTo: () =>
@@ -410,6 +489,35 @@ async function session(change: Partial<Session> = {}) {
 }
 
 const NONE = "0".repeat(40);
+
+/** A git that waits at `command` until `release`, and says who has come. */
+function heldAt(command: string) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const state = { waiting: 0, most: 0 };
+  const git: GitCommandRunner = async (args, options) => {
+    if (!args.includes(command)) return defaultGitRunner(args, options);
+    state.waiting += 1;
+    state.most = Math.max(state.most, state.waiting);
+    await released;
+    try {
+      return await defaultGitRunner(args, options);
+    } finally {
+      state.waiting -= 1;
+    }
+  };
+  return { git, state, release };
+}
+
+async function until(holds: () => boolean, what: string) {
+  const by = Date.now() + 15_000;
+  while (!holds()) {
+    if (Date.now() > by) throw new Error(`never came: ${what}`);
+    await Bun.sleep(10);
+  }
+}
 
 describe("[보안] a session's own git push", () => {
   test("reaches GitHub in the App's name, with a write token for that one repository, and leaves its line", async () => {
@@ -892,6 +1000,287 @@ describe("[보안] a session's own git push", () => {
       }
       expect(own.sentTo()).toHaveLength(2);
     });
+  });
+
+  describe("is judged as things are when it goes", () => {
+    const changes: Array<[Partial<Session>, string]> = [
+      [{ lendRefusal: "not_lent" }, "does not reach GitHub here"],
+      [{ lendRefusal: "access_lost" }, "can no longer use this session"],
+      [{ lendRefusal: "budget_spent" }, "monthly budget is 0 or spent"],
+      [
+        { state: { requesterRefusal: "attempt_outside_requester" } },
+        "guest or someone who could not be confirmed",
+      ],
+      [{ state: { readsOnly: true } }, "only reads"],
+      [{ state: { turnId: null } }, "only while a turn runs"],
+      [{ state: { turnId: "2" } }, "the turn that started this push has ended"],
+      [{ state: null }, "does not reach"],
+      [{ policy: { push: "deny" } }, "do not let this session push"],
+      [{ policy: { stopped: true } }, "stopped"],
+      [{ policy: { agentDeleted: true } }, "agent_deleted"],
+    ];
+    const cannotTell: Partial<Session> = { unjudged: true };
+
+    test("after it waited for its turn", async () => {
+      const push = sharedHost();
+      const holding = heldAt("push");
+      const holders = await Promise.all(
+        [1, 2].map(() => session({ git: holding.git }, { push })),
+      );
+      const waiters = await Promise.all(
+        [...changes, [cannotTell, ""] as const].map(async ([change, said]) => ({
+          change,
+          said,
+          own: await session({}, { push }),
+        })),
+      );
+      for (const own of [...holders, ...waiters.map(({ own }) => own)]) {
+        await own.commit({ "a.txt": "a\n" });
+      }
+      const held = holders.map((own) => own.gitPush("HEAD:refs/heads/topic"));
+      await until(() => holding.state.waiting === 2, "both turns taken");
+      const waited = waiters.map(({ own }) =>
+        own.gitPush("HEAD:refs/heads/topic"),
+      );
+      // Asked for its refs and arrived: judged twice, and allowed both times.
+      await until(
+        () => waiters.every(({ own }) => own.judged() === 2),
+        "all waiting",
+      );
+      for (const { own, change } of waiters)
+        Object.assign(own.settings, change);
+      holding.release();
+      for (const pushed of await Promise.all(held)) expect(pushed.code).toBe(0);
+      const ends = await Promise.all(waited);
+      for (const [at, { own, said }] of waiters.entries()) {
+        expect(ends[at]?.code).not.toBe(0);
+        expect(ends[at]?.said).toContain(said);
+        expect(own.sentTo()).toEqual([]);
+        expect(own.calls).not.toContain("git_push");
+      }
+      // The host opens every session's pack with the git of one of them.
+      const opened = [...holders, ...waiters.map(({ own }) => own)]
+        .flatMap(({ argv }) => argv)
+        .filter((args) => args.includes("index-pack"));
+      expect(opened).toHaveLength(2);
+    }, 60_000);
+
+    // The last thing read of the commits, and the send of the first branch.
+    for (const [when, command, gone] of [
+      ["while its commits were checked", "diff", []],
+      ["between two branches", "push", ["refs/heads/one"]],
+    ] as const) {
+      test(`after something changed ${when}`, async () => {
+        await Promise.all(
+          [
+            ...changes,
+            [cannotTell, "could not be checked"] as const,
+            // The gate has no token for a repository that moved, either.
+            [
+              { base: "two" },
+              gone.length === 0 ? "settings have changed" : "no credential",
+            ] as const,
+          ].map(async ([change, said]) => {
+            const own = await session();
+            const commit = await own.commit({ "a.txt": "a\n" });
+            own.settings.git = async (args, options) => {
+              const result = await defaultGitRunner(args, options);
+              if (args.includes(command)) {
+                Object.assign(own.settings, change);
+                own.applyBase();
+              }
+              return result;
+            };
+            const pushed = await own.gitPush(
+              "HEAD:refs/heads/one",
+              "HEAD:refs/heads/two",
+            );
+            expect(pushed.code).not.toBe(0);
+            expect(pushed.said).toContain(said);
+            expect(own.sentTo()).toHaveLength(gone.length);
+            expect(await own.remote()).toEqual({
+              "refs/heads/main": own.first,
+              ...Object.fromEntries(gone.map((ref) => [ref, commit])),
+            });
+            // Every branch has its line, whichever way it ended.
+            const ends = own.records.filter(({ command }) => command !== null);
+            expect(ends.map(({ outcome }) => outcome.state)).toEqual(
+              gone.length === 0 ? ["failed", "failed"] : ["pushed", "failed"],
+            );
+            expect(await own.left()).toEqual([]);
+          }),
+        );
+      }, 60_000);
+    }
+  });
+
+  describe("takes no more of the server than its own share", () => {
+    test("one branch's copy of the repository is gone before the next one's comes", async () => {
+      const own = await session();
+      const at: number[] = [];
+      own.settings.git = async (args, options) => {
+        if (args.includes("push")) at.push(await own.held());
+        return defaultGitRunner(args, options);
+      };
+      await own.commit({
+        "big.bin": randomBytes(1_000_000).toString("base64"),
+      });
+      const branches = Array.from(
+        { length: 6 },
+        (_, n) => `HEAD:refs/heads/b${n}`,
+      );
+      expect((await own.gitPush(...branches)).code).toBe(0);
+      expect(at).toHaveLength(6);
+      expect(Math.min(...at)).toBeGreaterThan(1_000_000);
+      expect(Math.max(...at)).toBeLessThan(Math.min(...at) * 1.1);
+      expect(await own.left()).toEqual([]);
+    }, 30_000);
+
+    test("50 branches are one push, and more are asked for in parts, with one line for them all", async () => {
+      const own = await session();
+      const commit = await own.commit({ "a.txt": "a\n" });
+      const tags = (count: number) =>
+        Array.from({ length: count }, (_, n): [string, string, string] => [
+          NONE,
+          commit,
+          `refs/tags/v${n}`,
+        ]);
+      const pack = await own.pack(commit, own.first);
+      expect((await own.raw(tags(50), pack)).match(/ng refs/g)).toHaveLength(
+        50,
+      );
+      expect(own.records).toHaveLength(50);
+      for (const count of [51, 5_000]) {
+        const before = own.records.length;
+        expect(await own.raw(tags(count), pack)).toContain(
+          "at most 50 branches; push them in parts",
+        );
+        expect(own.records).toHaveLength(before + 1);
+      }
+      // What git prints of it.
+      const pushed = await own.gitPush(
+        ...Array.from({ length: 51 }, (_, n) => `HEAD:refs/heads/b${n}`),
+      );
+      expect(pushed.code).not.toBe(0);
+      expect(pushed.said).toContain("push them in parts");
+      expect(own.records.at(-1)).toMatchObject({
+        command: null,
+        outcome: { state: "failed", refusal: "target_refused" },
+      });
+      expect(own.sentTo()).toEqual([]);
+      expect(own.argv.flat()).not.toContain("index-pack");
+    });
+
+    test("branches left when its time is over end at once, with nothing asked of GitHub", async () => {
+      const own = await session({}, { pushTimeMs: 4_000 });
+      const commit = await own.commit({ "a.txt": "a\n" });
+      let after = Number.POSITIVE_INFINITY;
+      own.settings.git = async (args, options) => {
+        if (!args.includes("push")) return defaultGitRunner(args, options);
+        const result = await defaultGitRunner(args, options);
+        await Bun.sleep(4_000);
+        after = own.argv.length;
+        return result;
+      };
+      const pushed = await own.gitPush(
+        "HEAD:refs/heads/one",
+        "HEAD:refs/heads/two",
+        "HEAD:refs/heads/three",
+      );
+      expect(pushed.code).not.toBe(0);
+      expect(pushed.said).toContain("ran out of time before this branch");
+      expect(await own.remote()).toEqual({
+        "refs/heads/main": own.first,
+        "refs/heads/one": commit,
+      });
+      expect(own.records.map(({ outcome }) => outcome.state)).toEqual([
+        "pushed",
+        "failed",
+        "failed",
+      ]);
+      expect(own.argv).toHaveLength(after);
+    }, 30_000);
+
+    test("a session's pushes go one at a time, and another session's go meanwhile", async () => {
+      const push = sharedHost();
+      const holding = heldAt("push");
+      const many = await session({ git: holding.git }, { push });
+      const other = await session({}, { push });
+      for (const own of [many, other]) await own.commit({ "a.txt": "a\n" });
+      const held = ["one", "two", "three"].map((branch) =>
+        many.gitPush(`HEAD:refs/heads/${branch}`),
+      );
+      await until(() => holding.state.waiting === 1, "the first of them");
+      expect((await other.gitPush("HEAD:refs/heads/topic")).code).toBe(0);
+      expect(holding.state.most).toBe(1);
+      holding.release();
+      for (const pushed of await Promise.all(held)) expect(pushed.code).toBe(0);
+      expect(holding.state.most).toBe(1);
+      expect(Object.keys(await many.remote())).toHaveLength(4);
+    }, 30_000);
+
+    test("the body of a push that waits behind the session's own is not read, and one hung up leaves the line", async () => {
+      const own = await session();
+      let release = (_: Uint8Array | null) => {};
+      const first = own.push.receive(
+        own.attempt,
+        "app",
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+        new AbortController().signal,
+      );
+      const read: string[] = [];
+      const next = (name: string, signal: AbortSignal) =>
+        own.push.receive(
+          own.attempt,
+          "app",
+          async () => {
+            read.push(name);
+            return null;
+          },
+          signal,
+        );
+      const hangUp = new AbortController();
+      const gone = next("gone", hangUp.signal).catch(() => "hung up");
+      const behind = next("behind", new AbortController().signal);
+      hangUp.abort();
+      expect(await gone).toBe("hung up");
+      const last = next("last", new AbortController().signal);
+      await Bun.sleep(20);
+      expect(read).toEqual([]);
+      release(null);
+      expect(await Promise.all([first, behind, last])).toEqual([
+        null,
+        null,
+        null,
+      ]);
+      expect(read).toEqual(["behind", "last"]);
+    });
+
+    test("branches are listed for four sessions at once, and once for each", async () => {
+      const push = sharedHost();
+      const holding = heldAt("ls-remote");
+      const sessions = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          session({ git: holding.git }, { push }),
+        ),
+      );
+      const [first] = sessions;
+      if (first === undefined) throw new Error("no session");
+      const again = [first.advertised(), first.advertised()];
+      await until(() => holding.state.waiting === 1, "the first session");
+      const asked = sessions.slice(1).map((own) => own.advertised());
+      await until(() => holding.state.waiting === 4, "four of them");
+      await Bun.sleep(200);
+      expect(holding.state.waiting).toBe(4);
+      holding.release();
+      for (const refs of await Promise.all([...again, ...asked])) {
+        expect(refs).toContain("refs/heads/main");
+      }
+      expect(holding.state.most).toBe(4);
+    }, 30_000);
   });
 
   describe("goes nowhere, asked for its refs or sent alone, when", () => {

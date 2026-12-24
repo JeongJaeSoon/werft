@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -10,7 +10,7 @@ import type {
 } from "@werft-ai/contracts";
 import { messageOf } from "@werft-ai/runtime-core";
 import type { AuthorizationPolicy } from "../../access-control/index.ts";
-import { createGate } from "../../checkpoints/index.ts";
+import { repositoryBinding } from "../../catalog/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import { refusedCallActor } from "../../workers/index.ts";
 import type { PushReceivable } from "../ports/git-push.ts";
@@ -23,7 +23,7 @@ import { REQUESTER_REFUSAL_HINTS } from "../tools/dispatch.ts";
 import { actorFor, sessionBoundAuthorization } from "../tools/session-bound.ts";
 import type { PushExecutorLogger } from "./push-executor.ts";
 import type { PushRequestService } from "./push-request-service.ts";
-import type { PushSender } from "./push-sender.ts";
+import type { PushSender, PushTarget } from "./push-sender.ts";
 import {
   type PushCommand,
   pushAdvertisement,
@@ -31,6 +31,7 @@ import {
   pushReport,
   readPush,
 } from "./receive-pack.ts";
+import { createSessionLine } from "./session-line.ts";
 
 const BRANCH = "refs/heads/";
 /** The name the record of a push has beside those of the GitHub tools. */
@@ -38,6 +39,11 @@ const GIT_PUSH = "git_push";
 const PUSH_TIME_MS = 12 * 60_000;
 /** Each holds git's memory and a copy of the repository; the rest wait. */
 const PUSHES_AT_ONCE = 2;
+/** Asking a remote for its branches is one short git with no objects. */
+const LISTINGS_AT_ONCE = 4;
+const LISTING_TIME_MS = 60_000;
+/** Each ref is a check, a send and a receipt of its own. */
+const REFS_A_PUSH = 50;
 
 export const PUSH_NOT_LENT =
   "git push does not reach GitHub here. Push and open pull requests with the platform's GitHub tools (mcp__github__request_push, mcp__github__open_pull_request). If this agent has no GitHub tools, an administrator turns GitHub on in the agent's GitHub tab.";
@@ -91,11 +97,17 @@ export function createSessionPush(deps: {
   receiver: PushReceivable;
   logger: PushExecutorLogger;
   tempRoot?: string;
+  /** How long a push may take once its turn has come. */
+  pushTimeMs?: number;
 }) {
   const { store, sender, receiver, logger } = deps;
-  const inTurn = createGate(PUSHES_AT_ONCE);
+  const pushing = createSessionLine(PUSHES_AT_ONCE);
+  const listing = createSessionLine(LISTINGS_AT_ONCE);
 
-  /** Everything judged of the session and not of the commits. */
+  /**
+   * Everything judged of the session and not of the commits, as it is now.
+   * Asked when a push arrives, when its turn has come and ahead of each send.
+   */
   async function judge(attempt: Attempt, repositoryId: string) {
     const { sessionId, attemptId } = attempt;
     const [state, notLent] = await Promise.all([
@@ -199,10 +211,11 @@ export function createSessionPush(deps: {
     return reason;
   }
 
-  async function withDirectory<T>(work: (path: string) => Promise<T>) {
-    const directory = await mkdtemp(
-      join(deps.tempRoot ?? tmpdir(), "session-push-"),
-    );
+  async function withDirectory<T>(
+    work: (path: string) => Promise<T>,
+    root = deps.tempRoot ?? tmpdir(),
+  ) {
+    const directory = await mkdtemp(join(root, "session-push-"));
     try {
       return await work(directory);
     } finally {
@@ -220,46 +233,43 @@ export function createSessionPush(deps: {
     return null;
   };
 
-  return {
-    /** The answer to a push's first request: the branches it may build on. */
-    async advertise(attempt: Attempt, repositoryId: string): Promise<string> {
+  async function take(
+    attempt: Attempt,
+    repositoryId: string,
+    body: Uint8Array,
+    signal: AbortSignal,
+    inSlot: (work: () => Promise<string>) => Promise<string>,
+  ): Promise<string> {
+    const push = readPush(body, REFS_A_PUSH);
+    if (push === null) return pushRefusedAtOnce("the push could not be read");
+    if (push === "too_many") {
       const judged = await judge(attempt, repositoryId);
       if ("refused" in judged) return pushRefusedAtOnce(judged.refused);
-      const { record, target } = judged;
-      const allowed = await sender.access(target);
-      if ("refusal" in allowed) {
-        const { refusal, reasonCode } = allowed;
-        return pushRefusedAtOnce(
-          await refusedAtOnce(record, refusal, reasonCode),
-        );
-      }
-      const branches = await withDirectory((directory) =>
-        receiver.branches({
-          directory,
-          remoteUrl: target.repository.url,
-          headers: allowed.headers,
-          deadline: Date.now() + PUSH_TIME_MS,
-        }),
-      );
-      return branches === null
-        ? pushRefusedAtOnce("the repository could not be read; try again")
-        : pushAdvertisement(branches);
-    },
+      await ended(judged.record, null, failed("target_refused"), TOO_MANY);
+      return pushRefusedAtOnce(TOO_MANY);
+    }
+    const { commands, pack } = push;
+    if (commands.length === 0) return "";
+    const all = (reason: string) =>
+      pushReport(commands.map(({ ref }) => ({ ref, reason })));
+    const arrived = await judge(attempt, repositoryId);
+    if ("refused" in arrived) return all(arrived.refused);
 
-    /** The answer to the push itself: what became of each ref. */
-    async receive(
-      attempt: Attempt,
-      repositoryId: string,
-      body: Uint8Array,
-      signal: AbortSignal,
-    ): Promise<string> {
-      const push = readPush(body);
-      if (push === null) return pushRefusedAtOnce("the push could not be read");
-      const { commands, pack } = push;
-      if (commands.length === 0) return "";
-      const all = (reason: string) =>
-        pushReport(commands.map(({ ref }) => ({ ref, reason })));
-      const judged = await judge(attempt, repositoryId);
+    /** What the push was judged on when it came must still hold. */
+    const judgedAgain = async () => {
+      const now = await judge(attempt, repositoryId);
+      if ("refused" in now) return now;
+      if (now.record.turnId !== arrived.record.turnId) {
+        return { refused: "the turn that started this push has ended" };
+      }
+      return bindingOf(now.target) === bindingOf(arrived.target)
+        ? now
+        : { refused: "the repository's settings have changed; push again" };
+    };
+
+    const sendAll = async (directory: string) => {
+      const deadline = Date.now() + (deps.pushTimeMs ?? PUSH_TIME_MS);
+      const judged = await judgedAgain();
       if ("refused" in judged) return all(judged.refused);
       const { record, target } = judged;
       const end = async (
@@ -270,54 +280,57 @@ export function createSessionPush(deps: {
         ref: command.ref,
         reason: await ended(record, command, outcome, reason),
       });
-      const sendAll = async (directory: string) => {
-        const deadline = Date.now() + PUSH_TIME_MS;
-        const pushes = commands.map((command) => ({
-          command,
-          refused: refRefusal(command),
-        }));
-        const commits = pushes.flatMap(({ command: { commit }, refused }) =>
-          refused === undefined && commit !== null ? [commit] : [],
-        );
-        const opened =
-          commits.length === 0
-            ? null
-            : await receiver
-                .open({
-                  directory: await emptied(directory, "pack"),
-                  pack,
-                  commits,
-                  deadline,
-                })
-                .catch(unread(attempt, null));
-        // Under the attempt's fence and ahead of the first byte, so a push
-        // of an ended attempt does not go and one cut off is still on record.
-        if (opened !== null) {
-          const { outcome } = await store.recordToolCall({
-            ...record,
-            ...attempt,
-            tool: GIT_PUSH,
-          });
-          if (outcome !== "recorded") {
-            return all("this worker no longer holds the session");
-          }
+      const pushes = commands.map((command) => ({
+        command,
+        refused: refRefusal(command),
+      }));
+      const commits = pushes.flatMap(({ command: { commit }, refused }) =>
+        refused === undefined && commit !== null ? [commit] : [],
+      );
+      const opened =
+        commits.length === 0
+          ? null
+          : await receiver
+              .open({ directory, pack, commits, deadline })
+              .catch(unread(attempt, null));
+      // Under the attempt's fence and ahead of the first byte, so a push
+      // of an ended attempt does not go and one cut off is still on record.
+      if (opened !== null) {
+        const { outcome } = await store.recordToolCall({
+          ...record,
+          ...attempt,
+          tool: GIT_PUSH,
+        });
+        if (outcome !== "recorded") {
+          return all("this worker no longer holds the session");
         }
-        const refs: Array<{ ref: string; reason: string | null }> = [];
-        for (const [at, { command, refused }] of pushes.entries()) {
-          const { ref, commit } = command;
-          if (refused !== undefined || commit === null) {
-            refs.push(await end(command, failed("target_refused"), refused));
-            continue;
-          }
-          signal.throwIfAborted();
-          const outcome =
-            opened === null
-              ? null
-              : await sender
-                  .send(
+      }
+      /** Why the refs still to come do not go either. */
+      let over: string | undefined;
+      const stillAllowed = async () => {
+        const now = await judgedAgain();
+        if ("refused" in now) over = now.refused;
+        return over === undefined;
+      };
+      const refs: Array<{ ref: string; reason: string | null }> = [];
+      for (const { command, refused } of pushes) {
+        const { ref, commit } = command;
+        if (refused !== undefined || commit === null) {
+          refs.push(await end(command, failed("target_refused"), refused));
+          continue;
+        }
+        signal.throwIfAborted();
+        if (Date.now() >= deadline) over ??= LATE;
+        const outcome =
+          opened === null || over !== undefined
+            ? null
+            : // Its copy of the repository goes before the next ref's comes.
+              await withDirectory(
+                (own) =>
+                  sender.send(
                     { ...target, branch: ref.slice(BRANCH.length) },
                     {
-                      directory: await emptied(directory, `git-${at}`),
+                      directory: own,
                       bundles: [opened.bundle],
                       commit,
                       remoteBase: {
@@ -326,19 +339,73 @@ export function createSessionPush(deps: {
                         needs: [],
                       },
                       deadline,
+                      stillAllowed,
                     },
                     { session_id: attempt.sessionId, ref },
-                  )
-                  .catch(unread(attempt, ref));
-          refs.push(
-            outcome === null
-              ? await end(command, failed("push_failed"), UNREAD)
-              : await end(command, outcome),
+                  ),
+                directory,
+              ).catch(unread(attempt, ref));
+        refs.push(
+          outcome === null || over !== undefined
+            ? await end(command, failed("push_failed"), over ?? UNREAD)
+            : await end(command, outcome),
+        );
+      }
+      return pushReport(refs);
+    };
+    return inSlot(() => withDirectory(sendAll));
+  }
+
+  return {
+    /** The answer to a push's first request: the branches it may build on. */
+    advertise(
+      attempt: Attempt,
+      repositoryId: string,
+      signal: AbortSignal,
+    ): Promise<string> {
+      const ask = async () => {
+        const judged = await judge(attempt, repositoryId);
+        if ("refused" in judged) return pushRefusedAtOnce(judged.refused);
+        const { record, target } = judged;
+        const allowed = await sender.access(target);
+        if ("refusal" in allowed) {
+          const { refusal, reasonCode } = allowed;
+          return pushRefusedAtOnce(
+            await refusedAtOnce(record, refusal, reasonCode),
           );
         }
-        return pushReport(refs);
+        const branches = await withDirectory((directory) =>
+          receiver.branches({
+            directory,
+            remoteUrl: target.repository.url,
+            headers: allowed.headers,
+            deadline: Date.now() + LISTING_TIME_MS,
+          }),
+        );
+        return branches === null
+          ? pushRefusedAtOnce("the repository could not be read; try again")
+          : pushAdvertisement(branches);
       };
-      return inTurn(() => withDirectory(sendAll), { signal });
+      return listing(attempt.sessionId, signal, (inSlot) => inSlot(ask));
+    },
+
+    /**
+     * The answer to the push itself: what became of each ref; null for a body
+     * past what is read. It is read in the session's turn, so that what a
+     * session sends side by side is not all held at once.
+     */
+    receive(
+      attempt: Attempt,
+      repositoryId: string,
+      read: () => Promise<Uint8Array | null>,
+      signal: AbortSignal,
+    ): Promise<string | null> {
+      return pushing(attempt.sessionId, signal, async (inSlot) => {
+        const body = await read();
+        return body === null
+          ? null
+          : take(attempt, repositoryId, body, signal, inSlot);
+      });
     },
   };
 }
@@ -347,18 +414,18 @@ export type SessionGitPush = ReturnType<typeof createSessionPush>;
 
 const UNREAD =
   "the push could not be checked, so it was not sent; try again, or use mcp__github__request_push";
+const LATE =
+  "the push ran out of time before this branch, so it was not sent; push it again";
+const TOO_MANY = `one push takes at most ${REFS_A_PUSH} branches; push them in parts, a few branches at a time`;
+
+const bindingOf = (target: PushTarget) =>
+  repositoryBinding(target.repositoryId, target.repository);
 
 const failed = (refusal: PushRefusal, reasonCode?: PushReasonCode) => ({
   state: "failed" as const,
   refusal,
   ...(reasonCode === undefined ? {} : { reasonCode }),
 });
-
-async function emptied(directory: string, name: string): Promise<string> {
-  const path = join(directory, name);
-  await mkdir(path);
-  return path;
-}
 
 function refRefusal({ ref, commit }: PushCommand): string | undefined {
   if (!ref.startsWith(BRANCH)) {
