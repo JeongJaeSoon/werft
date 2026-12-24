@@ -1,5 +1,5 @@
 import type { ModelCallPeriod, ModelCallReader } from "@werft-ai/platform";
-import { and, type SQL, sql } from "drizzle-orm";
+import { and, inArray, or, type SQL, sql } from "drizzle-orm";
 import {
   CALL_DAY,
   CALL_DAY_WAIT,
@@ -9,11 +9,14 @@ import {
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  agents,
+  conversations,
   modelCallAddedDays,
   modelCallDayHours,
   modelCallDayPlaces,
   modelCallDaySums,
   modelCalls,
+  sessions,
 } from "../schema.ts";
 import {
   askedIn,
@@ -29,7 +32,7 @@ import {
 } from "./model-call-reach.ts";
 
 type ReadOptions = {
-  among?: SQL | undefined;
+  text?: string | undefined;
   inPlace?: SQL | undefined;
   onUnlike?: (() => void) | undefined;
 };
@@ -43,10 +46,17 @@ const dayOf = (date: Date) => date.toISOString().slice(0, 10);
  * `added`, whether it is of the days'.
  */
 export type AddedDays = {
+  /**
+   * The calls read one by one, which the others go on from as `apart`: once,
+   * as a month's hidden calls take longer to read than all of its days.
+   */
+  apart: SQL;
+  /** Which rows `c` have the text looked for, when one is. */
+  kept: SQL | undefined;
   /** As model_call_day_sums has them, by CALL_SUMMED_BY. */
-  sums: (period: ModelCallPeriod) => SQL;
-  /** By CALL_SUMMED_BY and the wait `ms`: those that had a first response. */
-  waits: (period: ModelCallPeriod) => SQL;
+  sums: SQL;
+  /** Those `where`, by `by` and the wait `ms` for their first response. */
+  waits: (period: ModelCallPeriod, by: SQL, where: SQL) => SQL;
   /** As model_call_day_hours has them. */
   hours: SQL;
   /**
@@ -55,14 +65,28 @@ export type AddedDays = {
    * `day`. Both ways count the same calls, so anything but 0 is a hidden call
    * told or a seen one lost.
    */
-  unlike: (rows: SQL, period: ModelCallPeriod, by: SQL) => SQL;
+  unlike: (rows: SQL, by: SQL) => SQL;
 };
+
+export const hasText = (name: SQL, text: string): SQL =>
+  sql`strpos(lower(${name}), lower(${text})) > 0`;
+
+/** `text` in one of a call's names, whatever its case. */
+export function named(text: string): SQL {
+  const among = (table: SQL, name: SQL) =>
+    sql`(SELECT id FROM ${table} WHERE ${hasText(name, text)})`;
+  return sql`(${hasText(sql`c.model`, text)} OR ${hasText(sql`c.connection_id`, text)}
+    OR c.agent_id IN ${among(sql`${agents}`, sql`name`)}
+    OR c.session_id IN ${among(sql`${sessions}`, sql`title`)}
+    OR c.conversation_id IN ${among(sql`${conversations}`, sql`channel_name`)})`;
+}
 
 /**
  * `read` of a period's calls, in one moment: from its days added up when it
  * can be, and else from the calls themselves. What the days tell counts only
- * when `read` finds nothing `unlike` in it. `among` keeps some of the calls,
- * and `inPlace` those of one session or conversation, which its index finds.
+ * when `read` finds nothing `unlike` in it. `text` keeps the calls with it in
+ * a name, and `inPlace` those of one session or conversation, which its index
+ * finds.
  */
 export function readPeriod<Row>(
   db: Database,
@@ -72,7 +96,7 @@ export function readPeriod<Row>(
     tx: Database,
     of: { calls: Calls; days?: AddedDays },
   ) => Promise<{ rows: Row[]; unlike: number }>,
-  { among, inPlace, onUnlike }: ReadOptions = {},
+  { text, inPlace, onUnlike }: ReadOptions = {},
 ): Promise<Row[]> {
   return oneMoment(db, async (tx) => {
     const places =
@@ -80,18 +104,21 @@ export function readPeriod<Row>(
         ? await placesIn(tx, reader, period, onUnlike)
         : null;
     if (places !== null) {
-      const { from, where } = places.calls;
-      const calls = { from, where: sql`${where} AND ${among ?? sql`true`}` };
-      if (!period.daily || among !== undefined || places.few) {
+      const names =
+        text === undefined
+          ? undefined
+          : await namesIn(tx, places, period, text);
+      const { calls } = names ?? places;
+      if (!period.daily || places.few || names?.many) {
         return (await read(tx, { calls })).rows;
       }
-      const days = addedDaysOf(places, period);
+      const days = addedDaysOf(places, period, names);
       const told = await read(tx, { calls, days });
       if (told.unlike === 0) return told.rows;
       onUnlike?.();
     }
     const where = sql`${await inReach(tx, reader)} AND ${inPeriod(period)}
-      AND ${and(among, inPlace) ?? sql`true`}`;
+      AND ${and(text === undefined ? undefined : named(text), inPlace) ?? sql`true`}`;
     const calls = {
       from: sql`${modelCalls} c`,
       where: await seenOnly(tx, reader, where),
@@ -101,15 +128,19 @@ export function readPeriod<Row>(
 }
 
 /**
- * The calls of a period, of every agent, that the viewer may see, found
- * through the places its days name; null when they do not tell.
+ * The calls of a period, of every agent, that the viewer may see and that
+ * have `text` in a name, found through the places its days name; null when
+ * they do not tell.
  */
 export async function seenInDays(
   db: Database,
   reader: ModelCallReader,
   period: ModelCallPeriod,
+  text: string | undefined,
 ): Promise<Calls | null> {
-  return (await placesIn(db, reader, period))?.calls ?? null;
+  const places = await placesIn(db, reader, period);
+  if (places === null || text === undefined) return places?.calls ?? null;
+  return (await namesIn(db, places, period, text)).calls;
 }
 
 /**
@@ -124,11 +155,11 @@ async function placesIn(
   onUnlike?: () => void,
 ) {
   const of = sql`c.workspace_id = ${reader.workspaceId}::uuid`;
-  const within = ({ since, until }: ModelCallPeriod) =>
+  const onDays = ({ since, until }: ModelCallPeriod) =>
     sql`day >= ${dayOf(since)}::date AND day <= ${dayOf(new Date(until.getTime() - 1))}::date`;
   const marked = await planned<{ day: string }>(
     db,
-    sql`SELECT day::text AS day FROM ${modelCallAddedDays} WHERE ${within(period)}`,
+    sql`SELECT day::text AS day FROM ${modelCallAddedDays} WHERE ${onDays(period)}`,
   );
   if (marked.length === 0) return null;
   const isMarked = new Set(marked.map(({ day }) => day));
@@ -139,25 +170,22 @@ async function placesIn(
     live = new Date((Math.floor(live.getTime() / DAY_MS) + 1) * DAY_MS);
   }
   /** Those in no day's figures, of `places` when they are known. */
-  const besides = (within: ModelCallPeriod, places: SQL) => {
-    const since = within.since > live ? within.since : live;
-    return sql`(SELECT * FROM ${modelCalls} c
-        WHERE ${of} AND ${inPeriod({ since, until: within.until })}
-          AND ${CALL_DAY} <> ALL(${days}) AND ${places}
-      UNION ALL SELECT * FROM ${modelCalls} c
-        WHERE ${of} AND ${inPeriod(within)} AND ${CALL_LEFT_OUT}
-          AND ${CALL_DAY} = ANY(${days}) AND ${places}) c`;
-  };
+  const besides = (places: SQL) => sql`(SELECT * FROM ${modelCalls} c
+      WHERE ${of} AND ${inPeriod({ since: live, until: period.until })}
+        AND ${CALL_DAY} <> ALL(${days}) AND ${places}
+    UNION ALL SELECT * FROM ${modelCalls} c
+      WHERE ${of} AND ${inPeriod(period)} AND ${CALL_LEFT_OUT}
+        AND ${CALL_DAY} = ANY(${days}) AND ${places}) c`;
   const inDays = (part: ModelCallPeriod) =>
     sql`workspace_id = ${reader.workspaceId}::uuid AND day = ANY(${days})
-      AND ${within(part)}`;
+      AND ${onDays(part)}`;
   const places = await planned<Place & { calls: string | number }>(
     db,
     sql`SELECT session_id AS session, conversation_id AS conversation, sum(calls) AS calls
       FROM (SELECT session_id, conversation_id, calls FROM ${modelCallDayPlaces}
           WHERE ${inDays(period)}
         UNION ALL SELECT c.session_id, c.conversation_id, 0
-          FROM ${besides(period, sql`true`)}) asked
+          FROM ${besides(sql`true`)}) asked
       GROUP BY 1, 2`,
   );
   // A place not named would be a seen one's calls lost.
@@ -173,16 +201,15 @@ async function placesIn(
   }
   const visible = await visibleOf(db, reader, places);
   const isVisible = new Set(visible);
-  const seen: Place[] = [];
+  const seen: (Place & { calls: number })[] = [];
   const hidden: Place[] = [];
-  let [seenCalls, hiddenCalls] = [0, 0];
+  let seenCalls = 0;
   for (const { calls, ...place } of places) {
     if (isVisible.has(place.session ?? place.conversation ?? "")) {
-      seen.push(place);
+      seen.push({ ...place, calls: Number(calls) });
       seenCalls += Number(calls);
     } else {
       hidden.push(place);
-      hiddenCalls += Number(calls);
     }
   }
   /** Found through each place's own index, which holds all that is read. */
@@ -193,7 +220,7 @@ async function placesIn(
       WHERE t.conversation_id = ANY(${listed(of.map((place) => place.conversation))})) c`;
   // With more hidden than seen, the calls of the places seen are fewer than
   // those to take away, or to look through.
-  const few = hiddenCalls > seenCalls;
+  const few = named - seenCalls > seenCalls;
   const inSeen = askedIn(visible);
   const calls: Calls = few
     ? { from: callsOf(seen), where: sql`${of} AND ${inPeriod(period)}` }
@@ -201,60 +228,134 @@ async function placesIn(
         from: sql`${modelCalls} c`,
         where: sql`${of} AND ${inPeriod(period)} AND ${inSeen}`,
       };
-  return { of, days, besides, inDays, callsOf, hidden, few, inSeen, calls };
+  return {
+    of,
+    days,
+    besides,
+    onDays,
+    inDays,
+    callsOf,
+    seen,
+    seenCalls,
+    hidden,
+    few,
+    inSeen,
+    calls,
+  };
 }
 type PlacesIn = NonNullable<Awaited<ReturnType<typeof placesIn>>>;
 
+/**
+ * What has `text` in one of its names: the calls `summed`, by what the days
+ * are added up by, and the `places` the viewer may see. Asked of each name
+ * once, and not of each call. `calls` are both, and `many` whether the places
+ * have more calls than are worth reading beside the days.
+ */
+async function namesIn(
+  db: Database,
+  { of, inDays, besides, callsOf, seen, seenCalls, calls }: PlacesIn,
+  period: ModelCallPeriod,
+  text: string,
+) {
+  const has = (name: SQL) => hasText(name, text);
+  const listedOf = (which: keyof Place) =>
+    listed(seen.map((place) => place[which]));
+  const found = await planned<{ part: string; name: string }>(
+    db,
+    sql`WITH used AS MATERIALIZED (
+        SELECT DISTINCT model, connection_id FROM (
+          SELECT model, connection_id FROM ${modelCallDayHours} WHERE ${inDays(period)}
+          UNION ALL SELECT c.model, c.connection_id
+            FROM ${besides(sql`true`)}) every)
+      SELECT DISTINCT 'model' AS part, model AS name FROM used WHERE ${has(sql`model`)}
+      UNION ALL SELECT DISTINCT 'connection', connection_id FROM used
+        WHERE ${has(sql`connection_id`)}
+      UNION ALL SELECT 'agent', id::text FROM ${agents} WHERE ${has(sql`name`)}
+      UNION ALL SELECT 'place', id::text FROM ${sessions}
+        WHERE id = ANY(${listedOf("session")}) AND ${has(sql`title`)}
+      UNION ALL SELECT 'place', id::text FROM ${conversations}
+        WHERE id = ANY(${listedOf("conversation")}) AND ${has(sql`channel_name`)}`,
+  );
+  const namesOf = (part: string) =>
+    found.filter((row) => row.part === part).map(({ name }) => name);
+  const isNamed = new Set(namesOf("place"));
+  const places = seen.filter((place) =>
+    isNamed.has(place.session ?? place.conversation ?? ""),
+  );
+  const [models, connections, agentIds] = [
+    namesOf("model"),
+    namesOf("connection"),
+    namesOf("agent"),
+  ];
+  const summed = sql`COALESCE(${or(
+    inArray(sql`c.model`, models),
+    inArray(sql`c.connection_id`, connections),
+    inArray(sql`c.agent_id`, agentIds),
+  )}, false)`;
+  const both: Calls =
+    models.length + connections.length + agentIds.length === 0
+      ? { from: callsOf(places), where: sql`${of} AND ${inPeriod(period)}` }
+      : {
+          from: calls.from,
+          where: sql`${calls.where} AND (${summed} OR ${askedIn([...isNamed])})`,
+        };
+  const named = places.reduce((sum, place) => sum + place.calls, 0);
+  return { summed, places, calls: both, many: named * 2 > seenCalls };
+}
+type NamesIn = Awaited<ReturnType<typeof namesIn>>;
+
 /** A period of whole days, told from those added up. */
 function addedDaysOf(
-  { of, days, besides, inDays, callsOf, hidden, inSeen }: PlacesIn,
+  { of, days, besides, onDays, inDays, callsOf, hidden, inSeen }: PlacesIn,
   period: ModelCallPeriod,
+  names?: NamesIn,
 ): AddedDays {
-  // The hidden calls are taken away one by one: adding them up first is a
-  // second time over as many groups as there are in all.
-  const tally = (
-    within: ModelCallPeriod,
-    added: SQL,
-    ofCall: (sign: SQL) => SQL,
-  ) => sql`
-    SELECT ${added} WHERE ${inDays(within)}
-    UNION ALL SELECT ${ofCall(sql`-1`)}, true
-      FROM ${callsOf(hidden)} WHERE ${of} AND ${inPeriod(within)}
-        AND ${CALL_DAY} = ANY(${days}) AND NOT ${CALL_LEFT_OUT}
-    UNION ALL SELECT ${ofCall(sql`1`)}, false FROM ${besides(within, inSeen)}`;
-  const summedBy = sql`day, agent_id, connection_id, model, kind, ended_as,
-    http_status, slow`;
+  const each = (sign: SQL, added: boolean, named: boolean) => sql`
+    SELECT ${CALL_HOUR} AS hour, ${CALL_SUMMED_BY}, ${CALL_DAY_WAIT} AS ms,
+      ${sign} AS calls, ${sign} * c.input_tokens AS input_tokens,
+      ${sign} * c.output_tokens AS output_tokens,
+      ${sign} * c.cache_creation_input_tokens AS cache_creation_input_tokens,
+      ${sign} * c.cache_read_input_tokens AS cache_read_input_tokens,
+      ${added}::boolean AS added, ${named}::boolean AS named`;
+  const sums = sql`day, agent_id, connection_id, model, kind, ended_as,
+    http_status, slow, calls, input_tokens, output_tokens,
+    cache_creation_input_tokens, cache_read_input_tokens`;
   return {
-    sums: (within) =>
-      tally(
-        within,
-        sql`${summedBy}, calls, input_tokens, output_tokens,
-          cache_creation_input_tokens, cache_read_input_tokens, true AS added
-          FROM ${modelCallDaySums}`,
-        (sign) => sql`${CALL_SUMMED_BY}, ${sign}, ${sign} * c.input_tokens,
-          ${sign} * c.output_tokens, ${sign} * c.cache_creation_input_tokens,
-          ${sign} * c.cache_read_input_tokens`,
-      ),
-    waits: (within) =>
-      tally(
-        within,
-        sql`${summedBy}, waited.ms, waited.calls, true AS added
-          FROM ${modelCallDaySums}
-          CROSS JOIN LATERAL unnest(waits_ms, waits_calls) waited(ms, calls)`,
-        (sign) => sql`${CALL_SUMMED_BY}, ${CALL_DAY_WAIT}, ${sign}`,
-      ),
-    hours: tally(
-      period,
-      sql`hour, connection_id, model, ended_as, calls, true AS added
-        FROM ${modelCallDayHours}`,
-      (sign) =>
-        sql`${CALL_HOUR}, c.connection_id, c.model, c.ended_as, ${sign}`,
-    ),
-    unlike: (rows, within, by) => sql`(SELECT count(*) FROM (
+    apart: sql`${each(sql`-1`, true, false)}
+        FROM ${callsOf(hidden)} WHERE ${of} AND ${inPeriod(period)}
+          AND ${CALL_DAY} = ANY(${days}) AND NOT ${CALL_LEFT_OUT}
+      UNION ALL ${each(sql`1`, false, false)} FROM ${besides(inSeen)}
+      ${
+        names &&
+        sql`UNION ALL ${each(sql`1`, false, true)} FROM ${callsOf(names.places)}
+          WHERE ${of} AND ${inPeriod(period)} AND NOT ${names.summed}`
+      }`,
+    kept: names && sql`(${names.summed} OR c.named)`,
+    sums: sql`SELECT ${sums}, true AS added, false AS named
+        FROM ${modelCallDaySums} WHERE ${inDays(period)}
+      UNION ALL SELECT ${sums}, added, named FROM apart`,
+    waits: (within, by, where) => sql`
+      SELECT by, ms, sum(calls) AS calls,
+        COALESCE(sum(calls) FILTER (WHERE added), 0) AS added
+      FROM (SELECT ${by} AS by, waited.ms, sum(waited.calls) AS calls, true AS added
+          FROM (SELECT *, false AS named FROM ${modelCallDaySums}
+            WHERE ${inDays(within)}) c
+          CROSS JOIN LATERAL unnest(c.waits_ms, c.waits_calls) waited(ms, calls)
+          WHERE ${where} GROUP BY 1, 2
+        UNION ALL SELECT ${by}, c.ms, sum(c.calls), c.added
+          FROM (SELECT * FROM apart WHERE ${onDays(within)}) c
+          WHERE ${where} AND c.ms IS NOT NULL GROUP BY 1, 2, 4) c
+      GROUP BY 1, 2
+      HAVING sum(calls) <> 0 OR sum(calls) FILTER (WHERE added) < 0`,
+    hours: sql`SELECT hour, connection_id, model, ended_as, calls, true AS added
+        FROM ${modelCallDayHours} WHERE ${inDays(period)}
+      UNION ALL SELECT hour, connection_id, model, ended_as, calls, added
+        FROM apart`,
+    unlike: (rows, by) => sql`(SELECT count(*) FROM (
       SELECT 1 FROM (${rows}
         UNION ALL SELECT ${by}, -c.calls FROM (
           SELECT day, session_id, conversation_id, calls
-          FROM ${modelCallDayPlaces} WHERE ${inDays(within)}) c WHERE ${inSeen}
+          FROM ${modelCallDayPlaces} WHERE ${inDays(period)}) c WHERE ${inSeen}
       ) both_ways(by, n) GROUP BY by HAVING sum(n) <> 0) other)`,
   };
 }

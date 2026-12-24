@@ -11,6 +11,7 @@ import { addUpModelCallDays } from "../limits/model-call-days.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agents,
   conversations,
   modelCallAddedDays,
   modelCallDayHours,
@@ -74,6 +75,8 @@ const FILTERS: ModelCallFilter[] = [
   { results: ["refused", "busy"], slow: true },
   { kinds: ["m2"], connectionIds: ["conn-a", "conn-b"] },
 ];
+/** Of a model, a connection, an agent, sessions and a channel, and of none. */
+const TEXTS = ["Model-A", "CONN-b", "helper", "talk", "no such name"];
 const TABLES = [
   modelCallAddedDays,
   modelCallDayPlaces,
@@ -90,10 +93,23 @@ async function world() {
       .insert(workspaces)
       .values({ id, slug: `ws-${id.slice(0, 8)}`, name: "ws" });
   }
-  const session = async (of: string, sharedWith: string | null) => {
+  const helper = randomUUID();
+  await db.insert(agents).values({
+    id: helper,
+    workspaceId,
+    slug: "helper",
+    name: "Helper",
+    managingTeamId: randomUUID(),
+  });
+  const session = async (
+    of: string,
+    sharedWith: string | null,
+    title?: string,
+  ) => {
     const id = randomUUID();
     await db.insert(sessions).values({
       id,
+      title: title ?? null,
       ownerId: of,
       workspaceId: of,
       createdByUserId: sharedWith,
@@ -117,7 +133,17 @@ async function world() {
       .values({ id, workspaceId, agentId, kind: "dm", personUserId });
     return id;
   };
-  const cleaned = await session(workspaceId, null);
+  const channel = randomUUID() as ConversationId;
+  await db.insert(conversations).values({
+    id: channel,
+    workspaceId,
+    agentId,
+    kind: "channel",
+    teamId: "T1",
+    channelId: "C1",
+    channelName: "small-talk",
+  });
+  const cleaned = await session(workspaceId, null, "Talk that is gone");
   const now = new Date();
   await db.insert(sessionCleanups).values({
     sessionId: cleaned,
@@ -133,13 +159,15 @@ async function world() {
   const places: Partial<typeof modelCalls.$inferInsert>[] = [
     { sessionId: await session(workspaceId, null) },
     { sessionId: await session(workspaceId, ann) },
-    { sessionId: await session(workspaceId, ben) },
+    { sessionId: await session(workspaceId, ben, "A talk of Ben's") },
     { sessionId: cleaned },
     { conversationId: await dm(ann) },
     { conversationId: await dm(ben) },
     {},
-    { workspaceId: other, sessionId: await session(other, null) },
+    { workspaceId: other, sessionId: await session(other, null, "Talk") },
     { workspaceId: null },
+    { sessionId: await session(workspaceId, null), agentId: helper },
+    { conversationId: channel },
   ];
   const readers: ModelCallReader[] = [ann, ben, randomUUID()].map((userId) => ({
     workspaceId,
@@ -185,12 +213,18 @@ async function told(it: World, unlike: () => void) {
         const page = { sort, limit: 500 };
         answers.push(await modelCallPage(db, reader, period, {}, page));
       }
-      for (const filter of [{}, { text: "Model-A" }]) {
-        answers.push(await modelCallTook(db, reader, period, filter));
-        answers.push(
-          await modelCallSummary(db, reader, period, filter, DAYS, unlike),
-        );
-      }
+      answers.push(await modelCallTook(db, reader, period, {}));
+      answers.push(
+        await modelCallSummary(db, reader, period, {}, DAYS, unlike),
+      );
+    }
+    for (const text of TEXTS) {
+      const page = { sort: "recent", limit: 500 } as const;
+      answers.push(
+        await modelCallPage(db, reader, ACROSS, { text }, page),
+        await modelCallTook(db, reader, PERIOD, { text }),
+        await modelCallSummary(db, reader, PERIOD, { text }, DAYS, unlike),
+      );
     }
   }
   return JSON.stringify(answers);
@@ -225,7 +259,7 @@ const ENDS: [ModelCallEnd, number | null][] = [
   ["unreported", null],
 ];
 const callArbitrary = fc.record({
-  place: fc.nat({ max: 8 }),
+  place: fc.nat({ max: 10 }),
   // The first milliseconds of a day and its last ones too.
   hour: fc.oneof(
     fc.nat({ max: DAYS * 24 - 1 }),

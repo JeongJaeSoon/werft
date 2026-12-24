@@ -146,9 +146,10 @@ export async function seedModelCalls(
   await query(`CREATE UNIQUE INDEX ON seed_sessions (n)`);
   await query(
     `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repo_url, branch,
-       created_by_user_id, created_at)
+       created_by_user_id, created_at, title)
      SELECT id, workspace_id::text, workspace_id, release, 'https://github.com/acme/app.git', 'main',
-       CASE WHEN n % ${perDay} = 1 THEN $1::uuid ELSE gen_random_uuid() END, began
+       CASE WHEN n % ${perDay} = 1 THEN $1::uuid ELSE gen_random_uuid() END, began,
+       CASE WHEN n % 50 = 2 THEN 'Weekly report ' ELSE 'Session ' END || n
      FROM seed_sessions`,
     [member],
   );

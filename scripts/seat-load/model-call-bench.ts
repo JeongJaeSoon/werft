@@ -93,7 +93,9 @@ function sideOf(name: Side["name"], url: string): Side {
     schema,
     logger: {
       logQuery(text, params) {
-        if (/^\s*(WITH|SELECT)/i.test(text)) sent.push({ text, params });
+        if (/^\s*(WITH|SELECT|SET LOCAL)/i.test(text)) {
+          sent.push({ text, params });
+        }
       },
     },
   }) as unknown as Database;
@@ -123,8 +125,17 @@ async function explain(title: string, side: Side) {
   const client = await side.pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("SET LOCAL jit = off");
+    // Each statement is explained as it was sent, with its own settings.
+    await client.query("SAVEPOINT settings");
+    let settled = false;
     for (const [index, { text, params }] of side.sent.entries()) {
+      if (/^\s*SET LOCAL/i.test(text)) {
+        if (settled) await client.query("ROLLBACK TO settings");
+        settled = false;
+        await client.query(text);
+        continue;
+      }
+      settled = true;
       const { rows } = await client.query(
         `EXPLAIN (ANALYZE, BUFFERS) ${text}`,
         params,
@@ -378,7 +389,9 @@ try {
             실패만: failed,
             "10초 넘게": { slow: true },
             "모델과 실패": { models: ["model-1"], ...failed },
-            글자: { text: "MODEL-1" },
+            "모델 이름의 글자": { text: "MODEL-1" },
+            "세션 제목의 글자": { text: "WEEKLY" },
+            "없는 글자": { text: "no such name" },
           })) {
             await compare(`합계, 거르개 ${title}`, name, who, (side) =>
               summary(side, filter),
