@@ -1,7 +1,7 @@
 export const agentNewKo = {
   "agents.newTitle": "새 에이전트",
   "agents.newIntro":
-    "네 단계로 만듭니다. '하는 일'에서 저장한 뒤 시험해 보고, 게시하면 담당 팀이 씁니다. 게시하기 전에는 관리자만 이 에이전트를 봅니다.",
+    "네 단계로 만듭니다. '하는 일'에서 저장한 뒤 시험해 보고, 게시하면 담당 팀이 씁니다. 게시하기 전에는 에이전트 관리자와 어드민만 이 에이전트를 봅니다.",
   "agents.name": "이름",
   "agents.slug": "식별자",
   "agents.description": "설명",
@@ -37,7 +37,7 @@ export const agentNewKo = {
   "agents.flow.editSettings": "설정 고치기",
   "agents.flow.publishLater": "나중에 게시",
   "agents.preview.unpublished":
-    "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 관리자만 이 에이전트를 봅니다.",
+    "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 어드민만 이 에이전트를 봅니다.",
   "agents.preview.empty":
     "메시지를 보내면 미리보기 세션이 시작됩니다. 미리보기 세션은 나만 봅니다.",
   "agents.preview.message": "보낼 메시지",

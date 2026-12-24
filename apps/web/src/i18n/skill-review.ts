@@ -1,7 +1,7 @@
 export const skillReviewKo = {
   "skills.repoSkill.title": "스킬 저장소",
   "skills.repoSkill.description":
-    "이 스킬은 등록한 GitHub 스킬 저장소의 한 디렉터리입니다. 저장소 확인에서 자동 검사를 통과한 새 버전은 관리자가 승인해야 현재 버전이 됩니다. 켜고 끄기와 지금 확인, 승인은 저장소 화면에서 하고, 현재 버전을 거절하려면 버전 기록에서 그 버전을 엽니다.",
+    "이 스킬은 등록한 GitHub 스킬 저장소의 한 디렉터리입니다. 저장소 확인에서 자동 검사를 통과한 새 버전은 어드민이 승인해야 현재 버전이 됩니다. 켜고 끄기와 지금 확인, 승인은 저장소 화면에서 하고, 현재 버전을 거절하려면 버전 기록에서 그 버전을 엽니다.",
   "skills.repoSkill.repository": "저장소",
   "skills.repoSkill.path": "디렉터리",
   "skills.repoSkill.open": "저장소 화면 열기",

@@ -27,7 +27,7 @@ export const membersKo = {
   "members.demote": "구성원으로 내리기",
   "members.demoteTitle": "{name}님을 구성원으로 내릴까요?",
   "members.demoteConsequence":
-    "워크스페이스 설정과 구성원을 더는 관리할 수 없습니다. 담당 팀이나 관리자로 정해진 에이전트는 계속 관리합니다.",
+    "워크스페이스 설정과 구성원을 더는 관리할 수 없습니다. 담당 팀이나 에이전트 관리자로 정해진 에이전트는 계속 관리합니다.",
   "members.roleDisabled":
     "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
   "members.disableSelf": "자기 자신은 비활성화할 수 없습니다.",

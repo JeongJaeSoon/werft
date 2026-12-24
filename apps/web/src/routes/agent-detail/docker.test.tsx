@@ -85,7 +85,7 @@ test("keyboard selection confirms blocking, cancels safely and saves only the tw
       name: "막기",
     }),
   );
-  await screen.findByText("꺼짐 (관리자가 막음)");
+  await screen.findByText("꺼짐 (어드민이 막음)");
   expect(block.getAttribute("aria-checked")).toBe("true");
   await waitFor(() => expect(follow.hasAttribute("disabled")).toBe(false));
   await user.click(follow);

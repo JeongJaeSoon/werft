@@ -5,7 +5,7 @@ export const repositoryConfigKo = {
   "session.event.configDefault":
     "{repositories} 설정을 읽지 못해 기본 환경을 사용했습니다.",
   "session.event.configBlocked":
-    "관리자가 Docker를 차단해 {repositories} 요청을 적용하지 않았습니다.",
+    "어드민이 Docker를 차단해 {repositories} 요청을 적용하지 않았습니다.",
   "session.event.configUnavailable":
     "설치 환경에서 Docker를 제공하지 않아 {repositories} 요청을 적용하지 않았습니다.",
   "session.event.configTools":

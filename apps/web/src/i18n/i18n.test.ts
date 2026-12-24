@@ -687,6 +687,19 @@ describe("i18n", () => {
     expect(korean.filter((text) => otherSpelling.test(text))).toEqual([]);
   });
 
+  test("roles and save points go by one name in Korean and Japanese", () => {
+    const old =
+      /주 소유자|팀원|비상 관리자|체크포인트|Primary Owner|プライマリオーナー/;
+    const said = [
+      ko,
+      ja,
+      statusKo,
+      RECEIPT_OPERATION_LABEL,
+      ERROR_GUIDANCE,
+    ].flatMap((catalog) => Object.values(catalog).map(String));
+    expect(said.filter((text) => old.test(text))).toEqual([]);
+  });
+
   test("no message sends people to the Release tab to make or turn on a release", () => {
     // A save makes the release now; the tab only lists them and rolls back.
     const pointsAtTab: Record<(typeof LOCALES)[number], RegExp> = {

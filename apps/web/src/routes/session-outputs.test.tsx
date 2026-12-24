@@ -317,7 +317,7 @@ describe("session outputs", () => {
     const panel = await openOutputs();
     expect(
       await within(panel).findByText(
-        "이 세션은 마지막 체크포인트의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
+        "이 세션은 마지막 저장 지점의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
       ),
     ).toBeTruthy();
     expect(
@@ -1262,7 +1262,7 @@ describe("the session's GitHub work", () => {
     expect(within(area).getByText("PR 여는 중")).toBeDefined();
     expect(within(area).getByText("작업이 끝나기를 기다리는 중")).toBeDefined();
     expect(
-      within(area).getByText(/고정한 체크포인트를 더는 확인할 수 없습니다/),
+      within(area).getByText(/고정한 저장 지점을 더는 확인할 수 없습니다/),
     ).toBeDefined();
     expect(within(area).getByText(/세션이 닫혔습니다/)).toBeDefined();
   });

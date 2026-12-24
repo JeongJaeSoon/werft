@@ -337,7 +337,7 @@ describe("세션 상세: 관리자가 종료한 세션", () => {
     expect(composer.hasAttribute("disabled")).toBe(true);
     expect(
       screen.getByText(
-        "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
+        "어드민이 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트와 새 세션을 여세요.",
       ),
     ).toBeDefined();
   });
