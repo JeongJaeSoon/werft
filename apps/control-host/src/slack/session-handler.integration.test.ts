@@ -668,6 +668,17 @@ const sessionsOf = (fixture: Fixture) =>
     .where(eq(sessions.workspaceId, fixture.workspaceId))
     .orderBy(asc(sessions.createdAt));
 
+/** Narrows who may use the agent to its managing team and admins. */
+async function usedByItsTeam({ agentId, workspaceId }: Fixture) {
+  await db
+    .insert(schema.agentUsage)
+    .values({ agentId, workspaceId, scope: "private" })
+    .onConflictDoUpdate({
+      target: schema.agentUsage.agentId,
+      set: { scope: "private" },
+    });
+}
+
 /**
  * Leaves the agent with no admin row at all, the way deleting its last admin
  * team does, and marks it ownerless `days` ago as the reconciler would have.
@@ -9792,7 +9803,6 @@ describe.each(ENGINES)(
     const LONG_DOCS = "d".repeat(9_000);
     // Two people's mentions and a reply waiting behind a closed task's open
     // link, then the link's close lets them go at once (VL 2397 B).
-    // An admin may ask of the agent; a member outside its team may not.
     const releasedTogether = async (
       role: "admin" | "member" = "admin",
       long = false,
@@ -10076,7 +10086,7 @@ describe.each(ENGINES)(
     });
 
     test("a released mention by someone who may not ask the agent goes with the first as context, not a request, and gets no refusal of its own (94S-2536 Q2)", async () => {
-      const fixture = await releasedTogether("member");
+      const fixture = await releasedTogether("member", false, usedByItsTeam);
       const turn = await leased();
       expect(turn.input.text).toBe(
         slackBatchMessage(
@@ -13141,9 +13151,17 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     ]);
   });
 
-  test("another member who may write to the session stops it too", async () => {
+  test("a member outside the agent's team who may use it stops it too, and may not mute it", async () => {
     const { fixture, view, session, post } = await workingThread();
-    await member(fixture, "U0MEMBER");
+    await member(fixture, "U0MEMBER", "member");
+    await deliver(
+      fixture,
+      post(at(0), { user: "U0MEMBER", text: `<@${BOT_USER}> !mute` }),
+    );
+    await drain(view.handle);
+    expect(view.notices.splice(0)).toMatchObject([
+      { slackUserId: "U0MEMBER", notice: { message: "muteNotPermitted" } },
+    ]);
     await deliver(fixture, post(at(1), { user: "U0MEMBER", text: "그만" }));
     await drain(view.handle);
     expect((await turnStatesOf(session.id)).map((turn) => turn.status)).toEqual(
@@ -13362,6 +13380,16 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
   test("a stop word from a member the session is hidden from is done in one pass, and the requester's stop behind it takes at once", async () => {
     const { fixture, view, session, post } = await workingThread();
     await member(fixture, "U0MEMBER", "member");
+    // The share's row alone: the thread's link stays open.
+    const share = { sessionId: session.id, scope: "private" } as const;
+    await db
+      .insert(sessionShares)
+      .values({
+        ...share,
+        ownerId: fixture.workspaceId,
+        workspaceId: fixture.workspaceId,
+      })
+      .onConflictDoUpdate({ target: sessionShares.sessionId, set: share });
     await deliver(fixture, post(at(1), { user: "U0MEMBER", text: "그만" }));
     await deliver(fixture, post(at(2), { text: "그만" }));
     expect(await drain(view.handle)).toMatchObject({
@@ -19184,6 +19212,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       verifiedVia: "slack_oidc",
       verifiedAt: new Date(),
     });
+    await usedByItsTeam(at.fixture);
     expect(await asked(at, at.sessionId, { user: "U0OUTSIDER" })).toEqual([
       {
         slackUserId: "U0OUTSIDER",

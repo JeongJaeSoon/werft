@@ -477,6 +477,22 @@ describe("a session passes the door of where it was asked for, then its share", 
     expect(await still(randomUUID())).toEqual(open);
   });
 
+  test("someone who sees a public channel's by the use of its agent is not told its cost", async () => {
+    const told = [];
+    for (const who of ["starter", "inside", "usage"] as const) {
+      const page = await createPostgresSessionReader(db).listSessions(
+        ws,
+        { limit: 100 },
+        await viewerOf(who, []),
+      );
+      const seen = page.items.find(
+        (item) => item.id === sessionOf.get("public/workspace"),
+      );
+      told.push(seen && "cost_usd" in seen);
+    }
+    expect(told).toEqual([true, true, false]);
+  });
+
   test("the audience count is of those who pass the door", async () => {
     const count = (name: string) =>
       sessionAudienceCount(db, sessionOf.get(name) as string);

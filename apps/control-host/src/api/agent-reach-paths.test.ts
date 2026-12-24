@@ -647,16 +647,25 @@ describe("who reaches an agent, path by path", () => {
       ),
     ).toBe("onn");
     const store = schema.createPostgresAgentStore(db);
-    expect(
-      await each(async (who) => {
+    const callable = () =>
+      each(async (who) => {
         const listed = await store.listUsable(
           ws,
           { userId: users[who], keyAgentId: null },
           { after: null, size: 10 },
         );
         return listed.some((row) => row.agent.id === agentId) ? "o" : "n";
-      }),
-    ).toBe("oon");
+      });
+    expect(await callable()).toBe("oon");
+    await client.query(
+      "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
+      [agentId, users.inside],
+    );
+    expect(await callable()).toBe("nnn");
+    await client.query(
+      "UPDATE agents SET status = 'active', deleted_at = NULL, deleted_by = NULL WHERE id = $1",
+      [agentId],
+    );
   });
 
   test("who each person is to it, private or open, published or not", async () => {

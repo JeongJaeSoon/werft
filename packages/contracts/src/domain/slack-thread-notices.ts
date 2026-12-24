@@ -59,7 +59,7 @@ const ko = {
   // progress with no person in it: no turn until a person writes there.
   botTalkWaitsForPerson:
     "사람 없이 봇과 같은 말을 되풀이하거나 진전 없이 주고받고 있어 여기서 기다려요. 사람이 이 스레드에 글을 쓰면 이어 가요",
-  stopNotPermitted: "이 에이전트를 쓸 수 있는 사람만 멈출 수 있어요",
+  stopNotPermitted: "이 스레드의 작업을 멈출 권한이 없어요",
   // A stop made away from the thread; `{name}` only where the company alone
   // reads it.
   outsidePaused:
@@ -130,7 +130,7 @@ export const SLACK_THREAD_NOTICES = {
     muteNothing: "このスレッドには、まだ静かにするメッセージがありません。",
     botTalkWaitsForPerson:
       "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
-    stopNotPermitted: "このエージェントを使える人だけが止められます",
+    stopNotPermitted: "このスレッドの作業を止める権限がありません",
     outsidePaused:
       "この作業は一時停止されました。続けるにはWebのセッションで再開してください。",
     outsidePausedBy:
@@ -193,7 +193,8 @@ export const SLACK_THREAD_NOTICES = {
     muteNothing: "There's nothing to keep quiet in this thread yet.",
     botTalkWaitsForPerson:
       "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
-    stopNotPermitted: "Only people who can use this agent can stop it",
+    stopNotPermitted:
+      "You don't have permission to stop the work in this thread",
     outsidePaused:
       "This task was paused. Resume it in its session on the web to go on.",
     outsidePausedBy:
