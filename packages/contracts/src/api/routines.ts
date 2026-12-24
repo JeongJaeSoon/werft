@@ -252,8 +252,13 @@ export const routineRunSchema = z
         "unchanged",
         "source_unreadable",
         "awaited_input",
+        "source_deleted",
       ])
-      .nullable(),
+      .nullable()
+      .meta({
+        description:
+          "Why the time did not run through; null while the run is open and once it ended. `source_deleted`: a look-around run was closed because a message it rests on was deleted. A later release may add a value.",
+      }),
     missed_count: z.int().min(0),
     session_id: sessionIdSchema.nullable(),
     tokens_used: z.int().min(0).nullable(),
@@ -309,6 +314,11 @@ export const routineReceiptResponseSchema = z
 export type RoutineReceiptResponse = z.infer<
   typeof routineReceiptResponseSchema
 >;
+
+/** Its maker may pause it without being told of its agent any more. */
+export const pauseRoutineResponseSchema = routineReceiptResponseSchema.extend({
+  routine: routineSchema.extend({ agent_id: agentIdSchema.nullable() }),
+});
 
 /** `refused`: the channels asked for that the routine does not watch, and why. */
 export const setRoutineChannelsResponseSchema = routineReceiptResponseSchema

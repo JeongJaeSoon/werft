@@ -91,7 +91,8 @@ export function createAuditLogService(deps: {
         ...item,
         target: {
           ...item.target,
-          name: maskSecretShapes(names[at] ?? "") || null,
+          id: names[at]?.hidden ? null : item.target.id,
+          name: maskSecretShapes(names[at]?.name ?? "") || null,
         },
       })),
     });

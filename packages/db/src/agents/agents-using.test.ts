@@ -13,6 +13,7 @@ import * as schema from "../schema.ts";
 import {
   agentReleases,
   agents,
+  agentUsage,
   agentWorkspaceMcpServersOff,
   extensionAttachments,
   memberships,
@@ -227,7 +228,13 @@ test("an admin is told of their own workspace's agents alone", async () => {
   ]);
 });
 
-test("withholds an agent name the reader cannot see", async () => {
+test("withholds an agent name the reader is not told of", async () => {
+  // Open to the workspace, an agent is named to its members.
+  expect((await skillsFor(member)).get("triage")).toEqual([ALPHA, BETA]);
+  await db
+    .insert(agentUsage)
+    .values({ agentId: ids.alpha, workspaceId, scope: "private" });
+  expect((await skillsFor(manager)).get("triage")).toEqual([ALPHA, BETA]);
   expect((await skillsFor(member)).get("triage")).toEqual([BETA]);
   expect((await serversFor(member)).get(server)).toEqual([BETA]);
   expect((await repositoriesFor(member)).get("app")).toEqual({

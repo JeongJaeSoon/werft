@@ -4,7 +4,10 @@ import {
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
 } from "@werft-ai/contracts";
-import type { RoutineRecord } from "./ports/routine-store.ts";
+import type {
+  RoutineJoinedSession,
+  RoutineRecord,
+} from "./ports/routine-store.ts";
 import type { RoutineRunPlace } from "./routine-pass.ts";
 import { routineRunThreads } from "./routine-run-thread.ts";
 
@@ -33,7 +36,7 @@ const SESSION = crypto.randomUUID();
 type World = {
   hidden: boolean;
   route: Awaited<ReturnType<Deps["threads"]["route"]>>;
-  session: Awaited<ReturnType<Deps["sessions"]["joinedSession"]>>;
+  session: Omit<RoutineJoinedSession, "stoppedOnDeletedSource"> | null;
   allowed: boolean;
   stopped: boolean;
 };
@@ -69,7 +72,9 @@ function threadOf(change: Partial<World> = {}) {
     sessions: {
       joinedSession: async (sessionId) => {
         asked.push(`session ${sessionId}`);
-        return world.session;
+        return (
+          world.session && { ...world.session, stoppedOnDeletedSource: false }
+        );
       },
     },
     authorization: {

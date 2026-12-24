@@ -91,7 +91,7 @@ export const auditEventSchema = z
       .strict()
       .meta({
         description:
-          "What the row is about: a decision's resource, or what a receipt's `target_ref` names (`session`, a resource kind, or `user`).",
+          "What the row is about: a decision's resource, or what a receipt's `target_ref` names (`session`, a resource kind, or `user`). No `id` for who is not told of its agent.",
       }),
     turn_id: z.number().int().positive().optional().meta({
       description:

@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentReleases,
   conversations,
   extensionBundles,
   memberships,
@@ -23,6 +24,10 @@ import {
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
+import {
+  releaseSpecColumns,
+  TEST_CONNECTION_ID,
+} from "../testing/spec-pins.ts";
 import { auditTargetNames } from "./audit-target-names.ts";
 
 let client: PGlite;
@@ -52,6 +57,8 @@ const dm = randomUUID();
 const session = {
   open: randomUUID(),
   untitled: randomUUID(),
+  /** Alpha's, open to the workspace. */
+  alphas: randomUUID(),
   managers: randomUUID(),
   channel: randomUUID(),
   dm: randomUUID(),
@@ -77,7 +84,9 @@ const viewer = (
 ): SessionViewer => ({ userId, apiKeyId: null, agentIds: [], privateChannels });
 
 const nameOf = async (reader: SessionViewer, kind: string, id: string | null) =>
-  (await auditTargetNames(db, acme, reader, [{ kind, id }]))[0];
+  (await auditTargetNames(db, acme, reader, [{ kind, id }]))[0]?.name;
+const hiddenFrom = async (reader: SessionViewer, kind: string, id: string) =>
+  (await auditTargetNames(db, acme, reader, [{ kind, id }]))[0]?.hidden;
 
 beforeAll(async () => {
   client = await migratedPGlite();
@@ -164,6 +173,7 @@ beforeAll(async () => {
   for (const [id, title, workspaceId, parentConversationId] of [
     [session.open, "Fix the build", acme, null],
     [session.untitled, null, acme, null],
+    [session.alphas, "Alpha's work", acme, null],
     [session.managers, "Salary table", acme, null],
     [session.channel, "Hiring plan", acme, channel],
     [session.dm, "Private question", acme, dm],
@@ -179,8 +189,21 @@ beforeAll(async () => {
       branch: "main",
       createdByUserId: manager,
       parentConversationId,
+      agentReleaseId: id === session.alphas ? "rel-alpha" : null,
     });
   }
+  await db.insert(agentReleases).values({
+    id: "rel-alpha",
+    agentId: agent.alpha,
+    versionId: randomUUID(),
+    cardSha256: "sha",
+    connectionId: TEST_CONNECTION_ID,
+    ...releaseSpecColumns(),
+    runtimeConfigSnapshot: {},
+    effectiveTools: [],
+    policyPins: {},
+    repositoryId: null,
+  });
   await db.insert(sessionShares).values({
     sessionId: session.managers,
     ownerId: acme,
@@ -243,19 +266,18 @@ afterAll(async () => {
 });
 
 test("names each target as it is now, in the order asked", async () => {
-  expect(
-    await auditTargetNames(db, acme, viewer(manager), [
-      { kind: "session", id: session.open },
-      { kind: "workspace", id: acme },
-      { kind: "user", id: member },
-      { kind: "agent", id: agent.alpha.toUpperCase() },
-      { kind: "routine", id: routine.alpha },
-      { kind: "team", id: team.live },
-      { kind: "mcp_server", id: server.here },
-      { kind: "extension_bundle", id: skill.live },
-      { kind: "session", id: session.open },
-    ]),
-  ).toEqual([
+  const told = await auditTargetNames(db, acme, viewer(manager), [
+    { kind: "session", id: session.open },
+    { kind: "workspace", id: acme },
+    { kind: "user", id: member },
+    { kind: "agent", id: agent.alpha.toUpperCase() },
+    { kind: "routine", id: routine.alpha },
+    { kind: "team", id: team.live },
+    { kind: "mcp_server", id: server.here },
+    { kind: "extension_bundle", id: skill.live },
+    { kind: "session", id: session.open },
+  ]);
+  expect(told.map(({ name }) => name)).toEqual([
     "Fix the build",
     "Acme",
     "Jun",
@@ -266,6 +288,7 @@ test("names each target as it is now, in the order asked", async () => {
     "triage",
     "Fix the build",
   ]);
+  expect(told.some(({ hidden }) => hidden)).toBe(false);
 });
 
 test("a deleted target, another workspace's and one never there answer alike", async () => {
@@ -301,7 +324,7 @@ test("an admin is told names of their own workspace alone", async () => {
   ] as const) {
     expect(
       await auditTargetNames(db, other, viewer(stranger), [{ kind, id }]),
-    ).toEqual([name]);
+    ).toEqual([{ name, hidden: false }]);
     expect(await nameOf(viewer(manager), kind, id), kind).toBeNull();
   }
 });
@@ -323,7 +346,30 @@ test("a session's title goes to those who see the session", async () => {
   );
 });
 
-test("an agent's name and its routines' go to those inside the agent", async () => {
+test("a target of an agent the reader is not told of goes whole", async () => {
+  for (const [kind, id] of [
+    ["agent", agent.alpha],
+    ["routine", routine.alpha],
+    ["session", session.alphas],
+  ] as const) {
+    expect(await hiddenFrom(viewer(member), kind, id), kind).toBe(true);
+    expect(await nameOf(viewer(member), kind, id), kind).toBeNull();
+    expect(await hiddenFrom(viewer(manager), kind, id), kind).toBe(false);
+  }
+  // Theirs, a session with no agent, a kind that is of no agent.
+  for (const [kind, id] of [
+    ["agent", agent.beta],
+    ["routine", routine.beta],
+    ["session", session.managers],
+    ["team", team.live],
+  ] as const) {
+    expect(await hiddenFrom(viewer(member), kind, id), kind).toBe(false);
+  }
+  // An admin keeps the id of a deleted one.
+  expect(await hiddenFrom(viewer(manager), "agent", agent.gone)).toBe(false);
+});
+
+test("an agent's name and its routines' go to those told of the agent", async () => {
   expect(await nameOf(viewer(member), "agent", agent.beta)).toBe("Beta");
   expect(await nameOf(viewer(member), "routine", routine.beta)).toBe(
     "beta digest",

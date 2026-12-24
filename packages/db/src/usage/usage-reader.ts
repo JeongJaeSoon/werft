@@ -17,6 +17,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
 import {
+  agentNamedInSession,
   sessionCostSeenBy,
   sessionVisibleTo,
 } from "../access-control/index.ts";
@@ -94,6 +95,7 @@ import {
   unknownPriceByKey,
 } from "./usage-breakdown.ts";
 import {
+  agentKey,
   callNarrowed,
   periodBounds,
   startedBy,
@@ -215,15 +217,18 @@ type BreakdownRow = Partial<TalkColumns> & BreakdownFiguresRow;
 // conversation calls: the agent, the person who started the session or
 // asked for the call, or the agent's managing team now (an agent that moved
 // takes its past sessions along).
-function breakdownKeys(by: "agent" | "user" | "team") {
+function breakdownKeys(
+  filter: UsageSummaryFilter,
+  by: "agent" | "user" | "team",
+) {
   const ofAgent = sql`${sessions} LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}`;
   return {
     agent: {
-      session: sql`${agentReleases.agentId}`,
+      session: agentKey(filter, sql`${agentReleases.agentId}`),
       sessionFrom: ofAgent,
-      pair: sql`${sessionModelUsage.agentId}`,
+      pair: agentKey(filter, sql`${sessionModelUsage.agentId}`),
       pairFrom: sql`${sessionModelUsage}`,
-      talk: sql`${conversationCalls.agentId}`,
+      talk: agentKey(filter, sql`${conversationCalls.agentId}`),
       talkFrom,
       label: sql`${agents.name}`,
       named: sql`LEFT JOIN ${agents} ON ${agents.id} = keyed.group_key`,
@@ -256,12 +261,13 @@ function breakdownKeys(by: "agent" | "user" | "team") {
 // conversation calls beside them from their own rows, so a key with calls
 // and no session still has a row.
 function breakdownByKey(
+  filter: UsageSummaryFilter,
   by: "agent" | "user" | "team",
   inPeriod: SQL,
   pairs: SQL,
   talk: SQL,
 ) {
-  const key = breakdownKeys(by);
+  const key = breakdownKeys(filter, by);
   return sql`
     WITH counted AS (
       SELECT ${key.session} AS group_key,
@@ -316,10 +322,15 @@ function breakdownByKey(
 // time is floored on the running total as the series does, so the groups
 // add up to the totals' one floor. The one-row `one` keeps the totals when
 // no session falls in the period.
-function summaryGroups(inPeriod: SQL, until: SQL, by: "agent" | "user") {
+function summaryGroups(
+  filter: UsageSummaryFilter,
+  inPeriod: SQL,
+  until: SQL,
+  by: "agent" | "user",
+) {
   const grouping = {
     agent: {
-      key: sql`${agentReleases.agentId}`,
+      key: agentKey(filter, sql`${agentReleases.agentId}`),
       from: sql`${sessions} LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}`,
       name: sql`${agents.name}`,
       named: sql`LEFT JOIN ${agents} ON ${agents.id}::text = grouped.key`,
@@ -472,7 +483,7 @@ async function usageAchievements(
   const { since, until } = periodBounds(options.period);
   const picked = sql`
     s AS (
-      SELECT ${sessions.id} AS id, ${agentReleases.agentId} AS agent_id,
+      SELECT ${sessions.id} AS id, ${agentKey(filter, sql`${agentReleases.agentId}`)} AS agent_id,
              ${sessions.costUsd} AS cost_usd, ${sessions.preview} AS preview
       FROM ${sessions}
       LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
@@ -815,6 +826,19 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       return row !== undefined;
     },
 
+    async agentsHiddenFrom(ownerId, viewer) {
+      const rows = await db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.workspaceId, ownerId),
+            not(agentNamedInSession(db, ownerId, viewer, agents.id)),
+          ),
+        );
+      return rows.map((row) => row.id);
+    },
+
     agentCosts: (ownerId, agentIds, since) =>
       agentCostsOf(db, ownerId, agentIds, since),
 
@@ -958,13 +982,14 @@ export function createPostgresUsageReader(db: Database): UsageReader {
 
     async usageOutcomes(filter, period) {
       const { since, until } = periodBounds(period);
+      const callAgent = agentKey(filter, sql`${conversationCalls.agentId}`);
       // Outcomes are counted per session before the join, so a session's
       // cost adds once however many pull requests it opened.
       const rows = await executeWithoutJit<OutcomeRow>(
         db,
         sql`
         WITH s AS (
-          SELECT ${sessions.id} AS id, ${agentReleases.agentId} AS agent_id,
+          SELECT ${sessions.id} AS id, ${agentKey(filter, sql`${agentReleases.agentId}`)} AS agent_id,
                  ${sessions.costUsd} AS cost_usd, ${sessions.providerTokens} AS provider_tokens,
                  ${sessions.preview} AS preview
           FROM ${sessions}
@@ -993,14 +1018,13 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         -- opened, and their calls: the conversation's share of the outcome.
         ct AS (${turnsOpening(sql`SELECT id FROM s`)}),
         c AS (
-          SELECT ${conversationCalls.agentId} AS agent_id,
-                 grouping(${conversationCalls.agentId}) = 1 AS total,
+          SELECT ${callAgent} AS agent_id, grouping(${callAgent}) = 1 AS total,
                  coalesce(sum(${talkCost}), 0) AS cost_usd,
                  count(*) FILTER (WHERE ${talkIncomplete}) AS incomplete
           FROM ${talkFrom}
           JOIN ct ON ct.turn_id = ${conversationCalls.conversationTurnId}
           WHERE ${conversationCalls.state} <> 'released'
-          GROUP BY GROUPING SETS ((${conversationCalls.agentId}), ())
+          GROUP BY GROUPING SETS ((${callAgent}), ())
         ),
         g AS (
           SELECT s.agent_id, grouping(s.agent_id) = 1 AS total,
@@ -1076,7 +1100,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         AND ${startedBy(filter) ?? sql`TRUE`}`;
       const rows = await executeWithoutJit<SummaryGroupRow>(
         db,
-        summaryGroups(inPeriod, until, by),
+        summaryGroups(filter, inPeriod, until, by),
       );
       const [first] = rows;
       if (!first) throw new Error("usage summary groups read returned no row");
@@ -1200,7 +1224,10 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           if (split === undefined) return { rows, split: undefined };
           const topQuery = seriesTop({
             split,
-            key: split.by === "model" ? undefined : breakdownKeys(split.by),
+            key:
+              split.by === "model"
+                ? undefined
+                : breakdownKeys(filter, split.by),
             bucketOf: span.key,
             slots: span.slots,
             inPeriod,
@@ -1273,6 +1300,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             await tx.execute(
               by !== "model"
                 ? breakdownByKey(
+                    filter,
                     by,
                     inPeriod,
                     pairs,
@@ -1291,7 +1319,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           return {
             rows: grouped,
             unknown: rowsOf<UnknownPriceGroupRow>(
-              await tx.execute(unknownPriceByKey(inPeriod, by)),
+              await tx.execute(unknownPriceByKey(filter, inPeriod, by)),
             ),
             split: await readRequesterTotals(tx, inPeriod),
           };

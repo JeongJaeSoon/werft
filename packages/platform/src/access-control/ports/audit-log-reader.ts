@@ -12,13 +12,17 @@ export type AuditLogFilter = Omit<ListAuditEventsQuery, "cursor" | "limit">;
 export type AuditLogPage = ListAuditEventsResponse & { cursors: string[] };
 
 /**
- * The name of each target as it is now, in order; null for one that is gone,
- * that the caller may not see, or whose kind has no name.
+ * What the caller is told of a target: its name as it is now, null for one
+ * that is gone, that they may not see, or whose kind has no name. `hidden` is
+ * a target of an agent they are not told of, whose id goes too.
  */
+export type AuditTargetName = { name: string | null; hidden: boolean };
+
+/** Each target's, in order. */
 export type AuditTargetNames = (
   caller: Caller,
   targets: readonly AuditEvent["target"][],
-) => Promise<(string | null)[]>;
+) => Promise<AuditTargetName[]>;
 
 export interface AuditLogReader {
   /**

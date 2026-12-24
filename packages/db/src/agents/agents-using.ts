@@ -1,6 +1,6 @@
 import type { UsingAgent } from "@werft-ai/contracts";
 import { and, eq, type SQL } from "drizzle-orm";
-import { agentReachable } from "../access-control/index.ts";
+import { agentNamedInSession } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agents } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
@@ -19,7 +19,7 @@ export function agentsNamedTo(
   return and(
     eq(agents.workspaceId, workspaceId),
     notDeleted(agents),
-    agentReachable(db, workspaceId, { userId, keyAgentId: null }, agents.id),
+    agentNamedInSession(db, workspaceId, { userId }, agents.id),
   ) as SQL;
 }
 

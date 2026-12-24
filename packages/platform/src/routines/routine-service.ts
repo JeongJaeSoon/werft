@@ -194,11 +194,11 @@ function routineView(
 }
 
 /**
- * Routines from the console. Making one is judged as a start in its channel;
- * stopping one is also for those with `routine.manage` on its agent and the
- * person who made it, who need no channel; turning one on again is for those
- * with `routine.manage` and for its maker while they may still start work in
- * its channel; deleting it is for those with `routine.manage` and its maker.
+ * Routines from the console. Making one is for those inside its agent who may
+ * start work in its channel; stopping one is also for those with
+ * `routine.manage` on its agent and the person who made it, who need no
+ * channel; turning one on again is for those with `routine.manage` and for its
+ * maker while they may still make one in its channel; deleting it is for those with `routine.manage` and its maker.
  * In a private channel only one who is in it makes one, or turns their own on
  * again. Its runs go on when its maker leaves. Reading,
  * instructions included, is for whoever sees the agent. A look-around
@@ -262,8 +262,8 @@ export function createRoutineService(deps: {
       id: agentId,
     });
     const channels = new Map<string, Promise<SurfaceBindingRecord | null>>();
-    /** The routine's live channel, when the caller may start work there. */
-    const startableIn = (routine: RoutineRecord) => {
+    /** The routine's live channel, when the caller may make routines there. */
+    const routinesIn = (routine: RoutineRecord) => {
       const key = `${routine.installationId} ${routine.channelId}`;
       let known = channels.get(key);
       if (known === undefined) {
@@ -274,6 +274,7 @@ export function createRoutineService(deps: {
             (await wouldAllow(authorization, caller, "session.submit", {
               kind: "surface_binding",
               id: binding.id,
+              channel_change: true,
             }))
               ? binding
               : null,
@@ -285,7 +286,7 @@ export function createRoutineService(deps: {
     const makerMayResume = async (routine: RoutineRecord) => {
       const userId = personOf(caller);
       if (userId === null || userId !== routine.createdByUserId) return false;
-      const binding = await startableIn(routine);
+      const binding = await routinesIn(routine);
       if (binding === null || binding.agentId.toLowerCase() !== agentId) {
         return false;
       }
@@ -319,7 +320,7 @@ export function createRoutineService(deps: {
       const resume = resumer || (await makerMayResume(routine));
       return {
         ...channels,
-        pause: owner || (await startableIn(routine)) !== null,
+        pause: owner || (await routinesIn(routine)) !== null,
         resume,
         delete: owner,
         save_instructions: reader && resume,
@@ -340,7 +341,7 @@ export function createRoutineService(deps: {
     return { on_count: counted.on, runs_within_day: counted.runsWithinDay };
   };
 
-  /** The agent's live channel binding the request names, judged as a start there. */
+  /** The agent's live channel binding the request names, judged as a routine made there. */
   const channelOf = async (
     caller: Caller,
     agentId: string,
@@ -349,6 +350,7 @@ export function createRoutineService(deps: {
     await requirePermitted(authorization, caller, "session.submit", {
       kind: "surface_binding",
       id: bindingId,
+      channel_change: true,
     });
     const binding = await bindings.findBinding(caller.ownerId, bindingId);
     if (
@@ -591,6 +593,7 @@ export function createRoutineService(deps: {
         await requirePermitted(authorization, caller, "session.submit", {
           kind: "surface_binding",
           id: live.id,
+          channel_change: true,
         });
       } else {
         await requirePermitted(authorization, caller, "routine.resume", agent);
@@ -809,7 +812,7 @@ export function createRoutineService(deps: {
     },
 
     /**
-     * Anyone who may start work in its channel, who manages it, or who made
+     * Anyone who may make routines in its channel, who manages it, or who made
      * it: a maker who lost the channel can still stop their own routine.
      */
     async pause(
@@ -831,7 +834,11 @@ export function createRoutineService(deps: {
             binding === null ? "routine.manage" : "session.submit",
             binding === null
               ? { kind: "agent", id: routine.agentId }
-              : { kind: "surface_binding", id: binding.id },
+              : {
+                  kind: "surface_binding",
+                  id: binding.id,
+                  channel_change: true,
+                },
           ),
         );
       }

@@ -791,6 +791,7 @@ export { createPostgresSessionForks } from "./sessions/session-forks.ts";
 export * from "./sessions/session-outcomes.ts";
 export * from "./sessions/session-titles.ts";
 export * from "./sessions/settings-document.ts";
+export { endSourceDeletedSession } from "./sessions/source-deletion.ts";
 export * from "./sessions/stop-control.ts";
 export * from "./sessions/storage-counter-check.ts";
 export * from "./sessions/task-close.ts";

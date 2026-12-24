@@ -50,7 +50,8 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 - main push가 같은 트리를 시험한 PR run을 찾으면 그 run을 재사용하고 아래 job들을 생략한다(`.github/scripts/ci-reuse.sh`). 같은 트리인지는 PR run의 `changes` job이 step 이름(`Tested tree <sha>`)에 적은, 실제로 checkout한 merge commit의 트리로 본다. PR head가 main 뒤에 있어도 그 run이 병합 직전의 main 위에서 시험했다면 트리가 같아 재사용한다. 병합 사이에 main이 움직여 트리가 다르거나 기록이 없으면 재사용하지 않고 전부 돈다. 그 조합은 main 위에서 처음 만나기 때문이다. 판단에 쓴 값(PR 번호, PR run id, head sha, 병합 트리와 시험한 트리 해시)은 main push run의 `changes` job 로그에 `ci-reuse:` 한 줄로 남는다. `helm-chart`, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack`은 하나씩 본다. 같은 트리의 PR run에서 통과한 독립 job은 통합 묶음을 재실행하더라도 재사용한다. `e2e (scenario)`, 가이드, `workspace-quota`는 야간·릴리스·수동 실행에서 확인한다. e2e나 가이드가 실패하면 그 판정(`e2e`, `quickstart`)이 빨강이 되고, 그 판정을 읽는 `integration`과 run도 빨강이 된다. `workspace-quota`가 실패하면 `check`와 run이 빨강이 된다(`check`는 e2e·가이드 판정을 기다리지 않는다). 어느 쪽이든 `main-failure.yml`이 이슈를 연다. 릴리스가 필요한 push(conformance를 계획한 push)는 재사용하지 않는다. 릴리스 gate가 그 commit의 push·수동 run에서 e2e, 가이드, `workspace-quota`가 통과했는지 읽기 때문이다.
 - 각 `is_*_path` 목록은 `tests/ci-plan.test.ts`가 지킨다. job의 파일과 그 step이 적은 경로에서 import, 상대 경로 문자열, 셸 스크립트가 적은 경로를 따라가서 닿은 경로가 목록에 없으면 실패한다.
 - 경로마다 어느 `is_*_path`가 받는지는 `tests/ci-plan.paths.test.ts`의 표가 지킨다. `ci-plan.sh`의 `is_*` 함수를 git 없이 bash 한 번으로 부르고, 표에 없는 함수가 있거나 경로가 표에 적은 것과 다른 함수에 받히면 실패한다.
-- 어느 목록도 분류하지 않은 경로(새 최상위 디렉터리, 루트의 문서 아닌 파일), 모든 workflow, 모든 `package.json`을 바꾼 PR은 네 job을 다 돌린다.
+- 어느 목록도 분류하지 않은 경로(새 최상위 디렉터리, 루트의 문서 아닌 파일), `ci.yml`, 모든 `package.json`을 바꾼 PR은 조건부 job을 다 돌린다. 다른 workflow 파일은 조건부 job이 읽지 않으므로 그 job들을 부르지 않는다. integration 묶음은 어느 workflow를 바꿔도 전부 돈다.
+- PR에 새로 push하면 그 PR의 앞 run은 PR에서 도는 모든 workflow에서 취소된다. main push와 릴리스 run은 서로 취소하지 않는다. `tests/ci-concurrency.test.ts`가 workflow마다 지킨다.
 - 수동 run(`workflow_dispatch`)은 `only` 입력으로 job 하나를 고른다. 아래 표의 "도는 때"는 PR과 main push 기준이다.
 
 `e2e`와 `quickstart`는 이 workflow의 job이 낸다. API로 만든 check run은 그 commit의 가장 오래된 check suite에 붙어서, 다른 workflow가 다시 돌면 merge 판정에서 빠진다.
@@ -113,10 +114,10 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 | domain | job 수 | 서비스 |
 | --- | --- | --- |
-| `db` | 4 | postgres |
-| `sessions` | 3 | postgres |
+| `db` | 6 | postgres |
+| `sessions` | 4 | postgres |
 | `api` | 2 | postgres, localstack |
-| `surface` | 2 | postgres |
+| `surface` | 3 | postgres |
 | `storage` | 1 | localstack |
 | `docker` | 1 | postgres, docker |
 | `egress` | 1 | docker |
@@ -125,7 +126,7 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 **옛 판 데이터에 새 migration.** `packages/db/src/migrations-on-release-data.integration.test.ts`(db domain)는 직전 릴리스가 남긴 행(`tests/fixtures/golden/db/release-data.json`)을 그 릴리스까지의 migration으로 만든 DB에 되돌리고, 그 뒤의 migration을 적용한다. 표마다 행 수가 줄지 않는지, 두 번째 적용이 아무것도 하지 않는지, 중간 migration이 반쯤 돌다 끊겨 rollback된 뒤 다음 적용이 끝나는지 본다. 일부러 행을 지우는 migration은 시험의 `EMPTIED_ON_PURPOSE`에 까닭과 함께 적는다. migration을 바꾼 PR은 모든 domain을 돌므로 이 시험도 돈다. 릴리스 태그를 만든 뒤 `bun run packages/db/scripts/make-release-dump.ts <새 태그>`로 fixture를 새 판으로 바꾼다. 스크립트는 그 태그의 마지막 migration까지 PGlite에 적용하고 `tests/fixtures/golden/db/release-seed.sql`의 행을 넣어 JSON으로 쓴다. 새 판의 schema가 seed의 열을 받지 않으면 seed를 그 판에 맞게 고친다. schema는 dump하지 않는다. 배포한 migration 파일은 `shipped-migrations.ts`가 한 byte도 바뀌지 않게 지킨다.
 
-**shard 다시 나누기.** 한 shard의 시험 단계(`Tests of this domain`)가 9분(`shard_test_minutes`)을 넘으면 `bun .github/scripts/shard-weights.ts --target 480`을 돌린다. 같은 job이 run마다 1분 안팎 흔들리므로 추정 목표를 8분으로 둔다. 4분 목표로 31개였던 shard를 8분 목표로 17개로 줄였다. shard마다 설치와 서비스 기동이 반복되므로, 동시 job 한도 40이 차는 날에는 shard 수가 기다림을 정한다. 최근 main push run(run id를 인자로 줄 수도 있다)의 `junit-<domain>-<shard>-<attempt>` artifact를 받아 파일별 중앙값 시간을 구하고, domain마다 가장 느린 shard가 `--target`초(기본 300) 안에 드는 가장 적은 shard 수와 `weights`를 YAML로 낸다. 그 조각을 `.github/integration-domains.yml`에 옮기고 `bun .github/scripts/integration-jobs.ts check`로 모든 파일이 한 job에 속하는지 본다. `integration-jobs.ts`는 파일을 큰 것부터 가장 가벼운 shard에 주므로(LPT) 가중치에 없는 파일은 1초로 센다. 한 파일이 shard 하나보다 길면 shard를 늘려도 줄지 않으니 그 파일을 먼저 쪼갠다. shard를 늘리면 job-분이 조금 늘고 동시 job 수가 는다. `integration (<domain> i/N)`은 필수 check가 아니고 `integration`이 matrix 전체를 읽으므로 이름이 바뀌어도 ruleset은 그대로다. `ci-reuse.sh`는 shard 수를 고정으로 두지 않고 병합 tree의 matrix 이름을 PR run의 job 이름과 맞댄다. shard 수가 바뀐 뒤에 base를 갱신하지 않은 PR run은 이름이 달라 재사용되지 않고 main push가 직접 돈다.
+**shard 다시 나누기.** 한 shard의 시험 단계(`Tests of this domain`)가 9분(`shard_test_minutes`)을 넘으면 `bun .github/scripts/shard-weights.ts --target 480`을 돌린다. 같은 job이 run마다 1분 안팎 흔들리므로 추정 목표를 8분으로 둔다. 4분 목표로 31개였던 shard를 12-22에 8분 목표로 17개로 줄였고, 시험이 사흘 사이 늘어(`db` 1,582초 → 2,532초) 같은 목표로 12-24에 21개로 다시 나눴다. shard 하나를 더하면 설치와 서비스 기동으로 약 40초가 더 든다. 12-23과 12-24의 job 기록을 runner 40개로 다시 돌려 보면, 넷을 더해도 필수 check가 끝나는 때의 중앙값은 1분 안에서 같다. 붐비는 날의 p90은 약 3분 늘어나므로 8분 목표에 드는 가장 적은 수만 둔다. run id를 인자로 받은 run(없으면 최근 main push run)의 `junit-<domain>-<shard>-<attempt>` artifact를 받아 파일별 중앙값 시간을 구하고, domain마다 가장 느린 shard가 `--target`초(기본 300) 안에 드는 가장 적은 shard 수와 `weights`를 YAML로 낸다. PR run을 재사용한 main push run에는 artifact가 없으니, 성공한 PR run의 id를 열 개쯤 준다. 그 조각을 `.github/integration-domains.yml`에 옮기고 `bun .github/scripts/integration-jobs.ts check`로 모든 파일이 한 job에 속하는지 본다. `integration-jobs.ts`는 파일을 큰 것부터 가장 가벼운 shard에 주므로(LPT) 가중치에 없는 파일은 1초로 센다. 한 파일이 shard 하나보다 길면 shard를 늘려도 줄지 않으니 그 파일을 먼저 쪼갠다. shard를 늘리면 job-분이 조금 늘고 동시 job 수가 는다. `integration (<domain> i/N)`은 필수 check가 아니고 `integration`이 matrix 전체를 읽으므로 이름이 바뀌어도 ruleset은 그대로다. `ci-reuse.sh`는 shard 수를 고정으로 두지 않고 병합 tree의 matrix 이름을 PR run의 job 이름과 맞댄다. shard 수가 바뀐 뒤에 base를 갱신하지 않은 PR run은 이름이 달라 재사용되지 않고 main push가 직접 돈다.
 
 ## 필수가 아닌 gate
 
@@ -214,8 +215,27 @@ gate가 지키는 동작은 어느 경로의 코드로도 바뀔 수 있다. 아
 실측은 `gh api`로 받은 그 기간의 run과 job 시각에서 나왔다. 한 라운드는 성공한 PR run 208개(첫 시도)의 필수 판정 job이 끝난 시각이다. main 실패는 push run 최근 100개의 실패 job을 오류 문장으로 분류했다.
 
 - 실행 시간 예산은 job이 runner를 잡은 뒤의 시간이다. 대기는 들어 있지 않다.
-- 이 저장소는 job이 약 20개까지 동시에 돈다. 공유 코드를 바꾼 PR run 하나가 job 27개, 약 76 job-분을 쓴다. 그래서 시간당 약 16 run이 한계다. PR run은 시간당 p50 9개, p90 26개, 최대 60개가 생긴다. 바쁜 시간에는 대기가 실행보다 길다.
+- 이 저장소는 job이 40개까지 동시에 돈다. 전부 도는 PR run 하나가 job 약 36개, 약 160 job-분을 쓴다. 그래서 시간당 약 15 run이 한계다.
+- job의 `created_at`은 앞 job(`needs`)이 끝난 때다. `created_at`에서 `started_at`까지가 runner를 기다린 시간이다. 앞 job을 기다린 시간은 run이 생긴 때부터 `created_at`까지로, integration job은 약 1.3분이다.
 - job을 더 잘게 나누면 job 하나는 짧아지지만 총량은 줄지 않는다. shard마다 설치와 서비스 기동이 반복되어 조금 는다(나누기 전 약 71 job-분). 대기를 줄이는 것은 run의 수와 run당 job-분이다. job을 더할 때 이 두 수를 PR 본문에 적는다.
+
+**붐빌 때.** 12-23과 12-24에 첫 시도로 성공한, 전부 도는 PR run 184개를 그 run이 도는 동안 함께 돈 `ci.yml` run의 최대 수로 나눴다. 값은 중앙값(분)이다. 8개부터 줄이 생기고 10개부터는 기다림이 실행보다 길다.
+
+| 함께 돈 run | PR run | 필수 check가 끝날 때까지 | runner를 가장 오래 기다린 job |
+| --- | --- | --- | --- |
+| 2~3 | 15 | 13.1 | 0.1 |
+| 4~5 | 23 | 14.6~15.6 | 1.5~2.0 |
+| 6~7 | 27 | 15.8 | 2.5 |
+| 8~9 | 12 | 20.0 | 6.1 |
+| 10~13 | 42 | 32.6 | 17.9 |
+| 14 이상 | 65 | 40.1 | 24.1 |
+
+PR을 여는 쪽이 줄을 줄이는 방법이다.
+
+- push 전에 `gh run list --workflow ci.yml --limit 40 --json status --jq '[.[] | select(.status != "completed")] | length'`로 도는 run을 센다. 8 이상이면 급하지 않은 push를 미룬다.
+- 고칠 것을 모아 한 번에 push한다. 새 push는 앞 run을 취소하지만, 이미 쓴 job-분은 돌아오지 않고 약 160 job-분이 처음부터 다시 든다.
+- main에 뒤처지기만 한 PR에는 main을 받지 않는다. 충돌이 있을 때만 받는다.
+- 이어지는 작은 PR은 base를 feature branch로 둔다. 그 PR에서는 `ci.yml`이 돌지 않는다.
 
 `ci.yml`의 성공한 PR run의 길이는 이렇게 본다. `check`, `integration`, `e2e`, `quickstart`가 이 run에 있다. `gitleaks`, `supply-chain`은 다른 workflow가 내고 보통 먼저 끝난다. 실패한 라운드는 들어 있지 않다.
 
@@ -232,7 +252,7 @@ gh run list --workflow ci.yml --event pull_request --status success --limit 100 
 | 예산 | 값 | 이유 |
 | --- | --- | --- |
 | `pr_check_wall_minutes` | 10 분 | PR run이 생긴 때부터 `check`가 끝날 때까지. PR 한 라운드의 목표(위 표의 p50 10분)를 run 하나에 건다. job이 runner를 기다린 시간도 들어가므로, 동시 job 한도가 찬 날에는 시험이 빨라도 모든 PR이 넘는다. 이 줄만 넘었으면 run의 job 시각(jobs API의 `started_at`·`completed_at`)으로 기다림인지 본다 |
-| `shard_test_minutes` | 9 분 | integration shard의 시험 단계(junit 총 시간). shard는 `shard-weights.ts --target 480`으로 가장 느린 shard가 8분 안이 되게 나눈다(네 번의 전체 CI run 50954861276, 50954589555, 50959627081, 50953361432의 파일별 중앙값으로 추정 380~470초). 같은 job이 run마다 1분 안팎 흔들려 1분을 더 둔다 |
+| `shard_test_minutes` | 9 분 | integration shard의 시험 단계(junit 총 시간). shard는 `shard-weights.ts --target 480`으로 가장 느린 shard가 8분쯤이 되게 나눈다(12-24 PR run 12개의 파일별 중앙값으로 추정 395~485초). 같은 job이 run마다 1분 안팎 흔들려 1분을 더 둔다 |
 | `integration_file_seconds` | 60 초 | 파일 하나가 shard의 1/8을 넘지 않는다. 넘으면 그 파일이 shard 길이를 정한다 |
 | `unit_file_seconds` | 10 초 | DB, bucket, Docker, server, process를 띄우지 않는 파일(아래 분류). 이보다 길면 단위 시험이 아니라 숨은 integration이다 |
 | `unit_part_minutes` | 10 분 | dispatch(`only=check`)와 web만 바꾼 PR의 단위 part. run 50998782480에서 part 다섯이 3.9~9.5분(가장 긴 것이 `unit: slow tests`)이었다. 가장 긴 part가 지금보다 길어지면 넘는다 |

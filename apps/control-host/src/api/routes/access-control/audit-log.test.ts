@@ -141,6 +141,8 @@ type Hooks = {
   justified?: Partial<AuditEvent>;
   /** The names targetNames() finds, by target id. */
   names?: Record<string, string>;
+  /** Every target is of an agent the caller is not told of. */
+  hidden?: boolean;
 };
 
 const ACTORS = [{ user_id: crypto.randomUUID(), display_name: "Mina" }];
@@ -228,7 +230,10 @@ function appWith(
             reader.namedFor.push(
               (await viewerFor(authorization, caller)).viewer,
             );
-            return targets.map(({ id }) => hooks.names?.[id ?? ""] ?? null);
+            return targets.map(({ id }) => ({
+              name: hooks.names?.[id ?? ""] ?? null,
+              hidden: hooks.hidden ?? false,
+            }));
           },
         }),
         options,
@@ -349,6 +354,18 @@ test("a target has its name, and one with none to give answers null", async () =
   expect(await targets({})).toEqual([
     { kind: "workspace", id: WORKSPACE, name: null },
   ]);
+});
+
+test("a target of an agent the caller is not told of has its kind alone, in an export too", async () => {
+  const { app } = appWith({ rows: 1, hidden: true });
+  const target = { kind: "workspace", id: null, name: null };
+  const page = listAuditEventsResponseSchema.parse(
+    await (await get(app, signIn("admin"))).json(),
+  );
+  expect(page.items.map((item) => item.target)).toEqual([target]);
+  expect(
+    await lines(await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE)),
+  ).toContainEqual(expect.objectContaining({ target }));
 });
 
 test("a secret in a target's name is masked", async () => {

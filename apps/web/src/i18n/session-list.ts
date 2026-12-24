@@ -66,18 +66,23 @@ export const sessionListKo = {
   "session.adminStop.meta": "관리자 종료 · {at}",
   "session.adminStop.refused":
     "관리자가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
+  "session.controlWithheld":
+    "세션을 시작한 사람이나 이 에이전트의 담당 팀과 관리자가 할 수 있습니다.",
   "session.shareChange": "변경",
   "session.shareChange.label": "누가 보나 변경",
   "session.shareChange.title": "누가 보나",
   "session.shareChange.description":
     "이 세션을 볼 사람을 고릅니다. 저장하면 바로 바뀝니다.",
-  "session.shareChange.workspace": "팀이 보기",
+  "session.shareChange.workspace": "담당 팀이 보기",
+  "session.shareChange.channel": "채널을 따름",
+  "session.shareChange.channelHint": "이 에이전트를 쓸 수 있는 사람이 봅니다.",
   "session.shareChange.team": "고른 팀",
   "session.shareChange.people": "지정한 사람 {count}명(그대로)",
   "session.shareChange.people.one": "지정한 사람 1명(그대로)",
   "session.shareChange.private": "나만 보기",
   "session.shareChange.workspaceHint": "워크스페이스 모두가 봅니다.",
-  "session.shareChange.workspaceLimitedHint": "이 에이전트의 팀 사람이 봅니다.",
+  "session.shareChange.workspaceLimitedHint":
+    "이 에이전트의 담당 팀과 관리자가 봅니다.",
   "session.shareChange.teamHint":
     "고른 팀의 지금 구성원이 봅니다. 내가 속한 팀에서 고릅니다.",
   "session.shareChange.peopleHint":
@@ -175,19 +180,24 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.adminStop.meta": "Admin stop · {at}",
   "session.adminStop.refused":
     "An admin stopped this session, so it cannot go on. Start a new session.",
+  "session.controlWithheld":
+    "The person who started the session, or this agent's responsible team and admins, can do this.",
   "session.shareChange": "Change",
   "session.shareChange.label": "Change who can see it",
   "session.shareChange.title": "Who can see it",
   "session.shareChange.description":
     "Choose who sees this session. Saving changes it at once.",
-  "session.shareChange.workspace": "Team",
+  "session.shareChange.workspace": "Responsible team",
+  "session.shareChange.channel": "Follows the channel",
+  "session.shareChange.channelHint":
+    "Everyone who can use this agent can see it.",
   "session.shareChange.team": "Chosen teams",
   "session.shareChange.people": "{count} named people (as they are)",
   "session.shareChange.people.one": "1 named person (as they are)",
   "session.shareChange.private": "Only me",
   "session.shareChange.workspaceHint": "Everyone in the workspace can see it.",
   "session.shareChange.workspaceLimitedHint":
-    "People on this agent's team can see it.",
+    "This agent's responsible team and admins can see it.",
   "session.shareChange.teamHint":
     "Current members of the chosen teams can see it. Choose from teams you are in.",
   "session.shareChange.peopleHint":
@@ -285,19 +295,23 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.adminStop.meta": "管理者による終了 · {at}",
   "session.adminStop.refused":
     "管理者が終了したセッションのため、続けられません。新しいセッションを開始してください。",
+  "session.controlWithheld":
+    "セッションを開始した人、またはこのエージェントの担当チームと管理者が操作できます。",
   "session.shareChange": "変更",
   "session.shareChange.label": "表示できる人を変更",
   "session.shareChange.title": "表示できる人",
   "session.shareChange.description":
     "このセッションを見られる人を選びます。保存するとすぐに変わります。",
-  "session.shareChange.workspace": "チーム",
+  "session.shareChange.workspace": "担当チーム",
+  "session.shareChange.channel": "チャンネルに従う",
+  "session.shareChange.channelHint": "このエージェントを使える人が見られます。",
   "session.shareChange.team": "選んだチーム",
   "session.shareChange.people": "指定した人 {count} 人（そのまま）",
   "session.shareChange.people.one": "指定した人 1 人（そのまま）",
   "session.shareChange.private": "自分だけ",
   "session.shareChange.workspaceHint": "ワークスペースの全員が見られます。",
   "session.shareChange.workspaceLimitedHint":
-    "このエージェントのチームの人が見られます。",
+    "このエージェントの担当チームと管理者が見られます。",
   "session.shareChange.teamHint":
     "選んだチームの現在のメンバーが見られます。自分が所属するチームから選びます。",
   "session.shareChange.peopleHint":
