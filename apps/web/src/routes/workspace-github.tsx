@@ -1185,7 +1185,7 @@ function Installations({
                         {installation.account}
                       </Text>
                       <Text as="span" variant="meta" className="md:hidden">
-                        {moved.join(" · ")}
+                        {moved.filter(Boolean).join(" · ")}
                       </Text>
                       {canManage ? (
                         <Text as="span" variant="meta" className="md:hidden">
