@@ -83,7 +83,7 @@ export const answerChannelsReadSchema = z
       channelReadFromSchema.extend({ days: z.number().int().positive() }),
     ),
     search: z.array(channelReadFromSchema),
-    /** Absent when nothing was searched, and on a line kept before it was. */
+    /** Absent when `search` is empty. */
     found_at: timestampSchema.optional(),
   })
   .strict();

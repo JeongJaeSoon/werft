@@ -1355,17 +1355,6 @@ describe("웹 DM 화면", () => {
                           { ...channel(null), days: 1 },
                         ],
                         search: ["제품", "공지", "배포", "장애"].map(channel),
-                      },
-                    }),
-                  ],
-                }),
-                message({
-                  turns: [
-                    turn({
-                      answer: "찾은 답",
-                      channels_read: {
-                        history: [],
-                        search: [channel("제품")],
                         found_at: "2026-12-03T04:12:00.000Z",
                       },
                     }),
@@ -1383,10 +1372,7 @@ describe("웹 DM 화면", () => {
     const articleOf = async (text: string) =>
       (await within(messages).findByText(text)).closest("article");
     expect((await articleOf("읽고 한 답"))?.textContent).toEndWith(
-      "읽은 곳: #고객문의(지난 7일), #C0OPS(지난 1일) · 검색으로 찾음: #제품, #공지, #배포 외 1곳",
-    );
-    expect((await articleOf("찾은 답"))?.textContent).toEndWith(
-      "검색으로 찾음: #제품 (12월 3일)",
+      "읽은 곳: #고객문의(지난 7일), #C0OPS(지난 1일) · 검색으로 찾음: #제품, #공지, #배포 외 1곳 (12월 3일)",
     );
     expect((await articleOf("그냥 한 답"))?.textContent).toEndWith(
       "그냥 한 답",

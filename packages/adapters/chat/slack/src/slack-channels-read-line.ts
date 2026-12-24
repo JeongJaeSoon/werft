@@ -90,20 +90,16 @@ export function slackChannelsReadLine(
   locale: UserLocale = DEFAULT_USER_LOCALE,
 ): string {
   const words = WORDS[locale];
-  const parts: [string, string[], string][] = [
+  const parts: [string, string[]][] = [
     [
       words.read,
       history.map(({ id, days }) => `<#${id}>${words.period(days)}`),
-      "",
     ],
-    [
-      words.found,
-      search.map(({ id }) => `<#${id}>`),
-      found_at === undefined ? "" : dayOf(found_at, locale),
-    ],
+    [words.found, search.map(({ id }) => `<#${id}>`)],
   ];
-  return parts
+  const line = parts
     .filter(([, shown]) => shown.length > 0)
-    .map(([label, shown, day]) => listed(label, shown, words) + day)
+    .map(([label, shown]) => listed(label, shown, words))
     .join(" · ");
+  return found_at === undefined ? line : line + dayOf(found_at, locale);
 }
