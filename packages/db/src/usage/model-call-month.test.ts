@@ -77,8 +77,18 @@ const FILTERS: ModelCallFilter[] = [
   { results: ["refused", "busy"], slow: true },
   { kinds: ["m2"], connectionIds: ["conn-a", "conn-b"] },
 ];
-/** Of a model, a connection, an agent, sessions and a channel, and of none. */
-const TEXTS = ["Model-A", "CONN-b", "helper", "talk", "no such name"];
+/**
+ * Of a model, a connection, an agent, sessions and a channel, of a model and
+ * a session at once, whose calls count once, and of none.
+ */
+const TEXTS = [
+  "Model-A",
+  "CONN-b",
+  "helper",
+  "talk",
+  "model-b",
+  "no such name",
+];
 const TABLES = [
   modelCallAddedDays,
   modelCallDayPlaces,
@@ -211,7 +221,7 @@ async function world() {
   const places: Partial<typeof modelCalls.$inferInsert>[] = [
     { sessionId: await session(workspaceId, null) },
     { sessionId: await session(workspaceId, ann) },
-    { sessionId: await session(workspaceId, ben, "A talk of Ben's") },
+    { sessionId: await session(workspaceId, ben, "A talk of Ben's on model-b") },
     { sessionId: cleaned },
     { conversationId: await dm(ann) },
     { conversationId: await dm(ben) },
