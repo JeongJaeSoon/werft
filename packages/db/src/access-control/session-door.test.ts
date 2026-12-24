@@ -568,7 +568,10 @@ describe("a session passes the door of where it was asked for, then its share", 
       expect(await seen([])).toEqual(by(["console", "public"], three));
       await leaves(teams.managing);
       expect(await seen([conversation.private])).toEqual([
-        ...by(["console", "public", "private"], ["people", "team"]),
+        ...by(["console"], ["people", "team"]),
+        // One who may use the agent sees its sessions in a public channel.
+        ...by(["public"], three),
+        ...by(["private"], ["people", "team"]),
         "private/private_channel",
       ]);
       await leaves(teams.usage);

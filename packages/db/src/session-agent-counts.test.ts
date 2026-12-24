@@ -22,6 +22,7 @@ import * as schema from "./schema.ts";
 import {
   agentReleases,
   agents,
+  agentUsage,
   attempts,
   executions,
   memberTeams,
@@ -155,7 +156,12 @@ beforeAll(async () => {
   inBothTeams = idOf(both);
   colleague = idOf(await person(db, ws, "member"));
   await agentOf(ours, known);
-  for (const secret of secrets) await agentOf(theirs, secret);
+  for (const secret of secrets) {
+    await agentOf(theirs, secret);
+    await db
+      .insert(agentUsage)
+      .values({ agentId: secret.id, workspaceId: ws, scope: "private" });
+  }
 
   await session("running", known.releaseId);
   await session("idle", known.releaseId);
