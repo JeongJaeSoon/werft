@@ -48,6 +48,7 @@ import {
 import { botTalkWaits } from "./slack-bot-talk.ts";
 import { standingsOf, writtenPosts } from "./slack-carried-authors.ts";
 import { messageKindFollower } from "./slack-channel-conversion.ts";
+import { tryCodeChannel } from "./slack-code-channel-trial.ts";
 import { SlackApiError, type SlackThreadApi } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
@@ -2479,8 +2480,6 @@ export function createSlackSessionHandler(
       });
       return;
     }
-    // A held text an edit changed is decoded already; the agent's mention is
-    // still taken out of it, as an edit may add one (a stop, say).
     const message =
       batch !== undefined
         ? slackBatchMessage(batch.posts)
@@ -2503,6 +2502,8 @@ export function createSlackSessionHandler(
       await continueOnMention(deps, mentioned && !fromBot && route, on);
       return;
     }
+    const post = { ...asked, ...channel, mentioned, fromBot, message };
+    if (await tryCodeChannel(deps, { ...post, botToken })) return;
     await unmuteOnRequest(deps, { ...asked, mentioned, fromBot, message });
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go

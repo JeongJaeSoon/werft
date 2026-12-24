@@ -12,6 +12,7 @@ import {
   type RotatedConfigToken,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import type { SlackCodeChannelApi } from "./slack-code-channel-trial.ts";
 import { slackFileCount } from "./slack-files.ts";
 
 // The App Configuration API calls the platform makes with a workspace's
@@ -1015,6 +1016,7 @@ export function createSlackBotApi(
   SlackThreadApi &
   SlackChannelHistoryApi &
   SlackSearchApi &
+  SlackCodeChannelApi &
   SlackDirectMessageApi {
   const call = slackCaller(options);
   const send = slackSender(options);
@@ -1357,6 +1359,23 @@ export function createSlackBotApi(
         },
         z.object({}),
       );
+    },
+
+    async createCodeChannel(botToken, input) {
+      const answer = await call(
+        "agents.conversations.create",
+        {
+          token: botToken,
+          body: {
+            name: input.name,
+            session_id: input.sessionId,
+            origin_channel_id: input.originChannelId,
+            origin_message_ts: input.originMessageTs,
+          },
+        },
+        z.object({ channel_id: slackId }),
+      );
+      return { channelId: answer.channel_id };
     },
 
     async permalink(botToken, input) {

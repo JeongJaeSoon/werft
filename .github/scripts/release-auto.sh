@@ -23,8 +23,8 @@
 #           (k8s-smoke and k8s-smoke-levels), or
 #           is the main push that skipped it for the PR run of its tree that
 #           passed it. A main push plans it only for some commits (ci-plan.sh),
-#           so a pushed v* tag and an sdk-v release hold their commit to it
-#           here; none found stops the release, it is not run in its place
+#           so a pushed v* tag holds its commit to it here; none found
+#           stops the release, it is not run in its place
 #   k8s-upgrade  a k8s-upgrade.yml run of GITHUB_SHA passed the upgrade from
 #           the release before (the CHANGELOG.md heading under the top one);
 #           waits for one still going
@@ -363,6 +363,7 @@ suite_jobs() {
       ;;
     quickstart)
       printf 'quickstart (docs/quickstart.md)\tdocs/quickstart.md\n'
+      printf 'quickstart (getting-started/quickstart.mdx)\tgetting-started/quickstart.mdx\n'
       printf 'quickstart (reference/api-guide.mdx)\treference/api-guide.mdx\n'
       ;;
     workspace-quota)
