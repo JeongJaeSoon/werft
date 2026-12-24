@@ -45,10 +45,11 @@ Everything is on the [documentation site](https://jeongjaesoon.github.io/werft/e
 
 ## Contributing
 
-These repository documents are in Korean. Tests and CI read them.
+These repository documents are in Korean. Tests and CI read some of them. The full index is [docs/README.md](docs/README.md).
 
 | Document | Content |
 | --- | --- |
+| [Principles](docs/principles/product.md) | What the product is for, with its [design](docs/principles/design.md) and [security](docs/principles/security.md) principles |
 | [Quickstart](docs/quickstart.md) | Start the local stack and run one session with curl |
 | [Module map](docs/architecture/modules.md) | Which module each package and domain folder belongs to |
 | [Table owners](docs/architecture/table-owners.md) | Which folder writes each database table |
