@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
 import {
+  CHANNEL_READ_TOOL_VALUES,
+  type ChannelReadTool,
   CONVERSATION_READ_TOOL_NAMES,
   CONVERSATION_READ_TOOL_VALUES,
   CONVERSATION_TOOL_SERVER,
@@ -67,14 +69,24 @@ export function turnRepositoryReadTools(
   );
 }
 
+/** The channel read tools a turn's engine is given, as its repository's are. */
+export function turnChannelReadTools(
+  turn: ConversationRuntimeTurn,
+): readonly ChannelReadTool[] {
+  const named = new Set(turn.channel_read_tools ?? []);
+  return CHANNEL_READ_TOOL_VALUES.filter((tool) => named.has(tool));
+}
+
 /** The tools a turn's engine is started with. */
 export function turnTools(turn: ConversationRuntimeTurn): string[] {
   return [
     ...CONVERSATION_BUILTIN_TOOLS,
     ...CONVERSATION_READ_TOOL_NAMES,
-    ...[...turnRepositoryReadTools(turn), ...turnDecisionTools(turn)].map(
-      (tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`,
-    ),
+    ...[
+      ...turnRepositoryReadTools(turn),
+      ...turnChannelReadTools(turn),
+      ...turnDecisionTools(turn),
+    ].map((tool) => `mcp__${CONVERSATION_TOOL_SERVER}__${tool}`),
   ];
 }
 
@@ -101,8 +113,8 @@ const bytesOf = (text: string) => utf8.encode(JSON.stringify(text)).length;
 const TURN_OVERHEAD_BYTES = 1_024;
 
 // The engine was started on one model, provider, output cap and set of
-// decision and repository read tools: a turn on others starts its own, so no
-// turn is given a tool its requester is not.
+// decision, repository and channel read tools: a turn on others starts its
+// own, so no turn is given a tool its requester is not.
 const startedFor = (turn: ConversationRuntimeTurn) =>
   JSON.stringify([
     turn.model,
@@ -111,6 +123,7 @@ const startedFor = (turn: ConversationRuntimeTurn) =>
     turn.call.max_tokens,
     turnDecisionTools(turn),
     turnRepositoryReadTools(turn),
+    turnChannelReadTools(turn),
   ]);
 
 /** The platform's word to a turn's engine: with repository reads, how to read. */
@@ -234,7 +247,7 @@ export function createConversationTurnRunner(deps: {
   /** The read tools each session's engine calls, held to the running turn. */
   tools: Pick<
     ConversationTools,
-    "hold" | "release" | "server" | "decision" | "readNow"
+    "hold" | "release" | "server" | "decision" | "readNow" | "askedOfChannel"
   >;
   limitMs?: number;
   maxBytes?: number;
@@ -325,6 +338,7 @@ export function createConversationTurnRunner(deps: {
                   permitKey,
                   turnDecisionTools(turn),
                   turnRepositoryReadTools(turn),
+                  turnChannelReadTools(turn),
                 ),
               ],
             },
@@ -342,7 +356,9 @@ export function createConversationTurnRunner(deps: {
       const sent = continued
         ? { id: turn.input.id, text: continuedText(turn) }
         : turn.fresh_input;
-      deps.tools.hold(session.permitKey, turn);
+      // The person's own words too: a context gives them line by line.
+      session.said.push(sent.text, turn.input.text);
+      deps.tools.hold(session.permitKey, turn, session.said);
       deps.relay.hold(session.permitKey, turn.provider.auth.token);
       // The first cut is the turn's reason; the abort that follows it ends
       // the engine's events with a turn.ended of its own.
@@ -474,13 +490,17 @@ export function createConversationTurnRunner(deps: {
           }
           return {
             outcome: "completed",
-            text: text.slice(0, CONVERSATION_TURN_TEXT_MAX),
+            // Kept a while with the turn's end, and it may quote a channel.
+            text: deps.tools.askedOfChannel(session.permitKey)
+              ? ""
+              : text.slice(0, CONVERSATION_TURN_TEXT_MAX),
             ...(decision === undefined ? {} : { decision }),
           };
         }
         return failed("engine_failed");
       };
       let result: ConversationTurnResult;
+      let readChannel = false;
       try {
         result = await play();
       } catch {
@@ -492,9 +512,12 @@ export function createConversationTurnRunner(deps: {
         stop.removeEventListener("abort", onStop);
         decisionOnly.delete(session.permitKey);
         deps.relay.release(session.permitKey);
+        readChannel = deps.tools.askedOfChannel(session.permitKey);
         deps.tools.release(session.permitKey);
       }
-      if (result.outcome === "completed") {
+      // What a channel's posts said stays with the turn that was let read
+      // them: the topic's next turn starts anew, on the answers alone.
+      if (result.outcome === "completed" && !readChannel) {
         // The relay saw the request whole, the engine's own parts with it.
         session.bytes =
           Math.max(

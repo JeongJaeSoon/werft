@@ -58,6 +58,7 @@ import {
   type McpAskPressResult,
   mcpAskRemembered,
 } from "./slack-account-ask.ts";
+import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
@@ -85,10 +86,8 @@ import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
   routineUrl,
   sessionUrl,
-  slackAiLabelSuffix,
   slackOutboxGuard,
   slackWerftNoticeEphemeral,
-  withSlackAiLabel,
 } from "./slack-outbox-render.ts";
 import type { Pressed, PressHost } from "./slack-press-host.ts";
 import {

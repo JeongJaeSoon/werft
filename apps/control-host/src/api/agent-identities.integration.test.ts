@@ -96,6 +96,7 @@ integration("agent identities over HTTP on PostgreSQL", () => {
         kindOf: async () => "public_channel",
         sharingOf: async () => "internal",
       },
+      guests: { guestsIn: async () => "absent" },
     });
     app = createApiApp({
       keyStore: new DatabaseApiKeyStore(db),

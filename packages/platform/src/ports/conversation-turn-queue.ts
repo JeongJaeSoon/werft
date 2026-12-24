@@ -93,6 +93,11 @@ export type EnqueueConversationTurn = {
    * place: what it would say is too late by then. Left out, it waits.
    */
   leaseBy?: Date;
+  /**
+   * What the turn may search Slack with, sealed. Kept beside the turn until
+   * it ends and never handed out with it: the server searches for it.
+   */
+  searchPass?: string;
 };
 
 /**

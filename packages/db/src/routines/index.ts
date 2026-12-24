@@ -5,8 +5,10 @@ import { isUuid } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { routines } from "./schema.ts";
 
+export { recordChannelFindings } from "./look-around-channels.ts";
 export {
   createPostgresRoutineProposalStarts,
+  expireRoutineProposalOf,
   openRoutineProposal,
 } from "./routine-proposal-starts.ts";
 export {

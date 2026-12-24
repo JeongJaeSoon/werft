@@ -98,6 +98,7 @@ export {
   behindPrivateChannel,
   conversationVisibleTo,
   createPostgresSessionShareStore,
+  inPublicChannel,
   ownerPrivateChannels,
   requestPlace,
   sessionAudienceCount,

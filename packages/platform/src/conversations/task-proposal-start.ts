@@ -27,6 +27,10 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
+import type {
+  ChannelReadAudience,
+  ChannelReadGate,
+} from "./channel-read-gate.ts";
 import {
   type AgentRepositoriesOf,
   type ConversationTaskStore,
@@ -116,6 +120,10 @@ function placeLine(place: RepositoryReadLocation): string {
 /** What the task's first turn says before the proposal's draft. */
 export const PROPOSED_TASK_LINE =
   "Your task, as a conversation proposed it and a person started it:";
+
+/** When a task asked only what its proposal's card says is done. */
+export const CARD_DONE_WHEN =
+  "What was offered above is done, and its result is told in the thread.";
 
 /**
  * The proposal's goal and when it is done, then its starter's words. When it
@@ -313,6 +321,10 @@ export async function startTaskProposal(
       press: TaskProposalPress,
       ts: string,
     ): Promise<string | null>;
+    /** What the proposal's turn read of other channels, as it is started. */
+    channelReads: Pick<ChannelReadGate, "standing">;
+    /** As `ChannelReadAudience` has it; without it that is never known. */
+    outsidersIn?: ChannelReadAudience["outsidersIn"] | undefined;
     /** The proposal's post, set once its task's session opened. */
     messages: Pick<TaskProposalMessages, "closeStarted">;
     /** The web page where a person links their Slack account. */
@@ -413,6 +425,17 @@ export async function startTaskProposal(
     return not("refused", reason);
   };
   if (judged.status === "refused") return refused(judged.reason);
+  // What it was made from: its turn's reads, or those of its look-around run,
+  // which are asked about below, once the press may start it.
+  const { turnId } = proposal;
+  const turnReads =
+    turnId === null ? null : await deps.channelReads.standing(turnId);
+  const elsewhere = turnReads?.elsewhere ?? lookAround?.closedToGuests ?? true;
+  // Its card tells of channels a guest may not be in. One whose kind is not
+  // known is held as a guest is.
+  if (elsewhere && judged.subject.surface.slack_user_kind !== "member") {
+    return heldBack({ message: "proposalMembersOnly" }, "members_only");
+  }
   const spawn: AuthorizationRequest = {
     action: "task.spawn",
     subject: judged.subject,
@@ -468,8 +491,26 @@ export async function startTaskProposal(
   if (sources === "overflow") {
     return heldBack({ message: "proposalTooMuchText" }, "not_startable");
   }
+  // Its thread is told what its task was asked. Where that may not be told
+  // there now, or it is not known, it is no more than its card shows already.
+  const open =
+    turnReads?.open ??
+    (!elsewhere ||
+      (await deps.outsidersIn?.({
+        workspaceId: proposal.workspaceId,
+        agentId: proposal.agentId,
+        installationId: thread.installationId,
+        teamId: thread.teamId,
+        channelId: thread.channelId,
+      })) === "absent");
+  if (!open && proposal.offered.trim() === "") {
+    return heldBack({ message: "proposalNotStarted" }, "nothing_to_ask");
+  }
+  const draft = open
+    ? proposal.draft
+    : { ...proposal.draft, goal: proposal.offered, doneWhen: CARD_DONE_WHEN };
   const message = withReadPlaces(
-    draftMessage(proposal.draft, carried, () =>
+    draftMessage(draft, carried, () =>
       deps.logger.info("Task proposal's done-when left out: too long", ids),
     ),
     proposal.repositoryReads,
@@ -621,9 +662,9 @@ export async function startTaskProposal(
     permalink: null,
   };
   // The press has no retry: authors Slack does not name now are unknown.
-  const standings = await deps
-    .carriedAuthors(proposal, sources)
-    .catch(() => []);
+  const standingsIn = (set: StoredSourceSet | null) =>
+    deps.carriedAuthors(proposal, set).catch(() => []);
+  const standings = await standingsIn(sources);
   // The starting reply is the presser's, whom this press just judged.
   const authors: Pick<MessageIntake, "written"> & {
     standings: readonly AuthorStanding[];
@@ -690,6 +731,7 @@ export async function startTaskProposal(
             ),
           }),
       shareScope: proposal.shareScope ?? undefined,
+      ...(elsewhere && { closedToGuests: true }),
       parent: { conversationId: proposal.conversationId },
       origin: messageOrigin(source, {
         topic: {
@@ -712,7 +754,13 @@ export async function startTaskProposal(
         sources,
         ...authors,
       }),
-      task: taskTerms(message, proposal.draft),
+      ...(lookAround?.read && {
+        readBefore: {
+          sources: lookAround.read,
+          standings: await standingsIn(lookAround.read),
+        },
+      }),
+      task: taskTerms(message, draft),
     };
     let opened: Awaited<ReturnType<typeof openThreadTask>>;
     try {

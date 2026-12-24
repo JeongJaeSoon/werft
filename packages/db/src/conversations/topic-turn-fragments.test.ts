@@ -25,6 +25,10 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { deleteConversationRecords } from "../surface/conversation-records.ts";
+import {
+  createPostgresSlackSourceMarkStore,
+  purgeUnknownSlackSourceMarks,
+} from "../surface/slack-source-marks.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
@@ -128,6 +132,8 @@ describe("topic turn fragments", () => {
     });
     if (begun.outcome !== "begun") throw new Error(begun.outcome);
     const state = input.state ?? "decided";
+    // Answers are read in the order they ended, and PGlite's clock is in ms.
+    await Bun.sleep(2);
     await endedConversationTurn(db, {
       turnId: begun.turnId,
       end:
@@ -365,6 +371,13 @@ describe("topic turn fragments", () => {
   test("a turn whose source is deleted, one past its source list, one with no answer, and one an admin deleted are not read", async () => {
     const read = ts();
     await answered({ answer: "from a deleted message", read });
+    const elsewhere = ts();
+    await answered({
+      answer: "from a deleted post of another channel",
+      read: elsewhere,
+      channel: "C0ELSEWHERE",
+    });
+    await markDeleted(elsewhere, "C0ELSEWHERE");
     await answered({ answer: "unused", state: "no_decision" });
     await answered({ answer: "unused", state: "voided_by_delete" });
     await answered({ answer: "kept" });
@@ -428,17 +441,21 @@ describe("topic turn fragments", () => {
       redirectUrl: "https://example.invalid/slack/callback",
       eventsState: "verified",
     });
-    const post = (
-      turnId: ConversationTurnId,
+    /** Resolves to where in the channel Slack put it. */
+    const post = async (
+      turnId: ConversationTurnId | null,
       kind:
         | "conversation_reply"
         | "task_proposal"
         | "routine_proposal"
-        | "channel_introduction",
+        | "channel_introduction"
+        | "progress",
       text: string,
       status: "sent" | "pending" = "sent",
-    ) =>
-      db.insert(schema.slackOutbox).values({
+      dedupeKey?: string,
+    ) => {
+      const slackTs = ts();
+      await db.insert(schema.slackOutbox).values({
         id: randomUUID(),
         workspaceId,
         agentId,
@@ -449,11 +466,78 @@ describe("topic turn fragments", () => {
         // An introduction is a post of the channel, and opens its thread.
         threadTs: kind === "channel_introduction" ? "" : "1700000000.000001",
         body: { text },
-        dedupeKey: `${kind}:${turnId}`,
+        dedupeKey: dedupeKey ?? `${kind}:${turnId ?? slackTs}`,
+        progressKey: kind === "progress" ? `progress:${slackTs}` : null,
         conversationTurnId: turnId,
         status,
+        slackTs: status === "sent" ? slackTs : null,
       });
+      return slackTs;
+    };
     return { installationId, post };
+  }
+
+  /** Slack deleted these posts of the channel, longer ago than any mark's days. */
+  async function deletedLongAgo(...posts: string[]) {
+    const marks = createPostgresSlackSourceMarkStore(db);
+    for (const at of posts) {
+      await marks.markDeleted({ workspaceId, ...place(at), at: new Date() });
+    }
+    await client.query(
+      "UPDATE deleted_sources SET marked_at = marked_at - interval '25 hours'",
+    );
+    await purgeUnknownSlackSourceMarks(db, { limit: 100, dryRun: false });
+  }
+
+  /** The earlier answers a turn starts with, and those its tools read. */
+  async function answersRead(
+    installationId: string,
+    sharing: SlackChannelSharing | null,
+  ) {
+    const assembled = await contexts(sharing).assemble(ref(), asked);
+    if (!("text" in assembled)) throw new Error(assembled.outcome);
+    const turn: ConversationToolTurn = {
+      ...ref(),
+      turnId: randomUUID() as ConversationTurnId,
+      requester: { kind: "agent", id: agentId },
+      installationId,
+      place: {
+        kind: "channel",
+        teamId: TEAM,
+        channelId: CHANNEL,
+        private: false,
+      },
+      thread: null,
+    };
+    const tools = createConversationReadTools({
+      store: {
+        ...createPostgresConversationReadToolStore(db),
+        admit: async () => ({ outcome: "admitted", turn }),
+        addDirectSources: async () => true,
+        markInternalRead: async () => true,
+      },
+      contexts: contexts(sharing),
+      threads: {} as never,
+      door: {} as never,
+      events: {} as never,
+      sharingOf: {} as never,
+    });
+    const listed = await tools.call({
+      runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
+      turnId: turn.turnId,
+      leaseId: conversationTurnLeaseIdSchema.parse(randomUUID()),
+      tool: "read_turns",
+    });
+    if (listed.outcome !== "read") throw new Error(listed.outcome);
+    const { turns } = JSON.parse(listed.text) as {
+      turns: { answer: string | null }[];
+    };
+    return {
+      started: assembled.text
+        .split("\n")
+        .flatMap((line) => line.split("| [your earlier answer] ")[1] ?? []),
+      listed: turns.flatMap(({ answer }) => answer ?? []).reverse(),
+    };
   }
 
   test.each(["internal", "external", null] as const)(
@@ -495,17 +579,83 @@ describe("topic turn fragments", () => {
         sharing === "internal"
           ? [...posted, "no post", "a post on its way", "another line's"]
           : posted;
-      const assembled = await contexts(sharing).assemble(ref(), asked);
-      if (!("text" in assembled)) throw new Error(assembled.outcome);
-      expect(
-        assembled.text.split("\n").filter((line) => line.startsWith("| ")),
-      ).toEqual(read.map((answer) => `| [your earlier answer] ${answer}`));
+      expect(await answersRead(installationId, sharing)).toEqual({
+        started: read,
+        listed: read,
+      });
+    },
+  );
 
-      const turn: ConversationToolTurn = {
+  test.each(["internal", "external"] as const)(
+    "a removed answer is no source of a later turn, in a channel that is %s",
+    async (sharing) => {
+      const { installationId, post } = await bound();
+      if (sharing === "external") {
+        await client.query(
+          "UPDATE surface_bindings SET external_shared_at = NULL",
+        );
+      }
+      const deleted: string[] = [];
+      for (const kind of [
+        "conversation_reply",
+        "task_proposal",
+        "routine_proposal",
+        "channel_introduction",
+      ] as const) {
+        deleted.push(await post(await answered({ answer: kind }), kind, kind));
+      }
+      await post(
+        await answered({ answer: "left up" }),
+        "conversation_reply",
+        "left up",
+      );
+      await deletedLongAgo(...deleted);
+      expect(await answersRead(installationId, sharing)).toEqual({
+        started: ["left up"],
+        listed: ["left up"],
+      });
+    },
+  );
+
+  test("an open proposal whose card was removed is given as open, without its words", async () => {
+    const { post } = await bound();
+    const { turnId } = await proposed("open");
+    const card = await post(
+      turnId as ConversationTurnId,
+      "task_proposal",
+      "proposed",
+    );
+    const drafts = async () =>
+      (await proposalsIn()).flatMap((f) =>
+        f.kind === "open_proposal" ? [f.draft?.goal] : [],
+      );
+    expect(await drafts()).toEqual(["open goal"]);
+    await deletedLongAgo(card);
+    expect(await drafts()).toEqual([undefined]);
+  });
+
+  /** `turnId` read this channel; `refused`, how the read ended. */
+  const readChannel = (
+    turnId: string,
+    channel: string,
+    refused: "withheld" | "channel_off" | null = null,
+  ) =>
+    client.query(
+      `INSERT INTO conversation_turn_channel_reads
+         (turn_id, team_id, channel_id, channel_name, method, posts, refused)
+       VALUES ($1, $2, $3, 'read', 'history', $4, $5)`,
+      [turnId, TEAM, channel, refused === "channel_off" ? 0 : 1, refused],
+    );
+  /** The reasons `read_turns` tells, by the turn's answer. */
+  async function reasonsRead() {
+    const records = await createPostgresConversationReadToolStore(
+      db,
+    ).endedTurns({
+      turn: {
         ...ref(),
         turnId: randomUUID() as ConversationTurnId,
         requester: { kind: "agent", id: agentId },
-        installationId,
+        installationId: null,
         place: {
           kind: "channel",
           teamId: TEAM,
@@ -513,36 +663,113 @@ describe("topic turn fragments", () => {
           private: false,
         },
         thread: null,
-      };
-      const tools = createConversationReadTools({
-        store: {
-          ...createPostgresConversationReadToolStore(db),
-          admit: async () => ({ outcome: "admitted", turn }),
-          addDirectSources: async () => true,
-          markInternalRead: async () => true,
-        },
-        contexts: contexts(sharing),
-        threads: {} as never,
-        door: {} as never,
-        events: {} as never,
-        sharingOf: {} as never,
-      });
-      const listed = await tools.call({
-        runtimeId: conversationRuntimeIdSchema.parse(randomUUID()),
-        turnId: turn.turnId,
-        leaseId: conversationTurnLeaseIdSchema.parse(randomUUID()),
-        tool: "read_turns",
-      });
-      if (listed.outcome !== "read") throw new Error(listed.outcome);
-      expect(
-        (
-          JSON.parse(listed.text) as { turns: { answer: string | null }[] }
-        ).turns
-          .flatMap(({ answer }) => answer ?? [])
-          .reverse(),
-      ).toEqual(read);
-    },
-  );
+      },
+      topicOnly: true,
+      limit: 20,
+    });
+    return new Map(records.map((r) => [r.turnId, [r.answer, r.reason]]));
+  }
+
+  test("what a later turn is given of an earlier one's words, by the channels that one read", async () => {
+    const { installationId, post } = await bound();
+    const said = async (
+      answer: string,
+      channel: string | null,
+      status: "sent" | "pending" | null,
+      refused?: "withheld" | "channel_off",
+    ) => {
+      const turnId = await answered({ answer });
+      await client.query(
+        "UPDATE conversation_turns SET decision_reason = 'why' WHERE id = $1",
+        [turnId],
+      );
+      if (channel !== null) await readChannel(turnId, channel, refused);
+      if (status === null) return turnId;
+      await post(turnId, "conversation_reply", answer, status);
+      return turnId;
+    };
+    const shown = await said("elsewhere, up", OTHER_CHANNEL, "sent");
+    const waiting = await said("elsewhere, waiting", OTHER_CHANNEL, "pending");
+    const never = await said("elsewhere, no post", OTHER_CHANNEL, null);
+    const held = await said("held back", OTHER_CHANNEL, null, "withheld");
+    const refused = await said("refused", OTHER_CHANNEL, null, "channel_off");
+    const own = await said("its own channel", CHANNEL, null);
+    const none = await said("no channel", null, null);
+    // One card put up another line than its answer.
+    const other = await answered({ answer: "not what went up" });
+    await readChannel(other, OTHER_CHANNEL);
+    await post(other, "conversation_reply", "On it.");
+    const gone = await answered({ answer: "elsewhere, removed" });
+    await readChannel(gone, OTHER_CHANNEL);
+    await deletedLongAgo(
+      await post(gone, "conversation_reply", "elsewhere, removed"),
+    );
+
+    const read = ["elsewhere, up", "refused", "its own channel", "no channel"];
+    expect(await answersRead(installationId, "internal")).toEqual({
+      started: read,
+      listed: read,
+    });
+    // The channel shared since: what was not posted is in no later turn.
+    await client.query("UPDATE surface_bindings SET external_shared_at = NULL");
+    expect(await answersRead(installationId, "external")).toEqual({
+      started: ["elsewhere, up"],
+      listed: ["elsewhere, up"],
+    });
+    expect(await reasonsRead()).toEqual(
+      new Map<ConversationTurnId, (string | null)[]>([
+        [none, ["no channel", "why"]],
+        [own, ["its own channel", "why"]],
+        [refused, ["refused", "why"]],
+        [shown, ["elsewhere, up", null]],
+        [waiting, [null, null]],
+        [never, [null, null]],
+        [held, [null, null]],
+        [other, [null, null]],
+      ]),
+    );
+  });
+
+  test("an open proposal as a later turn is told of it, by the channels its turn read", async () => {
+    const drafts = async () =>
+      (await proposalsIn()).flatMap((f) =>
+        f.kind === "open_proposal" ? [f.draft?.goal ?? null] : [],
+      );
+    const { turnId } = await proposed("open");
+    await readChannel(turnId, CHANNEL);
+    await readChannel(turnId, "C0OFF", "channel_off");
+    expect(await drafts()).toEqual(["open goal"]);
+    await readChannel(turnId, OTHER_CHANNEL);
+    expect(await drafts()).toEqual([null]);
+    await client.query(
+      "UPDATE conversation_turn_channel_reads SET refused = 'withheld' WHERE refused IS NULL",
+    );
+    expect(await drafts()).toEqual([null]);
+  });
+
+  test("a DM's answer made from a channel is its person's next turn's too: the console showed it", async () => {
+    const dmKey = {
+      kind: "dm" as const,
+      workspaceId,
+      agentId,
+      personUserId: personId,
+    };
+    const dm = (await store().findOrCreateConversation(dmKey)).id;
+    const topic = (
+      await store().findOrCreateThreadTopic(dm, {
+        teamId: TEAM,
+        channelId: "D0MINE",
+        threadTs: ts(),
+      })
+    ).id;
+    const turnId = await answered({
+      answer: "from a channel",
+      conversation: dm,
+      topic,
+    });
+    await readChannel(turnId, OTHER_CHANNEL);
+    expect(await answersIn(topic, dmKey)).toEqual(["from a channel"]);
+  });
 
   test("a summary made while the channel was internal is in no turn once the channel is shared, invited or not known, and is there again when it is internal; the topic goes on all the while", async () => {
     const { post } = await bound();
@@ -602,10 +829,8 @@ describe("topic turn fragments", () => {
     ).toBeNull();
   });
 
-  test("a live session that read a message deleted since is dropped, and the next turn's context lacks it", async () => {
-    await bound();
-    const read = ts();
-    await answered({ answer: "about the message", read });
+  /** Hands the topic's next turn out to its one runtime, a minute after the last. */
+  function served() {
     let clock = 0;
     // The turns are not rows here: the one served last is the topic's last.
     let last: ConversationTurnId | null = null;
@@ -649,25 +874,93 @@ describe("topic turn fragments", () => {
         fresh_input: { id: randomUUID(), text },
       });
     const runtimeId = conversationRuntimeIdSchema.parse(randomUUID());
-    const serve = async (text: string) => {
+    return async (text: string) => {
+      clock += 60_000;
       const turn = turnOf(text);
       const out = await checks.handOut(turn, runtimeId, true);
       checks.ended(turn.turn_id, true);
       last = turn.turn_id;
       return out;
     };
+  }
 
+  test("a live session that read a message deleted since is dropped, and the next turn's context lacks it", async () => {
+    await bound();
+    const read = ts();
+    await answered({ answer: "about the message", read });
+    const serve = served();
     const first = await serve("one");
     expect(first.topic_session).toBe("drop");
     expect(first.fresh_input.text).toContain("about the message");
-    clock += 60_000;
     expect((await serve("two")).topic_session).toBe("keep");
 
     await markDeleted(read);
-    clock += 60_000;
     const after = await serve("three");
     expect(after.topic_session).toBe("drop");
-    expect(after.fresh_input.text).not.toContain("about the message");
     expect(after.fresh_input.text).toBe("[now] three");
+  });
+
+  test("a live session starts over when an answer or a proposal's card of its conversation is removed, and goes on when another post of the agent's is", async () => {
+    const { post } = await bound();
+    const reply = await post(
+      await answered({ answer: "an answer" }),
+      "conversation_reply",
+      "an answer",
+    );
+    // Its tools read the whole conversation's turns, not its topic's alone.
+    const card = await post(
+      await answered({
+        answer: "a card",
+        topic: await topicOf(conversationId),
+      }),
+      "task_proposal",
+      "a card",
+    );
+    const status = await post(null, "progress", "Working");
+    // Lines on how a turn goes are tied to it as its answer is.
+    const notice = await post(
+      await answered({ answer: "still up" }),
+      "conversation_reply",
+      "Trying again",
+      "sent",
+      `mention_retrying:${randomUUID()}`,
+    );
+    const gaveUp = await post(
+      await answered({ answer: "", state: "no_decision" }),
+      "conversation_reply",
+      "I could not answer",
+    );
+    const other = (
+      await store().findOrCreateConversation({
+        kind: "dm",
+        workspaceId,
+        agentId,
+        personUserId: otherPersonId,
+      })
+    ).id;
+    const elsewhere = await post(
+      await answered({
+        answer: "told to someone else",
+        conversation: other,
+        topic: await topicOf(other),
+      }),
+      "conversation_reply",
+      "told to someone else",
+    );
+    const serve = served();
+    const next = async () => (await serve("next")).topic_session;
+    expect([await next(), await next()]).toEqual(["drop", "keep"]);
+    const marks = createPostgresSlackSourceMarkStore(db);
+    for (const [at, first] of [
+      [status, "keep"],
+      [notice, "keep"],
+      [gaveUp, "keep"],
+      [elsewhere, "keep"],
+      [card, "drop"],
+      [reply, "drop"],
+    ] as const) {
+      await marks.markDeleted({ workspaceId, ...place(at), at: new Date() });
+      expect([await next(), await next()]).toEqual([first, "keep"]);
+    }
   });
 });

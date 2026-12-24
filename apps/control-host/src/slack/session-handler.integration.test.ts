@@ -4216,6 +4216,7 @@ describe.each(ENGINES)(
             bindings: store,
           }),
         },
+        guests: { guestsIn: async () => "absent" },
       });
     };
 

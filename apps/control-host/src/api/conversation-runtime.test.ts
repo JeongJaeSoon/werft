@@ -413,28 +413,31 @@ describe("an operator's conversation turn", () => {
       } as never,
       runtimeKinds: ["claude_agent_sdk"],
     });
-    const started = await mentions.start(
-      {
-        workspaceId: WORKSPACE,
-        agentId: AGENT,
-        conversationId: CONVERSATION,
-        topicId: TOPIC,
-        installationId: "install-1",
-        message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
-        requesterUserId: "user-1",
-        text: "hello there",
-        surfaceSubject: null,
-      } as never,
-      async () => {},
-    );
-    expect(started).toMatchObject({ outcome: "queued" });
-    expect(queued).toMatchObject([
-      {
-        attempt: 1,
-        priorityClass: "called",
-        requester: { kind: "user", id: "user-1" },
-      },
-    ]);
+    const mention = {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId: CONVERSATION,
+      topicId: TOPIC,
+      installationId: "install-1",
+      message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
+      requesterUserId: "user-1",
+      text: "hello there",
+      surfaceSubject: null,
+    };
+    const searchPass = crypto.randomUUID();
+    for (const asked of [mention, { ...mention, searchPass }]) {
+      expect(
+        await mentions.start(asked as never, async () => {}),
+      ).toMatchObject({ outcome: "queued" });
+    }
+    const entry = {
+      attempt: 1,
+      priorityClass: "called",
+      requester: { kind: "user", id: "user-1" },
+    };
+    expect(queued).toMatchObject([entry, { ...entry, searchPass }]);
+    // Only a call Slack let it search for has a pass to be queued with.
+    expect(queued[0]).not.toHaveProperty("searchPass");
   });
 
   test.each([
@@ -596,6 +599,13 @@ describe("an operator's conversation turn", () => {
       ["set_follow_up"],
       undefined,
     ]);
+    // One who called may ask of another channel, from a channel or their DM.
+    const both = ["read_channel", "search_channels"] as const;
+    expect(queuedTurns.map((turn) => turn.channel_read_tools)).toEqual([
+      [...both],
+      [...both],
+      [...both],
+    ]);
     // A runtime that did not say it knows the draft is handed the four alone
     // when it takes the turn.
     const four = ["reply", "route_to_task", "spawn_task", "no_reply"] as const;
@@ -643,7 +653,7 @@ describe("an operator's conversation turn", () => {
     const turn = await h.turns.nextTurn({
       runtimeId,
       waitMs: 2_000,
-      takes: ["repository_read_tools", "follow_up_tools"],
+      takes: ["repository_read_tools", "follow_up_tools", "channel_read_tools"],
     });
     if (turn === null) throw new Error("the turn was not queued");
     expect(turn.decision_tools).toEqual([
@@ -656,6 +666,7 @@ describe("an operator's conversation turn", () => {
     // call in a thread: no follow-up tool, whatever its runtime takes.
     expect(turn).not.toHaveProperty("repository_read_tools");
     expect(turn).not.toHaveProperty("follow_up_tools");
+    expect(turn).not.toHaveProperty("channel_read_tools");
     const result = {
       outcome: "completed",
       text: "",

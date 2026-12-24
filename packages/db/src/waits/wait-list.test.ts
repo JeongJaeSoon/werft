@@ -207,6 +207,17 @@ describe("the waits a scope lists", () => {
       return { inTeam, admin, member };
     }
 
+    test("[보안] those of a session closed to guests are told to no guest, and to a member as before", async () => {
+      const open = await armedWait(db, world);
+      const member = viewerOf(world.asker);
+      const guest = { ...member, guest: { publicIn: [], dms: true } };
+      const seen = { open: [open], ended: [], counts: { open: 1, ended: 0 } };
+      expect(await told(guest)).toEqual(seen);
+      await db.update(sessions).set({ closedToGuests: true });
+      expect(await told(guest)).toEqual(NOTHING);
+      expect(await told(member)).toEqual(seen);
+    });
+
     test("a DM's are told to its person alone: no row or count to the agent's team, an admin or a member", async () => {
       const { open, ended } = await twoIn("private");
       expect(await told(viewerOf(world.asker))).toEqual({

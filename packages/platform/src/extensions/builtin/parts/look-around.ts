@@ -47,7 +47,11 @@ export type LookAroundProposalOutcome =
   | { outcome: "skipped"; reason: LookAroundProposalSkip }
   | {
       outcome: "refused";
-      reason: "not_look_around" | "unknown_source" | "item_not_of_source";
+      reason:
+        | "not_look_around"
+        | "unknown_source"
+        | "item_not_of_source"
+        | "item_gone";
     };
 
 /**
@@ -109,6 +113,13 @@ const input = z.strictObject({
       z.strictObject({ kind: z.literal("workflow"), name }),
       z.strictObject({ kind: z.literal("task"), task_id: name }),
       z.strictObject({ kind: z.literal("connector_item"), id: name }),
+      z.strictObject({
+        kind: z.literal("message"),
+        ts: z
+          .string()
+          .regex(/^\d{1,12}\.\d{6}$/)
+          .describe("A channel's post, by the ts the run lists it with."),
+      }),
     ])
     .describe("The one thing in that place the proposal is about."),
   changed_at: z.iso
@@ -153,6 +164,8 @@ const itemOf = (item: z.infer<typeof input>["item"]): LookAroundItem => {
       return { kind: "task", taskId: item.task_id };
     case "connector_item":
       return { kind: "connector_item", id: item.id };
+    case "message":
+      return { kind: "message", ts: item.ts };
   }
 };
 
@@ -177,6 +190,8 @@ const REFUSED: Record<
     "Refused: source_id is not one of this routine's places. Use an id the run lists.",
   item_not_of_source:
     "Refused: that kind of item is not found in that kind of place.",
+  item_gone:
+    "Refused: that post was deleted since. Do not propose it again in this run.",
 };
 
 const DESCRIPTION = [
@@ -234,7 +249,11 @@ export function lookAroundPart(deps: {
               proposalId,
               sourceId: args.source_id,
               item,
-              changedAt: Date.parse(args.changed_at),
+              // A post is as old as its ts, whatever the model says of it.
+              changedAt:
+                item.kind === "message"
+                  ? Number(item.ts) * 1000
+                  : Date.parse(args.changed_at),
               draft: {
                 goal: args.goal,
                 doneWhen: args.done_when,

@@ -36,6 +36,7 @@ import {
   lockTurnTopic,
 } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
+import { leftForLaterTurns } from "./input-texts.ts";
 import { followUpClosedToAsker } from "./turn-asker.ts";
 import { conversationTurnHoldsPlace } from "./turn-sources.ts";
 
@@ -517,6 +518,7 @@ export function followUpWakes<Row>(
               ${after.id}::uuid)`;
       const rows = rowsOf<
         Row & {
+          note_handed: string | null;
           channel_id: string | null;
           binding_installation_id: string | null;
           binding_private: boolean | null;
@@ -525,12 +527,13 @@ export function followUpWakes<Row>(
         }
       >(
         await db.execute(sql`
-          SELECT f.*, c.channel_id,
-            b.installation_id AS binding_installation_id,
+          SELECT f.*, ${leftForLaterTurns(sql`f.note`)} AS note_handed,
+            c.channel_id, b.installation_id AS binding_installation_id,
             b.private AS binding_private,
             b.external_shared, b.external_shared_at
           FROM conversation_follow_ups f
           JOIN conversations c ON c.id = f.conversation_id
+          JOIN conversation_turns ct ON ct.id = f.armed_turn_id
           LEFT JOIN LATERAL (
             SELECT b.installation_id, b.external_shared, b.external_shared_at,
               b.surface_kind = 'private_channel' AS private
@@ -547,7 +550,8 @@ export function followUpWakes<Row>(
       );
       return rows.map(
         (row): DueFollowUp => ({
-          followUp: recordOf(row),
+          // Read for the turn it wakes: the note as that one may have it.
+          followUp: { ...recordOf(row), note: row.note_handed },
           channelId: row.channel_id,
           binding:
             row.binding_installation_id === null

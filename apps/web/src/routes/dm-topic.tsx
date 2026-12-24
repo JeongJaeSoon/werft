@@ -7,6 +7,7 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   AgentListItem,
+  AnswerChannelsRead,
   DmConversationMessage,
   DmMessage,
   ListDmMessagesResponse,
@@ -391,6 +392,11 @@ function Messages({
                     <Time at={answer.ended_at} now={now} />
                   ) : undefined
                 }
+                footer={
+                  answer?.channels_read ? (
+                    <ChannelsReadLine read={answer.channels_read} />
+                  ) : null
+                }
               >
                 {outcome.answer === null ? (
                   <span className="italic">{t("dm.answer.unavailable")}</span>
@@ -423,6 +429,50 @@ function Messages({
         return items;
       })}
     </ChatList>
+  );
+}
+
+// As many as the line Slack shows names; a test keeps it the contract's value.
+export const CHANNELS_NAMED = 3;
+
+/**
+ * The other channels the answer was made from, as the server kept them:
+ * Slack shows the same line under the same answer.
+ */
+function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
+  const { t, locale } = useI18n();
+  const comma = locale === "ja" ? "、" : ", ";
+  const list = (shown: readonly string[]) => {
+    const channels = shown.slice(0, CHANNELS_NAMED).join(comma);
+    const count = shown.length - CHANNELS_NAMED;
+    return count > 0
+      ? t("dm.answer.channelsMore", { channels, count })
+      : channels;
+  };
+  const name = (channel: { id: string; name: string | null }) =>
+    `#${channel.name ?? channel.id}`;
+  return (
+    <Text variant="meta" className="px-1 wrap-anywhere">
+      {[
+        read.history.length > 0 &&
+          t("dm.answer.read", {
+            channels: list(
+              read.history.map((channel) =>
+                t(
+                  channel.days === 1
+                    ? "dm.answer.readDays.one"
+                    : "dm.answer.readDays",
+                  { channel: name(channel), days: channel.days },
+                ),
+              ),
+            ),
+          }),
+        read.search.length > 0 &&
+          t("dm.answer.found", { channels: list(read.search.map(name)) }),
+      ]
+        .filter(Boolean)
+        .join(" · ")}
+    </Text>
   );
 }
 

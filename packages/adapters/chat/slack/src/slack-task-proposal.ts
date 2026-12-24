@@ -5,6 +5,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { SurfaceOutboxBody } from "@werft-ai/platform";
+import { slackLookedAtLine } from "./slack-channels-read-line.ts";
 import {
   button,
   escapeMrkdwn,
@@ -69,6 +70,19 @@ function startsLine(
   };
 }
 
+/** Where a look-around's proposal comes from, under its words; none said, none. */
+const lookedAtBlocks = (locale: UserLocale, channelIds: string[] = []) =>
+  channelIds.length === 0
+    ? []
+    : [
+        {
+          type: "context",
+          elements: [
+            { type: "mrkdwn", text: slackLookedAtLine(channelIds, locale) },
+          ],
+        },
+      ];
+
 /**
  * A task the agent proposes in a thread on its own: its words as plain text,
  * escaped in the notification text too, so they mention no one, what starting
@@ -81,6 +95,8 @@ export function slackTaskProposalMessage(input: {
   proposalId: string;
   text: string;
   lookAround?: boolean;
+  /** The channels a look-around's run read. */
+  lookedAt?: string[] | undefined;
   /** Absent on a row from before it was kept. */
   starts?: SurfaceOutboxBody["starts"];
 }): { text: string; blocks: unknown[] } {
@@ -90,6 +106,7 @@ export function slackTaskProposalMessage(input: {
     text: escapeMrkdwn(section.text),
     blocks: [
       { type: "section", text: section },
+      ...lookedAtBlocks(input.locale, input.lookedAt),
       ...(input.starts === undefined
         ? []
         : [startsLine(input.locale, input.starts)]),
@@ -124,12 +141,14 @@ export function slackTaskProposalMessage(input: {
 export function slackExpiredTaskProposalMessage(input: {
   locale: UserLocale;
   text: string;
+  lookedAt?: string[] | undefined;
 }): { text: string; blocks: unknown[] } {
   const section = plain(input.text);
   return {
     text: escapeMrkdwn(section.text),
     blocks: [
       { type: "section", text: section },
+      ...lookedAtBlocks(input.locale, input.lookedAt),
       {
         type: "context",
         elements: [plain(SLACK_NOTICE_MESSAGES[input.locale].proposalExpired)],
@@ -147,6 +166,7 @@ export function slackExpiredTaskProposalMessage(input: {
 export function slackStartedTaskProposalMessage(input: {
   locale: UserLocale;
   text: string;
+  lookedAt?: string[] | undefined;
   starterSlackUserId: string | null;
   threadUrl?: string | null;
   linkUrl: string | null;
@@ -154,7 +174,11 @@ export function slackStartedTaskProposalMessage(input: {
   const section = plain(input.text);
   return {
     text: escapeMrkdwn(section.text),
-    blocks: [{ type: "section", text: section }, slackStartedLine(input)],
+    blocks: [
+      { type: "section", text: section },
+      ...lookedAtBlocks(input.locale, input.lookedAt),
+      slackStartedLine(input),
+    ],
   };
 }
 

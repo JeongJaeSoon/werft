@@ -50,7 +50,7 @@ describe("reading a channel for its introduction", () => {
       async channelHistory(_token, input) {
         asked.push(["history", input]);
         // Slack answers newest first.
-        return [
+        const messages = [
           person({
             ts: "1765000300.000300",
             user: "U0OTHER",
@@ -59,6 +59,7 @@ describe("reading a channel for its introduction", () => {
           person({ ts: "1765000200.000200", botId: "B0BOT" }),
           person({ ts: "1765000100.000100", text: "the deploy failed again" }),
         ];
+        return { messages, more: false };
       },
     };
     const read = await readIntroductionChannel(slack, crypto.randomUUID(), {

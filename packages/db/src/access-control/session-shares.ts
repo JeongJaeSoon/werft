@@ -229,7 +229,8 @@ export async function sessionCostsSeen(
  * member, save that a session of an agent with a managing team reaches only
  * those inside the agent, and in a public channel those who may use it. Read
  * at this decision, so a new managing team or a member leaving the team
- * applies to sessions already made.
+ * applies to sessions already made. A guest is held from one told of other
+ * channels, whichever channels they are in.
  *
  * With `act`, whether they may do that to it instead (`decideReach`).
  */
@@ -245,7 +246,7 @@ export function sessionVisibleTo(
     act,
     // A share still the channel's holds its members alone, though the channel
     // is public now.
-    sql`(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
+    sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
       ELSE ${conversationVisibleTo(viewer, at)} END)`,
   );

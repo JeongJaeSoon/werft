@@ -55,6 +55,8 @@ test("each outbox row that names no session is one of these", () => {
     // conversation, which its channel reads.
     [`${slack}/slack-budget-notice.ts`]: 1,
     [`${slack}/slack-channel-notice.ts`]: 1,
+    // Said in a conversation's thread in place of an answer it may not have.
+    [`${slack}/slack-outbox.ts`]: 1,
     [`${slack}/slack-outbox-enqueue.ts`]: 2,
     [`${slack}/slack-publish-notice.ts`]: 2,
     [`${slack}/slack-shared-work.ts`]: 1,
@@ -86,6 +88,7 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/shared-channel-notices.ts`]: 1,
     [`${db}/slack-channel-notices.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
+    [`${db}/surface-guest-pause.ts`]: 2,
   });
 });
 
@@ -106,6 +109,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/shared-channel-notices.ts`]: 1,
     [`${db}/slack-channel-notices.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
+    [`${db}/surface-guest-pause.ts`]: 2,
     // Names its session and link.
     [`${db}/wait-notices.ts`]: 1,
   });

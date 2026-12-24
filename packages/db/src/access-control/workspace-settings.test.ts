@@ -6,6 +6,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
 import { memberships, receipts, users, workspaces } from "../schema.ts";
 import {
+  createPostgresChannelReadingSetting,
   createPostgresPersonalMcpReviewSetting,
   createPostgresSlackGuestSetting,
 } from "./workspace-settings.ts";
@@ -82,6 +83,66 @@ test("the personal connection review is off until a stored true says otherwise",
     await setting.reviewAll(await workspace({ personal_mcp_review_all: true })),
   ).toBe(true);
   expect(await setting.reviewAll(crypto.randomUUID())).toBe(false);
+});
+
+test("only an active admin sets how Slack channels are read, beside the other settings, with the values before and after", async () => {
+  const workspaceId = await workspace({ slack_guest_enabled: true });
+  const set = (actorUserId: string, days: number, posts: number) =>
+    createPostgresChannelReadingSetting(db).setChannelReading({
+      workspaceId,
+      actorUserId,
+      principal: {
+        ownerId: workspaceId,
+        requestId: "req-1",
+        actor: {
+          principal: { kind: "user", id: actorUserId },
+          userId: actorUserId,
+          workspaceId,
+          apiKeyId: null,
+        },
+      },
+      setting: {
+        channel_history_days: days,
+        channel_history_posts: posts,
+        channel_search: false,
+      },
+    });
+  const stored = async () =>
+    (
+      await db
+        .select({ settings: workspaces.settings })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId))
+    )[0]?.settings;
+
+  expect(await set(await joined(workspaceId, "member"), 14, 20)).toBeNull();
+  expect(await stored()).toEqual({ slack_guest_enabled: true });
+  const admin = await joined(workspaceId, "admin");
+  const receiptId = await set(admin, 14, 20);
+  expect(await stored()).toEqual({
+    slack_guest_enabled: true,
+    channel_history_days: 14,
+    channel_history_posts: 20,
+    channel_search: false,
+  });
+  expect(
+    await db
+      .select({ id: receipts.id, result: receipts.result })
+      .from(receipts)
+      .where(eq(receipts.operation, "set_channel_reading")),
+  ).toEqual([
+    {
+      id: receiptId as string,
+      result: {
+        channel_history_days_before: 7,
+        channel_history_days_after: 14,
+        channel_history_posts_before: 50,
+        channel_history_posts_after: 20,
+        channel_search_before: true,
+        channel_search_after: false,
+      },
+    },
+  ]);
 });
 
 test("only an active admin turns the review on and off, beside the other settings, with a receipt naming them", async () => {

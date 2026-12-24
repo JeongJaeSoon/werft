@@ -1,12 +1,15 @@
 import {
   type AskedAuthor,
   type AuthorStanding,
+  type ReadBefore,
   type SourceKey,
   type SourcePlace,
+  type StoredSourceSet,
   sourceSetOf,
   type TextAuthor,
   UNKNOWN_AUTHOR,
   UNRECORDED_AUTHOR,
+  unnamedInsideAuthor,
   type WrittenPost,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -176,7 +179,8 @@ const authorKey = (author: Omit<AuthorStanding, "standing">) =>
  * Who wrote what a turn is given with the set `sources`, each once, with the
  * standing Slack gave just before. A post whose author nobody kept is
  * `unrecorded` when it is from before `postAuthorsSince`, and unknown
- * otherwise; an `unrecorded` one the set only inherited is left out.
+ * otherwise; an `unrecorded` one the set only inherited is left out. A source
+ * whose turn searched counts the search's writers too.
  */
 export async function textAuthorsFor(
   tx: Database,
@@ -215,12 +219,93 @@ export async function textAuthorsFor(
       .map(authorOf)
       .filter((author) => author !== UNRECORDED_AUTHOR),
     ...(set.overflow ? [UNKNOWN_AUTHOR] : []),
+    ...(await searchedAuthors(tx, input.workspaceId, [
+      ...set.direct,
+      ...set.inherited,
+    ])),
   ];
-  return [
-    ...new Map(
-      authors.map((author) => [JSON.stringify(author), author]),
-    ).values(),
-  ];
+  return onceEach(authors);
+}
+
+const onceEach = (authors: readonly TextAuthor[]): TextAuthor[] => [
+  ...new Map(
+    authors.map((author) => [JSON.stringify(author), author]),
+  ).values(),
+];
+
+/**
+ * The writers of the posts a search gave a conversation turn that answers one
+ * of the sources. Nothing of a found post is kept but how many there were.
+ */
+async function searchedAuthors(
+  tx: Database,
+  workspaceId: string,
+  keys: readonly SourceKey[],
+): Promise<TextAuthor[]> {
+  if (keys.length === 0) return [];
+  const column = (of: (key: SourceKey) => string | null | undefined) =>
+    sql.param(keys.map((key) => of(key) ?? null));
+  return rowsOf<{ team_id: string }>(
+    await tx.execute(sql`
+      SELECT DISTINCT r.team_id
+      FROM unnest(${column(({ place }) => place?.teamId)}::text[],
+        ${column(({ place }) => place?.channelId)}::text[],
+        ${column(({ place }) => place?.ts)}::text[],
+        ${column(({ inputId }) => inputId)}::uuid[])
+        AS source (team_id, channel_id, ts, input_id)
+      CROSS JOIN LATERAL (
+        SELECT e.conversation_turn_id AS turn_id FROM conversation_engagements e
+        WHERE e.workspace_id = ${workspaceId}::uuid
+          AND e.team_id = source.team_id AND e.channel_id = source.channel_id
+          AND e.ts = source.ts
+        UNION ALL
+        SELECT q.turn_id FROM conversation_turn_queue q
+        WHERE q.input_id = source.input_id) answering
+      JOIN conversation_turn_channel_reads r ON r.turn_id = answering.turn_id
+        AND r.method = 'search' AND r.posts > 0`),
+  ).map(({ team_id }) => unnamedInsideAuthor(team_id));
+}
+
+/**
+ * The same of what other turns read before an input made from it. An input
+ * that carries a deleted post is refused; this one does not carry it, and its
+ * writer's row went with it.
+ */
+export async function authorsReadBefore(
+  tx: Database,
+  workspaceId: string,
+  { sources, standings }: ReadBefore,
+): Promise<TextAuthor[]> {
+  const set = sourceSetOf(sources);
+  const deleted = rowsOf<{ team_id: string; channel_id: string; ts: string }>(
+    await tx.execute(sql`
+      SELECT d.team_id, d.channel_id, d.ts
+      FROM unnest(${columnsOf(
+        [...set.direct, ...set.inherited].flatMap(({ place }) => place ?? []),
+      )}) AS post (team_id, channel_id, ts)
+      JOIN deleted_sources d ON d.workspace_id = ${workspaceId}::uuid
+        AND d.team_id = post.team_id AND d.channel_id = post.channel_id
+        AND d.ts = post.ts`),
+  );
+  const gone = new Set(
+    deleted.map((one) => `${one.team_id}/${one.channel_id}/${one.ts}`),
+  );
+  const left = (keys: readonly StoredSourceSet["direct"][number][]) =>
+    keys.filter(
+      (key) => !gone.has(`${key.team_id}/${key.channel_id}/${key.ts}`),
+    );
+  return onceEach([
+    ...(await textAuthorsFor(tx, {
+      workspaceId,
+      sources: {
+        ...sources,
+        direct: left(sources.direct),
+        inherited: left(sources.inherited),
+      },
+      standings,
+    })),
+    ...deleted.map(({ team_id }) => unnamedInsideAuthor(team_id)),
+  ]);
 }
 
 /** The row of a deleted post goes with the mark. */

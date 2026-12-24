@@ -10,6 +10,8 @@ import {
   routineIdParamsSchema,
   routineReceiptResponseSchema,
   saveRoutineInstructionsRequestSchema,
+  setRoutineChannelsRequestSchema,
+  setRoutineChannelsResponseSchema,
 } from "@werft-ai/contracts";
 import type { RoutineService } from "@werft-ai/platform";
 import {
@@ -78,6 +80,17 @@ export function registerRoutineRoutes(
     const params = requireParams(context, routineIdParamsSchema);
     const resumed = await service.resume(context.get("caller"), params.id);
     return jsonWithSchema(context, routineReceiptResponseSchema, resumed);
+  });
+
+  apiRoute(router, "setRoutineChannels", async (context) => {
+    const params = requireParams(context, routineIdParamsSchema);
+    const body = await parseJsonBody(context, setRoutineChannelsRequestSchema);
+    const set = await service.setChannels(
+      context.get("caller"),
+      params.id,
+      body,
+    );
+    return jsonWithSchema(context, setRoutineChannelsResponseSchema, set);
   });
 
   apiRoute(router, "saveRoutineInstructions", async (context) => {
