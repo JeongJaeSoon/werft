@@ -46,6 +46,8 @@ export {
   agentAppDmOpenGranted,
   agentAppInstallJoin,
   agentInstalledIn,
+  requeueInputMirror,
   SLACK_DM_OPEN_SCOPE,
   slackDmTurnedOff,
 } from "./slack-input-mirrors.ts";
+export { renameOutboxSources } from "./slack-outbox-entry.ts";

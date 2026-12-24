@@ -1,5 +1,29 @@
-import type { SurfaceOutboxEntry } from "@werft-ai/platform";
+import type { StoredSourceSet, SurfaceOutboxEntry } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
 import { slackOutbox as t } from "../schema.ts";
+import type { Condition } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+export async function renameOutboxSources(
+  tx: Database,
+  sessionId: string,
+  holds: Condition,
+  rename: (stored: unknown) => StoredSourceSet,
+): Promise<void> {
+  const rows = rowsOf<{ id: string; sources: unknown }>(
+    await tx.execute(sql`
+      SELECT id::text, sources FROM slack_outbox
+      WHERE session_id = ${sessionId}::uuid AND sources IS NOT NULL
+        AND ${holds}
+      FOR UPDATE`),
+  );
+  for (const row of rows) {
+    await tx.execute(sql`
+      UPDATE slack_outbox SET sources = ${JSON.stringify(rename(row.sources))}::jsonb
+      WHERE id = ${row.id}::uuid`);
+  }
+}
 
 // The outbox port names its fields for any surface; the table keeps Slack's.
 // `entry` reads a row under the port's names, `rowOf` writes one back.
