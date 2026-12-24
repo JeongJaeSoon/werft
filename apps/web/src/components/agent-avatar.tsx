@@ -26,7 +26,7 @@ export function MyAvatar() {
   );
 }
 
-/** A member's photo before their name in a table; nothing without one. */
+/** A member's photo or letters before their name in a table. */
 export function MemberPhoto({
   name,
   photo,
@@ -34,9 +34,13 @@ export function MemberPhoto({
   readonly name: string;
   readonly photo: string | undefined;
 }) {
-  return photo ? (
-    <Avatar initials={personInitials(name)} photo={photo} />
-  ) : null;
+  return (
+    <Avatar
+      tone={avatarTone(name)}
+      initials={personInitials(name)}
+      photo={photo}
+    />
+  );
 }
 
 /** The sidebar's small agent tile: one colour for every agent, as designed. */

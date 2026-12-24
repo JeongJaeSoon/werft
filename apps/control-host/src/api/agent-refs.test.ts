@@ -133,7 +133,7 @@ function namingFields(schema: Schema, root: unknown = schema): string[] {
       // Beside `agent_hidden`, the reader says itself which it left out.
       if (NAMES_AN_AGENT.test(key) && !("agent_hidden" in properties)) {
         const list = [child, ...(child.anyOf ?? [])].some(
-          ({ type, items }) => type === "array" && items?.type === "string",
+          ({ type }) => type === "array",
         );
         found.add([...path, key, ...(list ? ["*"] : [])].join("."));
       }
@@ -177,7 +177,10 @@ describe("an answer names an agent only to those told of it", () => {
   });
 
   /** A body with `leaf(path)` at each path, each list holding one item. */
-  const bodyWith = (paths: readonly string[], leaf: (path: string) => string) =>
+  const bodyWith = (
+    paths: readonly string[],
+    leaf: (path: string) => unknown,
+  ) =>
     paths.reduce<unknown>((body, path) => {
       const put = (node: unknown, [key, ...rest]: string[]): unknown => {
         if (key === undefined) return leaf(path);
@@ -196,7 +199,11 @@ describe("an answer names an agent only to those told of it", () => {
         [...agents, ...releases].map((path) => [path, randomUUID()]),
       );
       const idAt = (path: string) => ids.get(path) ?? "";
-      const body = bodyWith([...ids.keys()], idAt);
+      const body = bodyWith([...ids.keys()], (path) =>
+        path.endsWith("agents.*")
+          ? { id: idAt(path), name: `Agent ${idAt(path)}` }
+          : idAt(path),
+      );
       const read = async (told: boolean) => {
         const app = new Hono<ApiEnvironment>();
         app.use(async (context, next) => {
@@ -222,4 +229,42 @@ describe("an answer names an agent only to those told of it", () => {
       for (const id of ids.values()) expect(without).not.toContain(id);
     },
   );
+
+  test("a list of agents loses the one not told of, name and all, and counts the rest", async () => {
+    const [told, hidden] = [randomUUID(), randomUUID()];
+    const app = new Hono<ApiEnvironment>();
+    app.use(async (context, next) => {
+      context.set("hiddenAgentRefs", async () => ({
+        agentIds: new Set([hidden]),
+        releaseIds: new Set<string>(),
+      }));
+      await next();
+    });
+    app.get(
+      "/",
+      withoutHiddenAgents(AGENT_REF_PATHS.listGitHubRepositories ?? {}),
+      (context) =>
+        context.json({
+          repositories: [{ agent_count: 1 }],
+          catalog: [
+            {
+              id: "app",
+              agent_count: 2,
+              agents: [
+                { id: hidden, name: "Secret" },
+                { id: told, name: "Open" },
+              ],
+            },
+            { id: "docs", agent_count: 0, agents: [] },
+          ],
+        }),
+    );
+    expect(await (await app.request("/")).json()).toEqual({
+      repositories: [{ agent_count: 1 }],
+      catalog: [
+        { id: "app", agent_count: 1, agents: [{ id: told, name: "Open" }] },
+        { id: "docs", agent_count: 0, agents: [] },
+      ],
+    });
+  });
 });

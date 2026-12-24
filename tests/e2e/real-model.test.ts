@@ -281,21 +281,16 @@ echo " 0 fail"
     expect(result.stderr).not.toContain(PROBE);
   });
 
-  test("saves the worker idle time, the session cost and the turn time as the owner, without the key, then waits for a scheduler pass begun after it, before any suite", async () => {
+  test("saves the worker idle time and the session cost as the owner, without the key, then waits for a scheduler pass begun after it, before any suite", async () => {
     for (const [name, env, settings] of [
-      [
-        "settings",
-        {},
-        '{"worker_idle_sec":120,"session_cost_limit_usd":3,"max_turn_seconds":600}',
-      ],
+      ["settings", {}, '{"worker_idle_sec":120,"session_cost_limit_usd":3}'],
       [
         "settings-shell",
         {
           WORKER_IDLE_TIMEOUT_SEC: "300",
           SESSION_COST_LIMIT_USD: "4",
-          MAX_TURN_SECONDS: "900",
         },
-        '{"worker_idle_sec":300,"session_cost_limit_usd":4,"max_turn_seconds":900}',
+        '{"worker_idle_sec":300,"session_cost_limit_usd":4}',
       ],
     ] as const) {
       const result = run(name, { [KEY_VARIABLE]: PROBE, ...env });

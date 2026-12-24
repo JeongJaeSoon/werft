@@ -51,7 +51,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
   run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
 ```
 
-- **웹으로 옮긴 GitHub webhook 입구 주소**: API는 `GITHUB_WEBHOOK_BASE_URL`을 읽지 않는다. GitHub가 인터넷에서 닿는 이 API의 https 주소는 admin이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 "웹훅 입구 주소"에 저장한다. 새 API가 처음 뜰 때 `github_webhook_settings` 표가 비어 있고 API 컨테이너에 이 env가 들어와 있으면 그 값을 한 번 옮겨 담고 값 없이 경고를 남긴다. 옮긴 뒤 env의 줄을 지운다. 남아 있으면 시작할 때마다 `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` 경고가 남는다. 값이 https가 아니거나 query가 있으면 옮기지 않고 경고하며, 시작은 멈추지 않는다.
+- **웹으로 옮긴 GitHub webhook 입구 주소**: API는 `GITHUB_WEBHOOK_BASE_URL`을 읽지 않는다. GitHub가 인터넷에서 닿는 이 API의 https 주소는 admin이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 "GitHub 알림을 받는 주소"에 저장한다. 새 API가 처음 뜰 때 `github_webhook_settings` 표가 비어 있고 API 컨테이너에 이 env가 들어와 있으면 그 값을 한 번 옮겨 담고 값 없이 경고를 남긴다. 옮긴 뒤 env의 줄을 지운다. 남아 있으면 시작할 때마다 `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` 경고가 남는다. 값이 https가 아니거나 query가 있으면 옮기지 않고 경고하며, 시작은 멈추지 않는다.
 - **GitHub Packages 주소**: 기본 `GITHUB_PACKAGES_API_URL`은 공인 주소만 허용하고, 직접 지정한 URL은 사설·`http`를 허용하되 메타데이터·link-local 주소와 redirect는 거절한다. 레지스트리 host는 API가 packages route grant로 열므로 proxy에 넘길 목록은 없다.
 
 ## 웹에서 정하는 세션 규칙 [#웹에서-정하는-실행-한도]
@@ -60,40 +60,39 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 
 | 설정 (키 / 옛 env) | 기본값 | 범위·단위 | 초과·차단 시 동작 |
 | --- | --- | --- | --- |
-| 사람 응답 (`PENDING_REQUEST_TTL_SEC`) | `1800` | `1`–`604800`초 | 미응답 비-park 요청 만료 종료 |
-| 턴 시간 (`MAX_TURN_SECONDS`) | `3600` | `1`–`604800`초 | 다음 도구 앞 `interrupted(ran_long)` 후 새 `queued` 턴으로 자동 연속 |
-| 멈춘 턴 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)`. 일하는 중인 도구는 제외([멈춘 턴](/sessions/lifecycle)) |
-| 모델 요청 재시도 (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10`회 | 소진 시 `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
-| 쉬는 작업자 (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
-| 세션 비용 (`SESSION_COST_LIMIT_USD`) | `25` | `0` 초과 `1000000` 이하 USD | `BUDGET_EXCEEDED`, 새 턴 보류 및 슬롯 반환 |
-| 세션 토큰 (`SESSION_TOKEN_LIMIT`) | `0` (토큰 수는 보지 않음) | `0`–`9007199254740991` 토큰 | `BUDGET_EXCEEDED`, 세션 비용과 동일 처리 |
-| 먼저 내주는 기준 (`queue_owner_share_percent`) | `10` | `1`–`100`% | 기준 초과 소유자가 슬롯 부족 시 턴 끝에 우선 양보 |
-| 자리 지키는 시간 (`queue_slot_hold_sec`) | `120` | `0`–`86400`초 | 경과 후 턴 종료 시 대기 세션에 슬롯 전환 |
-| 긴 턴 시간 (`queue_long_turn_sec`) | `300` | `1`–`604800`초 | 최근 `24`시간 마지막 턴이 넘으면 짧은 세션 뒤에 배치 |
-| 턴 양보 (`turn_yield_enabled`) | `true` | `true`·`false` | 슬롯 포화 시 긴 턴이 `interrupted(slot_yielded)` 후 양보 |
-| 입력 보관 (`STORAGE_LIMIT_BYTES`) | `1073741824` (`1` GiB) | `1`–`9007199254740991` bytes | `413 STORAGE_LIMIT_EXCEEDED`(`retryable:false`) |
-| 작업 공간 용량 (`WORKSPACE_ENFORCE`) | `warn` | `warn`·`fail`·`off` | `warn` 로그, `fail` 턴 중지, `off` 미측정 |
-| 체크포인트 저장본 (`checkpoint_workspace_limit_bytes`) | `10737418240` (`10` GiB) | `268435456`–`1099511627776` bytes | checkpoint 미저장 및 Slack 스레드 경고 |
-| 세션 기록 보관: 보관까지 쉰 기간 (`SESSION_ARCHIVE_AFTER_DAYS`) | `180` | `0`(끔) 또는 `30`–`3650`일 | 경과 세션 이벤트를 bucket으로 보관([세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) |
-| 세션 기록 보관: 보관 작업이 할 일 (`SESSION_ARCHIVE_DRY_RUN`) | `true` (세기만 함) | `true`·`false` | `true`면 대상 수만 기록 |
-| 체크포인트 정리 시험 실행 (`CHECKPOINT_GC_DRY_RUN`) | `false` | `true`·`false` | `true`면 삭제 없이 대상만 집계([checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)) |
-| 상태 맞추기 시험 실행 (`RECONCILER_DRY_RUN`) | `false` | `true`·`false` | `true`면 DB 변경 없이 로그만 기록([세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)) |
-| 끝난 세션의 Slack 스레드 연결 (`SLACK_ROLE_CLOSE_LINKS`) | `true` | `true`·`false` | `true`면 닫힌 세션 스레드 연결 해제 |
-| 안 쓰는 세션 정리 (`session_cleanup_after_days`) | `0` (꺼짐) | `0`(끔) 또는 `30`–`3650`일 | `7`일 전 알림 → 숨김 → `7`일 후 purge([안 쓰는 세션 정리](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) |
-| 멈춘 세션의 작업 공간 (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`일) | `0`–`315360000`초 | 경과 후 scheduler가 workspace 회수([저장소](/run-server/self-hosting/reference/storage)) |
-| 일시 정지한 세션의 작업 공간 (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`일) | `0`–`315360000`초 | 복원 가능한 `paused` 세션 workspace 회수 |
-| 쉬는 세션의 작업 공간 (`workspace_detached_ttl_sec`, env 없음) | `86400` (`1`일) | `0`–`315360000`초 | worker가 떠난 열린 세션 중 마지막 턴까지 checkpoint가 덮은 세션의 workspace 회수 |
+| 사람의 답을 기다리는 시간 (`PENDING_REQUEST_TTL_SEC`) | `1800` | `1`–`604800`초 | 미응답 비-park 요청 만료 종료 |
+| 반응이 없으면 끊는 시간 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)`. 일하는 중인 도구는 제외([멈춘 턴](/sessions/lifecycle)) |
+| 모델 요청 다시 시도 (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10`회 | 소진 시 `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
+| 할 일이 없으면 자리를 비우는 시간 (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
+| 세션 하나의 비용 최대치 (`SESSION_COST_LIMIT_USD`) | `25` | `0` 초과 `1000000` 이하 USD | `BUDGET_EXCEEDED`, 새 턴 보류 및 슬롯 반환 |
+| 세션 하나의 토큰 최대치 (`SESSION_TOKEN_LIMIT`) | `0` (토큰 수는 보지 않음) | `0`–`9007199254740991` 토큰 | `BUDGET_EXCEEDED`, 세션 비용과 동일 처리 |
+| 한 사람·에이전트의 자리 비율 (`queue_owner_share_percent`) | `10` | `1`–`100`% | 기준 초과 소유자가 슬롯 부족 시 턴 끝에 우선 양보 |
+| 받은 자리를 이어서 쓰는 시간 (`queue_slot_hold_sec`) | `120` | `0`–`86400`초 | 경과 후 턴 종료 시 대기 세션에 슬롯 전환 |
+| 긴 일로 보는 기준 (`queue_long_turn_sec`) | `300` | `1`–`604800`초 | 최근 `24`시간 마지막 턴이 넘으면 짧은 세션 뒤에 배치 |
+| 긴 일에 자리 양보 요청 (`turn_yield_enabled`) | `true` | `true`·`false` | 슬롯 포화 시 긴 턴이 `interrupted(slot_yielded)` 후 양보 |
+| 받은 메시지 보관 용량 (`STORAGE_LIMIT_BYTES`) | `1073741824` (`1` GiB) | `1`–`9007199254740991` bytes | `413 STORAGE_LIMIT_EXCEEDED`(`retryable:false`) |
+| 작업 공간이 용량을 넘으면 (`WORKSPACE_ENFORCE`) | `warn` | `warn`·`fail`·`off` | `warn` 로그, `fail` 턴 중지, `off` 미측정 |
+| 작업 저장본 하나의 최대 크기 (`checkpoint_workspace_limit_bytes`) | `10737418240` (`10` GiB) | `268435456`–`1099511627776` bytes | checkpoint 미저장 및 Slack 스레드 경고 |
+| 이만큼 쉰 세션의 기록을 옮김 (`SESSION_ARCHIVE_AFTER_DAYS`) | `180` | `0`(끔) 또는 `30`–`3650`일 | 경과 세션 이벤트를 bucket으로 보관([세션 이벤트 보관](/run-server/self-hosting/reference/storage#세션-이벤트-보관)) |
+| 옮기는 작업이 할 일 (`SESSION_ARCHIVE_DRY_RUN`) | `true` (세기만 함) | `true`·`false` | `true`면 대상 수만 기록 |
+| 저장본 정리: 삭제하지 않고 세어만 보기 (`CHECKPOINT_GC_DRY_RUN`) | `false` | `true`·`false` | `true`면 삭제 없이 대상만 집계([checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)) |
+| 어긋난 상태: 고치지 않고 기록만 하기 (`RECONCILER_DRY_RUN`) | `false` | `true`·`false` | `true`면 DB 변경 없이 로그만 기록([세션 복구](/run-server/self-hosting/recover#1-멈춘-세션-복구)) |
+| 끝난 세션의 Slack 스레드 연결 끊기 (`SLACK_ROLE_CLOSE_LINKS`) | `true` | `true`·`false` | `true`면 닫힌 세션 스레드 연결 해제 |
+| 안 쓰는 세션 삭제 (`session_cleanup_after_days`) | `0` (꺼짐) | `0`(끔) 또는 `30`–`3650`일 | `7`일 전 알림 → 숨김 → `7`일 후 purge([안 쓰는 세션 정리](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)) |
+| 멈춘 세션의 작업 공간 보관 (`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) | `86400` (`1`일) | `0`–`315360000`초 | 경과 후 scheduler가 workspace 회수([저장소](/run-server/self-hosting/reference/storage)) |
+| 일시 정지한 세션의 작업 공간 보관 (`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) | `86400` (`1`일) | `0`–`315360000`초 | 복원 가능한 `paused` 세션 workspace 회수 |
+| 쉬는 세션의 작업 공간 보관 (`workspace_detached_ttl_sec`, env 없음) | `86400` (`1`일) | `0`–`315360000`초 | worker가 떠난 열린 세션 중 마지막 턴까지 checkpoint가 덮은 세션의 workspace 회수 |
 | 남은 작업 디스크 그대로 쓰기 (`workspace_reuse`, env 없음) | `true` | `true`·`false` | 마지막 checkpoint와 같은 남은 workspace를 그대로 씀. 끄면 표시해 둔 것도 쓰지 않고 복원 |
-| 새 작업 공간 보호 (`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`) | `3600` (`1`시간) | `0`–`315360000`초 | 미만 연령 workspace는 회수 후보 제외 |
-| 이벤트 다시 보내기 묶음 (`SSE_REPLAY_MAX_BYTES`) | `1048576` (`1` MiB) | `1`–`16777216` bytes | 스트림이 따라잡을 때 이 크기씩 나눠 보낸다 |
-| 트레이스 내용 (`TRACE_CONTENT_MODE`) | `full` | `full`·`metadata` | `metadata`면 프롬프트·답변·도구 입출력 제외 |
-| 트레이스 내용 하나의 크기 (`TRACE_CONTENT_MAX_BYTES`) | `32768` | `1`–`1048576` bytes | span 속성 하나 최대 바이트 |
-| 트레이스 요청 하나의 크기 (`TRACE_INGEST_MAX_REQUEST_BYTES`) | `4194304` (`4` MiB) | `1`–`67108864` bytes | 초과 시 `413` |
-| 작업자 하나의 1분 트레이스 (`TRACE_INGEST_MAX_BYTES_PER_MIN`) | `33554432` (`32` MiB) | `1`–`1073741824` bytes | 창 종료까지 `429` + `Retry-After` |
-| 트레이스 하나의 크기 (`TRACE_MAX_BYTES_PER_TRACE`) | `20971520` (`20` MiB) | `1`–`1073741824` bytes | 초과 후 span은 내용 제외하고 수신 |
-| 웹 입력의 Slack 글 기다림 (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`시간) | `1`–`86400`초 | 경과 시 보류 줄 `failed(input_unplaced)` |
-| 작업 중 답글의 판단 기다림 (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`초 | 경과 시 작업 세션으로 바로 전달 |
-| 새 패키지 버전 보류 (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650`일 | 미만 버전은 목록 제외 및 `403` 거절([실행 격리](/run-server/self-hosting/explanation/isolation)) |
+| 새 작업 공간은 삭제하지 않는 시간 (`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`) | `3600` (`1`시간) | `0`–`315360000`초 | 미만 연령 workspace는 회수 후보 제외 |
+| 화면이 다시 붙을 때 한 번에 보내는 크기 (`SSE_REPLAY_MAX_BYTES`) | `1048576` (`1` MiB) | `1`–`16777216` bytes | 스트림이 따라잡을 때 이 크기씩 나눠 보낸다 |
+| 트레이스: 기록에 싣는 것 (`TRACE_CONTENT_MODE`) | `full` | `full`·`metadata` | `metadata`면 프롬프트·답변·도구 입출력 제외 |
+| 트레이스: 내용 하나의 최대 크기 (`TRACE_CONTENT_MAX_BYTES`) | `32768` | `1`–`1048576` bytes | span 속성 하나 최대 바이트 |
+| 트레이스: 요청 하나의 최대 크기 (`TRACE_INGEST_MAX_REQUEST_BYTES`) | `4194304` (`4` MiB) | `1`–`67108864` bytes | 초과 시 `413` |
+| 트레이스: 1분 동안 받는 최대 크기 (작업자마다, `TRACE_INGEST_MAX_BYTES_PER_MIN`) | `33554432` (`32` MiB) | `1`–`1073741824` bytes | 창 종료까지 `429` + `Retry-After` |
+| 트레이스: 기록 한 건의 최대 크기 (`TRACE_MAX_BYTES_PER_TRACE`) | `20971520` (`20` MiB) | `1`–`1073741824` bytes | 초과 후 span은 내용 제외하고 수신 |
+| 웹에서 쓴 글이 Slack에 오르길 기다리는 시간 (`SLACK_ROLE_INPUT_HOLD_SEC`) | `3600` (`1`시간) | `1`–`86400`초 | 경과 시 보류 줄 `failed(input_unplaced)` |
+| 작업 중 답글을 어디로 보낼지 정하는 시간 (`SLACK_ROLE_TASK_REPLY_WAIT_SEC`) | `30` | `0`–`3600`초 | 경과 시 작업 세션으로 바로 전달 |
+| 새로 나온 패키지 버전을 기다리는 기간 (`PACKAGES_MIN_RELEASE_AGE_DAYS`) | `7` | `0`–`3650`일 | 미만 버전은 목록 제외 및 `403` 거절([실행 격리](/run-server/self-hosting/explanation/isolation)) |
 | park 대기 (`pending_request_park_after_sec`, API 전용) | `300` | `1`–`604800`초 | 미응답 시 턴 park 후 슬롯 반환 |
 | park 뒤 수명 (`parked_request_ttl_sec`, API 전용) | `604800` (`7`일) | `1`–`604800`초 | 만료 시 요청 종료, 세션 `paused` 유지 |
 | Slack 이벤트 전체 (`slack_events_global_per_minute`, API 전용) | `1000` | `1`–`100000`/분 | `429 RATE_LIMITED` + `Retry-After` |
@@ -101,11 +100,12 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | Slack 이벤트 봇 (`slack_events_bot_per_minute`, API 전용) | `120` | `1`–`100000`/분 | `429 RATE_LIMITED` + `Retry-After` |
 | 작업 제안이 열린 시간 (`task_proposal_open_sec`, API 전용) | `86400` (`1`일) | `60`–`2592000`초 | 만료 시 `expired` 처리 및 시작 버튼 제거 |
 | pass마다 닫는 작업 제안 (`task_proposals_closed_per_pass`, API 전용) | `50` | `1`–`10000`건 | 잔여 제안은 다음 `10`초 pass에서 종료 |
-| 패키지 다운로드 주소 (`packages_redirect_hosts`) | 빈 목록 | `host:port` `0`–`256`개 | 목록 밖·사설 redirect와 Git LFS 요청 `502` |
-| Slack 채널 종류 맞춤: 확인 시각 (`slack_channel_kind_check_utc_minute`) | `240` (04:00 UTC) | UTC 자정부터의 분 `0`–`1439` (화면은 `HH:MM`) | 아래 설명 |
-| Slack 채널 종류 맞춤: 확인 주기 (`slack_channel_kind_check_interval_hours`) | `24` | `1`–`168`시간 | 아래 설명 |
+| 패키지 파일을 받아 올 다른 주소 (`packages_redirect_hosts`) | 빈 목록 | `host:port` `0`–`256`개 | 목록 밖·사설 redirect와 Git LFS 요청 `502` |
+| Slack 채널 공개·비공개 다시 확인하는 시각 (`slack_channel_kind_check_utc_minute`) | `240` (04:00 UTC) | UTC 자정부터의 분 `0`–`1439` (화면은 `HH:MM`) | 아래 설명 |
+| Slack 채널 공개·비공개 다시 확인하는 주기 (`slack_channel_kind_check_interval_hours`) | `24` | `1`–`168`시간 | 아래 설명 |
 
-- **턴 시간·재시도·쉬는 작업자 반영 시점**: `MAX_TURN_SECONDS`(`WORKER_MAX_TURN_SEC`)와 `PROVIDER_MAX_RETRIES`는 launch에 고정되므로 바꾸면 쉬는 worker는 즉시, 도는 worker는 현재 턴 종료 후 교체된다([실행 격리](/run-server/self-hosting/explanation/isolation#turn-시간과-재시도를-바꿀-때)). 반대로 `worker_idle_sec`(`WORKER_IDLE_TIMEOUT_SEC`)은 launch에 고정하지 않아 새로 뜨는 worker부터 적용되며 떠 있는 worker는 교체하지 않는다. Kubernetes에서 새 Pod가 자리가 없어 못 뜨면 대기 시간 전이라도 가장 오래 쉰 worker를 내린다. `turn_stall_after_sec`은 다음 턴부터 적용된다.
+- **턴 시간은 60분으로 고정**: 60분이 지난 턴은 다음 도구 앞에서 `interrupted(ran_long)`으로 멈추고 새 `queued` 턴이 이어 간다. 세션 규칙에 이 값의 줄은 없다. API는 앞선 판의 web을 위해 `max_turn_seconds` 저장을 계속 받지만, 저장한 값은 아무것도 바꾸지 않는다.
+- **재시도·쉬는 작업자 반영 시점**: `PROVIDER_MAX_RETRIES`는 launch에 고정되므로 바꾸면 쉬는 worker는 즉시, 도는 worker는 현재 턴 종료 후 교체된다([실행 격리](/run-server/self-hosting/explanation/isolation#turn-시간과-재시도를-바꿀-때)). 반대로 `worker_idle_sec`(`WORKER_IDLE_TIMEOUT_SEC`)은 launch에 고정하지 않아 새로 뜨는 worker부터 적용되며 떠 있는 worker는 교체하지 않는다. Kubernetes에서 새 Pod가 자리가 없어 못 뜨면 대기 시간 전이라도 가장 오래 쉰 worker를 내린다. `turn_stall_after_sec`은 다음 턴부터 적용된다.
 - **대기열·park·Slack 이벤트 수**: 세션 입력 대기열은 개수를 막지 않으며(`QUEUED_INPUT_LIMIT_PER_SESSION` 미사용) `STORAGE_LIMIT_BYTES`로만 막는다. `pending_request_park_after_sec`·`parked_request_ttl_sec`과 Slack 이벤트 세 키는 콘솔의 세션 규칙으로만 설정한다(Slack 이벤트 수는 API replica별 집계, 미등록 에이전트 서명 조회는 분당 `1000`회 고정).
 - **단가 미상 모델 차단과 호출별 예산 예약**: 과금 연결(`billing: none` 제외)에서는 단가 미상 모델 호출을 `BUDGET_EXCEEDED`(`unknown_price_tokens`)로 거절한다. egress proxy는 각 `/v1/messages` 호출 전에 요청 바이트와 `max_tokens`로 보수적 예약을 열어 예산을 넘는지 검사한다(API가 `5`초 안에 답하지 않으면 `503`).
 - **Slack 채널 종류 맞춤**: Slack에서 공개·비공개를 바꾼 채널의 소식을 놓쳤을 때를 위해, slack role이 정한 시각마다 세션이 있는 채널이 공개인지 비공개인지 Slack에 다시 묻고 세션을 채널에 맞춘다. 시각은 1970-01-01의 확인 시각부터 주기만큼 더해 간다. 채널은 하나씩, `1.2`초 이상 간격으로 묻는다. Slack이 답하지 않은 채널은 그대로 두고(넓히지 않는다) 로그 `slack.channel_kind_check`의 `unconfirmed_channels`에 센다. 다만 Slack이 그 채널을 찾을 수 없다고 답하면(앱이 빠진 비공개 채널이나 지워진 채널) 비공개로 보고 좁힌다. 시각을 바꿔도 앞 확인에서 `50`분이 지나기 전에는 다시 시작하지 않는다. 한 차례는 `50`분을 넘기지 않고, 못 닿은 채널은 `channels_left`로 센다. 채널마다 마지막으로 확인한 시각을 DB에 남겨 두므로 다음 차례는 어느 replica에서든, 재시작한 뒤에도 가장 오래 확인하지 않은 채널(한 번도 확인하지 않은 채널이 먼저)부터 이어서 돈다. 채널이 많으면 며칠에 걸쳐 모든 채널에 닿는다. Slack이 답하지 않은 채널도 확인한 것으로 남는다. 이 확인은 저절로 도므로 운영자 명령 `private-channel-sessions`를 손으로 돌릴 일은 줄었다.

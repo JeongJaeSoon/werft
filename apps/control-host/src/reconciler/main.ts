@@ -28,6 +28,7 @@ import {
   purgeEndedAuthAttemptWindows,
   purgeExpiredSlackChannelMembers,
   purgeFailedSlackInboundPayloads,
+  purgeGitHubWebhookDeliveries,
   purgeJudgmentBuffer,
   purgeUnknownSlackSourceMarks,
   reconcileAgentOwnership,
@@ -390,6 +391,8 @@ export function reconcileOnce(
         ...options,
         budgetMs: AUTH_ATTEMPT_PURGE_BUDGET_MS,
       }),
+    purgeGitHubWebhookDeliveries: (options) =>
+      purgeGitHubWebhookDeliveries(db, options),
     syncHandOffClosing: (options) => syncHandOffClosing(db, options),
     applyTaskTimeRules: (limit) =>
       createPostgresTaskCloses(db).applyTimeRules(limit),

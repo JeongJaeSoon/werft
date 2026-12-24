@@ -51,6 +51,7 @@ import {
   slackTaskOrigin,
   THIRD_TS,
 } from "../testing/slack-acceptance.ts";
+import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import { slackSessionPlaceParticipation } from "./session-slack-place.ts";
 import { recordSlackPostAuthors } from "./slack-post-authors.ts";
 
@@ -456,6 +457,191 @@ test("a request alone is judged by who asked", async () => {
   const at = await started(slackStart(s));
   expect((await rowOf(at)).textAuthors).toEqual([]);
   expect(await judged(at)).toEqual({ outside: false, memory: "read_write" });
+});
+
+// Keeps a turn's memory read-write in a session the whole workspace reads
+// alone.
+describe("a turn's memory is judged by who reads its session", () => {
+  /** One more binding of the stage's channel. */
+  async function alsoBound(s: SlackAcceptanceStage, kind: string) {
+    const installationId = randomUUID();
+    await db.execute(sql`
+      INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+      VALUES (${installationId}, ${s.workspaceId}, ${`A${installationId}`}, ${SLACK_TEAM})`);
+    await db.execute(sql`
+      INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id,
+        external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, status)
+      VALUES (${randomUUID()}, ${s.workspaceId},
+        (SELECT agent_id FROM agent_releases WHERE id = ${await makeFixtureRelease(db, { workspaceId: s.workspaceId })}),
+        'slack', ${installationId}, ${SLACK_CHANNEL}, ${kind}, 'on', '{}', 'summary', 'ready')`);
+  }
+  const kindUnknown = (s: SlackAcceptanceStage) =>
+    db.execute(sql`UPDATE surface_bindings SET surface_kind = NULL, status = 'partial'
+      WHERE id = ${s.bindingId}`);
+  const shownTo = (sessionId: string, scope: string) =>
+    db.execute(sql`
+      INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+      SELECT id, owner_id, workspace_id, ${scope} FROM sessions WHERE id = ${sessionId}
+      ON CONFLICT (session_id) DO UPDATE SET scope = excluded.scope`);
+
+  test.each<
+    [
+      string,
+      (s: SlackAcceptanceStage, sessionId: string) => Promise<unknown>,
+      "read_write" | "read_only",
+    ]
+  >([
+    ["a public channel's", (s) => alsoBound(s, "public_channel"), "read_write"],
+    [
+      "a private channel's",
+      (s) => alsoBound(s, "private_channel"),
+      "read_only",
+    ],
+    ["a channel's of no known kind", kindUnknown, "read_only"],
+    [
+      "one shown to its starter alone",
+      (_s, sessionId) => shownTo(sessionId, "private"),
+      "read_only",
+    ],
+    [
+      "one shown to chosen people",
+      (_s, sessionId) => shownTo(sessionId, "people"),
+      "read_only",
+    ],
+    [
+      "one shown to chosen teams",
+      (_s, sessionId) => shownTo(sessionId, "team"),
+      "read_only",
+    ],
+  ])("%s", async (_what, change, memory) => {
+    const s = await stage();
+    const at = await started(slackStart(s));
+    expect((await judged(at)).memory).toBe("read_write");
+    await change(s, at.sessionId);
+    expect((await judged(at)).memory).toBe(memory);
+  });
+
+  // Keeps a fork, and a fork of it, from writing what its source's channel
+  // keeps to itself, though every turn of all three was read-write.
+  test.each<
+    [
+      string,
+      (s: SlackAcceptanceStage, sessionId: string) => Promise<unknown>,
+      "read_write" | "read_only",
+    ]
+  >([
+    ["a public channel's", (s) => alsoBound(s, "public_channel"), "read_write"],
+    [
+      "one opened in no channel",
+      (_s, sessionId) =>
+        db
+          .update(sessions)
+          .set({ parentConversationId: null })
+          .where(eq(sessions.id, sessionId)),
+      "read_write",
+    ],
+    [
+      "a private channel's",
+      (s) => alsoBound(s, "private_channel"),
+      "read_only",
+    ],
+    ["a channel's of no known kind", kindUnknown, "read_only"],
+  ])("a fork of %s", async (_what, change, memory) => {
+    const s = await stage();
+    const source = await readWriteSession(s);
+    const fork = await readWriteSession();
+    const further = await readWriteSession();
+    await forked(fork, source, 0);
+    await forked(further, fork, 0);
+    await change(s, source.sessionId);
+    expect((await judged(fork)).memory).toBe(memory);
+    expect((await judged(further)).memory).toBe(memory);
+  });
+
+  // Keeps a fork judged by who read its source when the source's turn was
+  // handed out, not by a share narrowed since.
+  test.each([
+    ["workspace", "read_write"],
+    ["people", "read_only"],
+    ["team", "read_only"],
+  ] as const)(
+    "a fork of a turn shown to %s, narrowed to its starter since",
+    async (scope, memory) => {
+      const source = await started(slackStart(await stage()));
+      await shownTo(source.sessionId, scope);
+      const handed = (await judged(source)).memory;
+      await db
+        .update(turns)
+        .set({ startedAt: new Date(), memoryAccess: handed })
+        .where(eq(turns.id, (await rowOf(source)).id));
+      const fork = await readWriteSession();
+      await forked(fork, source, 0);
+      await shownTo(source.sessionId, "private");
+      expect((await judged(fork)).memory).toBe(memory);
+    },
+  );
+});
+
+/** A session whose one turn was handed out read-write. */
+async function readWriteSession(s?: SlackAcceptanceStage) {
+  const at = await started(slackStart(s ?? (await stage())));
+  await db
+    .update(turns)
+    .set({ startedAt: new Date(), memoryAccess: "read_write" })
+    .where(eq(turns.id, (await rowOf(at)).id));
+  return at;
+}
+
+const forked = (fork: Turn, source: Turn, revision: number) =>
+  db
+    .update(sessions)
+    .set({
+      forkedFromSessionId: source.sessionId,
+      forkedFromRevision: revision,
+    })
+    .where(eq(sessions.id, fork.sessionId));
+
+// Keeps what a read-only turn let in from being written down by a session
+// that took its transcript over.
+test("a fork's memory is no wider than its source's turns up to the copied checkpoint", async () => {
+  const session = () => readWriteSession();
+  const memory = async (at: Turn) => (await judged(at)).memory;
+
+  const source = await session();
+  const first = await rowOf(source);
+  const { id: _, ...later } = first;
+  await db
+    .insert(turns)
+    .values({ ...later, sequence: 2, memoryAccess: "read_only" });
+  const second = await rowOf({ ...source, sequence: 2 });
+  await db.insert(schema.checkpoints).values(
+    [first.id, second.id, null].map((turnId, revision) => ({
+      sessionId: source.sessionId,
+      revision,
+      turnId,
+      manifestRef: "m",
+      manifestSha256: "0",
+    })),
+  );
+  const fork = await session();
+  await forked(fork, source, 0);
+  expect(await memory(fork)).toBe("read_write");
+  await forked(fork, source, 1);
+  expect(await memory(fork)).toBe("read_only");
+  // Through a fork of its own too, whose turns were all read-write.
+  const further = await session();
+  await forked(further, fork, 0);
+  expect(await memory(further)).toBe("read_only");
+  // A checkpoint that names no turn counts every turn.
+  await forked(fork, source, 2);
+  expect(await memory(fork)).toBe("read_only");
+  // A turn whose judgment was not kept is not taken for read-write.
+  await db
+    .update(turns)
+    .set({ memoryAccess: null })
+    .where(eq(turns.id, first.id));
+  await forked(fork, source, 0);
+  expect(await memory(fork)).toBe("read_only");
 });
 
 for (const [who, { outside, memory, ...author }] of Object.entries(AUTHORS)) {
