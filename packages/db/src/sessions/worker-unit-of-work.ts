@@ -241,12 +241,12 @@ import {
 } from "./legacy-configs.ts";
 import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
+import { parkAndRedraw } from "./park-and-redraw.ts";
 import {
   type ContinuationSources,
   settleContinuationInputs,
 } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
-import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
@@ -919,7 +919,7 @@ async function parkOnApprovalCheckpoint(
         eq(queueMessages.turnId, turn.id),
       ),
     );
-  const parked = await parkTurnRequests(tx, {
+  const parked = await parkAndRedraw(tx, input.notices, {
     sessionId: session.id,
     turnRowId: turn.id,
     now,
@@ -2781,7 +2781,7 @@ export function createPostgresWorkerUnitOfWork(
           terminal !== undefined &&
           input.terminal.status === "interrupted" &&
           input.terminal.reason === TURN_INPUT_WAIT_PARKED_REASON
-            ? await parkTurnRequests(tx, {
+            ? await parkAndRedraw(tx, notices, {
                 sessionId: fence.sessionId,
                 turnRowId: terminal.id,
                 now,
