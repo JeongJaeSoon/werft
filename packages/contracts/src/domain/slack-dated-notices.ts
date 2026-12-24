@@ -13,17 +13,15 @@ const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
 /**
  * A parked turn's approval wait line for its stage: when its group lapses,
  * as a Slack date each reader sees in their own time zone, and where the
- * work goes on after that, by where the request was asked.
+ * work goes on after that, by where the request was asked. A private session
+ * is a DM's or the console's: its line told `inThread` says the thread.
  */
 export function approvalWaitText(
   locale: UserLocale,
-  input:
-    | {
-        stage: "parked" | "reminder" | "last";
-        expiresAt: Date;
-        place: ApprovalPlace;
-      }
-    | { stage: "expired"; place: ApprovalPlace },
+  input: { place: ApprovalPlace; inThread?: boolean } & (
+    | { stage: "parked" | "reminder" | "last"; expiresAt: Date }
+    | { stage: "expired" }
+  ),
 ): string {
   const messages = SLACK_NOTICE_MESSAGES[locale];
   let text: string = messages.approvalWaitExpired;
@@ -40,7 +38,8 @@ export function approvalWaitText(
   return text.replaceAll(
     "{continue}",
     messages[
-      SLACK_PLACES.has(input.place)
+      SLACK_PLACES.has(input.place) ||
+      (input.place === "private_session" && input.inThread)
         ? "approvalWaitContinueThread"
         : "approvalWaitContinueWeb"
     ],

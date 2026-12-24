@@ -34,6 +34,7 @@ export {
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { createPostgresEgressForwardRead } from "./egress-forward.ts";
+export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
 export {
   cancelWaitingRequests,
   cutTurnsOf,
@@ -51,6 +52,7 @@ export {
   attemptStartedAt,
   holdAttemptFence,
 } from "./fence.ts";
+export { sessionFrozen } from "./frozen.ts";
 export {
   type HiddenSession,
   hiddenSession,
@@ -159,6 +161,7 @@ export {
   requesterOfPlace,
   rootOf,
 } from "./request-places.ts";
+export { requesterDeparted } from "./requester-departed.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
@@ -270,7 +273,6 @@ export { writeSystemReceipt } from "./system-receipts.ts";
 export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
-  takeOverSession,
 } from "./takeover-marks.ts";
 export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
 export {

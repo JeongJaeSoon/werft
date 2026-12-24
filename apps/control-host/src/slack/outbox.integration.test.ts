@@ -86,6 +86,7 @@ import {
   workspaces,
 } from "@werft-ai/db";
 import { launchSession } from "@werft-ai/db/testing/launches";
+import { redrawParkedCards } from "@werft-ai/db/testing/session-thread";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
   type Caller,
@@ -5315,6 +5316,78 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
         },
       })
       .where(eq(pendingRequests.requestId, "toolu:1"));
+
+  const PARKED_UNTIL = new Date(Date.now() + 7 * 86_400_000);
+  const NEW_TIME = `<!date^${Math.floor(PARKED_UNTIL.getTime() / 1000)}^`;
+  /** What a park writes about the card's request. */
+  const park = async () => {
+    const [request] = await db.select().from(pendingRequests);
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt: PARKED_UNTIL, parkedAt: new Date() });
+    await db.transaction((tx) =>
+      redrawParkedCards(tx, {
+        sessionId: request?.sessionId ?? "",
+        requestIds: ["toolu:1"],
+      }),
+    );
+  };
+
+  test("a card parked before it is posted ends with the new expiry", async () => {
+    slack.rateLimit("chat.postMessage", 1);
+    await expect(cardThread()).rejects.toThrow("no card posted");
+    await park();
+    await db.execute(
+      sql`UPDATE slack_outbox SET next_attempt_at = now() - interval '1 second'`,
+    );
+    slack.failures.clear();
+    await Bun.sleep(1200);
+    for (let n = 0; n < 4; n++) await outboxPass();
+    expect(updated()).toHaveLength(1);
+    expect(JSON.stringify(updated()[0]?.blocks)).toContain(NEW_TIME);
+  });
+
+  test("a card parked while it is drawn is edited once, then once more a window later", async () => {
+    await cardThread();
+    await park();
+    let edits = 0;
+    await settler({
+      deadline: Date.now() + 3000,
+      slack: {
+        updateMessage: async () => {
+          edits += 1;
+          if (edits === 1) await park();
+        },
+      },
+    });
+    expect(edits).toBe(1);
+
+    await elapse(W);
+    await settler();
+    await settler();
+    expect(updated()).toHaveLength(1);
+    expect(JSON.stringify(updated()[0]?.blocks)).toContain(NEW_TIME);
+    expect(await cardRow()).toMatchObject({
+      settleState: null,
+      settleUncertainLatestAt: null,
+    });
+  });
+
+  test("a park mark does not bring an ended request's card back", async () => {
+    const { actorId } = await cardThread();
+    await answerOn("web", actorId, { decision: "allow" });
+    await outboxPass();
+    await park();
+    await outboxPass();
+    await outboxPass();
+    expect(JSON.stringify(updated().at(-1)?.blocks)).not.toContain(
+      "permission.allow",
+    );
+    expect(await cardRow()).toMatchObject({
+      settleRendered: "allowed",
+      settleState: "settled",
+    });
+  });
 
   test("a permission allowed on the web: the next pass turns its Slack card into one line, once", async () => {
     const { card, actorId } = await cardThread();

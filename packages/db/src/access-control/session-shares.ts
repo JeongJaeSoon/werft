@@ -68,6 +68,7 @@ import {
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
+  sessionFrozen,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -103,7 +104,7 @@ export const behindPrivateChannel = sql`(${shareScope} = 'private_channel' OR EX
 // order is in requester-locks.ts.
 
 // The creator branches of sessionVisibleTo: the caller holds the session
-// now, which a takeover hands to someone else.
+// now, which is not the starter for one taken over before takeover was removed.
 function ownedBy(viewer: SessionViewerIdentity): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const apiKeyId = uuidOrNull(viewer.apiKeyId);
@@ -227,25 +228,28 @@ export async function sessionCostsSeen(
  */
 export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
   const at = sql`${sessions}.parent_conversation_id`;
-  const present = presentIn(viewer);
   return withinShare(
     db,
     viewer,
     // A share still the channel's holds its members alone, though the channel
     // is public now.
-    sql`(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, present)}
+    sql`(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
-      ELSE EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${at} AND ${conversationSeenBy(
-        {
-          userId: viewer.userId,
-          agentIds: viewer.agentIds,
-          presentIn: present,
-          ...(viewer.guest && { guest: viewer.guest }),
-        },
-        sql`oc`,
-      )}) END)`,
+      ELSE ${conversationVisibleTo(viewer, at)} END)`,
   );
 }
+
+/** Whether `viewer` sees the conversation with the id `at`. */
+export const conversationVisibleTo = (viewer: SessionViewer, at: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${at} AND ${conversationSeenBy(
+    {
+      userId: viewer.userId,
+      agentIds: viewer.agentIds,
+      presentIn: presentIn(viewer),
+      ...(viewer.guest && { guest: viewer.guest }),
+    },
+    sql`oc`,
+  )})`;
 
 // The channels the viewer is in now; no key is a channel member.
 const presentIn = (viewer: SessionViewer): readonly string[] =>
@@ -466,7 +470,11 @@ async function setShare(
     // takes it (requester-locks.ts), so an input is judged wholly before or
     // wholly after this change, a first one with no share row included.
     const [session] = await tx
-      .select({ id: sessions.id, preview: sessions.preview })
+      .select({
+        id: sessions.id,
+        preview: sessions.preview,
+        createdByUserId: sessions.createdByUserId,
+      })
       .from(sessions)
       .where(
         and(
@@ -492,6 +500,14 @@ async function setShare(
     // team carries on in a new session instead.
     if (fixed?.scope === "private" && input.scope !== "private") {
       return { outcome: "private_fixed" };
+    }
+    // Nobody would see it or answer its requests. One already so stays.
+    if (
+      input.scope === "private" &&
+      fixed?.scope !== "private" &&
+      session.createdByUserId === null
+    ) {
+      return { outcome: "no_starter" };
     }
     if (teamIds.length > 0) {
       const teams = await tx
@@ -754,6 +770,22 @@ export function createPostgresSessionShareStore(
       return sessionCleanedUpAt(db, ownerId, sessionId.toLowerCase());
     },
 
+    async frozen(ownerId, sessionId) {
+      if (!UUID.test(sessionId)) return false;
+      const [row] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.id, sessionId.toLowerCase()),
+            eq(sessions.ownerId, ownerId),
+            sessionFrozen(),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
+    },
+
     privateChannels: (ownerId, sessionId) =>
       sessionChannels(db, ownerId, sessionId, "private"),
     publicChannels: (ownerId, sessionId) =>
@@ -973,6 +1005,7 @@ type PlaceRow = {
   ownerId: string;
   sessionId: string;
   workspaceId: string | null;
+  shareScope: SessionShareScope;
   channel: string | null;
   creatorUserId: string | null;
   creatorApiKeyId: string | null;
@@ -1003,6 +1036,7 @@ function placeQuery(db: Database, where: SQL, turnRowId = false) {
       sessionId: sessions.id,
       ...(turnRowId ? { turnRowId: turns.id } : {}),
       workspaceId: sessions.workspaceId,
+      shareScope: sql<SessionShareScope>`${shareScope}`,
       // Where this turn was asked; older turns kept none.
       channel: sql<
         string | null
@@ -1061,6 +1095,18 @@ function placeQuery(db: Database, where: SQL, turnRowId = false) {
 
 const placeRows = (db: Database, where: SQL) => placeQuery(db, where).limit(1);
 
+/** The place and its people as the approver table reads them, channels aside. */
+function placeRead(row: PlaceRow): Omit<RequestPlace, "channels"> {
+  const place = approvalPlaceOf(row);
+  return {
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    place,
+    requesterUserId: requesterOfPlace(row),
+    ...(place === "private_session" && { holderUserId: row.creatorUserId }),
+  };
+}
+
 async function placeOf(
   row: PlaceRow | undefined,
   channels: (
@@ -1069,14 +1115,11 @@ async function placeOf(
   ) => Promise<PrivateChannelPlace[]>,
 ): Promise<RequestPlace | null> {
   if (row === undefined) return null;
-  const place = approvalPlaceOf(row);
+  const at = placeRead(row);
   return {
-    workspaceId: row.workspaceId,
-    agentId: row.agentId,
-    place,
-    requesterUserId: requesterOfPlace(row),
+    ...at,
     channels:
-      place === "private_channel"
+      at.place === "private_channel"
         ? await channels(row.ownerId, row.sessionId)
         : [],
   };
@@ -1155,10 +1198,7 @@ export async function turnPlacesWithoutChannels(
   return (await placeQuery(db, where(sql`${turns.id}`), true)).map((row) => ({
     sessionId: row.sessionId,
     turnRowId: row.turnRowId as number,
-    workspaceId: row.workspaceId,
-    agentId: row.agentId,
-    place: approvalPlaceOf(row),
-    requesterUserId: requesterOfPlace(row),
+    ...placeRead(row),
     channels: [],
   }));
 }

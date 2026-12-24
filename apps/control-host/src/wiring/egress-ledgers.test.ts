@@ -29,6 +29,7 @@ import {
   EGRESS_PROVIDER_ERROR_TYPE_HEADER,
   EGRESS_PROVIDER_STATUS_HEADER,
 } from "../api/egress/headers.ts";
+import { EGRESS_MODEL_CALLS_PATH } from "../api/egress/model-calls.ts";
 import { testCatalog } from "../testing/catalog.ts";
 import { claimed } from "../testing/claims.ts";
 import { TEST_OWNER } from "../testing/releases.ts";
@@ -82,8 +83,11 @@ let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 let gateway: ReturnType<typeof createWorkerGateway>;
 let authorize: (request: Request) => Promise<Response>;
+/** What the proxies said they gave up of the records of a call's end. */
+let dropped: number[];
 
 beforeEach(async () => {
+  dropped = [];
   providerAnswers = 200;
   providerAsked = 0;
   settingsRead = false;
@@ -116,6 +120,7 @@ beforeEach(async () => {
       db,
       logger,
       sessionBudget: async () => ({ costUsd: 25, tokens: null }),
+      modelCallRecordsDropped: (count) => dropped.push(count),
     }),
     token: bearer,
   });
@@ -305,5 +310,56 @@ describe("the egress ledgers the API server wires", () => {
         })
         .from(schema.providerExchanges),
     ).toEqual([{ exchangeId, sessionId: claim.session_id }]);
+  });
+
+  test("how an opened call ended is kept beside its money, and the count dropped is handed on", async () => {
+    const claim = await claimed(db, gateway);
+    const call = {
+      exchange_id: crypto.randomUUID(),
+      session_id: claim.session_id,
+      attempt_id: claim.attempt_id,
+    };
+    await open({ ...call, reserve: { ...reserve, model: "claude-opus-5" } });
+    const told = await open(
+      {
+        op: undefined,
+        ...call,
+        model: "claude-opus-5",
+        ended_as: "broken",
+        http_status: 200,
+        stream_error: "api_error",
+        provider_request_id: "req_1",
+        provider_message_id: "msg_1",
+        tokens: {
+          input_tokens: 1,
+          output_tokens: 2,
+          cache_creation_input_tokens: 3,
+          cache_read_input_tokens: 4,
+        },
+        first_header_ms: 40,
+        duration_ms: 40,
+        ended_ago_ms: 0,
+        dropped: 3,
+      },
+      {},
+      EGRESS_MODEL_CALLS_PATH,
+    );
+    expect(told.status).toBe(200);
+    expect(await db.select().from(schema.modelCalls)).toMatchObject([
+      {
+        exchangeId: call.exchange_id,
+        attemptId: claim.attempt_id,
+        endedAs: "broken",
+        httpStatus: 200,
+        streamError: "api_error",
+        providerRequestId: "req_1",
+        providerMessageId: "msg_1",
+        inputTokens: 1,
+        outputTokens: 2,
+        cacheCreationInputTokens: 3,
+        cacheReadInputTokens: 4,
+      },
+    ]);
+    expect(dropped).toEqual([3]);
   });
 });

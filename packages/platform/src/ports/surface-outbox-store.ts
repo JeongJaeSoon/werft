@@ -259,6 +259,8 @@ export const SURFACE_PROGRESS_EDIT_INTERVAL_MS = 10_000;
  * loop's interval.
  */
 export const SURFACE_PROGRESS_EDIT_SPACING_MS = 1_300;
+/** The longest a surface is taken to sit on a card edit before applying it. */
+export const SURFACE_CARD_SETTLE_WINDOW_MS = 5 * 60_000;
 /** A progress update a newer one overtook before it went: never sent. */
 export const SURFACE_PROGRESS_SUPERSEDED_CODE = "superseded";
 /**

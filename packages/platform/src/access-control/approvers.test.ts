@@ -39,6 +39,7 @@ const placeAt = (place: ApprovalPlace): RequestPlace => ({
   agentId: AGENT,
   place,
   requesterUserId: PEOPLE.requester,
+  ...(place === "private_session" && { holderUserId: PEOPLE.requester }),
   channels:
     place === "private_channel"
       ? [{ conversationId: "conv-1", agentId: AGENT, channelId: "C0PRIV" }]
@@ -104,6 +105,12 @@ describe("who answers a tool permission or question, by where it was asked", () 
   // channel's approvers must be in it; a DM is its requester's alone; a
   // scheduled run has no requester, so its agent's admins answer.
   const TABLE: Record<ApprovalPlace, Record<Who, boolean>> = {
+    private_session: {
+      requester: true,
+      manager: false,
+      agentAdmin: false,
+      other: false,
+    },
     public_channel: {
       requester: true,
       manager: true,
@@ -136,6 +143,23 @@ describe("who answers a tool permission or question, by where it was asked", () 
       }
     }
     expect(got).toEqual(TABLE);
+  });
+
+  test("a session kept private is answered by whoever it is, not by who asked for the turn", async () => {
+    const at: RequestPlace = {
+      ...placeAt("private_session"),
+      requesterUserId: PEOPLE.other,
+    };
+    const may = (one: RequestPlace) =>
+      Promise.all(
+        (["requester", "other", "manager", "agentAdmin"] as const).map((who) =>
+          answers("private_session", who, everyoneIn, one),
+        ),
+      );
+    expect(await may(at)).toEqual([true, false, false, false]);
+    // Where it is nobody's, no one.
+    const { holderUserId: _, ...unknown } = at;
+    expect(await may(unknown)).toEqual([false, false, false, false]);
   });
 
   test("a private channel's approvers answer only while in the channel, and not on a guess", async () => {

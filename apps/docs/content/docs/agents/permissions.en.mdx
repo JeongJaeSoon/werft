@@ -142,7 +142,8 @@ Only a signed-in person answers permission requests and questions: a web console
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |
 | Regular session | Turn requester (session creator for PRs), agent administrators, workspace admins |
-| Private Slack channel session | Members of the above who are currently in that channel |
+| "Only me" session (wherever it came up) | Only the person who started the session |
+| Private Slack channel session | Those listed for a regular session who are currently in that channel |
 | Slack DM session | Requester only |
 | Scheduled run | That agent's administrators only (not workspace admins alone) |
 
@@ -216,7 +217,7 @@ An active ownerless agent continues starting and running sessions across web, AP
 
 1. Open **Agents › Needs an admin** (earliest `ownerless_since` first, up to 100 items plus the total, web admin only).
 2. Click **Name admin** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
-3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning, then run **Take over session** (unshared sessions require a reason).
+3. Naming an admin does not release sessions frozen because their requester was disabled, and nobody else can continue them. If needed, end the [frozen sessions](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) or close their open pull requests.
 
 | Status / code (naming an admin) | Cause |
 | --- | --- |

@@ -310,6 +310,8 @@ function harness(
     logger: { warn: () => {} },
     store: {
       previewAgent: async () => null,
+      isFrozenSession: async () => false,
+      listPullRequestSources: async () => [],
       failHeadMoved: async () => {},
       schedule: unused,
       findSource: async (_owner, sessionId, pushRequestId) =>

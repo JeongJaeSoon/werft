@@ -7051,6 +7051,7 @@ describe("startCredentialProxy", () => {
           hosts: () => Response,
         ) {
           const lines: string[] = [];
+          const recorded: unknown[] = [];
           let told = 0;
           const auth = authorizer(
             () => Response.json(grant()),
@@ -7066,8 +7067,9 @@ describe("startCredentialProxy", () => {
             resolve: async () => [lan ?? ""],
             selfAddresses: () => [],
             regrantIntervalMs: 60_000,
+            reportModelCall: (_, ended) => recorded.push(ended),
           });
-          return { auth, server, lines, told: () => told };
+          return { auth, server, lines, recorded, told: () => told };
         }
 
         test.skipIf(lan === undefined)(
@@ -7076,7 +7078,7 @@ describe("startCredentialProxy", () => {
             const up = inside();
             // A component takes the address after the grant: the grant's
             // list does not hold it, the hosts as told at the connection do.
-            const { auth, server, lines, told } = asking(
+            const { auth, server, lines, recorded, told } = asking(
               () => granted(up.port, { recheck: true }),
               () => Response.json({ deny: [lan ?? ""] }),
             );
@@ -7088,6 +7090,8 @@ describe("startCredentialProxy", () => {
             // A model call the same.
             expect((await messages(server.port)).status).toBe(403);
             expect(up.seen).toEqual([]);
+            // Never sent, it is no call that failed.
+            expect(recorded).toEqual([]);
             // One grant a call, as a token that buys one grant needs, and
             // one question at each connection.
             expect(auth.asked).toHaveLength(2);
@@ -7120,7 +7124,7 @@ describe("startCredentialProxy", () => {
               () => Response.json({}),
             ]) {
               const up = inside();
-              const { server, lines, told } = asking(
+              const { server, lines, recorded, told } = asking(
                 () => granted(up.port, { recheck: true }),
                 untold,
               );
@@ -7132,6 +7136,8 @@ describe("startCredentialProxy", () => {
               expect(lines.join("\n")).toContain(
                 "the installation's addresses could not be told at the connection",
               );
+              expect((await messages(server.port)).status).toBe(503);
+              expect(recorded).toEqual([]);
             }
           },
         );

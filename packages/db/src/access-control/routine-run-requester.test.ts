@@ -330,6 +330,7 @@ describe("a turn a routine's run writes", () => {
     expect(budgetRootOfTurn(turn as never)).toEqual({ kind: "none" });
     expect(
       approvalPlaceOf({
+        shareScope: "workspace",
         conversationKind: "channel",
         behind: false,
         channel: "slack",

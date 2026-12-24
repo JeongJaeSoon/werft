@@ -208,6 +208,45 @@ describe("a private session is not widened", () => {
     ).toEqual({ outcome: "private_fixed" });
   });
 
+  test("a session no person started is not narrowed to private; one already so stays, and one taken over may be", async () => {
+    const unstarted = async (start: "private" | null) => {
+      const id = await session(start);
+      await db
+        .update(sessions)
+        .set({ createdByUserId: null })
+        .where(eq(sessions.id, id));
+      return id;
+    };
+    const open = await unstarted(null);
+    const before = await row(open);
+    expect(await set(open, { scope: "private" })).toEqual({
+      outcome: "no_starter",
+    });
+    expect(await row(open)).toEqual(before);
+    // With a share row of its own the same.
+    expect(
+      await set(open, { scope: "people", userIds: [other] }),
+    ).toMatchObject({ outcome: "changed" });
+    expect(await set(open, { scope: "private" })).toEqual({
+      outcome: "no_starter",
+    });
+
+    const kept = await unstarted("private");
+    expect(await set(kept, { scope: "private" })).toMatchObject({
+      outcome: "unchanged",
+      share: { scope: "private" },
+    });
+
+    await db
+      .update(sessions)
+      .set({ createdByUserId: owner })
+      .where(eq(sessions.id, open));
+    expect(await set(open, { scope: "private" })).toMatchObject({
+      outcome: "changed",
+      share: { scope: "private" },
+    });
+  });
+
   test("private to private stays unchanged", async () => {
     const id = await session("private");
     expect(await set(id, { scope: "private" })).toMatchObject({

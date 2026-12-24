@@ -59,6 +59,7 @@ import {
   type PullRequestStore,
   type ScheduleRef,
 } from "../ports/pull-requests.ts";
+import { createAdminClose } from "./pull-request-admin-close.ts";
 import {
   createPullRequestBodyBuilder,
   type PullRequestBodyDeps,
@@ -1063,6 +1064,13 @@ export function createPullRequestService(
         receipt_id: receiptId,
       };
     },
+
+    closeForAdmin: createAdminClose({
+      authorization,
+      store,
+      pullRequestOf,
+      forgeFor,
+    }),
 
     /**
      * Closes or reopens the pull request recorded for this session's push

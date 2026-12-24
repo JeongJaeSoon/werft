@@ -78,6 +78,13 @@ export type RequestPlace = {
    * key's turn, else whoever started the session or the key that did.
    */
   requesterUserId: string | null;
+  /**
+   * Whose a private_session request's session is: the person who started it or
+   * took it over, whoever asked for the turn. Null where no person started
+   * it, as for an agent key or a routine: no one answers there. Absent
+   * elsewhere.
+   */
+  holderUserId?: string | null;
   /** The channels a private_channel request's session is in. */
   channels: readonly PrivateChannelPlace[];
 };
@@ -144,6 +151,8 @@ export type SetSessionShareResult =
    * by widening this one.
    */
   | { outcome: "private_fixed" }
+  /** Narrowed to `private`, but no person started it to keep it for. */
+  | { outcome: "no_starter" }
   | { outcome: "revision_conflict"; currentRevision: number };
 
 /** A session as a manager lists it: metadata only, never content. */
@@ -171,6 +180,11 @@ export interface SessionShareStore {
    * purged or purged); null for one it did not. Read now, never cached.
    */
   cleanedUp(ownerId: string, sessionId: string): Promise<Date | null>;
+  /**
+   * Whether the session's requester was disabled and the frozen list may
+   * show it: false for one the cleanup hid. Read now, never cached.
+   */
+  frozen(ownerId: string, sessionId: string): Promise<boolean>;
   originOf(ownerId: string, sessionId: string): Promise<SessionOrigin | null>;
   /**
    * The private channels of the sessions behind one's door (a
