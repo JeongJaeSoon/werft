@@ -136,6 +136,25 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
     ).toBe("/settings/workspace/integrations/github");
   });
 
+  test("어드민이 아닌 에이전트 관리자의 GitHub 줄은 설정 화면 링크 대신 어드민에게 요청하라고 한다", async () => {
+    const who = memberMe();
+    renderAt(DETAIL, {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, who),
+      [`GET ${PATH}/admins`]: () =>
+        json(200, {
+          users: [{ user_id: who.user?.id, name: "Kim", email: null }],
+          teams: [],
+        }),
+    });
+    await waitFor(async () =>
+      expect(await lines()).toEqual([
+        "Slack이 아직 연결되지 않았습니다연결하기: Slack",
+        "GitHub가 아직 연결되지 않았습니다어드민에게 요청하세요.",
+      ]),
+    );
+  });
+
   test("Slack의 연결하기는 그 에이전트의 Slack 탭을 연다", async () => {
     const user = await setupUser();
     const { history } = renderAt(DETAIL, routes());

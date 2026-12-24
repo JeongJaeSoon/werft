@@ -243,7 +243,9 @@ export function RepositorySheet({
       ? undefined
       : data?.catalog.find((row) => row.id === catalogId);
   const outside = data ? outsideInstallations(data.catalog) : [];
-  const unavailable = data ? installedUnavailableKey(data.unavailable) : null;
+  const unavailable = data
+    ? installedUnavailableKey(data.unavailable, true)
+    : null;
   const from = data ? (data.page - 1) * data.per_page + 1 : 0;
   const to = data ? from + data.repositories.length - 1 : 0;
   const current = data?.installations.find(
