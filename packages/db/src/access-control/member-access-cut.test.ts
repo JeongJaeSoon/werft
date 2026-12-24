@@ -5,6 +5,7 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresPullRequests } from "../action/pull-requests.ts";
 import {
   createPostgresMemberStore,
   createPostgresPendingRequests,
@@ -247,6 +248,12 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     expect(await markOf(w.sessionId)).not.toBeNull();
     expect(await markOf(shared)).toBeNull();
     expect(await markOf(others)).toBeNull();
+
+    // An admin may close pull requests of the frozen one alone.
+    const { isFrozenSession } = createPostgresPullRequests(db);
+    expect(await isFrozenSession(w.ws, w.sessionId)).toBe(true);
+    expect(await isFrozenSession(w.ws, shared)).toBe(false);
+    expect(await isFrozenSession(randomUUID(), w.sessionId)).toBe(false);
   });
 
   test("a disabled member's running turn is interrupted, another requester's is not", async () => {
