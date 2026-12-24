@@ -286,7 +286,7 @@ function AgentView({
         />
       </TabsContent>
       <TabsContent {...tabPanel("connect")}>
-        <ConnectTab agentId={agent.id} />
+        <ConnectTab agent={agent} />
       </TabsContent>
       <TabsContent {...tabPanel("slack")}>
         <SlackPanel

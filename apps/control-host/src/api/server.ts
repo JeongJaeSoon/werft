@@ -13,7 +13,6 @@ import {
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
-  createPostgresAgentWorkspaceMcpStore,
   createPostgresAuditLogReader,
   createPostgresAuditRetention,
   createPostgresAuthAttemptStore,
@@ -78,7 +77,6 @@ import {
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
-  createPostgresWorkspaceMcpEgressStore,
   createPostgresWorkspaceMcpStore,
   createRepositoryNetworkCarry,
   DatabaseIdentityStore,
@@ -119,7 +117,6 @@ import {
   createAgentPullRequestService,
   createAgentService,
   createAgentUsageService,
-  createAgentWorkspaceMcpService,
   createApiKeyService,
   createAuditLogService,
   createCatalogRegistry,
@@ -234,6 +231,7 @@ import {
   werftMcpStores,
   wireLookAroundTargetReader,
 } from "../wiring/werft-mcp-stores.ts";
+import { wireAgentMcp, wireMcpEgress } from "../wiring/workspace-mcp.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -403,6 +401,7 @@ import {
 } from "./routes/agents/agents.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
+import { registerPersonalMcpConnectionRoutes } from "./routes/extensions/mcp/personal-mcp-connections.ts";
 import {
   carriedPrivateHostsFromEnv,
   connectionEndpointProblem,
@@ -829,6 +828,7 @@ const slackBindings = wireSlackBindings(db, logger, {
   authorization,
   store: surfaceBindingStore,
   channels: slackChannelKinds,
+  guests: access.channelGuests,
   join: slackJoin,
   welcome: slackWelcome,
 });
@@ -1537,10 +1537,7 @@ const agentGitHub = createAgentGitHubService({
   selection: githubRepositories.selection,
   pinned: { apps: githubAppStore, pins: githubPins },
 });
-const agentWorkspaceMcp = createAgentWorkspaceMcpService({
-  authorization,
-  store: createPostgresAgentWorkspaceMcpStore(db),
-});
+const agentWorkspaceMcp = wireAgentMcp(db, authorization, workspaceMcpStore);
 const agentPullRequest = createAgentPullRequestService({
   authorization,
   agents: agentStore,
@@ -1897,7 +1894,7 @@ const workers = createWorkerGateway({
   },
   mcp: createPostgresMcpEgressStore(db),
   workspaceMcp: {
-    store: createPostgresWorkspaceMcpEgressStore(db),
+    ...wireMcpEgress(db, logger, access),
     credentialFor: workspaceMcp.credentialFor,
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     observePlace: sessionPlace,
@@ -2223,7 +2220,7 @@ const app = createApiApp({
     registerGitHubSettingsRoutes(router, githubSettings);
     registerGitHubPackagesRoutes(router, githubPackages);
     registerAgentGitHubRoutes(router, agentGitHub);
-    registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp);
+    registerAgentWorkspaceMcpRoutes(router, agentWorkspaceMcp, workspaceMcp);
     registerAgentPullRequestRoutes(router, agentPullRequest);
     registerSessionRoutes(router, sessions);
     registerSessionOutputRoutes(router, sessionOutputs);
@@ -2323,6 +2320,7 @@ const app = createApiApp({
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerWorkspaceMcpServerRoutes(router, workspaceMcp);
+    registerPersonalMcpConnectionRoutes(router, workspaceMcp);
     egressDestinationRoutes({
       db,
       authorization,

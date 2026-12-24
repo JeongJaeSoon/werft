@@ -267,6 +267,26 @@ export const slackEn = {
   "slack.reportSaved":
     "Reports saved. Work under way that has no setting of its own uses it at once.",
   "slack.reportFailed": "Could not save reports for {channel}. {reason}",
+  "slack.agentAccount.column": "Agent account",
+  "slack.agentAccount.of": "Use the agent's account in {channel}",
+  "slack.agentAccount.saved": "Agent account setting saved.",
+  "slack.agentAccount.failed":
+    "Could not save the agent's account for {channel}. {reason}",
+  "slack.agentAccount.external":
+    "The agent's account can't be turned on in a channel shared with another organization.",
+  "slack.agentAccount.sharingUnknown":
+    "Slack didn't say whether another organization shares this channel, so it wasn't turned on. Try again shortly.",
+  "slack.agentAccount.guest":
+    "The agent's account can't be turned on in a channel with a guest or someone from another organization in it.",
+  "slack.agentAccount.guestUnknown":
+    "Slack didn't say whether a guest or someone from another organization is in this channel, so it wasn't turned on. Try again shortly.",
+  "slack.agentAccount.paused":
+    "Paused: a guest or someone from another organization joined",
+  "slack.agentAccount.pausedAt":
+    "Paused since {at}. You can turn it back on once every guest and everyone from another organization has left",
+  "slack.agentAccount.resume": "Turn back on",
+  "slack.agentAccount.resumeOf":
+    "Turn the agent's account back on in {channel}",
   "slack.judgments": "Judgments",
   "slack.judgments.hint":
     "What this agent decided about joining channel conversations in the last {days} days. Open a link to read the message in Slack.",

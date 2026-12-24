@@ -30,7 +30,7 @@ import {
   Switch,
   Text,
 } from "@werft-ai/ui";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import {
   permissionReason,
@@ -45,6 +45,10 @@ import { reasonCode } from "../../components/refusal.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { isMessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { MCP_LEFT_OUT_MESSAGE } from "../workspace-mcp-servers.tsx";
+import {
+  AgentConnection,
+  useAgentMcpConnected,
+} from "./agent-mcp-connection.tsx";
 import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
 export const agentWorkspaceMcpKey = (client: ApiClient, agentId: string) =>
@@ -72,6 +76,7 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
   const managesWorkspace = useHasPermission("workspace.manage");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const servers = useQuery(agentWorkspaceMcpQuery(client, agentId));
+  useAgentMcpConnected(setOutcome);
   // Each save sends a whole set, so it starts from the set as it is now: one
   // that another person just changed is not put back.
   const latest = async () =>
@@ -220,6 +225,24 @@ export function AgentWorkspaceMcp({ agentId }: { readonly agentId: string }) {
                 onBlock={(tool, blocked) =>
                   block.mutate({ server, tool, blocked })
                 }
+                connection={
+                  server.agent_connection ? (
+                    <AgentConnection
+                      agentId={agentId}
+                      server={server}
+                      connection={server.agent_connection}
+                      manages={manages}
+                      onServers={(next) =>
+                        cache.setQueryData<AgentWorkspaceMcpServerList>(
+                          agentWorkspaceMcpKey(client, agentId),
+                          next,
+                        )
+                      }
+                      onRefused={() => void servers.refetch()}
+                      onOutcome={setOutcome}
+                    />
+                  ) : null
+                }
               />
             ))
       }
@@ -244,10 +267,12 @@ function ServerRow({
   busy,
   onToggle,
   onBlock,
+  connection,
 }: {
   readonly server: AgentWorkspaceMcpServer;
   readonly locked: boolean;
   readonly busy: boolean;
+  readonly connection: ReactNode;
   readonly onToggle: (next: boolean) => void;
   readonly onBlock: (tool: string, blocked: boolean) => void;
 }) {
@@ -291,6 +316,7 @@ function ServerRow({
             {t(MCP_LEFT_OUT_MESSAGE[server.session_left_out])}
           </Text>
         ) : null}
+        {connection}
         <AgentWorkspaceMcpTools
           server={server}
           locked={locked}

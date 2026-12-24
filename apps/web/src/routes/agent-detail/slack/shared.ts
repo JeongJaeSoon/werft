@@ -11,8 +11,14 @@ export type Binding =
 type BindingInput = components["schemas"]["PutSlackBindingRequest"];
 export type BindingChange = {
   readonly body: BindingInput;
-  readonly kind: "reaction" | "home" | "connect" | "report" | "listen";
-  /** On a select's change: the row and its name, to say which one was refused. */
+  readonly kind:
+    | "reaction"
+    | "home"
+    | "connect"
+    | "report"
+    | "listen"
+    | "account";
+  /** On a change made in a row: the row and its name, to say which one was refused. */
   readonly row?: { readonly id: string; readonly name: string };
 };
 

@@ -44,6 +44,14 @@ export const putSlackBindingRequestSchema = z
     listen: bindingListenSchema.optional(),
     m1_judgments_per_hour: m1JudgmentsPerHourSchema.optional(),
     report_mode: reportModeChoiceSchema.nullable().optional(),
+    /**
+     * Whether the channel's MCP calls may use the agent's own account, set for
+     * this channel alone. Missing keeps the channel's; one never set follows
+     * the agent's `agent_account_public_channels`. On is refused for the DM
+     * binding, for a channel another organization shares, for one with a guest
+     * in it, and where Slack cannot say either.
+     */
+    agent_account: z.boolean().optional(),
     home: z.boolean().default(false),
     ceiling: surfaceCeilingSchema.optional(),
     /**
@@ -69,6 +77,13 @@ export const putSlackBindingRequestSchema = z
         code: "custom",
         path: ["home"],
         message: "a dm binding is never home",
+      });
+    }
+    if (request.agent_account === true && request.channel_id === null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["agent_account"],
+        message: "the agent's account is turned on per channel, never for dms",
       });
     }
   });
@@ -186,6 +201,14 @@ export const SLACK_BINDING_MESSAGES = {
   alreadyStopped:
     "이 채널의 에이전트는 이미 긴급 정지돼 있어요. 다시 켜려면 이유를 적고 켜세요",
   reasonRequired: "긴급 정지된 채널을 다시 켜려면 이유를 적어야 해요",
+  agentAccountExternal:
+    "외부 조직과 공유한 채널에서는 에이전트 계정을 켤 수 없어요",
+  agentAccountSharingUnknown:
+    "Slack이 이 채널의 외부 공유 여부를 알려주지 않아 에이전트 계정을 켜지 않았어요. 잠시 뒤 다시 시도하세요",
+  agentAccountGuest:
+    "게스트나 다른 조직 사람이 있는 채널에서는 에이전트 계정을 켤 수 없어요",
+  agentAccountGuestUnknown:
+    "Slack에서 이 채널에 게스트나 다른 조직 사람이 있는지 확인하지 못해 에이전트 계정을 켜지 않았어요. 잠시 뒤 다시 시도하세요",
 } as const;
 /** The `details.reason_code` sent with each of those messages. */
 export const SLACK_BINDING_REASON_CODES = {
@@ -200,6 +223,10 @@ export const SLACK_BINDING_REASON_CODES = {
   notChannel: "not_channel",
   alreadyStopped: "already_emergency_stopped",
   reasonRequired: "reason_required",
+  agentAccountExternal: "agent_account_external_shared",
+  agentAccountSharingUnknown: "sharing_unknown",
+  agentAccountGuest: "guest_in_channel",
+  agentAccountGuestUnknown: "guest_unknown",
 } as const satisfies Record<keyof typeof SLACK_BINDING_MESSAGES, string>;
 
 export type PutSlackBindingRequest = z.infer<

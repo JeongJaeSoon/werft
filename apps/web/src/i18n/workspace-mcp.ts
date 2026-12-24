@@ -62,6 +62,8 @@ export const workspaceMcpKo = {
   "workspaceMcp.disconnectTitle": "{name} 연결 끊기",
   "workspaceMcp.disconnectConsequence":
     "저장한 token을 지우고 인가 서버에 철회를 요청합니다. 이 서버를 쓰는 에이전트의 다음 호출은 거절됩니다. 다시 쓰려면 다시 연결하세요.",
+  "workspaceMcp.disconnectTokenConsequence":
+    "저장한 token을 Werft에서 지웁니다. 그 서비스에서는 token이 계속 유효하니, 더 쓰지 않으면 거기에서 폐기하세요. 이 서버를 쓰는 에이전트의 다음 호출은 거절됩니다. 다시 쓰려면 다시 연결하세요.",
   "workspaceMcp.disconnected": "{name}의 연결을 끊었습니다.",
   "workspaceMcp.disconnectedNotRevoked":
     "{name}의 연결을 끊었습니다. 인가 서버가 token 철회를 받아들이지 않았으니, 그 서비스의 연결된 앱 설정에서 권한을 직접 지우세요.",
@@ -308,6 +310,47 @@ export const workspaceMcpKo = {
     "에이전트에서는 도구를 허용으로 넓힐 수 없습니다. 막기만 더할 수 있습니다.",
   "agentWorkspaceMcp.error.tool_unknown":
     "서버의 도구 목록에 없는 도구입니다. 새로고침하세요.",
+  "agentAccountChannels.title": "에이전트 계정을 쓰는 채널",
+  "agentAccountChannels.label": "모든 공개 채널에서 에이전트 계정 사용",
+  "agentAccountChannels.hint":
+    "켜면 봇이 들어간 공개 채널의 MCP 호출이 에이전트 계정으로 나갑니다. 나중에 들어가는 공개 채널도 포함됩니다. 외부 조직과 공유한 채널, 게스트나 다른 조직 사람이 있거나 있는지 확인하지 못한 채널에서는 쓰지 않습니다. 채널마다 Slack 탭에서 따로 켜고 끕니다.",
+  "agentAccountChannels.on": "켜짐",
+  "agentAccountChannels.off": "꺼짐",
+  "agentAccountChannels.saved": "에이전트 계정을 쓰는 채널을 저장했습니다.",
+  "agentMcpConnection.title": "에이전트 계정",
+  "agentMcpConnection.use":
+    "에이전트 계정을 켠 채널의 호출은 이 계정으로 나갑니다. DM과, 나만 보거나 담당 팀만 보는 웹 세션은 말을 보탠 사람이 모두 담당 팀, 에이전트 관리자, 워크스페이스 어드민일 때만 이 계정을 씁니다. 나머지는 워크스페이스 연결로 나갑니다.",
+  "agentMcpConnection.notTaken":
+    "이 서버는 에이전트 계정을 받지 않습니다. 워크스페이스 어드민이 서버 설정에서 정합니다.",
+  "agentMcpConnection.noToolsYet":
+    "아직은 워크스페이스 연결이 있어야 도구가 보입니다. 워크스페이스 어드민에게 워크스페이스 연결을 요청하세요.",
+  "agentMcpConnection.noToolsWorkspaceOff":
+    "아직은 워크스페이스 연결로만 도구 목록을 읽습니다. 이 서버는 워크스페이스 연결을 받지 않아 도구가 나오지 않습니다.",
+  "agentMcpConnection.connectedBy": "{name}이(가) 연결함",
+  "agentMcpConnection.signIn": "내 계정으로 로그인",
+  "agentMcpConnection.signInFor": "{name}의 에이전트 계정을 내 계정으로 로그인",
+  "agentMcpConnection.signInTitle":
+    "{name}의 에이전트 계정을 내 계정으로 연결할까요?",
+  "agentMcpConnection.signInConsequence":
+    "에이전트 계정을 쓰는 모든 호출이 내 계정으로 나갑니다. 상대 서비스에는 내가 한 일로 남습니다. 에이전트용 계정이 따로 있으면 그 계정의 token을 넣으세요.",
+  "agentMcpConnection.token": "에이전트 token 넣기",
+  "agentMcpConnection.tokenFor": "{name}에 에이전트 token 넣기",
+  "agentMcpConnection.tokenTitle": "{name}의 에이전트 token",
+  "agentMcpConnection.tokenBody":
+    "이 에이전트만 쓰는 token입니다. 워크스페이스 연결은 그대로입니다.",
+  "agentMcpConnection.tokenSaved": "{name}에 에이전트 token을 넣었습니다.",
+  "agentMcpConnection.connected": "{name}에 에이전트 계정을 연결했습니다.",
+  "agentMcpConnection.disconnect": "에이전트 계정 끊기",
+  "agentMcpConnection.disconnectFor": "{name}의 에이전트 계정 끊기",
+  "agentMcpConnection.disconnectTitle": "{name}의 에이전트 계정 끊기",
+  "agentMcpConnection.disconnectConsequence":
+    "이 에이전트의 token을 지우고 인가 서버에 철회를 요청합니다. 워크스페이스 연결은 그대로입니다.",
+  "agentMcpConnection.disconnectTokenConsequence":
+    "이 에이전트의 token을 Werft에서 지웁니다. 그 서비스에서는 token이 계속 유효하니, 더 쓰지 않으면 거기에서 폐기하세요. 워크스페이스 연결은 그대로입니다.",
+  "agentMcpConnection.disconnected": "{name}의 에이전트 계정을 끊었습니다.",
+  "agentMcpConnection.disconnectedNotRevoked":
+    "{name}의 에이전트 계정을 끊었습니다. 인가 서버가 token 철회를 받아들이지 않았으니, 그 서비스의 연결된 앱 설정에서 권한을 직접 지우세요.",
+  "agentMcpConnection.callbackBack": "에이전트로 돌아가기",
 } as const;
 
 export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
@@ -374,6 +417,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.disconnectTitle": "Disconnect {name}",
   "workspaceMcp.disconnectConsequence":
     "Deletes the stored tokens and asks the authorization server to revoke them. Agents using this server are refused at their next call. Connect again to use it.",
+  "workspaceMcp.disconnectTokenConsequence":
+    "Deletes the stored token from Werft. The token stays valid at that service, so revoke it there if you no longer need it. Agents using this server are refused at their next call. Connect again to use it.",
   "workspaceMcp.disconnected": "Disconnected {name}.",
   "workspaceMcp.disconnectedNotRevoked":
     "Disconnected {name}. The authorization server did not accept the revocation; remove the access in that service's connected apps.",
@@ -623,6 +668,52 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "An agent cannot widen a tool to allowed; it can only add blocks.",
   "agentWorkspaceMcp.error.tool_unknown":
     "That tool is not in the server's tool list. Reload.",
+  "agentAccountChannels.title": "Channels that use the agent's account",
+  "agentAccountChannels.label":
+    "Use the agent's account in all public channels",
+  "agentAccountChannels.hint":
+    "When on, MCP calls in public channels the bot is in go out as the agent's account, including public channels it joins later. It isn't used in channels shared with another organization, or where a guest or someone from another organization is present or Slack can't say whether one is. Turn single channels on or off in the Slack tab.",
+  "agentAccountChannels.on": "On",
+  "agentAccountChannels.off": "Off",
+  "agentAccountChannels.saved":
+    "Saved the channels that use the agent's account.",
+  "agentMcpConnection.title": "Agent's own account",
+  "agentMcpConnection.use":
+    "Calls from channels with the agent account on go out on this account. DMs, and web sessions only you or the responsible team sees, use it only while everyone who had a say is on the responsible team, an admin of the agent or a workspace admin. The rest use the workspace connection.",
+  "agentMcpConnection.notTaken":
+    "This server does not take an agent account. A workspace admin decides that in the server's settings.",
+  "agentMcpConnection.noToolsYet":
+    "For now, tools appear only once the workspace is connected. Ask a workspace admin to connect the workspace.",
+  "agentMcpConnection.noToolsWorkspaceOff":
+    "For now, the tool list is read only with the workspace's connection. This server does not take one, so no tools appear.",
+  "agentMcpConnection.connectedBy": "Connected by {name}",
+  "agentMcpConnection.signIn": "Sign in as me",
+  "agentMcpConnection.signInFor":
+    "Sign in as me for the agent account of {name}",
+  "agentMcpConnection.signInTitle":
+    "Connect the agent account of {name} with your own account?",
+  "agentMcpConnection.signInConsequence":
+    "Every call that uses the agent account goes out as you, and the service records it as your doing. If the agent has an account of its own, put in that account's token instead.",
+  "agentMcpConnection.token": "Put in agent token",
+  "agentMcpConnection.tokenFor": "Put in an agent token for {name}",
+  "agentMcpConnection.tokenTitle": "Agent token for {name}",
+  "agentMcpConnection.tokenBody":
+    "A token for this agent alone. The workspace connection stays as it is.",
+  "agentMcpConnection.tokenSaved": "Put in the agent token for {name}.",
+  "agentMcpConnection.connected": "Connected an agent account to {name}.",
+  "agentMcpConnection.disconnect": "Disconnect agent account",
+  "agentMcpConnection.disconnectFor": "Disconnect the agent account of {name}",
+  "agentMcpConnection.disconnectTitle":
+    "Disconnect the agent account of {name}",
+  "agentMcpConnection.disconnectConsequence":
+    "Deletes this agent's tokens and asks the authorization server to revoke them. The workspace connection stays as it is.",
+  "agentMcpConnection.disconnectTokenConsequence":
+    "Deletes this agent's token from Werft. The token stays valid at that service, so revoke it there if you no longer need it. The workspace connection stays as it is.",
+  "agentMcpConnection.disconnected":
+    "Disconnected the agent account of {name}.",
+  "agentMcpConnection.disconnectedNotRevoked":
+    "Disconnected the agent account of {name}. The authorization server did not accept the revocation; remove the access in that service's connected apps.",
+  "agentMcpConnection.callbackBack": "Back to the agent",
 };
 
 export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
@@ -688,6 +779,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.disconnectTitle": "{name} の接続を切る",
   "workspaceMcp.disconnectConsequence":
     "保存した token を削除し、認可サーバーに失効を依頼します。このサーバーを使うエージェントの次の呼び出しは拒否されます。使うには再接続してください。",
+  "workspaceMcp.disconnectTokenConsequence":
+    "保存した token を Werft から削除します。そのサービスでは token が有効なままなので、もう使わない場合はそちらで失効させてください。このサーバーを使うエージェントの次の呼び出しは拒否されます。使うには再接続してください。",
   "workspaceMcp.disconnected": "{name} の接続を切りました。",
   "workspaceMcp.disconnectedNotRevoked":
     "{name} の接続を切りました。認可サーバーが token の失効を受け付けなかったため、そのサービスの連携アプリ設定で権限を直接削除してください。",
@@ -939,4 +1032,52 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "エージェントではツールを許可に広げられません。ブロックを足すことだけができます。",
   "agentWorkspaceMcp.error.tool_unknown":
     "サーバーのツール一覧にないツールです。再読み込みしてください。",
+  "agentAccountChannels.title": "エージェントのアカウントを使うチャンネル",
+  "agentAccountChannels.label":
+    "すべての公開チャンネルでエージェントのアカウントを使用",
+  "agentAccountChannels.hint":
+    "オンにすると、ボットが参加している公開チャンネルの MCP 呼び出しがエージェントのアカウントで行われます。後から参加する公開チャンネルも含まれます。外部の組織と共有しているチャンネル、ゲストか他の組織の人がいるチャンネル、その有無を確認できないチャンネルでは使いません。チャンネルごとのオン・オフは Slack タブで切り替えます。",
+  "agentAccountChannels.on": "オン",
+  "agentAccountChannels.off": "オフ",
+  "agentAccountChannels.saved":
+    "エージェントのアカウントを使うチャンネルを保存しました。",
+  "agentMcpConnection.title": "エージェントのアカウント",
+  "agentMcpConnection.use":
+    "エージェントのアカウントをオンにしたチャンネルの呼び出しは、このアカウントで送られます。DM と、自分だけまたは担当チームだけが見る Web セッションでは、発言した人が全員、担当チーム、エージェントの管理者、ワークスペースのアドミンのいずれかであるときだけ、このアカウントを使います。それ以外はワークスペースの接続を使います。",
+  "agentMcpConnection.notTaken":
+    "このサーバーはエージェントのアカウントを受け付けません。ワークスペースのアドミンがサーバーの設定で決めます。",
+  "agentMcpConnection.noToolsYet":
+    "今のところ、ツールはワークスペースの接続があるときだけ表示されます。ワークスペースのアドミンにワークスペースの接続を依頼してください。",
+  "agentMcpConnection.noToolsWorkspaceOff":
+    "今のところ、ツール一覧はワークスペースの接続でのみ読みます。このサーバーはワークスペースの接続を受け付けないため、ツールは表示されません。",
+  "agentMcpConnection.connectedBy": "{name} が接続",
+  "agentMcpConnection.signIn": "自分のアカウントでログイン",
+  "agentMcpConnection.signInFor":
+    "{name} のエージェントのアカウントに自分のアカウントでログイン",
+  "agentMcpConnection.signInTitle":
+    "{name} のエージェントのアカウントを自分のアカウントで接続しますか?",
+  "agentMcpConnection.signInConsequence":
+    "エージェントのアカウントを使うすべての呼び出しが自分のアカウントで送られ、相手のサービスには自分の操作として残ります。エージェント用のアカウントがある場合は、そのアカウントの token を入れてください。",
+  "agentMcpConnection.token": "エージェントの token を入れる",
+  "agentMcpConnection.tokenFor": "{name} にエージェントの token を入れる",
+  "agentMcpConnection.tokenTitle": "{name} のエージェントの token",
+  "agentMcpConnection.tokenBody":
+    "このエージェントだけが使う token です。ワークスペースの接続はそのままです。",
+  "agentMcpConnection.tokenSaved":
+    "{name} にエージェントの token を入れました。",
+  "agentMcpConnection.connected":
+    "{name} にエージェントのアカウントを接続しました。",
+  "agentMcpConnection.disconnect": "エージェントのアカウントを切断",
+  "agentMcpConnection.disconnectFor": "{name} のエージェントのアカウントを切断",
+  "agentMcpConnection.disconnectTitle":
+    "{name} のエージェントのアカウントを切断",
+  "agentMcpConnection.disconnectConsequence":
+    "このエージェントの token を削除し、認可サーバーに失効を依頼します。ワークスペースの接続はそのままです。",
+  "agentMcpConnection.disconnectTokenConsequence":
+    "このエージェントの token を Werft から削除します。そのサービスでは token が有効なままなので、もう使わない場合はそちらで失効させてください。ワークスペースの接続はそのままです。",
+  "agentMcpConnection.disconnected":
+    "{name} のエージェントのアカウントを切断しました。",
+  "agentMcpConnection.disconnectedNotRevoked":
+    "{name} のエージェントのアカウントを切断しました。認可サーバーが token の失効を受け付けなかったため、そのサービスの連携アプリ設定で権限を直接削除してください。",
+  "agentMcpConnection.callbackBack": "エージェントに戻る",
 };
