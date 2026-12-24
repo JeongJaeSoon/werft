@@ -117,6 +117,7 @@ export function createPushSender(deps: {
     const { grant, headers } = allowed;
     const { id, defaultBranch } = await grant.api.getRepository();
     if (branch === defaultBranch) return refuse("default_branch");
+    let runStarting = false;
     const pushed = await deps.pusher.push({
       ...push,
       ...(expectations.length === 0
@@ -133,8 +134,8 @@ export function createPushSender(deps: {
       headers,
       stillAllowed: async () => {
         if (!(await push.stillAllowed())) return false;
-        await deps.branches.markPushed(id, branch);
-        return true;
+        runStarting = !(await deps.branches.markPushed(id, branch));
+        return !runStarting;
       },
     });
     if (pushed.status === "pushed") {
@@ -171,6 +172,7 @@ export function createPushSender(deps: {
         ? {}
         : { mismatches: pushed.mismatches }),
       ...(pushed.files === undefined ? {} : { files: pushed.files }),
+      ...(runStarting ? { runStarting } : {}),
     };
   }
 

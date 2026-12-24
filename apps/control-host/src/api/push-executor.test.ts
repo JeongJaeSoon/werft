@@ -235,7 +235,7 @@ async function run(
     store,
     catalog,
     gate,
-    branches: { markPushed: async () => {} },
+    branches: { markPushed: async () => true },
     bundles: {
       async spoolPushBundles({ directory }) {
         const files: string[] = [];

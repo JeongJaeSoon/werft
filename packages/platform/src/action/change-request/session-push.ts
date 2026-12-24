@@ -439,6 +439,9 @@ function refRefusal({ ref, commit }: PushCommand): string | undefined {
 /** Why a push failed, in one line of the client's output. */
 function reasonOf(outcome: Extract<PushOutcome, { state: "failed" }>): string {
   const { refusal, reasonCode, mismatches = [], files = [] } = outcome;
+  if (outcome.runStarting) {
+    return "a workflow run was just started on this branch, so it takes no push for a minute; push it again after that";
+  }
   if (refusal === "non_fast_forward") {
     return "the remote branch has commits this push does not build on, and the platform never force-pushes; fetch the branch, build on it and push again";
   }

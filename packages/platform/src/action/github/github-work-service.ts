@@ -199,7 +199,14 @@ export function createGitHubWorkService(deps: {
           "GITHUB_REFUSED",
           error.message,
           undefined,
-          { reason_code: error.reasonCode, receipt_id: error.receiptId },
+          {
+            reason_code: error.reasonCode,
+            receipt_id: error.receiptId,
+            // A tool's answer has the details alone.
+            ...(error.reasonCode === "pushed_ref_refused"
+              ? { hint: error.message }
+              : {}),
+          },
         );
       }
       if (error instanceof GitHubUnavailableError) {

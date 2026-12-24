@@ -7,10 +7,10 @@
 export interface AgentPushedBranches {
   /**
    * Records the branch ahead of the send, so that a push whose end is not
-   * known counts too. Rejects while a run is being started on it, or when it
-   * cannot be recorded: the push then does not go.
+   * known counts too. False while a run is being started on it: the push then
+   * does not go.
    */
-  markPushed(githubRepositoryId: number, branch: string): Promise<void>;
+  markPushed(githubRepositoryId: number, branch: string): Promise<boolean>;
   /**
    * False when an agent has ever pushed to the branch. True keeps a push off
    * it for a moment, so that none comes between this answer and the run.

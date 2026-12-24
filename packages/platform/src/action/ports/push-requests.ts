@@ -283,6 +283,8 @@ export type PushOutcome =
       mismatches?: AttributionMismatchDetail[];
       /** `internal_registry_address` only: paths, never their lines. */
       files?: string[];
+      /** `push_failed` only: a workflow run was being started on the branch. */
+      runStarting?: true;
       /** Set once the remote is known, so the receipt can name it. */
       remoteUrl?: string;
       remoteRef?: string;

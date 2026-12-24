@@ -1119,6 +1119,23 @@ describe("a session under the agent's settings", () => {
     });
   });
 
+  test("a workflow refused for its branch tells the agent why and who can start it", async () => {
+    const h = under({ github: github({ actions: true }) });
+    h.control.gateRefusal = "pushed_ref_refused";
+    for (const [tool, args] of [
+      ["dispatch_workflow", { workflow: "ci.yml", ref: "release/1" }],
+      ["rerun_workflow", { run_id: 7 }],
+    ] as const) {
+      const { details } = payload(await h.call(tool, args)).body.refusal;
+      expect(details).toMatchObject({
+        reason_code: "pushed_ref_refused",
+        hint: expect.stringMatching(
+          /^An agent has pushed to this branch.*ask a person to start it on GitHub$/,
+        ),
+      });
+    }
+  });
+
   test("submit_review cleans the body, and a moved head is a stale_commit refusal with no review sent", async () => {
     const h = under({ github: github({ review: true }) });
     const ok = payload(

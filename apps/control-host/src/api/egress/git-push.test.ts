@@ -275,7 +275,7 @@ async function session(
   const branches = {
     markPushed: async (repository: number, branch: string) => {
       if (settings.unrecorded) throw new Error("down");
-      await pushedBranches.markPushed(repository, branch);
+      return await pushedBranches.markPushed(repository, branch);
     },
   };
   const attributions = {
@@ -1404,7 +1404,7 @@ describe("[보안] a session's own git push", () => {
       await own.commit({ "a.txt": "a\n" });
       const push = () => own.gitPush("HEAD:refs/heads/release/one");
       await own.grantRun("release/one");
-      expect((await push()).said).toContain("could not be checked");
+      expect((await push()).said).toContain("takes no push for a minute");
       expect(own.sentTo()).toEqual([]);
       // Another branch is not kept waiting.
       expect((await own.gitPush("HEAD:refs/heads/release/two")).code).toBe(0);

@@ -34,9 +34,7 @@ export function createPostgresAgentPushedBranches(
           setWhere: sql`${runStartsBefore} IS NULL OR ${runStartsBefore} < now()`,
         })
         .returning({ branch });
-      if (marked.length === 0) {
-        throw new Error("A workflow run is being started on the branch");
-      }
+      return marked.length > 0;
     },
 
     async holdForRun(repository, name) {

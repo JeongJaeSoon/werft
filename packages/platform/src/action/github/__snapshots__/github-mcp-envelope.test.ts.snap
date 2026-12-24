@@ -2332,7 +2332,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "workflow",
     },
-    "description": "Dispatch an allow-listed workflow on a branch. \`inputs\` go to GitHub only.",
+    "description": "Dispatch an allow-listed workflow on a branch no agent has pushed to. \`inputs\` go to GitHub only.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,

@@ -33,23 +33,21 @@ describe("[보안] the branches agents have pushed to", () => {
   test("a branch a run may be starting on takes no push for a minute, and more runs", async () => {
     expect(await branches.holdForRun(3, "main")).toBe(true);
     expect(await branches.holdForRun(3, "main")).toBe(true);
-    await expect(branches.markPushed(3, "main")).rejects.toThrow(
-      "being started",
-    );
+    expect(await branches.markPushed(3, "main")).toBe(false);
     const { rows } = await client.query<{ left: number }>(
       "SELECT extract(epoch FROM run_starts_before - now())::float8 AS left FROM agent_pushed_branches WHERE github_repository_id = 3",
     );
     expect(rows[0]?.left).toBeGreaterThan(50);
     expect(rows[0]?.left).toBeLessThanOrEqual(60);
     await runHasStarted();
-    await branches.markPushed(3, "main");
+    expect(await branches.markPushed(3, "main")).toBe(true);
     expect(await branches.holdForRun(3, "main")).toBe(false);
   });
 
   test("a push already on record is not kept from another by a run that was refused", async () => {
     await branches.markPushed(4, "topic");
     expect(await branches.holdForRun(4, "topic")).toBe(false);
-    await branches.markPushed(4, "topic");
+    expect(await branches.markPushed(4, "topic")).toBe(true);
   });
 
   test("the record names no session, release or agent it could go with", async () => {
