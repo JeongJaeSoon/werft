@@ -65,7 +65,7 @@ export function OverviewTab({ detail }: { readonly detail: AgentDetail }) {
     <>
       <Figures agentId={agent.id} />
       <div className="grid grid-cols-1 items-start gap-8 @3xl:grid-cols-2">
-        <RecentSessions agentId={agent.id} />
+        <NewestSessions agentId={agent.id} />
         <div className="flex min-w-0 flex-col gap-8">
           <People agent={agent} />
           <Connections agentId={agent.id} />
@@ -236,7 +236,7 @@ function Figure({
 }
 
 /** The newest sessions created for this agent that the reader can see. */
-function RecentSessions({ agentId }: { readonly agentId: string }) {
+function NewestSessions({ agentId }: { readonly agentId: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const sessions = useQuery(agentSessionsQuery(client, agentId));
