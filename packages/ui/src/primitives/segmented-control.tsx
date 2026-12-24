@@ -33,13 +33,17 @@ const segmentTrackClassName =
   // the 32px control height.
   "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-control bg-segment-track p-0.5 data-stacked:flex-col data-stacked:flex-nowrap data-stacked:items-stretch";
 
-/** Stacks the track's items when its own line breaks them, and only then. */
+/**
+ * Stacks the track's items when its own line breaks them, and only then. A
+ * hidden track has no lines to read; showing it resizes it, which asks again.
+ */
 function stackWhenBroken(track: HTMLElement): void {
   delete track.dataset.stacked;
   const items = Array.from(track.children) as HTMLElement[];
   const first = items[0];
   if (
     first &&
+    first.offsetHeight > 0 &&
     items.some((item) => item.offsetTop >= first.offsetTop + first.offsetHeight)
   ) {
     track.dataset.stacked = "";
