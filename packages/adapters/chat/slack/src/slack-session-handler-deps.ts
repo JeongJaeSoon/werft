@@ -21,7 +21,12 @@ import type {
 } from "@werft-ai/platform";
 import type { SlackAudience } from "./slack-audience.ts";
 import type { BotTalkDeps } from "./slack-bot-talk.ts";
-import type { SlackBotApi, SlackThreadApi } from "./slack-config-api.ts";
+import type { SlackCodeChannelApi } from "./slack-code-channel-trial.ts";
+import type {
+  SlackBotApi,
+  SlackBotSender,
+  SlackThreadApi,
+} from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import type { QuestionReplyDeps } from "./slack-question-reply.ts";
@@ -97,7 +102,9 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
     releaseId: string,
   ): Promise<ReleaseStartRefusal | null>;
   /** `threadReplies`: the replies a stop left unheard, read again. */
-  slack: SlackBotApi & SlackThreadApi;
+  slack: SlackBotApi &
+    SlackThreadApi &
+    Partial<SlackCodeChannelApi & Pick<SlackBotSender, "postMessage">>;
   /** Whether a channel's posts and a person's may be held at all. */
   audience: Pick<SlackAudience, "unheardReason" | "channelSharing">;
   /** The app's bot token from the secret store; null when it has none. */

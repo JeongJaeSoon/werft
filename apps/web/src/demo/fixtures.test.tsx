@@ -231,6 +231,7 @@ describe("데모 픽스처", () => {
       "/operations",
       "/operations/tools",
       "/operations/limits",
+      "/operations/model-calls",
       "/operations/usage",
     ]) {
       cleanup();
@@ -293,10 +294,14 @@ describe("데모 픽스처", () => {
     expect(screen.getByRole("link", { name: /세션에서 보기/ })).toBeDefined();
   });
 
-  test("설정 > 로그인은 녹화한 최대 수명으로 그려지고 불러오지 못했다는 안내가 없다", async () => {
+  test("설정 > 로그인은 녹화한 유효 기간으로 그려지고 불러오지 못했다는 안내가 없다", async () => {
     const routes = demoRoutes();
     const { api } = renderAt("/settings/workspace/login", routes);
-    await screen.findByText("로그인·API 키 최대 수명", {}, { timeout: 10000 });
+    await screen.findByRole(
+      "heading",
+      { name: "로그인·API 키 유효 기간" },
+      { timeout: 10000 },
+    );
     await untilQuiet(api.calls);
     expect(
       screen.queryByText("불러오지 못했습니다", { exact: false }),

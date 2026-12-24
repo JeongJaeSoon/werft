@@ -79,7 +79,12 @@ import {
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
-import { SessionTaskClosing } from "./session-task.tsx";
+import {
+  SessionTaskClosed,
+  SessionTaskNotice,
+  SessionTaskRules,
+} from "./session-task.tsx";
+import { useSessionWatching } from "./session-watching.tsx";
 
 export function loadError(error: unknown, onRetry: () => void) {
   if (isApiError(error, "FORBIDDEN")) {
@@ -512,7 +517,7 @@ function AgentFilter({
                 t(
                   agents.isPending
                     ? "sessionList.unknown"
-                    : "sessionList.agentHidden",
+                    : "session.agent.hidden",
                 ),
               ] as const,
             ]
@@ -746,6 +751,7 @@ export function SessionDetailScreen() {
   const unavailable = useUnavailable();
   const agentStop = useAgentStopOnSession(id);
   const budgetZero = useBudgetZeroOnSession(id);
+  const watching = useSessionWatching(id);
   // Interrupting is not among them: whoever may write may also stop a turn.
   const session = useSession(id).data;
   const why = useControlReason(session);
@@ -788,9 +794,12 @@ export function SessionDetailScreen() {
             {agentStop.notice}
             {budgetZero.notice}
             {session ? <AdminStopNotice session={session} /> : null}
-            {session ? <SessionTaskClosing session={session} /> : null}
+            {session ? <SessionTaskNotice session={session} /> : null}
           </>
         )}
+        info={(session) => <SessionTaskRules session={session} />}
+        finishedNote={(session) => <SessionTaskClosed session={session} />}
+        watching={watching}
         shareAction={(session, share) => (
           <SessionShareAction session={session} share={share} />
         )}

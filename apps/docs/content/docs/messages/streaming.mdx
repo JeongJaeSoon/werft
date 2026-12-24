@@ -3,36 +3,11 @@ title: "이벤트 스트리밍 받기"
 description: SSE로 세션 이벤트를 구독하고 텍스트·도구 결과를 추출하며, 끊김 시 Last-Event-ID로 이어 받습니다.
 ---
 
-이 문서에서는 SDK·HTTP API 개발자가 SSE(`GET /v1/sessions/{id}/events`, scope `sessions:read`)로 세션 이벤트를 실시간 구독하고, 연결이 끊겼을 때 `Last-Event-ID`로 이어 받는 방법을 설명한다.
+이 문서에서는 HTTP API 개발자가 SSE(`GET /v1/sessions/{id}/events`, scope `sessions:read`)로 세션 이벤트를 실시간 구독하고, 연결이 끊겼을 때 `Last-Event-ID`로 이어 받는 방법을 설명한다.
 
-스트림은 저장된 이벤트를 처음부터 재생한 뒤 새 이벤트를 이어 보내며, 15초마다 keepalive를 보내므로 정상 상태에서는 닫히지 않는다. 아래 예제는 [메시지 보내기](/messages/send)의 세션(`sessionId`·`SID`)에 5초 동안 연결한다(SDK는 `signal`·`stream.close()`, curl은 `--max-time`으로 종료).
+스트림은 저장된 이벤트를 처음부터 재생한 뒤 새 이벤트를 이어 보내며, 15초마다 keepalive를 보내므로 정상 상태에서는 닫히지 않는다. 아래 예제는 [메시지 보내기](/messages/send)의 세션(`SID`)에 5초 동안 연결한다(`--max-time`으로 종료).
 
 ## 1. 이벤트 스트림 구독하기
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { AbortedError, type SessionEvent } from "@werft-ai/sdk";
-
-const seen: SessionEvent[] = [];
-const stream = werft.sessions.events.stream(sessionId, {
-  signal: AbortSignal.timeout(5_000),
-});
-try {
-  for await (const event of stream) seen.push(event);
-} catch (error) {
-  if (!(error instanceof AbortedError)) throw error;
-}
-const counts = new Map<string, number>();
-for (const event of seen) counts.set(event.kind, (counts.get(event.kind) ?? 0) + 1);
-console.log(counts);
-```
-
-SDK 이벤트 객체는 `id`·`turn_id`·`attempt_id`·`occurred_at`·`kind`(SSE `event`)·`payload`(안쪽 `data`)를 갖는다.
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" -H "Authorization: Bearer $KEY" \
@@ -41,9 +16,6 @@ grep '^event:' events.txt | sort | uniq -c
 ```
 
 레퍼런스: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
-
-</Tab>
-</Tabs>
 
 각 프레임은 `event:`, `data:`(JSON: `schema_version`·`session_id`·`turn_id`·`attempt_id`·`occurred_at`·안쪽 `data`), `id:` 세 줄로 구성된다.
 
@@ -62,24 +34,6 @@ grep '^event:' events.txt | sort | uniq -c
 
 ## 2. 텍스트와 도구 결과 추출하기
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-for (const event of seen) {
-  if (event.kind === "assistant")
-    console.log((event.payload as { text?: string }).text);
-  if (event.kind === "tool_result") {
-    const result = (event.payload as { tool_result?: { is_error?: boolean } })
-      .tool_result;
-    console.log({ is_error: result?.is_error });
-  }
-}
-```
-
-</Tab>
-<Tab>
-
 ```bash
 awk '/^event: assistant/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -r '.data.text // empty'
@@ -87,34 +41,11 @@ awk '/^event: tool_result/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -c '.data.tool_result | {is_error}'
 ```
 
-</Tab>
-</Tabs>
-
 턴 종료 여부는 이벤트가 아니라 턴 `status`로 판정하고([메시지 보내기](/messages/send)), 작업 달성 여부는 `assistant`와 `tool_result` 내용으로 확인한다.
 
 ## 3. 끊긴 뒤 `Last-Event-ID`로 이어 받기
 
-마지막으로 받은 이벤트 `id`를 넘기면 그다음 이벤트부터 중복 없이 이어 받는다. SDK는 연결이 끊기면 `stream.lastEventId`로 자동 재연결한다.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const more = werft.sessions.events.stream(sessionId, {
-  lastEventId: stream.lastEventId,
-  signal: AbortSignal.timeout(3_000),
-});
-let count = 0;
-try {
-  for await (const _event of more) count++;
-} catch (error) {
-  if (!(error instanceof AbortedError)) throw error;
-}
-console.log(count);
-```
-
-</Tab>
-<Tab>
+마지막으로 받은 이벤트 `id`를 넘기면 그다음 이벤트부터 중복 없이 이어 받는다.
 
 ```bash
 LAST=$(awk '/^id: / { id = $2 } END { sub(/\r$/, "", id); print id }' events.txt)
@@ -122,9 +53,6 @@ curl -sSN --max-time 3 "$API/v1/sessions/$SID/events" \
   -H "Authorization: Bearer $KEY" -H "Last-Event-ID: $LAST" > more.txt || true
 grep -c '^event:' more.txt || true
 ```
-
-</Tab>
-</Tabs>
 
 | 응답 | 원인 및 조치 |
 | --- | --- |

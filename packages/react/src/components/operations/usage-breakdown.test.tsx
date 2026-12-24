@@ -111,7 +111,9 @@ describe("나눠 보기 카드", () => {
     const rest = within(table)
       .getByText("나머지 2개")
       .closest('[role="row"]') as HTMLElement;
-    expect(within(rest).getByText("비용 $179.00 · 전체의 17.9%")).toBeTruthy();
+    expect(
+      within(rest).getByText("비용 $179.00 · 전체의 17.9% · 세션 2 · 토큰 2K"),
+    ).toBeTruthy();
     expect(
       within(rest).getByRole("button", { name: "모두 보기" }),
     ).toBeTruthy();
@@ -164,7 +166,9 @@ describe("나눠 보기 카드", () => {
       .getByText("나머지 2개")
       .closest('[role="row"]') as HTMLElement;
     // ($179 + $11) of ($1,000 + $100).
-    expect(within(rest).getByText("비용 $190.00 · 전체의 17.3%")).toBeTruthy();
+    expect(
+      within(rest).getByText("비용 $190.00 · 전체의 17.3% · 세션 2 · 토큰 2K"),
+    ).toBeTruthy();
     expect(within(rest).getByText("그 가운데 대화 $11.00")).toBeTruthy();
     expect(within(rest).getByText("$11.00")).toBeTruthy();
   });
@@ -273,11 +277,11 @@ describe("나눠 보기 카드", () => {
     expect(foldBreakdown(all, true, false).rest?.count).toBe(20);
   });
 
-  test("휴대폰 줄 꼴: 이름 아래 비용과 세션 한 줄", () => {
+  test("휴대폰 줄 꼴: 이름 아래 비용, 세션, 토큰 한 줄", () => {
     const { getByRole } = card(limited(3));
     const table = getByRole("table", { name: "에이전트 나눠 보기" });
     const first = within(table).getAllByRole("row")[1] as HTMLElement;
-    const line = within(first).getByText("비용 $100.00 · 세션 1");
+    const line = within(first).getByText("비용 $100.00 · 세션 1 · 토큰 1K");
     expect(line.className).toContain("hidden");
     expect(line.className).toContain("[@container(width<460px)]:block");
   });

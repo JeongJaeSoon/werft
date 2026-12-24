@@ -4,6 +4,7 @@ import { createAdmission, createWaitRoom } from "./admission.ts";
 import { unchecked } from "./connection-request.ts";
 import { withDeadline } from "./deadline.ts";
 import { reportTokenOf } from "./denial-report.ts";
+import { ECHOED_KEY } from "./echo-guard.ts";
 import { createEgressLines } from "./egress-identity.ts";
 import {
   absorbHello,
@@ -190,6 +191,7 @@ export async function startEgressProxy(
     clients.delete(socket.data);
     if (clients.size === 0) drained?.resolve();
     socket.data.wait?.abort();
+    socket.data.exchange?.end("client_closed");
     release(socket);
     socket.data.phase = "closed";
     forget(socket.data);
@@ -296,6 +298,7 @@ export async function startEgressProxy(
           inspect: null,
           upstream: null,
           access: null,
+          exchange: null,
           waitingSince: performance.now(),
         };
         clients.set(socket.data, socket);
@@ -481,6 +484,7 @@ export async function startEgressProxy(
   ): boolean {
     const state = socket.data;
     state.access?.sent(bytes.byteLength);
+    state.exchange?.sent(bytes.byteLength);
     if (state.resend !== null) {
       state.resend.bytes += bytes.byteLength;
       if (state.resend.bytes > MAX_RESEND_BYTES) state.resend = null;
@@ -632,6 +636,7 @@ export async function startEgressProxy(
     }
     state.phase = "connecting";
     state.access = null;
+    state.exchange = null;
     if (request.kind === "forward") {
       state.body = createBodyFramer(request.body);
       state.keepAlive = request.keepAlive;
@@ -712,6 +717,7 @@ export async function startEgressProxy(
     // Not a destination: a request sent through this proxy to one of its
     // own listeners would arrive there as the proxy's, not as the client's.
     const refuseOwn = (address: string | null): void => {
+      state.exchange?.end("upstream_failed");
       logger.warn("Egress denied", {
         host: request.host,
         method: request.kind,
@@ -766,7 +772,14 @@ export async function startEgressProxy(
         },
         slots,
       );
-      if (closed()) return;
+      if (answer.kind === "send" && answer.requestId !== undefined) {
+        // Its row is written, so it gets an end even if nothing is sent.
+        state.exchange = options.ends?.open(answer.requestId) ?? null;
+      }
+      if (closed()) {
+        state.exchange?.end("client_closed");
+        return;
+      }
       if (answer.kind !== "send") {
         reply(socket, answer.status, answer.message, answer.head);
         return;
@@ -838,6 +851,7 @@ export async function startEgressProxy(
         dialled = address;
         return attempt;
       }
+      state.exchange?.end("upstream_failed");
       reply(socket, 502, `upstream connection failed: ${lastError}`);
       return null;
     };
@@ -905,6 +919,7 @@ export async function startEgressProxy(
       if (closed() || refusal !== null) upstream.abandon();
       if (closed()) return;
       if (refusal !== null) {
+        state.exchange?.end("upstream_failed");
         reply(socket, refusal.status, refusal.message, refusal.head);
         return;
       }
@@ -1079,6 +1094,10 @@ export async function startEgressProxy(
       upstream?.end();
       return true;
     };
+    const tellStatus = (): void => {
+      const status = answer?.status ?? null;
+      if (status !== null) client.data.exchange?.answered(status);
+    };
     /** A forwarded answer the client must not see a torn piece of. */
     const refuseAnswer = (reason: string): void => {
       // The upstream's close after our own 502 comes back through here.
@@ -1087,6 +1106,10 @@ export async function startEgressProxy(
         reason,
       });
       upstream?.end();
+      tellStatus();
+      client.data.exchange?.end(
+        reason === ECHOED_KEY ? "echo_cut" : "upstream_failed",
+      );
       if (answer?.started) drop(client);
       else reply(client, 502, `upstream ${reason}`);
     };
@@ -1094,6 +1117,7 @@ export async function startEgressProxy(
     const deliver = (chunk: Uint8Array): boolean => {
       if (phase === "finished" || client.data.phase === "closed") return true;
       client.data.access?.received(chunk.byteLength);
+      client.data.exchange?.received(chunk.byteLength);
       if (answer === null) {
         return enqueue(client, client.data.toClient, chunk);
       }
@@ -1110,6 +1134,8 @@ export async function startEgressProxy(
       // nothing this upstream does reaches the client, which may already be
       // on its next request.
       phase = "finished";
+      tellStatus();
+      client.data.exchange?.end("done");
       if (
         upstream !== null &&
         answer.upstreamReusable &&
@@ -1154,6 +1180,9 @@ export async function startEgressProxy(
       if (rest?.byteLength) {
         enqueue(client, client.data.toClient, rest);
       }
+      tellStatus();
+      const cut = broken || answer?.cutShort === true;
+      client.data.exchange?.end(cut ? "upstream_failed" : "done");
       endClient();
     };
     const onError = (error: Error): void => {
@@ -1161,6 +1190,8 @@ export async function startEgressProxy(
       if (sentAgain()) return;
       logger.warn("Upstream connection failed", { error: error.message });
       broken = true;
+      tellStatus();
+      client.data.exchange?.end("upstream_failed");
       client.end();
     };
     const handlers: UpstreamHandlers = {
