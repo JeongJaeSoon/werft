@@ -2,6 +2,7 @@ import { isPrivateAddress } from "@werft-ai/system/ip-address";
 import { MCP_PATH } from "./credential-route.ts";
 import { type RequestLimits, requestLimitsOf } from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
+import { isMcpAccount } from "./mcp-session-account.ts";
 import {
   classifyAddress,
   type EgressDestination,
@@ -172,6 +173,8 @@ export type EgressGrant = Billed & {
   target: string | null;
   /** The upstream was a `/mcp/<name>` path on the authorizer's listener. */
   builtin: boolean;
+  /** The account an MCP call goes out on (mcp-session-account.ts). */
+  account?: string;
   /**
    * The authorizer's mark on what a workspace registered: judge its one
    * host:port by the address rules of its kind, not by the operator's list.
@@ -297,11 +300,11 @@ export function parseGrant(
   );
   if (billed === null) return null;
   if (typeof upstream !== "object" || upstream === null) return null;
-  const { url, headers, target, allow, deny, recheck } = upstream as Record<
-    string,
-    unknown
-  >;
+  const { url, headers, target, allow, deny, recheck, account } =
+    upstream as Record<string, unknown>;
   if (typeof url !== "string" || !Array.isArray(headers)) return null;
+  // Passed over, an account's session would go on under another.
+  if (account !== undefined && !isMcpAccount(account)) return null;
   // A private mark without a deny list it can read is a grant it cannot
   // keep to, and so is any other grant with a list it cannot read. A list
   // only ever holds off more: it opens nothing.
@@ -350,6 +353,7 @@ export function parseGrant(
     headers: pairs,
     target: target ?? null,
     builtin,
+    ...(account === undefined ? {} : { account }),
     ...(allow === "public_https" || allow === "private" ? { allow } : {}),
     ...(denied === undefined ? {} : { deny: denied }),
     ...(allow === "private" && recheck === true

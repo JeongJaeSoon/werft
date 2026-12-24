@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AgentId } from "@werft-ai/contracts";
 import {
   chooseMcpAccount,
@@ -5,6 +6,7 @@ import {
   type McpChannelGuests,
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpSubject,
+  workspaceMcpSubjectRef,
 } from "../../extensions/index.ts";
 import type {
   WorkspaceMcpAudience,
@@ -166,6 +168,18 @@ export async function usedMcpConnection(
   }
   return null;
 }
+
+/** The used connection's mark on the server's sessions, no one's name in it. */
+export const usedConnectionMark = (
+  serverId: string,
+  { subject, generation }: WorkspaceMcpUsedConnection,
+) =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([serverId, workspaceMcpSubjectRef(subject), generation]),
+    )
+    .digest("hex")
+    .slice(0, 16);
 
 /** The used connection as a `call_mcp` receipt names it. */
 export const usedConnectionResult = (used: WorkspaceMcpUsedConnection) => ({

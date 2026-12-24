@@ -490,6 +490,7 @@ describe("the MCP egress route of a workspace server", () => {
     const grant = await gateway.authorizeMcpEgress(ask("docs", "search"));
     expect(grant.upstream).toEqual({
       url: docs.url,
+      account: expect.any(String),
       target: "/mcp",
       headers: [["authorization", "Bearer example-workspace-value"]],
       allow: "public_https",
@@ -557,6 +558,7 @@ describe("the MCP egress route of a workspace server", () => {
     });
     expect((await told.gateway.authorizeMcpEgress(marked)).upstream).toEqual({
       url: "http://mcp.lan:8080/mcp",
+      account: expect.any(String),
       target: "/mcp",
       headers: [["authorization", expect.stringMatching(/^Bearer \S+$/)]],
       allow: "private",

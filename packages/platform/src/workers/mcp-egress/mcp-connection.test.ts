@@ -8,6 +8,7 @@ import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
+import type { McpEgressRequest } from "./mcp-egress.ts";
 import { recordWorkspaceMcpServerRefusal } from "./mcp-server-refusal.ts";
 import { createWorkspaceMcpEgress } from "./workspace-mcp-egress.ts";
 
@@ -136,6 +137,7 @@ function world(
     paused,
     pauseErrors,
     subjects,
+    decide,
     goesOutOn,
   };
 }
@@ -364,6 +366,75 @@ describe("whose connection a workspace MCP call goes out on", () => {
       expect(at.subjects).toEqual([]);
       expect(at.asked).toEqual([]);
     }
+  });
+
+  test("a server's session begun on one account is refused on another's, unrecorded, until one is begun on that", async () => {
+    const at = world({ connection: { state: "active", generation: 8 } });
+    const ask = (over: Partial<McpEgressRequest> = {}) =>
+      at.decide(fenced, { ...search, ...over });
+    const begun = async () => {
+      const decision = await ask({
+        rpc: { method: "initialize", tool: null },
+      });
+      if (decision?.kind !== "granted") throw new Error("not granted");
+      return decision.upstream.account ?? "";
+    };
+    const moved = { kind: "refused", reasonCode: "mcp_session_moved" };
+    const agents = await begun();
+    expect(agents).toMatch(/^[0-9a-f]{16}$/);
+    const own = {
+      userId: parseUserId(crypto.randomUUID()),
+      generation: 8,
+      authKind: "bearer",
+      tools: ["mcp__docs__search"],
+      toolBlocks: {},
+    } as const;
+    const agentConnection = at.now.agentConnection;
+    const personal = { kind: "personal", insideAgent: true } as const;
+    let before = agents;
+    for (const change of [
+      { audience: inChannels(channel({ agentAccount: "off" })) },
+      { audience: personal, personConnection: own },
+      {
+        personConnection: { ...own, userId: parseUserId(crypto.randomUUID()) },
+      },
+      // The same person's, signed in to again.
+      { personConnection: { ...own, generation: 9 } },
+      { audience: inChannels(channel()), personConnection: null },
+      {
+        agentConnection: agentConnection && {
+          ...agentConnection,
+          generation: 9,
+        },
+      },
+    ] satisfies Array<Partial<WorkspaceMcpSessionState>>) {
+      Object.assign(at.now, change);
+      const recorded = at.calls.length;
+      expect(await ask({ sessionAccount: before })).toMatchObject(moved);
+      // What only listens on the old account's session is cut, too; a call
+      // already under way there ends on it.
+      const listening = {
+        sessionAccount: before,
+        regrant: true,
+        rpc: { method: null, tool: null },
+      };
+      expect(await ask(listening)).toMatchObject(moved);
+      expect(
+        await ask({ sessionAccount: before, regrant: true }),
+      ).toMatchObject({ kind: "granted" });
+      expect([at.calls.length, at.refusals]).toEqual([recorded, []]);
+
+      const now = await begun();
+      expect(now).not.toBe(before);
+      expect(await ask({ sessionAccount: now })).toMatchObject({
+        kind: "granted",
+        upstream: { account: now },
+      });
+      expect(at.calls).toHaveLength(recorded + 1);
+      before = now;
+    }
+    // One from before the mark is of no known account.
+    expect(await ask({ sessionAccount: "none" })).toMatchObject(moved);
   });
 
   test("a server's own 401 or 403 is a receipt on the agent's connection, and the next call goes on the same one", async () => {

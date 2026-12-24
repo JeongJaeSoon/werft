@@ -40,4 +40,5 @@ export {
 export {
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpSubject,
+  workspaceMcpSubjectRef,
 } from "./ports/workspace-mcp-store.ts";

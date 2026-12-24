@@ -26,6 +26,7 @@ import {
   registeredUpstream,
 } from "../private-upstream.ts";
 import {
+  usedConnectionMark,
   usedConnectionResult,
   usedMcpConnection,
   type WorkspaceMcpConnectionDeps,
@@ -214,6 +215,24 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     used = chosen;
     if (chosen.state === "needs_reauth") return refuse("oauth_needs_reauth");
     const { method, tool } = request.rpc;
+    const account = usedConnectionMark(state.serverId, chosen);
+    // A session begun on another account is not gone on with on this one:
+    // the engine begins a new one and calls again. Nothing was refused, so no
+    // receipt. A call already under way ends on the account it went out on,
+    // but what only listens (no method) is not left open on that one.
+    if (
+      request.sessionAccount !== undefined &&
+      request.sessionAccount !== account &&
+      !(request.regrant && method !== null)
+    ) {
+      return {
+        kind: "refused",
+        status: 403,
+        code: "FORBIDDEN",
+        message: "The MCP session was begun on another account",
+        reasonCode: "mcp_session_moved",
+      };
+    }
     const verdict = decideMcpCall({
       server: request.server,
       rpc: request.rpc,
@@ -384,6 +403,7 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
         // As registered: the proxy would trim a trailing slash from `url`
         // and refuses a query in it.
         target: `${at.pathname}${at.search}`,
+        account,
         // A server that takes no credential gets no Authorization at all; the
         // proxy drops the one the worker sent it.
         headers: token === null ? [] : [["authorization", `Bearer ${token}`]],

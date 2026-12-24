@@ -103,6 +103,13 @@ import { createExchangeLine } from "./exchange-line.ts";
 import { waitTurn } from "./exchange-wait.ts";
 import { hostKey } from "./host-key.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
+import {
+  bindSession,
+  MCP_SESSION_MOVED,
+  sessionAccountHeaders,
+  sessionNotFound,
+  unbindSession,
+} from "./mcp-session-account.ts";
 import { messageOf } from "./message-of.ts";
 import { type ModelCall, modelCallRecord } from "./model-call-report.ts";
 import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
@@ -383,6 +390,8 @@ type Refused = {
   budgetExceeded?: true;
   // A person stopped the turn the call is for: an answer, not a fault.
   turnStopped?: true;
+  // The MCP session was begun on another account than the call's now.
+  sessionMoved?: true;
   // The session's agent has the public package registries off.
   packagesOff?: PackagesOff;
   said?: string;
@@ -501,8 +510,11 @@ export function startCredentialProxy(
     exchangeId: string,
     /** What is left of a hold; the ask is cut there if that comes first. */
     withinMs = Number.POSITIVE_INFINITY,
-    /** A Messages call's headers for the line (provider-line-hold.ts). */
-    line: Record<string, string> = {},
+    /**
+     * A Messages call's headers for the line (provider-line-hold.ts), or an
+     * MCP call's session's account (mcp-session-account.ts).
+     */
+    more: Record<string, string> = {},
   ): Promise<Authorized> {
     const timeoutMs = askMs;
     let response: Response;
@@ -517,8 +529,9 @@ export function startCredentialProxy(
           // would hold a registered upstream to the operator's list.
           "x-werft-egress-features": EGRESS_FEATURES,
           ...(purpose === "provider"
-            ? { "x-werft-exchange-id": exchangeId, ...line }
+            ? { "x-werft-exchange-id": exchangeId }
             : {}),
+          ...more,
         },
         body: JSON.stringify({ token, purpose, ...question }),
         redirect: "manual",
@@ -567,6 +580,9 @@ export function startCredentialProxy(
       if (outage) return { kind: "refused", status, unreachable: outage };
       if (status === 403 && hasReasonCode(refusal, TURN_STOPPED)) {
         return { kind: "refused", status, turnStopped: true };
+      }
+      if (status === 403 && hasReasonCode(refusal, MCP_SESSION_MOVED)) {
+        return { kind: "refused", status, sessionMoved: true };
       }
       if (
         status === 403 &&
@@ -882,6 +898,7 @@ export function startCredentialProxy(
       const refused = await ledger?.open(sent, signal);
       if (refused) return refused;
       const headers = upstreamRequestHeaders(request.headers, grant);
+      if (grant.account !== undefined) unbindSession(headers);
       if (aged !== null && aged.kind !== "download" && days !== undefined) {
         askWholeDocument(aged.registry, headers);
       }
@@ -1111,6 +1128,7 @@ export function startCredentialProxy(
       if (response.status === 401 && !grant.builtin)
         return serverUnauthorized(response, reply);
       headers.delete("www-authenticate");
+      if (grant.account !== undefined) bindSession(headers, grant.account);
     }
     if (!response.ok) {
       const relayed = await withheldIfLeaking(
@@ -1511,6 +1529,8 @@ export function startCredentialProxy(
       // an address does not let it back in.
       const deniedSince = new Set<string>();
       let unsure = false;
+      const session =
+        route.purpose === "mcp" ? sessionAccountHeaders(request.headers) : {};
       const watchGrant = (grant: EgressGrant) => {
         regrant = setTimeout(async () => {
           // From its start: a call that would connect while it is under way
@@ -1523,6 +1543,8 @@ export function startCredentialProxy(
               ? { ...question, regrant: true }
               : question,
             exchangeId,
+            undefined,
+            session,
           );
           if (ended) return;
           unsure = again.kind !== "granted";
@@ -1598,7 +1620,7 @@ export function startCredentialProxy(
           }
           whole = Promise.resolve(batch);
         }
-        let line = lineHeaders(route);
+        let line = { ...lineHeaders(route), ...session };
         const ask = (withinMs?: number) =>
           authorize(token, route.purpose, question, exchangeId, withinMs, line);
         const askedAt = performance.now();
@@ -1639,6 +1661,7 @@ export function startCredentialProxy(
             return budgetExceededReply();
           }
           if (answer.turnStopped) return turnStoppedReply(route.purpose);
+          if (answer.sessionMoved) return sessionNotFound();
           if (answer.tooLarge) return requestTooLargeReply();
           if (answer.packagesOff !== undefined) {
             const { agentId, cause } = answer.packagesOff;

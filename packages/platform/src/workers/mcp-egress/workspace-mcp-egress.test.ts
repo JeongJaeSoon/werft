@@ -167,6 +167,7 @@ describe("createWorkspaceMcpEgress", () => {
         kind: "granted",
         upstream: {
           url: "https://docs.example.test/mcp",
+          account: expect.any(String),
           target: "/mcp",
           headers: [["authorization", "Bearer example-static-value"]],
           allow: "public_https",
@@ -315,6 +316,7 @@ describe("createWorkspaceMcpEgress", () => {
       const decision = await decide(fenced, request);
       expect(decision?.kind === "granted" && decision.upstream).toEqual({
         url: "https://docs.example.test/mcp",
+        account: expect.any(String),
         target: "/mcp",
         headers: [],
         allow: "public_https",
