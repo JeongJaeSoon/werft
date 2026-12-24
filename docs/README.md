@@ -1,0 +1,36 @@
+# 저장소 내부 문서
+
+코드를 바꾸는 사람과 에이전트가 읽는 문서의 색인입니다. 설치하고 쓰는 사람의 문서는 [문서 사이트](https://jeongjaesoon.github.io/werft/ko/)(`apps/docs`)에 있습니다.
+
+## 원칙
+
+"이 제품은 무엇을 지키는가"의 답입니다. 오너가 정한 것만 적습니다.
+
+| 문서 | 내용 |
+| --- | --- |
+| [제품 원칙](principles/product.md) | 누구를 위한 것이고 무엇을 하고 하지 않는지 |
+| [화면과 말투 원칙](principles/design.md) | 화면, 말투, 낱말 |
+| [보안 원칙](principles/security.md) | 지키는 것, 믿는 경계, 막는 위협과 막지 않는 위협 |
+| [SECURITY.md](../SECURITY.md) | 취약점을 신고하는 법 |
+
+여기에 답이 없으면 지어내지 말고 오너에게 묻고, 답이 정해지면 그 문서에 더합니다. 설계의 세부와 결정 과정은 저장소 밖 노트에 둡니다.
+
+## 구조와 규칙
+
+| 문서 | 내용 |
+| --- | --- |
+| [모듈 지도](architecture/modules.md) | 층, import 방향, 이름 규칙, 폴더의 소속 |
+| [권한 판정](architecture/permissions.md) | 권한이 정해지는 순서와 동작을 더하는 법 |
+| [표 주인](architecture/table-owners.md) | DB 표마다 어느 폴더가 쓰기를 맡는지 |
+| [UI 패키지](../packages/ui/README.md) | 화면 구성 원칙, 토큰, 부품 |
+| [코드 규칙](architecture/code-rules.md) | ID 타입(brand ID), 상태 기계를 바꿀 때의 전이 표와 시험 |
+
+## 돌리고 확인하기
+
+| 문서 | 내용 |
+| --- | --- |
+| [Quickstart](quickstart.md) | 로컬 스택을 띄우고 curl로 세션 한 바퀴 |
+| [verify-werft](../.claude/skills/verify-werft/SKILL.md) | 띄운 앱에서 바꾼 것을 확인하는 절차 |
+| [기능별 확인 map](../.claude/skills/verify-werft/features/README.md) | 기능마다의 진입점과 확인 방법 |
+| [CI check 목록](ci/checks.md) | 필수 check와 그 밖의 gate, push 전에 돌릴 것 |
+| [변경 기록 조각](../changelog.d/README.md) | 설치하는 사람이 알아야 할 변경을 적는 법 |

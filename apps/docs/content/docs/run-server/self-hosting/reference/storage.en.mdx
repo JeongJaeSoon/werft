@@ -141,7 +141,7 @@ If settings cannot be read, reconciler skips cleanup and the purge job exits `1`
 <a id="대화-기록의-관리자-삭제" />
 ## Admin delete of conversation records
 
-Operator CLI to delete one channel conversation's engagement records, channel summary (all versions), conversation turns (routine turns included), the outbox rows (`slack_outbox`) of what those turns posted to Slack, the writers kept of the messages those records name (`slack_post_authors`), and judgment buffer at an organization admin's request (no API route; DMs return `dm_not_supported`). A post not sent yet is not sent. Preview counts with `--dry-run` first.
+Operator CLI to delete one channel conversation's engagement records, channel summary (all versions), conversation turns (routine turns included), the outbox rows (`slack_outbox`) of what those turns posted to Slack, the writers kept of the messages those records name (`slack_post_authors`), the tasks its channel introduction offered, and judgment buffer at an organization admin's request (no API route; DMs return `dm_not_supported`). A post not sent yet is not sent. The record that the channel had its introduction stays, so the introduction is not posted again. Preview counts with `--dry-run` first.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run

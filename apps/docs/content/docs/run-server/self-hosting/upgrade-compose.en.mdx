@@ -140,6 +140,13 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="v0616-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.16`
 
+<a id="게스트가-에이전트를-쓸-수-없는-릴리스" />
+#### The release where guests cannot use agents
+
+From this release, Slack guests cannot call or answer agents. Tell teams that work with guests before you upgrade ([guest use](/integrations/slack#guest-use)).
+
+Upgrade the api before the web. If the web changes first, the "costliest sessions" and seat-time cards on the usage page report that they could not load until the api is upgraded.
+
 <a id="예산을-정하지-않은-에이전트가-멈추는-릴리스" />
 #### The release that stops agents with no budget
 
