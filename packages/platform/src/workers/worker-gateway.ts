@@ -219,6 +219,7 @@ import {
 } from "./mcp-egress/mcp-egress.ts";
 import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
 import { createWorkspaceMcpEgress } from "./mcp-egress/workspace-mcp-egress.ts";
+import { stopsOnWire } from "./next-input-wire.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -1671,11 +1672,11 @@ export function createWorkerGateway(
     if (before.grant === null || deps.authorization === undefined) {
       return { allowed: false };
     }
-    const { ownerScope, subject } = before.grant;
     const judged = await judgeHeldAllow(deps.authorization, {
       sessionId: fence.sessionId,
-      ownerScope,
-      allow: { requestId: request.request_id, subject },
+      ownerScope: before.grant.ownerScope,
+      allow: { requestId: request.request_id, subject: before.grant.subject },
+      lasting: request.allow === "session",
       requestId: request.tool_call_id,
     });
     // The lease or the session may have moved while the policy was asked,
@@ -2720,12 +2721,7 @@ export function createWorkerGateway(
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),
-                ...(result.blocked !== undefined
-                  ? { draining: true, reason: result.blocked }
-                  : result.draining === true
-                    ? { draining: true }
-                    : {}),
-                ...(result.stopBackground ? { stop_background: true } : {}),
+                ...stopsOnWire(result),
               };
             }
           }

@@ -792,6 +792,7 @@ export function slackRoutineRuns(deps: {
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
     }),
     placeOf: routineRunPlaces({
+      holdOf: store.holdOf,
       agents: createPostgresAgentStore(db),
       identities: createPostgresAgentIdentityStore(db),
       bindings,

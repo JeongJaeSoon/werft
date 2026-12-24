@@ -65,6 +65,8 @@ export interface AgentRun {
    * With `only`, just those whose command it accepts.
    */
   stopShellTasks?(only?: (command: string) => boolean): Promise<void>;
+  /** Stops the subagents, which no process shows; answers how many were told. */
+  stopSubagents?(): Promise<number>;
   /** The live background tasks; `command` is its shell's, or null for none. */
   backgroundTasks?(): readonly { id: string; command: string | null }[];
   /**

@@ -2473,7 +2473,7 @@ describe("an attempt refused for who asked for its turns", () => {
         "a guest or someone who could not be confirmed took part in this work",
       );
       expect(hint).toContain("cloning and fetching still work");
-      expect(hint).toContain("in a new session");
+      expect(hint).toContain("can ask to go on with this work");
       expect(h.control.requesterRefusals[0]?.message).toBe(hint as string);
     }
   });
@@ -2637,7 +2637,7 @@ describe("a call the engine asks a person for", () => {
           true,
         );
         expect(h.control.judged.map(({ subject }) => subject.surface)).toEqual([
-          { kind: "slack" },
+          { kind: "slack", judged_again: true },
         ]);
       }
     });

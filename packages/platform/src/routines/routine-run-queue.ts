@@ -49,6 +49,8 @@ export type RoutineRunQueueing = {
   topicId: string;
   /** The run's first input, kept sealed with its row while it waits. */
   message: string;
+  /** The routine's instructions `message` was made of. */
+  instructions: string;
   now: number;
   /** Past this no try of the run is run: its scheduled time and grace. */
   usableUntil: number;
@@ -58,7 +60,10 @@ export type RoutineRunQueueing = {
 export type RoutineRunTurns = {
   /** The run's try with the highest attempt; null before its first. */
   latest(runId: string): Promise<RoutineRunTry | null>;
-  /** Queues the try once, its turn and its row together. */
+  /**
+   * Queues the try once, its turn and its row together; nothing when the
+   * routine's instructions are others by now, for the next pass to queue.
+   */
   queue(input: RoutineRunQueueing): Promise<void>;
   /**
    * Whether the try's row waits first in its line, with no task or hand-off

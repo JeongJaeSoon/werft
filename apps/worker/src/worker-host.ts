@@ -1091,11 +1091,11 @@ export class WorkerHost {
         }
         const { timeouts } = this.options;
         const idleFor = performance.now() - lastInputAt;
-        const handover = next.stop_background === true;
-        if (handover || this.wakeups.idledOut(run, idleFor, timeouts)) {
+        const asked = this.owedCapture.stopAskedBy(next);
+        if (asked !== null || this.wakeups.idledOut(run, idleFor, timeouts)) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
-            handover ? null : idleFor - timeouts.idleTimeoutMs,
+            asked ?? idleFor - timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
           if (ready === "uncovered") {
@@ -1107,7 +1107,7 @@ export class WorkerHost {
           if (ready === "wait") continue;
           this.stop({
             kind: "idle",
-            reason: idleStopReason(handover, performance.now() - lastInputAt),
+            reason: idleStopReason(asked, performance.now() - lastInputAt),
           });
           return;
         }

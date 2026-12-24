@@ -6,7 +6,7 @@ export const auditViewKo = {
   // The screen's name, in the tab and the title.
   "auditView.name": "감사 보기",
   "auditView.tabs": "감사 화면",
-  "auditView.tab.log": "감사 로그",
+  "auditView.tab.log": "기록",
   "auditView.description":
     "사유를 남기고 다른 사람의 개인·비공개 대화와 비공개 세션을 읽습니다. 읽기만 하고, 읽은 일은 감사 기록에 남습니다. 프라이머리 오너에게만 보이는 화면입니다.",
   "auditView.onlyPrimary": "프라이머리 오너만 볼 수 있습니다.",
@@ -98,7 +98,7 @@ export const auditViewKo = {
 export const auditViewEn = {
   "auditView.name": "Audit view",
   "auditView.tabs": "Audit screens",
-  "auditView.tab.log": "Audit log",
+  "auditView.tab.log": "Log",
   "auditView.description":
     "Read another person's direct and private conversations and private sessions after giving a reason. Read-only, and each read is kept in the audit log. Only the primary owner sees this screen.",
   "auditView.onlyPrimary": "Only the primary owner can see this.",
@@ -192,7 +192,7 @@ export const auditViewEn = {
 export const auditViewJa = {
   "auditView.name": "監査閲覧",
   "auditView.tabs": "監査の画面",
-  "auditView.tab.log": "監査ログ",
+  "auditView.tab.log": "記録",
   "auditView.description":
     "理由を残して、ほかの人の個人・非公開の会話と非公開セッションを読みます。読み取りのみで、読んだことは監査ログに残ります。プライマリーオーナーにのみ表示される画面です。",
   "auditView.onlyPrimary": "プライマリーオーナーのみ表示できます。",

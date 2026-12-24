@@ -15,7 +15,10 @@ import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
-import { turnRequesterKindOf } from "./attempt-requesters.ts";
+import {
+  routineTurnClosed,
+  turnRequesterKindOf,
+} from "./attempt-requesters.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import {
   type CutTurnTrace,
@@ -305,7 +308,8 @@ async function turnBehind(
  * Whether whoever the cut-off turn ran for could ask for it now: the
  * session's agent is active, and the person (their user and membership),
  * the key, the routine or the Slack bot the turn names is still there and
- * may use the agent. Read, not locked: the session row is held, and these
+ * may use the agent; and no turn goes on from a routine's run the guest
+ * setting now keeps from running. Read, not locked: the session row is held, and these
  * rows come before it in the lock order a revocation takes them in. A turn
  * with no requester of its own (the platform's, or a session with no
  * workspace) asks for nothing beyond the agent.
@@ -334,6 +338,9 @@ export async function requesterStands(
   const workspaceId = session.workspaceId;
   const id = cut.requesterId;
   const kind = cut.requesterKind;
+  if (workspaceId !== null && (await routineTurnClosed(tx, workspaceId, cut))) {
+    return false;
+  }
   if (
     kind === "user" ||
     kind === "api_key" ||

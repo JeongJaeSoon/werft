@@ -2,6 +2,7 @@ import {
   type ConversationKind,
   type ListAuditTargetsResponse,
   type NewSessionShareScope,
+  type PendingRequestKind,
   type SessionRelation,
   type SessionShareScope,
   type SessionStatus,
@@ -63,6 +64,7 @@ import {
 import {
   approvalPlaceOf,
   insertPrincipalReceipt,
+  requestAskedOnlyBy,
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
@@ -80,6 +82,7 @@ import {
   uuidIn,
   uuidOrNull,
 } from "./conversation-visibility.ts";
+import { guestsAlone } from "./guest-work.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 
@@ -128,18 +131,18 @@ function sharedWith(viewer: SessionViewerIdentity): SQL[] {
 
 // Turn 1's actor, which a takeover leaves alone; created_by_user_id where turn
 // 1 names no one (older rows). Qualified by hand: turns has an id of its own.
-const starter = sql`coalesce((SELECT t.actor_id FROM ${turns} t WHERE t.session_id = ${sessions}.id AND t.sequence = 1), ${sessions}.created_by_user_id)`;
+export const sessionStarter = sql`coalesce((SELECT t.actor_id FROM ${turns} t WHERE t.session_id = ${sessions}.id AND t.sequence = 1), ${sessions}.created_by_user_id)`;
 
 // relation=started: the caller started the session, whoever holds it now.
 function startedBy(viewer: SessionViewerIdentity): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const apiKeyId = uuidOrNull(viewer.apiKeyId);
   return [
-    ...(userId === null ? [] : [sql`${starter} = ${userId}`]),
+    ...(userId === null ? [] : [sql`${sessionStarter} = ${userId}`]),
     ...(apiKeyId === null
       ? []
       : [
-          sql`(${starter} IS NULL AND ${sessions}.created_by_api_key_id = ${apiKeyId})`,
+          sql`(${sessionStarter} IS NULL AND ${sessions}.created_by_api_key_id = ${apiKeyId})`,
         ]),
   ];
 }
@@ -755,6 +758,27 @@ export function createPostgresSessionShareStore(
       sessionChannels(db, ownerId, sessionId, "private"),
     publicChannels: (ownerId, sessionId) =>
       sessionChannels(db, ownerId, sessionId, "public"),
+
+    guestsAlone: (ownerId, sessionId) => guestsAlone(db, ownerId, sessionId),
+
+    requestAskedOnlyBy: (...request) => requestAskedOnlyBy(db, ...request),
+
+    async requestKind(ownerId, sessionId, requestId) {
+      if (!UUID.test(sessionId)) return null;
+      const [row] = await db
+        .select({ kind: pendingRequests.kind })
+        .from(pendingRequests)
+        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+        .where(
+          and(
+            eq(sessions.ownerId, ownerId),
+            eq(sessions.id, sessionId.toLowerCase()),
+            eq(pendingRequests.requestId, requestId),
+          ),
+        )
+        .limit(1);
+      return (row?.kind as PendingRequestKind | undefined) ?? null;
+    },
 
     requestPlace(ownerId, sessionId, requestId) {
       return requestPlace(

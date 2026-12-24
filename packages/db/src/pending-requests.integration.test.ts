@@ -1383,6 +1383,7 @@ integration("pending requests and answers on PostgreSQL", () => {
         actor_user_id: null,
         agent_id: null,
       },
+      answered_by_kind: "member",
       answer_surface: by.subject.surface.kind,
       answer_decision_id: winner.approval?.decision_id,
       allow_subject: subject,

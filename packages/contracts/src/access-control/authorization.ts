@@ -694,6 +694,9 @@ export const AUTHORIZATION_REASON_VALUES = [
   // setting until it is told.
   "slack_account_unconfirmed",
   "slack_account_unreadable",
+  // An approval that is only for a member to give, whatever rights the
+  // person asking holds.
+  "member_approval_only",
   // A Slack Connect user from another organization, whatever the guest
   // setting says: they are no member of this workspace to link.
   "external_user",
@@ -800,6 +803,9 @@ export const authorizationSurfaceSchema = z
     // The routine whose run this is. It names no person and no bot: the
     // routine is read again, and its agent is who acts.
     routine_id: z.uuid().optional(),
+    // No event of now: what one said earlier, judged again. Only
+    // `givenSubjectSchema` sets it.
+    judged_again: z.literal(true).optional(),
   })
   .strict()
   .superRefine((surface, ctx) => {
@@ -811,6 +817,7 @@ export const authorizationSurfaceSchema = z
       "channel_id",
       "slack_bot_user_id",
       "routine_id",
+      "judged_again",
     ] as const) {
       if (surface[key] !== undefined) {
         ctx.addIssue({
@@ -850,6 +857,21 @@ export const authorizationSubjectSchema = z
   .strict();
 
 /**
+ * The subject kept with an answer, read to judge its giver again as they
+ * stand now. Their Slack event is over: its channel no longer stands in for
+ * the member check, nor what it said of them for their linked accounts.
+ */
+export const givenSubjectSchema = authorizationSubjectSchema.transform(
+  ({ surface: { channel_id: _clicked, ...surface }, ...subject }) => ({
+    ...subject,
+    surface:
+      surface.kind === "slack"
+        ? { ...surface, judged_again: true as const }
+        : surface,
+  }),
+);
+
+/**
  * What the action is on. `id` is null for something not yet identified: a
  * session about to be created, a list, or a receipt whose session the store
  * has not read yet. `owner_scope` is the partition the resource lives in;
@@ -882,15 +904,23 @@ export const authorizationResourceSchema = z
      * session, the channel's members decide a push whose requester left.
      */
     push_request_id: z.string().min(1).optional(),
+    /** The `session.submit` writes to GitHub, not only to the session. */
+    github_write: z.literal(true).optional(),
     /**
      * The permission or question request a `session.approve` answers: the
      * same rule as a push's, for a requester who left a private channel.
      */
     pending_request_id: requestIdSchema.optional(),
+    /** The allow asked for is kept past the one call it answers. */
+    lasting: z.literal(true).optional(),
   })
   .strict()
   .superRefine((resource, ctx) => {
-    for (const key of ["push_request_id", "pending_request_id"] as const) {
+    for (const key of [
+      "push_request_id",
+      "pending_request_id",
+      "github_write",
+    ] as const) {
       if (
         resource[key] !== undefined &&
         (resource.kind !== "session" || resource.id === null)
@@ -898,7 +928,7 @@ export const authorizationResourceSchema = z
         ctx.addIssue({
           code: "custom",
           path: [key],
-          message: "a request is decided on its session",
+          message: "decided on its session",
         });
       }
     }
@@ -910,6 +940,16 @@ export const authorizationResourceSchema = z
         code: "custom",
         path: ["pending_request_id"],
         message: "a decision answers one request",
+      });
+    }
+    if (
+      resource.lasting !== undefined &&
+      resource.pending_request_id === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["lasting"],
+        message: "only an answer to a request is kept",
       });
     }
     for (const key of ["agent_id", "release_id"] as const) {

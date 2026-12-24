@@ -49,6 +49,7 @@ export interface UsageCostTableRest {
   readonly count: number;
   readonly sessionCount: number;
   readonly tokenCount: number;
+  /** The conversation part included. */
   readonly costUsd: number;
   readonly conversationUsd: number;
   /** The whole period's cost the rest's share is of. */
@@ -70,8 +71,8 @@ export interface UsageCostTableProps {
   /** The token column, hidden below 560px beside the conversation column. */
   readonly tokens?: boolean | undefined;
   /**
-   * The conversation column of the rows that carry one: a key's
-   * conversation calls beside its sessions' cost, split under it by class.
+   * Counts the conversation calls in each row's cost, and shows in a column
+   * how much of it they are. Without it the cost is the sessions' alone.
    */
   readonly conversation?: boolean | undefined;
   /**
@@ -92,29 +93,18 @@ export interface UsageCostTableProps {
   readonly messages?: Partial<UsageCostTableMessages> | undefined;
 }
 
-type Conversation = NonNullable<Row["conversation"]>;
-
-// Judgment, turn and summary always; other only when a call had no class.
-function classLines(
-  conversation: Conversation,
-  messages: UsageCostTableMessages,
-): [string, string][] {
-  const { by_class: split } = conversation;
-  return [
-    [messages.judgment, split.judgment_usd],
-    [messages.turn, split.turn_usd],
-    [messages.summary, split.summary_usd],
-    ...(Number(split.other_usd) === 0
-      ? []
-      : [[messages.other, split.other_usd] as [string, string]]),
-  ];
-}
-
 /**
  * The row's calls of unknown price under its cost, which holds none of them.
  * An API from before the field answers without it.
  */
-function UnknownCalls({ row }: { readonly row: Row }) {
+function UnknownCalls({
+  row,
+  known,
+}: {
+  readonly row: Row;
+  /** The cost over this line has an amount. */
+  readonly known: boolean;
+}) {
   const { format, unknownPrice } = useOperationsMessages(
     "usageCostTable",
     undefined,
@@ -122,7 +112,7 @@ function UnknownCalls({ row }: { readonly row: Row }) {
   const calls = row.unknown_price?.call_count ?? 0;
   if (calls === 0) return null;
   const text = unknownPrice.calls(format.count(calls));
-  const line = row.cost_usd === null ? text : `+ ${text}`;
+  const line = known ? `+ ${text}` : text;
   return (
     // An end cell does not wrap; this line may, so a narrow column keeps it.
     <Text as="span" variant="meta" title={line} className="whitespace-normal">
@@ -132,8 +122,8 @@ function UnknownCalls({ row }: { readonly row: Row }) {
 }
 
 /**
- * A name over its share of the cost, then sessions, tokens, the
- * conversation calls when asked, and the sessions' cost.
+ * A name over its share of the cost, then sessions, tokens, how much of the
+ * cost was conversations when asked, and the cost.
  */
 export function UsageCostTable({
   label,
@@ -196,9 +186,7 @@ export function UsageCostTable({
       </Text>
     ) : null;
   const restShare = rest
-    ? split.ofAll(
-        format.percent(rest.costUsd + rest.conversationUsd, rest.totalUsd),
-      )
+    ? split.ofAll(format.percent(rest.costUsd, rest.totalUsd))
     : "";
   const shown = rows ?? Array.from({ length: placeholderRows }, () => null);
   const table = (
@@ -240,20 +228,28 @@ export function UsageCostTable({
       </GridTableHeader>
       {shown.map((row, i) => {
         const name = row === null ? "" : (row.label ?? unnamed);
+        // Sessions of unknown price alone have no amount, unless the row's
+        // conversations do.
+        const known = row !== null && (row.cost_usd !== null || spent(row) > 0);
         const cost =
           row === null
             ? ""
-            : row.cost_usd === null
-              ? unknownPrice.noAmount
-              : format.usd(row.cost_usd);
+            : known
+              ? format.usd(spent(row))
+              : unknownPrice.noAmount;
         const talk =
-          row?.conversation && row.conversation.call_count > 0
+          conversation && row?.conversation && row.conversation.call_count > 0
             ? row.conversation
             : undefined;
-        const judgment = (text: string) =>
-          judgmentLink && row?.key && by === "agent"
-            ? judgmentLink(row.key, text)
-            : text;
+        // What an agent that only watches its channels spends.
+        const judgmentUsd = talk?.by_class.judgment_usd ?? 0;
+        const judgmentText = `${messages.judgment} ${format.usd(judgmentUsd)}`;
+        const judgment =
+          Number(judgmentUsd) === 0
+            ? null
+            : judgmentLink && row?.key && by === "agent"
+              ? judgmentLink(row.key, judgmentText)
+              : judgmentText;
         return (
           <GridTableRow key={row ? (row.key ?? "") : i} {...ROW_SLOT}>
             <GridTableCell lines className="gap-1">
@@ -283,15 +279,13 @@ export function UsageCostTable({
                 : null}
               {phone && row?.unknown_price?.call_count ? (
                 <span className={PHONE_ONLY}>
-                  <UnknownCalls row={row} />
+                  <UnknownCalls row={row} known={known} />
                 </span>
               ) : null}
               {phone && talk ? (
                 <Text as="span" variant="meta" className={PHONE_ONLY}>
-                  {messages.conversation} {format.usd(talk.cost_usd)} ·{" "}
-                  {judgment(
-                    `${messages.judgment} ${format.usd(talk.by_class.judgment_usd)}`,
-                  )}
+                  {messages.conversation} {format.usd(talk.cost_usd)}
+                  {judgment ? <> · {judgment}</> : null}
                 </Text>
               ) : null}
             </GridTableCell>
@@ -315,38 +309,16 @@ export function UsageCostTable({
                 <Value loading={loading}>
                   {row ? format.usd(row.conversation?.cost_usd ?? 0) : null}
                 </Value>
-                {talk
-                  ? classLines(talk, messages).map(([label, usd]) => {
-                      const text = `${label} ${format.usd(usd)}`;
-                      return (
-                        <Text key={label} as="span" variant="meta" title={text}>
-                          {label === messages.judgment ? judgment(text) : text}
-                        </Text>
-                      );
-                    })
-                  : null}
-                {talk
-                  ? (
-                      [
-                        [messages.person, talk.by_requester.person_usd],
-                        [messages.agent, talk.by_requester.agent_usd],
-                      ] as const
-                    ).map(([label, usd]) => (
-                      <Text
-                        key={label}
-                        as="span"
-                        variant="meta"
-                        title={`${label} ${format.usd(usd)}`}
-                      >
-                        {label} {format.usd(usd)}
-                      </Text>
-                    ))
-                  : null}
+                {judgment ? (
+                  <Text as="span" variant="meta" title={judgmentText}>
+                    {judgment}
+                  </Text>
+                ) : null}
               </GridTableCell>
             ) : null}
             <GridTableCell lines className={cn("items-end tabular-nums", hide)}>
               <Value loading={loading}>{row ? cost : null}</Value>
-              {row ? <UnknownCalls row={row} /> : null}
+              {row ? <UnknownCalls row={row} known={known} /> : null}
             </GridTableCell>
           </GridTableRow>
         );

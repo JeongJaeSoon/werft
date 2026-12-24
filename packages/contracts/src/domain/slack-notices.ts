@@ -23,6 +23,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   connect: "웹에서 Slack 계정을 연결해 주세요",
   noRequestRight: "이 채널에서 이 에이전트에게 요청할 권한이 없어요",
   noApproveRight: "이 요청을 승인할 권한이 없어요",
+  memberApprovalOnly:
+    "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
   restrictedByAdmin:
     "워크스페이스 어드민이 이 일을 할 권한을 제한했어요. 필요하면 어드민에게 문의하세요",
   guestDisabled: "이 워크스페이스는 게스트의 에이전트 사용을 허용하지 않아요",
@@ -32,6 +34,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   credentialUnbound:
     "연결 설정이 바뀌어 시작하지 못했어요. 에이전트 관리자에게 문의하세요",
   failed: "지금은 요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요",
+  continueEdited:
+    "원래 글이 바뀌어 이어서 할 수 없어요. 필요한 내용을 새로 적어 주세요.",
+  continueDeleted:
+    "원래 글이 지워져 이어서 할 수 없어요. 필요한 내용을 새로 적어 주세요.",
   capacityWait: "서버에 빈 곳을 기다리는 중이에요. 빈 곳이 나면 바로 시작해요",
   progressQueued: "곧 시작해요",
   progressRunning: "작업하고 있어요",
@@ -87,6 +93,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // sentence ending as workerGone, until the owner fixes them.
   cutTurnRetrying: "하던 턴이 끊겨 다시 시도합니다.",
   cutTurnGaveUp: "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
+  // Whose routine's run was cut off, after the routine's name.
+  cutRoutineOfGuest: "게스트가 마지막으로 저장한 루틴의 작업이에요",
+  cutRoutineUnconfirmed:
+    "구성원으로 확인되지 않은 사람이 마지막으로 저장한 루틴의 작업이에요",
   startFresh: "작업이 중간에 끊겼어요. 이 대화에는 아직 저장 지점이 없어요.",
   startFreshWarning:
     "이전 대화 문맥 없이 같은 요청을 처음부터 다시 해요. 끊기기 전에 한 일은 확인이 필요해요.",
@@ -281,7 +291,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
   // A GitHub tool refused for the same people; never says who.
   githubRefused:
-    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 새 작업으로 요청하면 쓸 수 있어요",
+    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 이어서 요청하면 쓸 수 있어요",
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
@@ -474,6 +484,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "このチャンネルでこのエージェントにリクエストする権限がありません",
     noApproveRight: "このリクエストを承認する権限がありません",
+    memberApprovalOnly:
+      "この承認はメンバーだけができます。メンバーに依頼してください。",
     restrictedByAdmin:
       "ワークスペースの管理者がこの操作の権限を制限しています。必要な場合は管理者にお問い合わせください",
     guestDisabled:
@@ -486,6 +498,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "接続設定が変更されたため、開始できませんでした。エージェントの管理者にお問い合わせください",
     failed:
       "現在リクエストを処理できませんでした。しばらくしてからもう一度お試しください",
+    continueEdited:
+      "元のメッセージが編集されたため、続けられません。必要な内容を新しく送ってください。",
+    continueDeleted:
+      "元のメッセージが削除されたため、続けられません。必要な内容を新しく送ってください。",
     capacityWait: "サーバーの空きを待っています。空きが出しだい始めます",
     progressQueued: "まもなく始めます",
     progressRunning: "作業しています",
@@ -525,6 +541,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cutTurnRetrying: "作業中のターンが途切れたため、再試行します。",
     cutTurnGaveUp:
       "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
+    cutRoutineOfGuest: "ゲストが最後に保存したルーティンの作業です",
+    cutRoutineUnconfirmed:
+      "メンバーと確認できていない人が最後に保存したルーティンの作業です",
     startFresh:
       "作業が途中で途切れました。この会話にはまだ保存地点がありません。",
     startFreshWarning:
@@ -660,7 +679,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceToolsEarlierRequester:
       "この作業にゲストまたは確認できない人が参加したため、接続されたツールを一時的に使えません。しばらくしてからもう一度呼び出すか、新しい作業として始めてください",
     githubRefused:
-      "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが新しい作業として依頼すれば使えます",
+      "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが続けて依頼すれば使えます",
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
@@ -807,6 +826,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     noRequestRight:
       "You don't have permission to make requests to this agent in this channel",
     noApproveRight: "You don't have permission to approve this request",
+    memberApprovalOnly:
+      "Only a member can give this approval. Ask a member to approve it.",
     restrictedByAdmin:
       "A workspace admin restricted your permission to do this. Contact an admin if you need it",
     guestDisabled: "This workspace doesn't allow guests to use agents",
@@ -816,6 +837,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     credentialUnbound:
       "The connection settings changed, so the agent couldn't start. Contact the agent's admin",
     failed: "We couldn't process the request right now. Try again shortly",
+    continueEdited:
+      "The original message was edited, so it can't be continued. Send what you need as a new message.",
+    continueDeleted:
+      "The original message was deleted, so it can't be continued. Send what you need as a new message.",
     capacityWait:
       "Waiting for free server capacity. It starts as soon as capacity frees up",
     progressQueued: "Starting soon",
@@ -857,6 +882,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cutTurnRetrying: "The turn was cut off. Trying again.",
     cutTurnGaveUp:
       "The turn was cut off, and trying again did not get it going.",
+    cutRoutineOfGuest: "Work of a routine a guest last saved",
+    cutRoutineUnconfirmed:
+      "Work of a routine last saved by someone not confirmed to be a member",
     startFresh:
       "The work was cut off partway. This conversation has no save point yet.",
     startFreshWarning:
@@ -989,7 +1017,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceToolsEarlierRequester:
       "A guest or someone who could not be confirmed took part in this work, so connected tools cannot be used for now. Ask again later, or start this as new work",
     githubRefused:
-      "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. A workspace member can ask for them as new work",
+      "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. They work when a workspace member asks next",
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
@@ -1156,6 +1184,7 @@ const NOTICE_FOR: Record<
   // Slack's own events name the kind, so these are never told there.
   slack_account_unconfirmed: "noRight",
   slack_account_unreadable: "noRight",
+  member_approval_only: "memberApprovalOnly",
   external_user: "membersOnly",
   not_found: "outOfShare",
   // Slack has no field for a reason, so a reason-gated action is out of reach.

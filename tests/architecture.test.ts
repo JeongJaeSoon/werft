@@ -4850,9 +4850,10 @@ describe("architecture", () => {
     ]);
   });
 
-  // A path that lends a credential by who asked calls the one judge, and only
-  // the memory folder, which judges a turn as it is handed out, reads a turn's
-  // requester beside it. A new path adds its file to the first list.
+  // A path that lends a credential by who asked calls the one judge. Beside it
+  // a turn's requester is read by the memory folder, which judges a turn as it
+  // is handed out, and for an approval, which judges the whole session. A new
+  // path adds its file to the first list.
   test("who asked for an attempt's turns is read in one place and judged by one function", async () => {
     const callers = async (name: string) => {
       const found: string[] = [];
@@ -4872,6 +4873,11 @@ describe("architecture", () => {
       "packages/platform/src/extensions/api-connections/request-service.ts",
       "packages/platform/src/workers/attempt-requesters.ts",
       "packages/platform/src/workers/mcp-egress/workspace-mcp-egress.ts",
+    ]);
+    expect(await callers("turnRequesterKindOf")).toEqual([
+      "packages/db/src/access-control/guest-work.ts",
+      "packages/db/src/sessions/attempt-requesters.ts",
+      "packages/db/src/sessions/cut-turn-retry.ts",
     ]);
     expect(await callers("requesterSlackKindOf")).toEqual([
       "packages/db/src/sessions/attempt-requesters.ts",

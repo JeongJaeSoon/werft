@@ -36,6 +36,11 @@ export type RecordedActor = {
    * write re-reads the routine.
    */
   routineId?: string;
+  /**
+   * The instructions that run was given. A write takes them only while the
+   * routine still has them, since who wrote them is read there.
+   */
+  routineInstructions?: string;
 };
 
 /** The partition a store reads and writes under. */

@@ -16,7 +16,7 @@ function streakOf(results: readonly RoutineRunResult[], from = 0) {
 }
 
 describe("countsTowardStop", () => {
-  test("a server that was down, a Slack that could not say who is in the channel, an agent with no budget, a provider that refuses the connection and a look-around run with nothing changed are not counted; every other reason is", () => {
+  test("a server that was down, a Slack that could not say who is in the channel, an agent with no budget, a provider that refuses the connection, instructions that wait to be saved and a look-around run with nothing changed are not counted; every other reason is", () => {
     const table: Record<RoutineSkipReason, boolean> = {
       previous_run_open: true,
       failed: true,
@@ -29,6 +29,8 @@ describe("countsTowardStop", () => {
       budget_zero: false,
       provider_refused: false,
       membership_unconfirmed: false,
+      guest_instructions: false,
+      writer_unconfirmed: false,
       channel_shared: true,
       sharing_unconfirmed: false,
       unchanged: false,
