@@ -377,7 +377,8 @@ function AddTarget({
         placeholder={t("permissions.findTarget")}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        wrapperClassName="max-w-none"
+        // Sized for a row: in this column its basis would be a height.
+        wrapperClassName="max-w-none flex-none"
       />
       {shown.length === 0 ? (
         <EmptyState title={t("permissions.noTarget")} />

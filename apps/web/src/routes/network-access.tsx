@@ -326,6 +326,8 @@ function NetworkAccess() {
               <>
                 <SearchInput
                   type="search"
+                  // Sized for a row: in this column its basis would be a height.
+                  wrapperClassName="flex-none"
                   aria-label={t("networkAccess.filter")}
                   placeholder={t("networkAccess.filter")}
                   value={filter}

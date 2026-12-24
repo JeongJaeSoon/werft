@@ -345,7 +345,10 @@ describe("허용 주소 화면", () => {
     renderAt(PAGE, routes([PUBLIC, PRIVATE]));
     await list();
     const user = await setupUser();
-    await user.type(screen.getByLabelText("주소로 찾기"), "10.0");
+    const find = screen.getByLabelText("주소로 찾기");
+    // The section is a column, where the input's 160px row basis is a height.
+    expect(find.parentElement?.className).not.toContain("160px");
+    await user.type(find, "10.0");
     await waitFor(async () =>
       expect((await rowsOf("허용 주소")).length).toBe(1),
     );
