@@ -1,5 +1,7 @@
 # 워크스페이스 권한 판정
 
+에이전트가 채널의 글을 읽고 답할 때의 규칙은 [에이전트가 채널을 읽는 규칙](channel-reading.md)에 있다.
+
 동작별로 누가 할 수 있는지는 사용자 문서의 [역할과 권한](../../apps/docs/content/docs/roles-and-permissions.mdx)에 표로 있다. `tests/docs-permission-tables.test.ts`가 그 표의 칸을 실제 판정 함수의 답과 견준다. 규칙이 바뀌면 `bun scripts/permission-matrix.ts <ko|en|ja>`로 전체 표의 줄을 다시 출력해 옮긴다. 키에 필요한 범위는 `action-rules.ts`에 있다. 예를 들어 구성원에게 `sessions:write`가 있어도 공유받지 않은 세션에는 글을 쓸 수 없다. 대화와 세션을 누가 보는지의 순서는 [대화와 세션을 누가 보나](view-permissions.md)에 있다.
 
 ## 정의와 할당

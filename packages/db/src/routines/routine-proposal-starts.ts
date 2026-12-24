@@ -51,6 +51,16 @@ export async function openRoutineProposal(
   return proposalId;
 }
 
+/** Ends the open proposal a turn made: its [Start] does nothing from here. */
+export async function expireRoutineProposalOf(
+  tx: Database,
+  turnId: ConversationTurnId,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE routine_proposals SET state = 'expired'
+    WHERE turn_id = ${turnId}::uuid AND state = 'open'`);
+}
+
 type ProposalRow = {
   id: string;
   workspace_id: string;

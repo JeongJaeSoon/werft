@@ -101,6 +101,8 @@ function row(
     },
     words: "Shall I bump lodash?",
     reason: "An advisory names the version",
+    lookedAt: [],
+    unpostedReason: null,
     repositoryReads: [
       {
         kind: "pull_request",
@@ -185,6 +187,7 @@ describe("open task proposals, as the list shows them", () => {
             thread_ts: "1700000001.000100",
             url: "https://slack.com/archives/C0LIST/p1700000001000100",
           },
+          looked_at: [],
           withheld: false,
         },
       ],
@@ -197,6 +200,7 @@ describe("open task proposals, as the list shows them", () => {
         workspaceId: WORKSPACE,
         userId: MEMBER,
         viewer: VIEWER,
+        unposted: false,
         cursor: "here",
         limit: 10,
       },
@@ -217,6 +221,7 @@ describe("open task proposals, as the list shows them", () => {
         workspaceId: WORKSPACE,
         userId: MEMBER,
         viewer: VIEWER,
+        unposted: false,
         agentId: other,
         limit: 10,
       },
@@ -252,8 +257,31 @@ describe("open task proposals, as the list shows them", () => {
         workspaceId: WORKSPACE,
         userId: MEMBER,
         viewer: VIEWER,
+        unposted: false,
         routineId,
         limit: 10,
+      },
+    ]);
+  });
+
+  test("those that never went up are asked for apart, each with why and the channels its run read", async () => {
+    const { authorization } = policy();
+    const { proposals, asked } = store([
+      {
+        ...row(SEEN),
+        lookedAt: [{ id: "C0SUPPORT", name: "support" }],
+        unpostedReason: "home_outsiders",
+      },
+    ]);
+    const page = await createTaskProposalListService({
+      authorization,
+      proposals,
+    }).list(person(MEMBER), { unposted: "true", limit: 10 });
+    expect(asked).toMatchObject([{ unposted: true }]);
+    expect(page.items).toMatchObject([
+      {
+        looked_at: [{ channel_id: "C0SUPPORT", name: "support" }],
+        unposted_reason: "home_outsiders",
       },
     ]);
   });

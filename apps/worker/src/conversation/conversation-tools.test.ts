@@ -1,15 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import {
+  CHANNEL_READ_TOOL_VALUES,
+  CHANNEL_REPORT_DECISIONS,
   CONVERSATION_PROPOSAL_TEXT_MAX,
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
+  type ConversationDecision,
+  conversationChannelReadSchema,
   conversationDecisionSchema,
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
 import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
 import {
+  CHANNEL_READ_INPUT_SCHEMAS,
   ConversationTools,
   DECISION_INPUT_SCHEMAS,
   PROPOSAL_FOLDED_FIELDS,
@@ -145,6 +150,7 @@ describe("ConversationTools", () => {
       proposals: [
         { title: "Write it", goal: "write the report", done_when: "it is out" },
       ],
+      findings: [{ text: "The report is late.", posts: ["1766000000.000100"] }],
     };
     // Fields a decision may leave out, each tool's own, and those the runtime
     // folds into a proposal's body before the contract reads it.
@@ -605,6 +611,340 @@ describe("a proposal's grounds and plan", () => {
   });
 });
 
+describe("a session's channel read tools", () => {
+  const channelCallOf = (
+    t: ConversationTools,
+    input: Record<string, unknown>,
+  ) => {
+    const tool = t
+      .server("key-1", ["reply", "no_reply"], [], CHANNEL_READ_TOOL_VALUES)
+      .tools.find((each) => each.name === "read_channel");
+    if (tool === undefined) throw new Error("no read_channel");
+    return tool.call(live, input);
+  };
+
+  test("are given only to a session started with them, and make it another server", () => {
+    const { t } = tools(() => ({ outcome: "read", text: "{}" }));
+    const given = t.server("key-1", ["reply"], [], CHANNEL_READ_TOOL_VALUES);
+    const none = t.server("key-2", ["reply"]);
+    expect(given.tools.map((tool) => tool.name).slice(5)).toEqual([
+      "read_channel",
+      "search_channels",
+      "reply",
+    ]);
+    // Slack lets no one search from the web: a turn there is given the one.
+    const web = t.server("key-3", ["reply"], [], ["read_channel"]);
+    expect(web.tools.map((tool) => tool.name).slice(5)).toEqual([
+      "read_channel",
+      "reply",
+    ]);
+    expect(web.binding).not.toBe(given.binding);
+    expect(none.tools.map((tool) => tool.name)).not.toContain("read_channel");
+    expect(given.binding).not.toBe(none.binding);
+  });
+
+  test.each([
+    {
+      tool: "read_channel",
+      needs: "channel",
+      args: { channel: "support", days: 30, before: "1765000000.000100" },
+    },
+    {
+      tool: "search_channels",
+      needs: "query",
+      args: { query: "refund rules", channel: "support" },
+    },
+  ] as const)(
+    "the schema of $tool names what the contract takes, and nothing more",
+    ({ tool, needs, args }) => {
+      const schema = CHANNEL_READ_INPUT_SCHEMAS[tool] as {
+        properties: Record<string, unknown>;
+        required: string[];
+      };
+      expect(Object.keys(schema.properties).sort()).toEqual(
+        Object.keys(args).sort(),
+      );
+      expect(schema.required).toEqual([needs]);
+      const taken = (value: object) =>
+        conversationChannelReadSchema.safeParse({ tool, args: value }).success;
+      expect(taken(args)).toBe(true);
+      expect(taken({ ...args, [needs]: undefined })).toBe(false);
+      expect(taken({ ...args, limit: 5 })).toBe(false);
+    },
+  );
+
+  test("a read is sent with its arguments, and one not of its shape is not", async () => {
+    const { t, calls } = tools(() => ({ outcome: "read", text: "posts" }));
+    t.hold("key-1", turn);
+    expect(await channelCallOf(t, { channel: "support" })).toEqual({
+      text: "posts",
+      isError: false,
+    });
+    expect((await channelCallOf(t, { channel: "" })).text).toStartWith(
+      "Not a valid read_channel call (channel)",
+    );
+    expect(calls).toEqual([
+      { turn, tool: "read_channel", args: { channel: "support" } },
+    ]);
+  });
+
+  test("[보안] a refusal tells the model what to say, and of a channel it may not tell of, nothing of why", async () => {
+    let reason = "not_found";
+    const { t } = tools(
+      () => ({ outcome: "refused", reason }) as unknown as Answer,
+    );
+    t.hold("key-1", turn);
+    const said = async (next: string) => {
+      reason = next;
+      const answer = await channelCallOf(t, { channel: "support" });
+      expect(answer.isError).toBe(true);
+      return answer.text;
+    };
+    expect(await said("not_in_channel")).toContain("invite");
+    expect(await said("not_found")).toContain("cannot be found");
+    expect(await said("private_elsewhere")).toContain(
+      "is not dealt with in this place",
+    );
+    expect(await said("a_later_reason")).toBe(
+      "Refused (a_later_reason); go on with what else this turn has.",
+    );
+    // Another tool refused for a reason of the same name speaks of no channel.
+    reason = "unavailable";
+    expect((await callOf(t, "key-1", "read_thread")).text).toBe(
+      "Refused (unavailable); go on with what else this turn has.",
+    );
+  });
+
+  test("its session is known to have asked until the turn lets it go, an answer refused or lost too", async () => {
+    const { t } = tools(() => {
+      throw new Error("no answer");
+    });
+    t.hold("key-1", turn);
+    expect(t.askedOfChannel("key-1")).toBe(false);
+    await channelCallOf(t, { channel: "support" });
+    expect(t.askedOfChannel("key-1")).toBe(true);
+    t.release("key-1");
+    expect(t.askedOfChannel("key-1")).toBe(false);
+  });
+});
+
+describe("[보안] a decision that copies a post a search found", () => {
+  const found =
+    "환불 규칙이 바뀌었습니다. 결제한 지 30일이 지나면 담당자가 승인해야 하고, 그 전에는 바로 처리합니다.";
+  /** Tools whose search finds `found`, and whose other reads answer `other`. */
+  function searched(other: unknown = {}) {
+    const decisions: ConversationDecision[] = [];
+    const t = new ConversationTools({
+      readTool: async (_turn, call) => ({
+        outcome: "read",
+        text: JSON.stringify(
+          call.tool === "search_channels"
+            ? { read: "search", posts: [{ text: found, author: "U1" }] }
+            : other,
+        ),
+      }),
+      async decisionTool(_turn, decision) {
+        decisions.push(decision);
+        return { outcome: "accepted" };
+      },
+    });
+    const call = (name: string, input: Record<string, unknown>) => {
+      const tool = t
+        .server(
+          "key-1",
+          ALL.filter((tool) => tool !== "report_channel"),
+          CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
+          CHANNEL_READ_TOOL_VALUES,
+        )
+        .tools.find((each) => each.name === name);
+      if (tool === undefined) throw new Error(`no tool ${name}`);
+      return tool.call(live, input);
+    };
+    return { t, call, decisions };
+  }
+  const find = { query: "refund rules" };
+
+  test("is sent back twice to be put in other words, and then an answer that says so stands in for it", async () => {
+    const { t, call, decisions } = searched();
+    t.hold("key-1", turn);
+    await call("search_channels", find);
+    const copy = { body: `찾았습니다: ${found}`, reason: "asked" };
+    for (let time = 0; time < 2; time += 1) {
+      const answer = await call("reply", copy);
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain("in your own words");
+      expect(answer.text).not.toContain(found.slice(0, 10));
+    }
+    expect(decisions).toEqual([]);
+    expect((await call("reply", copy)).isError).toBe(false);
+    const standIn: ConversationDecision = {
+      tool: "reply",
+      body: "search_copied",
+      reason: "search_copied",
+    };
+    expect(decisions).toEqual([standIn]);
+    // The turn's result reports the same, never the words refused.
+    expect(t.decision("key-1")).toEqual(standIn);
+  });
+
+  test("put in other words after it was sent back, is taken as it is", async () => {
+    const { t, call, decisions } = searched();
+    t.hold("key-1", turn);
+    await call("search_channels", find);
+    await call("reply", { body: found, reason: "asked" });
+    const own = {
+      body: "30일이 지난 환불은 승인을 받습니다.",
+      reason: "asked",
+    };
+    await call("reply", own);
+    expect(decisions).toEqual([{ tool: "reply", ...own }]);
+  });
+
+  test("is sent back wherever the copy is: a task, a proposal, a routine, or the reason alone", async () => {
+    const words = { goal: "g", done_when: "d", reason: "r" };
+    const copies: [string, Record<string, unknown>][] = [
+      ["spawn_task", { ...words, goal: found }],
+      ["spawn_task", { ...words, done_when: found }],
+      ["propose_task", { ...words, body: "b", plan: found }],
+      [
+        "propose_routine",
+        {
+          body: "b",
+          name: "n",
+          instructions: found,
+          schedule: { kind: "daily", time: "09:00" },
+          time_zone: "Asia/Seoul",
+          reason: "r",
+        },
+      ],
+      ["no_reply", { reason: found }],
+    ];
+    for (const [tool, input] of copies) {
+      const { t, call, decisions } = searched();
+      t.hold("key-1", turn);
+      await call("search_channels", find);
+      expect((await call(tool, input)).text).toStartWith("Not sent");
+      await call(tool, input);
+      await call(tool, input);
+      expect(decisions).toEqual([
+        tool === "no_reply"
+          ? { tool: "no_reply", reason: "search_copied" }
+          : { tool: "reply", body: "search_copied", reason: "search_copied" },
+      ]);
+    }
+  });
+
+  test("is no copy where the person wrote the words, or another read gave them", async () => {
+    const reply = { body: found, reason: "asked" };
+    const told = searched();
+    told.t.hold("key-1", turn, [`이 글이 맞나요? ${found}`]);
+    await told.call("search_channels", find);
+    await told.call("reply", reply);
+    expect(told.decisions).toEqual([{ tool: "reply", ...reply }]);
+
+    for (const [tool, input] of [
+      ["read_channel", { channel: "support" }],
+      ["read_thread", {}],
+      ["read_repository_file", { repository: "web", path: "refund.md" }],
+    ] as const) {
+      // Nested, and escaped as JSON escapes it.
+      const { t, call, decisions } = searched({ posts: [{ text: found }] });
+      t.hold("key-1", turn);
+      await call("search_channels", find);
+      await call(tool, input);
+      await call("reply", reply);
+      expect(decisions).toEqual([{ tool: "reply", ...reply }]);
+    }
+  });
+
+  test("nothing a search found, nor a count of copies, is held past its turn", async () => {
+    const { t, call, decisions } = searched();
+    const reply = { body: found, reason: "asked" };
+    t.hold("key-1", turn);
+    await call("search_channels", find);
+    await call("reply", reply);
+    await call("reply", reply);
+    t.release("key-1");
+    t.hold("key-1", turn);
+    await call("search_channels", find);
+    expect((await call("reply", reply)).isError).toBe(true);
+    t.release("key-1");
+    t.hold("key-1", turn);
+    await call("reply", reply);
+    expect(decisions).toEqual([{ tool: "reply", ...reply }]);
+  });
+});
+
+describe("[보안] a report of a channel that copies a post it read", () => {
+  const read =
+    "환불 규칙이 바뀌었습니다. 결제한 지 30일이 지나면 담당자가 승인해야 하고, 그 전에는 바로 처리합니다.";
+  const own = {
+    text: "환불 승인을 누가 하는지 묻는 글이 이어집니다.",
+    posts: ["1766000000.000200"],
+  };
+  const copy = { text: read, posts: ["1766000000.000100"] };
+
+  /** A session given the report's two tools and the channel read alone. */
+  async function reading() {
+    const decisions: ConversationDecision[] = [];
+    const t = new ConversationTools({
+      readTool: async () => ({
+        outcome: "read",
+        text: JSON.stringify({ read: "channel", posts: [{ text: read }] }),
+      }),
+      async decisionTool(_turn, decision) {
+        decisions.push(decision);
+        return { outcome: "accepted" };
+      },
+    });
+    const call = (name: string, input: Record<string, unknown>) => {
+      const tool = t
+        .server("key-1", CHANNEL_REPORT_DECISIONS, [], ["read_channel"])
+        .tools.find((each) => each.name === name);
+      if (tool === undefined) throw new Error(`no tool ${name}`);
+      return tool.call(live, input);
+    };
+    t.hold("key-1", turn);
+    await call("read_channel", { channel: "support" });
+    const report = (findings: unknown[], reason = "asked") =>
+      call("report_channel", { findings, reason });
+    return { t, call, report, decisions };
+  }
+
+  test("is sent back twice, and then goes without the lines that copy", async () => {
+    const { report, decisions } = await reading();
+    for (let time = 0; time < 2; time += 1) {
+      const answer = await report([copy, own]);
+      expect(answer.isError).toBe(true);
+      expect(answer.text).not.toContain(read.slice(0, 10));
+    }
+    expect(decisions).toEqual([]);
+    await report([copy, own], read);
+    expect(decisions).toEqual([
+      { tool: "report_channel", findings: [own], reason: "search_copied" },
+    ]);
+  });
+
+  test("with nothing but copies left, the turn stays quiet", async () => {
+    const { t, report, decisions } = await reading();
+    for (let time = 0; time < 3; time += 1) await report([copy]);
+    const quiet: ConversationDecision = {
+      tool: "no_reply",
+      reason: "search_copied",
+    };
+    expect(decisions).toEqual([quiet]);
+    expect(t.decision("key-1")).toEqual(quiet);
+  });
+
+  test("in its own words it is taken as it is", async () => {
+    const { report, decisions } = await reading();
+    await report([own]);
+    expect(decisions).toEqual([
+      { tool: "report_channel", findings: [own], reason: "asked" },
+    ]);
+  });
+});
+
 describe("a session's repository read tools", () => {
   const REPOSITORY_TOOLS = CONVERSATION_TURN_REPOSITORY_READ_TOOLS;
   const repositoryCallOf = (
@@ -663,7 +1003,7 @@ describe("a session's repository read tools", () => {
     // Sessions given other repository read tools are not the same server.
     expect(new Set([all.binding, some.binding, none.binding]).size).toBe(3);
     expect(none.binding).toBe(
-      "conversation-tools-6:reply,no_reply,propose_task;",
+      "conversation-tools-7:reply,no_reply,propose_task;;",
     );
   });
 

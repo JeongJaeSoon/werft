@@ -4,12 +4,14 @@ import {
   CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
   conversationRepositoryReadSchema,
 } from "../conversations/repository-reads.ts";
+import { CHANNEL_READ_REFUSAL_VALUES } from "../domain/channel-reads.ts";
 import { CONVERSATION_TURN_DECISION_VALUES } from "../domain/conversation.ts";
 import {
   CONVERSATION_INSTRUCTIONS_MAX_BYTES,
   CONVERSATION_TURN_FRESH_TEXT_MAX,
 } from "../shared/conversation-bounds.ts";
 import {
+  CHANNEL_REPORT_DECISIONS,
   CONVERSATION_DECISION_TOOL_NAMES,
   CONVERSATION_PROPOSAL_EVIDENCE_MAX,
   CONVERSATION_READ_TOOL_REFUSAL_VALUES,
@@ -20,6 +22,7 @@ import {
   CONVERSATION_TURN_TAKES,
   conversationDecisionSchema,
   conversationDecisionTools,
+  conversationDecisionToolsKnown,
   conversationFollowUpToolRequestSchema,
   conversationFollowUpToolResponseSchema,
   conversationHeartbeatRequestSchema,
@@ -154,6 +157,14 @@ describe("conversation decision tools by requester", () => {
     ]).toEqual(["reply", "no_reply"]);
   });
 
+  test("a runtime that does not name report_channel is given a channel report's turn without it", () => {
+    const given = (knows?: readonly string[]) =>
+      conversationDecisionToolsKnown(CHANNEL_REPORT_DECISIONS, knows);
+    expect(given()).toEqual(["no_reply"]);
+    expect(given(["propose_routine"])).toEqual(["no_reply"]);
+    expect(given(["report_channel"])).toEqual(["report_channel", "no_reply"]);
+  });
+
   test("every decision has its engine name", () => {
     expect(CONVERSATION_DECISION_TOOL_NAMES).toEqual([
       "mcp__conversation__reply",
@@ -163,6 +174,7 @@ describe("conversation decision tools by requester", () => {
       "mcp__conversation__propose_task",
       "mcp__conversation__propose_routine",
       "mcp__conversation__introduce",
+      "mcp__conversation__report_channel",
     ]);
   });
 });
@@ -379,6 +391,7 @@ describe("what a runtime says it knows when it asks for a turn", () => {
       "reads_first",
       "repository_read_tools",
       "follow_up_tools",
+      "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",
       "later_field",
@@ -586,6 +599,7 @@ describe("the repository read tools a conversation turn carries", () => {
       "reads_first",
       "repository_read_tools",
       "follow_up_tools",
+      "channel_read_tools",
       "instructions_notice",
       "instructions_bytes",
     ]);
@@ -800,13 +814,18 @@ describe("a read tool call", () => {
     }
   });
 
-  test("the reasons its answer refuses with are a read tool's and every one a repository read gives, and no other", () => {
+  test("the reasons its answer refuses with are a read tool's and every one a repository or channel read gives, and no other", () => {
     const refused = conversationReadToolResponseSchema.options[1];
     expect([...refused.shape.reason.options].sort()).toEqual(
       [
         ...new Set([
           ...CONVERSATION_READ_TOOL_REFUSAL_VALUES,
           ...CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES,
+          // `external_shared` is told as the read tools' own reason is, and
+          // `withheld` is of a read already answered.
+          ...CHANNEL_READ_REFUSAL_VALUES.filter(
+            (reason) => reason !== "external_shared" && reason !== "withheld",
+          ),
         ]),
       ].sort(),
     );

@@ -37,7 +37,11 @@ export {
   requestReplyJudgment,
   takeJudgmentForTurn,
 } from "./m1-judgments.ts";
-export { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
+export {
+  conversationTurnLocale,
+  noticeLocale,
+  sessionNoticeLocale,
+} from "./notice-locale.ts";
 export { threadLinkSession } from "./session-links.ts";
 export { destroyAgentSlackAppSecrets } from "./slack-apps.ts";
 export { endCarriedEvent } from "./slack-inbound-events.ts";

@@ -12,6 +12,8 @@ import {
   type ClaimedRoutine,
   LOOK_AROUND_CHANNEL_SHARED_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
+  OUTSIDERS_PRESENT_CODE,
+  OUTSIDERS_UNCONFIRMED_CODE,
   type SurfaceOutboxBody,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -602,6 +604,324 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       true,
       [first as TaskProposalId],
     ]);
+  });
+
+  /** The agent's home channel in the routine's install. */
+  const home = async (channelId = "C0HOME", mode = "on") => {
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, home,
+         ceiling_actions, ceiling_disclosure)
+       VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', $6, true, '{}',
+         'summary')`,
+      [
+        randomUUID(),
+        world.workspaceId,
+        world.agentId,
+        world.installationId,
+        channelId,
+        mode,
+      ],
+    );
+  };
+  /** A run over that read `channels`, whichever its routine's own is. */
+  const watching = async (...channels: string[]) => {
+    const made = await run();
+    for (const [n, channelId] of channels.entries()) {
+      await client.query(
+        `INSERT INTO look_around_channels (run_id, source_id, channel_id,
+           channel_name, state, turn_id)
+         VALUES ($1, $2, $3, $4, 'read', $5)`,
+        [made.runId, randomUUID(), channelId, `name-${n}`, randomUUID()],
+      );
+    }
+    return made;
+  };
+
+  test("a run that read any other channel goes up in the agent's home channel, for members alone, naming where it looked; one that read its own alone goes up there", async () => {
+    await home();
+    const elsewhere = await watching("C1", "C2");
+    const first = await proposal(elsewhere.runId, "one");
+    await proposal(elsewhere.runId, "two");
+    const own = await watching("C1");
+    const third = await proposal(own.runId, "three");
+    await post();
+    await sent(lookAroundPostKey(elsewhere.runId), "100.000200");
+    // Home no more, the rest of the list still goes under its post.
+    await client.query("UPDATE surface_bindings SET home = false");
+    await post();
+    const kept = (await rows()).map(({ dedupe_key, channel_id, body }) => {
+      const { members_only, looked_at } = body as SurfaceOutboxBody;
+      return [dedupe_key, channel_id, members_only, looked_at];
+    });
+    expect(kept.slice(0, 3)).toEqual([
+      [lookAroundPostKey(elsewhere.runId), "C0HOME", true, undefined],
+      [lookAroundProposalKey(third), "C1", undefined, ["C1"]],
+      [lookAroundProposalKey(first), "C0HOME", true, ["C1", "C2"]],
+    ]);
+    expect(kept).toHaveLength(4);
+    // A press of the card finds it where it is, judged in that channel.
+    await sent(lookAroundProposalKey(first), "100.000300");
+    const [conversation] = (
+      await client.query<{ id: string }>(
+        "SELECT id FROM conversations WHERE agent_id = $1 AND channel_id = 'C0HOME'",
+        [world.agentId],
+      )
+    ).rows;
+    expect(await startable(first)).toMatchObject({
+      conversationId: conversation?.id,
+      thread: { channelId: "C0HOME", threadTs: "100.000200" },
+    });
+  });
+
+  test.each([
+    ["there is none", null, "no_home"],
+    ["the agent is off in it", "off", "home_off"],
+  ] as const)(
+    "with no home channel to post in, what a run read elsewhere is kept from Slack with why, and the next run looks again: %s",
+    async (_, mode, reason) => {
+      if (mode !== null) await home("C0HOME", mode);
+      const { runId, routineId } = await watching("C2");
+      await proposal(runId, "one");
+      const own = await watching("C1");
+      await proposal(own.runId, "two");
+      await post();
+      expect(await statesOf(runId)).toEqual([["withdrawn", reason]]);
+      expect(await lastMarks(routineId)).toBeNull();
+      expect(await statesOf(own.runId)).toEqual([["open", null]]);
+      expect((await rows()).map((row) => row.channel_id)).toEqual(["C1"]);
+    },
+  );
+
+  test.each([
+    [OUTSIDERS_PRESENT_CODE, "home_outsiders"],
+    [LOOK_AROUND_CHANNEL_SHARED_CODE, "home_outsiders"],
+    [OUTSIDERS_UNCONFIRMED_CODE, "home_unconfirmed"],
+    [LOOK_AROUND_SHARING_UNCONFIRMED_CODE, "home_unconfirmed"],
+    ["channel_not_found", "unposted"],
+  ])(
+    "[보안] one the home channel did not get is taken back with why, and the next run looks again: %s",
+    async (code, reason) => {
+      await home();
+      const { runId, routineId } = await watching("C2");
+      const id = await proposal(runId, "one");
+      await post();
+      await failed(lookAroundProposalKey(id), code);
+      await post();
+      expect(await statesOf(runId)).toEqual([["withdrawn", reason]]);
+      expect(await lastMarks(routineId)).toBeNull();
+      expect(await startable(id)).toBeNull();
+    },
+  );
+
+  test("[보안] those that never went up are listed apart to those inside the agent, with why and where the run looked, until the same is proposed again; no guest is given one", async () => {
+    const conversationId = await channelConversation();
+    const admin = await person();
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      [world.workspaceId, admin],
+    );
+    const member = {
+      userId: admin,
+      agentIds: [world.agentId],
+      presentIn: [conversationId],
+    };
+    const proposals = createPostgresTaskProposalStore(db);
+    const listed = async (unposted: boolean, viewer = member) =>
+      (
+        await proposals.openPage({
+          workspaceId: world.workspaceId,
+          userId: admin,
+          viewer,
+          unposted,
+          limit: 10,
+        })
+      ).items;
+    const { runId } = await watching("C2");
+    const id = await proposal(runId, "one");
+    const late = await proposal(runId, "two");
+    await post();
+    await client.query(
+      "UPDATE task_proposals SET opened_at = now() - interval '2 days', expires_at = now() WHERE id = $1",
+      [late],
+    );
+    expect(await listed(false)).toEqual([]);
+    expect(await listed(true)).toMatchObject([
+      {
+        proposalId: id,
+        unpostedReason: "no_home",
+        lookedAt: [{ id: "C2", name: "name-0" }],
+      },
+    ]);
+    const agentsOf = (unposted: boolean) =>
+      proposals.openAgentIds({
+        workspaceId: world.workspaceId,
+        userId: admin,
+        unposted,
+      });
+    expect([await agentsOf(true), await agentsOf(false)]).toEqual([
+      [world.agentId],
+      [],
+    ]);
+    const guest = {
+      ...member,
+      guest: { publicIn: [conversationId], dms: true },
+    };
+    expect(await listed(true, guest)).toEqual([]);
+
+    const again = await proposal((await watching("C2")).runId, "one");
+    await client.query(
+      "UPDATE task_proposals SET target_key = $2 WHERE id = $1",
+      [again, `issue:${id}`],
+    );
+    expect(await listed(true)).toEqual([]);
+  });
+
+  test("[보안] one whose run watched another channel is no guest's to list or skip, in every channel though they are; one whose run watched its own alone is", async () => {
+    // The routine's own channel is home too.
+    await client.query(
+      "UPDATE surface_bindings SET home = true WHERE external_surface_id = 'C1'",
+    );
+    const conversationId = await channelConversation();
+    const proposals = createPostgresTaskProposalStore(db);
+    const admin = await person();
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+      [world.workspaceId, admin],
+    );
+    const member = {
+      userId: admin,
+      agentIds: [world.agentId],
+      presentIn: [conversationId],
+    };
+    const guest = {
+      ...member,
+      guest: { publicIn: [conversationId], dms: true },
+    };
+    const carded = async (watched: string, ts: string) => {
+      const { runId } = await run();
+      await client.query(
+        "INSERT INTO look_around_channels (run_id, source_id, channel_id) VALUES ($1, $2, $3)",
+        [runId, randomUUID(), watched],
+      );
+      const id = (await proposal(runId, "fix it")) as TaskProposalId;
+      await post();
+      await sent(lookAroundProposalKey(id), ts);
+      return id;
+    };
+    const elsewhere = await carded("C2", "100.000300");
+    const own = await carded("C1", "100.000400");
+    const listed = async (viewer: typeof member) =>
+      (
+        await proposals.openPage({
+          workspaceId: world.workspaceId,
+          userId: admin,
+          viewer,
+          limit: 10,
+        })
+      ).items.map((item) => item.proposalId);
+    const skip = (viewer: typeof member, proposalId: TaskProposalId) =>
+      proposals.skip({
+        workspaceId: world.workspaceId,
+        userId: admin,
+        viewer,
+        proposalId,
+      });
+    expect(await listed(member)).toEqual([elsewhere, own]);
+    expect(await listed(guest)).toEqual([own]);
+    expect((await startable(elsewhere))?.lookAround?.closedToGuests).toBe(true);
+    expect((await startable(own))?.lookAround?.closedToGuests).toBe(false);
+    expect(await skip(guest, elsewhere)).toBe(false);
+    expect(await skip(guest, own)).toBe(true);
+    expect(await skip(member, elsewhere)).toBe(true);
+  });
+
+  test("[보안] read back for a press, it says what the turns that read its run's channels read, and nothing of a channel skipped or another run's", async () => {
+    const conversationId = await channelConversation();
+    const keyAt = (channelId: string, ts: string) => ({
+      team_id: "T1",
+      channel_id: channelId,
+      ts,
+    });
+    const readBy = async (
+      runId: string,
+      channelId: string,
+      state: string,
+      sources: object | null,
+    ) => {
+      const turnId = randomUUID();
+      await client.query(
+        `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+           conversation_id, origin, state, requester_kind, requester_id, sources)
+         VALUES ($1, $2, $3, $4, 'm2', 'running', 'agent', $5, $6)`,
+        [
+          turnId,
+          world.workspaceId,
+          world.agentId,
+          conversationId,
+          world.agentId,
+          sources,
+        ],
+      );
+      await client.query(
+        `INSERT INTO look_around_channels (run_id, source_id, channel_id,
+           state, reason, turn_id)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+          runId,
+          randomUUID(),
+          channelId,
+          state,
+          state === "skipped" ? "unavailable" : null,
+          turnId,
+        ],
+      );
+    };
+    // The routine's own channel is home too.
+    await client.query(
+      "UPDATE surface_bindings SET home = true WHERE external_surface_id = 'C1'",
+    );
+    const carded = async (runId: string, ts: string) => {
+      const id = await proposal(runId, "fix it");
+      await post();
+      await sent(lookAroundProposalKey(id as TaskProposalId), ts);
+      return async () => {
+        const proposed = await startable(id);
+        if (!proposed?.lookAround) throw new Error("no card");
+        return proposed.lookAround.read;
+      };
+    };
+    const first = await run();
+    const quiet = await run();
+    await readBy(quiet.runId, "C9", "read", null);
+    await readBy(first.runId, "C1", "read", {
+      direct: [keyAt("C1", "1.000100")],
+      inherited: [keyAt("C1", "1.000050")],
+    });
+    await readBy(first.runId, "C2", "read", {
+      direct: [keyAt("C2", "1.000200")],
+      inherited: [],
+    });
+    await readBy(first.runId, "C3", "skipped", {
+      direct: [keyAt("C3", "1.000300")],
+      inherited: [],
+    });
+    const readOfFirst = await carded(first.runId, "100.000300");
+    const read = await readOfFirst();
+    expect(read?.direct).toHaveLength(2);
+    expect(read).toEqual({
+      direct: expect.arrayContaining([
+        keyAt("C1", "1.000100"),
+        keyAt("C2", "1.000200"),
+      ]),
+      inherited: [keyAt("C1", "1.000050")],
+    });
+    await client.query(
+      `UPDATE conversation_turns SET sources = sources || '{"overflow": true}'
+       WHERE sources->'direct' @> '[{"channel_id": "C2"}]'`,
+    );
+    expect((await readOfFirst())?.overflow).toBe(true);
+    expect(await (await carded(quiet.runId, "100.000400"))()).toBeNull();
   });
 
   test("its task's own post is kept once, for its starter alone, and its card closes as started", async () => {

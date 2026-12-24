@@ -209,6 +209,34 @@ describe("a conversation turn's reply decision", () => {
     });
   });
 
+  test("carries the channels its turn read, from the turn's record and not the answer's words", async () => {
+    const turnId = await turnOf({
+      threadTs: nextTs(),
+      answer: "읽은 곳: #nowhere(지난 7일)",
+    });
+    await client.query(
+      `INSERT INTO conversation_turn_channel_reads
+         (turn_id, team_id, channel_id, channel_name, method, since, until, posts)
+       VALUES ($1, $2, 'C0SUPPORT', 'support', 'history', now() - interval '7 days', now(), 4)`,
+      [turnId, TEAM],
+    );
+    await replies().post(turnId);
+    expect((await rowsOfTurn(turnId))[0]?.body).toMatchObject({
+      channels_read: {
+        history: [{ id: "C0SUPPORT", name: "support", days: 7 }],
+        search: [],
+      },
+    });
+    const plain = await turnOf({
+      threadTs: nextTs(),
+      answer: "읽은 곳: #nowhere(지난 7일)",
+    });
+    await replies().post(plain);
+    expect((await rowsOfTurn(plain))[0]?.body).not.toHaveProperty(
+      "channels_read",
+    );
+  });
+
   test("its AI line reads the thread's notice language: the agent card's, else the requester's", async () => {
     const read: (string | undefined)[] = [];
     try {

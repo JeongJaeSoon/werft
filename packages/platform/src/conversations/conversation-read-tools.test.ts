@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   BUDGET_SHORT_EVENT_MESSAGE,
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
+  type ConversationChannelRead,
   type ConversationDecision,
   type ConversationReadTool,
   conversationIdSchema,
@@ -92,6 +93,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     tasks: [] as ConversationOpenTask[],
     threadTask: null as ConversationThreadTask | null,
     posted: [] as string[],
+    deletedReplyTurns: [] as string[],
     events: [] as SseEvent[],
     // Fewer than asked when a page's bytes cut it short.
     pageSize: Number.POSITIVE_INFINITY,
@@ -107,6 +109,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     usable: [] as { id: string; repo: { owner: string; name: string } }[],
     servers: [] as { serverId: string; name: string }[],
     sharing: "unbound" as SlackChannelSharing | null | "unbound",
+    withheld: null as { text: string; locale: "en" } | null,
     channelSharing: "internal" as SlackChannelSharing | null,
   };
   const seen = {
@@ -121,6 +124,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     viewers: [] as (SessionViewer | null)[],
     decisions: [] as unknown[],
     taskAsks: [] as unknown[],
+    postedAsks: [] as string[][],
     eventReads: [] as unknown[],
     repositoryReads: [] as unknown[],
   };
@@ -166,8 +170,12 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       seen.taskAsks.push(input);
       return state.threadTask;
     },
-    async postedReplies() {
+    async postedReplies({ turnIds }) {
+      seen.postedAsks.push([...turnIds]);
       return state.posted;
+    },
+    async deletedReplyTurns() {
+      return state.deletedReplyTurns;
     },
     async previousTurn() {
       return null;
@@ -233,6 +241,11 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       },
     },
     sharingOf: async () => state.sharing,
+    channels: {
+      recheck: async () => state.withheld,
+      searchCopied: async () => "look it up",
+      call: async () => ({ outcome: "not_holder" }),
+    },
     now: () => new Date("2026-11-25T00:00:00.000Z"),
   });
   const call = (tool: ConversationReadTool) =>
@@ -255,7 +268,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
       decision,
     });
-  const readRepository = (read: ConversationRepositoryRead) =>
+  const readRepository = (
+    read: ConversationRepositoryRead | ConversationChannelRead,
+  ) =>
     tools.call({
       runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
       turnId: turn.turnId,
@@ -265,11 +280,99 @@ function setup(turn: ConversationToolTurn = turnOf()) {
   return { state, seen, call, data, decide, turn, readRepository };
 }
 
+describe("a decision whose turn read channels it may no longer tell of", () => {
+  const marker = crypto.randomUUID();
+
+  test("keeps none of its words, whichever tool said them, and answers with what is said instead", async () => {
+    const decisions: ConversationDecision[] = [
+      { tool: "reply", body: marker, reason: marker },
+      {
+        tool: "spawn_task",
+        goal: marker,
+        done_when: marker,
+        reason: marker,
+      },
+      {
+        tool: "propose_routine",
+        body: marker,
+        name: marker,
+        instructions: marker,
+        schedule: { kind: "daily", time: "09:00" },
+        time_zone: "Asia/Seoul",
+        reason: marker,
+      },
+    ];
+    for (const decision of decisions) {
+      const s = setup();
+      s.state.withheld = { text: "not posted", locale: "en" };
+      expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+      expect(s.seen.decisions).toEqual([
+        expect.objectContaining({
+          decision: {
+            tool: "reply",
+            body: "not posted",
+            reason: "channel_read_withheld",
+          },
+        }),
+      ]);
+      expect(JSON.stringify(s.seen.decisions)).not.toContain(marker);
+    }
+  });
+
+  test("one that says nothing stays silent, without its reason", async () => {
+    const s = setup();
+    s.state.withheld = { text: "not posted", locale: "en" };
+    await s.decide({ tool: "no_reply", reason: marker });
+    expect(s.seen.decisions).toEqual([
+      expect.objectContaining({
+        decision: { tool: "no_reply", reason: "channel_read_withheld" },
+      }),
+    ]);
+  });
+});
+
+describe("a decision that stands in for one that kept copying a found post", () => {
+  const standIn: ConversationDecision = {
+    tool: "reply",
+    body: "search_copied",
+    reason: "search_copied",
+  };
+
+  test("answers with what the control host says for it, and any other reply with its own words", async () => {
+    const s = setup();
+    await s.decide(standIn);
+    await s.decide({ ...standIn, reason: "asked" });
+    expect(s.seen.decisions).toEqual([
+      expect.objectContaining({ decision: { ...standIn, body: "look it up" } }),
+      expect.objectContaining({ decision: { ...standIn, reason: "asked" } }),
+    ]);
+  });
+
+  test("is withheld as any answer is", async () => {
+    const s = setup();
+    s.state.withheld = { text: "not posted", locale: "en" };
+    await s.decide(standIn);
+    expect(s.seen.decisions).toEqual([
+      expect.objectContaining({
+        decision: {
+          tool: "reply",
+          body: "not posted",
+          reason: "channel_read_withheld",
+        },
+      }),
+    ]);
+  });
+});
+
 describe("a repository read through the read tools", () => {
   const read: ConversationRepositoryRead = {
     tool: "read_repository_file",
     args: { repository: "web", path: "src/a.ts" },
   };
+  const channelReads: ConversationChannelRead[] = [
+    { tool: "read_channel", args: { channel: "C2" } },
+    { tool: "search_channels", args: { query: "login" } },
+  ];
 
   test("is admitted and counted as a tool call, then answered by the repository reads with the turn the server holds", async () => {
     const s = setup(turnOf({ requester: { kind: "agent", id: "a" } }));
@@ -329,7 +432,7 @@ describe("a repository read through the read tools", () => {
     expect(s.seen.doors).toEqual([]);
   });
 
-  test("with no repository reads wired is refused as a tool not allowed", async () => {
+  test("with no reads of repositories or channels wired, each is refused as a tool not allowed", async () => {
     const turn = turnOf({ requester: { kind: "agent", id: "a" } });
     const tools = createConversationReadTools({
       store: {
@@ -347,14 +450,24 @@ describe("a repository read through the read tools", () => {
       events: { readEvents: async () => null },
       sharingOf: async () => null,
     });
-    expect(
-      await tools.call({
-        runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
-        turnId: turn.turnId,
-        leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
-        ...read,
-      }),
-    ).toEqual({ outcome: "refused", reason: "tool_not_allowed" });
+    for (const asked of [read, ...channelReads]) {
+      expect(
+        await tools.call({
+          runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+          turnId: turn.turnId,
+          leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
+          ...asked,
+        }),
+      ).toEqual({ outcome: "refused", reason: "tool_not_allowed" });
+    }
+  });
+
+  test("of a channel is answered by the channel reads alone", async () => {
+    for (const asked of channelReads) {
+      const s = setup();
+      expect(await s.readRepository(asked)).toEqual({ outcome: "not_holder" });
+      expect(s.seen.repositoryReads).toEqual([]);
+    }
   });
 });
 
@@ -921,6 +1034,35 @@ describe("read_task_progress", () => {
     },
   );
 
+  test.each(["internal", "external"] as const)(
+    "a task's progress tells the words of the turns whose reply is up, in a channel that is %s",
+    async (sharing) => {
+      const s = setup(btw());
+      s.state.channelSharing = sharing;
+      s.state.threadTask = taskOf();
+      s.state.deletedReplyTurns = ["1"];
+      s.state.posted = ["The docs are up."];
+      const said = { type: "assistant", text: "The docs are up." };
+      s.state.events = [
+        event(11, "assistant", said),
+        event(12, "error", { message: "The docs are up." }),
+        event(13, "status", { phase: "running" }),
+        event(14, "assistant", said, { turn_id: "2" }),
+      ];
+      const at = (n: number) => `2026-12-08T01:00:${n}.000Z`;
+      expect(await s.data("read_task_progress")).toMatchObject({
+        events: [
+          { at: at(11), kind: "said", withheld: true },
+          { at: at(12), kind: "error", withheld: true },
+          { at: at(13), kind: "status", phase: "running" },
+          { at: at(14), kind: "said", text: "The docs are up." },
+        ],
+      });
+      // The replies compared with are of the turns whose own still stand.
+      expect(s.seen.postedAsks).toEqual(sharing === "internal" ? [] : [["2"]]);
+    },
+  );
+
   test("a person's turn asks for the thread's task with that person's view, as list_open_tasks does", async () => {
     const userId = crypto.randomUUID();
     const s = setup(
@@ -1251,6 +1393,66 @@ describe("a channel introduction's turn", () => {
       });
       expect(s.seen.decisions).toEqual([]);
     }
+  });
+});
+
+describe("[보안] a turn that reads one channel for a look-around run", () => {
+  const marker = crypto.randomUUID();
+  const report: ConversationDecision = {
+    tool: "report_channel",
+    findings: [{ text: marker, posts: ["100.0"] }],
+    reason: marker,
+  };
+  const reader = () =>
+    setup(
+      turnOf({
+        requester: { kind: "agent", id: crypto.randomUUID() },
+        channelReport: { channelId: "C2", since: new Date() },
+      }),
+    );
+
+  test("reports or stays quiet, neither with the model's own reason", async () => {
+    for (const decision of [
+      report,
+      { tool: "no_reply", reason: marker } as const,
+    ]) {
+      const s = reader();
+      expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+      expect(s.seen.decisions).toEqual([
+        expect.objectContaining({
+          decision: { ...decision, reason: "channel_report" },
+        }),
+      ]);
+    }
+  });
+
+  test("may say nothing in the channel and read nothing else, and no other turn may report", async () => {
+    const refused = { outcome: "refused", reason: "tool_not_allowed" };
+    const s = reader();
+    expect(
+      await s.decide({ tool: "reply", body: marker, reason: marker }),
+    ).toEqual(refused as never);
+    expect(await s.call("read_thread")).toEqual(refused as never);
+    expect(s.seen.threadReads).toBe(0);
+    for (const requester of [
+      { kind: "agent" as const, id: crypto.randomUUID() },
+      { kind: "user" as const, id: crypto.randomUUID() },
+    ]) {
+      const other = setup(turnOf({ requester }));
+      expect(await other.decide(report)).toEqual(refused as never);
+      expect(other.seen.decisions).toEqual([]);
+    }
+  });
+
+  test("a report that may no longer be told keeps no word of it", async () => {
+    const s = reader();
+    s.state.withheld = { text: "not posted", locale: "en" };
+    await s.decide(report);
+    expect(s.seen.decisions).toEqual([
+      expect.objectContaining({
+        decision: { tool: "no_reply", reason: "channel_read_withheld" },
+      }),
+    ]);
   });
 });
 

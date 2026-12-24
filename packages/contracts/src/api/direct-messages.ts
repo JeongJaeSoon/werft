@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CONVERSATION_CALL_REFUSED_BY_VALUES } from "../domain/budget.ts";
+import { answerChannelsReadSchema } from "../domain/channel-reads.ts";
 import {
   CONVERSATION_INPUT_SLACK_MIRROR_VALUES,
   CONVERSATION_TURN_DECISION_VALUES,
@@ -135,6 +136,11 @@ export const dmTurnSchema = z
     budget_left_usd: costUsdSchema.nullable().optional(),
     /** A `reply` decision's text. */
     answer: z.string().nullable(),
+    /**
+     * The channels the answer was made from; null for none. Absent from an
+     * older server.
+     */
+    channels_read: answerChannelsReadSchema.nullable().optional(),
   })
   .strict();
 

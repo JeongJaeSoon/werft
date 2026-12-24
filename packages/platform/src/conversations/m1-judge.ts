@@ -248,34 +248,6 @@ export type M1SummaryDraft = {
   messages: string[];
 };
 
-/** Run of characters a summary line may share with a message read. */
-export const M1_SUMMARY_COPY_RUN = 40;
-
-/** NFC, every run of white space one space, as code points. */
-const codePoints = (text: string) =>
-  Array.from(text.normalize("NFC").replace(/\s+/gu, " ").trim());
-
-/**
- * Whether the line holds `run` code points in a row of a message, compared
- * after NFC and white-space folding: such a line copied it.
- */
-export function copiesMessage(
-  line: string,
-  messages: readonly string[],
-  run = M1_SUMMARY_COPY_RUN,
-): boolean {
-  const points = codePoints(line);
-  if (points.length < run) return false;
-  const folded = messages
-    .map((message) => codePoints(message).join(""))
-    .filter((message) => message.length >= run);
-  for (let i = 0; i + run <= points.length; i += 1) {
-    const piece = points.slice(i, i + run).join("");
-    if (folded.some((message) => message.includes(piece))) return true;
-  }
-  return false;
-}
-
 /** Whether the store takes the text as a line's. */
 export const summaryTextFits = (text: string) =>
   text.trim().length > 0 && text.length <= CHANNEL_SUMMARY_LINE_TEXT_MAX;

@@ -13,7 +13,7 @@ import type {
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
-import { companyOnlyThread } from "./session-slack-place.ts";
+import { nameableThread } from "./session-slack-place.ts";
 
 export const OUTSIDE_STOP_KEY_PREFIX = "outside_stop:";
 
@@ -81,7 +81,7 @@ async function enqueueOutsideStopNotice(
   const [actor] =
     stop.actorUserId === null || stop.kind === "stopped"
       ? []
-      : (await companyOnlyThread(tx, link.id))
+      : (await nameableThread(tx, link.id))
         ? await tx
             .select({ name: users.displayName })
             .from(users)
@@ -95,9 +95,12 @@ async function enqueueOutsideStopNotice(
         : stop.kind
     ];
   const locale = link.locale ?? DEFAULT_USER_LOCALE;
-  const text = slackNoticeText(locale, {
-    message: actor ? named : unnamed,
-  }).replace("{name}", () => slackEscaped(actor?.name ?? ""));
+  const text = slackNoticeText(locale, { message: unnamed });
+  const withName =
+    actor &&
+    slackNoticeText(locale, { message: named }).replace("{name}", () =>
+      slackEscaped(actor.name),
+    );
   const [row] = await tx
     .insert(slackOutbox)
     .values({
@@ -113,7 +116,12 @@ async function enqueueOutsideStopNotice(
       slackUserId: null,
       sessionId: stop.sessionId,
       sessionLinkId: link.id,
-      body: { text, locale },
+      body:
+        withName === undefined
+          ? { text, locale }
+          : link.channelId.startsWith("D")
+            ? { text: withName, locale }
+            : { text, for_members: withName, locale },
       dedupeKey: `${ofKind}${stop.key}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
