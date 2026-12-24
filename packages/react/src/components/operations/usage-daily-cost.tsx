@@ -33,7 +33,7 @@ import { useOperationsMessages } from "./use-messages.ts";
 type Bucket = UsageSeriesResponse["buckets"][number];
 type Top = NonNullable<UsageSeriesResponse["top"]>[number];
 
-const BAR_CHART_HEIGHT_WITH_X_LABELS = "11.25rem";
+const BAR_CHART_HEIGHT_WITH_X_LABELS = "11.375rem";
 const Y_INTERVALS_MAX = 5;
 // 1, 2 or 5 × 10^n, the smallest step that needs at most five intervals, so
 // the top is the peak rounded up to a whole step (a $25 peak ends at $25).

@@ -943,6 +943,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "Whether the session's last started turn is a look-around run's, or the agent's own after one: its tools only read. False once a person's, a Slack bot's or an API key's turn has started in it. Absent from a server older than the field.",
   }),
+  deleted_after: timestampSchema.nullable().optional().meta({
+    description:
+      "When the cleanup of sessions long unused deletes this one, its conversation with it, unless it is used before then. Set once the cleanup has given notice, 7 days ahead; null otherwise, and absent from a server older than the field.",
+  }),
 });
 
 export const MESSAGE_MAX_BYTES = 32 * 1024;
@@ -1127,7 +1131,12 @@ export const listSessionsQuerySchema = paginationQuerySchema
   })
   .extend(sessionFilterQuerySchema.shape);
 export const listSessionsResponseSchema = pageSchema(sessionSummarySchema);
-export const countSessionsQuerySchema = sessionFilterQuerySchema;
+export const countSessionsQuerySchema = sessionFilterQuerySchema.extend({
+  by: z.enum(["agent"]).optional().meta({
+    description:
+      "`agent` also answers `agents`, the same sessions split by agent. A server older than the parameter ignores it.",
+  }),
+});
 /** The days back, from 00:00 UTC, an agent's or a count's `cost_usd` sums. */
 export const FLEET_COST_DAYS = 30;
 /**
@@ -1172,6 +1181,23 @@ export const countSessionsResponseSchema = z.object({
     .optional()
     .meta({
       description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open and judged one at a time, so \`awaiting_me\` counts only the oldest.`,
+    }),
+  agents: z
+    .array(
+      z.object({
+        agent: z.object({ id: agentIdSchema, name: z.string() }).nullable(),
+        agent_hidden: z.boolean(),
+        sessions: z.object({
+          running: sessionCountSchema,
+          needs_input: sessionCountSchema,
+          idle: sessionCountSchema,
+        }),
+      }),
+    )
+    .optional()
+    .meta({
+      description:
+        "With `by=agent`, the counted sessions that are `running`, `needs_input` or `idle`, a row per agent, each counted to the end. The rows were read with `counts` and add up to it. The agents GET /v1/sessions does not name to the caller are one row with `agent` null and `agent_hidden` true; the sessions no agent runs are the row with `agent` null and `agent_hidden` false.",
     }),
 });
 export const getSessionResponseSchema = sessionDetailSchema;

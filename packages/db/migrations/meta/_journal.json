@@ -3813,15 +3813,22 @@
     {
       "idx": 719,
       "version": "7",
-      "when": 1798150917008,
-      "tag": "0719_answer_resumes",
+      "when": 1798148242227,
+      "tag": "0719_model_call_days",
       "breakpoints": true
     },
     {
       "idx": 720,
       "version": "7",
-      "when": 1798150917009,
-      "tag": "0720_wait_authors",
+      "when": 1798151848720,
+      "tag": "0720_answer_resumes",
+      "breakpoints": true
+    },
+    {
+      "idx": 721,
+      "version": "7",
+      "when": 1798151848721,
+      "tag": "0721_wait_authors",
       "breakpoints": true
     }
   ]
