@@ -25,7 +25,10 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
-import { conversationSessionSourceParticipation } from "../conversations/index.ts";
+import {
+  conversationSessionSourceParticipation,
+  createPostgresConversationStore,
+} from "../conversations/index.ts";
 import {
   createPostgresMemoryStore,
   createPostgresSessionControl,
@@ -1320,6 +1323,57 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       });
       await handOut(gateway, worker);
       expect(await judged(worker.sessionId)).toEqual(["read_write", "off"]);
+      expect(await allRevisions()).toEqual([]);
+    },
+  );
+
+  // Keeps files a turn wrote while the workspace read its session out of the
+  // folder once it no longer does.
+  test.each([
+    [
+      "its channel is private",
+      (worker: { sessionId: string }) =>
+        db.execute(sql`UPDATE surface_bindings SET surface_kind = 'private_channel'
+          WHERE id IN (SELECT surface_binding_id FROM session_links
+            WHERE session_id = ${worker.sessionId})`),
+    ],
+    [
+      "it is shown to its starter alone",
+      (worker: { sessionId: string }) =>
+        db.execute(sql`INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+          SELECT id, owner_id, workspace_id, 'private' FROM sessions
+          WHERE id = ${worker.sessionId}`),
+    ],
+  ] as const)(
+    "a session of which, while a turn runs, %s: that turn's files are refused and the next is read-only",
+    async (_what, change) => {
+      const gateway = gatewayAt();
+      const worker = await memberSession(gateway, "read_write", 2);
+      const { channel } = await inSlackChannel(worker, {});
+      const conversation = await createPostgresConversationStore(
+        db,
+      ).findOrCreateConversation({
+        kind: "channel",
+        workspaceId: worker.workspaceId,
+        agentId: worker.agentId,
+        teamId: "T1",
+        channelId: channel,
+      });
+      await db
+        .update(sessions)
+        .set({ parentConversationId: conversation.id })
+        .where(eq(sessions.id, worker.sessionId));
+      await gateway.memoryFiles(worker.principal, worker.scope);
+      const turnId = await ended(gateway, worker);
+      await change(worker);
+      expect(await handIn(gateway, worker, turnId)).toEqual({
+        refused: "turn_not_read_write",
+      });
+      await handOut(gateway, worker);
+      expect(await judged(worker.sessionId)).toEqual([
+        "read_write",
+        "read_only",
+      ]);
       expect(await allRevisions()).toEqual([]);
     },
   );

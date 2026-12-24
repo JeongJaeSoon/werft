@@ -13,7 +13,6 @@ import {
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
-  createPostgresAuditLogReader,
   createPostgresAuditRetention,
   createPostgresAuthAttemptStore,
   createPostgresCallerLimitGate,
@@ -31,6 +30,7 @@ import {
   createPostgresGitHubPackagesStore,
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
+  createPostgresGitHubWebhookDeliveryStore,
   createPostgresGitHubWebhookSettingsStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
@@ -118,7 +118,6 @@ import {
   createAgentService,
   createAgentUsageService,
   createApiKeyService,
-  createAuditLogService,
   createCatalogRegistry,
   createConversationRuntimeTurns,
   createDecisionsClient,
@@ -251,6 +250,7 @@ import {
   createInternalApiApp,
   isStorageUnavailable,
 } from "./app.ts";
+import { registerAuditLogRoutesOn } from "./audit-log-wiring.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedAgentDeps,
@@ -370,7 +370,6 @@ import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-c
 import { registerAgentIdentityRoutes } from "./routes/access-control/agent-identities.ts";
 import { registerAgentUsageRoutes } from "./routes/access-control/agent-usage.ts";
 import { registerApiKeyRoutes } from "./routes/access-control/api-keys.ts";
-import { registerAuditLogRoutes } from "./routes/access-control/audit-log.ts";
 import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
@@ -1427,9 +1426,11 @@ const { store: githubWebhookSettingsStore } = carryOverGitHubWebhookSettings({
   retryMs: CATALOG_READ_RETRY_MS,
 });
 const githubWebhookUrl = githubWebhookUrlFrom(githubWebhookSettingsStore);
+const githubWebhookDeliveries = createPostgresGitHubWebhookDeliveryStore(db);
 const githubWebhookSettingsAdmin = createGitHubWebhookSettingsAdmin({
   authorization,
   store: githubWebhookSettingsStore,
+  deliveries: githubWebhookDeliveries,
   apps: () => listGitHubWebhookApps(db, secretKey),
   setHook: wireGitHubAppHookConfig({ logger }),
   warn: (message, fields) => logger.warn(message, fields ?? {}),
@@ -2184,6 +2185,11 @@ const app = createApiApp({
             woken,
           });
         },
+        log: githubWebhookDeliveries,
+        logFailed: (error) =>
+          logger.warn("A GitHub webhook delivery was not logged", {
+            error: String(error),
+          }),
       }),
       logger,
     });
@@ -2201,13 +2207,7 @@ const app = createApiApp({
       slackGuests,
       webFetchPreflight: createPostgresWebFetchPreflightSetting(db),
     });
-    registerAuditLogRoutes(
-      router,
-      createAuditLogService({
-        authorization,
-        reader: createPostgresAuditLogReader(db),
-      }),
-    );
+    registerAuditLogRoutesOn(db, router, authorization);
     registerSlackSecretRoutes(router, slackSecrets);
     registerGitHubAppRoutes(router, githubApps, logger);
     registerGitHubRepositoryRoutes(router, githubRepositories);

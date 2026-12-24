@@ -1,6 +1,7 @@
 import type {
   AgentId,
   UserId,
+  UsingAgent,
   WorkspaceMcpConnectionLayer,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
@@ -299,6 +300,13 @@ export interface WorkspaceMcpServerStore {
     workspaceId: string,
     subject?: WorkspaceMcpSubject,
   ): Promise<WorkspaceMcpServerRecord[]>;
+  /**
+   * By server id, the agents it is on for and whose names `userId` may see.
+   */
+  agentsUsing(
+    workspaceId: string,
+    userId: string,
+  ): Promise<ReadonlyMap<string, UsingAgent[]>>;
   get(
     workspaceId: string,
     serverId: string,

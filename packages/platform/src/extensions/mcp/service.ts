@@ -411,7 +411,11 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         "workspace.read",
         workspace,
       );
-      const records = await store.list(caller.ownerId);
+      const reader = consoleUserOf(caller);
+      const [records, using] = await Promise.all([
+        store.list(caller.ownerId),
+        reader && store.agentsUsing(caller.ownerId, reader.id),
+      ]);
       const manages =
         records.some((record) => record.agentTools.length > 0) &&
         (await wouldAllow(
@@ -421,9 +425,10 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           workspace,
         ));
       return {
-        items: records.map((record) =>
-          view(manages ? record : { ...record, agentTools: [] }),
-        ),
+        items: records.map((record) => ({
+          ...view(manages ? record : { ...record, agentTools: [] }),
+          agents: using?.get(record.id) ?? [],
+        })),
       };
     },
 

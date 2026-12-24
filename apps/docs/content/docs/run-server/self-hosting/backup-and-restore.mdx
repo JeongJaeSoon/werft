@@ -107,9 +107,9 @@ docker exec "$API_CONTAINER" \
   bun run apps/control-host/src/cli/checkpoint-gc.ts --dry-run
 ```
 
-2. 출력의 보존·삭제 대상을 검토한 뒤 이상이 없으면 `--dry-run`을 빼고 같은 명령을 실행한다. 세션 규칙의 "체크포인트 정리 시험 실행"이 켜져 있으면 인자 없이도 세기만 한다.
+2. 출력의 보존·삭제 대상을 검토한 뒤 이상이 없으면 `--dry-run`을 빼고 같은 명령을 실행한다. 세션 규칙의 "저장본 정리: 삭제하지 않고 세어만 보기"가 켜져 있으면 인자 없이도 세기만 한다.
 
-자동 실행도 dry-run으로만 돌리려면 콘솔의 **설정 > 시스템 설정 > 세션 규칙**에서 "체크포인트 정리 시험 실행"을 켠다. 다음 실행부터 따른다. `backup` 명령은 백업하는 동안 `maintenance`를 중지한다. Kubernetes는 chart의 `checkpointGc.schedule`을 사용한다.
+자동 실행도 dry-run으로만 돌리려면 콘솔의 **설정 > 시스템 설정 > 세션 규칙**에서 "저장본 정리: 삭제하지 않고 세어만 보기"를 켠다. 다음 실행부터 따른다. `backup` 명령은 백업하는 동안 `maintenance`를 중지한다. Kubernetes는 chart의 `checkpointGc.schedule`을 사용한다.
 
 ## 확인
 

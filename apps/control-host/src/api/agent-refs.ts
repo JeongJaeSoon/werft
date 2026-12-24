@@ -40,17 +40,28 @@ export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
   listPushRequests: each(PUSH_REQUEST),
   answerPendingRequest: { agents: ["approval.answered_by.agent_id"] },
   pauseRoutine: { agents: ["routine.agent_id"] },
+  listSkills: { agents: ["items.*.agents.*"] },
+  listWorkspaceMcpServers: { agents: ["items.*.agents.*"] },
+  listGitHubRepositories: { agents: ["catalog.*.agents.*"] },
 };
 
 export type HiddenAgentRefs = SessionService["hiddenAgentRefs"];
 
-/** `node` with `change` made to each id at `path`; a list drops its nulls. */
+/**
+ * `node` with `change` made to each id at `path`; a list drops its nulls. An
+ * object there, `{ id, name }`, goes whole, and its list's `agent_count` with
+ * it.
+ */
 function changeAt(
   node: unknown,
   [key, ...rest]: readonly string[],
   change: (id: string) => string | null,
 ): unknown {
-  if (key === undefined) return typeof node === "string" ? change(node) : node;
+  if (key === undefined) {
+    if (typeof node === "string") return change(node);
+    const id = (node as { id?: unknown } | null)?.id;
+    return typeof id === "string" && change(id) === null ? null : node;
+  }
   if (key === "*") {
     if (!Array.isArray(node)) return node;
     const items = node.map((item) => changeAt(item, rest, change));
@@ -58,7 +69,15 @@ function changeAt(
   }
   if (typeof node !== "object" || node === null || !(key in node)) return node;
   const record = node as Record<string, unknown>;
-  return { ...record, [key]: changeAt(record[key], rest, change) };
+  const changed = changeAt(record[key], rest, change);
+  return {
+    ...record,
+    [key]: changed,
+    ...(key === "agents" &&
+      "agent_count" in record && {
+        agent_count: (changed as unknown[]).length,
+      }),
+  };
 }
 
 /** Takes the agents the caller is not told of out of the operation's answer. */

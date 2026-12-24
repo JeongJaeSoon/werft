@@ -62,23 +62,39 @@ const posts = <C extends Call>(calls: readonly C[]) =>
 const listReads = (calls: readonly Call[]) =>
   calls.filter((call) => call.method === "GET" && call.path === LIST).length;
 
-const list = async () => screen.findByRole("list", { name: "허용 주소" });
+const list = async () => screen.findByRole("table", { name: "허용 주소" });
+/** A table's rows without its header. */
+const rowsOf = async (name: string) =>
+  within(await screen.findByRole("table", { name }))
+    .getAllByRole("row")
+    .slice(1);
 
 async function openForm() {
   const user = await setupUser();
-  await user.click(await screen.findByRole("button", { name: "주소 더하기" }));
-  const dialog = await screen.findByRole("dialog", { name: "주소 더하기" });
+  await user.click(await screen.findByRole("button", { name: "주소 추가" }));
+  const dialog = await screen.findByRole("dialog", { name: "주소 추가" });
   return { user, dialog };
 }
 
 describe("허용 주소 화면", () => {
   test("목록: 두 줄의 주소, 범위 글 둘, 사설 표시 하나", async () => {
     renderAt(PAGE, routes([PUBLIC, PRIVATE]));
-    const rows = within(await list()).getAllByRole("listitem");
+    const rows = await rowsOf("허용 주소");
     await waitFor(() =>
-      expect(rows[1]?.textContent).toContain("에이전트: backend-fixer"),
+      expect(rows[1]?.textContent).toContain("backend-fixer"),
     );
     expect(rows.length).toBe(2);
+    expect(
+      within(await list())
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent),
+    ).toEqual([
+      "주소",
+      "누구에게",
+      "허용하는 요청",
+      "추가한 사람·날짜",
+      "동작",
+    ]);
     expect(rows[0]?.textContent).toContain("api.example.com:443");
     expect(rows[0]?.textContent).toContain("워크스페이스 전체");
     expect(rows[1]?.textContent).toContain("10.0.0.5:8443");
@@ -86,32 +102,77 @@ describe("허용 주소 화면", () => {
     expect(within(rows[0] as HTMLElement).queryByText("사설 주소")).toBe(null);
   });
 
-  test("와일드카드 줄은 '하위 이름 전부'로 보이고, 표 위에 이 표가 무엇을 여는지 알리는 설명 한 줄이 있다", async () => {
+  test("와일드카드 줄은 '하위 이름 전부'로 보이고, 표 위의 설명이 웹 검색·웹 읽기 탭으로 이어진다", async () => {
     renderAt(
       PAGE,
       routes([destination({ host: "*.docs.example.com" }), PUBLIC]),
     );
-    const rows = within(await list()).getAllByRole("listitem");
+    const rows = await rowsOf("허용 주소");
     expect(rows[0]?.textContent).toContain("*.docs.example.com:443");
     expect(rows[0]?.textContent).toContain("하위 이름 전부");
     expect(rows[1]?.textContent).not.toContain("하위 이름 전부");
     expect(
       screen.getByText(
-        "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 아래의 웹 검색에서 바꿉니다.",
+        /에이전트가 직접 여는 주소입니다. 검색은 따로 정합니다:/,
       ),
+    ).toBeDefined();
+    const user = await setupUser();
+    await user.click(screen.getByRole("link", { name: "웹 검색·웹 읽기" }));
+    expect(
+      await screen.findByRole("heading", { name: "웹 읽기" }),
     ).toBeDefined();
   });
 
-  test("[보안] 이미 열린 주소(패키지 레지스트리 등)의 줄 옆에만 '이미 열려 있음' 안내가 보인다", async () => {
+  test("network access has allowed, requests, blocked and web tabs", async () => {
+    renderAt(PAGE, {
+      ...routes([PUBLIC]),
+      "GET /v1/workspace/egress-allow-requests": () =>
+        json(200, { items: [], next_cursor: null, open_count: 2 }),
+    });
+    await list();
+    await waitFor(() =>
+      expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+        "허용 주소",
+        "요청 2",
+        "막힌 주소",
+        "웹 검색·웹 읽기",
+      ]),
+    );
+  });
+
+  for (const [search, name] of [
+    ["", "허용 주소"],
+    ["?tab=requests", /^요청/],
+    ["?tab=blocked", "막힌 주소"],
+    ["?tab=web", "웹 검색·웹 읽기"],
+    ["?tab=denied", "허용 주소"],
+  ] as const) {
+    test(`an old network tab address opens its tab: "${search}"`, async () => {
+      renderAt(`${PAGE}${search}`, {
+        ...routes([PUBLIC]),
+        "GET /v1/workspace/egress-allow-requests": () =>
+          json(200, { items: [], next_cursor: null, open_count: 0 }),
+        "GET /v1/workspace/egress-denials": () =>
+          json(200, { items: [], next_cursor: null }),
+      });
+      expect(
+        (await screen.findByRole("tab", { name })).getAttribute(
+          "aria-selected",
+        ),
+      ).toBe("true");
+    });
+  }
+
+  test("[보안] 이미 열린 주소(패키지 레지스트리 등)의 줄에만 '이미 열려 있음' 표시가 붙고, 표 아래에 그 뜻이 한 번 보인다", async () => {
     const registry = destination({
       host: "registry.npmjs.org",
       notice: "credential_route",
     });
     renderAt(PAGE, routes([registry, PUBLIC]));
-    const rows = within(await list()).getAllByRole("listitem");
-    const notice = "이 주소는 이미 열려 있고 Werft가 처리합니다.";
-    expect(rows[0]?.textContent).toContain(notice);
-    expect(rows[1]?.textContent).not.toContain(notice);
+    const rows = await rowsOf("허용 주소");
+    expect(rows[0]?.textContent).toContain("이미 열려 있음");
+    expect(rows[1]?.textContent).not.toContain("이미 열려 있음");
+    expect(screen.getByText(/Werft가 키를 붙여 따로 처리합니다/)).toBeDefined();
   });
 
   test("[보안] 직접 열리는 모델 연결 주소의 줄은 직접 부를 수 있다고, 다른 자격 증명 주소의 줄은 Werft가 처리한다고 말한다", async () => {
@@ -126,12 +187,12 @@ describe("허용 주소 화면", () => {
       notice: "credential_route",
     });
     renderAt(PAGE, routes([direct, git]));
-    const rows = within(await list()).getAllByRole("listitem");
+    const rows = await rowsOf("허용 주소");
     const calls =
       "세션이 이 주소를 직접 부를 수 있습니다. 설치의 키는 붙지 않고, 이 호출은 사용량과 비용에 잡히지 않습니다.";
     expect(rows[0]?.textContent).toContain(calls);
-    expect(rows[0]?.textContent).not.toContain("Werft가 처리합니다");
-    expect(rows[1]?.textContent).toContain("Werft가 처리합니다");
+    expect(rows[0]?.textContent).not.toContain("이미 열려 있음");
+    expect(rows[1]?.textContent).toContain("이미 열려 있음");
     expect(rows[1]?.textContent).not.toContain(calls);
   });
 
@@ -189,9 +250,9 @@ describe("허용 주소 화면", () => {
         locale,
       );
       await screen.findByText(words.scope);
-      const blocked = (await screen.findByText(words.route)).closest("li");
+      const blocked = (await screen.findByText(words.route)).closest("tr");
       const rows = within(blocked?.parentElement as HTMLElement).getAllByRole(
-        "listitem",
+        "row",
       );
       expect(
         within(rows[0] as HTMLElement).getByText(words.badge),
@@ -212,7 +273,7 @@ describe("허용 주소 화면", () => {
         blockRow("api.example.com", { methods: null, path_patterns: [] }),
       ]),
     );
-    const rows = within(await list()).getAllByRole("listitem");
+    const rows = await rowsOf("허용 주소");
     expect(rows[0]?.textContent).toContain("차단이 앞섬");
     expect(rows[0]?.textContent).not.toContain("좁히기가 적용되지 않습니다");
   });
@@ -232,7 +293,7 @@ describe("허용 주소 화면", () => {
         destination({ host: "mine.example.org", agent_id: OTHER }),
       ]),
     );
-    const rows = within(await list()).getAllByRole("listitem");
+    const rows = await rowsOf("허용 주소");
     expect(
       rows.slice(3).map((row) => row.textContent?.includes("차단이 앞섬")),
     ).toEqual([true, false, false, true, false]);
@@ -251,7 +312,7 @@ describe("허용 주소 화면", () => {
       within(dialog).getByRole("textbox", { name: /호스트|주소/ }),
       "llm.example.com",
     );
-    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
     // The list still answers without the row, so only the save's notice says it.
     await screen.findByText(/이 차단은 모델, Git, MCP 요청에는 듣지 않습니다/);
     expect(posts(api.calls)[0]?.body).toEqual({
@@ -275,8 +336,8 @@ describe("허용 주소 화면", () => {
         within(alert).getByRole("button", { name: "다시 시도" }),
       ).toBeDefined();
       expect(screen.queryByText("허용한 주소가 없습니다.")).toBe(null);
-      expect(screen.queryByRole("list", { name: "허용 주소" })).toBe(null);
-      expect(screen.getByRole("button", { name: "주소 더하기" })).toBeDefined();
+      expect(screen.queryByRole("table", { name: "허용 주소" })).toBe(null);
+      expect(screen.getByRole("button", { name: "주소 추가" })).toBeDefined();
     });
   }
 
@@ -284,9 +345,12 @@ describe("허용 주소 화면", () => {
     renderAt(PAGE, routes([PUBLIC, PRIVATE]));
     await list();
     const user = await setupUser();
-    await user.type(screen.getByLabelText("주소로 찾기"), "10.0");
+    const find = screen.getByLabelText("주소로 찾기");
+    // The section is a column, where the input's 160px row basis is a height.
+    expect(find.parentElement?.className).not.toContain("160px");
+    await user.type(find, "10.0");
     await waitFor(async () =>
-      expect(within(await list()).getAllByRole("listitem").length).toBe(1),
+      expect((await rowsOf("허용 주소")).length).toBe(1),
     );
     expect((await list()).textContent).toContain("10.0.0.5:8443");
   });
@@ -301,7 +365,7 @@ describe("허용 주소 화면", () => {
     const { user, dialog } = await openForm();
     await user.type(within(dialog).getByLabelText("주소"), "api.example.com");
     await user.clear(within(dialog).getByLabelText("포트"));
-    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
     expect(
       await screen.findByText(
         "api.example.com:443을(를) 허용했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
@@ -327,7 +391,7 @@ describe("허용 주소 화면", () => {
     await user.clear(port);
     await user.type(port, "8443");
     await user.selectOptions(scope, AGENT);
-    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
     expect(posts(api.calls).map((call) => call.body)).toEqual([
       {
@@ -356,7 +420,7 @@ describe("허용 주소 화면", () => {
     } as never);
     const { user, dialog } = await openForm();
     await user.type(within(dialog).getByLabelText("주소"), "10.0.0.5");
-    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
     const ask = await screen.findByRole("dialog", {
       name: "사설 주소를 허용할까요?",
     });
@@ -397,7 +461,7 @@ describe("허용 주소 화면", () => {
     });
     const { user, dialog } = await openForm();
     await user.type(within(dialog).getByLabelText("주소"), "10.0.0.5");
-    await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
     const ask = await screen.findByRole("dialog", {
       name: "사설 주소를 허용할까요?",
     });
@@ -407,7 +471,7 @@ describe("허용 주소 화면", () => {
         screen.queryByRole("dialog", { name: "사설 주소를 허용할까요?" }),
       ).toBe(null),
     );
-    expect(screen.getByRole("dialog", { name: "주소 더하기" })).toBeDefined();
+    expect(screen.getByRole("dialog", { name: "주소 추가" })).toBeDefined();
     expect(posts(api.calls).length).toBe(1);
     expect(JSON.stringify(api.calls.map((call) => call.body))).not.toContain(
       "acknowledge_private",
@@ -425,7 +489,7 @@ describe("허용 주소 화면", () => {
       400,
       "BAD_REQUEST",
       "packages_redirect_host",
-      "이 주소와 포트는 세션 규칙의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+      "이 주소와 포트는 세션 규칙의 '패키지 파일을 받아 올 다른 주소'에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
     ],
     [
       400,
@@ -486,24 +550,24 @@ describe("허용 주소 화면", () => {
       await list();
       const { user, dialog } = await openForm();
       await user.type(within(dialog).getByLabelText("주소"), "api.example.com");
-      await user.click(within(dialog).getByRole("button", { name: "더하기" }));
+      await user.click(within(dialog).getByRole("button", { name: "추가" }));
       expect(await within(dialog).findByText(words)).toBeDefined();
       expect(
         screen.queryByRole("dialog", { name: "사설 주소를 허용할까요?" }),
       ).toBe(null);
       expect(posts(api.calls).length).toBe(1);
       // The page behind the open dialog is hidden from the accessibility tree.
-      const rows = screen.getByRole("list", {
+      const table = screen.getByRole("table", {
         name: "허용 주소",
         hidden: true,
       });
-      expect(
-        within(rows).getAllByRole("listitem", { hidden: true }).length,
-      ).toBe(1);
+      expect(within(table).getAllByRole("row", { hidden: true }).length).toBe(
+        2,
+      );
     });
   }
 
-  test("빼기: 취소하면 DELETE 0회, 확인하면 DELETE 1회", async () => {
+  test("삭제: 취소하면 DELETE 0회, 확인하면 DELETE 1회", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([PUBLIC]),
       [`DELETE ${LIST}/${PUBLIC.id}`]: () =>
@@ -514,21 +578,23 @@ describe("허용 주소 화면", () => {
     const deletes = () =>
       api.calls.filter((call) => call.method === "DELETE").map((c) => c.path);
     const remove = screen.getByRole("button", {
-      name: "api.example.com:443 빼기",
+      name: "api.example.com:443 삭제",
     });
     await user.click(remove);
     let confirm = await screen.findByRole("dialog", {
-      name: "이 주소를 뺄까요?",
+      name: "이 주소를 삭제할까요?",
     });
     await user.click(within(confirm).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
     expect(deletes()).toEqual([]);
     await user.click(remove);
-    confirm = await screen.findByRole("dialog", { name: "이 주소를 뺄까요?" });
-    await user.click(within(confirm).getByRole("button", { name: "빼기" }));
+    confirm = await screen.findByRole("dialog", {
+      name: "이 주소를 삭제할까요?",
+    });
+    await user.click(within(confirm).getByRole("button", { name: "삭제" }));
     expect(
       await screen.findByText(
-        "api.example.com:443을(를) 뺐습니다. 다음 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
+        "api.example.com:443을(를) 삭제했습니다. 새 연결부터 막히고, 열린 연결은 30초 안에 끊깁니다.",
       ),
     ).toBeDefined();
     expect(deletes()).toEqual([`${LIST}/${PUBLIC.id}`]);
@@ -538,17 +604,17 @@ describe("허용 주소 화면", () => {
     [
       "ko",
       {
-        remove: "llm.example.com:443 빼기",
-        confirm: "빼기",
+        remove: "llm.example.com:443 삭제",
+        confirm: "삭제",
         consequence:
-          "차단을 빼면 덮여 있던 허용과 공개 웹 읽기가 다시 열립니다.",
+          "차단을 삭제하면 덮여 있던 허용과 공개 웹 읽기가 다시 열립니다.",
         removed:
-          "llm.example.com:443 차단을 뺐습니다. 이 차단이 덮고 있던 허용과 공개 웹 읽기는 다시 열립니다.",
-        open: "주소 더하기",
+          "llm.example.com:443 차단을 삭제했습니다. 이 차단이 덮고 있던 허용과 공개 웹 읽기는 다시 열립니다.",
+        open: "주소 추가",
         block: "차단",
-        submit: "더하기",
+        submit: "추가",
         portOnly:
-          "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 더하세요. 공개 웹 읽기가 켜져 있으면 이 사이트의 다른 포트나 IP 주소는 읽기 전용으로 열려 있을 수 있습니다.",
+          "이 이름의 이 포트만 막습니다. 다른 포트도 막으려면 줄을 하나씩 추가하세요. 공개 웹 읽기가 켜져 있으면 이 사이트의 다른 포트나 IP 주소는 읽기 전용으로 열려 있을 수 있습니다.",
         added:
           "llm.example.com:443을(를) 차단했습니다. 새 연결은 바로 막히고, 열려 있던 연결은 보통 30초 안에 끊깁니다.",
       },
@@ -574,12 +640,12 @@ describe("허용 주소 화면", () => {
     [
       "ja",
       {
-        remove: "llm.example.com:443 を外す",
-        confirm: "外す",
+        remove: "llm.example.com:443 を削除",
+        confirm: "削除",
         consequence:
-          "遮断を外すと、覆われていた許可と公開 Web の読み取りが再び開きます。",
+          "遮断を削除すると、覆われていた許可と公開 Web の読み取りが再び開きます。",
         removed:
-          "llm.example.com:443 の遮断を外しました。この遮断が覆っていた許可と公開 Web の読み取りは再び開きます。",
+          "llm.example.com:443 の遮断を削除しました。この遮断が覆っていた許可と公開 Web の読み取りは再び開きます。",
         open: "アドレスを追加",
         block: "遮断",
         submit: "追加",
@@ -678,8 +744,8 @@ describe("허용 주소 화면", () => {
       await screen.findByText("이 화면을 볼 권한이 없습니다"),
     ).toBeDefined();
     expect(screen.queryByRole("link", { name: "외부 사이트 접속" })).toBe(null);
-    expect(screen.queryByRole("button", { name: "주소 더하기" })).toBe(null);
-    expect(screen.queryByRole("button", { name: /빼기/ })).toBe(null);
+    expect(screen.queryByRole("button", { name: "주소 추가" })).toBe(null);
+    expect(screen.queryByRole("button", { name: /삭제/ })).toBe(null);
     expect(listReads(api.calls)).toBe(0);
   });
 
@@ -722,20 +788,20 @@ describe("허용 주소 화면", () => {
     const { user, dialog } = await openForm();
     await user.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
-    const opener = screen.getByRole("button", { name: "주소 더하기" });
+    const opener = screen.getByRole("button", { name: "주소 추가" });
     await waitFor(() => expect(document.activeElement === opener).toBe(true));
   });
 
-  test("빼기 확인 창을 Esc로 닫으면 그 줄의 빼기 버튼으로 초점이 돌아온다", async () => {
+  test("삭제 확인 창을 Esc로 닫으면 그 줄의 삭제 버튼으로 초점이 돌아온다", async () => {
     renderAt(PAGE, routes([PUBLIC]));
     await list();
     const user = await setupUser();
     const opener = screen.getByRole("button", {
-      name: "api.example.com:443 빼기",
+      name: "api.example.com:443 삭제",
     });
     opener.focus();
     await user.keyboard("{Enter}");
-    await screen.findByRole("dialog", { name: "이 주소를 뺄까요?" });
+    await screen.findByRole("dialog", { name: "이 주소를 삭제할까요?" });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
     await waitFor(() => expect(document.activeElement === opener).toBe(true));
@@ -777,13 +843,18 @@ describe("막힌 주소 탭", () => {
     await list();
     expect(denialReads(api.calls)).toEqual([]);
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: "막힌 기록" }));
-    const rows = await screen.findByRole("list", { name: "막힌 기록" });
-    await waitFor(() =>
-      expect(rows.textContent).toContain("에이전트: backend-fixer"),
-    );
+    await user.click(screen.getByRole("tab", { name: "막힌 주소" }));
+    const rows = await screen.findByRole("table", { name: "막힌 주소" });
+    await waitFor(() => expect(rows.textContent).toContain("backend-fixer"));
     expect(rows.textContent).toContain("[fd00::15]:8443");
-    expect(rows.textContent).toContain("turn 3개에서 막힘");
+    const cells = within(
+      within(rows).getAllByRole("row")[1] as HTMLElement,
+    ).getAllByRole("cell");
+    expect(cells.at(-1)?.textContent).toBe("3");
+    // On a phone, under the address; a line without reasons leaves no gap.
+    expect(
+      cells[0]?.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toMatch(/^backend-fixer · \d/);
     await user.click(screen.getByRole("button", { name: "더 보기" }));
     expect(
       await within(rows).findByText("loose.example.com:443"),
@@ -802,8 +873,8 @@ describe("막힌 주소 탭", () => {
     });
     await list();
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: "막힌 기록" }));
-    expect(await screen.findByText("막힌 기록이 없습니다.")).toBeDefined();
+    await user.click(screen.getByRole("tab", { name: "막힌 주소" }));
+    expect(await screen.findByText("막힌 주소가 없습니다.")).toBeDefined();
   });
 
   test("[보안] workspace.manage가 없는 member는 막힌 주소도 읽지 않는다", async () => {
@@ -811,7 +882,7 @@ describe("막힌 주소 탭", () => {
     expect(
       await screen.findByText("이 화면을 볼 권한이 없습니다"),
     ).toBeDefined();
-    expect(screen.queryByRole("tab", { name: "막힌 기록" })).toBe(null);
+    expect(screen.queryByRole("tab", { name: "막힌 주소" })).toBe(null);
     expect(denialReads(api.calls)).toEqual([]);
   });
 });

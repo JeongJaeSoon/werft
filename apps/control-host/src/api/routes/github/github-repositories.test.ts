@@ -12,6 +12,7 @@ import {
   pickAgentGitHubRepositoryResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   type RepositoryCeiling,
+  type UsingAgent,
 } from "@werft-ai/contracts";
 import { createGitHubAppDirectory } from "@werft-ai/forge-github";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
@@ -103,7 +104,11 @@ function memoryRepositories() {
   const rows = new Map<string, CatalogRepositoryRow>();
   const receipts: Array<{ operation: string; id: string; receipt: string }> =
     [];
-  const counts = new Map<string, { author: number; reviewer: number }>();
+  const using = new Map<
+    string,
+    { author: UsingAgent[]; reviewer: UsingAgent[] }
+  >();
+  const lastUses = new Map<string, Date>();
   const store: CatalogRepositoryStore = {
     async listActive() {
       return [...rows.values()];
@@ -175,11 +180,10 @@ function memoryRepositories() {
       });
       return { outcome: "stored", repository: { ...row } };
     },
-    async agentCounts() {
-      return counts;
-    },
+    agentsUsing: async () => using,
+    lastUses: async () => lastUses,
   };
-  return { store, receipts, rows, counts };
+  return { store, receipts, rows, using, lastUses };
 }
 
 function memoryPins() {
@@ -466,7 +470,12 @@ describe("the GitHub repository API", () => {
       connection_id: APP_ROW,
     });
 
-    memory.counts.set("app", { author: 2, reviewer: 1 });
+    const agents = ["Triage", "Release"].map((name) => ({
+      id: crypto.randomUUID(),
+      name,
+    }));
+    memory.using.set("app", { author: agents, reviewer: [] });
+    memory.lastUses.set("app", new Date("2026-12-01T00:00:00Z"));
     const listed = listGitHubRepositoriesResponseSchema.parse(
       (await call("GET", workspacePath(), { cookie: owner })).json,
     );
@@ -477,6 +486,9 @@ describe("the GitHub repository API", () => {
       source: "selection",
       installed: true,
       pins: { author: APP_ROW, reviewer: null },
+      agent_count: 2,
+      agents,
+      last_used_at: "2026-12-01T00:00:00.000Z",
     });
   });
 

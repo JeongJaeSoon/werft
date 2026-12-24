@@ -1,4 +1,4 @@
-import type { ReceiptActor } from "@werft-ai/contracts";
+import type { ReceiptActor, UsingAgent } from "@werft-ai/contracts";
 
 /**
  * A repository that uses the console's GitHub App, as the database holds it.
@@ -80,10 +80,16 @@ export interface CatalogRepositoryStore {
     | { outcome: "actor_inactive" | "not_found" | "revision_conflict" }
   >;
   /**
-   * Per catalog id, how many agents' active releases name it (`author`),
-   * and how many of those turn review on (`reviewer`).
+   * By catalog id, the agents whose active releases name it and whose names
+   * `userId` may see (`author`), and those of them that turn review on
+   * (`reviewer`).
    */
-  agentCounts(): Promise<
-    ReadonlyMap<string, { author: number; reviewer: number }>
+  agentsUsing(
+    workspaceId: string,
+    userId: string,
+  ): Promise<
+    ReadonlyMap<string, { author: UsingAgent[]; reviewer: UsingAgent[] }>
   >;
+  /** By catalog id, when the last session that attached it was created. */
+  lastUses(workspaceId: string): Promise<ReadonlyMap<string, Date>>;
 }
