@@ -20,11 +20,8 @@ export function RemovalConsequence({
   const { t } = useI18n();
   const { client } = useWerft();
   const library = useQuery(skillsQuery(client));
-  // A failed read may name agents that no longer use it.
   const losing =
-    library.data && !library.isError
-      ? agentsOfRepository(library.data.items, repositoryId)
-      : undefined;
+    library.data && agentsOfRepository(library.data.items, repositoryId);
   return (
     <>
       {t("skills.repos.remove.consequence", { count: enabled })}
