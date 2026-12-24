@@ -6,6 +6,9 @@ export {
   askedInsideAgent,
   attemptRequestersOf,
   creditedRequesterKindOf,
+  outsideRoutineOfTurn,
+  requestAskedOnlyBy,
+  turnRequesterKindOf,
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
@@ -42,7 +45,7 @@ export {
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
-export { executionQueueFlow, withModelLine } from "./execution-queue.ts";
+export { executionQueueFlow, seatSessions } from "./execution-queue.ts";
 export {
   attemptHolds,
   attemptStartedAt,
@@ -151,7 +154,11 @@ export {
   mayHaveRepositories,
   sessionRepositoryInputs,
 } from "./repository-inputs.ts";
-export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
+export {
+  approvalPlaceOf,
+  requesterOfPlace,
+  rootOf,
+} from "./request-places.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,

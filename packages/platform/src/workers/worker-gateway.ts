@@ -1665,11 +1665,11 @@ export function createWorkerGateway(
     if (before.grant === null || deps.authorization === undefined) {
       return { allowed: false };
     }
-    const { ownerScope, subject } = before.grant;
     const judged = await judgeHeldAllow(deps.authorization, {
       sessionId: fence.sessionId,
-      ownerScope,
-      allow: { requestId: request.request_id, subject },
+      ownerScope: before.grant.ownerScope,
+      allow: { requestId: request.request_id, subject: before.grant.subject },
+      lasting: request.allow === "session",
       requestId: request.tool_call_id,
     });
     // The lease or the session may have moved while the policy was asked,

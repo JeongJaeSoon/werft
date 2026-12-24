@@ -49,6 +49,9 @@ export async function setJudgeIfUnset(
   return rowsOf<{ judge: unknown }>(result)[0];
 }
 
+/** Whether the guest setting of `w`, an alias of workspaces, was ever written. */
+export const guestsWereOn = sql`w.settings ? 'slack_guest_enabled'`;
+
 export function createPostgresSlackGuestSetting(
   db: Database,
 ): SlackGuestSetting & SlackGuestSettingStore {

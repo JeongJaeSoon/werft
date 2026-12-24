@@ -8,15 +8,12 @@ import {
 import { and, asc, desc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { followUpFact } from "../action/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  attempts,
-  events,
-  type PrependSkipReason,
-  sessions,
-  turns,
-} from "../schema.ts";
+import { attempts, events, sessions, turns } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { routineTurnClosed } from "./attempt-requesters.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import { cutTurnTrace } from "./cut-turn-trace.ts";
+import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
 import {
   lostWakeupLine,
   pendingWakeups,
@@ -60,6 +57,10 @@ export function stoppedBackgroundLine(
 export const NEW_WORKER_LINE =
   "This session goes on in a new machine. Files outside the workspace folder (your home folder, /tmp) and the programs that were running are not there any more: make or start them again if you need them.";
 
+/** Stands for a cut-off request whose message was edited since: neither text. */
+export const EDITED_INPUT_LINE =
+  "The request before this one was cut off, and its message was edited after that, so it is left out here. If you need it, ask the person who wrote it again.";
+
 // How far back from the newest event of the notice's attempt it is looked
 // for. Only what the engine says while the exiting worker waits for it to
 // settle follows the notice, and that wait is a minute at most.
@@ -80,7 +81,7 @@ type DeliveredTurn = Pick<
 /** What reads a turn's input from where it came, from the surface's part. */
 export type InputSources = Pick<
   SessionSourceParticipation,
-  "lockedDeletedSource" | "inputReadable"
+  "lockedDeletedSource" | "directSourceEditedSince" | "inputReadable"
 >;
 
 /**
@@ -105,8 +106,9 @@ export async function turnInputText(
  * gone) put first. A turn an
  * emergency stop cut off is never put first, nor one that left a trace of
  * reaching outside: what goes on from it is a person's continuation, so the
- * skip is recorded instead. That input
- * came after the last checkpoint the turn starts from, so the engine would
+ * skip is recorded instead. One the guest setting keeps from running is
+ * passed over for the one before it, as the setting is when this turn starts.
+ * That input came after the last checkpoint the turn starts from, so the engine would
  * not have it otherwise. The first delivery's decision is recorded on the
  * turn (recordCutOff); a redelivery reads the record and never adds it
  * twice.
@@ -124,12 +126,14 @@ export async function deliveredTurnInput(
   const own =
     (await turnInputText(tx, input.turn, sources)) ??
     followUpFact(input.turn.message);
-  const { text, record } = await cutOffInput(tx, input, sources);
+  const { text, record, edited } = await cutOffInput(tx, input, sources);
   const stopped = await stoppedBackground(tx, input.turn);
   const lost = await lostWakeups(tx, input.turn);
   const message =
     text === null
-      ? own
+      ? edited
+        ? `${EDITED_INPUT_LINE}\n\n${NEW_REQUEST_LINE}\n\n${own}`
+        : own
       : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
   const moved = await onNewWorker(tx, input.turn, input.attemptId);
   const lines = [
@@ -314,13 +318,25 @@ async function cutOffInput(
     redelivery: boolean;
   },
   sources: InputSources,
-): Promise<{ text: string | null; record: CutOffRecord | null }> {
+): Promise<{
+  text: string | null;
+  record: CutOffRecord | null;
+  /** Left out because its message was edited, which the engine is told. */
+  edited?: boolean;
+}> {
   const none = { text: null, record: null };
   const { turn } = input;
   if (turn.prependedTurn !== null) {
-    if (turn.prependSkipReason !== null) return none;
+    if (turn.prependSkipReason !== null) {
+      return { ...none, edited: turn.prependSkipReason === "edited_source" };
+    }
     const [cut] = await tx
-      .select({ message: turns.message, sources: turns.sources })
+      .select({
+        sessionId: turns.sessionId,
+        sequence: turns.sequence,
+        message: turns.message,
+        sources: turns.sources,
+      })
       .from(turns)
       .where(
         and(
@@ -329,28 +345,50 @@ async function cutOffInput(
         ),
       );
     if (cut === undefined) return none;
-    // Deleted since the first delivery: what was given then stays given,
-    // but it is not given again.
+    // Deleted or edited since the first delivery: what was given then stays
+    // given, but it is not given again.
     const read = await readCutOff(tx, cut, input.workspaceId, sources);
-    return { text: "text" in read ? read.text : null, record: null };
+    return "text" in read
+      ? { text: read.text, record: null }
+      : { ...none, edited: read.skip === "edited_source" };
   }
   // Nothing recorded on a redelivery: its first delivery found no cut-off
   // turn to put first, or ran on an image from before the record.
   if (input.redelivery) return none;
+  return firstCutOffInput(tx, input, sources, turn.sequence);
+}
+
+/** What a first delivery puts first, of the turns before `before`. */
+async function firstCutOffInput(
+  tx: Database,
+  input: { turn: DeliveredTurn; workspaceId: string | null },
+  sources: InputSources,
+  before: number,
+): Promise<{
+  text: string | null;
+  record: CutOffRecord | null;
+  edited?: boolean;
+}> {
+  const none = { text: null, record: null };
+  const { turn } = input;
   const [cut] = await tx
     .select({
       id: turns.id,
+      sessionId: turns.sessionId,
       sequence: turns.sequence,
       message: turns.message,
       sources: turns.sources,
       terminalReason: turns.terminalReason,
       status: turns.status,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
     })
     .from(turns)
     .where(
       and(
         eq(turns.sessionId, turn.sessionId),
-        lt(turns.sequence, turn.sequence),
+        lt(turns.sequence, before),
         // One cancelled before it ran (an emergency stop's) is passed over,
         // as is one whose input never reached the engine: what it was handed
         // first never went out either.
@@ -399,6 +437,14 @@ async function cutOffInput(
       record: { prependedTurn: cut.sequence, prependSkipReason: "left_trace" },
     };
   }
+  // One the guest setting keeps from running is passed over; what was cut off
+  // before it still goes first. Only after the trace: it may have run that too.
+  if (
+    input.workspaceId !== null &&
+    (await routineTurnClosed(tx, input.workspaceId, cut))
+  ) {
+    return firstCutOffInput(tx, input, sources, cut.sequence);
+  }
   const read = await readCutOff(tx, cut, input.workspaceId, sources);
   return {
     text: "text" in read ? read.text : null,
@@ -406,18 +452,67 @@ async function cutOffInput(
       prependedTurn: cut.sequence,
       prependSkipReason: "skip" in read ? read.skip : null,
     },
+    edited: "skip" in read && read.skip === "edited_source",
   };
+}
+
+type CutOffTurn = { sessionId: string; sequence: number };
+
+/**
+ * Whether the message a cut-off turn's input came from was edited in Slack
+ * after a turn first took it. A turn that ran another's input again (a
+ * [Continue], the platform's own retry) is judged by the turn that input
+ * came in with, and that one by the first turn with a message of its own.
+ */
+export async function cutOffInputEdited(
+  tx: Database,
+  cut: CutOffTurn & { workspaceId: string },
+  sources: Pick<InputSources, "directSourceEditedSince">,
+): Promise<boolean> {
+  const [origin] = rowsOf<{ sources: unknown; since: string }>(
+    await tx.execute(sql`
+      WITH RECURSIVE ran AS (
+        SELECT sequence, sources, prepended_turn, prepend_skip_reason
+        FROM turns
+        WHERE session_id = ${cut.sessionId}::uuid AND sequence = ${cut.sequence}
+        UNION ALL
+        SELECT t.sequence, t.sources, t.prepended_turn, t.prepend_skip_reason
+        FROM ran JOIN turns t ON t.session_id = ${cut.sessionId}::uuid
+          AND t.sequence = ran.prepended_turn AND t.sequence < ran.sequence
+        WHERE ran.prepend_skip_reason IN ('continuation', 'retry')
+      )
+      SELECT o.sources, (
+        SELECT min(t.created_at)::text FROM turns t
+        WHERE t.session_id = ${cut.sessionId}::uuid AND (
+          t.sequence = o.sequence OR (t.sequence < o.sequence AND EXISTS (
+            SELECT 1 FROM jsonb_array_elements(t.sources -> 'direct') a
+            JOIN jsonb_array_elements(o.sources -> 'direct') b
+              ON a ->> 'team_id' = b ->> 'team_id'
+              AND a ->> 'channel_id' = b ->> 'channel_id'
+              AND a ->> 'ts' = b ->> 'ts'))
+        )) AS since
+      FROM (SELECT * FROM ran ORDER BY sequence LIMIT 1) o`),
+  );
+  return (
+    origin !== undefined &&
+    (await sources.directSourceEditedSince(tx, {
+      workspaceId: cut.workspaceId,
+      sources: origin.sources,
+      since: origin.since,
+    }))
+  );
 }
 
 /**
  * The cut-off turn's input, unless a direct source of it was deleted (in
- * Slack, by an admin, or at a web input's Slack alias) or it cannot be read
- * where it is kept. The marks are locked as a turn's insert locks them, to
- * the end of the delivery: a delete under way is waited for and seen.
+ * Slack, by an admin, or at a web input's Slack alias), its message was
+ * edited since, or it cannot be read where it is kept. The marks are locked
+ * as a turn's insert locks them, to the end of the delivery: a delete under
+ * way is waited for and seen.
  */
 async function readCutOff(
   tx: Database,
-  cut: TurnInputRow,
+  cut: TurnInputRow & CutOffTurn,
   workspaceId: string | null,
   sources: InputSources,
 ): Promise<{ text: string } | { skip: PrependSkipReason }> {
@@ -430,6 +525,9 @@ async function readCutOff(
       throughTurn: null,
     });
     if (deleted !== null) return { skip: "deleted_source" };
+    if (await cutOffInputEdited(tx, { ...cut, workspaceId }, sources)) {
+      return { skip: "edited_source" };
+    }
   }
   const text = await turnInputText(tx, cut, sources);
   return text === null ? { skip: "unreadable_web_input" } : { text };

@@ -172,16 +172,16 @@ export function createPendingRequestService(deps: {
         channelId?: string;
       },
     ): Promise<PostSessionAnswerResponse> {
-      const decision = await requireAllowed(
-        authorization,
-        actor,
-        "session.approve",
-        {
+      const judge = () =>
+        requireAllowed(authorization, actor, "session.approve", {
           kind: "session",
           id: sessionId,
           pending_request_id: input.body.request_id,
-        },
-      ).catch(async (error: unknown) => {
+          ...("remember" in input.body && input.body.remember !== undefined
+            ? { lasting: true as const }
+            : {}),
+        });
+      const decision = await judge().catch(async (error: unknown) => {
         if (!selfApproval(error)) throw error;
         const receiptId = await store.recordSelfApproval({
           principal: actor,
@@ -280,6 +280,16 @@ export function createPendingRequestService(deps: {
             "This principal holds sessions:approve but may not use it on this session",
             undefined,
             { reason_code: "role" },
+          );
+        case "member_approval_only":
+          // The session or the person changed since the policy judged: asked
+          // again, it refuses and keeps the refusal in the decision log.
+          await judge();
+          throw new SessionServiceError(
+            "FORBIDDEN",
+            "Only a member may give this approval",
+            undefined,
+            { reason_code: result.outcome },
           );
         default:
           return result.response;
