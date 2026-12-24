@@ -3,6 +3,7 @@ import {
   type LookAroundSource,
   type ReceiptOperation,
   type RoutineKind,
+  type RoutineRunReason,
   type RoutineSchedule,
   type RoutineSkipReason,
   type RoutineTimeZone,
@@ -182,6 +183,19 @@ function runOf(row: RunRow): RoutineRunRecord {
     endedAt: msOrNull(row.ended_at),
   };
 }
+
+/**
+ * A run's reason as it is read. No look-around run fails with none stored but
+ * one closed on a deleted source (`finishRun`); `sourceDeleted` is whether its
+ * session, a look-around's, was stopped on one.
+ */
+const runReason = (
+  row: Pick<RunRow, "state" | "reason">,
+  sourceDeleted: boolean,
+): RoutineRunReason | null =>
+  row.state === "failed" && row.reason === null && sourceDeleted
+    ? "source_deleted"
+    : row.reason;
 
 /**
  * Whether the session is paused on a request of a routine's work that nobody
@@ -533,11 +547,17 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       const [row] = rowsOf<{
         last_turn: TurnStatus | null;
         awaits_input: boolean;
+        stopped_on_deleted_source: boolean;
         provider_tokens: Big;
       }>(
         await db.execute(sql`
           SELECT ${lastTurnStatus(sql`s.id`)} AS last_turn,
             ${turnAwaitsInput(sql`s.id`)} AS awaits_input,
+            s.source_deleted_at IS NOT NULL AND NOT EXISTS (
+              SELECT 1 FROM turns t
+              WHERE t.session_id = s.id
+                AND t.status IN ('running', 'needs_input')
+            ) AS stopped_on_deleted_source,
             ${sessionProviderTokens(sql`s.id`)} AS provider_tokens
           FROM sessions s WHERE s.id = ${sessionId}::uuid`),
       );
@@ -546,6 +566,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         : {
             lastTurn: row.last_turn,
             awaitsInput: row.awaits_input,
+            stoppedOnDeletedSource: row.stopped_on_deleted_source,
             providerTokens: Number(row.provider_tokens),
           };
     },
@@ -580,13 +601,16 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
     finishRun: (
       runId: string,
       state: "ended" | "failed",
-      reason: RoutineSkipReason | null = null,
+      reason: RoutineRunReason | null = null,
     ) =>
       db.transaction(async (tx) => {
+        // Left out of the row and told as it is read (`runReason`): an older
+        // api, up meanwhile or put back, fails on a reason it does not know.
+        const stored = reason === "source_deleted" ? null : reason;
         const [row] = rowsOf<RunRow>(
           await tx.execute(sql`
             UPDATE routine_runs SET state = ${state}, ended_at = now(),
-              reason = ${state === "failed" ? reason : null},
+              reason = ${state === "failed" ? stored : null},
               session_tokens_at_end = ${sessionProviderTokens(sql`routine_runs.session_id`)}
             WHERE id = ${runId}::uuid
               AND state = ANY(${textArrayLiteral(RUN_MOVES[state])})
@@ -599,7 +623,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         const { routine, stopped } = await recordResult(
           tx,
           row.routine_id,
-          state === "ended" ? "succeeded" : "failed",
+          state === "ended"
+            ? "succeeded"
+            : reason === "source_deleted"
+              ? reason
+              : "failed",
         );
         return { run: runOf(row), stopped: stopped ? routine : null };
       }),
@@ -674,6 +702,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           AND coalesce(card.error_code, post.error_code) = ${code}`;
       const rows = rowsOf<
         RunRow & {
+          source_deleted: boolean;
           session_visible: boolean;
           session_tokens_now: Big | null;
           paused_for_tokens: boolean;
@@ -686,6 +715,10 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         await db
           .execute(sql`
             SELECT u.*,
+              EXISTS (SELECT 1 FROM sessions s
+                JOIN routines x ON x.id = u.routine_id
+                WHERE s.id = u.session_id AND x.kind = 'look_around'
+                  AND s.source_deleted_at IS NOT NULL) AS source_deleted,
               EXISTS (SELECT 1 FROM ${sessions}
                 WHERE ${sessions.id} = u.session_id
                   AND ${sessionVisibleTo(db, page.viewer)}) AS session_visible,
@@ -752,6 +785,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         runs: shown.map(
           (row): RoutineRunRead => ({
             ...runOf(row),
+            reason: runReason(row, row.source_deleted),
             sessionId: row.session_visible ? row.session_id : null,
             sessionTokensNow: numberOrNull(row.session_tokens_now),
             pausedForTokens: row.paused_for_tokens,

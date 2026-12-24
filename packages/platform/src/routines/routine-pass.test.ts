@@ -3,12 +3,14 @@ import {
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
   type RoutineRunOutcome,
+  type RoutineRunReason,
   type RoutineSkipReason,
   type TurnStatus,
 } from "@werft-ai/contracts";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   dataBlock,
+  type ReadBefore,
   type StoredSourceSet,
   type ThreadOpening,
 } from "../conversations/index.ts";
@@ -594,8 +596,17 @@ function stage(
     keptMarks: [] as (LookAroundRunMark[] | undefined)[],
     /** Sessions a look-around run opened on its own: [caller, input]. */
     created: [] as [Caller, Parameters<SessionService["createSession"]>[1]][],
+    /** What opening one is refused with; null opens it. */
+    createRefusal: null as SessionServiceError | null,
     /** The run's session waits for a person's answer. */
     awaitsInput: false,
+    /** A message a turn of the run's session came from was deleted. */
+    sourceDeleted: false,
+    /** Sessions ended for one, in order; `endFails` refuses to. */
+    sessionsEnded: [] as string[],
+    endFails: false,
+    /** What each run was finished for, in order; null for one that ended. */
+    finishedFor: [] as (RoutineRunReason | null)[],
   };
   // As the store records a result: the misses in a row, and the pause.
   const record = (result: RoutineRunResult): boolean => {
@@ -684,6 +695,11 @@ function stage(
           : {
               lastTurn: "completed",
               awaitsInput: world.awaitsInput,
+              stoppedOnDeletedSource:
+                world.sourceDeleted &&
+                !world.turns.some((turn) =>
+                  ["running", "needs_input"].includes(turn),
+                ),
               providerTokens: tokens,
             };
       },
@@ -707,14 +723,21 @@ function stage(
       finishRun: async (
         runId: string,
         state: "ended" | "failed",
-        reason: RoutineSkipReason | null = null,
+        reason: RoutineRunReason | null = null,
       ) => {
         const run = world.runs.find((r) => r.id === runId);
         if (run === undefined || run.state !== "open") throw new Error("run");
         run.state = state;
-        run.reason = reason;
+        run.reason = reason === "source_deleted" ? null : reason;
         run.endedAt = world.nowMs;
-        const stopped = record(state === "ended" ? "succeeded" : "failed");
+        world.finishedFor.push(reason);
+        const stopped = record(
+          state === "ended"
+            ? "succeeded"
+            : reason === "source_deleted"
+              ? reason
+              : "failed",
+        );
         return { run: { ...run }, stopped: stopped ? { ...routine } : null };
       },
       runBudgetRefused: async (run) =>
@@ -744,6 +767,7 @@ function stage(
     },
     sessions: {
       createSession: async (caller, input) => {
+        if (world.createRefusal !== null) throw world.createRefusal;
         const sessionId = world.open(caller, {} as SessionLinkRecord);
         world.created.push([caller, input]);
         world.sessionTokens.set(sessionId, 0);
@@ -771,6 +795,10 @@ function stage(
         world.membersAsked.push(input);
         return world.member;
       },
+    },
+    endSourceDeletedSession: async (sessionId) => {
+      if (world.endFails) throw new Error("the database is down");
+      world.sessionsEnded.push(sessionId);
     },
     postLookAroundProposals: async (limit) => {
       world.postsAsked.push(limit);
@@ -2507,7 +2535,77 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
     expect(world.created[0]?.[1].readBefore).toEqual({
       sources: world.read,
       standings: world.standings,
+      restsOn: {
+        direct: [
+          {
+            team_id: PLACE.teamId,
+            channel_id: "C0SUPPORT",
+            ts: "1766000000.000100",
+          },
+        ],
+        inherited: [],
+      },
     });
+  });
+
+  test("[보안] its session is given no finding past 255 posts, which leaves room for the reply that starts a task of it, and is told how many were left out", async () => {
+    const { world, pass } = watching([
+      ...SOURCES,
+      CHANNEL_SOURCE,
+      { ...CHANNEL_SOURCE, id: "s-news", channelId: "C0NEWS" },
+    ]);
+    world.watched = marked("abc");
+    const found = (seconds: number, posts: number) => ({
+      text: `finding ${seconds} of ${posts}.`,
+      posts: Array.from(
+        { length: posts },
+        (_, at) => `${seconds}.${String(at).padStart(6, "0")}`,
+      ),
+    });
+    world.channels = [
+      channelRead({
+        findings: [found(1766000001, 200), found(1766000002, 100)],
+      }),
+      channelRead({
+        sourceId: "s-news",
+        channelId: "C0NEWS",
+        findings: [
+          found(1766000003, 100),
+          found(1766000004, 55),
+          found(1766000005, 1),
+        ],
+      }),
+    ];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    const input = world.created[0]?.[1];
+    const lines = (input?.body.message ?? "").split("\n");
+    const leftOut = (count: number) =>
+      `Left out of what was found there, as a run rests on no more than 255 posts: ${count}.`;
+    expect(
+      lines.flatMap((line) => /finding (\d+) of/.exec(line)?.[1] ?? []),
+    ).toEqual(["1766000001", "1766000004"]);
+    expect(lines.filter((line) => line.startsWith("Left out"))).toEqual([
+      leftOut(1),
+      leftOut(2),
+    ]);
+    const { restsOn } = input?.readBefore as ReadBefore;
+    expect(restsOn?.direct).toHaveLength(255);
+    expect(world.logged).toContain(
+      "Look-around findings left out: too many posts",
+    );
+  });
+
+  test("[보안] when a post it was to rest on is deleted as it opens, the next pass opens it on what is left", async () => {
+    const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
+    world.watched = marked("abc");
+    world.channels = [channelRead()];
+    world.createRefusal = new SessionServiceError("SOURCE_DELETED", "gone");
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    expect(world.runs).toMatchObject([{ state: "open" }]);
+    world.createRefusal = null;
+    world.channels = [channelRead({ findings: [] })];
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.created[0]?.[1].readBefore).toBeUndefined();
   });
 
   test("[보안] its session is closed to guests once it watches a channel other than its own, read or skipped, and not for its own alone", async () => {
@@ -2731,6 +2829,71 @@ describe("runRoutinePass, a look-around routine", () => {
       { state: "failed", reason: "awaited_input" },
     ]);
     expect(world.routine.consecutiveMisses).toBe(1);
+    expect(await pass()).toEqual(NOTHING);
+  });
+
+  test.each([
+    ["is queued", ["queued"]],
+    ["ended with an outcome not known", ["outcome_unknown"]],
+    ["was cut off", ["interrupted"]],
+  ] as const)(
+    "a run whose turn %s when a message it rests on is deleted is closed for that, counts no miss, and the next time opens",
+    async (_what, turns) => {
+      const { world, pass } = lookAround();
+      world.routine.consecutiveMisses = 2;
+      world.watched = marked("abc");
+      await pass();
+      const sessionId = world.runs[0]?.sessionId as string;
+      world.turns = [...turns];
+      world.sourceDeleted = true;
+      expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+      expect(world.finishedFor).toEqual(["source_deleted"]);
+      expect(world.sessionsEnded).toEqual([sessionId]);
+      expect(world.routine).toMatchObject({
+        state: "on",
+        consecutiveMisses: 2,
+      });
+      world.sourceDeleted = false;
+      world.watched = marked("def");
+      world.nowMs = DUE + DAY;
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    },
+  );
+
+  test("a run whose turn is running when a message it rests on is deleted is waited for, and ends as its turn does", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked("abc");
+    await pass();
+    world.turns = ["running"];
+    world.sourceDeleted = true;
+    expect(await pass()).toEqual(NOTHING);
+    expect(world.runs).toMatchObject([{ state: "open" }]);
+    world.turns = ["completed"];
+    expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    expect(world.sessionsEnded).toEqual([]);
+  });
+
+  test("a run whose turn waits on a person when a message it rests on is deleted is closed as awaited_input, its session left as it is", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked("abc");
+    await pass();
+    world.turns = ["needs_input"];
+    world.awaitsInput = true;
+    world.sourceDeleted = true;
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(world.finishedFor).toEqual(["awaited_input"]);
+    expect(world.sessionsEnded).toEqual([]);
+  });
+
+  test("a run closed for a deleted message stays closed when its session could not be ended", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked("abc");
+    await pass();
+    world.turns = ["queued"];
+    world.sourceDeleted = true;
+    world.endFails = true;
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(world.runs).toMatchObject([{ state: "failed" }]);
     expect(await pass()).toEqual(NOTHING);
   });
 

@@ -271,7 +271,10 @@ export {
   sessionUncovered,
   turnYieldStore,
 } from "./slot-room.ts";
-export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
+export {
+  endSourceDeletedSession,
+  stopSessionsOnDeletedSource,
+} from "./source-deletion.ts";
 export type {
   SessionSourceParticipation,
   SourceMessage,

@@ -298,16 +298,20 @@ async function readByConversation(s: SlackAcceptanceStage, author: Author) {
   ).toBe(true);
 }
 
-/** A look-around run's session: no message is behind it. */
+/**
+ * A look-around run's session: no message is behind it. `restsOn`: those of
+ * the posts read that its words rest on.
+ */
 const lookAround = (
   s: SlackAcceptanceStage,
   sources: StoredSourceSet,
   author: Author,
+  restsOn: StoredSourceSet = { direct: [], inherited: [] },
 ) => {
   const { origin: _, ...start } = slackStart(s);
   return started({
     ...start,
-    readBefore: { sources, standings: standingsOf(author) },
+    readBefore: { sources, standings: standingsOf(author), restsOn },
   });
 };
 
@@ -316,11 +320,12 @@ const lookAroundTask = (
   s: SlackAcceptanceStage,
   sources: StoredSourceSet,
   author: Author,
+  restsOn: StoredSourceSet | null = null,
 ) =>
   started(
     slackStart(s, {
       task: slackTask(),
-      origin: slackTaskOrigin(s, null),
+      origin: slackTaskOrigin(s, restsOn, standingsOf(author)),
       readBefore: { sources, standings: standingsOf(author) },
     }),
   );
@@ -411,12 +416,14 @@ const WAYS: Record<
   "a post read in a channel a look-around run watches, before its session":
     async (s, author) => {
       await readByConversation(s, author);
-      return lookAround(s, { direct: [other], inherited: [] }, author);
+      const read = { direct: [other], inherited: [] };
+      return lookAround(s, read, author, read);
     },
   "a post read in a channel a look-around run watches, before its proposal is started":
     async (s, author) => {
       await readByConversation(s, author);
-      return lookAroundTask(s, { direct: [other], inherited: [] }, author);
+      const read = { direct: [other], inherited: [] };
+      return lookAroundTask(s, read, author, read);
     },
   "a post given to a cut-off turn the platform runs again": again("retry"),
   "a post given to a cut-off turn a person continues": again("continuation"),
@@ -466,11 +473,13 @@ describe("what a look-around run's channels were read of", () => {
   const MEMBER = slackUser(WRITER, "member");
   const read = { direct: [other], inherited: [] };
 
-  test("is not among its session's sources, nor its task's", async () => {
+  test("is among its session's sources, and its task's, where what they were given rests on it, and no other post is", async () => {
     for (const open of [lookAround, lookAroundTask]) {
       const s = await stage();
       await readByConversation(s, MEMBER);
-      expect((await rowOf(await open(s, read, MEMBER))).sources).toBeNull();
+      const all = { direct: [other, slackPlaceAt(SECOND_TS)], inherited: [] };
+      const at = await open(s, all, MEMBER, read);
+      expect((await rowOf(at)).sources).toEqual(read);
     }
   });
 

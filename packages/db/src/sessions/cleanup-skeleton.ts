@@ -261,7 +261,12 @@ export const TURN_SKELETON = {
   requester_auth: NULLED,
   caller_channel: NULLED,
   caller_limit_digest: NULLED,
-  sources: NULLED,
+  // A turn that had sources still says so: a set that names none and holds
+  // more than it lists, so nothing goes on as if it had none.
+  sources: {
+    emptied:
+      "CASE WHEN sources IS NOT NULL THEN jsonb_build_object('direct', '[]'::jsonb, 'inherited', '[]'::jsonb, 'overflow', true) END",
+  },
   text_authors: NULLED,
   memory_access: "keep",
   // A purged session takes no next turn to compare it with.
