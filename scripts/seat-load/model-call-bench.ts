@@ -6,7 +6,7 @@
  * calls goes in after the last vacuum, as many as autovacuum lets wait.
  *
  *   BENCH_ADMIN_URL=<server url> bun run scripts/seat-load/model-call-bench.ts --out <folder> \
- *     [--people 1000] [--calls 50] [--days 90] [--runs 15] [--only <reads' titles, a pattern>]
+ *     [--people 1000] [--calls 50] [--days 90] [--runs 15] [--only <reads' titles, a pattern>] [--bare no]
  *
  * A workspace's day is `people` sessions, one a person, of `calls` calls each:
  * five turns of ten calls. That is a guess, on the high side for a company of
@@ -16,18 +16,21 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type {
+  ModelCallFilter,
+  ModelCallPeriod,
+  ModelCallReader,
+  ModelCallRow,
+  ModelCallSort,
+} from "@werft-ai/platform";
 import { createTempDatabase } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { addUpModelCallDays } from "../../packages/db/src/limits/model-call-days.ts";
 import { recordModelCall } from "../../packages/db/src/limits/model-calls.ts";
 import type { Database } from "../../packages/db/src/queries.ts";
 import * as schema from "../../packages/db/src/schema.ts";
 import {
-  type ModelCallFilter,
-  type ModelCallPeriod,
-  type ModelCallReader,
-  type ModelCallRow,
-  type ModelCallSort,
   modelCallHealth,
   modelCallPage,
   modelCallSummary,
@@ -35,6 +38,10 @@ import {
   modelCallTook,
   modelCallUsual,
 } from "../../packages/db/src/usage/model-call-reads.ts";
+import {
+  modelCallChunk,
+  modelCallsNear,
+} from "../../packages/db/src/usage/model-call-store.ts";
 import { type SeededCalls, seedModelCalls } from "./model-call-seed.ts";
 
 const args = new Map<string, string>();
@@ -86,7 +93,9 @@ function sideOf(name: Side["name"], url: string): Side {
     schema,
     logger: {
       logQuery(text, params) {
-        if (/^\s*(WITH|SELECT)/i.test(text)) sent.push({ text, params });
+        if (/^\s*(WITH|SELECT|SET LOCAL)/i.test(text)) {
+          sent.push({ text, params });
+        }
       },
     },
   }) as unknown as Database;
@@ -116,8 +125,17 @@ async function explain(title: string, side: Side) {
   const client = await side.pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("SET LOCAL jit = off");
+    // Each statement is explained as it was sent, with its own settings.
+    await client.query("SAVEPOINT settings");
+    let settled = false;
     for (const [index, { text, params }] of side.sent.entries()) {
+      if (/^\s*SET LOCAL/i.test(text)) {
+        if (settled) await client.query("ROLLBACK TO settings");
+        settled = false;
+        await client.query(text);
+        continue;
+      }
+      settled = true;
       const { rows } = await client.query(
         `EXPLAIN (ANALYZE, BUFFERS) ${text}`,
         params,
@@ -154,6 +172,7 @@ try {
     "model_calls_session_idx",
     "model_calls_conversation_idx",
     "model_calls_requester_idx",
+    "model_calls_rest_idx",
     "model_calls_provider_request_idx",
   ];
   const indexes = (
@@ -224,8 +243,6 @@ try {
   )) {
     say(`| 색인 ${row.name} | | ${row.bytes} |`);
   }
-  say("");
-  await build.end();
 
   const sides = [
     sideOf("bare", bare.url),
@@ -233,6 +250,34 @@ try {
   ] as const;
   const [before, after] = sides;
   try {
+    const added: { added: number; rewritten: number }[] = [];
+    const addUp = async () => {
+      added.push(await addUpModelCallDays(after.db, { budgetMs: 3_600_000 }));
+    };
+    const [every, again] = [await timed(addUp), await timed(addUp)];
+    await build.query("VACUUM ANALYZE");
+    for (const table of [
+      "model_call_added_days",
+      "model_call_day_places",
+      "model_call_day_sums",
+      "model_call_day_hours",
+    ]) {
+      const [row] = await size(
+        `SELECT count(*)::text AS rows, pg_size_pretty(pg_total_relation_size('${table}')) AS bytes,
+           round(pg_total_relation_size('${table}')::numeric / (SELECT count(*) FROM model_calls), 1) AS each
+         FROM ${table}`,
+      );
+      say(
+        `| ${table} (색인까지, 호출 하나에 ${row?.each} B) | ${row?.rows} | ${row?.bytes} |`,
+      );
+    }
+    const days = Math.max(added[0]?.added ?? 0, 1);
+    say(
+      "",
+      `모으기: 모든 날 ${Math.round(every)} ms, 하루 평균 ${Math.round(every / days)} ms, 다시 세기 ${Math.round(again)} ms, ${JSON.stringify(added)}`,
+      "",
+    );
+    await build.end();
     // Reads.
     const until = seeded.until;
     const HOUR = 3_600_000;
@@ -246,11 +291,16 @@ try {
       { name: "24시간", hours: 24, buckets: 24 },
       { name: "7일", hours: 168, buckets: 28 },
       { name: "30일", hours: 720, buckets: 30 },
-    ].map(({ name, hours, buckets }) => ({
-      name,
-      period: { since: new Date(until.getTime() - hours * HOUR), until },
-      buckets,
-    }));
+    ].map(({ name, hours, buckets }) => {
+      // A month is of whole days, as the screen asks for it.
+      const daily = hours === 720;
+      const day = 24 * HOUR;
+      const end = daily
+        ? new Date((Math.floor(until.getTime() / day) + 1) * day)
+        : until;
+      const since = new Date(end.getTime() - hours * HOUR);
+      return { name, period: { since, until: end, daily }, buckets };
+    });
     const readers = Object.entries(seeded.readers) as [
       string,
       ModelCallReader,
@@ -274,9 +324,10 @@ try {
       if (!ONLY.test(title)) return;
       // Without an index each read is of the whole table: its longest period
       // tells of the others, and fewer runs do.
-      const [slow] = ["30일", "모든 때"].includes(where)
-        ? await inTurn([() => read(before)], Math.min(RUNS, 3))
-        : [];
+      const [slow] =
+        args.get("--bare") !== "no" && ["30일", "모든 때"].includes(where)
+          ? await inTurn([() => read(before)], Math.min(RUNS, 3))
+          : [];
       const [fast] = await inTurn([() => read(after)], RUNS);
       after.sent.length = 0;
       await read(after);
@@ -329,8 +380,36 @@ try {
           );
         }
         if (name === "30일") {
+          const { agents, connections } = (await summary(after)).counts;
+          for (const [title, filter] of Object.entries<ModelCallFilter>({
+            에이전트: {
+              agentIds: agents.flatMap(({ key }) => key ?? []).slice(0, 1),
+            },
+            모델: { models: ["model-1"] },
+            연결: {
+              connectionIds: connections
+                .flatMap(({ key }) => key ?? [])
+                .slice(0, 1),
+            },
+            실패만: failed,
+            "10초 넘게": { slow: true },
+            "모델과 실패": { models: ["model-1"], ...failed },
+            "모델 이름의 글자": { text: "MODEL-1" },
+            "세션 제목의 글자": { text: "WEEKLY" },
+            "없는 글자": { text: "no such name" },
+          })) {
+            await compare(`합계, 거르개 ${title}`, name, who, (side) =>
+              summary(side, filter),
+            );
+          }
           await compare("목록, 실패만", name, who, (side) =>
             page(side, "recent", failed),
+          );
+          await compare("목록, 없는 글자", name, who, (side) =>
+            page(side, "recent", { text: "no such name" }),
+          );
+          await compare("목록, CSV의 첫 천 건", name, who, (side) =>
+            modelCallChunk(side.db, reader, period, {}, { limit: 1_000 }),
           );
           await compare("목록, 오래 걸린 순", name, who, (side) =>
             page(side, "longest", {}),
@@ -355,6 +434,98 @@ try {
     const [who, reader] = all;
     const thirty = periods.at(-1);
     if (thirty === undefined) throw new Error("no period");
+    // The days' answers beside the calls' own, to the letter; then again once
+    // shares are changed after the days were added up, both ways.
+    const toldOf = async (of: ModelCallReader) => {
+      let unlike = 0;
+      const onUnlike = () => {
+        unlike += 1;
+      };
+      const { period, buckets } = thirty;
+      const answers = [];
+      for (const filter of [{}, failed, { text: "MODEL-1" }]) {
+        answers.push(
+          await modelCallSummary(
+            after.db,
+            of,
+            period,
+            filter,
+            buckets,
+            onUnlike,
+          ),
+        );
+      }
+      answers.push(
+        await modelCallHealth(after.db, of, period, period, onUnlike),
+      );
+      return { text: JSON.stringify(answers), unlike };
+    };
+    const sameAsCalls = async (when: string) => {
+      const told: [string, { text: string; unlike: number }][] = [];
+      for (const [name, of] of readers) told.push([name, await toldOf(of)]);
+      const pool = after.pool;
+      await pool.query(
+        "CREATE TABLE kept_days AS SELECT * FROM model_call_added_days",
+      );
+      await pool.query("TRUNCATE model_call_added_days");
+      for (const [name, { text, unlike }] of told) {
+        const same = (await toldOf(readerOf(name))).text === text;
+        say(
+          `- ${when}, ${name}: 원자료와 ${same ? "같음" : "**다름**"}, 모은 값을 못 쓴 횟수 ${unlike}`,
+        );
+        if (!same || unlike > 0) process.exitCode = 1;
+      }
+      await pool.query(
+        "INSERT INTO model_call_added_days SELECT * FROM kept_days",
+      );
+      await pool.query("DROP TABLE kept_days");
+    };
+    const readerOf = (name: string) => {
+      const found = readers.find(([of]) => of === name)?.[1];
+      if (found === undefined) throw new Error(`no reader ${name}`);
+      return found;
+    };
+    if (ONLY.test("합계")) {
+      say("", "### 모은 값과 원자료", "");
+      await sameAsCalls("모은 그대로");
+      let narrowed = 0;
+      for (const percent of [1, 10]) {
+        // Sessions the workspace sees, then as many in a hundred of the rest.
+        const change = await after.pool.query(
+          `WITH drawn AS (SELECT s.id, s.owner_id, s.workspace_id, sh.session_id IS NOT NULL AS closed,
+              mod(abs(hashtext(s.id::text)), 100) AS nth
+            FROM sessions s LEFT JOIN session_shares sh ON sh.session_id = s.id),
+          opened AS (DELETE FROM session_shares USING drawn
+            WHERE session_shares.session_id = drawn.id AND closed AND nth >= $1 AND nth < $2),
+          closed AS (INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+            SELECT id, owner_id, workspace_id, 'people' FROM drawn
+            WHERE NOT closed AND nth >= $1 AND nth < $2 RETURNING 1)
+          SELECT count(*)::integer AS closed FROM closed`,
+          [narrowed, percent],
+        );
+        narrowed = percent;
+        await after.pool.query("VACUUM ANALYZE session_shares");
+        say(
+          "",
+          `${percent}%: 이번에 닫은 세션 ${change.rows[0]?.closed}개`,
+          "",
+          "| 조회 | 기간 | 보는 사람 | 호출 | 색인 없음 p50 | p95 | 색인 p50 | p95 |",
+          "|---|---|---|---:|---:|---:|---:|---:|",
+        );
+        const { period, buckets } = thirty;
+        const on = `30일, ${percent}% 바뀜`;
+        await compare("합계, 그래프, 거르기의 수", on, who, (side) =>
+          modelCallSummary(side.db, reader, period, {}, buckets),
+        );
+        await compare("합계, 거르개 실패만", on, who, (side) =>
+          modelCallSummary(side.db, reader, period, failed, buckets),
+        );
+        await compare("연결 상태, 붐빈 시간", on, who, (side) =>
+          modelCallHealth(side.db, reader, period),
+        );
+        await sameAsCalls(`${percent}% 바뀜`);
+      }
+    }
     const sample = (
       await modelCallPage(
         after.db,
@@ -369,16 +540,16 @@ try {
     for (const [title, of] of [
       ["호출 번호로 찾기", { exchangeId: sample.exchangeId }],
       ["시도 번호로 찾기", { attemptId: sample.attemptId }],
-      [
-        "턴 번호로 찾기",
-        { sessionId: sample.sessionId, turnSequence: sample.turnSequence ?? 1 },
-      ],
+      ["세션 번호로 찾기", { sessionId: sample.sessionId }],
       ["요청 번호로 찾기", { providerRequestId: sample.providerRequestId }],
     ] as const) {
       await compare(title, "모든 때", who, (side) =>
         modelCallsNumbered(side.db, reader, of, 50),
       );
     }
+    await compare("같은 자리의 앞뒤 호출", "모든 때", who, (side) =>
+      modelCallsNear(side.db, reader, sample, 5),
+    );
 
     // Writes: the product's own, against a call the money's rows hold.
     say(

@@ -57,6 +57,7 @@ import type {
   MemberService,
   MemoryAccessService,
   MemoryRefusalListService,
+  ModelCallService,
   PendingRequestService,
   PullRequestService,
   PushRequestService,
@@ -208,6 +209,7 @@ import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
 import { registerWatchRoutes } from "./routes/surface/watches.ts";
+import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerEgressAllowRequestRoutes } from "./routes/workers/egress-allow-requests.ts";
 import { registerEgressCaRoutes } from "./routes/workers/egress-ca.ts";
@@ -361,6 +363,7 @@ function apiApp() {
       registerPauseRoutes(router, {} as SessionService);
       registerCloseRoutes(router, {} as SessionService);
       registerUsageRoutes(router, {} as UsageService);
+      registerModelCallRoutes(router, {} as ModelCallService);
       registerSessionOutputRoutes(router, {} as SessionOutputService);
       registerTurnToolCallRoutes(router, {} as never);
       registerTimelineRoutes(router, {} as TimelineService);

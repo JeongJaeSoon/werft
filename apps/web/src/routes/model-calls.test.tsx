@@ -1,0 +1,620 @@
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import type {
+  ModelCall,
+  ModelCallDetailResponse,
+  ModelCallSummaryResponse,
+} from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  USER_ID,
+  WORKSPACE_ID,
+} from "../test-support/fake-api.ts";
+import { appHarness, type Routes } from "../test-support/render-app.tsx";
+import {
+  filtersOf,
+  modelCallsSearch,
+  picksOf,
+  searchOfCost,
+  searchOfPicks,
+} from "./model-calls-search.ts";
+
+const { cleanup, fireEvent, renderAt, screen, waitFor, within } =
+  await appHarness();
+
+const NOW = new Date("2026-12-16T14:16:00.000Z");
+const HOUR = 3_600_000;
+const FIRST = Date.parse("2026-12-15T15:00:00.000Z");
+const AGENT = crypto.randomUUID();
+const SESSION = crypto.randomUUID();
+
+const NO_TOKENS = { input: 0, output: 0, cache_creation: 0, cache_read: 0 };
+const TOKENS = { input: 20, output: 50, cache_creation: 20, cache_read: 60 };
+
+const call = (at: string, figures: Partial<ModelCall> = {}): ModelCall => ({
+  id: crypto.randomUUID(),
+  ended_at: `2026-12-16T${at}.000Z`,
+  result: "succeeded",
+  kind: "session",
+  model: "claude-opus-5-5",
+  connection_id: "기본 연결",
+  agent_id: AGENT as ModelCall["agent_id"],
+  agent_label: "배포 지기",
+  session_id: SESSION as ModelCall["session_id"],
+  conversation_id: null,
+  conversation_kind: null,
+  place_label: "결제 모듈 올리기",
+  turn_sequence: 2,
+  turn_call: 3,
+  tokens: TOKENS,
+  first_response_ms: 900,
+  duration_ms: 2_100,
+  ...figures,
+});
+const CALLS = [
+  call("14:12:00"),
+  call("13:30:00", {
+    result: "busy",
+    tokens: null,
+    first_response_ms: null,
+    duration_ms: 1_700,
+  }),
+  call("13:10:00", {
+    kind: "m2",
+    session_id: null,
+    conversation_id: crypto.randomUUID(),
+    conversation_kind: "channel",
+    place_label: "릴리스",
+    turn_sequence: null,
+    turn_call: null,
+  }),
+  call("12:05:00", { result: "stopped", duration_ms: 12_000 }),
+];
+
+/** A day's summary: the calls above by their hours, or none. */
+function summary(
+  figures: Partial<ModelCallSummaryResponse> = {},
+): ModelCallSummaryResponse {
+  const results = { succeeded: 2, busy: 1, stopped: 1 };
+  return {
+    period: {
+      since: new Date(FIRST).toISOString(),
+      until: new Date(FIRST + 24 * HOUR).toISOString(),
+    },
+    refreshed_at: NOW.toISOString(),
+    recorded_since: "2026-10-01T00:00:00.000Z",
+    buckets: Array.from({ length: 24 }, (_, index) => ({
+      since: new Date(FIRST + index * HOUR).toISOString(),
+      results: index === 22 ? results : {},
+      tokens: index === 22 ? TOKENS : NO_TOKENS,
+      first_response:
+        index === 22
+          ? { p50_ms: 900, p95_ms: 2_000 }
+          : { p50_ms: null, p95_ms: null },
+    })),
+    first_response: { p50_ms: 900, p95_ms: 2_000 },
+    period_call_count: 4,
+    filters: {
+      results,
+      slow: 1,
+      models: [{ key: "claude-opus-5-5", results }],
+      agents: [{ key: AGENT, label: "배포 지기", results }],
+      connections: [{ key: "기본 연결", results }],
+      kinds: [
+        { key: "session", results: { succeeded: 1, busy: 1, stopped: 1 } },
+        { key: "m2", results: { succeeded: 1 } },
+      ],
+    },
+    ...figures,
+  };
+}
+const EMPTY = summary({
+  buckets: summary().buckets.map((bucket) => ({
+    ...bucket,
+    results: {},
+    tokens: NO_TOKENS,
+    first_response: { p50_ms: null, p95_ms: null },
+  })),
+  first_response: { p50_ms: null, p95_ms: null },
+  period_call_count: 0,
+  filters: {
+    results: {},
+    slow: 0,
+    models: [],
+    agents: [],
+    connections: [],
+    kinds: [],
+  },
+});
+
+const detail = (of: ModelCall): ModelCallDetailResponse => ({
+  call: of,
+  http_status: of.result === "busy" ? 529 : 200,
+  provider_request_id: null,
+  attempt_id: `att_${crypto.randomUUID()}`,
+  conversation_turn_id: null,
+  execution_id: null,
+  trace_id: null,
+  cost_usd: null,
+  cost_estimated: false,
+  usual: {
+    call_count: 0,
+    first_response_ms: null,
+    answer_ms: null,
+    cache_read_share: null,
+  },
+  near: { call_count: 1, position: 1, items: [of] },
+});
+
+const page = (items: readonly ModelCall[]) => ({ items, next_cursor: null });
+const BASE = "GET /v1/usage/model-calls";
+const routes = (more: Routes = {}, account = me()): Routes => ({
+  "GET /v1/auth/me": () => json(200, account),
+  "GET /v1/administered-agents": () => json(200, { items: [] }),
+  [`${BASE}/summary`]: () => json(200, summary()),
+  [`${BASE}/duration`]: () => json(200, { p50_ms: 1_900 }),
+  [`${BASE}/connections`]: () =>
+    json(200, {
+      period: summary().period,
+      refreshed_at: NOW.toISOString(),
+      connections: [
+        {
+          connection_id: "기본 연결",
+          state: "recovered",
+          call_count: 3,
+          failed_count: 1,
+          first_response_p50_ms: 900,
+          last_failed_at: "2026-12-16T13:30:00.000Z",
+          succeeded_since: 1,
+        },
+      ],
+    }),
+  [`${BASE}/busy`]: () => json(200, { spells: [] }),
+  [BASE]: () => json(200, page(CALLS)),
+  ...Object.fromEntries(
+    CALLS.map((one) => [`${BASE}/${one.id}`, () => json(200, detail(one))]),
+  ),
+  ...more,
+});
+const at = (search = "", more: Routes = {}, account = me()) => {
+  setSystemTime(NOW);
+  return renderAt(
+    `/operations/model-calls${search}`,
+    routes(more, account),
+    "ko",
+  );
+};
+type Shown = ReturnType<typeof renderAt>;
+const asked = ({ api }: Shown, path: string) =>
+  api.calls
+    .filter((one) => `GET ${one.path}` === `${BASE}${path}`)
+    .map((one) => new URLSearchParams(one.search));
+const list = () => screen.findByRole("table", { name: "호출" });
+const graph = () => screen.findByRole("group", { name: /그래프$/ });
+
+afterEach(() => {
+  cleanup();
+  setSystemTime();
+});
+
+describe("모델 호출 탭", () => {
+  test("목록, 합계, 그래프, 연결 상태를 따로 읽어 보이고, 사람이 멈춘 호출은 비율에서 뺀다", async () => {
+    const shown = at();
+    const rows = within(await list()).getAllByRole("button", {
+      name: /호출 열기$/,
+    });
+    expect(rows).toHaveLength(8);
+    const figures = await screen.findByRole("region", { name: "모델 호출" });
+    // Two of three: the one a person stopped is in neither number.
+    expect(await within(figures).findByText("66.7%")).toBeTruthy();
+    expect(within(figures).getByText("60.0%")).toBeTruthy();
+    expect(within(figures).getByText("0.9초")).toBeTruthy();
+    expect(
+      within(figures).getByRole("button", { name: /기본 연결.*3개 중 1개/ }),
+    ).toBeTruthy();
+    for (const path of ["", "/summary", "/busy"]) {
+      expect(asked(shown, path).map((query) => query.get("scope"))).toEqual([
+        "all",
+      ]);
+    }
+    // No filter narrows it, so neither is it told of one.
+    expect(asked(shown, "/connections").map(String)).toEqual(["period=24h"]);
+    expect(asked(shown, "/duration")).toEqual([]);
+  });
+
+  test("합계가 늦어도 목록은 보이고, 합계를 못 읽으면 그 자리에만 다시 시도가 있다", async () => {
+    let answer: (response: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    at("", { [`${BASE}/summary`]: () => held });
+    expect(await list()).toBeTruthy();
+    expect(screen.queryByText("66.7%")).toBeNull();
+    answer(json(500, { error: { code: "INTERNAL", message: "x" } }));
+    expect(
+      await screen.findAllByRole("button", { name: "다시 시도" }),
+    ).toHaveLength(1);
+    expect(screen.getByRole("table", { name: "호출" })).toBeTruthy();
+  });
+
+  test("그래프의 범례는 없는 결과를 쓰지 않고, 멈춤과 모름은 한 조각이다", async () => {
+    at();
+    await graph();
+    // The table for screen readers names it too.
+    const legend = screen
+      .getAllByText("사람이 멈춤·끝을 모름")
+      .map((name) => name.closest("ul"))
+      .find((list) => list !== null);
+    expect([...(legend?.children ?? [])].map((key) => key.textContent)).toEqual(
+      ["성공2", "모델이 붐빔1", "사람이 멈춤·끝을 모름1", "첫 응답 중앙값"],
+    );
+  });
+
+  test("끌거나 키로 고른 시간은 주소와 목록에 가고, 합계는 그 부분을 따로 묻는다", async () => {
+    const shown = at();
+    const plot = await graph();
+    fireEvent.keyDown(plot, { key: "End" });
+    fireEvent.keyDown(plot, { key: "ArrowLeft", shiftKey: true });
+    fireEvent.keyDown(plot, { key: "Enter" });
+    const picked = {
+      from: "2026-12-16T13:00:00.000Z",
+      to: "2026-12-16T15:00:00.000Z",
+    };
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.get("from")).toBe(picked.from),
+    );
+    expect(asked(shown, "").at(-1)?.get("to")).toBe(picked.to);
+    expect(asked(shown, "/summary").at(-1)?.get("from")).toBe(picked.from);
+    const address = new URLSearchParams(shown.history.location.search);
+    expect(address.get("from")).toBe(picked.from);
+
+    // A drag over the first two bars of the 800 px a test's page has.
+    const pointer = (clientX: number) => ({ button: 0, clientX, pointerId: 1 });
+    fireEvent.pointerDown(plot, pointer(50));
+    fireEvent.pointerMove(plot, pointer(90));
+    fireEvent.pointerUp(plot, pointer(90));
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.get("from")).toBe(
+        "2026-12-15T15:00:00.000Z",
+      ),
+    );
+    expect(asked(shown, "").at(-1)?.get("to")).toBe("2026-12-15T17:00:00.000Z");
+    fireEvent.keyDown(plot, { key: "Escape" });
+    await waitFor(() =>
+      expect(
+        new URLSearchParams(shown.history.location.search).has("from"),
+      ).toBe(false),
+    );
+  });
+
+  test("거르개는 주소에 남고, CSV는 보이는 것과 같은 조건으로 받는다", async () => {
+    const shown = at("?period=7d");
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: /^실패 1개/ }));
+    const failed = ["busy", "refused", "model_error", "interrupted"];
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.getAll("result")).toEqual(failed),
+    );
+    await user.click(
+      await screen.findByRole("checkbox", { name: /기본 연결/ }),
+    );
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.get("connection_id")).toBe("기본 연결"),
+    );
+    const file = await screen.findByRole("link", { name: "CSV 내려받기" });
+    const query = new URL(file.getAttribute("href") ?? "", "https://x.test");
+    expect(query.pathname).toBe("/v1/usage/model-calls/file");
+    expect(query.searchParams.getAll("result")).toEqual(failed);
+    expect(query.searchParams.get("connection_id")).toBe("기본 연결");
+    expect(query.searchParams.get("period")).toBe("7d");
+    expect(query.searchParams.get("language")).toBe("ko");
+
+    const again = shown.history.location.href;
+    cleanup();
+    const next = renderAt(again, routes());
+    await list();
+    expect(asked(next, "")[0]?.getAll("result")).toEqual(failed);
+    await user.click(
+      await screen.findByRole("button", { name: "필터 지우기" }),
+    );
+    await waitFor(() =>
+      expect(asked(next, "").at(-1)?.getAll("result")).toEqual([]),
+    );
+  });
+
+  test("번호를 붙여 넣으면 기간과 필터에 상관없이 찾고, Enter가 하나뿐인 호출을 연다", async () => {
+    const [only] = CALLS;
+    if (only === undefined) throw new Error("no call");
+    const shown = at("", {
+      [`${BASE}/find`]: () => json(200, { found: "call", ...page([only]) }),
+    });
+    const user = await setupUser();
+    const box = await screen.findByRole("searchbox", { name: /번호로 찾기$/ });
+    await list();
+    const before = asked(shown, "").length;
+    await user.type(box, `${only.id}{Enter}`);
+    const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+    expect(within(dialog).getByText("1/1")).toBeTruthy();
+    expect(asked(shown, "/find").map((query) => query.get("number"))).toEqual([
+      only.id,
+    ]);
+    expect(asked(shown, "")).toHaveLength(before);
+  });
+
+  test("없는 번호는 볼 수 없는 호출일 수도 있다고 하고, 추적 ID는 아무것도 묻지 않고 모양만으로 답한다", async () => {
+    const number = crypto.randomUUID();
+    at(`?q=${number}`, {
+      [`${BASE}/find`]: () => json(200, { found: null, ...page([]) }),
+    });
+    expect(
+      await screen.findByText("이 번호의 호출을 찾지 못했습니다."),
+    ).toBeTruthy();
+    expect(screen.getByText(/볼 수 없는 호출도 여기에/)).toBeTruthy();
+    cleanup();
+
+    const shown = at("?q=0af7651916cd43dd8448eb211c80319c");
+    expect(
+      await screen.findByText(
+        "추적 ID로는 찾을 수 없습니다. 모델 호출 번호나 세션 ID로 찾아 주세요.",
+      ),
+    ).toBeTruthy();
+    await screen.findByText("66.7%");
+    expect([...asked(shown, "/find"), ...asked(shown, "")]).toEqual([]);
+    expect(asked(shown, "/summary").map((query) => query.has("q"))).toEqual([
+      false,
+    ]);
+  });
+
+  test("호출을 열면 주소에 남고, J와 K가 목록의 앞뒤로 옮기며, 볼 수 있는 번호만 있다", async () => {
+    const shown = at();
+    const user = await setupUser();
+    const [first] = within(await list()).getAllByRole("button", {
+      name: /호출 열기$/,
+    });
+    if (first === undefined) throw new Error("no row");
+    await user.click(first);
+    const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+    expect(await within(dialog).findByText("1/4")).toBeTruthy();
+    expect(await within(dialog).findByText("시도 번호")).toBeTruthy();
+    expect(within(dialog).queryByText("관측용 추적 ID")).toBeNull();
+    expect(within(dialog).queryByText("실행 번호")).toBeNull();
+    await user.keyboard("j");
+    expect(
+      await within(dialog).findByText(/모델 회사가 요청을 더 받지 않았습니다/),
+    ).toBeTruthy();
+    expect(new URLSearchParams(shown.history.location.search).get("call")).toBe(
+      CALLS[1]?.id ?? "",
+    );
+    await user.keyboard("k{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(shown.history.location.search).not.toContain("call=");
+  });
+
+  test("볼 수 없는 에이전트는 삭제된 것이라고 하지 않고, 에이전트로 가는 링크도 번호도 없다", async () => {
+    const chat = {
+      kind: "m2",
+      session_id: null,
+      conversation_id: crypto.randomUUID(),
+      conversation_kind: "channel",
+      turn_sequence: null,
+      turn_call: null,
+    } as const;
+    const nameless = { agent_id: null, agent_label: null };
+    const known = call("14:12:00", chat);
+    const hidden = call("13:30:00", {
+      ...chat,
+      ...nameless,
+      agent_hidden: true,
+    });
+    const deleted = call("13:10:00", { ...chat, ...nameless });
+    const items = [known, hidden, deleted];
+    const shownWith = async (of: ModelCall) => {
+      at(`?call=${of.id}`, {
+        [BASE]: () => json(200, page(items)),
+        ...Object.fromEntries(
+          items.map((one) => [
+            `${BASE}/${one.id}`,
+            () => json(200, detail(one)),
+          ]),
+        ),
+      });
+      const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+      await within(dialog).findByText("시도 번호");
+      const words = dialog.textContent ?? "";
+      const link = within(dialog).queryByRole("link", {
+        name: "대화 기록에서 보기",
+      });
+      const rows = screen.getByRole("table", { name: "호출", hidden: true });
+      const listed = rows.textContent ?? "";
+      cleanup();
+      return {
+        listed: ["볼 수 없는 에이전트", "삭제된 에이전트"].every((name) =>
+          listed.includes(name),
+        ),
+        hidden: words.includes("볼 수 없는 에이전트"),
+        deleted: words.includes("삭제된 에이전트"),
+        link: link !== null,
+        number: words.includes("에이전트 ID"),
+      };
+    };
+    const none = { listed: true, link: false, number: false };
+    expect(await shownWith(hidden)).toEqual({
+      ...none,
+      hidden: true,
+      deleted: false,
+    });
+    expect(await shownWith(deleted)).toEqual({
+      ...none,
+      hidden: false,
+      deleted: true,
+    });
+    expect(await shownWith(known)).toEqual({
+      listed: true,
+      hidden: false,
+      deleted: false,
+      link: true,
+      number: true,
+    });
+  });
+
+  test("볼 수 없는 호출의 주소는 없는 번호와 같은 글이다", async () => {
+    const id = crypto.randomUUID();
+    at(`?call=${id}`, {
+      [`${BASE}/${id}`]: () => apiError(404, "NOT_FOUND", "no such call"),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+    expect(
+      await within(dialog).findByText("이 번호의 호출을 찾지 못했습니다."),
+    ).toBeTruthy();
+    expect(
+      within(dialog).queryByRole("button", { name: "다시 시도" }),
+    ).toBeNull();
+  });
+
+  test("구성원은 자기 것만 보고, 관리하는 에이전트가 있으면 고를 수 있다", async () => {
+    const shown = at("", {}, memberMe());
+    await list();
+    expect(screen.queryByRole("group", { name: "누구의 호출" })).toBeNull();
+    expect(screen.queryByText("워크스페이스 전체")).toBeNull();
+    expect(asked(shown, "/summary")[0]?.get("scope")).toBe("me");
+    cleanup();
+
+    const manager = at(
+      "",
+      {
+        "GET /v1/administered-agents": () =>
+          json(200, {
+            items: [
+              {
+                id: AGENT,
+                workspace_id: WORKSPACE_ID,
+                slug: "deploy",
+                name: "배포 지기",
+                description: null,
+                managing_team_id: crypto.randomUUID(),
+                managing_team_name: "플랫폼 팀",
+                status: "active",
+                active_release_id: null,
+                activation_revision: -1,
+                auto_model_migration: false,
+                packages_enabled: false,
+                security_level: "standard",
+                docker_policy: "repository",
+                dm_enabled: true,
+                model_migration_failure: null,
+                ownerless: false,
+                ownerless_since: null,
+                created_by: USER_ID,
+                created_at: "2026-10-01T00:00:00.000Z",
+                updated_at: "2026-10-01T00:00:00.000Z",
+              },
+            ],
+          }),
+      },
+      memberMe(),
+    );
+    const user = await setupUser();
+    await user.click(await screen.findByText("관리하는 에이전트"));
+    await waitFor(() =>
+      expect(asked(manager, "/summary").at(-1)?.get("scope")).toBe("all"),
+    );
+  });
+
+  test("호출이 없는 기간은 더 긴 기간을 권하고, 기록을 시작한 날을 알린다", async () => {
+    const shown = at("?period=7d", {
+      [`${BASE}/summary`]: () =>
+        json(200, { ...EMPTY, recorded_since: "2026-12-16T09:00:00.000Z" }),
+      [BASE]: () => json(200, page([])),
+    });
+    expect(
+      await screen.findByText("지난 7일 동안 모델을 부른 일이 없습니다."),
+    ).toBeTruthy();
+    expect(screen.getByText(/^09:00부터 기록했습니다/)).toBeTruthy();
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "30일 보기" }));
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.get("period")).toBe("30d"),
+    );
+  });
+
+  test("조건에 맞는 호출이 없으면 필터를 지우게 한다", async () => {
+    const shown = at("?slow=true", {
+      [`${BASE}/summary`]: () => json(200, { ...EMPTY, period_call_count: 4 }),
+      [BASE]: () => json(200, page([])),
+    });
+    const user = await setupUser();
+    const [clear] = await screen.findAllByRole("button", {
+      name: "필터 지우기",
+    });
+    if (clear === undefined) throw new Error("no button");
+    await user.click(clear);
+    await waitFor(() =>
+      expect(asked(shown, "").at(-1)?.has("slow")).toBe(false),
+    );
+  });
+});
+
+describe("모델 호출 탭의 주소", () => {
+  test("모르는 값은 버리고, 부분은 온전하고 기간보다 짧을 때만 남긴다", () => {
+    expect(
+      modelCallsSearch({
+        period: "3y",
+        view: "tokens",
+        result: ["busy", "x"],
+        model: 7,
+        agent: ["not-a-uuid", AGENT],
+        slow: "true",
+        from: "2026-12-16T09:00:00Z",
+        call: "",
+        other: 1,
+      }),
+    ).toEqual({
+      view: "tokens",
+      result: ["busy"],
+      model: ["7"],
+      agent: [AGENT],
+      slow: true,
+    });
+    const part = (from: string, to: string) => {
+      const kept = modelCallsSearch({ period: "1h", from, to });
+      return "from" in kept || "to" in kept;
+    };
+    expect(part("2026-12-16T09:00:00Z", "2026-12-16T09:30:00Z")).toBe(true);
+    expect(part("2026-12-16T09:00:00Z", "2026-12-16T11:00:00Z")).toBe(false);
+    expect(part("2026-12-16T09:30:00Z", "2026-12-16T09:00:00Z")).toBe(false);
+  });
+
+  test("고른 것은 주소를 거쳐 그대로 돌아온다", () => {
+    const search = {
+      result: ["busy" as const],
+      work: ["session" as const],
+      session: SESSION,
+      q: "결제",
+      from: "2026-12-16T09:00:00.000Z",
+      to: "2026-12-16T10:00:00.000Z",
+    };
+    const picks = picksOf(modelCallsSearch(search));
+    expect(modelCallsSearch(searchOfPicks(picks))).toEqual(search);
+    expect(filtersOf(picks)).toEqual({
+      result: ["busy"],
+      kind: ["session", "session_title", "achievement_judgment"],
+      session_id: SESSION,
+      q: "결제",
+    });
+  });
+
+  test("비용 탭의 기간은 같은 기간으로, 90일은 가장 긴 30일로 연다", () => {
+    expect(
+      [1, 7, 30, 90].map((days) => searchOfCost("me", days, undefined).period),
+    ).toEqual(["24h", "7d", "30d", "30d"]);
+    expect(searchOfCost("installation", 7, AGENT)).toEqual({
+      scope: "installation",
+      period: "7d",
+      view: "tokens",
+      agent: [AGENT],
+    });
+  });
+});
