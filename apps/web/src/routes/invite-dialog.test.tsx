@@ -105,7 +105,7 @@ const inviteReads = (api: {
 describe("초대 보내기 대화상자", () => {
   test("빈 초대 목록에서 만든 링크 단계는 목록이 채워져도 닫히지 않는다", async () => {
     let sent = false;
-    const { api } = renderAt("/members", {
+    const { api } = renderAt("/members/invites", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner], next_cursor: null })),
@@ -133,7 +133,7 @@ describe("초대 보내기 대화상자", () => {
         return created();
       },
     });
-    await screen.findByRole("table", { name: "구성원 표" });
+    await screen.findByText("기다리는 초대가 없습니다.");
     const { dialog } = await toLink();
     // The list reads again after the invite exists, and now has a row.
     await waitFor(() => expect(inviteReads(api)).toBeGreaterThan(1));

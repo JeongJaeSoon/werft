@@ -1,5 +1,4 @@
 export const membersKo = {
-  "members.title": "구성원",
   "members.empty": "아직 구성원이 없습니다.",
   "members.search": "이름이나 이메일로 찾기",
   "members.noMatch": "검색어에 맞는 구성원이 없습니다",
@@ -9,18 +8,28 @@ export const membersKo = {
   "members.column.email": "이메일",
   "members.column.status": "상태",
   "members.column.role": "역할",
+  "members.column.teams": "팀",
+  "members.column.lastSeen": "콘솔 마지막 접속",
   "members.column.actions": "관리",
+  "members.lastSeen.never": "들어온 적 없음",
+  "members.noTeams": "속한 팀 없음",
   "members.tableLabel": "구성원 표",
   "members.you": "나",
   "members.state.active": "활성",
   "members.state.suspended": "정지됨",
-  "members.menuFor": "{name} 메뉴",
+  "members.menuFor": "{name} 관리",
   "members.roleChanged":
     "{name}의 역할을 바꿨습니다. 지금 역할은 {role}입니다.",
-  "members.edit.result": "바꾸면 {name}의 역할은 {role}입니다.",
-  "members.roleChangeConsequence":
-    "바꾸는 즉시 이 사람이 할 수 있는 일이 새 역할에 맞게 바뀝니다.",
-  "members.roleChangeConfirm": "역할 바꾸기",
+  "members.promote": "어드민으로 올리기",
+  "members.promoteTitle": "{name}님을 어드민으로 올릴까요?",
+  "members.promoteConsequence":
+    "모든 에이전트와 워크스페이스 설정을 바꾸고, 구성원을 초대하거나 비활성화할 수 있게 됩니다. 다른 사람의 비공개 대화는 볼 수 없습니다.",
+  "members.demote": "구성원으로 내리기",
+  "members.demoteTitle": "{name}님을 구성원으로 내릴까요?",
+  "members.demoteConsequence":
+    "워크스페이스 설정과 구성원을 더는 관리할 수 없습니다. 담당 팀이나 관리자로 정해진 에이전트는 계속 관리합니다.",
+  "members.roleDisabled":
+    "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
   "members.disableSelf": "자기 자신은 비활성화할 수 없습니다.",
   "members.primaryOwnerKept": "먼저 프라이머리 오너를 넘기세요.",
   "members.disableLastAdmin":
@@ -77,8 +86,9 @@ export const membersKo = {
   "members.frozen.retry": "실패한 것 다시 시도",
   "members.frozen.done": "닫기",
   "members.disabled": "{name} 계정을 비활성화했습니다.",
-  "members.disabledLeftWithoutAdmin":
-    "{name} 계정을 비활성화했습니다. 이제 관리자가 없어 승인 요청을 받을 사람이 없는 에이전트: {agents}. 담당 팀에 활성 구성원을 추가하세요.",
+  "members.leftWithoutAdmin":
+    "{name} 계정을 비활성화했습니다. 관리자가 없어진 에이전트가 {count}개 있습니다: {agents}.",
+  "members.assignAdmins": "관리자 지정하러 가기",
   "members.enable": "다시 활성화",
   "members.enabled":
     "{name} 계정을 다시 활성화했습니다. 이제 다시 로그인할 수 있습니다.",
@@ -107,21 +117,28 @@ export const membersKo = {
   "members.invite.close": "닫기",
   "members.invite.leave.title": "링크를 복사하지 않고 나갈까요?",
   "members.invite.leave.consequence":
-    "이 초대 링크는 다시 볼 수 없습니다. 나중에 링크가 필요하면 대기 중인 초대를 회수하고 새로 만들어야 합니다.",
+    "이 초대 링크는 다시 볼 수 없습니다. 나중에 링크가 필요하면 초대를 거두고 새로 만들어야 합니다.",
   "members.invite.leave.confirm": "복사하지 않고 나가기",
   "members.invite.leave.cancel": "링크로 돌아가기",
   "members.invites.state.expired": "만료",
   "members.invites.state.pending": "초대 중",
-  "members.invites.expiredAt": "{expires}에 만료됨",
-  "members.invites.expires": "{expires}에 만료",
-  "members.invites.expiryFor": "{email} 초대의 만료 시각",
-  "members.invites.revoke": "회수",
-  "members.invites.revokeTitle": "{email} 초대를 회수할까요?",
-  "members.invites.revokeConsequence":
+  "members.invites.waiting": "기다리는 초대 {count}개",
+  "members.invites.tableLabel": "초대 표",
+  "members.invites.search": "이메일로 찾기",
+  "members.invites.empty": "기다리는 초대가 없습니다.",
+  "members.invites.noMatch": "검색어에 맞는 초대가 없습니다",
+  "members.invites.column.sender": "보낸 사람",
+  "members.invites.column.when": "만든 때와 만료",
+  "members.invites.expires": "만료",
+  "members.invites.withdraw": "거두기",
+  "members.invites.withdrawFor": "{email} 초대 거두기",
+  "members.invites.withdrawTitle": "{email} 초대를 거둘까요?",
+  "members.invites.withdrawConsequence":
     "보낸 링크로는 더 가입할 수 없습니다. 다시 초대하려면 새 링크를 만들어 보내야 합니다.",
-  "members.invites.revoked": "{email} 초대를 회수했습니다.",
+  "members.invites.withdrawn": "{email} 초대를 거뒀습니다.",
   "members.withheld": "구성원 초대와 관리는 워크스페이스 어드민이 합니다.",
-  "members.description": "워크스페이스에 속한 사람과 역할입니다.",
+  "members.description":
+    "워크스페이스의 사람과 팀입니다. 에이전트는 팀이 맡습니다.",
   "members.keys.open": "개인 API 키",
   "members.keys.title": "개인 API 키",
   "members.keys.intro":
@@ -146,23 +163,17 @@ export const membersKo = {
   "members.keys.revokeFailed":
     "폐기됐는지 확인하지 못했습니다. 목록을 다시 불러와 확인하세요.",
   "members.keys.revoked": "{key} 키를 폐기했습니다.",
-  "members.edit.title": "구성원 편집",
-  "members.edit.disabledNote":
-    "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
-  "members.roleHelp.admin":
-    "워크스페이스 설정과 구성원·팀·초대를 모두 관리합니다.",
-  "members.roleHelp.member": "자기 세션과 맡은 에이전트만 다룹니다.",
   "members.invite.open": "구성원 초대",
   "members.tabs": "구성원 보기",
   "members.tab.members": "구성원",
   "members.tab.teams": "팀",
-  "members.filter.label": "역할로 보기",
+  "members.tab.invites": "초대",
+  "members.allRoles": "모든 역할",
   "members.filter.all": "전체",
   "members.filter.empty": "{role} 역할인 사람이 없습니다.",
 };
 
 export const membersEn: Record<keyof typeof membersKo, string> = {
-  "members.title": "Members",
   "members.empty": "No members yet.",
   "members.search": "Find by name or email",
   "members.noMatch": "No members match",
@@ -172,17 +183,26 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.column.email": "Email",
   "members.column.status": "Status",
   "members.column.role": "Role",
+  "members.column.teams": "Teams",
+  "members.column.lastSeen": "Last seen in the console",
   "members.column.actions": "Manage",
+  "members.lastSeen.never": "Never",
+  "members.noTeams": "In no team",
   "members.tableLabel": "Members table",
   "members.you": "You",
   "members.state.active": "Active",
   "members.state.suspended": "Suspended",
-  "members.menuFor": "Menu for {name}",
+  "members.menuFor": "Manage {name}",
   "members.roleChanged": "{name} is now {role}.",
-  "members.edit.result": "If you change it, {name}'s role is {role}.",
-  "members.roleChangeConsequence":
-    "What they can do changes to match the new role as soon as you confirm.",
-  "members.roleChangeConfirm": "Change role",
+  "members.promote": "Make admin",
+  "members.promoteTitle": "Make {name} an admin?",
+  "members.promoteConsequence":
+    "They can change every agent and the workspace settings, and invite or disable members. They still cannot see other people's private conversations.",
+  "members.demote": "Make member",
+  "members.demoteTitle": "Make {name} a member?",
+  "members.demoteConsequence":
+    "They can no longer manage the workspace settings or its members. They keep managing agents through their team or as a named admin.",
+  "members.roleDisabled": "Re-enable this member before changing their role.",
   "members.disableSelf": "You cannot disable yourself.",
   "members.primaryOwnerKept": "Transfer primary owner first.",
   "members.disableLastAdmin":
@@ -241,8 +261,9 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.frozen.retry": "Retry the failed ones",
   "members.frozen.done": "Done",
   "members.disabled": "{name} is disabled.",
-  "members.disabledLeftWithoutAdmin":
-    "{name} is disabled. These agents now have no admin, so no one can answer their approval requests: {agents}. Add an active member to their responsible team.",
+  "members.leftWithoutAdmin":
+    "{name} is disabled. Agents that now have no admin ({count}): {agents}.",
+  "members.assignAdmins": "Choose their admins",
   "members.enable": "Re-enable",
   "members.enabled": "{name} is re-enabled and can log in again.",
   "members.invite.title": "Invite",
@@ -270,21 +291,27 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.invite.close": "Close",
   "members.invite.leave.title": "Leave without copying the link?",
   "members.invite.leave.consequence":
-    "This invite link can't be shown again. If you need it later, revoke the pending invite and create a new one.",
+    "This invite link can't be shown again. If you need it later, withdraw the invite and create a new one.",
   "members.invite.leave.confirm": "Leave without copying",
   "members.invite.leave.cancel": "Back to the link",
   "members.invites.state.expired": "Expired",
   "members.invites.state.pending": "Invited",
-  "members.invites.expiredAt": "Expired {expires}",
-  "members.invites.expires": "Expires {expires}",
-  "members.invites.expiryFor": "Expiry of the invite for {email}",
-  "members.invites.revoke": "Revoke",
-  "members.invites.revokeTitle": "Revoke the invite for {email}?",
-  "members.invites.revokeConsequence":
+  "members.invites.waiting": "{count} waiting",
+  "members.invites.tableLabel": "Invites table",
+  "members.invites.search": "Find by email",
+  "members.invites.empty": "No invites are waiting.",
+  "members.invites.noMatch": "No invites match",
+  "members.invites.column.sender": "Sent by",
+  "members.invites.column.when": "Created and expiry",
+  "members.invites.expires": "Expiry",
+  "members.invites.withdraw": "Withdraw",
+  "members.invites.withdrawFor": "Withdraw the invite for {email}",
+  "members.invites.withdrawTitle": "Withdraw the invite for {email}?",
+  "members.invites.withdrawConsequence":
     "The link you sent stops working. To invite them again, create and send a new link.",
-  "members.invites.revoked": "The invite for {email} is revoked.",
+  "members.invites.withdrawn": "The invite for {email} is withdrawn.",
   "members.withheld": "Workspace admins invite and manage members.",
-  "members.description": "The people in this workspace and their roles.",
+  "members.description": "The workspace's people and teams. Teams own agents.",
   "members.keys.open": "Personal API keys",
   "members.keys.title": "Personal API keys",
   "members.keys.intro": "Keys {name} created. Key values are not shown here.",
@@ -310,24 +337,17 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.keys.revokeFailed":
     "Could not confirm whether the key was revoked. Reload the list and check.",
   "members.keys.revoked": "Revoked the key {key}.",
-  "members.edit.title": "Edit member",
-  "members.edit.disabledNote":
-    "Re-enable this member before changing their role.",
-  "members.roleHelp.admin":
-    "Manages workspace settings, members, teams and invites.",
-  "members.roleHelp.member":
-    "Works with their own sessions and the agents they manage.",
   "members.invite.open": "Invite member",
   "members.tabs": "Members views",
   "members.tab.members": "Members",
   "members.tab.teams": "Teams",
-  "members.filter.label": "Show by role",
+  "members.tab.invites": "Invites",
+  "members.allRoles": "All roles",
   "members.filter.all": "All",
   "members.filter.empty": "No members with the {role} role.",
 };
 
 export const membersJa: Record<keyof typeof membersKo, string> = {
-  "members.title": "メンバー",
   "members.empty": "メンバーはまだいません。",
   "members.search": "名前やメールで探す",
   "members.noMatch": "検索語に合うメンバーはいません",
@@ -337,17 +357,27 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.column.email": "メール",
   "members.column.status": "状態",
   "members.column.role": "ロール",
+  "members.column.teams": "チーム",
+  "members.column.lastSeen": "コンソールの最終アクセス",
   "members.column.actions": "管理",
+  "members.lastSeen.never": "アクセスなし",
+  "members.noTeams": "所属チームなし",
   "members.tableLabel": "メンバー一覧表",
   "members.you": "自分",
   "members.state.active": "有効",
   "members.state.suspended": "停止中",
-  "members.menuFor": "{name}のメニュー",
+  "members.menuFor": "{name}の管理",
   "members.roleChanged": "{name}のロールを{role}に変更しました。",
-  "members.edit.result": "変更すると、{name}のロールは{role}になります。",
-  "members.roleChangeConsequence":
-    "変更するとすぐに、この人ができる操作が新しいロールに合わせて変わります。",
-  "members.roleChangeConfirm": "ロールを変更",
+  "members.promote": "管理者にする",
+  "members.promoteTitle": "{name}さんを管理者にしますか？",
+  "members.promoteConsequence":
+    "すべてのエージェントとワークスペースの設定を変更し、メンバーの招待と無効化ができるようになります。ほかの人の非公開の会話は見られません。",
+  "members.demote": "メンバーにする",
+  "members.demoteTitle": "{name}さんをメンバーにしますか？",
+  "members.demoteConsequence":
+    "ワークスペースの設定とメンバーを管理できなくなります。担当チームまたは管理者に指定されたエージェントは引き続き管理します。",
+  "members.roleDisabled":
+    "無効のメンバーのロールは、再有効化してから変更できます。",
   "members.disableSelf": "自分自身は無効化できません。",
   "members.primaryOwnerKept": "先にプライマリーオーナーを移してください。",
   "members.disableLastAdmin":
@@ -406,8 +436,9 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.frozen.retry": "失敗したものを再試行",
   "members.frozen.done": "閉じる",
   "members.disabled": "{name}のアカウントを無効化しました。",
-  "members.disabledLeftWithoutAdmin":
-    "{name}のアカウントを無効化しました。次のエージェントは管理者がいなくなり、承認リクエストに答える人がいません: {agents}。担当チームに有効なメンバーを追加してください。",
+  "members.leftWithoutAdmin":
+    "{name}のアカウントを無効化しました。管理者がいなくなったエージェントが{count}件あります: {agents}。",
+  "members.assignAdmins": "管理者を指定する",
   "members.enable": "再有効化",
   "members.enabled":
     "{name}のアカウントを再有効化しました。再びログインできます。",
@@ -436,22 +467,29 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.invite.close": "閉じる",
   "members.invite.leave.title": "リンクをコピーせずに閉じますか？",
   "members.invite.leave.consequence":
-    "この招待リンクは再表示できません。あとでリンクが必要になった場合は、保留中の招待を取り消して新しく作成してください。",
+    "この招待リンクは再表示できません。あとでリンクが必要になった場合は、招待を取り消して新しく作成してください。",
   "members.invite.leave.confirm": "コピーせずに閉じる",
   "members.invite.leave.cancel": "リンクに戻る",
   "members.invites.state.expired": "期限切れ",
   "members.invites.state.pending": "招待中",
-  "members.invites.expiredAt": "{expires}に期限切れ",
-  "members.invites.expires": "有効期限 {expires}",
-  "members.invites.expiryFor": "{email} への招待の有効期限",
-  "members.invites.revoke": "取り消し",
-  "members.invites.revokeTitle": "{email}への招待を取り消しますか？",
-  "members.invites.revokeConsequence":
+  "members.invites.waiting": "招待中 {count}件",
+  "members.invites.tableLabel": "招待一覧表",
+  "members.invites.search": "メールで探す",
+  "members.invites.empty": "招待中の人はいません。",
+  "members.invites.noMatch": "検索語に合う招待はありません",
+  "members.invites.column.sender": "送信者",
+  "members.invites.column.when": "作成日時と期限",
+  "members.invites.expires": "期限",
+  "members.invites.withdraw": "取り消す",
+  "members.invites.withdrawFor": "{email} への招待を取り消す",
+  "members.invites.withdrawTitle": "{email}への招待を取り消しますか？",
+  "members.invites.withdrawConsequence":
     "送信したリンクからは参加できなくなります。再度招待するには、新しいリンクを作成して送ってください。",
-  "members.invites.revoked": "{email}への招待を取り消しました。",
+  "members.invites.withdrawn": "{email}への招待を取り消しました。",
   "members.withheld":
     "メンバーの招待と管理は、ワークスペースの管理者が行います。",
-  "members.description": "このワークスペースに所属する人とロールです。",
+  "members.description":
+    "ワークスペースのメンバーとチームです。エージェントはチームが担当します。",
   "members.keys.open": "個人 API キー",
   "members.keys.title": "個人 API キー",
   "members.keys.intro":
@@ -478,18 +516,12 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.keys.revokeFailed":
     "失効できたか確認できませんでした。一覧を読み込み直して確認してください。",
   "members.keys.revoked": "{key}を失効させました。",
-  "members.edit.title": "メンバーを編集",
-  "members.edit.disabledNote":
-    "無効のメンバーのロールは、再有効化してから変更できます。",
-  "members.roleHelp.admin":
-    "ワークスペース設定とメンバー・チーム・招待をすべて管理します。",
-  "members.roleHelp.member":
-    "自分のセッションと管理するエージェントだけを扱います。",
   "members.invite.open": "メンバーを招待",
   "members.tabs": "メンバーの表示",
   "members.tab.members": "メンバー",
   "members.tab.teams": "チーム",
-  "members.filter.label": "ロールで表示",
+  "members.tab.invites": "招待",
+  "members.allRoles": "すべてのロール",
   "members.filter.all": "すべて",
   "members.filter.empty": "{role}ロールのメンバーはいません。",
 };

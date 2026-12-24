@@ -1,10 +1,16 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import {
+  runtimePackagesEn,
+  runtimePackagesJa,
+  runtimePackagesKo,
+} from "../i18n/runtime-packages.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { findTools, TASKS, toolsOf } from "./runtime-packages-data.ts";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { renderAt, screen, within } = await appHarness();
 
 const PAGE = "/settings/workspace/runtime/packages";
 const LIST = "GET /v1/workspace/image-packages";
@@ -16,42 +22,107 @@ const NEWER = {
   digest: digest(),
   reported_at: "2026-12-15T09:00:00.000Z",
   packages: {
-    python: { reportlab: "4.4.4", pypdf: "6.1.3" },
-    system: { "poppler-utils": "25.03.0-5" },
-    commands: ["pdftotext", "git"],
+    python: { openpyxl: "3.1.5", XlsxWriter: "3.3.5", pypdf: "7.2.0" },
+    system: { git: "1:2.47.3-0+deb13u1", "poppler-utils": "25.03.0-5" },
+    commands: ["git", "git", "pdftotext", "jq"],
   },
 };
 const OLDER = {
   digest: digest(),
   reported_at: "2026-12-01T09:00:00.000Z",
-  packages: {
-    python: {},
-    system: { git: "1:2.47.3-0+deb13u1" },
-    commands: ["git"],
-  },
+  packages: { python: {}, system: { ruby: "3.3" }, commands: ["bash"] },
 };
 
-const tableNamed = (name: string) => screen.findByRole("region", { name });
-const namesIn = (region: HTMLElement) =>
-  within(region)
+const open = (
+  items: readonly unknown[] = [NEWER, OLDER],
+  who = me(),
+  locale: "ko" | "en" | "ja" = "ko",
+) =>
+  renderAt(
+    PAGE,
+    {
+      "GET /v1/auth/me": () => json(200, who),
+      [LIST]: () => json(200, { items }),
+    },
+    locale,
+  );
+const searchBox = () => screen.findByRole("searchbox");
+const names = (table: HTMLElement) =>
+  within(table)
     .getAllByRole("row")
     .slice(1)
-    .map((row) => row.textContent);
+    .map((row) => within(row).getAllByRole("cell")[0]?.textContent);
+const openAll = async () => {
+  const user = await setupUser();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "전체 목록과 worker 이미지 정보",
+    }),
+  );
+  return user;
+};
 
-describe("Settings > Runtime > Packages", () => {
-  test("shows the latest image's packages by kind, names sorted, and the sidebar names the page for an admin", async () => {
-    renderAt(PAGE, {
-      "GET /v1/auth/me": () => json(200, me()),
-      [LIST]: () => json(200, { items: [NEWER, OLDER] }),
-    });
-    const python = await tableNamed("Python 패키지");
-    expect(namesIn(python)).toEqual(["pypdf6.1.3", "reportlab4.4.4"]);
-    expect(namesIn(await tableNamed("시스템 패키지"))).toEqual([
-      "poppler-utils25.03.0-5",
+describe("installed software", () => {
+  test("starts with what a session can do, and only what this image can", async () => {
+    open();
+    const documents = await screen.findByRole("list", { name: "문서와 그림" });
+    const tasks = (list: HTMLElement) =>
+      [...list.querySelectorAll("summary")].map((row) => row.textContent);
+    expect(tasks(documents)).toEqual([
+      "PDF글과 표 뽑기, 페이지 합치기와 바꾸기",
+      "Excel시트 읽기, 데이터 정리와 차트",
     ]);
-    expect(namesIn(await tableNamed("명령"))).toEqual(["git", "pdftotext"]);
-    const image = screen.getByRole("combobox", { name: "이미지" });
-    expect((image as HTMLSelectElement).value).toBe(NEWER.digest);
+    expect(tasks(screen.getByRole("list", { name: "개발 도구" }))).toEqual([
+      "Git변경 내용 비교와 커밋",
+    ]);
+    // Names and versions wait behind the task.
+    expect(documents.querySelector("details[open]")).toBe(null);
+    expect(screen.queryByRole("table") === null).toBe(true);
+    expect(screen.queryByRole("combobox", { name: "worker 이미지" })).toBe(
+      null,
+    );
+  });
+
+  test("a task opens its tools with what each is for, its kind and version", async () => {
+    open();
+    const excel = (await screen.findByText("Excel")).closest("details");
+    expect(
+      [...(excel?.querySelectorAll("li") ?? [])].map((row) => row.textContent),
+    ).toEqual([
+      "openpyxlExcel 파일 읽기·쓰기 · Python 패키지3.1.5",
+      "XlsxWriterExcel 파일 새로 만들기 · Python 패키지3.3.5",
+    ]);
+  });
+
+  test("the full list draws a name once, with every kind it comes as, and filters by kind", async () => {
+    open();
+    const user = await openAll();
+    const table = screen.getByRole("table", { name: "전체 목록" });
+    expect(names(table)).toEqual([
+      "XlsxWriter",
+      "git",
+      "jq",
+      "openpyxl",
+      "pdftotext",
+      "poppler-utils",
+      "pypdf",
+    ]);
+    const git = within(table).getByText("git").closest("tr");
+    expect(git?.textContent).toBe(
+      "git코드 변경 기록 관리시스템 패키지 · 명령1:2.47.3-0+deb13u1",
+    );
+    // No line of its own: the kind's.
+    expect(within(table).getByText("jq").closest("tr")?.textContent).toBe(
+      "jq셸에서 실행하는 명령명령버전 정보 없음",
+    );
+    await user.click(screen.getByRole("button", { name: "시스템 패키지 2" }));
+    expect(names(table)).toEqual(["git", "poppler-utils"]);
+  });
+
+  test("an older image is chosen in the full list, and left there", async () => {
+    open();
+    const user = await openAll();
+    const image = screen.getByRole("combobox", { name: "worker 이미지" });
     expect(
       within(image)
         .getAllByRole("option")
@@ -62,10 +133,75 @@ describe("Settings > Runtime > Packages", () => {
       ),
       expect.stringMatching(new RegExp(`^${OLDER.digest.slice(0, 12)} · `)),
     ]);
-    expect(screen.getByText(`목록 digest ${NEWER.digest}`)).toBeTruthy();
-    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
-    // No row of its own: the list opens from the session rules, whose row
-    // stays lit.
+    await user.selectOptions(image, OLDER.digest);
+    expect(names(screen.getByRole("table"))).toEqual(["bash", "ruby"]);
+    screen.getByText(new RegExp(`목록 digest ${OLDER.digest}`));
+    await user.click(
+      screen.getByRole("button", { name: "전체 목록과 worker 이미지 정보" }),
+    );
+    await screen.findByText("Excel");
+    expect(screen.queryByText("셸") === null).toBe(true);
+  });
+
+  test("a long list comes in pages, and a search starts at the first", async () => {
+    const many = {
+      ...NEWER,
+      packages: {
+        python: {},
+        system: Object.fromEntries(
+          Array.from({ length: 45 }, (_, i) => [
+            `lib${String(i).padStart(2, "0")}`,
+            "1",
+          ]),
+        ),
+        commands: [],
+      },
+    };
+    open([many]);
+    const user = await openAll();
+    await user.click(screen.getByRole("button", { name: "3쪽" }));
+    expect(names(screen.getByRole("table")).length).toBe(5);
+    screen.getByText("45개 가운데 41–45");
+    await user.type(await searchBox(), "lib");
+    expect(names(screen.getByRole("table"))[0]).toBe("lib00");
+  });
+
+  test("a name with no line written for it is still found; one not there says so by name", async () => {
+    open();
+    const user = await setupUser();
+    const box = await searchBox();
+    await user.type(box, "jq");
+    expect(names(screen.getByRole("table", { name: "찾은 결과" }))).toEqual([
+      "jq",
+    ]);
+    await user.clear(box);
+    await user.type(box, "terraform");
+    expect(screen.getByRole("status").textContent).toBe(
+      "'terraform'에 맞는 도구가 없습니다.",
+    );
+  });
+
+  // "None" is said only of a list that was read.
+  test("before any worker reported a list, says that", async () => {
+    open([]);
+    await screen.findByText("아직 보고된 목록이 없습니다");
+    expect(screen.queryByRole("searchbox") === null).toBe(true);
+  });
+
+  test("a failed read says it failed", async () => {
+    renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [LIST]: () => apiError(403, "FORBIDDEN", "no", false),
+    });
+    await screen.findByRole("alert");
+    expect(screen.queryByText("아직 보고된 목록이 없습니다") === null).toBe(
+      true,
+    );
+  });
+
+  test("the sidebar keeps the session rules lit: the list has no row of its own", async () => {
+    open();
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(
       within(nav)
         .getByRole("link", { name: "세션 규칙" })
@@ -73,82 +209,81 @@ describe("Settings > Runtime > Packages", () => {
     ).toBe("page");
   });
 
-  test("choosing an older image shows its list", async () => {
-    const user = await setupUser();
-    renderAt(PAGE, {
-      "GET /v1/auth/me": () => json(200, me()),
-      [LIST]: () => json(200, { items: [NEWER, OLDER] }),
-    });
-    const image = await screen.findByRole("combobox", { name: "이미지" });
-    await user.selectOptions(image, OLDER.digest);
-    expect(namesIn(await tableNamed("시스템 패키지"))).toEqual([
-      "git1:2.47.3-0+deb13u1",
-    ]);
-    expect(screen.getByText("이 이미지에는 없습니다.")).toBeTruthy();
-    expect(screen.queryByRole("region", { name: "Python 패키지" })).toBeNull();
-  });
-
-  test("a search keeps the names that contain it in every kind", async () => {
-    const user = await setupUser();
-    renderAt(PAGE, {
-      "GET /v1/auth/me": () => json(200, me()),
-      [LIST]: () => json(200, { items: [NEWER] }),
-    });
-    const search = await screen.findByRole("searchbox", {
-      name: "이름으로 찾기",
-    });
-    await user.type(search, "PDF");
-    expect(namesIn(await tableNamed("Python 패키지"))).toEqual(["pypdf6.1.3"]);
-    expect(namesIn(await tableNamed("명령"))).toEqual(["pdftotext"]);
-    expect(screen.queryByRole("region", { name: "시스템 패키지" })).toBeNull();
-    expect(screen.getByText("찾는 이름이 없습니다.")).toBeTruthy();
-  });
-
-  test("before any worker reported a list, says so", async () => {
-    renderAt(PAGE, {
-      "GET /v1/auth/me": () => json(200, me()),
-      [LIST]: () => json(200, { items: [] }),
-    });
-    expect(await screen.findByText("아직 보고된 목록이 없습니다")).toBeTruthy();
-    expect(screen.queryByRole("combobox", { name: "이미지" })).toBeNull();
-  });
-
   test("a member reads the page at its address, with no sidebar entry", async () => {
-    renderAt(PAGE, {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      [LIST]: () => json(200, { items: [NEWER] }),
+    open([NEWER], memberMe());
+    await screen.findByText("Excel");
+    expect(screen.queryByRole("link", { name: "세션 규칙" }) === null).toBe(
+      true,
+    );
+  });
+});
+
+describe("a search answers alike in every console language", () => {
+  const tools = toolsOf(NEWER.packages);
+  const EXCEL = ["openpyxl", "XlsxWriter"];
+
+  for (const locale of ["ko", "en", "ja"] as const) {
+    test(`on screen in ${locale}`, async () => {
+      open([NEWER], me(), locale);
+      const user = await setupUser();
+      const box = await searchBox();
+      for (const word of ["엑셀", "excel", "エクセル", "openpyxl"]) {
+        await user.clear(box);
+        await user.type(box, word);
+        expect([word, names(screen.getByRole("table")).sort()]).toEqual([
+          word,
+          [...EXCEL].sort(),
+        ]);
+      }
     });
-    expect(namesIn(await tableNamed("명령"))).toEqual(["git", "pdftotext"]);
-    expect(screen.queryByRole("link", { name: "패키지" })).toBeNull();
+  }
+
+  test("case, surrounding space and character width make no difference", () => {
+    for (const word of [" EXCEL ", "Ｅｘｃｅｌ", "ｴｸｾﾙ", "xls", "OpenPyXL"]) {
+      expect([
+        word,
+        findTools(tools, word)
+          .map((tool) => tool.name)
+          .sort(),
+      ]).toEqual([word, [...EXCEL].sort()]);
+    }
+    // One letter is a part of a name, not the start of a task's word.
+    expect(findTools(tools, "x").map((tool) => tool.name)).toEqual([
+      "XlsxWriter",
+      "openpyxl",
+      "pdftotext",
+    ]);
+    expect(findTools(tools, "w").map((tool) => tool.name)).toEqual([
+      "XlsxWriter",
+    ]);
   });
 
-  test("a command named twice is drawn twice, with no duplicate-key warning", async () => {
-    const warn = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      renderAt(PAGE, {
-        "GET /v1/auth/me": () => json(200, me()),
-        [LIST]: () =>
-          json(200, {
-            items: [
-              {
-                ...OLDER,
-                packages: { ...OLDER.packages, commands: ["git", "git"] },
-              },
-            ],
-          }),
-      });
-      expect(namesIn(await tableNamed("명령"))).toEqual(["git", "git"]);
-      expect(warn).not.toHaveBeenCalled();
-    } finally {
-      warn.mockRestore();
+  test("each task's words and tools bring that task, the name typed first", () => {
+    const full = toolsOf({
+      python: {},
+      system: {},
+      commands: TASKS.flatMap((task) => [...task.tools]),
+    });
+    for (const task of TASKS) {
+      for (const word of [...task.words, ...task.tools]) {
+        const found = findTools(full, word).map((tool) => tool.name);
+        for (const name of task.tools)
+          expect([word, found]).toEqual([word, expect.arrayContaining([name])]);
+        if ((task.tools as readonly string[]).includes(word))
+          expect(found[0]).toBe(word);
+      }
     }
   });
 
-  test("a refused read shows the failure", async () => {
-    renderAt(PAGE, {
-      "GET /v1/auth/me": () => json(200, me()),
-      [LIST]: () => apiError(403, "FORBIDDEN", "no", false),
-    });
-    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+  test("a picture and the worker image are never the same word alone", () => {
+    for (const [messages, image] of [
+      [runtimePackagesKo, /(?<!worker )이미지/],
+      [runtimePackagesEn, /(?<!worker )image/i],
+      [runtimePackagesJa, /(?<!worker )イメージ/],
+    ] as const) {
+      expect(
+        Object.entries(messages).filter(([, text]) => image.test(text)),
+      ).toEqual([]);
+    }
   });
 });

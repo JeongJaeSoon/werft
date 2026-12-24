@@ -5,10 +5,12 @@ import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
 import { memberships, receipts, users, workspaces } from "../schema.ts";
+import { createPostgresAuditLogReader } from "./audit-events.ts";
 import {
   createPostgresChannelReadingSetting,
   createPostgresPersonalMcpReviewSetting,
   createPostgresSlackGuestSetting,
+  createPostgresWorkspaceNameStore,
 } from "./workspace-settings.ts";
 
 let client: PGlite;
@@ -218,4 +220,83 @@ test("only an active admin turns the review on and off, beside the other setting
   // An admin of one workspace is no one in another, and nothing is recorded.
   expect(await set(admin, true, await workspace())).toBeNull();
   expect((await db.select().from(receipts)).length).toBe(2);
+});
+
+test("only an active admin renames the workspace, from the name they read, and only the name changes", async () => {
+  const workspaceId = await workspace({ slack_guest_enabled: true });
+  const admin = await joined(workspaceId, "admin");
+  const rename = (
+    actorUserId: string,
+    name: string,
+    expectedName: string,
+    id = workspaceId,
+  ) =>
+    createPostgresWorkspaceNameStore(db).rename({
+      workspaceId: id,
+      actorUserId,
+      principal: {
+        ownerId: id,
+        requestId: "req-1",
+        actor: {
+          principal: { kind: "user", id: actorUserId },
+          userId: actorUserId,
+          workspaceId: id,
+          apiKeyId: null,
+        },
+      },
+      name,
+      expectedName,
+    });
+  const all = () => db.select().from(workspaces);
+  const other = await workspace();
+  const before = await all();
+
+  const refused = { outcome: "not_found" } as const;
+  expect(
+    await rename(await joined(workspaceId, "member"), "New", "Acme"),
+  ).toEqual(refused);
+  expect(
+    await rename(await joined(workspaceId, "admin", true), "New", "Acme"),
+  ).toEqual(refused);
+  expect(await rename(admin, "New", "Acme", other)).toEqual(refused);
+  expect(await rename(admin, "New", "Old")).toEqual({ outcome: "stale" });
+  expect(await rename(admin, "Acme", "Acme")).toEqual({
+    outcome: "renamed",
+    receiptId: null,
+  });
+  expect(await all()).toEqual(before);
+  expect(await db.select().from(receipts)).toEqual([]);
+
+  const renamed = await rename(admin, "New", "Acme");
+  expect(renamed).toEqual({
+    outcome: "renamed",
+    receiptId: expect.any(String),
+  });
+  const byId = (rows: typeof before) =>
+    new Map(rows.map((row) => [row.id, row]));
+  expect(byId(await all())).toEqual(
+    byId(
+      before.map((row) =>
+        row.id === workspaceId ? { ...row, name: "New" } : row,
+      ),
+    ),
+  );
+  expect(await db.select().from(receipts)).toMatchObject([
+    {
+      operation: "rename_workspace",
+      status: "succeeded",
+      actor: { actor_user_id: admin },
+      targetRef: { resource: { kind: "workspace", id: workspaceId } },
+      result: { name_before: "Acme", name_after: "New" },
+    },
+  ]);
+  const log = await createPostgresAuditLogReader(db).page(
+    workspaceId,
+    {},
+    undefined,
+    10,
+  );
+  expect(log.items.map((row) => row.renamed)).toEqual([
+    { before: "Acme", after: "New" },
+  ]);
 });
