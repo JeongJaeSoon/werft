@@ -1416,12 +1416,15 @@ export class WorkerHost {
       checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
       const unsaid = unsaidOf(this.startup.earlierDropped, this.turnDropped);
+      // A turn without memory is told nothing of its files, their names
+      // included: the lines wait for one that may read them.
+      const off = input.memory_access === "off";
       const lines = [
         this.startup.unrestoredLine,
-        this.unmergedLine,
+        off ? undefined : this.unmergedLine,
         this.wakeups.droppedLine(),
         this.owedCapture.restartLine(),
-        droppedInputLine(unsaid.paths, unsaid.more),
+        off ? undefined : droppedInputLine(unsaid.paths, unsaid.more),
         this.startup.memoryDirectory === undefined
           ? undefined
           : this.options.memory?.folderNotice(),
@@ -1438,6 +1441,8 @@ export class WorkerHost {
         this.options.memory?.noticeSent();
         this.owedCapture.restartLineSent();
         this.startup.unrestoredLine = undefined;
+      }
+      if (turn.sent && !off) {
         this.unmergedLine = undefined;
         this.startup.earlierDropped = undefined;
         this.earlierUnsent = false;

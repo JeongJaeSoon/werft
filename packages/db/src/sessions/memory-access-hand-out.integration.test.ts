@@ -3,6 +3,7 @@ import {
   type AgentId,
   type AttemptId,
   type MemoryAccess,
+  type MemoryHarvestRequest,
   type SessionId,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_WORKER_GONE_REASON,
@@ -804,7 +805,7 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     gateway: WorkerGateway,
     worker: Awaited<ReturnType<typeof memberSession>>,
     turnId: string,
-    files = [note()],
+    files: MemoryHarvestRequest["files"] = [note()],
   ) =>
     gateway.memoryHarvest(worker.principal, {
       ...worker.scope,
@@ -1794,10 +1795,12 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         const handed = await handOut(gateway, worker);
         await finish(gateway, worker, handed.turn_id);
         const before = await allMemory();
+        const writes = who === "team" && handed.turn_id === "1";
         const answer = await handIn(gateway, worker, handed.turn_id, [
           note(`${worker.sessionId}-${handed.turn_id}.md`),
+          // An empty folder read as its files deleted takes none out.
+          ...(writes ? [] : [{ ...note(), base_revision: 1, body: null }]),
         ]);
-        const writes = who === "team" && handed.turn_id === "1";
         expect([order, handed.turn_id, "files" in answer]).toEqual([
           order,
           handed.turn_id,

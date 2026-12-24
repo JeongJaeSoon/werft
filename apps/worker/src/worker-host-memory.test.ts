@@ -21,6 +21,7 @@ import {
   deferredInputLine,
   droppedInputLine,
   indexInputLine,
+  openMemoryFolder,
   sessionMemoryFolder,
 } from "./memory-folder.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
@@ -470,6 +471,114 @@ describe("the agent's memory folder through the worker host", () => {
       ]);
       expect(had).toEqual([true, false]);
     } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("an off turn is told none of the memory lines; the next turn that may read is told each, once", async () => {
+    const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      earlier: { paths: ["earlier.md"], more: 2 },
+      ends: (message) => (message.endsWith("two") ? "error" : "done"),
+      dropped: ["a.md"],
+    });
+    gateway.enqueue("one", { memoryAccess: "off" });
+    gateway.enqueue("two", { memoryAccess: "read_write" });
+    gateway.enqueue("three", { memoryAccess: "off" });
+    gateway.enqueue("four", { memoryAccess: "off" });
+    gateway.enqueue("five", { memoryAccess: "read_only" });
+    gateway.enqueue("six", { memoryAccess: "read_only" });
+    await worker.runLoop();
+
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input one",
+      `input ${droppedInputLine(["earlier.md"], 2)}\n\ntwo`,
+      "input three",
+      "input four",
+      `input ${droppedInputLine(["a.md"])}\n\nfive`,
+      "input six",
+    ]);
+    expect(gateway.releases[0]?.memory_dropped).toBeUndefined();
+  });
+
+  test("lines a harvest left wait past an off turn for the next one that may read", async () => {
+    const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      notice: (turnId) =>
+        turnId === "1" ? "b.md: both versions were kept." : undefined,
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "off" });
+    gateway.enqueue("three", { memoryAccess: "read_only" });
+    gateway.enqueue("four", { memoryAccess: "read_only" });
+    await worker.runLoop();
+
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input one",
+      "input two",
+      "input b.md: both versions were kept.\n\nthree",
+      "input four",
+    ]);
+  });
+
+  test("files no turn that may read was told of go back in the release, for the session's next attempt", async () => {
+    const handed = setup({
+      agentMemory: true,
+      earlier: { paths: ["earlier.md"], more: 2 },
+    });
+    handed.gateway.enqueue("one", { memoryAccess: "off" });
+    await handed.worker.runLoop();
+    expect(handed.seen.at(-2)).toBe("input one");
+    expect(handed.gateway.releases[0]?.memory_dropped).toEqual({
+      paths: ["earlier.md"],
+      more: 2,
+    });
+
+    const own = setup({
+      agentMemory: true,
+      ends: (message) => (message === "one" ? "error" : "done"),
+      dropped: ["a.md"],
+    });
+    own.gateway.enqueue("one", { memoryAccess: "read_write" });
+    own.gateway.enqueue("two", { memoryAccess: "off" });
+    await own.worker.runLoop();
+    expect(own.seen.at(-2)).toBe("input two");
+    expect(own.gateway.releases[0]?.memory_dropped).toEqual({
+      paths: ["a.md"],
+      more: 0,
+    });
+  });
+
+  test("a worker handed no file reads none as deleted: a later turn of it hands nothing in and says nothing", async () => {
+    const home = realpathSync(
+      mkdtempSync(join(tmpdir(), "worker-host-memory-")),
+    );
+    let asked = 0;
+    try {
+      const { gateway, worker, seen } = setup({
+        agentMemory: true,
+        memory: sessionMemoryFolder(home, {
+          memoryFiles: async () => ({ files: [] }),
+          memoryHarvest: async () => {
+            asked += 1;
+            return { files: [] };
+          },
+        }),
+      });
+      gateway.enqueue("one", { memoryAccess: "off" });
+      gateway.enqueue("two", { memoryAccess: "read_only" });
+      gateway.enqueue("three", { memoryAccess: "read_write" });
+      await worker.runLoop();
+
+      expect(asked).toBe(0);
+      expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+        "input one",
+        "input two",
+        "input three",
+      ]);
+      expect(gateway.releases[0]?.memory_dropped).toBeUndefined();
+    } finally {
+      openMemoryFolder(home);
       rmSync(home, { recursive: true, force: true });
     }
   });
