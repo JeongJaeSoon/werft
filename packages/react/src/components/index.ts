@@ -68,7 +68,6 @@ export {
   type UsageInitiatorSplitMessages,
   type UsageKpisMessages,
   type UsageOutcomesMessages,
-  type UsageTokenMixMessages,
   type UsageTotalsMessages,
   type UsageTrendMessages,
 } from "./operations/messages.ts";
@@ -182,10 +181,6 @@ export {
   UsageOutcomes,
   type UsageOutcomesProps,
 } from "./operations/usage-outcomes.tsx";
-export {
-  UsageTokenMix,
-  type UsageTokenMixProps,
-} from "./operations/usage-token-mix.tsx";
 export {
   UsageToolCallsCard,
   type UsageToolCallsCardProps,

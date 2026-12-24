@@ -19,6 +19,7 @@ import {
   CopyAction,
   CopyNumber,
   TookText,
+  turnless,
 } from "./call-parts.tsx";
 import { allTokens, callCacheShare, workOf } from "./figures.ts";
 import {
@@ -289,6 +290,9 @@ function Detail({
           <CallPlace call={call} />
           <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-subtle-foreground">
             <span>{call.agent_label ?? m.noAgent}</span>
+            {helper === undefined && turnless(call) ? null : (
+              <span aria-hidden="true">·</span>
+            )}
             {helper === undefined ? (
               <CallWorkText call={call} />
             ) : (

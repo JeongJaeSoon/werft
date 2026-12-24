@@ -143,7 +143,7 @@ function GraphBones() {
           decorative
           shape="block"
           width="2%"
-          height={`${24 + ((index * 37) % 80)}px`}
+          height={`${40 + ((index * 37) % 55)}%`}
         />
       ))}
     </div>

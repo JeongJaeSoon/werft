@@ -86,8 +86,8 @@ export function CallList({
     { words: m.agent, className: cn("w-28", ROOMY) },
     { words: m.columnPlace, className: "" },
     { words: m.columnTokens, className: cn("w-22 text-right", ROOMY) },
-    { words: m.firstResponse, className: cn("w-20 text-right", ROOMY) },
-    { words: m.took, className: "w-24 text-right" },
+    { words: m.firstResponse, className: cn("w-23 text-right", ROOMY) },
+    { words: m.took, className: "w-22 text-right" },
   ];
   return (
     <div className="@container/calls min-w-0">

@@ -255,14 +255,27 @@ describe("기간 합계 카드", () => {
     ).toBeTruthy();
     reading.unmount();
   });
+
+  test("토큰과 캐시 적중률만 모델 호출로 가는 링크이고, 이름에 무엇의 수인지가 들어간다", () => {
+    const { getAllByRole } = withPlatform(
+      <UsageTotalsCard
+        buckets={BUCKETS}
+        mix={MIX}
+        callsLink={(children) => <a href="/calls">{children}</a>}
+      />,
+    );
+    expect(getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "토큰 80K",
+      "캐시 적중률 60.0%",
+    ]);
+  });
 });
 
-describe("세션 수·실행 시간·토큰 카드", () => {
-  test("셋 다 보기 단추가 없고, 표 이름이 있는 숨긴 표에 날마다 한 줄을 둔다", () => {
+describe("세션 수·실행 시간 카드", () => {
+  test("둘 다 보기 단추가 없고, 표 이름이 있는 숨긴 표에 날마다 한 줄을 둔다", () => {
     for (const [kind, name, cells] of [
       ["sessions", "일자별 세션 수, 3일", ["3", "0", "5"]],
       ["runTime", "일자별 실행 시간, 3일", ["30분", "0분", "50분"]],
-      ["tokens", "일자별 토큰, 3일", ["30K", "0", "50K"]],
     ] as const) {
       const { getByRole, container, unmount } = withPlatform(
         <UsageTrendCard kind={kind} buckets={BUCKETS} unit="day" />,
@@ -357,7 +370,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
       day(`2026-10-${String(i + 1).padStart(2, "0")}`, i, "1.00"),
     );
     const { container } = withPlatform(
-      <UsageTrendCard kind="tokens" buckets={buckets} unit="day" />,
+      <UsageTrendCard kind="runTime" buckets={buckets} unit="day" />,
     );
     const labels = [
       ...container.querySelectorAll<HTMLElement>("[data-axis=x] > span"),
@@ -377,7 +390,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
   test("하루 자료는 굵은 점 하나와 한 줄 표, 빈 자료는 그래프·표 없이 안내 한 줄이다", () => {
     const one = withPlatform(
       <UsageTrendCard
-        kind="tokens"
+        kind="runTime"
         buckets={[day("2026-10-23", 2, "1.00")]}
         unit="day"
       />,
@@ -387,7 +400,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     expect(path?.getAttribute("stroke-width")).toBe("6");
     expect(
       one
-        .getByRole("table", { name: "일자별 토큰, 1일" })
+        .getByRole("table", { name: "일자별 실행 시간, 1일" })
         .querySelectorAll("tbody tr").length,
     ).toBe(1);
     one.unmount();
@@ -454,17 +467,16 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     process.env.TZ = "Asia/Seoul";
     try {
       const { getByRole, container } = withPlatform(
-        <UsageTrendCard kind="tokens" buckets={hours} unit="hour" />,
+        <UsageTrendCard kind="runTime" buckets={hours} unit="hour" />,
       );
+      const table = getByRole("table", { name: "시간별 실행 시간, 1일" });
       expect(
-        [
-          ...getByRole("table", { name: "시간별 토큰, 1일" }).querySelectorAll(
-            "tbody tr",
-          ),
-        ].map((row) => [...row.children].map((cell) => cell.textContent)),
+        [...table.querySelectorAll("tbody tr")].map((row) =>
+          [...row.children].map((cell) => cell.textContent),
+        ),
       ).toEqual([
-        ["00:00", "10K"],
-        ["01:00", "20K"],
+        ["00:00", "10분"],
+        ["01:00", "20분"],
       ]);
       expect(
         [...container.querySelectorAll("[data-axis=x] > span")].map(
@@ -847,7 +859,7 @@ describe("카드 틀", () => {
           {null}
         </UsageCard>
         {/* @ts-expect-error A one-view card takes no switch. */}
-        <UsageCard card="tokens" title="토큰" views={<span />}>
+        <UsageCard card="sessions" title="세션 수" views={<span />}>
           {null}
         </UsageCard>
       </>,
@@ -857,7 +869,7 @@ describe("카드 틀", () => {
       [...container.querySelectorAll('[data-slot="card"]')].map((card) =>
         card.getAttribute("data-card"),
       ),
-    ).toEqual(["cost", "tokens"]);
+    ).toEqual(["cost", "sessions"]);
     expect(
       container.querySelectorAll('[data-card="cost"] [data-views]').length,
     ).toBe(1);

@@ -11,7 +11,7 @@ import { useOperationsMessages } from "./use-messages.ts";
 type Bucket = UsageSeriesResponse["buckets"][number];
 type Unit = UsageSeriesResponse["bucket"];
 
-export type UsageTrendKind = "sessions" | "runTime" | "tokens";
+export type UsageTrendKind = "sessions" | "runTime";
 
 // A small BarChart's height with its labels, so the lines sit in the same box.
 const CHART_HEIGHT = "calc(var(--spacing) * 35)";
@@ -101,14 +101,6 @@ function kindOf(
         unit: 3600,
         tick: (seconds: number, step: number) =>
           messages.hours(axisNumber(seconds / 3600, step)),
-      };
-    case "tokens":
-      return {
-        pick: (b: Bucket) => b.token_count,
-        text: tokenFigure,
-        integer: false,
-        unit: 1,
-        tick: (value: number) => tokenFigure(value),
       };
   }
 }
@@ -296,7 +288,7 @@ export interface UsageTrendCardProps {
 }
 
 /**
- * A period's sessions (bars), run time or tokens (lines) over the buckets
+ * A period's sessions (bars) or run time (a line) over the buckets
  * the API picked for it, with the total above. The chart is the card's one
  * view; the same buckets are in a table for screen readers.
  */

@@ -123,6 +123,18 @@ export function modelCallsSearch(
   );
 }
 
+/** The calls behind the cost tab's tokens: its period, or the longest there is. */
+export const searchOfCost = (
+  scope: UsageSummaryScope,
+  days: number,
+  agentId: string | undefined,
+): ModelCallsSearch => ({
+  scope,
+  period: days <= 1 ? "24h" : days <= 7 ? "7d" : "30d",
+  view: "tokens",
+  ...(agentId === undefined ? {} : { agent: [agentId] }),
+});
+
 export function picksOf(search: ModelCallsSearch): CallPicks {
   const { session, conversation, from, to } = search;
   return {

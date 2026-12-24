@@ -554,7 +554,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     showFewer: (count) => `Show ${count} only`,
     showCalls: (count) => `Show ${count}`,
     list: "Calls",
-    find: "Find a session, model or number",
+    find: "Session, model or number",
     findAll:
       "Find by the name or number of a session, channel, model, agent or connection",
     sort: "Sort",
@@ -584,7 +584,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     columnTime: "Time · number",
     columnModel: "Model · connection",
     columnPlace: "Session / channel",
-    columnTokens: "Tokens · cache",
+    columnTokens: "Tokens",
     firstResponse: "1st response",
     took: "Time taken",
     shown: (all, shown) => `Showing ${shown} of ${all}`,

@@ -143,24 +143,6 @@ export interface UsageOutcomesMessages {
   readonly fileChangesNone: string;
 }
 
-export interface UsageTokenMixMessages {
-  readonly title: string;
-  readonly description: (total: string) => string;
-  readonly input: string;
-  readonly output: string;
-  readonly cacheRead: string;
-  readonly cacheWrite: string;
-  readonly share: (label: string) => string;
-  /** "입력 대 출력 2.0 : 1", fresh input over output. */
-  readonly ioRatio: (ratio: string) => string;
-  readonly write5m: string;
-  readonly write1h: string;
-  /** A finer kind nested under its own: "그 가운데 5분 캐시". */
-  readonly of: (part: string) => string;
-  /** That kind's share of its own kind: "캐시 쓰기의 68%". */
-  readonly ofKind: (kind: string, percent: string) => string;
-}
-
 /**
  * The period-totals card's own words, the mockup's tiles; the rest read
  * `usageKpis`, which the overview's figures share.
@@ -180,11 +162,10 @@ export interface UsageTotalsMessages {
   readonly estimated: string;
 }
 
-/** The session, run time and token cards: a total over a daily chart. */
+/** The session and run time cards: a total over a daily chart. */
 export interface UsageTrendMessages {
   readonly sessions: string;
   readonly runTime: string;
-  readonly tokens: string;
   /** The hidden table's date column. */
   readonly day: string;
   /** A y tick of the run time chart: "1.5시간". */
@@ -349,7 +330,6 @@ export interface OperationsMessages {
   readonly usageCostTable: UsageCostTableMessages;
   readonly usageInitiatorSplit: UsageInitiatorSplitMessages;
   readonly usageOutcomes: UsageOutcomesMessages;
-  readonly usageTokenMix: UsageTokenMixMessages;
   readonly usageTotals: UsageTotalsMessages;
   readonly usageTrend: UsageTrendMessages;
   readonly usageToolCalls: UsageToolCallsMessages;
@@ -599,21 +579,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `파일 추가 ${added} · 수정 ${modified} · 삭제 ${removed}${unrecorded === null ? "" : ` · 기록 없음 ${unrecorded}건`}`,
         fileChangesNone: "변경 종류 기록 없음",
       },
-      usageTokenMix: {
-        title: "토큰 구성과 캐시",
-        description: (total) =>
-          `모든 호출의 토큰 ${total}을 종류별로 나눴습니다`,
-        input: "입력",
-        output: "출력",
-        cacheRead: "캐시 읽기",
-        cacheWrite: "캐시 쓰기",
-        share: (label) => `${label} 토큰 비율`,
-        ioRatio: (ratio) => `입력 대 출력 ${ratio} : 1`,
-        write5m: "5분 캐시",
-        write1h: "1시간 캐시",
-        of: (part) => `그 가운데 ${part}`,
-        ofKind: (kind, percent) => `${kind}의 ${percent}`,
-      },
       usageTotals: {
         title: "기간 합계",
         cost: "비용",
@@ -629,7 +594,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageTrend: {
         sessions: "세션 수",
         runTime: "실행 시간",
-        tokens: "토큰",
         day: "날짜",
         hours: (hours) => `${hours}시간`,
         chart: (title, days, unit) =>
@@ -805,21 +769,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `ファイル 追加 ${added}・変更 ${modified}・削除 ${removed}${unrecorded === null ? "" : `・記録なし ${unrecorded} 件`}`,
         fileChangesNone: "変更の種類は記録なし",
       },
-      usageTokenMix: {
-        title: "トークン構成とキャッシュ",
-        description: (total) =>
-          `すべての呼び出しのトークン ${total} を種類別に分けました`,
-        input: "入力",
-        output: "出力",
-        cacheRead: "キャッシュ読み取り",
-        cacheWrite: "キャッシュ書き込み",
-        share: (label) => `${label} のトークン比率`,
-        ioRatio: (ratio) => `入力 対 出力 ${ratio} : 1`,
-        write5m: "5分キャッシュ",
-        write1h: "1時間キャッシュ",
-        of: (part) => `うち ${part}`,
-        ofKind: (kind, percent) => `${kind}の${percent}`,
-      },
       usageTotals: {
         title: "期間の合計",
         cost: "費用",
@@ -835,7 +784,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageTrend: {
         sessions: "セッション数",
         runTime: "実行時間",
-        tokens: "トークン",
         day: "日付",
         hours: (hours) => `${hours}時間`,
         chart: (title, days, unit) =>
@@ -1013,21 +961,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `Files added ${added} · modified ${modified} · removed ${removed}${unrecorded === null ? "" : ` · ${unrecorded} not recorded`}`,
         fileChangesNone: "Change kinds not recorded",
       },
-      usageTokenMix: {
-        title: "Token mix and cache",
-        description: (total) => `${total} tokens from every call, by type`,
-        input: "Input",
-        output: "Output",
-        cacheRead: "Cache read",
-        cacheWrite: "Cache write",
-        share: (label) => `${label} share of tokens`,
-        ioRatio: (ratio) => `Input to output ${ratio} : 1`,
-        write5m: "5-minute cache",
-        write1h: "1-hour cache",
-        // Mid-sentence, so the kind's name in lower case.
-        of: (part) => `of which ${part.toLowerCase()}`,
-        ofKind: (kind, percent) => `${percent} of ${kind.toLowerCase()}`,
-      },
       usageTotals: {
         title: "Totals for the period",
         cost: "Cost",
@@ -1043,7 +976,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageTrend: {
         sessions: "Sessions",
         runTime: "Run time",
-        tokens: "Tokens",
         day: "Date",
         hours: (hours) => `${hours}h`,
         chart: (title, days, unit) =>
