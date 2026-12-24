@@ -14,12 +14,13 @@ import {
   slackNoticeFor,
   slackUserKindOf,
 } from "@werft-ai/contracts";
-import type {
-  AgentIdentityStore,
-  AuthorizationPolicy,
-  Caller,
-  LinkedAccountStore,
-  SurfaceBindingLookup,
+import {
+  type AgentIdentityStore,
+  type AuthorizationPolicy,
+  type Caller,
+  type LinkedAccountStore,
+  SessionServiceError,
+  type SurfaceBindingLookup,
 } from "@werft-ai/platform";
 
 /**
@@ -121,6 +122,31 @@ export type SlackDecision =
 export function reasonCodeOf(details: unknown): string | undefined {
   const reason = (details as { reason_code?: unknown } | null)?.reason_code;
   return typeof reason === "string" ? reason : undefined;
+}
+
+/** What to say of an answer to a card its presser may not give. */
+export function approvalRefusedFor(
+  error: SessionServiceError,
+): "memberApprovalOnly" | "noApproveRight" {
+  return reasonCodeOf(error.details) === "member_approval_only"
+    ? "memberApprovalOnly"
+    : "noApproveRight";
+}
+
+/**
+ * Why a [Continue] started no turn: a later one already went on from it, or
+ * what to say where Slack edited or deleted its message since; null for any
+ * other error.
+ */
+export function continueRefusedFor(
+  error: unknown,
+): "superseded" | "continueEdited" | "continueDeleted" | null {
+  if (!(error instanceof SessionServiceError)) return null;
+  if (error.code === "CONTROL_SUPERSEDED") return "superseded";
+  if (error.code === "SOURCE_DELETED") return "continueDeleted";
+  return reasonCodeOf(error.details) === "source_edited"
+    ? "continueEdited"
+    : null;
 }
 
 /**

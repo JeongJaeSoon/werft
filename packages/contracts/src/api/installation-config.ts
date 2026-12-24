@@ -322,6 +322,15 @@ export const INSTALLATION_CONFIG = {
     default: true,
   },
   /**
+   * Whether a session that rested comes back to the workspace volume it left
+   * where that still matches its checkpoint; off, no volume is marked and no
+   * mark is used. Read at each claim and each exit. Removed next release.
+   */
+  workspace_reuse: {
+    schema: z.boolean(),
+    default: true,
+  },
+  /**
    * A turn that goes this long with no model request and no tool output is
    * ended `turn_stalled`; its session takes the next input. Handed to the
    * worker with each turn, so a change reaches the next turn. Not counted
@@ -640,6 +649,7 @@ export const installationConfigEntriesSchema = z
       rule("slack_events_bot_per_minute"),
     ),
     slack_close_links: entrySchema(rule("slack_close_links")),
+    workspace_reuse: entrySchema(rule("workspace_reuse")),
     turn_stall_after_sec: entrySchema(rule("turn_stall_after_sec")),
     queue_owner_share_percent: entrySchema(rule("queue_owner_share_percent")),
     queue_slot_hold_sec: entrySchema(rule("queue_slot_hold_sec")),
@@ -768,6 +778,7 @@ export const updateInstallationConfigRequestSchema = z
     ).optional(),
     slack_events_bot_per_minute: rule("slack_events_bot_per_minute").optional(),
     slack_close_links: rule("slack_close_links").optional(),
+    workspace_reuse: rule("workspace_reuse").optional(),
     turn_stall_after_sec: rule("turn_stall_after_sec").optional(),
     queue_owner_share_percent: rule("queue_owner_share_percent").optional(),
     queue_slot_hold_sec: rule("queue_slot_hold_sec").optional(),

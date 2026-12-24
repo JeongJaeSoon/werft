@@ -4,10 +4,17 @@ import type {
   SessionReader,
 } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
-import { sessionAudienceCount } from "./access-control/session-shares.ts";
+import {
+  createPostgresSessionShareStore as createSessionShareStore,
+  sessionAudienceCount,
+} from "./access-control/session-shares.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
 import { createPostgresPushIntents as createPushIntentsWith } from "./action/push-intents.ts";
 import { createPostgresPushRequests as createPushRequestsWith } from "./action/push-requests.ts";
+import {
+  createPostgresAgentBudgetStore as createAgentBudgetStoreWith,
+  readAgentBudget,
+} from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
@@ -16,6 +23,7 @@ import {
   conversationIsDm,
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
+import { createPostgresApiConnectionRequestStore } from "./extensions/api-connections/requests.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
 import { createPostgresGitHubGateStore as createGitHubGateStoreWith } from "./github/github-settings.ts";
 import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
@@ -25,6 +33,7 @@ import {
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
+import { createMemoryStoreWith } from "./memory/memory-store.ts";
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
 import { readStartingRoutines } from "./routines/index.ts";
@@ -43,6 +52,7 @@ import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
+import { closeSessionAsOperator as closeSessionAsOperatorWith } from "./sessions/operator-close.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore as createWorkerPendingStoreWith } from "./sessions/pending-control.ts";
 import { createPostgresPendingRequests as createPendingRequestsWith } from "./sessions/pending-requests.ts";
@@ -66,19 +76,31 @@ import {
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
 } from "./surface/approval-wait-notices.ts";
+import { slackAskerKind } from "./surface/asker-kind.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
+import { detachingShareStore } from "./surface/detached-threads.ts";
 import {
   emergencyStopBindingOf,
   emergencyStopHolds,
 } from "./surface/emergency-stop-hold.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
+import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
 import { slackSessionPurgeParticipation } from "./surface/session-purge-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
+import { slackWaitNotices } from "./surface/wait-notices.ts";
+import {
+  createPostgresStoppedWaitStore as createStoppedWaitStoreWith,
+  createPostgresWaitArmStore as createWaitArmStoreWith,
+  createPostgresWaitReadStore as createWaitReadStoreWith,
+  recheckBudgetHeldWaits,
+  runWaitWakes as runWaitWakesWith,
+  type WaitWakeParts,
+} from "./waits/index.ts";
 
 export * from "./access-control/agent-admins.ts";
 export * from "./access-control/agent-authority.ts";
@@ -111,7 +133,9 @@ export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-requests.ts";
 export * from "./action/push-follow-ups.ts";
 export * from "./action/push-intents.ts";
+export { branchPushesOf } from "./action/push-request-reads.ts";
 export * from "./action/push-requests.ts";
+export { agentDeleted } from "./agents/agent-deletion.ts";
 export * from "./agents/agents.ts";
 export * from "./agents/release-mcp.ts";
 export * from "./agents/repository-configs.ts";
@@ -153,6 +177,7 @@ export {
 } from "./conversations/judgment-buffer.ts";
 export {
   createPostgresLookAroundProposals,
+  lookAroundRead,
   lookAroundTargetOf,
   lookAroundTaskSeen,
 } from "./conversations/look-around-proposals.ts";
@@ -166,6 +191,7 @@ export * from "./conversations/session-work.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
+export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
@@ -194,6 +220,7 @@ export * from "./github/github-settings.ts";
 export * from "./github/github-webhook-deliveries.ts";
 export * from "./github/github-webhook-settings.ts";
 export * from "./github/mcp-egress.ts";
+export * from "./inbound/index.ts";
 export * from "./limits/budget-accounts.ts";
 export * from "./limits/budget-alerts.ts";
 export * from "./limits/budget-unknown.ts";
@@ -204,6 +231,12 @@ export {
   recordInstallationHostsHeld,
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
+export {
+  type EndedModelCall,
+  type ModelCallOwner,
+  recordModelCall,
+  recordUnreportedModelCalls,
+} from "./limits/model-calls.ts";
 export {
   type ExpiredProviderExchange,
   PROVIDER_EXCHANGE_KEEP_DAYS,
@@ -228,6 +261,7 @@ export {
   createPostgresRoutineProposalStarts,
   createPostgresRoutineStore,
 } from "./routines/index.ts";
+export { createPostgresLookAroundChannels } from "./routines/look-around-channels.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
@@ -290,7 +324,11 @@ export { createPostgresLaunchRecordRead } from "./sessions/launch-record-reads.t
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
 export * from "./sessions/neutral-fields.ts";
-export * from "./sessions/operator-close.ts";
+export type { OperatorCloseResult } from "./sessions/operator-close.ts";
+export const closeSessionAsOperator = (
+  db: Database,
+  input: Parameters<typeof closeSessionAsOperatorWith>[1],
+) => closeSessionAsOperatorWith(db, input, slackOutsideStopNotices);
 export {
   type PackageHoldOutcome,
   type PackageHoldReport,
@@ -299,6 +337,10 @@ export {
   sessionPackagesSwitch,
 } from "./sessions/package-holds.ts";
 export * from "./sessions/pending-control.ts";
+export {
+  markPostAuthorsSince,
+  POST_AUTHORS_SINCE_KEY,
+} from "./sessions/post-authors-since.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
 export {
   claimRepositoryEnvironment,
@@ -489,6 +531,7 @@ export const createPostgresSessionReader = (
 const departedTurnsSurface = {
   ...continuationSources,
   queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
+  ...slackOutsideStopNotices,
 };
 
 /**
@@ -536,6 +579,7 @@ export const createPostgresSessionControl = (
       sessionHeld: slackSessionInputParticipation.sessionHeld,
       continuedSources: sessionSources.continuedSources,
       notices: slackSessionThreadNotices,
+      ...slackOutsideStopNotices,
     },
     options,
   );
@@ -549,9 +593,14 @@ const workerSources = {
   ...sessionSources,
   ...slackSessionPlaceParticipation,
   ...routineCutTurnRequester,
+  ...slackAskerKind,
   notices: slackSessionThreadNotices,
   ...routineRunTokens,
 };
+
+/** The session shares: a narrower share detaches the session's channel threads. */
+export const createPostgresSessionShareStore = (db: Database) =>
+  detachingShareStore(db, createSessionShareStore);
 
 /** The requester's stops: cancelled input changes the thread's status. */
 export const createPostgresSessionStops = (db: Database) =>
@@ -560,6 +609,24 @@ export const createPostgresSessionStops = (db: Database) =>
 /** The workspace MCP egress, judging a session's place by its Slack threads. */
 export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
   createWorkspaceMcpEgressStoreWith(db, slackSessionPlaceParticipation);
+
+/** An API connection's requests, placed as the workspace MCP egress is. */
+export const createPostgresApiConnectionRequests = (
+  db: Database,
+  secretKey: () => SecretKey,
+) =>
+  createPostgresApiConnectionRequestStore(db, {
+    secretKey,
+    participation: slackSessionPlaceParticipation,
+  });
+
+/** The agents' memory, judging who reads a turn's answers by its Slack channels. */
+export const createPostgresMemoryStore = (
+  db: Database,
+  deletions: DeletionRecords,
+  merge?: Parameters<typeof createMemoryStoreWith>[3],
+) =>
+  createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
 
 /** The Slack channels a session's answers land in, to ask Slack about. */
 export const createPostgresSessionPlaceChannels =
@@ -574,6 +641,51 @@ export const createPostgresTimelineStore = (db: Database) =>
     servedTitle: sessionSources.servedTitle,
     replies: timelineReplies,
   });
+
+/**
+ * The agents' budgets: a wait the budget held is judged again as soon as one
+ * takes the agent's own work.
+ */
+export const createPostgresAgentBudgetStore = (db: Database) =>
+  createAgentBudgetStoreWith(db, { budgetOpen: recheckBudgetHeldWaits });
+
+const waitWakeParts: WaitWakeParts = {
+  ...routineCutTurnRequester,
+  ...slackAskerKind,
+  budgetOf: readAgentBudget,
+  tell: slackWaitNotices,
+};
+
+/** The waits a session's agent arms and takes back. */
+export const createPostgresWaitArmStore = (db: Database) =>
+  createWaitArmStoreWith(db, {
+    budgetOf: readAgentBudget,
+    tell: slackWaitNotices,
+  });
+
+/** The waits due to be read from GitHub, and what the reads saw. */
+export const createPostgresWaitReadStore = (
+  db: Database,
+  onError: Parameters<typeof createWaitReadStoreWith>[2] = (_, error) => {
+    throw error;
+  },
+) => createWaitReadStoreWith(db, waitWakeParts, onError);
+
+/** The reconciler's pass that wakes the waits armed in sessions. */
+export const runWaitWakes = (
+  db: Database,
+  onError: Parameters<typeof runWaitWakesWith>[2],
+) => runWaitWakesWith(db, waitWakeParts, onError);
+
+/** The stopped waits an inbox lists, a deleted source's title withheld. */
+export const createPostgresStoppedWaitStore = (db: Database) =>
+  createStoppedWaitStoreWith(db, sessionSources);
+
+export {
+  createPostgresWaitListStore,
+  shortWaitUntil,
+  type WaitWakesApplied,
+} from "./waits/index.ts";
 
 /** The task closes, on the activity and hand-off of a task's threads. */
 export const createPostgresTaskCloses = (db: Database) =>
@@ -628,7 +740,12 @@ export const expireParkedGroups = (
 export const createPostgresTurnInterrupts = (
   db: Database,
   options?: Parameters<typeof createTurnInterruptsWith>[2],
-) => createTurnInterruptsWith(db, continuationSources, options);
+) =>
+  createTurnInterruptsWith(
+    db,
+    { ...continuationSources, ...slackOutsideStopNotices },
+    options,
+  );
 
 /**
  * The worker's side: a delivered input leaves out a deleted source's, and a
@@ -661,6 +778,7 @@ export const settleDeadUnknownBudget = (
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
 export { agentsWithoutBudget } from "./agents/agents-without-budget.ts";
+export * from "./agents/channel-search.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./agents/public-web-read.ts";
 export { activeAgentsMd } from "./agents/session-agents-md.ts";
@@ -694,6 +812,7 @@ export {
   type SessionPlaceParticipation,
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";
+export { sealWorkspaceStamp } from "./sessions/workspace-stamp.ts";
 export { notDeleted } from "./soft-delete.ts";
 export * from "./surface/agent-proactive.ts";
 export * from "./surface/bot-talk-facts.ts";
@@ -720,6 +839,7 @@ export * from "./surface/repository-docker-notices.ts";
 export * from "./surface/routine-proposals.ts";
 export * from "./surface/routine-run-notices.ts";
 export * from "./surface/session-links.ts";
+export { readByMembersOnly } from "./surface/session-slack-place.ts";
 export * from "./surface/shadow-day-results.ts";
 export * from "./surface/slack-app-close.ts";
 export * from "./surface/slack-apps.ts";
@@ -731,14 +851,18 @@ export * from "./surface/slack-install-states.ts";
 export * from "./surface/slack-installations.ts";
 export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-people-kinds.ts";
+export * from "./surface/slack-post-author-sweep.ts";
+export * from "./surface/slack-post-authors.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/slack-thread-conversation.ts";
 export * from "./surface/slack-uninstall-purge.ts";
 export * from "./surface/surface-binding-listen.ts";
 export * from "./surface/surface-bindings.ts";
+export * from "./surface/surface-guest-pause.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";
+export * from "./surface/unjoined-bindings.ts";
 export * from "./surface/welcome-due.ts";
 export * from "./usage/agent-usage.ts";
 export { fillCacheHourWrites } from "./usage/cache-hour-writes.ts";

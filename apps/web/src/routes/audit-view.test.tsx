@@ -217,7 +217,7 @@ test("a read needs all three parts of the reason, sends them, and asks again aft
   await giveReason(user);
 
   expect(await screen.findByText("에이전트의 답")).toBeTruthy();
-  expect(screen.getByText(/감사 열람 중: 세션 · SEC-1 · 유출/)).toBeTruthy();
+  expect(screen.getByText(/감사 보기 중: 세션 · SEC-1 · 유출/)).toBeTruthy();
   expect(screen.getByText(/Bash 2번/)).toBeTruthy();
   expect(screen.getByText(/감사 보기에서만 보입니다/)).toBeTruthy();
   expect(reads(api.calls).map((call) => call.body)).toEqual([
@@ -278,7 +278,7 @@ test("the next page carries the same reason, and nothing writes to the session",
     ...(reads(api.calls)[0]?.body as object),
     cursor: "next",
   });
-  const read = screen.getByRole("region", { name: "감사 열람 중" });
+  const read = screen.getByRole("region", { name: "감사 보기 중" });
   await waitFor(() =>
     expect(within(read).getAllByRole("article")).toHaveLength(2),
   );
@@ -426,4 +426,106 @@ test("a hidden instruction and title say they are hidden", async () => {
   await giveReason(user);
   expect(await screen.findAllByText("설정으로 가려짐")).toHaveLength(2);
   expect(screen.queryByText("제목 없음")).toBeNull();
+});
+
+test("a moved answer and a turn without one read differently, and an older api claims neither", async () => {
+  const turn = (turn_id: string, extra: object) => ({
+    turn_id,
+    session_id: SESSION,
+    created_at: AT,
+    message: "지시",
+    message_hidden: false,
+    source_deleted_at: null,
+    slack_permalink: null,
+    answer: null,
+    tools: [],
+    ...extra,
+  });
+  const turns = () =>
+    json(200, {
+      session: { id: SESSION, title: "제목" },
+      turns: {
+        items: [
+          turn("1", { answer_archived: true }),
+          turn("2", { answer_archived: false }),
+          turn("3", {}),
+        ],
+        next_cursor: null,
+      },
+      title_hidden: false,
+    });
+  renderAt(
+    "/audit-log/view",
+    { ...routes(), [SESSION_READ]: turns },
+    "ko",
+    "warn",
+  );
+  const user = await setupUser();
+  await pickMate(user);
+  await user.click(
+    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
+  );
+  await giveReason(user);
+
+  const read = await screen.findByRole("region", { name: "감사 보기 중" });
+  await waitFor(() =>
+    expect(within(read).getAllByRole("article")).toHaveLength(3),
+  );
+  const [moved, none, old] = within(read)
+    .getAllByRole("article")
+    .map((article) => article.textContent);
+  expect(moved).toContain("보관소로 옮겨져 여기서는 볼 수 없습니다.");
+  expect(none).toContain("이 턴에서 쓴 답이 없습니다.");
+  expect(old).not.toContain("에이전트 답");
+  expect(within(read).getAllByText(/나간 답과 다를 수 있습니다/)).toHaveLength(
+    1,
+  );
+});
+
+test("a turn's tool calls are read when first unfolded, with the reason, and not again", async () => {
+  const path = `POST /v1/sessions/${SESSION}/turns/1/audit-tool-calls`;
+  const { api } = renderAt(
+    "/audit-log/view",
+    {
+      ...routes(),
+      [path]: () =>
+        json(200, {
+          calls: [
+            {
+              tool_call_id: "a",
+              name: "Bash",
+              input: { command: "ls" },
+              result: { is_error: true, text: "no such file" },
+            },
+          ],
+          withheld: false,
+          truncated: false,
+        }),
+    },
+    "ko",
+    "warn",
+  );
+  const user = await setupUser();
+  await pickMate(user);
+  await user.click(
+    await screen.findByRole("button", { name: "세션, 배포 지기 열람" }),
+  );
+  await giveReason(user);
+
+  const summary = await screen.findByText("도구 호출 내용 보기");
+  const toolReads = () =>
+    api.calls.filter((call) => call.path.endsWith("/audit-tool-calls"));
+  expect(toolReads()).toHaveLength(0);
+  await user.click(summary);
+  expect(await screen.findByText("no such file")).toBeTruthy();
+  expect(screen.getByText("결과 (오류)")).toBeTruthy();
+  await user.click(summary);
+  await user.click(summary);
+  expect(toolReads().map((call) => call.body)).toEqual([
+    {
+      justification_category: "security_incident",
+      justification: "유출",
+      justification_reference: "SEC-1",
+    },
+  ]);
 });

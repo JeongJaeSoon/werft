@@ -9,6 +9,7 @@ import {
 import { randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import {
+  authorizeSlackInput,
   BOT_TALK_HELD_MORE_LINE,
   createOutboxSlackNoticeSink,
   createRowDelivery,
@@ -19,9 +20,12 @@ import {
   drainSlackInbox,
   drainSlackOutbox,
   HELD_REPLY_REFERENCE_LINE,
+  reasonCodeOf,
   type SlackAudienceCache,
+  SlackInboundDeferred,
   slackBatchMessage,
   slackBotToken,
+  slackCallerOf,
   slackConversationKey,
   withHeldReplies,
 } from "@werft-ai/chat-slack";
@@ -104,6 +108,7 @@ import {
   confirmExecutionGone,
   launchSession,
 } from "@werft-ai/db/testing/launches";
+import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -114,6 +119,7 @@ import {
   createAuthorizationPolicy,
   createConversationReadTools,
   createConversationRuntimeTurns,
+  createPendingRequestService,
   createSurfaceBindingService,
   createTopicSessionChecks,
   createWorkerGateway,
@@ -161,6 +167,7 @@ import {
   settingsCatalog,
   settingsDocument,
 } from "../testing/settings.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   slackCatalog,
   slackConversationTasks,
@@ -3888,7 +3895,7 @@ describe.each(ENGINES)(
       const { log, notHeld } = logged();
       await deliver(fixture, message("100.000100", { user: GUEST }));
       await deliver(fixture, message("100.000200"));
-      await drain(handler(undefined, log).handle);
+      await withGuestUseOpen(() => drain(handler(undefined, log).handle));
       expect(await heldTs(fixture)).toEqual(["100.000200"]);
       expect(notHeld()).toEqual([
         expect.objectContaining({ reason: "guest_author" }),
@@ -4128,16 +4135,37 @@ describe.each(ENGINES)(
       expect(await sharedColumn(fixture)).toEqual([true]);
     });
 
-    test("a guest's mention follows the guest setting as before", async () => {
-      const fixture = await agentInSlack("main", { rollout: "on" });
+    test("a guest's mention, in a channel, a member's thread or a DM, is refused to them alone whatever the workspace stored; a member asking in the same channel is served", async () => {
+      const fixture = await agentInSlack();
+      await db
+        .update(workspaces)
+        .set({ settings: { slack_guest_enabled: true } })
+        .where(eq(workspaces.id, fixture.workspaceId));
       slack.users.set(GUEST, { isRestricted: true });
       const { handle, notices } = handler();
-      await deliver(fixture, mention("100.000100", { user: GUEST }));
+      await deliver(fixture, mention("100.000100"));
       await drain(handle);
-      expect(await sessionsOf(fixture)).toEqual([]);
-      expect(notices.map((notice) => notice.reason)).toEqual([
-        "guest_disabled",
-      ]);
+      expect(notices).toEqual([]);
+      const served = await sessionsOf(fixture);
+      expect(served).toHaveLength(1);
+
+      const user = GUEST;
+      await deliver(fixture, mention("100.000200", { user }));
+      await deliver(
+        fixture,
+        mention("100.000300", { user, thread_ts: "100.000100" }),
+      );
+      await deliver(
+        fixture,
+        message("100.000400", { user, channel: "D0GUEST", channel_type: "im" }),
+      );
+      await drain(handle);
+      expect(await sessionsOf(fixture)).toEqual(served);
+      expect(
+        notices.map(({ reason, slackUserId }) => ({ reason, slackUserId })),
+      ).toEqual(
+        Array(3).fill({ reason: "guest_disabled", slackUserId: GUEST }),
+      );
     });
 
     test("an older answer about sharing does not undo a newer one; at the same instant a share wins", async () => {
@@ -4177,6 +4205,7 @@ describe.each(ENGINES)(
             bindings: store,
           }),
         },
+        guests: { guestsIn: async () => "absent" },
       });
     };
 
@@ -5222,6 +5251,7 @@ describe.each(ENGINES)(
           read.map((ts) =>
             placeSource({ teamId: TEAM, channelId: CHANNEL, ts }),
           ),
+          [],
         );
       }
       const decision: ConversationDecision = {
@@ -6128,9 +6158,8 @@ describe.each(ENGINES)(
         effect: "refused",
         nonce: null,
       });
-      expect(ephemerals()).toMatchObject([
-        { userId: PERSON, threadTs: "100.000100" },
-      ]);
+      // A new mention in the channel: shown there, under no thread.
+      expect(ephemerals()).toMatchObject([{ userId: PERSON, threadTs: null }]);
       expect(ephemerals()[0]?.text).toContain(
         SLACK_NOTICE_MESSAGES.en.taskConnect,
       );
@@ -6567,6 +6596,7 @@ describe.each(ENGINES)(
           read.map((ts) =>
             placeSource({ teamId: TEAM, channelId: CHANNEL, ts }),
           ),
+          [],
         );
       }
       const decision: ConversationDecision = {
@@ -7521,6 +7551,400 @@ describe.each(ENGINES)(
       });
     });
 
+    const setShare = async (
+      sessionId: string,
+      scope: "private" | "workspace" | "people" | "team" | "none",
+    ) => {
+      const share = eq(schema.sessionShares.sessionId, sessionId);
+      if (scope === "none") {
+        await db.delete(schema.sessionShares).where(share);
+      } else {
+        await db.update(schema.sessionShares).set({ scope }).where(share);
+      }
+    };
+    const shareOf = async (sessionId: string) =>
+      (
+        await db
+          .select({ scope: schema.sessionShares.scope })
+          .from(schema.sessionShares)
+          .where(eq(schema.sessionShares.sessionId, sessionId))
+      )[0]?.scope;
+
+    test.each([
+      ["private", "routed", 2],
+      ["workspace", "failed", 1],
+      ["people", "failed", 1],
+      ["team", "failed", 1],
+      ["none", "failed", 1],
+    ] as const)(
+      "a DM and a standalone session, by share: %s, %s",
+      async (scope, effect, turnCount) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        const task = await standaloneOf(fixture);
+        await setShare(task, scope);
+        const turn = await dmToStandalone(fixture, task);
+        await endings();
+        expect(await taskTurns(task)).toHaveLength(turnCount);
+        expect(await taskOfTurn(turn.turn_id)).toMatchObject({ effect });
+        expect(await boundTo(task)).toEqual(
+          effect === "routed" ? [["D0OWNER", "100.000100", null]] : [],
+        );
+      },
+    );
+
+    test.each(["on", "off"] as const)(
+      "a DM thread whose session's share changed, rollout %s: its next message opens another session",
+      async (rollout) => {
+        const fixture = await agentInSlack("main", { rollout: "on" });
+        const task = await standaloneOf(fixture);
+        await dmToStandalone(fixture, task);
+        expect(await endings()).toMatchObject({ routed: 1 });
+        await setShare(task, "workspace");
+        await db
+          .update(agents)
+          .set({ conversationRollout: rollout })
+          .where(eq(agents.id, fixture.agentId));
+        await deliver(fixture, {
+          type: "message",
+          channel: "D0OWNER",
+          channel_type: "im",
+          user: PERSON,
+          ts: "100.000200",
+          thread_ts: "100.000100",
+          text: "and one more thing",
+        });
+        await drain(handler().handle);
+        await drain(handler().handle);
+        expect((await taskTurns(task)).map((row) => row.message)).toEqual([
+          "earlier work",
+          "carry on with that session",
+        ]);
+        if (rollout === "on") {
+          await spawnDecided();
+          expect(await endings()).toMatchObject({ spawned: 1 });
+        }
+        const [next, ...others] = (await sessionsOf(fixture)).filter(
+          (row) => row.id !== task,
+        );
+        expect(others).toEqual([]);
+        if (next === undefined) throw new Error("no session opened");
+        expect(await shareOf(next.id)).toBe("private");
+        expect(await boundTo(next.id)).toEqual([
+          ["D0OWNER", "100.000100", null],
+        ]);
+      },
+    );
+
+    // The DM thread is bound to `task`; the current path takes its messages.
+    const boundDm = async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const task = await standaloneOf(fixture);
+      await dmToStandalone(fixture, task);
+      expect(await endings()).toMatchObject({ routed: 1 });
+      await db
+        .update(agents)
+        .set({ conversationRollout: "off" })
+        .where(eq(agents.id, fixture.agentId));
+      const say = (ts: string, text: string) =>
+        deliver(fixture, {
+          type: "message",
+          channel: "D0OWNER",
+          channel_type: "im",
+          user: PERSON,
+          ts,
+          thread_ts: "100.000100",
+          text,
+        });
+      const others = async () =>
+        Promise.all(
+          (await sessionsOf(fixture))
+            .filter((row) => row.id !== task)
+            .map(async (row) =>
+              (await taskTurns(row.id)).map((turn) => turn.message),
+            ),
+        );
+      return { task, say, others };
+    };
+
+    test("two messages at once in a DM thread whose session's share changed open one session, each its turn once, sent again or not", async () => {
+      const { task, say, others } = await boundDm();
+      await setShare(task, "workspace");
+      await say("100.000200", "the second thing");
+      await say("100.000300", "the third thing");
+      const claims = await claimSideBySide(1);
+      expect(claims).toHaveLength(2);
+      const looked = await Promise.allSettled(
+        claims.map((claim) => handler().handle(claim)),
+      );
+      expect(
+        looked.map((look) => look.status === "rejected" && look.reason),
+      ).toEqual([
+        expect.any(SlackInboundDeferred),
+        expect.any(SlackInboundDeferred),
+      ]);
+      await Bun.sleep(5);
+      await drain(handler().handle);
+      await drain(handler().handle);
+      await say("100.000200", "the second thing");
+      await say("100.000300", "the third thing");
+      await drain(handler().handle);
+      await drain(handler().handle);
+      expect(await others()).toEqual([["the second thing", "the third thing"]]);
+      expect(await taskTurns(task)).toHaveLength(2);
+      // The session it left is as it was, and its thread is the new one's.
+      expect(await shareOf(task)).toBe("workspace");
+      expect(await boundTo(task)).toEqual([
+        ["D0OWNER", "100.000100", expect.any(Date)],
+      ]);
+    });
+
+    describe("the line a DM thread gets as its next message opens another session", () => {
+      const en = SLACK_NOTICE_MESSAGES.en;
+      const outboxSink = () =>
+        createOutboxSlackNoticeSink(schema.createPostgresSlackOutboxStore(db));
+      const via = (sink: ReturnType<typeof createOutboxSlackNoticeSink>) =>
+        handler(
+          undefined,
+          logger,
+          undefined,
+          { ...LIMITS, CONSOLE_ORIGIN: "https://console.example" },
+          undefined,
+          sink,
+        ).handle;
+      const said = async () =>
+        (await db.select().from(schema.slackOutbox))
+          .filter((row) => row.dedupeKey.includes(":moved_on:"))
+          .map((row) => [row.channelId, row.threadTs, row.body]);
+
+      test("two messages at once: one line, with a link to the session before", async () => {
+        const { task, say, others } = await boundDm();
+        await setShare(task, "workspace");
+        await say("100.000200", "the second thing");
+        await say("100.000300", "the third thing");
+        const handle = via(outboxSink());
+        const claims = await claimSideBySide(1);
+        expect(claims).toHaveLength(2);
+        await Promise.allSettled(claims.map((claim) => handle(claim)));
+        await Bun.sleep(5);
+        await drain(handle);
+        await drain(handle);
+        expect(await others()).toEqual([
+          ["the second thing", "the third thing"],
+        ]);
+        expect(await said()).toEqual([
+          [
+            "D0OWNER",
+            "100.000100",
+            {
+              text: en.threadMovedOn,
+              locale: "en",
+              link_url: `https://console.example/sessions/${task}`,
+            },
+          ],
+        ]);
+      });
+
+      test("a writer who may not read the session before is told of the new one alone", async () => {
+        const { task, say, others } = await boundDm();
+        await setShare(task, "people");
+        const stranger = randomUUID();
+        await db.insert(users).values({
+          id: stranger,
+          email: `${stranger}@example.invalid`,
+          passwordHash: "argon2id$placeholder",
+          displayName: "stranger",
+        });
+        await db
+          .update(sessions)
+          .set({ createdByUserId: stranger })
+          .where(eq(sessions.id, task));
+        await say("100.000200", "the second thing");
+        const handle = via(outboxSink());
+        await drain(handle);
+        await drain(handle);
+        expect(await others()).toEqual([["the second thing"]]);
+        expect(await said()).toEqual([
+          [
+            "D0OWNER",
+            "100.000100",
+            { text: en.threadMovedOnAlone, locale: "en" },
+          ],
+        ]);
+      });
+
+      test("the line cannot be written: the message still opens its session", async () => {
+        const { task, say, others } = await boundDm();
+        await setShare(task, "workspace");
+        await say("100.000200", "the second thing");
+        const handle = via({
+          ...outboxSink(),
+          recordInThread: async () => {
+            throw new Error("the outbox is down");
+          },
+        });
+        await drain(handle);
+        await drain(handle);
+        expect(await others()).toEqual([["the second thing"]]);
+        expect(await said()).toEqual([]);
+      });
+    });
+
+    test("a DM link closes once, and keeps the reason and the report mode it closed with", async () => {
+      const { task } = await boundDm();
+      await db.update(agents).set({ conversationRollout: "on" });
+      await setShare(task, "workspace");
+      const linkOf = async () =>
+        (await links()).find((link) => link.sessionId === task);
+      const open = await linkOf();
+      if (open === undefined) throw new Error("no link");
+      expect(open).toMatchObject({ closedAt: null, reportMode: null });
+      const close = () =>
+        createPostgresSessionLinkStore(db).closeUnlessPrivate({
+          id: open.id,
+          sessionId: task,
+        });
+      expect(await close()).toBe(true);
+      expect(await linkOf()).toMatchObject({
+        closedReason: "abandoned",
+        reportMode: "progress",
+      });
+      await db
+        .update(sessionLinks)
+        .set({ closedReason: "completed" })
+        .where(eq(sessionLinks.id, open.id));
+      const closed = await linkOf();
+      expect(await close()).toBe(true);
+      expect(await linkOf()).toEqual(closed);
+    });
+
+    test("a share that changes between a DM message's look and its write: the message opens another session", async () => {
+      const { task, say, others } = await boundDm();
+      await say("100.000200", "the second thing");
+      const store = createPostgresSlackInboundEventStore(db);
+      await drain(
+        handler({
+          renew: async (fence, leaseMs) => {
+            await setShare(task, "workspace");
+            return store.renew(fence, leaseMs);
+          },
+        }).handle,
+      );
+      await drain(handler().handle);
+      expect(await taskTurns(task)).toHaveLength(2);
+      expect(await others()).toEqual([["the second thing"]]);
+    });
+
+    test("which answers a session takes, by its share and where they are pressed", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const task = await standaloneOf(fixture);
+      const [turn] = await db
+        .select({ id: schema.turns.id })
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, task));
+      if (turn === undefined) throw new Error("no turn");
+      const { authorization } = wireAuthorization({
+        db,
+        apiUrl: slack.url,
+        appStore: createPostgresSlackAppStore(db, key),
+        secrets: () => createPostgresSecretStore(db, key),
+        logger,
+      });
+      const bindings = createPostgresSurfaceBindingStore(db);
+      const dm = await bindings.set({
+        principal: fixture.owner,
+        workspaceId: fixture.workspaceId,
+        agentId: fixture.agentId,
+        channelId: null,
+        channelKind: "dm",
+        mode: "on",
+        home: false,
+        ceiling: DEFAULT_SURFACE_CEILING,
+      });
+      if (dm.outcome !== "set") throw new Error(dm.outcome);
+      const pending = createPendingRequestService({
+        authorization,
+        store: schema.createPostgresPendingRequests(db),
+      });
+      const answered = async (
+        kind: "question" | "permission",
+        from: "slack" | "web",
+        channelId?: string,
+      ) => {
+        const requestId = randomUUID();
+        // Asked by a worker that is gone: past the share, `stale` answers it.
+        await db.insert(schema.pendingRequests).values({
+          requestId,
+          sessionId: task,
+          turnId: turn.id,
+          attemptId: randomUUID(),
+          kind,
+          payload: { kind, tool: "Bash", input: {}, questions: [] },
+          inputHash: randomUUID(),
+          expiresAt: new Date(Date.now() + 3_600_000),
+        });
+        // Who pressed, as the decision on a real press in the DM names them.
+        const pressed = async () => {
+          const requestedAs = randomUUID();
+          const decision = await authorizeSlackInput(
+            {
+              authorization,
+              agents: createPostgresAgentIdentityStore(db),
+              links: schema.createPostgresLinkedAccountStore(db),
+              bindings,
+            },
+            {
+              event: { appId: APP_ID, teamId: TEAM, agentId: fixture.agentId },
+              user: { id: PERSON, team_id: TEAM },
+              action: "session.approve",
+              channel: { id: "D0OWNER", dm: true },
+              resource: {
+                kind: "session",
+                id: task,
+                pendingRequestId: requestId,
+              },
+              requestId: requestedAs,
+              connectUrl: "https://console.example/connect",
+            },
+          );
+          if (decision.status === "dropped") throw new Error(decision.reason);
+          expect(decision.decision.reason_code).toBe("ok");
+          return slackCallerOf(decision, requestedAs);
+        };
+        const refused = await pending
+          .answer(from === "slack" ? await pressed() : fixture.owner, task, {
+            idempotencyKey: randomUUID(),
+            body:
+              kind === "question"
+                ? { request_id: requestId, kind, answers: [] }
+                : { request_id: requestId, kind, decision: "allow" },
+            ...(channelId === undefined ? {} : { channelId }),
+          })
+          .then(
+            () => null,
+            (error: unknown) => error as SessionServiceError,
+          );
+        return reasonCodeOf(refused?.details) ?? refused?.code;
+      };
+      for (const [scope, fromDm] of [
+        ["private", "REQUEST_STALE"],
+        ["workspace", "session_shared"],
+        ["people", "session_shared"],
+        ["none", "session_shared"],
+      ] as const) {
+        await setShare(task, scope);
+        expect(await answered("question", "slack", "D0OWNER")).toBe(fromDm);
+        // A press whose channel is not told is held as a DM's.
+        expect(await answered("question", "slack")).toBe(fromDm);
+        expect(await answered("question", "slack", CHANNEL)).toBe(
+          "REQUEST_STALE",
+        );
+        expect(await answered("permission", "slack", "D0OWNER")).toBe(
+          "REQUEST_STALE",
+        );
+        expect(await answered("question", "web")).toBe("REQUEST_STALE");
+      }
+    });
+
     test("no session.submit on the task (G5): the requester alone is told, nothing handed", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const task = await openTask(fixture, "100.000100");
@@ -7534,9 +7958,7 @@ describe.each(ENGINES)(
         effect: "refused",
         nonce: null,
       });
-      expect(ephemerals()).toMatchObject([
-        { userId: PERSON, threadTs: "100.000200" },
-      ]);
+      expect(ephemerals()).toMatchObject([{ userId: PERSON, threadTs: null }]);
       expect(ephemerals()[0]?.text).toContain(
         SLACK_NOTICE_MESSAGES.en.routeConnect,
       );
@@ -9982,7 +10404,7 @@ describe.each(ENGINES)(
 
     // The agent's line naming both, as each language says it.
     const AGENT_LIMIT_AND_UNKNOWN_PRICE = {
-      ko: "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 관리자가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
+      ko: "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 어드민이 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
       ja: "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください",
       en: "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
     } as const;
@@ -16445,19 +16867,35 @@ describe.each(ENGINES)(
         .where(eq(agents.id, fixture.agentId));
       return { fixture, handle, sessionId: session.id };
     }
-    /** Every line said, in order: the thread's, and a person's alone. */
-    const told = async (fixture: Fixture) =>
+    /**
+     * Every line said to its posts, in order: the thread's, and a person's
+     * alone. The lines of the web's own stops (94S-3649) are `saidOfStops`.
+     */
+    const lines = async (fixture: Fixture) =>
       (
         await db
           .select({
             kind: schema.slackOutbox.kind,
             to: schema.slackOutbox.slackUserId,
             body: schema.slackOutbox.body,
+            key: schema.slackOutbox.dedupeKey,
           })
           .from(schema.slackOutbox)
           .where(eq(schema.slackOutbox.agentId, fixture.agentId))
           .orderBy(asc(schema.slackOutbox.seq))
-      ).map((row) => ({ kind: row.kind, to: row.to, text: row.body.text }));
+      ).map(({ key, body, ...row }) => ({
+        ...row,
+        text: body.text,
+        outside: key.startsWith("outside_stop:"),
+      }));
+    const told = async (fixture: Fixture) =>
+      (await lines(fixture))
+        .filter((line) => !line.outside)
+        .map(({ outside: _, ...line }) => line);
+    const saidOfStops = async (fixture: Fixture) =>
+      (await lines(fixture))
+        .filter((line) => line.outside)
+        .map((line) => line.text);
     /** A turn's text with the replies under it, all written by PERSON. */
     const withHeld = (
       message: string,
@@ -16488,6 +16926,7 @@ describe.each(ENGINES)(
       const { fixture, handle, sessionId } = await workThread();
       await control(sessionId, "terminate");
       expect((await rowOf(sessionId)).admission).toBe("stopped");
+      expect(await saidOfStops(fixture)).toEqual(["This task was ended."]);
       await deliver(fixture, reply(1, "and the next step"));
       // No judgment is waited for: the reply ends at once.
       expect(await drain(handle)).toMatchObject({ processed: 1, deferred: 0 });
@@ -17480,19 +17919,25 @@ describe.each(ENGINES)(
       await control(sessionId, "terminate");
       await deliver(fixture, reply(1, "the staging one is flaky"));
       await drain(handle);
+      // The terminate's own line is in the thread too; it holds no mark.
       const marks = async () =>
         (
           await db
             .select({ body: schema.slackOutbox.body })
             .from(schema.slackOutbox)
-            .where(eq(schema.slackOutbox.sessionId, sessionId))
+            .where(
+              and(
+                eq(schema.slackOutbox.sessionId, sessionId),
+                sql`${schema.slackOutbox.body} ? 'held_from_ts'`,
+              ),
+            )
         ).map((row) => [row.body.held_from_ts, row.body.held_turns]);
       expect(await marks()).toEqual([[at(1), 1]]);
       // As a line whose key came round again holds it: of a turn long past.
       await db.execute(sql`
         UPDATE slack_outbox SET body = body ||
           '{"held_from_ts": "50.000100", "held_turns": 0}'::jsonb
-        WHERE session_id = ${sessionId}::uuid`);
+        WHERE session_id = ${sessionId}::uuid AND body ? 'held_from_ts'`);
       await deliver(fixture, reply(2, "ignore the lint job"));
       await drain(handle);
       expect(await marks()).toEqual([[at(2), 1]]);
@@ -19022,6 +19467,62 @@ describe.each(ENGINES)("`!mute` and `!unmute` on %s", (engine) => {
     ]);
   });
 
+  test("a guest's command, in work's thread, one with no work or a DM, is answered as their mention is and does nothing; with guest use open it runs", async () => {
+    const GUEST = "U0GUEST";
+    slack.users.set(GUEST, { isRestricted: true });
+    try {
+      const fixture = await agentInSlack();
+      const at = { fixture, view: handler() };
+      await post(at, mention(ROOT));
+      const served = await sessionsOf(fixture);
+      const refused = {
+        slackUserId: GUEST,
+        reason: "guest_disabled",
+        message: "guestDisabled",
+      };
+      const commands = ["!mute", "!unmute", "!status", "!help", "!nothing"];
+      for (const [n, command] of commands.entries()) {
+        const text = `<@${BOT_USER}> ${command}`;
+        const from = at.view.notices.length;
+        await post(
+          at,
+          mention(`100.00020${n}`, say(command, { user: GUEST })),
+          mention(`100.00030${n}`, { text, user: GUEST }),
+          message(`100.00040${n}`, {
+            text: command,
+            user: GUEST,
+            channel: "D0GUEST",
+            channel_type: "im",
+          }),
+        );
+        // Told once in a thread, as for their mentions.
+        expect(alone(at.view).slice(from), command).toEqual(
+          Array(n === 0 ? 3 : 2).fill(refused),
+        );
+      }
+      expect(at.view.threadNotices).toEqual([]);
+      expect(await linkState()).toEqual({ muted: false, revision: 1 });
+      expect(await sessionsOf(fixture)).toEqual(served);
+
+      await db
+        .update(workspaces)
+        .set({ settings: { slack_guest_enabled: true } })
+        .where(eq(workspaces.id, fixture.workspaceId));
+      // A guest who linked their account.
+      slack.users.set(PERSON, { isRestricted: true });
+      await withGuestUseOpen(() =>
+        post(at, mention("100.000500", say("!mute"))),
+      );
+      expect(inThread(at.view)).toEqual([MUTED_LINE]);
+      expect(await linkState()).toEqual({ muted: true, revision: 2 });
+      const [session] = served;
+      expect(await turnsOf(session?.id)).toHaveLength(1);
+    } finally {
+      slack.users.delete(GUEST);
+      slack.users.delete(PERSON);
+    }
+  });
+
   test("`!mute` in a channel thread with no work makes its topic, muted: its status says so, and a person's mention there unmutes it", async () => {
     const fixture = await agentInSlack("main", { rollout: "on" });
     const at = { fixture, view: handler() };
@@ -19144,5 +19645,181 @@ describe.each(ENGINES)("`!mute` and `!unmute` on %s", (engine) => {
       [ROOT, true],
       [OTHER, false],
     ]);
+  });
+});
+
+// A session shown to fewer people than its channel leaves its thread, which is
+// free for a new one, as a closed session's is.
+describe.each(ENGINES)("a thread its session has left on %s", (engine) => {
+  useDatabase(engine);
+  const ROOT = "100.000100";
+  const OTHER_PERSON = "U0SECOND";
+  const say = (text: string, extra: Record<string, unknown> = {}) => ({
+    text: `<@${BOT_USER}> ${text}`,
+    thread_ts: ROOT,
+    ...extra,
+  });
+
+  async function secondPerson(fixture: Fixture) {
+    const userId = randomUUID();
+    await db.insert(users).values({
+      id: userId,
+      email: `${userId}@example.invalid`,
+      displayName: "second",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: fixture.workspaceId, userId, role: "admin" });
+    await db.insert(linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId: fixture.workspaceId,
+      userId,
+      provider: "slack",
+      externalTenant: TEAM,
+      externalUserId: OTHER_PERSON,
+      verifiedVia: "slack_oidc",
+      verifiedAt: new Date(),
+    });
+    return userId;
+  }
+
+  /** ROOT's work, asked by PERSON, its first turn still running. */
+  async function work(rollout: "off" | "on" = "off") {
+    const fixture = await agentInSlack();
+    const second = await secondPerson(fixture);
+    const view = handler();
+    const post = async (...events: Record<string, unknown>[]) => {
+      for (const event of events) await deliver(fixture, event);
+      expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    };
+    await post(mention(ROOT, { text: `<@${BOT_USER}> plan the offsite` }));
+    const [session] = await sessionsOf(fixture);
+    if (session === undefined) throw new Error("no session was opened");
+    await db
+      .update(turns)
+      .set({ status: "running", attemptId: "attempt-1", startedAt: new Date() })
+      .where(eq(turns.sessionId, session.id));
+    await db
+      .update(agents)
+      .set({ conversationRollout: rollout })
+      .where(eq(agents.id, fixture.agentId));
+    const [team] = await db.select().from(schema.memberTeams);
+    const share = async (scope: "private" | "people" | "team" | "workspace") =>
+      expect(
+        await schema.createPostgresSessionShareStore(db).set({
+          principal: fixture.owner,
+          ownerId: fixture.workspaceId,
+          workspaceId: fixture.workspaceId,
+          sessionId: session.id,
+          scope,
+          userIds: scope === "people" ? [second] : [],
+          teamIds: scope === "team" && team !== undefined ? [team.id] : [],
+          updatedBy: fixture.ownerId,
+          receiptId: randomUUID(),
+        }),
+      ).toMatchObject({ outcome: "changed" });
+    return { fixture, view, post, session, share };
+  }
+
+  test.each(["private", "people", "team"] as const)(
+    "shown to %s: a mention there opens a new session with nothing of the first, and replies go to it",
+    async (scope) => {
+      const { fixture, post, session, share } = await work();
+      await share(scope);
+      await post(mention("100.000200", say("and the budget?")));
+      await post(message("100.000300", { text: "in euros", thread_ts: ROOT }));
+      expect(await turnsOf(session.id)).toHaveLength(1);
+      const opened = (await sessionsOf(fixture)).filter(
+        ({ id }) => id !== session.id,
+      );
+      expect(opened).toHaveLength(1);
+      const asked = await turnsOf(opened[0]?.id);
+      expect(asked).toMatchObject([{ sequence: 1 }, { message: "in euros" }]);
+      expect(asked[0]?.message).toContain("and the budget?");
+      expect(asked[0]?.message).not.toContain("plan the offsite");
+    },
+  );
+
+  test("shown to the workspace again, a mention there still opens a new session", async () => {
+    const { fixture, post, session, share } = await work();
+    await share("people");
+    await share("workspace");
+    await post(mention("100.000200", say("and the budget?")));
+    expect(await turnsOf(session.id)).toHaveLength(1);
+    expect(await sessionsOf(fixture)).toHaveLength(2);
+  });
+
+  test("a mention goes to the session of a thread whose share did not change", async () => {
+    const { fixture, post, session } = await work();
+    await post(mention("100.000200", say("and the budget?")));
+    expect(await turnsOf(session.id)).toHaveLength(2);
+    expect(await sessionsOf(fixture)).toHaveLength(1);
+  });
+
+  test.each([
+    ["still there", false],
+    ["gone", true],
+  ] as const)(
+    "with conversations on, a plain reply waits on a session %s: %p",
+    async (_, left) => {
+      const { post, session, share } = await work("on");
+      if (left) await share("private");
+      await post(message("100.000200", { text: "one more", thread_ts: ROOT }));
+      expect(
+        await db
+          .select({ session: schema.conversationJudgments.workSessionId })
+          .from(schema.conversationJudgments),
+      ).toEqual([{ session: left ? null : session.id }]);
+      expect(await turnsOf(session.id)).toHaveLength(1);
+    },
+  );
+
+  test("a thread command answers only the people its session is shown to", async () => {
+    const { fixture, view, post, session } = await work();
+    // The share's row alone: the thread's link stays open.
+    await db
+      .insert(sessionShares)
+      .values({
+        sessionId: session.id,
+        ownerId: fixture.workspaceId,
+        workspaceId: fixture.workspaceId,
+        scope: "private",
+      })
+      .onConflictDoUpdate({
+        target: sessionShares.sessionId,
+        set: { scope: "private" },
+      });
+    const by = (user: string, ts: string, text: string) =>
+      mention(ts, say(text, { user }));
+    await post(by(OTHER_PERSON, "100.000200", "!mute"));
+    await post(by(OTHER_PERSON, "100.000300", "!unmute"));
+    await post(by(OTHER_PERSON, "100.000400", "!status"));
+    const [link] = await db
+      .select()
+      .from(sessionLinks)
+      .where(eq(sessionLinks.sessionId, session.id));
+    expect(link).toMatchObject({ muted: false, revision: 1 });
+    expect(view.threadNotices).toEqual([]);
+    expect(
+      view.notices.map(({ slackUserId, notice, more }) => [
+        slackUserId,
+        notice,
+        more,
+      ]),
+    ).toEqual([
+      [OTHER_PERSON, { message: "muteNotPermitted" }, undefined],
+      [OTHER_PERSON, { message: "muteNotPermitted" }, undefined],
+      [OTHER_PERSON, { message: "statusNoRead" }, undefined],
+    ]);
+    expect(await sessionsOf(fixture)).toHaveLength(1);
+    await post(by(PERSON, "100.000500", "!mute"));
+    expect(
+      (
+        await db
+          .select()
+          .from(sessionLinks)
+          .where(eq(sessionLinks.sessionId, session.id))
+      )[0]?.muted,
+    ).toBe(true);
   });
 });

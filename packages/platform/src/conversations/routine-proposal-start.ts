@@ -72,10 +72,9 @@ export async function startRoutineProposal(
     press.workspaceId,
     press.proposalId,
   );
-  if (
-    proposal === null ||
-    proposal.agentId.toLowerCase() !== press.agentId.toLowerCase()
-  ) {
+  // Its row is gone: pressing again does not bring it back.
+  if (proposal === null) return not("expired", "gone");
+  if (proposal.agentId.toLowerCase() !== press.agentId.toLowerCase()) {
     return not("unavailable", "unknown_proposal");
   }
   // A press from a message outside the card's own thread turns nothing on.

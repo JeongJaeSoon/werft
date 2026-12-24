@@ -62,7 +62,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 그리고 설정�
 
 GitHub 도구는 App에 준 권한과 에이전트에 켠 저장소 안에서만 동작합니다. 저장소 스위치를 처음 켜면 push 정책은 `allow`로 저장됩니다([GitHub 연동](/integrations/github)). 등록한 저장소의 Git 호스트로는 세션 안의 `git push`가 닿지 않습니다. 다른 호스트를 허용 주소로 열고 세션이 키를 들고 있으면 push가 닿을 수 있습니다.
 
-API 연결은 DB 표만 있고 등록 route, 화면, 나가는 문 처리가 없어 지금은 열리는 길이 없습니다.
+워크스페이스 관리자가 [API 연결](/agents/network-access#api-connections)을 등록하면 그 주소가 열립니다. 워크스페이스 연결은 모든 에이전트에, 에이전트의 연결은 그 에이전트에만 적용됩니다. 에이전트 관리자가 등록한 연결은 [주소를 새로 열지 않습니다](/agents/network-access#api-connection-addresses). egress proxy는 HTTPS를 풀어 보는 요청에만 저장한 키를 붙이고, 요청마다 한 줄을 남깁니다.
 
 ## 모델 통신 [#model]
 

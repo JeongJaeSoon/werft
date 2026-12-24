@@ -45,6 +45,7 @@ import {
   lockedAdministers,
   lockPeople,
   lockSessionReach,
+  sessionCostsSeen,
   workspaceStopped,
 } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
@@ -875,7 +876,7 @@ export function createPostgresAchievementJudgments(
       });
     },
 
-    async list(ownerId, rawSessionId) {
+    async list(ownerId, rawSessionId, viewer) {
       const sessionId = rawSessionId.toLowerCase();
       const [session] = await db
         .select({ id: sessions.id })
@@ -907,14 +908,17 @@ export function createPostgresAchievementJudgments(
         })
         .from(achievementJudgments)
         .where(eq(achievementJudgments.sessionId, sessionId));
+      const costSeen = await sessionCostsSeen(db, viewer, [sessionId]);
       return {
         items: items.map(achievementOf),
         judgment: latest
           ? judgmentOf(latest, await evidenceChangeOf(db, latest))
           : null,
         judgment_count: spent?.finished ?? 0,
-        judge_cost_usd: Number(spent?.usd ?? 0),
-        judge_estimated_call_count: spent?.estimated ?? 0,
+        ...(costSeen.has(sessionId) && {
+          judge_cost_usd: Number(spent?.usd ?? 0),
+          judge_estimated_call_count: spent?.estimated ?? 0,
+        }),
       };
     },
 

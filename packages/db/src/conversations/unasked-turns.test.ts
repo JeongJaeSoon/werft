@@ -632,6 +632,32 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
     expect((await issue(at, judgmentId).issued).outcome).toBe("issued");
   });
 
+  test("a reply held for its work (m1_to_task), that work gone on without the thread: read as closed, one unasked turn", async () => {
+    const at = await place();
+    const held = await threadWork(at, "active");
+    await heldReply("100.000002");
+    const judgmentId = await spoke(
+      at,
+      "100.000002",
+      ["100.000002"],
+      "m1_to_task",
+    );
+    await client.query(
+      `UPDATE conversation_judgments SET work_session_id = $2,
+        input_id = (SELECT id FROM conversation_inputs WHERE slack_ts = '100.000002')
+       WHERE id = $1`,
+      [judgmentId, held],
+    );
+    const store = createPostgresM1JudgmentStore(db);
+    expect(await store.heldWorkClosed(judgmentId)).toBe(false);
+    await client.query(
+      "UPDATE session_links SET revoked_at = now(), closed_at = now(), closed_reason = 'abandoned' WHERE session_id = $1",
+      [held],
+    );
+    expect(await store.heldWorkClosed(judgmentId)).toBe(true);
+    expect((await issue(at, judgmentId).issued).outcome).toBe("issued");
+  });
+
   test("a reply an unasked turn answered (m1_to_task) is no session's turn, its held row gone since", async () => {
     const at = await place();
     await threadWork(at, "closing");
@@ -1150,7 +1176,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
       expect(await retries().tell(turnId, "budget")).toBe("enqueued");
       expect(await lines()).toEqual([
         {
-          text: SLACK_NOTICE_MESSAGES.en.mentionExpiredShort,
+          text: SLACK_NOTICE_MESSAGES.en.budgetUntold,
           thread_ts: "100.000001",
         },
       ]);

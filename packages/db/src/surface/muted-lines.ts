@@ -27,6 +27,7 @@ import {
 import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { rowOf } from "./slack-outbox-entry.ts";
 import { released } from "./slack-shared.ts";
+import { WAIT_TOLD_KEY_PREFIX } from "./wait-notices.ts";
 
 // The follow-up's cancellation line shares the prefix and is no progress line.
 const FOLLOW_UP_CANCELLED_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-cancelled:`;
@@ -50,10 +51,12 @@ const progressLine = (row: SQL) => sql`(
 /**
  * Whether a muted thread, and one told of no turns, takes row `row` whatever
  * else it keeps back: the cleanup's line, the one for a turn a shutdown could
- * not save, or the one for a session held for a person
- * (unsaved-drain-notice.ts).
+ * not save, the one for a session held for a person (unsaved-drain-notice.ts),
+ * or the ones telling that a wait goes no further (wait-notices.ts).
  */
 export const passesMute = (row: SQL) => sql`(${cleanupNoticeRow(row)} OR (
+  ${row}.kind = 'failure_notice'
+  AND starts_with(${row}.dedupe_key, ${sqlLiterals([WAIT_TOLD_KEY_PREFIX])})) OR (
   ${row}.kind = 'model_notice'
   AND (starts_with(${row}.dedupe_key, ${sqlLiterals([UNSAVED_DRAIN_NOTICE_KEY_PREFIX])})
     OR starts_with(${row}.dedupe_key, ${sqlLiterals([DRAIN_HELD_NOTICE_KEY_PREFIX])}))))`;
@@ -80,6 +83,7 @@ export const mutedWorkTakes = (row: SQL) => sql`(
   OR (${row}.kind = 'failure_notice'
     AND (${row}.dedupe_key LIKE 'needs_person:%'
       OR ${row}.dedupe_key LIKE 'no_approver:%'
+      OR ${row}.dedupe_key LIKE 'outside_stop:%'
       OR (${row}.dedupe_key LIKE 'failure:%'
         AND ${row}.body ->> 'progress_only' IS NULL
         AND NOT EXISTS (

@@ -150,6 +150,8 @@ function harness(
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    listPullRequestReviews: unused,
+    getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
     getPullRequest: async (number) => {
@@ -310,6 +312,8 @@ function harness(
     logger: { warn: () => {} },
     store: {
       previewAgent: async () => null,
+      isFrozenSession: async () => false,
+      listPullRequestSources: async () => [],
       failHeadMoved: async () => {},
       schedule: unused,
       findSource: async (_owner, sessionId, pushRequestId) =>

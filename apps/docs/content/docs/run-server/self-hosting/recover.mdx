@@ -112,7 +112,7 @@ stdout 첫 단어가 `closing`(worker drain 중), `closed`(닫힘), `already_clo
 
 ### 2. 로그인 복구 (SSO 장애)
 
-비상 관리자가 [Primary Owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)이고 비밀번호를 안다면 콘솔 `/login`의 **비상 관리자 로그인**으로 바로 들어가 **설정 > 조직 설정 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 Primary Owner만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
+비상 관리자가 [프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)이고 비밀번호를 안다면 콘솔 `/login`의 **비상 관리자 로그인**으로 바로 들어가 **설정 > 조직 설정 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 프라이머리 오너만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
 
 1. 현재 로그인 상태(`password_login`, `emergency_admin.eligible`, `providers`)를 조회한다.
 
@@ -150,11 +150,11 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. 로그인 뒤 IdP 설정을 고치고 테스트 로그인이 통과하면 공급자를 다시 켠다. 고치고 다시 켜는 것은 Primary Owner만 할 수 있다. Primary Owner가 로그인할 수 없으면 아래 명령으로 다른 admin을 지정한다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인 구성](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
+5. 로그인 뒤 IdP 설정을 고치고 테스트 로그인이 통과하면 공급자를 다시 켠다. 고치고 다시 켜는 것은 프라이머리 오너만 할 수 있다. 프라이머리 오너가 로그인할 수 없으면 아래 명령으로 다른 admin을 지정한다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인 구성](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
 
 #### 프라이머리 오너가 사라졌을 때
 
-[Primary Owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)가 퇴사했거나 로그인할 수 없으면, 운영자가 살아 있는 다른 admin을 Primary Owner로 지정한다. 앞 사람은 admin으로 남는다. 대상이 아직 admin이 아니면 먼저 admin으로 만든다. (`bootstrap-owner`는 살아 있는 admin이 없을 때 첫 admin을 만드는 명령이고, 이 명령과 다르다.)
+[프라이머리 오너](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)가 퇴사했거나 로그인할 수 없으면, 운영자가 살아 있는 다른 admin을 프라이머리 오너로 지정한다. 앞 사람은 admin으로 남는다. 대상이 아직 admin이 아니면 먼저 admin으로 만든다. (`bootstrap-owner`는 살아 있는 admin이 없을 때 첫 admin을 만드는 명령이고, 이 명령과 다르다.)
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com

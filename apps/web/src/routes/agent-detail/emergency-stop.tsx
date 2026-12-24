@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { unwrap } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -37,7 +37,10 @@ export function emergencyStopLine(
   locale: ReturnType<typeof useI18n>["locale"],
   stop: Stop,
 ): ReactNode {
-  const at = formatTableDateTime(stop.stopped_at, locale);
+  const at = formatTableDateTime(stop.stopped_at, locale, {
+    now: Date.now(),
+    inSentence: true,
+  });
   return stop.stopped_by
     ? isolatedLine(t("agent.estop.by", { at }), {
         who: stop.stopped_by.name,
@@ -154,6 +157,39 @@ export function EmergencyStopRow({
   );
 }
 
+/**
+ * What the stop does now, by how much is open. The numbers only inform: until
+ * they are read, or when they cannot be, the words stand without them.
+ */
+function StopScope({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const { data } = useQuery({
+    queryKey: [...queryKeysOf(client).agent(agentId), "emergency-stop"],
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/agents/{id}/emergency-stop", {
+          params: { path: { id: agentId } },
+        }),
+      ),
+    retry: false,
+    // Each opening counts again; a count left from the last says nothing.
+    gcTime: 0,
+  });
+  if (!data) return <p>{t("agent.estop.what")}</p>;
+  const turns = data.running_turns;
+  return (
+    <p>
+      {t("agent.estop.whatOpen", { open: data.open_sessions })}{" "}
+      {turns === 0
+        ? t("agent.estop.turnsNone")
+        : turns === 1
+          ? t("agent.estop.turnsOne")
+          : t("agent.estop.turns", { turns })}
+    </p>
+  );
+}
+
 function EmergencyStopDialog({
   agent,
   kind,
@@ -182,9 +218,15 @@ function EmergencyStopDialog({
         agent: agent.name,
       })}
       body={
-        stop
-          ? [t("agent.estop.what"), t("agent.estop.new"), t("agent.estop.undo")]
-          : [t("agent.estop.resumeBody")]
+        stop ? (
+          <>
+            <StopScope agentId={agent.id} />
+            <p>{t("agent.estop.new")}</p>
+            <p>{t("agent.estop.undo")}</p>
+          </>
+        ) : (
+          <p>{t("agent.estop.resumeBody")}</p>
+        )
       }
       record={
         !stop && agent.emergency_stop ? (

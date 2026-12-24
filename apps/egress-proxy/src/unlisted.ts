@@ -36,6 +36,10 @@ export type UnlistedReply = {
   head?: string;
 };
 
+const EVERY_REQUEST: readonly EntryRule[] = [
+  { kind: "allow", methods: null, pathPatterns: [] },
+];
+
 /** A destination the workspace's allowed addresses open. */
 export type UnlistedOpen = {
   kind: "open";
@@ -45,6 +49,8 @@ export type UnlistedOpen = {
    * proxy ends its TLS and judges each request read inside by these.
    */
   rules?: readonly EntryRule[];
+  /** A tunnel's, when API connections have keys for its address. */
+  connection?: ForwardGrant["connection"];
   /**
    * Once the upstream connection stands at `address`, before the client is
    * written anything: a refusal, or null once the exchange is watched. `cut`
@@ -306,6 +312,13 @@ export function createUnlisted(options: {
       ...(request.kind === "connect" && grant.rules !== undefined
         ? { rules: grant.rules }
         : {}),
+      // Its requests are read even when no entry narrows the address.
+      ...(request.kind === "connect" && grant.connection !== undefined
+        ? {
+            rules: grant.rules ?? EVERY_REQUEST,
+            connection: grant.connection,
+          }
+        : {}),
       async settle(address, cut, alive) {
         // A private row's address is judged once more by the installation's
         // hosts as told now: a component may have taken it between the
@@ -365,6 +378,9 @@ export function createUnlisted(options: {
       host: request.host,
       port: request.port,
       client,
+      ...(request.kind === "connect" && options.inspects === true
+        ? { apiConnections: true as const }
+        : {}),
     };
     let answer: ForwardAnswer;
     try {

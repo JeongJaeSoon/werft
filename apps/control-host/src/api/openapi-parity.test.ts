@@ -13,6 +13,7 @@ import type {
   AgentBudgetAlertService,
   AgentBudgetService,
   AgentCallerLimitsService,
+  AgentChannelSearchService,
   AgentEmergencyStopService,
   AgentGitHubService,
   AgentIdentityService,
@@ -73,11 +74,13 @@ import type {
   ShadowDayResultService,
   SkillRepositoryService,
   SkillService,
+  StoppedWaitService,
   SurfaceBindingService,
   TaskProposalListService,
   TeamService,
   TimelineService,
   UsageService,
+  WatchService,
   WorkspaceEmergencyStopService,
   WorkspaceMcpService,
 } from "@werft-ai/platform";
@@ -125,6 +128,7 @@ import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
+import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
 import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
@@ -132,6 +136,7 @@ import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
+import { registerPersonalMcpConnectionRoutes } from "./routes/extensions/mcp/personal-mcp-connections.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-repositories.ts";
 import { registerSkillRoutes } from "./routes/extensions/skills/skills.ts";
@@ -194,9 +199,14 @@ import { registerSlackInstructionsHeadRoutes } from "./routes/surface/slack-inst
 import { registerSlackInteractionRoutes } from "./routes/surface/slack-interactions.ts";
 import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts";
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
+import {
+  type OverdueSlackUninstalls,
+  registerSlackOverduePurgeRoutes,
+} from "./routes/surface/slack-overdue-purges.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
+import { registerWatchRoutes } from "./routes/surface/watches.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerEgressAllowRequestRoutes } from "./routes/workers/egress-allow-requests.ts";
 import { registerEgressCaRoutes } from "./routes/workers/egress-ca.ts";
@@ -284,6 +294,7 @@ function apiApp() {
         router,
         {} as ConversationFollowUpService,
       );
+      registerWatchRoutes(router, {} as WatchService, {} as StoppedWaitService);
       registerTaskProposalStartRoutes(
         router,
         {} as ConsoleTaskProposalStart,
@@ -295,6 +306,7 @@ function apiApp() {
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
+      registerAgentChannelSearchRoutes(router, {} as AgentChannelSearchService);
       registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);
       registerAgentProactiveRoutes(router, {} as AgentProactiveService);
       registerShadowDayResultRoutes(router, {} as ShadowDayResultService);
@@ -332,6 +344,7 @@ function apiApp() {
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
+      registerPersonalMcpConnectionRoutes(router, {} as WorkspaceMcpService);
       registerApiConnectionRoutes(router, {} as ApiConnectionService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
@@ -370,6 +383,11 @@ function apiApp() {
       registerAchievementRoutes(router, {} as AchievementRuleService);
       registerSessionAchievementRoutes(router, {} as SessionAchievementService);
       registerSlackSecretRoutes(router, {} as SlackSecretService);
+      registerSlackOverduePurgeRoutes(
+        router,
+        {} as AuthorizationPolicy,
+        {} as OverdueSlackUninstalls,
+      );
       registerGitHubAppRoutes(router, {} as GitHubAppService);
       registerGitHubRepositoryRoutes(router, {} as GitHubRepositoryService);
       registerGitHubSettingsRoutes(router, {} as GitHubSettingsService);
@@ -378,7 +396,11 @@ function apiApp() {
         {} as Parameters<typeof registerGitHubPackagesRoutes>[1],
       );
       registerAgentGitHubRoutes(router, {} as AgentGitHubService);
-      registerAgentWorkspaceMcpRoutes(router, {} as AgentWorkspaceMcpService);
+      registerAgentWorkspaceMcpRoutes(
+        router,
+        {} as AgentWorkspaceMcpService,
+        {} as WorkspaceMcpService,
+      );
       registerAgentPullRequestRoutes(router, {} as AgentPullRequestService);
       registerGitHubWorkRoutes(router, {} as GitHubWorkService);
       registerSessionAttributionRoutes(router, {} as SessionAttributionService);

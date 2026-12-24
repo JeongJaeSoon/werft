@@ -157,7 +157,11 @@ export function sessionStart(
         /** private_channel needs the channel's conversation as the parent. */
         shareScope?: "private" | "private_channel";
         parentConversationId?: ConversationId;
+        /** As `AcceptSessionInput.closedToGuests`. */
+        closedToGuests?: true;
         origin?: SessionInputOrigin;
+        /** As `AcceptSessionInput.readBefore`. */
+        readBefore?: unknown;
         traceContext?: string;
         task?: AcceptSessionTask;
         /** As `appendMessage`'s: channels already asked about as it came. */
@@ -394,11 +398,19 @@ export function sessionStart(
         ...(notRunnableReason === null ? {} : { notRunnableReason }),
         ...(preview
           ? { preview: true as const, shareScope: "private" as const }
-          : startShareOf(input, signedInPerson(actor))),
+          : startShareOf(
+              input,
+              signedInPerson(actor),
+              actor.actor?.userId ?? null,
+            )),
         ...(input.parentConversationId === undefined
           ? {}
           : { parentConversationId: input.parentConversationId }),
+        ...(input.closedToGuests && { closedToGuests: input.closedToGuests }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
+        ...(input.readBefore === undefined
+          ? {}
+          : { readBefore: input.readBefore }),
         ...(input.traceContext === undefined
           ? {}
           : { traceContext: input.traceContext }),

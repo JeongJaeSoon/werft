@@ -322,7 +322,17 @@ function Detail({
             <TableTime value={row.at} locale={locale} />,
           ),
           ...item("auditLog.column.actor", actor),
-          ...item("auditLog.column.target", targetLabel(t, row)),
+          ...item(
+            "auditLog.column.target",
+            <>
+              {targetLabel(t, row)}
+              {row.turn_id === undefined ? null : (
+                <Text as="span" variant="meta" className="block">
+                  {t("auditLog.turn", { turn: String(row.turn_id) })}
+                </Text>
+              )}
+            </>,
+          ),
           ...item(
             "auditLog.counted",
             row.counted &&

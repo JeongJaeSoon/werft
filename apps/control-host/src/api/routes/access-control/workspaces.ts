@@ -3,6 +3,8 @@ import {
   auditRetentionResponseSchema,
   auditSlackTextRequestSchema,
   auditSlackTextResponseSchema,
+  channelReadingRequestSchema,
+  channelReadingResponseSchema,
   personalMcpReviewRequestSchema,
   personalMcpReviewResponseSchema,
   publicWebReadRequestSchema,
@@ -21,6 +23,8 @@ import {
   type AuditChatTextSettingStore,
   type AuditRetentionStore,
   type AuthorizationPolicy,
+  type ChannelReadingSettingStore,
+  guestUse,
   NOT_FOUND,
   type PersonalMcpReviewSettingStore,
   type PublicWebReadSettingStore,
@@ -47,6 +51,7 @@ export interface WorkspaceRouteDeps {
   webFetchPreflight: WebFetchPreflightSettingStore;
   webSearch: WebSearchSettingStore;
   publicWebRead: PublicWebReadSettingStore;
+  channelReading: ChannelReadingSettingStore;
   personalMcpReview: PersonalMcpReviewSettingStore;
 }
 
@@ -213,6 +218,12 @@ export function registerWorkspaceRoutes(
       );
     }
     const body = await parseJsonBody(context, slackGuestRequestSchema);
+    if (body.slack_guest_enabled && !guestUse.open) {
+      throw new SessionServiceError(
+        "UNSUPPORTED_CAPABILITY",
+        "Slack guests cannot use agents in this version, so the setting cannot be turned on",
+      );
+    }
     if (
       !(await deps.slackGuests.setSlackGuestEnabled({
         workspaceId,
@@ -348,6 +359,48 @@ export function registerWorkspaceRoutes(
     }
     return jsonWithSchema(context, publicWebReadResponseSchema, {
       ...body,
+      receipt_id: receiptId,
+    });
+  });
+  apiRoute(router, "setChannelReading", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "workspace.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an admin can change how agents read Slack channels",
+        undefined,
+        { reason_code: decision.reason_code },
+      );
+    }
+    const setting = await parseJsonBody(context, channelReadingRequestSchema);
+    const receiptId = await deps.channelReading.setChannelReading({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      setting,
+    });
+    if (receiptId === null) {
+      throw NOT_FOUND();
+    }
+    return jsonWithSchema(context, channelReadingResponseSchema, {
+      ...setting,
       receipt_id: receiptId,
     });
   });

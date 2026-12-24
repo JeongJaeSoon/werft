@@ -197,6 +197,7 @@ async function page(
   options: {
     filter?: UsageSummaryFilter;
     sort?: "recent" | "slowest";
+    outcome?: "ok" | "failed" | "unknown";
     limit?: number;
     cursor?: string;
     viewer?: SessionViewer;
@@ -215,6 +216,7 @@ async function page(
       until: UNTIL,
       name: "Bash",
       sort: options.sort ?? "recent",
+      ...(options.outcome === undefined ? {} : { outcome: options.outcome }),
       limit: options.limit ?? 20,
       ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
       ownerId: OWNER,
@@ -388,6 +390,42 @@ describe("toolCallPage", () => {
       [300, 100],
       [null, null],
     ]);
+  });
+
+  test("outcome pages only the calls that ended so, still of the sessions the caller may read", async () => {
+    const mine = await session();
+    const hidden = await session({ createdBy: OTHER, share: "private" });
+    const calls: [string, string, boolean | null][] = [
+      [mine, "tu-ok", false],
+      [mine, "tu-fail-1", true],
+      [hidden, "tu-hidden", true],
+      [mine, "tu-odd", null],
+      [mine, "tu-fail-2", true],
+    ];
+    for (const [index, [id, call, isError]] of calls.entries()) {
+      await use(id, call, at(index * 100));
+      await result(
+        id,
+        { tool_call_id: call, is_error: isError },
+        at(index * 100 + 10 * (index + 1)),
+      );
+    }
+    const listed = async (options: Parameters<typeof page>[0]) => {
+      const { calls: rows, nextCursor } = await page(options);
+      return { ms: rows.map((row) => row.durationMs), nextCursor };
+    };
+    expect((await listed({ outcome: "failed" })).ms).toEqual([50, 20]);
+    expect((await listed({ outcome: "ok" })).ms).toEqual([10]);
+    expect((await listed({ outcome: "unknown" })).ms).toEqual([40]);
+    const first = await listed({ outcome: "failed", limit: 1 });
+    expect(first.ms).toEqual([50]);
+    expect(
+      await listed({
+        outcome: "failed",
+        limit: 1,
+        cursor: first.nextCursor ?? "",
+      }),
+    ).toEqual({ ms: [20], nextCursor: null });
   });
 
   test("a cursor from the other sort, or no cursor at all, is refused", async () => {

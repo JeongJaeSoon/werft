@@ -44,7 +44,7 @@ function State({ on }: { readonly on: boolean }) {
   const { t } = useI18n();
   return (
     <StatusText status={on ? "done" : "idle"} aria-hidden="true">
-      {t(on ? "workspace.guestOn" : "workspace.guestOff")}
+      {t(on ? "workspace.switchOn" : "workspace.switchOff")}
     </StatusText>
   );
 }

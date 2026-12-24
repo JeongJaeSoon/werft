@@ -156,6 +156,7 @@ export const SESSION_SKELETON = {
   workspace_reclaim_workspace_id: "keep",
   workspace_reclaim_claimed_at: "keep",
   workspace_reclaimed_at: "keep",
+  workspace_stamp: NULLED,
   workspace_retained_until: "keep",
   dormant_since: "keep",
   checkpoint_collection_settled_at: "keep",
@@ -175,6 +176,7 @@ export const SESSION_SKELETON = {
   takeover_required_at: "keep",
   agent_release_id: "keep",
   preview: "keep",
+  closed_to_guests: "keep",
   runtime_spec: NULLED,
   spec_source: NULLED,
   spec_source_digest: NULLED,
@@ -224,6 +226,7 @@ export const SESSION_SKELETON = {
   task_closing: "keep",
   task_closed_reason: "keep",
   task_closed_at: "keep",
+  closed_unfinished: "keep",
 } as const satisfies Record<string, Left>;
 
 /**
@@ -259,6 +262,7 @@ export const TURN_SKELETON = {
   caller_channel: NULLED,
   caller_limit_digest: NULLED,
   sources: NULLED,
+  text_authors: NULLED,
   memory_access: "keep",
   // A purged session takes no next turn to compare it with.
   agents_md_digest: NULLED,
@@ -298,6 +302,7 @@ export const DENIED_REQUEST_SKELETON = {
   answer_sequence: "keep",
   answer_receipt_id: "keep",
   answered_by: NULLED,
+  answered_by_kind: "keep",
   answer_surface: "keep",
   answer_decision_id: "keep",
   session_allow_subject: NULLED,

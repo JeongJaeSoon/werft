@@ -11,9 +11,11 @@ Model usage is controlled at two layers: **Session rules** limit the cost and to
 | --- | --- | --- |
 | Agent monthly budget | **Manage agents** › agent name › **Settings** › **Monthly budget** (`/agents/<agent id>?tab=settings`) | Admins set it; admins and the agent's admins can view it |
 | Session rules | **Workspace settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Admins only |
-| Execution queue | **Usage** › **Overview** (`/operations`) | Admins with whole-installation usage access only |
-| Usage | **Usage** › **Usage** (`/operations/usage`) | Members see their own; admins see whole installation too |
-| Active limits | **Usage** › **Limits** (`/operations/limits`) | Members see their sessions; admins see whole installation |
+| Cost | **Usage** › **Cost** (`/operations/usage`) | Members see their own; admins see whole installation too |
+| What runs and waits now | **Usage** › **Running now** (`/operations`) | Seats and the line are for admins only |
+| Tool calls | **Usage** › **Tool activity** (`/operations/tools`) | Members see their own; admins see whole installation too |
+| Every agent's budget | **Usage** › **Agent budgets** (`/operations/limits`) | Admins only. Anyone else who opens the address goes to **Cost** |
+| The most one of my sessions may use | **Usage** › **Cost** › the foot of **My usage** | Everyone |
 
 Only admins see the workspace settings. The sidebar lists them in the groups **Organization**, **Connections & tools** and **System**. On a phone the same three groups open under **More** › **Workspace settings** (`/more/settings`), and the **Back to Admin** row at the foot leads back to More. The back button of a settings page returns to that list. From 768 px wide, opening `/more/settings` moves on to the first settings page. Everyone manages their language, linked accounts, signed-in devices and personal API keys under **My account** (`/account`) in the account menu.
 
@@ -31,6 +33,8 @@ All of the agent's model calls count against its budget. Months follow the **Bud
 | 100% | Everything, until the 1st of next month or until an admin raises the budget |
 
 A call is also refused before 100% when its highest expected cost is more than what is left of the budget. Members and the agent's admins are then told, "Ask a workspace admin to raise its monthly budget." In the console, only admins and the agent's own admins see the expected cost and what is left. Admins also get a **Change the budget** link, and the agent's admins a **View the budget** link. Slack threads never name the amounts.
+
+When the agent cannot answer because its budget is short or used up, Slack gives the reason only to a member asking in a DM or in a channel your organization alone uses. A guest, a person of another organization, and anyone in a channel that is shared with another organization or whose sharing is not confirmed, sees only "I can't answer right now. Please tell whoever manages this agent." A line only a workspace admin reads (one shown to them alone, or a DM) links to the page that sets the budget. An installation with no address of its own sends it without the link.
 
 ### Set the budget
 
@@ -105,24 +109,25 @@ A response server is the program that writes an agent's answers in Slack channel
 
 When no response server has been there for over two minutes (a server that died without saying so counts as there for 200 seconds after its last request, so about 3 minutes 20 seconds) and an agent answers when called, the **Overview** and **Usage** pages and this screen name those agents and count the minutes. On an install that never had a server they say so without a count. It takes the permission to manage installation settings (workspace admins).
 
-## Read execution queue and usage
+## See what runs now and what was used
 
-### Execution queue
+### Running now
 
-The **Execution queue · last hour** card on **Usage > Overview** counts turns that started and finished in the last hour across the installation (admins with whole-installation usage access only). If no turn ran, both metrics show **Not measurable**.
+**Usage > Running now** starts with the number of sessions in progress, waiting for an answer and idle. Admins see the whole installation. Other members see the sessions they can view. Only admins with whole-installation usage access see the cards below.
 
-| Metric | Meaning |
+| Card | What it shows |
 | --- | --- |
-| Turns finished | Number of turns that started and completed in the last hour |
-| Wait time p95 | 95th-percentile wait from joining the queue to starting execution |
+| Execution seats | Seats in use out of all seats, and a chart of the seats in use and the sessions in line, recorded every minute. Pick 1 hour or 24 hours, or read the values with **Show as a table**. Minutes when the scheduler did not run are blank |
+| The line | Sessions in line now, the longest line, work that ended in the last hour, how long 95% of the work waited, and what the seat count comes from |
+| Sessions holding a seat now | Each session with its agent, who requested it, how long it has held the seat, and its status. Sessions you cannot view are not listed. They still count in **Execution seats** and **Now, by agent**, so there can be fewer rows than those figures |
+| Storage | The size of the stored input and outputs |
+| Now, by agent | For each agent, the sessions in progress, waiting for an answer and idle, and the work in line. The line for a seat and the line for model calls are counted apart, each with its longest wait. Work started without an agent is one **No agent** row |
 
-**Execution queue over time** below charts per-minute waiting sessions and concurrent slots over the last 24 hours, with **Show as an hourly table** for tabular inspection (minutes when the scheduler did not run remain blank). For slot sizing and queueing rules, see [Capacity](/run-server/self-hosting/capacity).
+To add seats, see [Capacity](/run-server/self-hosting/capacity).
 
-Below it, **Waiting by agent · now** counts, by agent, the sessions waiting for a slot now and the model calls waiting in line while a model provider holds them back, with how many wait and the longest wait for each. The agent that has waited longest in either is at the top, and work started without an agent is grouped in one **No agent** row. Like the cards above, only admins with installation-wide usage access see it.
+### Cost
 
-### Usage
-
-On **Usage > Usage**, pick a date range (last 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
+On **Usage > Cost**, pick a date range (last 24 hours, or 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
 
 One agent's usage (the 30-day cost on **Manage agents**, `scope=agent`) is for admins, that agent's admins and the members of its managing team as it is now. Moving the agent to another team ends the old team's view at once and starts the new team's. How much each person used is for admins alone; an agent's admins do not see it either.
 
@@ -139,9 +144,23 @@ The **Totals for the period** card sums up the whole period in six tiles.
 
 The **Sessions** (bars), **Run time** and **Tokens** (lines) trend cards show the total and how it moved over the period. 7 and 30 days show one slot a day; 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days; its x-axis label is a range such as `11/13–11/19`, and only as many labels as fit the card are shown. Each slot's value is also in a table that screen readers read. If the trend cannot be read, only these three cards show the failure and **Try again**; the other cards stay.
 
-The page also shows **Cost per day**, **By agent**, **By model**, **Token mix**, **Who started it**, and **Cost per outcome** (task sessions + opening conversation cost divided by outcomes reached). Under the card grid, one line gives the scope, the period (UTC) and the counting rule: a session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call.
+A chart and a table split the cost by agent, model, person or team, whichever you pick. The other cards are:
 
-- **Models set to no cost by an admin**: Listed at the bottom when present (`admin_zeroed` in `GET /v1/usage/summary` and `GET /v1/sessions/{id}/usage`). Counts session calls only, excludes Slack mention/DM conversations, and is not split by connection.
+| Card | What it shows |
+| --- | --- |
+| Costliest sessions | The sessions started in the period, highest cost first. It lists only the sessions you may open and whose cost you may see. The cost runs from the start of the session to now. **At least** marks a session with unreported cost or with calls to a model without a price |
+| Who started it | Cost of the work people started, and of the work agents started on their own |
+| Worth a look | Calls to models without a price, and calls to models an admin set to $0, with the names of the models (**Whole installation** only) |
+| Seat hours by execution isolation level, Seat hours by team | How long sessions held execution seats. One seat used for an hour is one hour (**Whole installation** only) |
+| Most one session may use | The cost and tokens one session may use (**My usage** only) |
+
+Under the card grid, one line gives the scope, the period (UTC) and the counting rule: a session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call.
+
+The cost per merged pull request is on the [Achievements](/achievements) screen.
+
+- **Models set to $0**: read the calls and tokens of each model from `admin_zeroed` in `GET /v1/usage/summary` and `GET /v1/sessions/{id}/usage`. It counts session calls only, leaves out the conversation calls of Slack mentions and DMs, and is not split by connection.
+- **Costliest sessions**: also available from `GET /v1/usage/sessions`, with a web login only.
+- **Seat hours**: only admins can call `GET /v1/usage/seat-time`. Budgets do not count seat hours. Cleaning up a session removes its seat records too, so a period longer than the cleanup period reads lower than what was used.
 - **Preview sessions**: [Preview sessions](/agents/create) are excluded from `session_count` in `GET /v1/usage/outcomes` and `GET /v1/usage/achievements` while their cost remains in `cost_usd`, so session counts may be lower than in `GET /v1/usage/summary`.
 
 For API usage endpoints, see [Status and lifecycle](/sessions/lifecycle).

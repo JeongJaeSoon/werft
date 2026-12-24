@@ -35,6 +35,11 @@ export type EgressForwardAnswer =
       /** Public web read opened it: the proxy dials no cloud-internal address. */
       web_read?: true;
       /**
+       * The agent's API connections have keys for this address: each request
+       * is asked about, with the values of these headers.
+       */
+      connection?: { headers: string[] };
+      /**
        * The address's entries, when one names methods or paths: only to a
        * proxy that holds them, which judges each request by them.
        */
@@ -237,6 +242,8 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       client: EgressClientAddress;
       /** The proxy holds an entry's methods and paths. */
       entryRules: boolean;
+      /** The proxy asks about each request to an API connection's address. */
+      apiConnections?: boolean;
     }): Promise<EgressForwardOutcome> {
       const { tokenHash, port, client } = question;
       const host = forwardHostOf(question.host);
@@ -249,6 +256,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         host: host ?? question.host,
         port,
         entryRules: question.entryRules,
+        apiConnections: question.apiConnections === true,
       });
       if (found.outcome === "invalid_token" || found.outcome === "stale") {
         return stale;
@@ -284,7 +292,10 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       // nothing. Any other credential route keeps its address, as does a
       // model endpoint only a wildcard or public web read names.
       const own =
-        found.exact ?? (found.allowedBy === undefined ? found : undefined);
+        found.exact ??
+        (found.allowedBy === undefined && !found.connectionOnly
+          ? found
+          : undefined);
       const direct =
         own !== undefined &&
         (await deps.modelEndpoint(found.workspaceId, host, port));
@@ -346,6 +357,9 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           ...(judged.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ
             ? { web_read: true as const }
             : {}),
+          ...(found.connectionHeaders === undefined
+            ? {}
+            : { connection: { headers: found.connectionHeaders } }),
           // `find` names rules only to a proxy that said it holds them.
           ...(judged.rules === undefined
             ? {}

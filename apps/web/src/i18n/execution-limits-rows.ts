@@ -85,6 +85,12 @@ export const ko = {
   "limits.conversationTurns.unknown":
     "아직 모릅니다. 응답 서버가 일을 받아 가기 시작하면 보입니다.",
   "limits.conversationTurns.reportedAt": "{at}에 마지막으로 알린 값입니다.",
+  "limits.workspaceReuse.title": "남은 작업 디스크 그대로 쓰기",
+  "limits.workspaceReuse.hint":
+    "다시 일할 때 디스크가 저장본과 같으면 되살리지 않고 이어서 씁니다.",
+  "limits.workspaceReuse.detail":
+    "저장하면 10초 안에 다음 작업자부터 적용됩니다.",
+  "limits.workspaceReuse.refused": "작업 디스크를 그대로 쓰지 않습니다.",
   "limits.stopped.title": "멈춘 세션의 작업 공간 보관",
   "limits.stopped.hint":
     "지나면 삭제하고, 다시 시작하면 저장본에서 되살립니다.",
@@ -333,6 +339,12 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.conversationTurns.unknown":
     "Not known yet. It shows once a response server starts taking work.",
   "limits.conversationTurns.reportedAt": "Last reported {at}.",
+  "limits.workspaceReuse.title": "Reuse the disk left from before",
+  "limits.workspaceReuse.hint":
+    "A disk that still matches its saved copy is used as it is, not restored.",
+  "limits.workspaceReuse.detail":
+    "A save applies within 10 seconds, from the next worker on.",
+  "limits.workspaceReuse.refused": "no work disk is reused.",
   "limits.stopped.title": "Keep a stopped session's workspace",
   "limits.stopped.hint": "Then it is cleared, and a restart restores it.",
   "limits.stopped.detail":
@@ -580,6 +592,12 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.conversationTurns.unknown":
     "まだわかりません。応答サーバーが仕事を受け取り始めると表示されます。",
   "limits.conversationTurns.reportedAt": "{at} に最後に報告された値です。",
+  "limits.workspaceReuse.title": "残っている作業ディスクをそのまま使う",
+  "limits.workspaceReuse.hint":
+    "ディスクが保存データと同じなら、復元せずに続きを行います。",
+  "limits.workspaceReuse.detail":
+    "保存すると 10 秒以内に次の worker から適用されます。",
+  "limits.workspaceReuse.refused": "作業ディスクは再利用しません。",
   "limits.stopped.title": "停止したセッションの作業領域の保持",
   "limits.stopped.hint": "過ぎると削除し、再開時に復元します。",
   "limits.stopped.detail":

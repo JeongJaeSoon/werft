@@ -1,4 +1,4 @@
-import { Badge, EmptyState, Skeleton, Text } from "@werft-ai/ui";
+import { Badge, EmptyState, Skeleton, TableTime, Text } from "@werft-ai/ui";
 import type { JSX } from "react";
 
 import { useWerft } from "../../provider.tsx";
@@ -9,10 +9,10 @@ import { useOperationsMessages } from "./use-messages.ts";
 const OUTCOME_BADGE = { ok: "green", failed: "red", unknown: "gray" } as const;
 
 export interface ToolCallsProps {
-  /** GET /v1/usage/tools/{name}/calls `calls`; undefined while read. */
+  /** `GET /v1/usage/tools/{name}/calls` `calls`; undefined while it is read. */
   readonly calls: readonly UsageToolCall[] | undefined;
-  /** The zone the call times are read in; the viewer's by default. */
-  readonly timeZone?: string | undefined;
+  /** Only the failed calls were asked for, so none means none failed. */
+  readonly failedOnly?: boolean | undefined;
   /** Placeholder rows while `calls` is read; the host says it is loading. */
   readonly loadingRows?: number | undefined;
   readonly messages?: Partial<ToolCallsMessages> | undefined;
@@ -22,24 +22,18 @@ const ROW =
   "grid min-h-10 grid-cols-[1fr_auto_72px] items-center gap-3 border-b last:border-b-0";
 
 /**
- * One tool's latest calls in the sessions the viewer may read: the session,
- * agent and time, how long it took and how it ended. The note says the totals
- * hold more, to everyone alike. An unknown outcome is never drawn as success.
+ * One tool's calls in the sessions the viewer may read: the session, agent
+ * and time, how long it took and how it ended. The note says the totals hold
+ * more, to everyone alike. An unknown outcome is never drawn as success.
  */
 export function ToolCalls({
   calls,
-  timeZone,
+  failedOnly = false,
   loadingRows = 3,
   messages: override,
 }: ToolCallsProps): JSX.Element {
   const { messages, format } = useOperationsMessages("toolCalls", override);
   const { locale, renderLink } = useWerft();
-  const time = new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZone,
-  });
   return (
     <div data-slot="tool-calls">
       <Text variant="meta" className="-mt-1 mb-2 leading-4">
@@ -69,7 +63,7 @@ export function ToolCalls({
           ))}
         </ul>
       ) : calls.length === 0 ? (
-        <EmptyState title={messages.empty} />
+        <EmptyState title={failedOnly ? messages.noFailed : messages.empty} />
       ) : (
         <ul className="m-0 list-none p-0">
           {calls.map((call) => (
@@ -83,7 +77,7 @@ export function ToolCalls({
                 })}
                 <Text as="span" variant="meta" className="leading-4">
                   {call.agent === null ? "" : `${call.agent} · `}
-                  {time.format(new Date(call.occurred_at))}
+                  <TableTime value={call.occurred_at} locale={locale} />
                 </Text>
               </span>
               <span className="text-subtle-foreground tabular-nums">

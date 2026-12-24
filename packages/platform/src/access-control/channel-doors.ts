@@ -4,6 +4,7 @@ import type {
   PrivateChannelPlace,
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
+import { personInPlace } from "../surface/ports/person-in-place.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import type { GuestStanding } from "./guest-standing.ts";
 import type { IdentityReading } from "./policy.ts";
@@ -73,19 +74,30 @@ export function createChannelDoors(deps: {
         if (!(await allowed(place))) return false;
         if (fromChannel(place)) return true;
         if (members === undefined) return false;
-        const question = {
-          workspaceId,
-          agentId: place.agentId.toLowerCase(),
-          channelId: place.channelId,
-          userId,
-        };
-        if (mode === "inline") return await members.isMember(question);
-        const answer = await members.cachedMembership(question);
+        const answer = await personInPlace<boolean | "pending">(
+          {
+            membership: async (asked) => {
+              if (mode === "inline") return members.isMember(asked);
+              const cached = await members.cachedMembership(asked);
+              return cached === "pending" ? cached : cached === "member";
+            },
+          },
+          {
+            workspaceId,
+            agentId: place.agentId.toLowerCase(),
+            place: {
+              kind: "channel",
+              channelId: place.channelId,
+              private: true,
+            },
+            person: { kind: "user", id: userId },
+          },
+        );
         if (answer === "pending") {
           found.pending = true;
           found.waiting.push(place.conversationId);
         }
-        return answer === "member";
+        return answer === true;
       } catch (error) {
         if (deps.storageUnavailable?.(error)) throw error;
         logger?.warn("Private channel access unconfirmed; hidden", {

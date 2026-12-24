@@ -11,10 +11,11 @@ import { errorTypeOf } from "./provider-line-hold.ts";
  * (errorTypeOf), which alone tells a 503's load from a failure. Headers,
  * because the reports' bodies are strict and an API from before ignores a
  * header it does not know. The API decides what counts; the proxy only
- * passes them on.
+ * passes them on. `"unsent"`: nothing of the call went to the provider, so
+ * the API ends it and takes nothing for a word on its key or its line.
  */
 export function providerStatusHeaders(
-  provider: Response | undefined,
+  provider: Response | "unsent" | undefined,
   askedAgain = 0,
   firstHeaderMs?: number,
 ): Record<string, string> {
@@ -23,6 +24,7 @@ export function providerStatusHeaders(
       ? {}
       : { "x-werft-first-header-ms": String(firstHeaderMs) };
   if (provider === undefined) return timed;
+  if (provider === "unsent") return { "x-werft-provider-status": provider };
   const retryAfter = provider.headers.get("retry-after");
   const gives = provider.headers.get("anthropic-ratelimit-input-tokens-limit");
   const errorType = errorTypeOf(provider);

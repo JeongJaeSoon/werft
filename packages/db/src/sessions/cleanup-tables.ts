@@ -40,12 +40,15 @@ export const SESSION_TABLES_ON_PURGE = {
   conversation_turns: "keep",
   // An audit of what the session reached; never deleted (no code removes audit rows).
   egress_accesses: "keep",
+  egress_requests: "keep",
   // A refusal is a record of what the session tried; never deleted (no code
   // removes audit rows, the workspace's audit retention only sets a listing window).
   egress_denials: "keep",
   events: "purge",
   executions: "purge",
   github_workflow_dispatches: "keep",
+  // What set the agent moving, with no text; its turn is kept too.
+  inbound_events: "keep",
   // Operator notice: its session ids are a JSON array, not a key.
   // What was decided for the session, with the launch it was used for named
   // by id alone: the launch row goes with the purge, the plan stays.
@@ -61,6 +64,8 @@ export const SESSION_TABLES_ON_PURGE = {
   memory_mounts: "purge",
   memory_promotions: "keep",
   memory_revisions: "keep",
+  // No text; kept as long as provider_usage, which holds the same calls' cost.
+  model_calls: "keep",
   no_approver_notices: "purge",
   // But for a denied permission request, which stays emptied: the metrics
   // count its call as denied by it.

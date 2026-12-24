@@ -13,6 +13,7 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { TeamActor } from "../access-control/ports/team-store.ts";
+import { viewerOf } from "../sessions/index.ts";
 import type { AchievementJudgmentStore } from "./achievement-judgment-store.ts";
 import {
   type JudgeConnections,
@@ -70,7 +71,11 @@ export function createSessionAchievementService(deps: {
         kind: "session",
         id: sessionId,
       });
-      const listed = await deps.store.list(caller.ownerId, sessionId);
+      const listed = await deps.store.list(
+        caller.ownerId,
+        sessionId,
+        viewerOf(caller),
+      );
       if (listed === null) {
         throw NOT_FOUND();
       }

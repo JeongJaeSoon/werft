@@ -1,12 +1,12 @@
 # 표 주인
 
-`packages/db/src/schema.ts`의 표마다 주인 폴더를 하나 적습니다. 주인은 `packages/db/src`의 도메인 폴더이고, 비고 칸의 첫 낱말은 그 폴더가 속한 모듈입니다([모듈 지도](modules.md)).
+표의 주인은 그 표를 선언한 폴더입니다. 표는 `packages/db/src`의 도메인 폴더에 있는 `schema.ts`나 `schema-<무엇>.ts`에 선언하고, `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 합니다. 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
 
 - 표에 쓰는 것(insert, update, delete, `MERGE INTO`·`TRUNCATE`·`LOCK TABLE`, `FOR UPDATE`·`FOR NO KEY UPDATE` 잠금)은 주인 폴더만 합니다.
 - 주인이 아닌 폴더가 표를 읽어야 하면, 주인 폴더의 `index.ts`가 내는 함수를 부릅니다.
-- `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞춥니다. 주인이 아닌 폴더의 쓰기와 읽기는 시험이 찾지 않고 리뷰가 봅니다.
-- 표를 더하는 PR은 같은 PR에서 이 표에 줄을 더합니다.
-- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-approval-spends.ts`·`schema-audit-exports.ts`·`schema-cleanups.ts`·`schema-forks.ts`·`schema-scheduler-totals.ts`·`schema-turn-settled-totals.ts`로, `conversations`는 `schema.ts`·`schema-follow-ups.ts`·`schema-runtime-tokens.ts`로, `extensions`는 `skills`·`bundles`·`mcp`·`api-connections` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
+- `tests/module-map.test.ts`의 M6이 주인이 아닌 곳의 쓰기를 찾습니다. 지금 있는 것은 `tests/table-writes.baseline.ts`에 까닭과 함께 있고, 그 목록은 줄기만 합니다. 잠금과 읽기, trigger와 DB 함수의 쓰기는 시험이 찾지 않고 리뷰가 봅니다.
+- 아래 표는 선언한 폴더를 읽기 쉽게 옮긴 것이고, M5가 둘을 맞춥니다. 새 표는 주인 말고 적을 말이 있을 때만 줄을 더합니다. 비고 칸의 첫 낱말은 그 폴더가 속한 모듈입니다([모듈 지도](modules.md)).
+- 새 표는 `packages/db/src/migration-safety.ts`의 `GROWING_TABLES`(쓸수록 자라는 표)나 `SMALL_TABLES`(작게 머무는 표, 까닭별)에 더합니다. 나누지 않은 표가 있으면 시험이 실패합니다.
 
 주인은 지금 그 표에 가장 많이 쓰는 폴더로 정했습니다. 설계가 다른 주인을 정한 표와, 아무 폴더도 쓰지 않는 표(trigger가 쓰거나 이전 기능의 표)는 비고에 그 까닭을 적었습니다.
 
@@ -37,6 +37,7 @@
 | `memberships` | `access-control` | Musterrolle |
 | `password_resets` | `access-control` | Musterrolle |
 | `session_share_targets` | `access-control` | Musterrolle |
+| `session_shares` | `access-control` | Musterrolle |
 | `setup_links` | `access-control` | Musterrolle |
 | `user_photos` | `access-control` | Musterrolle. 로그인한 바깥 계정이 준 사람의 사진. 사람마다 하나이고, 그 계정의 연결을 끊으면 지운다 |
 | `users` | `access-control` | Musterrolle |
@@ -71,6 +72,7 @@
 | `conversation_runtime_reports` | `conversations` | Wache |
 | `conversation_runtime_tokens` | `conversations` | Wache. 대화 runtime이 turn을 받을 때 내미는 토큰. 원문은 두지 않고 해시만 둔다. api가 뜰 때 자기 env의 값을 `default` 자리의 `env` 토큰으로 올리고, env에서 빠진 `env` 토큰은 거둔다 |
 | `conversation_topics` | `conversations` | Wache |
+| `conversation_turn_channel_reads` | `conversations` | Wache. 턴이 읽은 다른 채널과 방법, 기간, 개수, 못 읽은 까닭만 적는다. 읽은 글, 쓴 사람, 글의 자리는 없다. 볼 수 없는 채널이라 거절한 줄에는 채널도 적지 않는다. 턴이 지워지면 같이 지워진다 |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |
 | `conversation_turn_repository_reads` | `conversations` | Wache. 에이전트가 스스로 도는 턴이 읽은 저장소 위치(저장소, 종류, 경로나 번호, commit)만 적고 읽은 내용도 요약도 없다. 턴이 지워지면 같이 지워진다 |
@@ -122,6 +124,7 @@
 | `budget_limits` | `limits` | Kiel |
 | `budget_reservations` | `limits` | Kiel |
 | `conversation_calls` | `limits` | Kiel |
+| `model_calls` | `limits` | Kiel. 모델 호출 시도마다 한 줄로 결과와 걸린 시간을 적는다. 돈의 셈은 이 표를 읽지 않는다. 물음과 답, 오류 글은 없고, 지우지 않는다 |
 | `provider_call_line` | `limits` | Kiel |
 | `provider_exchanges` | `limits` | Kiel |
 | `provider_line_outs` | `limits` | Kiel. 서 있는 모델 호출 줄이 둘째 등급 호출을 내보낼 때마다 그 줄의 주인 키로 한 줄. 1분 지난 줄은 그 줄이 다음에 낡은 줄을 지울 때 지운다 |
@@ -142,9 +145,11 @@
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
+| `look_around_channels` | `routines` | Wache. 둘러보기 회차가 볼 채널마다 한 줄: 읽었는지, 못 읽은 까닭, 글의 개수. 읽은 글은 없다. 에이전트가 자기 말로 정리한 몇 줄은 회차의 세션에 넘기거나 회차가 끝날 때 비운다. 회차가 지워지면 같이 지워진다 |
 | `routine_proposals` | `routines` | Wache. 사람이 Slack 채널에서 청한 routine의 초안 카드. 모델이 읽은 초안만 두고 스레드 글은 없다. 누가 [시작]을 누르면 routine을 만들고 `started`, 기한이 지나면 `expired`. 제안한 turn이 지워지면 같이 지워진다 |
 | `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다 |
 | `routines` | `routines` | Wache. 정해진 시간 실행. 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
+| `launch_plans` | `scheduler` | Kiel. 줄에 선 세션에 작업자를 띄울지 멈출지, 띄우면 어느 런타임인지 정한 줄. 지우지 않고, 쓰인 launch와 새 계획이 대신한 때만 한 번씩 채운다(trigger). 세션 정리 뒤에도 남는다 |
 | `secret_values` | `secrets` | Kiel |
 | `achievement_categories` | `sessions` | Kiel |
 | `achievement_judgment_exchanges` | `sessions` | Kiel. proxy가 연 판정 호출. 보고나 추정 정산이 지운다 |
@@ -174,6 +179,7 @@
 | `egress_bundles` | `sessions` | Kiel. 이름 붙은 주소 묶음. 붙인 곳이 없으면 아무것도 열지 않는다. 콘솔의 옛 꼴 행은 "default"(워크스페이스 전체)와 "agent:<에이전트 id>" 묶음에 든다(`sessions/egress-destinations.ts`) |
 | `egress_cas` | `sessions` | Kiel. 풀어 보는 HTTPS에 쓰는 설치의 인증 기관(CA). 서명하는 것 하나(`current`), 넘겨받을 것 하나(`next`), 물러난 것(`retired`, 공개 인증서만 24시간). 개인키는 master key로 봉해 두고, 봉한 키 칸은 `sessions/egress-ca.ts`만 읽는다 |
 | `egress_denials` | `sessions` | Kiel |
+| `egress_requests` | `extensions` | Takelage. API 연결 주소로 나간 요청 한 줄씩: 세션, turn, 연결, 어느 단위의 키, method, 주소, query 값을 가린 경로. 키 값은 두지 않는다. 세션 정리 뒤에도 남는다 |
 | `events` | `sessions` | Kiel |
 | `executions` | `sessions` | Kiel |
 | `execution_queue_samples` | `sessions` | Kiel. scheduler pass가 분마다 한 줄 쓰고 하루 지난 줄을 지운다(`sessions/queue-samples.ts`) |
@@ -181,7 +187,6 @@
 | `idempotency_keys` | `sessions` | Kiel |
 | `installation_component_addresses` | `sessions` | Kiel |
 | `installation_config` | `sessions` | Kiel |
-| `launch_plans` | `sessions` | Kiel. 줄에 선 세션에 작업자를 띄울지 멈출지, 띄우면 어느 런타임인지 정한 줄. 지우지 않고, 쓰인 launch와 새 계획이 대신한 때만 한 번씩 채운다(trigger). 세션 정리 뒤에도 남는다 |
 | `neutral_field_progress` | `sessions` | Kiel |
 | `no_approver_notices` | `sessions` | Kiel |
 | `outcome_refresh_quotas` | `sessions` | Kiel |
@@ -203,7 +208,6 @@
 | `session_repository_attachments` | `sessions` | Kiel |
 | `session_repository_commands` | `sessions` | Kiel |
 | `session_repository_pins` | `sessions` | Kiel |
-| `session_shares` | `sessions` | Kiel |
 | `session_stops` | `sessions` | Kiel |
 | `session_title_requests` | `sessions` | Kiel |
 | `sessions` | `sessions` | Kiel |
@@ -233,7 +237,7 @@
 | `session_links` | `surface` | Wache |
 | `slack_apps` | `surface` | Wache |
 | `slack_channel_kind_checks` | `surface` | Wache. 매일 채널 종류 확인이 채널마다 마지막으로 본 시각. 가장 오래 안 본 채널부터 돌게 한다 |
-| `slack_channel_lifecycle` | `surface` | Wache. Slack 채널 연결의 상태. 지금은 access-control이 쓴다 |
+| `slack_channel_lifecycle` | `surface` | Wache. Slack 채널 연결의 상태 |
 | `slack_channel_member_cache` | `surface` | Wache |
 | `slack_config_tokens` | `surface` | Wache |
 | `slack_inbound_events` | `surface` | Wache |
@@ -243,6 +247,7 @@
 | `slack_outbox_rate_blocks` | `surface` | Wache |
 | `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다. 설치를 폐기하면 지우고, 연결된 계정의 guest 줄만 남긴다 |
 | `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
+| `slack_post_authors` | `surface` | Wache. Werft가 읽은 Slack 글마다 글쓴이의 종류와 id. 이름과 본문은 두지 않는다. 글을 읽을 때 근거와 같은 트랜잭션에서 쓰고, 글을 가리키는 것이 없으면 지운다 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_uninstall_purges` | `surface` | Wache. 앱을 지운 설치의 Slack 유래 내용 삭제 예약이자 무엇을 언제 지웠는지의 기록. 지우지 않는다 |
@@ -254,5 +259,6 @@
 | `provider_usage_totals` | `usage` | 걸침. trigger가 쓴다(세션 데이터 집계) |
 | `session_model_usage` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
 | `session_pre_metering_cost` | `usage` | 걸침. trigger가 쓴다(사용량 집계) |
-| `agent_waits` | `waits` | Wache. 에이전트가 "이 일이 생기면 이어서 할게요"를 건 한 줄. 걸 때부터 끝날 때까지 한 줄이고, 깨어나 다시 걸어도 같은 줄이다. 자리(세션, 또는 대화 스레드와 건 턴)와 대상(PR 체크·리뷰·머지, Slack 스레드 답장)이 같은 열린 줄은 하나이고 다시 걸면 바뀐다. 메모는 열려 있는 동안만 남는다. 세션 정리에서 남긴다 |
+| `inbound_events` | `inbound` | Wache. 바깥에서 에이전트로 온 일(GitHub를 읽어 본 것, 기다리기에 닿은 Slack 스레드 답장)과 그 결말 한 줄. 글은 담지 않는다. 지우지 않고, 결말 칸만 한 번 고친다. 세션 정리에서 남긴다 |
+| `agent_waits` | `waits` | Wache. 에이전트가 "이 일이 생기면 이어서 할게요"를 건 한 줄. 걸 때부터 끝날 때까지 한 줄이고, 깨어나 다시 걸어도 같은 줄이다. 자리(세션 또는 대화 스레드. 둘 다 마지막으로 건 턴을 함께 적는다)와 대상(PR 체크·리뷰·머지, Slack 스레드 답장)이 같은 열린 줄은 하나이고 다시 걸면 바뀐다. 메모는 열려 있는 동안만 남는다. 세션 정리에서 남긴다 |
 <!-- table-owners:end -->

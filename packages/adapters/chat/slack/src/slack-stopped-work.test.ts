@@ -127,7 +127,7 @@ describe("the replies a turn carries for reference", () => {
         ts: "100.000110",
         body: "<@U0AGENT> again?",
         slackUserId: "U0REVIEW",
-        bot: true,
+        botId: "B1",
       },
     ]);
     // A person's mention still had its own answer.
@@ -319,7 +319,7 @@ describe("the line of work paused for heavy token use (T14)", () => {
         slackNoticeText(locale, { message: "workPausedOverBudget" }),
       ),
     ).toEqual([
-      "관리자가 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 관리자에게 한도를 올려 달라고 해 주세요.",
+      "어드민이 정한 이 작업의 한도에 닿아 이어 갈 수 없어요. 어드민에게 한도를 올려 달라고 해 주세요.",
       "This work has reached the limit an admin set, so it can't continue. Ask an admin to raise the limit.",
       "管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。",
     ]);

@@ -64,7 +64,7 @@ worker 専用ノードグループ（`worker.nodeSelector`、`worker.tolerations
 | **4608（現在）** | **6** |
 | 6144 | 5 |
 
-CPU も同じ式で数えます（`worker.cpus`、既定 1）。通常はメモリが先に埋まります。セッションごとに workspace PVC（`worker.workspace.quotaMb`、既定 4096MiB）も一つ付きます。復元した transcript（最大 512MiB）は作業ツリー、git objects、restore spool とともにこの中へ収まる必要があります。
+CPU も同じ式で数えます（`worker.cpus`、既定 1）。通常はメモリが先に埋まります。セッションごとに workspace PVC（`worker.workspace.quotaMb`、既定 4096MiB）も一つ付きます。復元した transcript（最大 512MiB）は作業ツリー、git objects、restore spool とともにこの中へ収まる必要があります。残った workspace をそのまま使っても（`workspace_reuse`）、PVC の数・サイズ・寿命は増えません。git が無視するファイルは空にされないため、再起動後も quota に数えられます。
 
 local Docker 実行基盤では、一台のメモリを `EXECUTION_SLOT_LIMIT`（既定 10）個の worker で分け合います。上限は cgroup の制限であり予約ではないため、同時に使い切らなければ合計が超過していても動作します。それでも slot 数 × 4608MiB がマシンのメモリを大幅に超えれば OOM が起きます。
 

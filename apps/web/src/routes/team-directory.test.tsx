@@ -347,7 +347,7 @@ describe("the team page", () => {
     expect(agentLink.getAttribute("href")).toBe(
       `/agents/${AGENTS[0]?.id ?? ""}`,
     );
-    expect(said(agentLink.closest("li") as Element)).toBe("리뷰 도우미초안");
+    expect(said(agentLink.closest("li") as Element)).toBe("리뷰 도우미게시 전");
   });
 
   test("an agent list that fails to load is not read as no agents", async () => {

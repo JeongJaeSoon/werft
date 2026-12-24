@@ -140,7 +140,6 @@ export const API_ERROR_DEFINITIONS: Readonly<
   // The worker gateway's: the caller's attempt is no longer the current one.
   STALE_EPOCH: row("conflict", 409),
   STORAGE_LIMIT_EXCEEDED: row("invalid_request", 413),
-  TAKEOVER_REQUIRED: row("conflict", 409),
   TEAM_MANAGES_AGENTS: row("conflict", 409),
   TURN_NOT_STARTED: row("conflict", 409),
   UNAUTHORIZED: row("unauthenticated", 401),

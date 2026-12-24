@@ -46,6 +46,8 @@ function itemOf(
       thread_ts: row.thread.threadTs,
       url: slackMessageUrl(row.thread.channelId, row.thread.threadTs),
     },
+    looked_at: row.lookedAt.map(({ id, name }) => ({ channel_id: id, name })),
+    ...(row.unpostedReason && { unposted_reason: row.unpostedReason }),
     // Stays for a console older than this server.
     withheld: false,
   };
@@ -64,14 +66,14 @@ export function createTaskProposalListService(deps: {
   proposals: Pick<TaskProposalStore, "openAgentIds" | "openPage" | "skip">;
 }) {
   /** The person and what they may see, among the agents of their list. */
-  async function reader(caller: Caller, agentId?: string) {
+  async function reader(caller: Caller, agentId?: string, unposted = false) {
     const person = {
       workspaceId: caller.ownerId,
       userId: signedInPerson(caller),
     };
     const agentIds =
       agentId === undefined
-        ? await deps.proposals.openAgentIds(person)
+        ? await deps.proposals.openAgentIds({ ...person, unposted })
         : [agentId];
     const viewer = await conversationViewerFor(
       deps.authorization,
@@ -86,8 +88,10 @@ export function createTaskProposalListService(deps: {
       caller: Caller,
       query: ListTaskProposalsQuery,
     ): Promise<ListTaskProposalsResponse> {
+      const unposted = query.unposted === "true";
       const page = await deps.proposals.openPage({
-        ...(await reader(caller, query.agent_id)),
+        ...(await reader(caller, query.agent_id, unposted)),
+        unposted,
         ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         ...(query.routine_id === undefined

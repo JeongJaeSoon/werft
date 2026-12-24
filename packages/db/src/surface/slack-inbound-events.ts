@@ -50,12 +50,29 @@ const installationStatusOf = sql<SurfaceInboundClaim["installationStatus"]>`(
     AND i.team_id = slack_inbound_events.team_id
 )`;
 
-// Channel order, the claim's ORDER BY and its head-of-lane test alike;
-// event_time is Slack's, in whole seconds.
+// A Slack message's own time, to the microsecond.
+const MESSAGE_TS = /^[0-9]+[.][0-9]+$/;
+
+// Channel order, the claim's ORDER BY and its head-of-lane test alike.
+// event_time is Slack's, in whole seconds: within one, messages go as they
+// were written, whichever Slack delivered first; an event with no message
+// goes by when it arrived.
 const order = (alias: string) =>
   sql.raw(
-    `(COALESCE(${alias}.event_time, ${alias}.received_at), ${alias}.received_at, ${alias}.id)`,
+    `(COALESCE(${alias}.event_time, ${alias}.received_at),
+      COALESCE(CASE WHEN ${alias}.payload->'event'->>'ts' ~ '${MESSAGE_TS.source}'
+        THEN (${alias}.payload->'event'->>'ts')::numeric END,
+        EXTRACT(EPOCH FROM ${alias}.received_at)),
+      ${alias}.received_at, ${alias}.id)`,
   );
+
+/** `order`'s second key, for the rows a claim hands out. */
+function writtenAt(row: { payload: unknown; receivedAt: Date }): number {
+  const ts = (row.payload as { event?: { ts?: unknown } } | null)?.event?.ts;
+  return typeof ts === "string" && MESSAGE_TS.test(ts)
+    ? Number(ts)
+    : row.receivedAt.getTime() / 1000;
+}
 
 /**
  * The channel an event's row takes its turn in, `<slack_app_id>:<channel>`:
@@ -242,6 +259,7 @@ export function createPostgresSlackInboundEventStore(
             (a, b) =>
               (a.eventTime ?? a.receivedAt).getTime() -
                 (b.eventTime ?? b.receivedAt).getTime() ||
+              writtenAt(a) - writtenAt(b) ||
               a.receivedAt.getTime() - b.receivedAt.getTime() ||
               a.id.localeCompare(b.id),
           )

@@ -43,6 +43,7 @@ import {
   type MentionTurnRetryStore,
 } from "./mention-turn-retry-store.ts";
 import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
+import type { WrittenPost } from "./text-authors.ts";
 import type { TopicSessionChecks } from "./topic-session-checks.ts";
 import { letGoUnansweredInputs } from "./unanswered-inputs.ts";
 import type { WebInputTurnRetryStart } from "./web-inputs.ts";
@@ -81,6 +82,13 @@ export type MentionTurnRequest = {
     mentions: readonly string[];
     inboundEventIds: readonly string[];
   };
+  /** Who wrote the mention and each post of `carried`; a try again names none. */
+  written: readonly WrittenPost[];
+  /**
+   * What Slack let the app search with for this message, sealed. A try again
+   * carries none: it went with the turn it was for.
+   */
+  searchPass?: string;
   traceContext?: string;
 };
 
@@ -642,6 +650,8 @@ export async function endMentionTurns(deps: {
     ) => {
       // Before its line: a pass that fails after it writes the same again.
       if (triesUsed) await deps.retries.gaveUp(turnId);
+      if (line === "provider_refused")
+        await deps.retries.providerRefused(turnId);
       const told = await deps.retries.tell(turnId, line);
       // Counted as written, before the input goes (which may fail). Not
       // said: counted as nothing was. Said by another pass: its count.
@@ -1040,10 +1050,11 @@ export function createConversationRuntimeTurns(deps: {
   topicSessions?: Pick<TopicSessionChecks, "handOut" | "ended">;
   /**
    * The memory folder of a turn's agent as it stands now, for a new session
-   * of the topic to read; null while the agent's memory is off. Absent, no
+   * of the topic to read; null when the turn may not read it. Absent, no
    * turn carries one.
    */
   memory?: (
+    turnId: ConversationTurnId,
     scope: ConversationRuntimeTurn["scope"],
   ) => Promise<readonly { path: string; body: string }[] | null>;
   /**
@@ -1175,6 +1186,10 @@ export function createConversationRuntimeTurns(deps: {
         input.takes?.includes(
           "follow_up_tools" satisfies ConversationTurnTake,
         ) === true;
+      const takesChannelReadTools =
+        input.takes?.includes(
+          "channel_read_tools" satisfies ConversationTurnTake,
+        ) === true;
       const takesInstructionsNotice =
         input.takes?.includes(
           "instructions_notice" satisfies ConversationTurnTake,
@@ -1189,19 +1204,36 @@ export function createConversationRuntimeTurns(deps: {
         const at = now();
         const change = watch("next", input.stop);
         try {
-          const turn = await deps.queue.lease({
+          const leased = await deps.queue.lease({
             runtimeId: input.runtimeId,
             now: at,
             leaseMs,
             ...tokenOf(input),
           });
-          if (turn !== null) {
-            // Checked with the repository read and follow-up tools the turn
-            // was queued with; a runtime that did not say it takes them is
-            // handed none.
+          if (leased !== null) {
+            // A folder that cannot be read is left out: the turn is leased
+            // already, and runs without it rather than not at all. Read first:
+            // the topic's session is checked against what the turn carries.
+            const files = await deps
+              .memory?.(leased.turn_id, leased.scope)
+              .catch(() => null);
+            const turn: ConversationRuntimeTurn = {
+              ...leased,
+              ...(files == null
+                ? {}
+                : {
+                    memory: {
+                      files: files.map(({ path, body }) => ({ path, body })),
+                    },
+                  }),
+            };
+            // Checked with the repository read, follow-up and channel read
+            // tools the turn was queued with; a runtime that did not say it
+            // takes them is handed none.
             const {
               repository_read_tools: repositoryReadTools,
               follow_up_tools: followUpTools,
+              channel_read_tools: channelReadTools,
               ...checked
             } = deps.topicSessions === undefined
               ? turn
@@ -1219,10 +1251,10 @@ export function createConversationRuntimeTurns(deps: {
               ...(takesFollowUpTools && followUpTools !== undefined
                 ? { follow_up_tools: followUpTools }
                 : {}),
+              ...(takesChannelReadTools && channelReadTools !== undefined
+                ? { channel_read_tools: channelReadTools }
+                : {}),
             };
-            // A folder that cannot be read is left out: the turn is leased
-            // already, and runs without it rather than not at all.
-            const files = await deps.memory?.(handed.scope).catch(() => null);
             // Names that cannot be read are left out the same way: the turn
             // then starts as a first try does.
             const reads = takesReadsFirst
@@ -1232,13 +1264,6 @@ export function createConversationRuntimeTurns(deps: {
               : [];
             const carried: ConversationRuntimeTurn = {
               ...handed,
-              ...(files == null
-                ? {}
-                : {
-                    memory: {
-                      files: files.map(({ path, body }) => ({ path, body })),
-                    },
-                  }),
               ...(reads.length === 0 ? {} : { reads_first: [...reads] }),
             };
             await deps.leased?.(carried);
@@ -1259,7 +1284,18 @@ export function createConversationRuntimeTurns(deps: {
       leaseId: ConversationTurnLeaseId;
       result: ConversationTurnResult;
     }): Promise<ConversationTurnReport> {
-      const recorded = await deps.queue.report({ ...input, now: now() });
+      // What a look-around's turn reported of a channel is its run's alone,
+      // and dropped once it may no longer be told: the queue keeps none of it.
+      const result: ConversationTurnResult =
+        input.result.outcome === "completed" &&
+        input.result.decision?.tool === "report_channel"
+          ? { outcome: "completed", text: input.result.text }
+          : input.result;
+      const recorded = await deps.queue.report({
+        ...input,
+        result,
+        now: now(),
+      });
       if (recorded === "recorded") {
         deps.topicSessions?.ended(
           input.turnId,

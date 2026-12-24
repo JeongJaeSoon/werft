@@ -16,3 +16,18 @@ export function withoutBotMention(text: string, botUserId: string): string {
     .replace(new RegExp(`<@${botUserId}(?:\\|[^>]*)?>`, "g"), "")
     .trim();
 }
+
+/**
+ * The channel a line for a post's writers goes to, and whether the post is in
+ * the channel itself: the thread under it is one nobody has opened yet.
+ */
+export function placeOf(
+  channelId: string,
+  dm: boolean,
+  threadTs: string,
+  ts: string,
+): { channelId: string; aloneInChannel?: true } {
+  return !dm && threadTs === ts
+    ? { channelId, aloneInChannel: true }
+    : { channelId };
+}

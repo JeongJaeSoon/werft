@@ -90,13 +90,15 @@ function EmergencyStopRow({
         onDone={notify}
         title={t(stop ? "workspace.estop.row" : "workspace.estop.resumeTitle")}
         body={
-          stop
-            ? [
-                t("workspace.estop.what"),
-                t("workspace.estop.new"),
-                t("workspace.estop.undo"),
-              ]
-            : [t("workspace.estop.resumeBody")]
+          stop ? (
+            <>
+              <p>{t("workspace.estop.what")}</p>
+              <p>{t("workspace.estop.new")}</p>
+              <p>{t("workspace.estop.undo")}</p>
+            </>
+          ) : (
+            <p>{t("workspace.estop.resumeBody")}</p>
+          )
         }
         reasonHint={t("agent.estop.resumeReasonHint")}
         danger={stop}

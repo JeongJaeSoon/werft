@@ -99,6 +99,9 @@ const THREAD: SourcePlace = {
   ts: "1765083600.000100",
 };
 
+const SECOND_TOPIC = conversationTopicIdSchema.parse(randomUUID());
+const SECOND_THREAD: SourcePlace = { ...THREAD, ts: "1765083700.000100" };
+
 type SlackAsk = Parameters<ThreadPostTexts["texts"]>[0];
 
 // Answers every post as read, with its ts for text, unless told otherwise.
@@ -196,6 +199,35 @@ function world(
         },
         messages: dm.messages,
         nextCursor: null,
+      };
+    },
+    async messages({ conversationId }) {
+      calls.push(`messages:${conversationId}`);
+      const dm = dms.find((d) => d.id === conversationId);
+      if (dm === undefined) throw new Error("no such conversation");
+      return {
+        places: new Map([
+          [
+            dm.topicId,
+            {
+              agentId: dm.agentId,
+              thread: dm.slackThread,
+              dm: options.dm ?? true,
+            },
+          ],
+          // A second topic, with a thread of its own, between the first's.
+          [
+            SECOND_TOPIC,
+            { agentId: dm.agentId, thread: SECOND_THREAD, dm: true },
+          ],
+        ]),
+        messages: dm.messages.map((message, index) => ({
+          ...message,
+          topic_id: index % 2 === 0 ? dm.topicId : SECOND_TOPIC,
+          session_ids: [],
+        })),
+        nextCursor: null,
+        open: true,
       };
     },
     async rollout() {
@@ -347,6 +379,34 @@ describe("who reads a DM through the person's own DM routes", () => {
     expect(calls).not.toContain(`topic:${members.id}`);
   });
 
+  test("reads the caller's own messages across topics, and another person's for no one, admins included", async () => {
+    const { dmOf, service, calls } = world();
+    const members = dmOf(AGENT, USERS.member);
+    const ownOfAdmin = dmOf(AGENT, USERS.admin);
+    for (const [who, own] of [
+      ["member", members],
+      ["admin", ownOfAdmin],
+      ["agent_admin", null],
+      ["other", null],
+    ] as const) {
+      calls.length = 0;
+      const page = await service.listMessages(caller(who), AGENT, query);
+      expect([page.messages.map((m) => m.id), page.open]).toEqual(
+        own === null ? [[], false] : [own.messages.map((m) => m.id), true],
+      );
+      expect(calls.filter((call) => call.startsWith("messages:"))).toEqual(
+        own === null ? [] : [`messages:${own.id}`],
+      );
+    }
+    // No DM answers as an agent that is not there: a cursor changes nothing.
+    expect(
+      await service.listMessages(caller("other"), AGENT, {
+        ...query,
+        cursor: "anything",
+      }),
+    ).toEqual(await service.listMessages(caller("other"), randomUUID(), query));
+  });
+
   test("a topic of the person's DM with another agent is not found on this one", async () => {
     const { dmOf, service } = world();
     const elsewhere = dmOf(PRIVATE_AGENT, USERS.member);
@@ -450,6 +510,9 @@ describe("who reads a DM through the person's own DM routes", () => {
       expect(
         await refusal(service.readTopic(keyCaller, AGENT, mine.topicId, query)),
       ).toBe("FORBIDDEN");
+      expect(await refusal(service.listMessages(keyCaller, AGENT, query))).toBe(
+        "FORBIDDEN",
+      );
     }
     expect(calls).toEqual([]);
     expect(
@@ -457,9 +520,16 @@ describe("who reads a DM through the person's own DM routes", () => {
         entry.decision.outcome,
         entry.decision.reason_code,
       ]),
-    ).toEqual(Array.from({ length: 4 }, () => ["deny", "role"]));
+    ).toEqual(Array.from({ length: 6 }, () => ["deny", "role"]));
   });
 });
+
+const NO_MESSAGES = {
+  places: new Map(),
+  messages: [],
+  nextCursor: null,
+  open: false,
+};
 
 describe("a DM read on a decision", () => {
   const reads = (
@@ -488,6 +558,10 @@ describe("a DM read on a decision", () => {
         touched.push("topic");
         return null;
       },
+      messages: async () => {
+        touched.push("messages");
+        return NO_MESSAGES;
+      },
       rollout: async () => "on",
     };
     const refused: (ConversationReadGrant | null)[] = [
@@ -510,6 +584,9 @@ describe("a DM read on a decision", () => {
       expect(
         await refusal(reads(store).topic(grant, WORKSPACE, dm.topicId, query)),
       ).toBe("FORBIDDEN");
+      expect(
+        await refusal(reads(store).messages(grant, WORKSPACE, AGENT, query)),
+      ).toBe("FORBIDDEN");
     }
     expect(touched).toEqual([]);
   });
@@ -525,6 +602,10 @@ describe("a DM read on a decision", () => {
       topic: async ({ conversationId }) => {
         named.push(conversationId);
         return null;
+      },
+      messages: async ({ conversationId }) => {
+        named.push(conversationId);
+        return NO_MESSAGES;
       },
       rollout: async () => "on",
     };
@@ -543,7 +624,8 @@ describe("a DM read on a decision", () => {
         query,
       ),
     ).toBeNull();
-    expect(named).toEqual([conversationId, conversationId]);
+    await reads(store).messages(grant, WORKSPACE, AGENT, query);
+    expect(named).toEqual([conversationId, conversationId, conversationId]);
   });
 });
 
@@ -583,6 +665,7 @@ describe("a web message no turn answered", () => {
           messages,
           nextCursor: null,
         }),
+        messages: async () => NO_MESSAGES,
         rollout: async () => {
           asked.push("rollout");
           return state.rollout === undefined ? "on" : state.rollout;
@@ -786,6 +869,7 @@ describe("whether a new DM message may be sent", () => {
         dmConversation: async () => conversationId,
         topics: async () => ({ items: [], nextCursor: null }),
         topic: async () => null,
+        messages: async () => NO_MESSAGES,
         rollout: async () => "on",
       };
       const reads = createDirectMessageReads({
@@ -893,6 +977,29 @@ describe("a Slack message's text in a topic's read", () => {
           { ts: "1765083602.000300", sentAt: "1970-01-01T00:00:02.000Z" },
         ],
       },
+    ]);
+  });
+
+  test("a read across topics asks each topic's own thread for its messages alone, and keeps their order", async () => {
+    const { dmOf, service, slackAsked } = world(() => [
+      ...topicOf(),
+      slackPost("1765083700.000100", 3),
+    ]);
+    dmOf(AGENT, USERS.member);
+    const read = await service.listMessages(caller("member"), AGENT, query);
+    expect(
+      read.messages.map((m) => [m.topic_id === SECOND_TOPIC, m.body]),
+    ).toEqual([
+      [false, "text of 1765083600.000100"],
+      [true, "hello"],
+      [false, "text of 1765083602.000300"],
+      [true, "text of 1765083700.000100"],
+    ]);
+    expect(
+      slackAsked.map((ask) => [ask.thread.ts, ask.posts.map((p) => p.ts)]),
+    ).toEqual([
+      [THREAD.ts, ["1765083600.000100", "1765083602.000300"]],
+      [SECOND_THREAD.ts, ["1765083700.000100"]],
     ]);
   });
 
@@ -1019,27 +1126,39 @@ describe("a Slack message's text in a topic's read", () => {
           messages: topicOf(),
           nextCursor: null,
         }),
+        messages: async () => ({
+          places: new Map([
+            [topicId, { agentId: AGENT, thread: THREAD, dm: true }],
+          ]),
+          messages: topicOf().map((message) => ({
+            ...message,
+            topic_id: topicId,
+            session_ids: [],
+          })),
+          nextCursor: null,
+          open: false,
+        }),
         rollout: async () => "on",
       },
       agents: { get: async () => null },
       catalog: { connections: {} },
       runtimeKinds: [],
     });
-    const read = await reads.topic(
-      {
-        action: "session.audit_read",
-        conversationId,
-        decision: { outcome: "allow", reason_code: "ok" },
-      },
-      WORKSPACE,
-      topicId,
-      query,
-    );
-    expect(read?.messages.map((m) => m.body_state)).toEqual([
-      "not_loaded",
-      null,
-      "not_loaded",
-    ]);
+    const audit: ConversationReadGrant = {
+      action: "session.audit_read",
+      conversationId,
+      decision: { outcome: "allow", reason_code: "ok" },
+    };
+    for (const read of [
+      await reads.topic(audit, WORKSPACE, topicId, query),
+      await reads.messages(audit, WORKSPACE, AGENT, query),
+    ]) {
+      expect(read?.messages.map((m) => m.body_state)).toEqual([
+        "not_loaded",
+        null,
+        "not_loaded",
+      ]);
+    }
     expect(slack.asked).toEqual([]);
   });
 });

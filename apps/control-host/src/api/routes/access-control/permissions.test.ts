@@ -133,6 +133,17 @@ test("a manager can export and review a versioned change before applying it", as
   ).toEqual({ revision: 4, policy: edited });
 });
 
+test("what a member may do only inside an agent is conditional, not unset", async () => {
+  const { permissions } = (await (await request(effective)).json()) as {
+    permissions: { action: string; result: string }[];
+  };
+  const result = (action: string) =>
+    permissions.find((row) => row.action === action)?.result;
+  expect(result("usage.agent_read")).toBe("conditional");
+  expect(result("conversation_turn.read")).toBe("conditional");
+  expect(result("usage.people_read")).toBe("unset");
+});
+
 test("both writes reject invalid bodies, stale versions and oversized documents", async () => {
   for (const url of [path, preview]) {
     expect((await request(url, {})).status).toBe(400);

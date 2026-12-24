@@ -1,4 +1,7 @@
-import type { WebSearchDomains } from "@werft-ai/contracts";
+import type {
+  ChannelReadingSetting,
+  WebSearchDomains,
+} from "@werft-ai/contracts";
 import type { EmergencyStopCounts } from "../../surface/ports/surface-binding-store.ts";
 import type { Principal } from "../policy.ts";
 
@@ -98,6 +101,21 @@ export interface PublicWebReadSettingStore {
   }): Promise<string | null>;
 }
 
+export interface ChannelReadingSettingStore {
+  /**
+   * Saves how the workspace's agents read Slack channels with its
+   * `set_channel_reading` receipt and returns the receipt's id. Null when the
+   * workspace does not exist or `actorUserId` is no longer an active admin of
+   * it when the write commits.
+   */
+  setChannelReading(input: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    setting: ChannelReadingSetting;
+  }): Promise<string | null>;
+}
+
 export interface PersonalMcpReviewSettingStore {
   /** Off unless a `true` is stored, and for a workspace that does not exist. */
   reviewAll(workspaceId: string): Promise<boolean>;
@@ -140,7 +158,8 @@ export interface WorkspaceNameStore {
 export interface SlackGuestSettingStore {
   /**
    * False when the workspace does not exist or `actorUserId` is no longer an
-   * active admin of it when the write commits.
+   * active admin of it when the write commits. Off is not written where the
+   * setting was never set: that it was is what says guests were once let in.
    */
   setSlackGuestEnabled(input: {
     workspaceId: string;

@@ -93,6 +93,10 @@ describe("reconciler run", () => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return { deleted: 3, edited: 2 };
       },
+      sweepSlackPostAuthors: async (options) => {
+        expect(options).toEqual({ dryRun: false, limit: 100 });
+        return 7;
+      },
       pruneChannelSummaryHistory: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return { channels: 2, versions: 5, lines: 4 };
@@ -171,6 +175,7 @@ describe("reconciler run", () => {
       batches: 3,
     });
     expect(result.slackSourceMarksPurged).toEqual({ deleted: 3, edited: 2 });
+    expect(result.slackPostAuthorsPurged).toBe(7);
     expect(result.channelSummaryHistoryPruned).toEqual({
       channels: 2,
       versions: 5,
@@ -267,6 +272,11 @@ describe("reconciler run", () => {
         level: "info",
         message: "Unknown Slack source marks purged",
         fields: { dry_run: false, deleted_count: 3, edited_count: 2 },
+      }),
+      expect.objectContaining({
+        level: "info",
+        message: "Unused Slack post authors purged",
+        fields: { dry_run: false, purged_count: 7 },
       }),
       expect.objectContaining({
         level: "info",
@@ -438,6 +448,10 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return { deleted: 1, edited: 0 };
       },
+      sweepSlackPostAuthors: async ({ dryRun }) => {
+        seen.push(dryRun);
+        return 0;
+      },
       pruneChannelSummaryHistory: async ({ dryRun }) => {
         seen.push(dryRun);
         return { channels: 0, versions: 0, lines: 0 };
@@ -573,6 +587,7 @@ describe("reconciler run", () => {
           batches: 0,
         }),
         purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
+        sweepSlackPostAuthors: async () => 0,
         pruneChannelSummaryHistory: async () => ({
           channels: 0,
           versions: 0,
@@ -662,6 +677,7 @@ describe("reconciler run", () => {
         batches: 0,
       }),
       purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
+      sweepSlackPostAuthors: async () => 0,
       pruneChannelSummaryHistory: async () => ({
         channels: 0,
         versions: 0,

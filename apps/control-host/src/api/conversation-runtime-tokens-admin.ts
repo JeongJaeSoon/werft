@@ -10,6 +10,7 @@ import {
   type ConversationRuntimeEnrollmentService,
   type ConversationRuntimeTokenRecord,
   type ConversationRuntimeTokenStore,
+  isRuntimeAlive,
   PERSON_TURN_TAKE_MS,
   requireSignInAdmin,
   SessionServiceError,
@@ -21,6 +22,7 @@ import { OPERATOR_RUNTIME_TOKENS_PATH } from "./conversation-runtime.ts";
 export function conversationRuntimeTokenView(
   token: ConversationRuntimeTokenRecord,
   heldTurns: number,
+  now = new Date(),
 ): ConversationRuntimeTokenView {
   return {
     id: token.id,
@@ -36,6 +38,7 @@ export function conversationRuntimeTokenView(
     revoked_at: token.revokedAt?.toISOString() ?? null,
     revoke_reason: token.revokeReason,
     held_turns: heldTurns,
+    responding: isRuntimeAlive(token, heldTurns, now),
   };
 }
 

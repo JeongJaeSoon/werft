@@ -625,20 +625,24 @@ function MemberTable({
                   >
                     {(close) => (
                       <>
-                        {/* A disabled member's keys were revoked with them. */}
-                        {disabled ? null : (
-                          <RowMenuItem
-                            onSelect={() => {
-                              close();
-                              void navigate({
-                                to: "/members/$userId/keys",
-                                params: { userId: member.user_id },
-                              });
-                            }}
-                          >
-                            {t("members.keys.open")}
-                          </RowMenuItem>
-                        )}
+                        {/* Disabling revoked the keys and froze the sessions. */}
+                        <RowMenuItem
+                          onSelect={() => {
+                            close();
+                            void navigate({
+                              to: disabled
+                                ? "/members/$userId/frozen"
+                                : "/members/$userId/keys",
+                              params: { userId: member.user_id },
+                            });
+                          }}
+                        >
+                          {t(
+                            disabled
+                              ? "members.frozen.title"
+                              : "members.keys.open",
+                          )}
+                        </RowMenuItem>
                         <RowMenuItem
                           reason={reasonOf(
                             t,
@@ -708,13 +712,21 @@ function MemberTable({
               : "members.disableTitle",
           { name: asked?.member.display_name ?? "" },
         )}
-        consequence={t(
-          asked?.role === "admin"
-            ? "members.promoteConsequence"
-            : asked?.role === "member"
-              ? "members.demoteConsequence"
-              : "members.disableConsequence",
-        )}
+        consequence={(asked?.role === "admin"
+          ? (["members.promoteConsequence"] as const)
+          : asked?.role === "member"
+            ? (["members.demoteConsequence"] as const)
+            : ([
+                "members.disableStops",
+                "members.disableFreezes",
+                "members.disableShared",
+                "members.disableUndo",
+              ] as const)
+        ).map((key) => (
+          <span key={key} className="block">
+            {t(key)}
+          </span>
+        ))}
         confirmLabel={t(
           asked?.role === "admin"
             ? "members.promote"

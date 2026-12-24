@@ -285,6 +285,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 justification: authzDecisions.justification,
                 justificationCategory: authzDecisions.justificationCategory,
                 justificationReference: authzDecisions.justificationReference,
+                turnId: authzDecisions.turnId,
                 surface: sql<
                   string | null
                 >`${authzDecisions.surface} ->> 'kind'`,
@@ -390,6 +391,8 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             },
             action: row.action,
             target: { kind: row.resourceKind, id: row.resourceId },
+            ...(row.action === "session.audit_read" &&
+              row.turnId !== null && { turn_id: row.turnId }),
             outcome: row.outcome,
             reason_code: row.reasonCode,
             justification: row.justification,

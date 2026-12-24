@@ -206,6 +206,7 @@ export function createSlackAudience(deps: {
     question: SlackAuthorQuestion,
   ): Promise<SlackUserKind | null> {
     const key = `${question.agentId}:${question.slackUserId}`;
+    if (question.fresh) authors.delete(key);
     const hit = kept(authors, key);
     if (hit !== undefined) return hit;
     if (question.botToken === null) return null;

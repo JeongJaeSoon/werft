@@ -368,6 +368,17 @@ describe("감사 기록의 상세", () => {
     expect(facts(beside()).대상).toBe("옛 이름 → 새 이름");
   });
 
+  test("한 턴의 도구 내용을 읽은 줄은 어느 턴인지 상세에 보인다", async () => {
+    await show([
+      row({
+        action: "session.audit_read",
+        target: { kind: "session", id: crypto.randomUUID(), name: "배포 확인" },
+        turn_id: 3,
+      }),
+    ]);
+    expect(facts(beside()).대상).toBe("배포 확인턴 3의 도구 내용");
+  });
+
   test("한 시간 묶음으로 센 읽기는 몇 번이었는지 보인다", async () => {
     await show([
       row({ counted: { count: 12, last_at: "2026-11-20T06:58:00.000Z" } }),

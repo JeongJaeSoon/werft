@@ -1,0 +1,134 @@
+import { randomUUID } from "node:crypto";
+import {
+  DEFAULT_USER_LOCALE,
+  type SlackNoticeMessage,
+  slackNoticeText,
+} from "@werft-ai/contracts";
+import { and, eq, like, ne, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { slackOutbox, turns, users } from "../schema.ts";
+import type {
+  OutsideStop,
+  OutsideStopParticipation,
+} from "../sessions/index.ts";
+import { wakeSlack } from "../slack-wake.ts";
+import { sessionNoticeThread } from "./action-notices.ts";
+import { nameableThread } from "./session-slack-place.ts";
+
+export const OUTSIDE_STOP_KEY_PREFIX = "outside_stop:";
+
+const MESSAGES = {
+  paused: ["outsidePaused", "outsidePausedBy"],
+  ended: ["outsideEnded", "outsideEndedBy"],
+  interrupted: ["outsideInterrupted", "outsideInterruptedBy"],
+  // A message already waiting starts by itself: nothing to ask for.
+  interruptedNext: ["outsideInterruptedNext", "outsideInterruptedNextBy"],
+  stopped: ["outsideStopped", "outsideStopped"],
+} as const satisfies Record<
+  OutsideStop["kind"] | "interruptedNext",
+  readonly [SlackNoticeMessage, SlackNoticeMessage]
+>;
+
+async function messageWaiting(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [queued] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "queued")))
+    .limit(1);
+  return queued !== undefined;
+}
+
+async function toldSinceLastTurn(
+  tx: Database,
+  { sessionId }: OutsideStop,
+  keyPrefix: string,
+): Promise<boolean> {
+  const [told] = await tx
+    .select({ id: slackOutbox.id })
+    .from(slackOutbox)
+    .where(
+      and(
+        eq(slackOutbox.sessionId, sessionId),
+        like(slackOutbox.dedupeKey, `${keyPrefix}%`),
+        // A line Slack refused for good was never heard.
+        ne(slackOutbox.status, "failed"),
+        sql`NOT EXISTS (SELECT 1 FROM ${turns}
+          WHERE ${turns.sessionId} = ${sessionId}::uuid
+            AND ${turns.createdAt} > ${slackOutbox.createdAt})`,
+      ),
+    )
+    .limit(1);
+  return told !== undefined;
+}
+
+const slackEscaped = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+async function enqueueOutsideStopNotice(
+  tx: Database,
+  stop: OutsideStop,
+): Promise<void> {
+  const link = await sessionNoticeThread(tx, stop.sessionId, "through_mute");
+  if (!link) return;
+  const ofKind = `${OUTSIDE_STOP_KEY_PREFIX}${link.id}:${stop.kind}:`;
+  // Ending what was already told as ended is no news until it works again.
+  if (stop.kind === "ended" && (await toldSinceLastTurn(tx, stop, ofKind))) {
+    return;
+  }
+  const [actor] =
+    stop.actorUserId === null || stop.kind === "stopped"
+      ? []
+      : (await nameableThread(tx, link.id))
+        ? await tx
+            .select({ name: users.displayName })
+            .from(users)
+            .where(eq(users.id, stop.actorUserId))
+            .limit(1)
+        : [];
+  const [unnamed, named] =
+    MESSAGES[
+      stop.kind === "interrupted" && (await messageWaiting(tx, stop.sessionId))
+        ? "interruptedNext"
+        : stop.kind
+    ];
+  const locale = link.locale ?? DEFAULT_USER_LOCALE;
+  const text = slackNoticeText(locale, { message: unnamed });
+  const withName =
+    actor &&
+    slackNoticeText(locale, { message: named }).replace("{name}", () =>
+      slackEscaped(actor.name),
+    );
+  const [row] = await tx
+    .insert(slackOutbox)
+    .values({
+      id: randomUUID(),
+      workspaceId: link.workspaceId,
+      agentId: link.agentId,
+      slackAppId: link.slackAppId,
+      installationId: link.installationId,
+      // A `notice` is for one person; this line is for the thread.
+      kind: "failure_notice",
+      channelId: link.channelId,
+      threadTs: link.threadTs,
+      slackUserId: null,
+      sessionId: stop.sessionId,
+      sessionLinkId: link.id,
+      body:
+        withName === undefined
+          ? { text, locale }
+          : link.channelId.startsWith("D")
+            ? { text: withName, locale }
+            : { text, for_members: withName, locale },
+      dedupeKey: `${ofKind}${stop.key}`,
+    })
+    .onConflictDoNothing({ target: slackOutbox.dedupeKey })
+    .returning({ id: slackOutbox.id });
+  if (row) await wakeSlack(tx, "outbox");
+}
+
+export const slackOutsideStopNotices: OutsideStopParticipation = {
+  stoppedOutside: enqueueOutsideStopNotice,
+};

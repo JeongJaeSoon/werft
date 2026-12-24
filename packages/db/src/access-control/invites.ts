@@ -61,6 +61,7 @@ import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 import { isPrimaryOwner, leftWithoutAdmin } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 import { lockManager } from "./workspace-settings.ts";
 
 // Invites and roles. Lock order, everywhere here: invite, then
@@ -552,6 +553,7 @@ async function changeMemberRole(
       status: "succeeded",
       result: { from: target.role, to: input.role },
     });
+    await notifyPermissionChange(tx, actor.workspaceId);
     return { outcome: "changed", member: { ...member, role: input.role } };
   });
 }

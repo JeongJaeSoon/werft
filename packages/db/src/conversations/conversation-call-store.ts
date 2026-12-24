@@ -65,6 +65,7 @@ import { rowsOf } from "../statement-rows.ts";
 import {
   conversationReplyDedupeKey,
   heardListen,
+  recordSlackPostAuthors,
   takeJudgmentForTurn,
 } from "../surface/index.ts";
 import { TxSignal } from "../tx-abort.ts";
@@ -486,6 +487,7 @@ export function createPostgresConversationCalls(
             );
           }
           if (deleted !== null) return { outcome: "source_deleted" as const };
+          await recordSlackPostAuthors(tx, input.workspaceId, input.written);
           // A first try is taken only under the agent's rollout on; a try
           // again is written only while it still is. Shared, as a change of
           // the rollout writes the agent's row: one waits for the other.

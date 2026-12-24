@@ -143,7 +143,7 @@ describe("모델별 비용", () => {
     await user.selectOptions(select(dialog, "claude-sonnet-5"), "none");
     const warning = within(dialog).getByRole("status");
     expect(warning.textContent).toBe(
-      "단가표가 아는 모델을 0원으로 바꿉니다: claude-sonnet-5. 이 모델의 호출은 청구된 비용과 세션 비용 한도에 들어가지 않고, 사용량에 '관리자가 0원으로 바꿈'으로 따로 셉니다. 에이전트의 월 예산에서는 정가로 환산해 뺍니다.",
+      "단가표가 아는 모델을 0원으로 바꿉니다: claude-sonnet-5. 이 모델의 호출은 청구된 비용과 세션 비용 한도에 들어가지 않고, 사용량의 '살펴볼 것'에서 따로 셉니다. 에이전트의 월 예산에서는 정가로 환산해 뺍니다.",
     );
     expect(writes(api.calls)).toEqual([]);
 

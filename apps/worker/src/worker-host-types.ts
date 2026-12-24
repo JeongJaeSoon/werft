@@ -161,6 +161,8 @@ export type WorkerHostOptions = {
   engines?: EngineExitWatch;
   /** Overrides of OUTSIDE_TURN_CHECKPOINT, for tests that cannot wait minutes. */
   outsideTurnCheckpoint?: Partial<OutsideTurnCheckpoint>;
+  /** The workspace volume to seal on the way out; absent, none is. */
+  sealRoot?: string;
   /** Absent when the checkpoint port is a fake that needs no token. */
   objectStoreAccess?: ObjectStoreAccess;
   /**

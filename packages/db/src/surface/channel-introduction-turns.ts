@@ -43,6 +43,7 @@ import { noticeLocale } from "./notice-locale.ts";
 import { carriedPublishPart, markNoticeCarried } from "./publish-notices.ts";
 import { slackChannelNoticeOwed } from "./slack-channel-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { recordSlackPostAuthors } from "./slack-post-authors.ts";
 
 /** One introduction's post: the same turn twice enqueues once. */
 export const channelIntroductionDedupeKey = (turnId: ConversationTurnId) =>
@@ -252,14 +253,12 @@ export function createPostgresChannelIntroductionTurns(
         // As the agent's own turn of a judgment takes them: the agent's row,
         // the posts' marks, the channel's binding, then its own row.
         const agent = await shareAgentRow(tx, intro.agentId);
+        const written = read.map(({ ts, slackUserId }) => ({
+          place: { teamId: intro.teamId, channelId: intro.channelId, ts },
+          writer: { kind: "slack_user" as const, id: slackUserId },
+        }));
         const sources = storedSourceSet({
-          direct: read.map((ts) =>
-            placeSource({
-              teamId: intro.teamId,
-              channelId: intro.channelId,
-              ts,
-            }),
-          ),
+          direct: written.map(({ place }) => placeSource(place)),
           inherited: [],
           overflow: false,
         });
@@ -278,6 +277,7 @@ export function createPostgresChannelIntroductionTurns(
           return { outcome: "withdrawn" as const };
         }
         if (deleted !== null) return { outcome: "source_deleted" as const };
+        await recordSlackPostAuthors(tx, intro.workspaceId, written);
         // The guest check passed for this channel: a new agent's day of
         // listening starts once, before its turn is written, from when the
         // channel could be heard: the invite of a public channel, the approval

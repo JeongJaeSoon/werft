@@ -41,6 +41,8 @@ export type ReconcilerRun = {
   judgmentBufferPurged: JudgmentBufferPurge;
   // Marks of deleted and edited Slack messages nothing points at.
   slackSourceMarksPurged: { deleted: number; edited: number };
+  // Kept authors of Slack messages nothing points at.
+  slackPostAuthorsPurged: number;
   // Channel summary versions no longer current at any time in the last 7
   // days, and the lines only they held.
   channelSummaryHistoryPruned: ChannelSummaryHistoryPrune;
@@ -144,6 +146,11 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<{ deleted: number; edited: number }>;
+  // Who wrote a Slack message nothing points at any more.
+  sweepSlackPostAuthors(options: {
+    dryRun: boolean;
+    limit: number;
+  }): Promise<number>;
   // Old versions of channel summaries, past their 7 days of history.
   pruneChannelSummaryHistory(options: {
     dryRun: boolean;
@@ -314,6 +321,14 @@ export async function runReconciler(input: {
     deleted_count: slackSourceMarksPurged.deleted,
     edited_count: slackSourceMarksPurged.edited,
   });
+  const slackPostAuthorsPurged = await input.sweepSlackPostAuthors({
+    dryRun,
+    limit,
+  });
+  input.logger.info("Unused Slack post authors purged", {
+    dry_run: dryRun,
+    purged_count: slackPostAuthorsPurged,
+  });
   const channelSummaryHistoryPruned = await input.pruneChannelSummaryHistory({
     dryRun,
     limit,
@@ -450,6 +465,7 @@ export async function runReconciler(input: {
     slackInboundPayloadsPurged,
     judgmentBufferPurged,
     slackSourceMarksPurged,
+    slackPostAuthorsPurged,
     channelSummaryHistoryPruned,
     slackMembersPurged,
     handOffClosing,

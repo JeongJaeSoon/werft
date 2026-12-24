@@ -16,8 +16,10 @@ import {
   type AuditChatTextSettingStore,
   type AuditRetentionStore,
   type AuthorizationPolicy,
+  type ChannelReadingSettingStore,
   createAuthorizationPolicy,
   type DecisionLog,
+  guestUse,
   type PersonalMcpReviewSettingStore,
   type Principal,
   type PublicWebReadSettingStore,
@@ -141,6 +143,14 @@ const publicWebRead: PublicWebReadSettingStore = {
   },
 };
 
+const channelReadingWrites: unknown[] = [];
+const channelReading: ChannelReadingSettingStore = {
+  async setChannelReading({ workspaceId, setting }) {
+    channelReadingWrites.push({ workspaceId, setting });
+    return PUBLIC_WEB_READ_RECEIPT;
+  },
+};
+
 const reviewAll = new Map<string, boolean>([[WORKSPACE, false]]);
 const reviewWrites: { principal: Principal; actorUserId: string }[] = [];
 const REVIEW_RECEIPT = "019a0000-0000-7000-8000-00000000f002";
@@ -194,6 +204,7 @@ const app = createApiApp({
       webFetchPreflight,
       webSearch,
       publicWebRead,
+      channelReading,
       personalMcpReview,
     }),
 });
@@ -379,27 +390,55 @@ function setSlackGuest(
   });
 }
 
-test("an admin turns Slack guests on and off, and each change is recorded", async () => {
-  for (const [role, enabled] of [
-    ["admin", true],
-    ["admin", false],
-  ] as const) {
-    recorded.length = 0;
-    const response = await setSlackGuest(cookieFor(role), {
-      slack_guest_enabled: enabled,
-    });
-    expect(response.status, role).toBe(200);
-    expect(slackGuestResponseSchema.parse(await response.json())).toEqual({
-      slack_guest_enabled: enabled,
-    });
-    expect(guests.get(WORKSPACE)).toBe(enabled);
-    expect(recorded).toEqual([
-      expect.objectContaining({
-        action: "workspace.manage",
-        resource: { kind: "workspace", id: WORKSPACE, owner_scope: WORKSPACE },
-      }),
-    ]);
+test("with guest use open, an admin turns Slack guests on and off, and each change is recorded", async () => {
+  guestUse.open = true;
+  try {
+    for (const enabled of [true, false]) {
+      recorded.length = 0;
+      const response = await setSlackGuest(cookieFor("admin"), {
+        slack_guest_enabled: enabled,
+      });
+      expect(response.status).toBe(200);
+      expect(slackGuestResponseSchema.parse(await response.json())).toEqual({
+        slack_guest_enabled: enabled,
+      });
+      expect(guests.get(WORKSPACE)).toBe(enabled);
+      expect(recorded).toEqual([
+        expect.objectContaining({
+          action: "workspace.manage",
+          resource: {
+            kind: "workspace",
+            id: WORKSPACE,
+            owner_scope: WORKSPACE,
+          },
+        }),
+      ]);
+    }
+  } finally {
+    guestUse.open = false;
   }
+});
+
+test("turning Slack guests on is refused with the reason, and what is stored stays", async () => {
+  for (const stored of [true, false]) {
+    guests.set(WORKSPACE, stored);
+    const response = await setSlackGuest(cookieFor("admin"), {
+      slack_guest_enabled: true,
+    });
+    expect(response.status).toBe(422);
+    expect(
+      apiErrorResponseSchema.parse(await response.json()).error,
+    ).toMatchObject({
+      code: "UNSUPPORTED_CAPABILITY",
+      message:
+        "Slack guests cannot use agents in this version, so the setting cannot be turned on",
+    });
+    expect(guests.get(WORKSPACE)).toBe(stored);
+  }
+  const off = await setSlackGuest(cookieFor("admin"), {
+    slack_guest_enabled: false,
+  });
+  expect(off.status).toBe(200);
 });
 
 test("a member is refused for the role before the body is read", async () => {
@@ -434,7 +473,7 @@ test("the Slack guest setting takes a boolean and nothing else", async () => {
 });
 
 test("the Slack guest setting needs a session and a workspace that is the caller's", async () => {
-  const body = { slack_guest_enabled: true };
+  const body = { slack_guest_enabled: false };
   expect((await setSlackGuest(null, body)).status).toBe(401);
   expect(
     (await setSlackGuest(cookieFor("admin"), body, OTHER_WORKSPACE)).status,
@@ -756,6 +795,55 @@ test("public web read takes one boolean, from a session, for the caller's worksp
   expect(publicWebReadWrites).toEqual([]);
 });
 
+test("[보안] only an admin sets how the workspace's agents read Slack channels, within its bounds", async () => {
+  channelReadingWrites.length = 0;
+  const setting = {
+    channel_history_days: 14,
+    channel_history_posts: 100,
+    channel_search: false,
+  };
+  const set = async (
+    role: "admin" | "member" | null,
+    body: unknown,
+    workspaceId = WORKSPACE,
+  ) => {
+    const response = await app.request(
+      `/v1/workspaces/${workspaceId}/channel-reading`,
+      {
+        method: "POST",
+        headers: {
+          ...(role === null ? {} : { Cookie: cookieFor(role) }),
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "Content-Type": "application/json",
+        },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      },
+    );
+    return response;
+  };
+  const refusals = [
+    // Refused before the body is read.
+    await set("member", "not json"),
+    await set(null, setting),
+    await set("admin", setting, OTHER_WORKSPACE),
+    await set("admin", { ...setting, channel_history_days: 0 }),
+    await set("admin", { ...setting, channel_history_posts: 101 }),
+    await set("admin", { channel_history_days: 14 }),
+    await set("admin", `{"a":"${" ".repeat(REQUEST_BODY_MAX_BYTES)}"}`),
+  ];
+  expect(refusals.map(({ status }) => status)).toEqual([
+    403, 401, 404, 400, 400, 400, 413,
+  ]);
+  expect(channelReadingWrites).toEqual([]);
+
+  const saved = await set("admin", setting);
+  expect(await saved.json()).toEqual({
+    ...setting,
+    receipt_id: PUBLIC_WEB_READ_RECEIPT,
+  });
+  expect(channelReadingWrites).toEqual([{ workspaceId: WORKSPACE, setting }]);
+});
+
 function setPersonalMcpReview(
   auth: { cookie: string } | { key: true } | null,
   body: unknown,
@@ -843,6 +931,7 @@ test("an API key is refused the review switch even by a policy that allows it, s
         webFetchPreflight,
         webSearch,
         publicWebRead,
+        channelReading,
         personalMcpReview,
       }),
   });

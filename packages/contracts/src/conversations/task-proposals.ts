@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CONVERSATION_PROPOSAL_EFFECT_VALUES } from "../domain/task.ts";
-import { agentIdSchema } from "../shared/ids.ts";
+import { agentIdSchema, sessionIdSchema } from "../shared/ids.ts";
 
 // A task an agent proposes in a thread on its own. It starts only when a
 // person starts it; until then it is open, and it ends started, expired, or
@@ -37,10 +37,26 @@ export type LookAroundImportance =
   (typeof LOOK_AROUND_IMPORTANCE_VALUES)[number];
 
 /**
+ * Why a look-around proposal never went up in Slack: Slack did not take the
+ * message. The rest are of a run that watched other channels, whose proposals
+ * go in the agent's home channel alone: it has none, or is turned off there;
+ * a guest or another organization is in it, or nobody could say.
+ */
+export const LOOK_AROUND_UNPOSTED_REASON_VALUES = [
+  "unposted",
+  "no_home",
+  "home_off",
+  "home_outsiders",
+  "home_unconfirmed",
+] as const satisfies readonly TaskProposalWithdrawnReason[];
+export type LookAroundUnpostedReason =
+  (typeof LOOK_AROUND_UNPOSTED_REASON_VALUES)[number];
+
+/**
  * Why a proposal was withdrawn: its source message was deleted, or work was
  * opened in its thread by another way than its [Start]; a look-around one's
  * issue or pull request was found gone, or closed after it was proposed, or
- * Slack did not take the message it was to go up in.
+ * it never went up in Slack.
  */
 export const TASK_PROPOSAL_WITHDRAWN_REASON_VALUES = [
   "source_deleted",
@@ -48,6 +64,10 @@ export const TASK_PROPOSAL_WITHDRAWN_REASON_VALUES = [
   "target_gone",
   "target_closed",
   "unposted",
+  "no_home",
+  "home_off",
+  "home_outsiders",
+  "home_unconfirmed",
 ] as const;
 export type TaskProposalWithdrawnReason =
   (typeof TASK_PROPOSAL_WITHDRAWN_REASON_VALUES)[number];
@@ -115,12 +135,15 @@ export const taskProposalParamsSchema = z.object({
 /**
  * What a console press of a proposal's [Start] came to. `reason` is
  * `unlinked` when the person has no Slack account linked in the proposal's
- * team, so nothing was pressed; null otherwise.
+ * team, so nothing was pressed; null otherwise. `session_id` is the session
+ * the proposal opened, only for one who may read it: a server older than the
+ * field, a session not open yet and one kept from the caller all leave it out.
  */
 export const startTaskProposalResponseSchema = z
   .object({
     result: z.enum(TASK_PROPOSAL_START_RESULT_VALUES),
     reason: z.enum(["unlinked"]).nullable(),
+    session_id: sessionIdSchema.optional(),
   })
   .strict();
 export type StartTaskProposalResponse = z.infer<

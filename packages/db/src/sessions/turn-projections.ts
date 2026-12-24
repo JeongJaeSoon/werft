@@ -7,7 +7,10 @@ import {
   type SessionRefusedLimit,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
-import type { SurfaceUnansweredTurn } from "@werft-ai/platform";
+import {
+  REQUESTER_REFUSALS_TOLD,
+  type SurfaceUnansweredTurn,
+} from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { budgetMonthStartInstant } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -179,20 +182,27 @@ export const turnAskedByOutsider = sql`${slackRequesterKind} IN ('guest', 'exter
  * ran, so a long history is not read. A refusal the worker met as it started, before
  * it took the turn, names no turn: its attempt's, up to the turn's end, counts.
  * `mcp_place_external`: `requester` when a Slack guest or a person of another
- * organization asked for it, else `shared_channel`. Only
+ * organization asked for it, or the refusal says it was for who asked, else
+ * `shared_channel`. Only
  * `mcp_place_unconfirmed`: `unconfirmed`. Only for who asked for another turn
- * of the attempt: `earlier_requester`. Null when none was refused so.
+ * of the attempt: `earlier_requester`; of the session, for a turn no person
+ * started: `agent_turn`. Null when none was refused so.
  */
 export const workspaceToolsSkippedOfTurn = sql<NonNullable<
   SurfaceUnansweredTurn["workspaceToolsSkipped"]
 > | null>`(
   SELECT CASE
     WHEN bool_or(mr.result->>'reason' = 'mcp_place_external')
-    THEN CASE WHEN ${turnAskedByOutsider} THEN 'requester' ELSE 'shared_channel' END
+    THEN CASE
+      WHEN ${turnAskedByOutsider}
+        OR bool_or(mr.result->>'reason' = 'mcp_place_external' AND mr.result->>'for_requester' = 'true')
+      THEN 'requester' ELSE 'shared_channel' END
     WHEN bool_or(mr.result->>'reason' = 'mcp_place_unconfirmed')
     THEN 'unconfirmed'
     WHEN bool_or(mr.result->>'reason' = 'attempt_outside_requester')
     THEN 'earlier_requester'
+    WHEN bool_or(mr.result->>'reason' = 'session_outside_requester')
+    THEN 'agent_turn'
   END
   FROM receipts mr
   WHERE mr.owner_id = ${sessions.ownerId}
@@ -200,7 +210,8 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
     AND mr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
     AND mr.operation = 'call_mcp'
     AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
-    AND mr.result->>'reason' IN ('mcp_place_external', 'mcp_place_unconfirmed', 'attempt_outside_requester')
+    AND mr.result->>'reason' IN (${sqlLiterals(REQUESTER_REFUSALS_TOLD)})
+    AND mr.result->>'server_id' IS DISTINCT FROM 'github'
     AND (
       mr.target_ref->>'turn_id' = ${turns.sequence}::text
       OR (
@@ -233,14 +244,33 @@ export const egressDeniedOfTurn = sql<NonNullable<
   ) d
 )`;
 
+/**
+ * Whether a GitHub tool was refused in the turn for who took part in its work
+ * (`recordRequesterRefusal`). Null when none was.
+ */
+export const githubRefusedOfTurn = sql<true | null>`(
+  SELECT true FROM receipts gr
+  WHERE gr.owner_id = ${sessions.ownerId}
+    AND gr.created_at >= ${turns.createdAt}
+    AND gr.created_at <= coalesce(${turns.endedAt}, now()) + interval '1 minute'
+    AND gr.operation = 'call_mcp'
+    AND gr.target_ref->>'session_id' = ${turns.sessionId}::text
+    AND gr.target_ref->>'turn_id' = ${turns.sequence}::text
+    AND gr.result->>'server_id' = 'github'
+    AND gr.result->>'reason' IN (${sqlLiterals(REQUESTER_REFUSALS_TOLD)})
+  LIMIT 1
+)`;
+
 /** What the lines under a turn's answer are read from. */
 export const turnNoteColumns = {
+  githubRefused: githubRefusedOfTurn,
   workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
   egressDenied: egressDeniedOfTurn,
 };
 
 /** `turnNoteColumns` as read: null for a note the turn has none of. */
 type TurnNotes = {
+  githubRefused: true | null;
   workspaceToolsSkipped: NonNullable<
     SurfaceUnansweredTurn["workspaceToolsSkipped"]
   > | null;
@@ -250,6 +280,7 @@ type TurnNotes = {
 
 /** A row without the notes its turn has none of. */
 export function withoutNullNotes<Rest>({
+  githubRefused,
   workspaceToolsSkipped,
   egressDenied,
   egressWithheld,
@@ -257,6 +288,7 @@ export function withoutNullNotes<Rest>({
 }: Rest & TurnNotes) {
   return {
     ...rest,
+    ...(githubRefused === null ? {} : { githubRefused }),
     ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
     ...(egressDenied === null ? {} : { egressDenied }),
     ...(egressWithheld === null || egressDenied === null
@@ -614,8 +646,9 @@ export const closedReasonMark = (session: SessionAlias) =>
  * text and tool calls, not a subagent's, nor what the engine said after the
  * turn ended.
  */
-export function answersSaid(db: Database, turnRowIds: number[]) {
-  return db
+export async function answersSaid(db: Database, turnRowIds: number[]) {
+  if (turnRowIds.length === 0) return [];
+  return await db
     .select({
       turnId: events.turnId,
       type: events.type,

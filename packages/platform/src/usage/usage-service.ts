@@ -15,9 +15,13 @@ import {
   type UsageOutcomesResponse,
   type UsagePeopleQuery,
   type UsagePeopleResponse,
+  type UsageSeatTimeQuery,
+  type UsageSeatTimeResponse,
   type UsageSeriesQuery,
   type UsageSeriesResponse,
   type UsageSeriesUnit,
+  type UsageSessionsQuery,
+  type UsageSessionsResponse,
   type UsageSummaryQuery,
   type UsageSummaryResponse,
   type UsageToolCallsQuery,
@@ -25,6 +29,7 @@ import {
   type UsageToolsQuery,
   type UsageToolsResponse,
 } from "@werft-ai/contracts";
+import type { ExecutionQueueFlow } from "@werft-ai/contracts/execution-queue";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -44,7 +49,7 @@ import {
   sessionBudgetOf,
 } from "../limits/index.ts";
 import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
-import { viewerFor, viewerOf } from "../sessions/index.ts";
+import { levelOfRuntime, viewerFor, viewerOf } from "../sessions/index.ts";
 import type {
   AdminZeroedUsageRecord,
   SessionByRequesterRecord,
@@ -324,8 +329,35 @@ export function createUsageService(deps: {
     return { kind: "agent", ownerId: actor.ownerId, agentId };
   }
 
+  const limitsService = createLimitsService(deps);
+
   return {
-    ...createLimitsService(deps),
+    ...limitsService,
+
+    // The figures count every owner's sessions; the sessions named are only
+    // those the caller may read.
+    async getExecutionQueueFlow(actor: Caller): Promise<ExecutionQueueFlow> {
+      const flow = await limitsService.getExecutionQueueFlow(actor);
+      const { viewer } = await viewerFor(authorization, actor);
+      const held = await reader.seatSessions(actor.ownerId, viewer);
+      return {
+        ...flow,
+        seat_sessions: held.map((session) => ({
+          session_id: session.sessionId,
+          title: session.title,
+          agent: session.agent,
+          created_by:
+            session.createdBy === null
+              ? null
+              : {
+                  user_id: session.createdBy.userId,
+                  display_name: session.createdBy.displayName,
+                },
+          status: session.status,
+          held_since: session.heldSince.toISOString(),
+        })),
+      };
+    },
 
     async getUsageSummary(
       actor: Caller,
@@ -778,6 +810,82 @@ export function createUsageService(deps: {
       };
     },
 
+    // Every team's figures side by side, so for the workspace's admins alone,
+    // with a team or an agent named too.
+    async getUsageSeatTime(
+      actor: Caller,
+      query: UsageSeatTimeQuery,
+    ): Promise<UsageSeatTimeResponse> {
+      await requireInstallationReader(authorization, actor);
+      const read = await reader.usageSeatTime(
+        narrowOf(actor, query) ?? { ownerId: actor.ownerId },
+        {
+          since: query.since,
+          ...(query.until === undefined ? {} : { until: query.until }),
+        },
+      );
+      return {
+        period: {
+          since: query.since.toISOString(),
+          until: read.until.toISOString(),
+        },
+        refreshed_at: read.readAt.toISOString(),
+        rows: read.rows.map((row) => ({
+          team: row.team,
+          isolation_level: levelOfRuntime(row.runtime),
+          agent_count: row.agentCount,
+          seat_seconds: row.seatSeconds,
+        })),
+      };
+    },
+
+    // The scope decides whose sessions count, the reader which of them this
+    // caller may see: an admin is not shown a session that is not open to them.
+    async getUsageSessions(
+      actor: Caller,
+      query: UsageSessionsQuery,
+    ): Promise<UsageSessionsResponse> {
+      const filter = narrowed(
+        await filterFor(actor, query.scope),
+        narrowOf(actor, query),
+      );
+      const { viewer } = await viewerFor(authorization, actor);
+      const read = await reader.usageSessions(filter, {
+        period: {
+          since: query.since,
+          ...(query.until === undefined ? {} : { until: query.until }),
+        },
+        limit: query.limit,
+        ownerId: actor.ownerId,
+        viewer,
+      });
+      return {
+        period: {
+          since: query.since.toISOString(),
+          until: read.until.toISOString(),
+        },
+        refreshed_at: read.readAt.toISOString(),
+        sessions: read.sessions.map((session) => ({
+          session_id: session.sessionId,
+          title: session.title,
+          agent: session.agent,
+          agent_hidden: session.agentHidden,
+          created_by:
+            session.createdBy === null
+              ? null
+              : {
+                  user_id: session.createdBy.userId,
+                  display_name: session.createdBy.displayName,
+                },
+          created_at: session.createdAt.toISOString(),
+          cost_usd: session.costUsd,
+          cost_complete: session.costComplete,
+          token_count: session.providerTokens,
+          run_seconds: session.runSeconds,
+        })),
+      };
+    },
+
     async getUsageTools(
       actor: Caller,
       query: UsageToolsQuery,
@@ -834,6 +942,7 @@ export function createUsageService(deps: {
         ...tools,
         name,
         sort: query.sort,
+        ...(query.outcome === undefined ? {} : { outcome: query.outcome }),
         limit: query.limit,
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         ownerId: actor.ownerId,

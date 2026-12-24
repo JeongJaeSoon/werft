@@ -910,7 +910,7 @@ describe("현황", () => {
         ["진행 중1주간 문의 요약", "/sessions?status=running"],
         ["답변 대기4가장 오래 2시간", "/sessions?status=needs_input"],
         ["쉬는 중14다음 말을 기다리는 세션", "/sessions?status=idle"],
-        ["실행 자리4 / 10기다리는 일 없음", "/operations"],
+        ["실행 자리4 / 10기다리는 일 없음", "/operations#seats"],
       ]),
     );
     expect(
@@ -958,6 +958,70 @@ describe("현황", () => {
       ).toEqual(["2", "0", "1,000+"]),
     );
     expect(api.calls.some((call) => call.path === "/v1/limits")).toBe(false);
+  });
+
+  // One line per install past its deadline, for admins alone, at both places.
+  const OVERDUE = `GET /v1/workspaces/${WORKSPACE_ID}/slack/overdue-purges`;
+  const overdue = () =>
+    json(200, {
+      items: [
+        {
+          installation_id: "019a0000-0000-7000-8000-0000000000d1",
+          team_id: "T0GONE",
+          agent_name: "배포 지기",
+          due_at: "2026-12-01T03:00:00.000Z",
+        },
+        {
+          installation_id: "019a0000-0000-7000-8000-0000000000d2",
+          team_id: "T0OTHER",
+          agent_name: null,
+          due_at: "2026-12-02T03:00:00.000Z",
+        },
+      ],
+    });
+  const OVERDUE_NOTES = [
+    "배포 지기 앱 · Slack 워크스페이스 T0GONE · 기한 2026년 12월 1일. Werft가 자동으로 다시 시도합니다.",
+    "Slack 워크스페이스 T0OTHER · 기한 2026년 12월 2일.",
+  ];
+
+  test("an overdue Slack deletion is one to-do per install", async () => {
+    renderAt("/", { ...routes(), [OVERDUE]: overdue });
+    const title = "Slack 기록 삭제가 기한을 지났습니다";
+    const link = "/settings/workspace/integrations/slack";
+    await waitFor(async () =>
+      expect(await todoRows()).toEqual([
+        [title, link],
+        [title, link],
+      ]),
+    );
+    const todo = await region("할 일");
+    for (const note of OVERDUE_NOTES) expect(todo.textContent).toContain(note);
+  });
+
+  test("the Slack screen keeps the same lines, with nothing to close them", async () => {
+    renderAt("/settings/workspace/integrations/slack", {
+      ...routes(),
+      [OVERDUE]: overdue,
+    });
+    const lines = await screen.findByRole("list", {
+      name: "Slack 기록 삭제가 기한을 지났습니다",
+    });
+    for (const note of OVERDUE_NOTES) expect(lines.textContent).toContain(note);
+    expect(within(lines).queryAllByRole("button")).toEqual([]);
+  });
+
+  test("a member is not told of an overdue deletion, nor asks", async () => {
+    const { api } = renderAt("/", {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      [OVERDUE]: overdue,
+    });
+    const todo = await region("할 일");
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path === "/v1/api-keys")).toBe(true),
+    );
+    expect(todo.textContent).not.toContain("T0GONE");
+    expect(api.calls.some((call) => call.path.includes("overdue"))).toBe(false);
   });
 
   test("to-dos of one kind are one row with a link", async () => {
@@ -1061,6 +1125,48 @@ describe("현황", () => {
     await Bun.sleep(50);
     absent(within(todo).queryByRole("link", { name: "예산 보기" }));
   });
+
+  test.each([
+    [
+      "its key",
+      [
+        { model: "claude-sonnet-5", since: ago(300) },
+        { model: null, since: ago(180) },
+      ],
+      "anthropic-main 연결의 키가 거절되고 있습니다",
+    ],
+    [
+      "two models",
+      [
+        { model: "claude-sonnet-5", since: ago(120) },
+        { model: "claude-opus-5", since: ago(180) },
+      ],
+      "anthropic-main 연결에서 이 모델이 거절되고 있습니다: claude-sonnet-5, claude-opus-5",
+    ],
+  ])(
+    "a connection refused %s is one to-do, since when, that opens the connections",
+    async (_what, refusals, title) => {
+      renderAt("/", {
+        ...routes(),
+        ...settingsReads([
+          { ...CONNECTION, refusals },
+          { ...CONNECTION, id: "fine", refusals: [] },
+          { ...CONNECTION, id: "off", state: "disabled", refusals },
+          { ...CONNECTION, id: "older-api" },
+        ]),
+      });
+      const todo = await region("할 일");
+      expect(await within(todo).findByText(title)).toBeTruthy();
+      expect(
+        within(todo).getByText("3시간 전부터 거절되고 있습니다."),
+      ).toBeTruthy();
+      expect(
+        within(todo)
+          .getAllByRole("link", { name: "AI 모델에서 보기" })
+          .map((link) => link.getAttribute("href")),
+      ).toEqual(["/settings/workspace/model-connections"]);
+    },
+  );
 
   test("an agent under its own-work stop is no to-do", async () => {
     const { api } = renderAt("/", {
@@ -1643,11 +1749,11 @@ describe("현황", () => {
         within(now).getAllByRole("link")[0]?.querySelector("span.mt-1")
           ?.textContent,
       ).toBe("—");
-      expect(now.textContent).not.toContain("내 세션만 센 수입니다.");
+      expect(now.textContent).not.toContain("볼 수 있는 세션만 센 수입니다.");
     },
   );
 
-  test("an older server's own counts are said to be the reader's", async () => {
+  test("an older server's counts are said to be of what the reader may view", async () => {
     renderAt("/", {
       ...routes(),
       "GET /v1/limits": () => {
@@ -1657,7 +1763,7 @@ describe("현황", () => {
       },
     });
     const now = await region("지금");
-    await within(now).findByText("내 세션만 센 수입니다.");
+    await within(now).findByText("볼 수 있는 세션만 센 수입니다.");
   });
 
   test("a failed refetch of the limits drops the operator's figures", async () => {
@@ -1775,8 +1881,8 @@ describe("내가 속한 팀", () => {
     ).toBe("/members/teams");
   });
 
-  test("팀이 없는 구성원에게도 홈에서 팀 목록으로 가는 길이 남는다", async () => {
-    renderAt("/", {
+  test("팀이 없는 구성원에게도 홈에서 팀 목록으로 가는 길이 남고, 설정의 모델 연결은 읽지 않는다", async () => {
+    const { api } = renderAt("/", {
       ...memberRoutes,
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
@@ -1789,6 +1895,10 @@ describe("내가 속한 팀", () => {
         .getByRole("link", { name: "모든 팀" })
         .getAttribute("href"),
     ).toBe("/members/teams");
+    await Bun.sleep(50);
+    expect(
+      api.calls.filter((call) => call.path.includes("/settings/connections")),
+    ).toEqual([]);
   });
 
   test("워크스페이스 관리자의 홈에는 팀 섹션이 없다", async () => {

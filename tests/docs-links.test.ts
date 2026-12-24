@@ -334,6 +334,18 @@ describe("Markdown relative links", () => {
       .map((path) => `${file} -> ${path}`);
     expect(broken).toEqual([]);
   });
+
+  test("the API HTML's preview image is one the docs site publishes", () => {
+    const html = readFileSync(join(root, "docs/api/index.html"), "utf8");
+    const images = [
+      ...html.matchAll(
+        /content="https:\/\/jeongjaesoon\.github\.io\/werft\/([^"]+)"/g,
+      ),
+    ].map((match) => match[1] ?? "");
+    expect(images).toHaveLength(2);
+    for (const image of images)
+      expect(existsSync(join(root, "apps/docs/public", image))).toBe(true);
+  });
 });
 
 // Setting names, found the way check.py found them for the feature map

@@ -30,7 +30,7 @@ const REASON_MAX = 500;
 type ReasonFormProps = {
   readonly title: string;
   /** What the write does, a paragraph each. */
-  readonly body: readonly string[];
+  readonly body: ReactNode;
   /** Between the body and the field: who stopped it, when and why. */
   readonly record?: ReactNode;
   readonly reasonHint: string;
@@ -70,6 +70,7 @@ export function ReasonDialog({
       }}
     >
       <DialogContent
+        className="max-h-[calc(100dvh-var(--werft-space-8))] overflow-y-auto p-6 sm:max-w-130"
         onOpenAutoFocus={() => {
           const from = document.activeElement;
           opener.current = from instanceof HTMLElement ? from : null;
@@ -138,21 +139,23 @@ function ReasonForm({
     write.mutate(trimmed);
   };
   return (
-    <form onSubmit={submit} className="grid min-w-0 gap-4" noValidate>
-      <DialogHeader>
+    <form
+      onSubmit={submit}
+      className="grid min-w-0 grid-cols-1 gap-4"
+      noValidate
+    >
+      <DialogHeader className="text-left">
         <DialogTitle className="[overflow-wrap:anywhere]">{title}</DialogTitle>
         <DialogDescription asChild>
-          <div className="grid gap-2">
-            {body.map((paragraph) => (
-              <p key={paragraph}>{paragraph}</p>
-            ))}
-          </div>
+          <div className="grid gap-1.5">{body}</div>
         </DialogDescription>
       </DialogHeader>
       {record}
-      <Field>
+      {/* An error is the line's to say, not the label's and the border's too. */}
+      <Field className="data-[invalid=true]:text-foreground">
         <FieldLabel>{t("agent.estop.reason")}</FieldLabel>
         <Textarea
+          className="min-h-21 aria-invalid:border-input"
           rows={3}
           value={reason}
           readOnly={write.isPending}
@@ -163,7 +166,7 @@ function ReasonForm({
           }}
         />
         <FieldDescription>{reasonHint}</FieldDescription>
-        <FieldError>
+        <FieldError className="text-control">
           {blank
             ? t("agent.estop.reasonRequired")
             : tooLong
@@ -173,7 +176,8 @@ function ReasonForm({
       </Field>
       {notice}
       {write.error ? <FieldError>{refusal(write.error)}</FieldError> : null}
-      <DialogFooter>
+      {/* Side by side on a phone too, as the design draws them. */}
+      <DialogFooter className="flex-row justify-end">
         <DialogClose asChild>
           <Button type="button" variant="outline" disabled={write.isPending}>
             {t("common.cancel")}
