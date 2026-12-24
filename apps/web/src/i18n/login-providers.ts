@@ -73,7 +73,7 @@ export const loginProvidersKo = {
   "loginProviders.problem.verified_email_required":
     "Google 공급자는 검증된 이메일 요구를 끌 수 없습니다.",
   "loginProviders.problem.jit_requires_domains":
-    "초대 없이 가입을 켜려면 허용 도메인을 하나 이상 적으세요.",
+    "초대 없이 가입하는 공급자에는 허용 도메인이 하나 이상 있어야 합니다. 도메인을 적거나 “초대받은 사람만”을 켜세요.",
   "loginProviders.error.exists": "같은 issuer의 공급자가 이미 있습니다.",
   "loginProviders.error.enabled":
     "켜진 공급자에서는 할 수 없습니다. 먼저 끄세요.",
@@ -393,7 +393,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.problem.verified_email_required":
     "A Google provider always requires a verified email.",
   "loginProviders.problem.jit_requires_domains":
-    "List at least one allowed domain to let people join without an invite.",
+    "A provider people join through without an invite needs at least one allowed domain. List a domain, or turn on “Invited people only”.",
   "loginProviders.error.exists": "A provider with this issuer already exists.",
   "loginProviders.error.enabled":
     "This cannot be done while the provider is on. Turn it off first.",
@@ -719,7 +719,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.problem.verified_email_required":
     "Google プロバイダーでは検証済みメールの要求をオフにできません。",
   "loginProviders.problem.jit_requires_domains":
-    "招待なしで参加をオンにするには、許可ドメインを1つ以上書いてください。",
+    "招待なしで参加できるプロバイダーには、許可ドメインが1つ以上必要です。ドメインを書くか、「招待された人のみ」をオンにしてください。",
   "loginProviders.error.exists": "同じ issuer のプロバイダーがすでにあります。",
   "loginProviders.error.enabled":
     "オンのプロバイダーではできません。先にオフにしてください。",

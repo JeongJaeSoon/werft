@@ -79,7 +79,11 @@ import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { AgentStateText } from "../components/agent-state.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { MemberTableFrame, SummaryDot } from "../components/member-table.tsx";
+import {
+  LONG_CELL,
+  MemberTableFrame,
+  SummaryDot,
+} from "../components/member-table.tsx";
 import { MyTeams } from "../components/my-teams.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import {
@@ -894,7 +898,7 @@ function TeamMembers({
                     </TableCell>
                     <TableCell>{status}</TableCell>
                     <TableCell className="text-muted-foreground">
-                      {member.email}
+                      <span className={LONG_CELL}>{member.email}</span>
                     </TableCell>
                     <TableCell
                       variant="nowrap"

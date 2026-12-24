@@ -793,7 +793,7 @@ describe("워크스페이스 MCP 서버", () => {
     expect((await cells("deepwiki")).slice(4)).toEqual(["", "—"]);
   });
 
-  test("disconnect and delete name the agents that lose the server, or say none does", async () => {
+  test("delete names the agents that lose the server, and disconnect those it affects, for some call on an account of their own", async () => {
     renderAt(
       PAGE,
       routes([
@@ -802,11 +802,15 @@ describe("워크스페이스 MCP 서버", () => {
       ]),
     );
     const user = await setupUser();
-    for (const [name, said] of [
-      ["wiki", "쓸 수 없게 되는 에이전트: 배포, 문의"],
-      ["tracker", "쓸 수 없게 되는 에이전트가 없습니다."],
+    for (const [name, who] of [
+      ["wiki", " 에이전트: 배포, 문의"],
+      ["tracker", " 에이전트가 없습니다."],
     ] as const) {
-      for (const action of ["연결 끊기", "삭제"]) {
+      for (const [action, what] of [
+        ["연결 끊기", "영향을 받는"],
+        ["삭제", "쓸 수 없게 되는"],
+      ] as const) {
+        const said = `${what}${who}`;
         await user.click(
           within(await pageOf(name)).getByRole("button", {
             name: `${name} ${action}`,

@@ -70,9 +70,9 @@ export const workspaceMcpKo = {
   "workspaceMcp.disconnectFor": "{name} 연결 끊기",
   "workspaceMcp.disconnectTitle": "{name} 연결 끊기",
   "workspaceMcp.disconnectConsequence":
-    "저장한 token을 지우고 인가 서버에 철회를 요청합니다. 이 서버를 쓰는 에이전트의 다음 호출은 거절됩니다. 다시 쓰려면 다시 연결하세요.",
+    "저장한 token을 지우고 인가 서버에 철회를 요청합니다. 워크스페이스 연결로 나가는 에이전트의 호출은 다음부터 거절됩니다. 에이전트 계정이나 연동 계정으로 나가는 호출은 그대로입니다. 다시 쓰려면 다시 연결하세요.",
   "workspaceMcp.disconnectTokenConsequence":
-    "저장한 token을 Werft에서 지웁니다. 그 서비스에서는 token이 계속 유효하니, 더 쓰지 않으면 거기에서 폐기하세요. 이 서버를 쓰는 에이전트의 다음 호출은 거절됩니다. 다시 쓰려면 다시 연결하세요.",
+    "저장한 token을 Werft에서 지웁니다. 그 서비스에서는 token이 계속 유효하니, 더 쓰지 않으면 거기에서 폐기하세요. 워크스페이스 연결로 나가는 에이전트의 호출은 다음부터 거절됩니다. 에이전트 계정이나 연동 계정으로 나가는 호출은 그대로입니다. 다시 쓰려면 다시 연결하세요.",
   "workspaceMcp.disconnected": "{name}의 연결을 끊었습니다.",
   "workspaceMcp.disconnectedNotRevoked":
     "{name}의 연결을 끊었습니다. 인가 서버가 token 철회를 받아들이지 않았으니, 그 서비스의 연결된 앱 설정에서 권한을 직접 지우세요.",
@@ -436,9 +436,9 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.disconnectFor": "Disconnect {name}",
   "workspaceMcp.disconnectTitle": "Disconnect {name}",
   "workspaceMcp.disconnectConsequence":
-    "Deletes the stored tokens and asks the authorization server to revoke them. Agents using this server are refused at their next call. Connect again to use it.",
+    "Deletes the stored tokens and asks the authorization server to revoke them. Agents' calls on the workspace connection are refused from the next one. Calls on an agent's account or a linked account go on as before. Connect again to use it.",
   "workspaceMcp.disconnectTokenConsequence":
-    "Deletes the stored token from Werft. The token stays valid at that service, so revoke it there if you no longer need it. Agents using this server are refused at their next call. Connect again to use it.",
+    "Deletes the stored token from Werft. The token stays valid at that service, so revoke it there if you no longer need it. Agents' calls on the workspace connection are refused from the next one. Calls on an agent's account or a linked account go on as before. Connect again to use it.",
   "workspaceMcp.disconnected": "Disconnected {name}.",
   "workspaceMcp.disconnectedNotRevoked":
     "Disconnected {name}. The authorization server did not accept the revocation; remove the access in that service's connected apps.",
@@ -809,9 +809,9 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.disconnectFor": "{name} の接続を切る",
   "workspaceMcp.disconnectTitle": "{name} の接続を切る",
   "workspaceMcp.disconnectConsequence":
-    "保存した token を削除し、認可サーバーに失効を依頼します。このサーバーを使うエージェントの次の呼び出しは拒否されます。使うには再接続してください。",
+    "保存した token を削除し、認可サーバーに失効を依頼します。ワークスペースの接続を使うエージェントの呼び出しは、次から拒否されます。エージェントのアカウントや連携アカウントでの呼び出しはそのままです。使うには再接続してください。",
   "workspaceMcp.disconnectTokenConsequence":
-    "保存した token を Werft から削除します。そのサービスでは token が有効なままなので、もう使わない場合はそちらで失効させてください。このサーバーを使うエージェントの次の呼び出しは拒否されます。使うには再接続してください。",
+    "保存した token を Werft から削除します。そのサービスでは token が有効なままなので、もう使わない場合はそちらで失効させてください。ワークスペースの接続を使うエージェントの呼び出しは、次から拒否されます。エージェントのアカウントや連携アカウントでの呼び出しはそのままです。使うには再接続してください。",
   "workspaceMcp.disconnected": "{name} の接続を切りました。",
   "workspaceMcp.disconnectedNotRevoked":
     "{name} の接続を切りました。認可サーバーが token の失効を受け付けなかったため、そのサービスの連携アプリ設定で権限を直接削除してください。",

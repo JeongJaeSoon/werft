@@ -51,7 +51,11 @@ import {
 import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { MemberTableFrame, SummaryDot } from "../components/member-table.tsx";
+import {
+  LONG_CELL,
+  MemberTableFrame,
+  SummaryDot,
+} from "../components/member-table.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { RoleBadge } from "../components/role-badge.tsx";
@@ -600,7 +604,7 @@ function MemberTable({
                   </StatusText>
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {member.email}
+                  <span className={LONG_CELL}>{member.email}</span>
                 </TableCell>
                 <TableCell title={teams}>
                   {/* An older server names no teams: that is not "none". */}
@@ -610,7 +614,7 @@ function MemberTable({
                       <span className="sr-only">{t("members.noTeams")}</span>
                     </>
                   ) : (
-                    teams
+                    <span className={LONG_CELL}>{teams}</span>
                   )}
                 </TableCell>
                 <TableCell className="text-muted-foreground">

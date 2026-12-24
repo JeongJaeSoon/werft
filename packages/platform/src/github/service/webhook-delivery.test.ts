@@ -187,6 +187,8 @@ describe("the counters a delivery meets", () => {
     } = {},
   ) {
     const secret = randomBytes(24).toString("hex");
+    /** The same App, connected in another workspace. */
+    const otherSecret = randomBytes(24).toString("hex");
     const logged: Logged[] = [];
     const mismatched: string[][] = [];
     const logErrors: unknown[] = [];
@@ -197,7 +199,10 @@ describe("the counters a delivery meets", () => {
       webhookSecrets: async (appId) => {
         calls.push(`read:${appId}`);
         return appId === 1234
-          ? [{ workspaceId: "w-1", connectionId: "c-1", secret }]
+          ? [
+              { workspaceId: "w-1", connectionId: "c-1", secret },
+              { workspaceId: "w-2", connectionId: "c-2", secret: otherSecret },
+            ]
           : [];
       },
       pushed: async (push) => {
@@ -253,11 +258,24 @@ describe("the counters a delivery meets", () => {
       logged,
       mismatched,
       logErrors,
+      otherSecret,
       deliver,
     };
   }
 
   const FROM = [{ workspaceId: "w-1", connectionId: "c-1" }];
+
+  test("a delivery is logged for the connection whose secret signed it alone", async () => {
+    for (const options of [{}, { admitOk: false }]) {
+      const { logged, otherSecret, deliver } = counted(options);
+      await deliver("1234");
+      await deliver("1234", otherSecret);
+      expect(logged.map((one) => one.connections)).toEqual([
+        FROM,
+        [{ workspaceId: "w-2", connectionId: "c-2" }],
+      ]);
+    }
+  });
 
   test("a verified delivery is logged with its event, repository and what came of it, and nothing else", async () => {
     const { logged, deliver } = counted();
@@ -312,7 +330,7 @@ describe("the counters a delivery meets", () => {
     const { logged, mismatched, deliver } = counted();
     await deliver("1234", randomBytes(24).toString("hex"));
     await deliver("999");
-    expect(mismatched).toEqual([["c-1"]]);
+    expect(mismatched).toEqual([["c-1", "c-2"]]);
     expect(logged).toEqual([]);
   });
 

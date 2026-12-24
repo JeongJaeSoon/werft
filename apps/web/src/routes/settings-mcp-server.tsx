@@ -250,11 +250,12 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
   const person =
     connection.connected_by?.display_name ?? t("workspaceMcp.actingAs.unknown");
   const connected = connection.state !== "none";
-  const losing = server.agents ? (
-    <span className="mt-2 block wrap-anywhere">
-      {losingText(t, server.agents)}
-    </span>
-  ) : null;
+  const agentsOf = (said: "losing" | "affected") =>
+    server.agents ? (
+      <span className="mt-2 block wrap-anywhere">
+        {losingText(t, server.agents, said)}
+      </span>
+    ) : null;
 
   return (
     <>
@@ -555,7 +556,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
                 ? "workspaceMcp.disconnectConsequence"
                 : "workspaceMcp.disconnectTokenConsequence",
             )}
-            {losing}
+            {agentsOf("affected")}
           </>
         }
         tone="danger"
@@ -574,7 +575,7 @@ function Server({ server }: { readonly server: ListedMcpServer }) {
         consequence={
           <>
             {t("workspaceMcp.deleteConsequence")}
-            {losing}
+            {agentsOf("losing")}
           </>
         }
         tone="danger"

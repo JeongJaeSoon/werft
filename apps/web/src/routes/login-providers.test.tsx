@@ -1061,7 +1061,7 @@ describe("로그인 공급자 상세", () => {
     within(dialog).getByText("Google 공급자는 항상 요구합니다.");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     expect((await within(dialog).findByRole("alert")).textContent).toBe(
-      "초대 없이 가입을 켜려면 허용 도메인을 하나 이상 적으세요.",
+      "초대 없이 가입하는 공급자에는 허용 도메인이 하나 이상 있어야 합니다. 도메인을 적거나 “초대받은 사람만”을 켜세요.",
     );
     // What the form does not hold is not sent: the stored value stands.
     expect(writes(api.calls)[0]?.body).toEqual({ allowed_domains: [] });

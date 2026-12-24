@@ -38,6 +38,13 @@ const manager = randomUUID();
 const member = randomUUID();
 const server = randomUUID();
 const ids = { alpha: randomUUID(), beta: randomUUID(), gone: randomUUID() };
+/** Another workspace, whose one agent uses the same names. */
+const elsewhere = {
+  workspaceId: randomUUID(),
+  manager: randomUUID(),
+  agent: randomUUID(),
+};
+const FAR = { id: elsewhere.agent, name: "Far" };
 const ALPHA = { id: ids.alpha, name: "Alpha" };
 const BETA = { id: ids.beta, name: "Beta" };
 
@@ -46,31 +53,36 @@ beforeAll(async () => {
   // Attachments, releases and sessions stand alone: no foreign keys.
   await client.exec("SET session_replication_role = replica");
   db = drizzle(client, { schema }) as unknown as Database;
-  await db
-    .insert(workspaces)
-    .values({ id: workspaceId, slug: "acme", name: "Acme" });
-  for (const [userId, role] of [
-    [manager, "admin"],
-    [member, "member"],
-  ] as [string, WorkspaceRole][]) {
+  await db.insert(workspaces).values([
+    { id: workspaceId, slug: "acme", name: "Acme" },
+    { id: elsewhere.workspaceId, slug: "other", name: "Other" },
+  ]);
+  for (const [userId, role, workspace] of [
+    [manager, "admin", workspaceId],
+    [member, "member", workspaceId],
+    [elsewhere.manager, "admin", elsewhere.workspaceId],
+  ] as [string, WorkspaceRole, string][]) {
     await db.insert(users).values({
       id: userId,
       email: `${userId}@example.invalid`,
       displayName: role,
     });
-    await db.insert(memberships).values({ workspaceId, userId, role });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: workspace, userId, role });
   }
-  for (const [name, id] of [
-    ["Beta", ids.beta],
-    ["Alpha", ids.alpha],
-    ["Gone", ids.gone],
+  for (const [name, id, workspace] of [
+    ["Beta", ids.beta, workspaceId],
+    ["Alpha", ids.alpha, workspaceId],
+    ["Gone", ids.gone, workspaceId],
+    ["Far", elsewhere.agent, elsewhere.workspaceId],
   ] as const) {
     await fixtureAgent(
       db,
       {
         id,
-        workspaceId,
-        managingTeamId: await fixtureTeam(db, workspaceId),
+        workspaceId: workspace,
+        managingTeamId: await fixtureTeam(db, workspace),
         slug: name.toLowerCase(),
         name,
       },
@@ -108,7 +120,7 @@ beforeAll(async () => {
       .where(eq(agents.id, id));
     await db.insert(extensionAttachments).values({
       id: randomUUID(),
-      workspaceId,
+      workspaceId: workspace,
       scope: "agent",
       agentId: id,
       follows: true,
@@ -198,6 +210,21 @@ test("gives each repository its agents and last use", async () => {
       ["docs", new Date("2026-12-03T00:00:00Z")],
     ]),
   );
+});
+
+test("an admin is told of their own workspace's agents alone", async () => {
+  const theirs = [elsewhere.workspaceId, elsewhere.manager] as const;
+  const skills = createPostgresExtensionBundleStore(db);
+  const repositories = createPostgresCatalogRepositoryStore(db);
+  expect((await skills.agentsUsing(...theirs)).get("triage")).toEqual([FAR]);
+  expect(
+    (await repositories.agentsUsing(...theirs)).get("app")?.author,
+  ).toEqual([FAR]);
+  expect((await skillsFor(manager)).get("triage")).toEqual([ALPHA, BETA]);
+  expect((await repositoriesFor(manager)).get("app")?.author).toEqual([
+    ALPHA,
+    BETA,
+  ]);
 });
 
 test("withholds an agent name the reader cannot see", async () => {

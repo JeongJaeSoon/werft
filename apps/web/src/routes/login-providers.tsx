@@ -225,7 +225,10 @@ function ProviderTable({
                       {provider.display_name}
                     </Link>
                   </TextLink>
-                  <Code className="truncate" title={provider.issuer}>
+                  <Code
+                    className="max-md:wrap-anywhere md:truncate"
+                    title={provider.issuer}
+                  >
                     {provider.issuer}
                   </Code>
                 </RowLines>

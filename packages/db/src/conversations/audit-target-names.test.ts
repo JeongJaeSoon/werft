@@ -33,12 +33,19 @@ const other = randomUUID();
 const manager = randomUUID();
 /** Administers `Beta` and is inside no other agent. */
 const member = randomUUID();
+/** Another workspace's admin. */
 const stranger = randomUUID();
-const agent = { alpha: randomUUID(), beta: randomUUID(), gone: randomUUID() };
+const agent = {
+  alpha: randomUUID(),
+  beta: randomUUID(),
+  gone: randomUUID(),
+  elsewhere: randomUUID(),
+};
 const routine = {
   alpha: randomUUID(),
   beta: randomUUID(),
   gone: randomUUID(),
+  elsewhere: randomUUID(),
 };
 const channel = randomUUID();
 const dm = randomUUID();
@@ -51,12 +58,17 @@ const session = {
   cleaned: randomUUID(),
   elsewhere: randomUUID(),
 };
-const team = { live: randomUUID(), archived: randomUUID() };
+const team = {
+  live: randomUUID(),
+  archived: randomUUID(),
+  elsewhere: randomUUID(),
+};
 const server = { here: randomUUID(), elsewhere: randomUUID() };
 const skill = {
   live: randomUUID(),
   archived: randomUUID(),
   withdrawn: randomUUID(),
+  elsewhere: randomUUID(),
 };
 
 const viewer = (
@@ -79,7 +91,7 @@ beforeAll(async () => {
   for (const [userId, workspaceId, role, displayName] of [
     [manager, acme, "admin", "Mina"],
     [member, acme, "member", "Jun"],
-    [stranger, other, "member", "Stranger"],
+    [stranger, other, "admin", "Stranger"],
   ] as const) {
     await db.insert(users).values({
       id: userId,
@@ -88,18 +100,18 @@ beforeAll(async () => {
     });
     await db.insert(memberships).values({ workspaceId, userId, role });
   }
-  const managingTeamId = await fixtureTeam(db, acme);
-  for (const [name, id] of [
-    ["Alpha", agent.alpha],
-    ["Beta", agent.beta],
-    ["Gone", agent.gone],
+  for (const [name, id, workspaceId] of [
+    ["Alpha", agent.alpha, acme],
+    ["Beta", agent.beta, acme],
+    ["Gone", agent.gone, acme],
+    ["Far", agent.elsewhere, other],
   ] as const) {
     await fixtureAgent(
       db,
       {
         id,
-        workspaceId: acme,
-        managingTeamId,
+        workspaceId,
+        managingTeamId: await fixtureTeam(db, workspaceId),
         slug: name.toLowerCase(),
         name,
         ...(name === "Gone" && {
@@ -108,17 +120,18 @@ beforeAll(async () => {
           deletedBy: manager,
         }),
       },
-      name === "Alpha" ? undefined : { userId: member },
+      name === "Beta" || name === "Gone" ? { userId: member } : undefined,
     );
   }
-  for (const [id, agentId, name, deleted] of [
-    [routine.alpha, agent.alpha, "alpha digest", false],
-    [routine.beta, agent.beta, "beta digest", false],
-    [routine.gone, agent.beta, "old digest", true],
+  for (const [id, agentId, name, deleted, workspaceId] of [
+    [routine.alpha, agent.alpha, "alpha digest", false, acme],
+    [routine.beta, agent.beta, "beta digest", false, acme],
+    [routine.gone, agent.beta, "old digest", true, acme],
+    [routine.elsewhere, agent.elsewhere, "far digest", false, other],
   ] as const) {
     await db.insert(routines).values({
       id,
-      workspaceId: acme,
+      workspaceId,
       agentId,
       name,
       instructions: "list pull requests",
@@ -187,6 +200,7 @@ beforeAll(async () => {
       name: "Disbanded",
       archivedAt: new Date(),
     },
+    { id: team.elsewhere, workspaceId: other, name: "Far team" },
   ]);
   for (const [id, workspaceId, name] of [
     [server.here, acme, "tracker"],
@@ -200,14 +214,15 @@ beforeAll(async () => {
       authKind: "none",
     });
   }
-  for (const [id, name] of [
-    [skill.live, "triage"],
-    [skill.archived, "retired"],
-    [skill.withdrawn, "acme:withdrawn"],
+  for (const [id, name, workspaceId] of [
+    [skill.live, "triage", acme],
+    [skill.archived, "retired", acme],
+    [skill.withdrawn, "acme:withdrawn", acme],
+    [skill.elsewhere, "far-triage", other],
   ] as const) {
     await db.insert(extensionBundles).values({
       id,
-      workspaceId: acme,
+      workspaceId,
       name,
       digest: createHash("sha256").update(name).digest("hex"),
       label: name,
@@ -274,6 +289,20 @@ test("a deleted target, another workspace's and one never there answer alike", a
     ["constructor", randomUUID()],
   ] as const) {
     expect(await nameOf(everything, kind, id), `${kind} ${id}`).toBeNull();
+  }
+});
+
+test("an admin is told names of their own workspace alone", async () => {
+  for (const [kind, id, name] of [
+    ["agent", agent.elsewhere, "Far"],
+    ["routine", routine.elsewhere, "far digest"],
+    ["team", team.elsewhere, "Far team"],
+    ["extension_bundle", skill.elsewhere, "far-triage"],
+  ] as const) {
+    expect(
+      await auditTargetNames(db, other, viewer(stranger), [{ kind, id }]),
+    ).toEqual([name]);
+    expect(await nameOf(viewer(manager), kind, id), kind).toBeNull();
   }
 });
 

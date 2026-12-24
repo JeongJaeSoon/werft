@@ -10,6 +10,12 @@ import type { JSX, ReactNode } from "react";
 
 import { useI18n } from "../i18n/i18n.tsx";
 
+/**
+ * A cell's email or team names. A long one asks for no more than 15rem when
+ * the columns are fitted, so it is cut before the names are.
+ */
+export const LONG_CELL = "block truncate group-data-[measuring]/table:max-w-60";
+
 /** Between the parts of a stacked row's line. */
 export function SummaryDot(): JSX.Element {
   return (
