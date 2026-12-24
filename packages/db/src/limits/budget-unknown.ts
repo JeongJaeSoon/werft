@@ -5,7 +5,6 @@ import {
   type BudgetUnknownResolution,
   type ConversationCallId,
   conversationCallIdSchema,
-  WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
 import {
   chargeSettledUsage,
@@ -28,7 +27,6 @@ import {
   UNSETTLED_TURN_STATUSES,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { TxSignal } from "../tx-abort.ts";
 import {
   conversationCallOf,
   lockBudgetCall,
@@ -141,19 +139,8 @@ export type UnknownBudgetResolveLine =
       receiptId: string | null;
     };
 
-export type UnknownBudgetResolveResult =
-  | { outcome: "not_admin"; workspaceIds: string[] }
-  | {
-      outcome: "resolved" | "dry_run";
-      lines: UnknownBudgetResolveLine[];
-      /** The lines a run stopped before: its operator lost the role meanwhile. */
-      stoppedAt: string | null;
-    };
-
 export type UnknownBudgetResolveInput = {
   callIds: readonly string[];
-  /** A live admin of each reservation's workspace, by address. */
-  by: string;
   resolution: Exclude<BudgetUnknownResolution, "estimated">;
   /** Required to refund. */
   reason: string | null;
@@ -162,52 +149,20 @@ export type UnknownBudgetResolveInput = {
   runId: string;
 };
 
-async function managerOf(
-  db: Database,
-  workspaceId: string,
-  by: string,
-  lock: boolean,
-): Promise<string | undefined> {
-  // The user row first, as a suspension takes it: re-checked after a
-  // membership lock wait, a joined user row is the old snapshot's, so an
-  // account disabled meanwhile would read as live.
-  if (lock) {
-    await db.execute(
-      sql`SELECT id FROM users WHERE email = ${by.toLowerCase()} FOR SHARE`,
-    );
-  }
-  return rowsOf<{ id: string }>(
-    await db.execute(sql`
-      SELECT u.id FROM users u
-      JOIN memberships m ON m.user_id = u.id
-      WHERE u.email = ${by.toLowerCase()}
-        AND m.workspace_id = ${workspaceId}::uuid
-        AND m.role IN (${sql.join(
-          WORKSPACE_MANAGER_ROLES.map((role) => sql`${role}`),
-          sql`, `,
-        )})
-        AND m.disabled_at IS NULL AND u.disabled_at IS NULL
-      ${lock ? sql`FOR SHARE OF m` : sql``}`),
-  )[0]?.id;
-}
-
-const operatorGone = new TxSignal("operator_gone");
-
 /**
  * Resolves each named reservation whose end is unknown, in a transaction of
  * its own: spent charges what it held, refunded charges nothing; either way
  * the hold comes off its account and a `resolve_unknown_budget` receipt is
  * written with it. Its call leaves what is in progress: a conversation call
  * becomes `resolved`, a session call's exchange row is released. A line not
- * reserved with an unknown end is left as it is. Refused whole, before any
- * write, when `by` is not a manager of every workspace named.
+ * reserved with an unknown end is left as it is.
  * `unknownEnded` runs in the transaction of each call it takes out of flight.
  */
 export async function resolveUnknownBudget(
   db: Database,
   input: UnknownBudgetResolveInput,
   options: { unknownEnded?: UnknownEnded } = {},
-): Promise<UnknownBudgetResolveResult> {
+): Promise<UnknownBudgetResolveLine[]> {
   if (input.resolution === "refunded" && !input.reason?.trim()) {
     throw new Error("a refund needs its reason");
   }
@@ -215,26 +170,6 @@ export async function resolveUnknownBudget(
     throw new Error(`at most ${UNKNOWN_BUDGET_RESOLVE_MAX} reservations a run`);
   }
   const callIds = [...new Set(input.callIds)];
-  const found =
-    callIds.length === 0
-      ? []
-      : await db
-          .select({
-            callId: budgetReservations.callId,
-            workspaceId: budgetReservations.workspaceId,
-          })
-          .from(budgetReservations)
-          .where(inArray(budgetReservations.callId, callIds));
-  const workspaceIds = [...new Set(found.map((row) => row.workspaceId))].sort();
-  const refused: string[] = [];
-  for (const workspaceId of workspaceIds) {
-    if ((await managerOf(db, workspaceId, input.by, false)) === undefined) {
-      refused.push(workspaceId);
-    }
-  }
-  if (refused.length > 0)
-    return { outcome: "not_admin", workspaceIds: refused };
-
   const lines: UnknownBudgetResolveLine[] = [];
   if (input.dryRun) {
     const held = new Map(
@@ -286,32 +221,23 @@ export async function resolveUnknownBudget(
         });
       }
     }
-    return { outcome: "dry_run", lines, stoppedAt: null };
+    return lines;
   }
 
   for (const callId of callIds) {
-    try {
-      lines.push(
-        await db.transaction((tx) =>
-          resolveOneIn(tx, callId, input, options.unknownEnded),
-        ),
-      );
-    } catch (error) {
-      if (operatorGone.caught(error)) {
-        return { outcome: "resolved", lines, stoppedAt: callId };
-      }
-      throw error;
-    }
+    lines.push(
+      await db.transaction((tx) =>
+        resolveOneIn(tx, callId, input, options.unknownEnded),
+      ),
+    );
   }
-  return { outcome: "resolved", lines, stoppedAt: null };
+  return lines;
 }
 
 /**
  * Locks, in the order every writer of a budgeted call takes them: the
- * operator's membership row first, as a member's disable holds it before
- * anything of a call; the exchange's lock (provider-exchanges.ts); the
- * call's lock; the conversation call's row; the reservation row; the
- * account row, last.
+ * exchange's lock (provider-exchanges.ts); the call's lock; the conversation
+ * call's row; the reservation row; the account row, last.
  */
 async function resolveOneIn(
   tx: Database,
@@ -319,13 +245,6 @@ async function resolveOneIn(
   input: UnknownBudgetResolveInput,
   unknownEnded: UnknownEnded | undefined,
 ): Promise<UnknownBudgetResolveLine> {
-  const [named] = await tx
-    .select({ workspaceId: budgetReservations.workspaceId })
-    .from(budgetReservations)
-    .where(eq(budgetReservations.callId, callId));
-  if (!named) return { callId, outcome: "not_found" };
-  const operator = await managerOf(tx, named.workspaceId, input.by, true);
-  if (operator === undefined) throw operatorGone.abort();
   await lockProviderExchange(tx, callId);
   await lockBudgetCall(tx, callId);
   const conversationCallId = conversationCallIdSchema.safeParse(callId);
@@ -346,7 +265,8 @@ async function resolveOneIn(
     .from(budgetReservations)
     .where(eq(budgetReservations.callId, callId))
     .for("update");
-  if (!row || row.state !== "reserved" || row.unknownAt === null) {
+  if (!row) return { callId, outcome: "not_found" };
+  if (row.state !== "reserved" || row.unknownAt === null) {
     return { callId, outcome: "not_unknown" };
   }
   const held = { costUsd: row.costUsd, tokens: row.tokens };
@@ -358,11 +278,6 @@ async function resolveOneIn(
     call,
     resolution: input.resolution,
     charged,
-    actor: {
-      principal: { kind: "user", id: operator },
-      actor_user_id: operator,
-      agent_id: null,
-    },
     receipt: { reason: input.reason, run_id: input.runId, by: "operator_cli" },
     unknownEnded,
   });
@@ -404,11 +319,6 @@ async function closeUnknownIn(
       | undefined;
     resolution: BudgetUnknownResolution;
     charged: { costUsd: number; tokens: number };
-    actor: {
-      principal: { kind: "user"; id: string };
-      actor_user_id: string;
-      agent_id: null;
-    } | null;
     receipt: { reason: string | null; run_id: string | null; by: string };
     unknownEnded: UnknownEnded | undefined;
   },
@@ -492,7 +402,7 @@ async function closeUnknownIn(
       run_id: input.receipt.run_id,
       by: input.receipt.by,
     },
-    actor: input.actor,
+    actor: null,
   });
   return { callKind, receiptId };
 }
@@ -707,8 +617,7 @@ async function deadChargeOf(
   };
 }
 
-// Locked as resolveOneIn locks, without an operator; judged again under the
-// locks, so a report or a renewal that came meanwhile keeps the row.
+// Locked as resolveOneIn locks; judged again under the locks, so a report or a renewal that came meanwhile keeps the row.
 async function settleDeadOneIn(
   tx: Database,
   turnsOf: DeadUnknownBudgetTurns,
@@ -747,7 +656,6 @@ async function settleDeadOneIn(
     call,
     resolution: "estimated",
     charged,
-    actor: null,
     receipt: { reason: null, run_id: null, by: "reconciler" },
     unknownEnded,
   });

@@ -399,18 +399,6 @@ const mentionTurn = (s: Stage, place: Place, ts: string) =>
     return { turnId: turn.turnId, outcome: issued.outcome };
   });
 
-const operatorTurn = async (s: Stage, place: Place) => {
-  const turn = turnOf(s, place);
-  const issued = await createPostgresConversationCalls(
-    db,
-  ).issueTurnPermitAtomic({
-    ...turn,
-    requester: { kind: "operator", id: "ops@host" },
-    root: { kind: "key", keyKind: "operator", createdByUserId: null },
-  });
-  return { turnId: turn.turnId, outcome: issued.outcome };
-};
-
 const conversationTurnsOf = (agentId: string) =>
   db
     .select({
@@ -935,20 +923,6 @@ describe("its conversation turns and posts", () => {
     expect(await conversationTurnsOf(s.agentId)).toEqual([]);
     expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
     const issued = await mentionTurn(s, place, "600.000100");
-    expect(issued.outcome).toBe("issued");
-    expect(await conversationTurnsOf(s.agentId)).toEqual([
-      { id: issued.turnId, state: "running", endReason: null },
-    ]);
-  });
-
-  test("an operator's turn is refused while the stop holds, and none is written; on again it is issued", async () => {
-    const s = await stage();
-    const place = await channelTopic(s);
-    expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
-    expect((await operatorTurn(s, place)).outcome).toBe("channel_stopped");
-    expect(await conversationTurnsOf(s.agentId)).toEqual([]);
-    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
-    const issued = await operatorTurn(s, place);
     expect(issued.outcome).toBe("issued");
     expect(await conversationTurnsOf(s.agentId)).toEqual([
       { id: issued.turnId, state: "running", endReason: null },

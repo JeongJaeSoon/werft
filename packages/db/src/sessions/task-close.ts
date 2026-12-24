@@ -26,7 +26,6 @@ import { TxSignal } from "../tx-abort.ts";
 import {
   closeAtomic,
   IDLE_RULE,
-  OPERATOR_CLI,
   PULL_REQUEST_EVENT,
   taskClosePayloadHash,
 } from "./close-control.ts";
@@ -46,6 +45,9 @@ import { resumableFromStopped } from "./recovery-control.ts";
 import { recordEvent } from "./session-events.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
+
+/** Who past closes by the removed `admin close-session` command name. */
+const OPERATOR_CLI = "operator_cli";
 
 /** The stream record of a task its time rules set aside. */
 const TASK_DORMANT_SUBTYPE = "task_dormant";
