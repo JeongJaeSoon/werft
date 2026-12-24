@@ -1,5 +1,6 @@
 import type { UserLocale } from "../access-control/auth.ts";
 import type {
+  WaitEndReason,
   WaitHeldCause,
   WaitHeldReason,
   WaitTargetKind,
@@ -84,6 +85,8 @@ export const SLACK_WAIT_MESSAGES: Readonly<
       askerGone: string;
       needsPerson: Readonly<Record<WaitSeen, string>>;
       turnOff: string;
+      /** The armed line once its wait is over, in place of its words and [Turn off]. */
+      over: Readonly<Record<"ended" | "turned_off", ByTarget>>;
       /** What the presser of [Turn off] alone is told. */
       told: Readonly<Record<WaitTurnOffResult, string>>;
     }
@@ -154,6 +157,18 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} 일의 push가 되지 않았어요. 여기에 글을 쓰면 이어서 해요.",
     },
     turnOff: "끄기",
+    over: {
+      ended: {
+        pr_checks: "{pr}의 CI 기다리기가 끝났어요.",
+        pr_review: "{pr}의 리뷰 기다리기가 끝났어요.",
+        pr_merged: "{pr}의 머지 기다리기가 끝났어요.",
+      },
+      turned_off: {
+        pr_checks: "{pr}의 CI 기다리기를 껐어요.",
+        pr_review: "{pr}의 리뷰 기다리기를 껐어요.",
+        pr_merged: "{pr}의 머지 기다리기를 껐어요.",
+      },
+    },
     told: {
       turned_off: "껐어요. 이제 기다리지 않아요",
       already_ended: "이미 끝난 기다리기예요",
@@ -230,6 +245,18 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "{pr} のプッシュができませんでした。ここに書き込むと続けます。",
     },
     turnOff: "オフにする",
+    over: {
+      ended: {
+        pr_checks: "{pr} の CI 待ちは終わりました。",
+        pr_review: "{pr} のレビュー待ちは終わりました。",
+        pr_merged: "{pr} のマージ待ちは終わりました。",
+      },
+      turned_off: {
+        pr_checks: "{pr} の CI 待ちをオフにしました。",
+        pr_review: "{pr} のレビュー待ちをオフにしました。",
+        pr_merged: "{pr} のマージ待ちをオフにしました。",
+      },
+    },
     told: {
       turned_off: "オフにしました。もう待ちません",
       already_ended: "この待機はすでに終わっています",
@@ -310,6 +337,18 @@ export const SLACK_WAIT_MESSAGES: Readonly<
         "The push for {pr} did not go through. Write here and I'll carry on.",
     },
     turnOff: "Turn off",
+    over: {
+      ended: {
+        pr_checks: "The wait for CI on {pr} is over.",
+        pr_review: "The wait for a review of {pr} is over.",
+        pr_merged: "The wait for {pr} to be merged is over.",
+      },
+      turned_off: {
+        pr_checks: "The wait for CI on {pr} was turned off.",
+        pr_review: "The wait for a review of {pr} was turned off.",
+        pr_merged: "The wait for {pr} to be merged was turned off.",
+      },
+    },
     told: {
       turned_off: "Turned off. The agent no longer waits for this",
       already_ended: "This wait has already ended",
@@ -358,6 +397,25 @@ function messageOf(
   }
 }
 
+const pullRequestName = (locale: UserLocale, number: number | null) =>
+  number === null
+    ? SLACK_WAIT_MESSAGES[locale].newPullRequest
+    : `PR #${number}`;
+
+/** What the armed line says once its wait is over, however it ended. */
+export function waitOverText(
+  locale: UserLocale,
+  subject: Omit<WaitNoticeSubject, "expiresAt">,
+  endReason: WaitEndReason,
+): string {
+  const over =
+    endReason === "cancelled_by_person" ? "turned_off" : ("ended" as const);
+  return SLACK_WAIT_MESSAGES[locale].over[over][subject.kind].replaceAll(
+    "{pr}",
+    pullRequestName(locale, subject.pullRequestNumber),
+  );
+}
+
 /** The line's words in one language. */
 export function waitNoticeText(
   locale: UserLocale,
@@ -369,12 +427,7 @@ export function waitNoticeText(
     text = text.replaceAll("{held}", slackDate(notice.heldAt));
   }
   if ("now" in notice) text = text.replaceAll("{now}", slackDate(notice.now));
-  const { pullRequestNumber: number } = subject;
-  const pr =
-    number === null
-      ? SLACK_WAIT_MESSAGES[locale].newPullRequest
-      : `PR #${number}`;
   return text
-    .replaceAll("{pr}", pr)
+    .replaceAll("{pr}", pullRequestName(locale, subject.pullRequestNumber))
     .replaceAll("{until}", slackDate(subject.expiresAt));
 }

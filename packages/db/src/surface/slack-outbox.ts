@@ -11,6 +11,7 @@ import {
   slackOutboxDmThreadRefused,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
+  type WorkspaceId,
   withStoredNeutralFields,
 } from "@werft-ai/contracts";
 import type {
@@ -149,6 +150,7 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { getWait } from "../waits/index.ts";
 import {
   budgetNoticeHolds,
   budgetTellableInThread,
@@ -455,7 +457,9 @@ const approvalWaits = (db: Database, row: SQL) => sql`(
 // or, for a turn's notice from before the cards, any of its turn's. The
 // same rule the card's buttons stay up under (design slack-approval-ui §4).
 // A task or routine proposal's [Start] stays up until it expired; a started
-// one's post is marked by the start itself, once it opened its work.
+// one's post is marked by the start itself, once it opened its work. A wait's
+// line keeps its [Turn off] until the wait ended; one not posted by then is
+// not posted at all.
 const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   const row = outboxRow(alias);
   return sql`(
@@ -469,6 +473,10 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
   )} IS DISTINCT FROM 'expired'
+  WHEN ${row}.body ->> 'wait_id' IS NOT NULL THEN EXISTS (
+    SELECT 1 FROM agent_waits w
+    WHERE w.id = (${row}.body ->> 'wait_id')::uuid AND w.state <> 'ended'
+  )
   ELSE true END
 )`;
 };
@@ -680,6 +688,20 @@ function createPostgresSlackCardSettleStore(
 
     proposal: (claim) => proposalCardOf(db, claim.id),
     introduction: (claim) => introductionCardOf(db, claim.id),
+    async wait(claim) {
+      const id = claim.body.wait_id;
+      const wait =
+        id === undefined
+          ? null
+          : await getWait(db, claim.workspaceId as WorkspaceId, id);
+      return wait === null || wait.target.kind === "slack_reply"
+        ? null
+        : {
+            kind: wait.target.kind,
+            pullRequestNumber: wait.target.pullRequestNumber,
+            endReason: wait.endReason,
+          };
+    },
 
     async beginSend(fence, minLeaseLeftMs) {
       const [row] = await rowsOf<Raw>(

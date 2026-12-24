@@ -5,6 +5,7 @@ import {
   type WaitNotice,
   type WaitNoticeSubject,
   waitNoticeText,
+  waitOverText,
 } from "./slack-wait-notice.ts";
 
 const day = (at: string) => new Date(`${at}T03:00:00Z`);
@@ -168,6 +169,42 @@ test.each(LINES)("%s %o reads as written", (kind, notice, text) => {
     );
   }
 });
+
+test.each([
+  [
+    "ko",
+    "PR #412의 머지 기다리기가 끝났어요.",
+    "새 PR의 CI 기다리기를 껐어요.",
+  ],
+  [
+    "ja",
+    "PR #412 のマージ待ちは終わりました。",
+    "新しい PR の CI 待ちをオフにしました。",
+  ],
+  [
+    "en",
+    "The wait for PR #412 to be merged is over.",
+    "The wait for CI on the new PR was turned off.",
+  ],
+] as const)(
+  "the armed line says its wait is over, or that a person turned it off: %s",
+  (locale, ended, turnedOff) => {
+    expect(
+      waitOverText(
+        locale,
+        { kind: "pr_merged", pullRequestNumber: 412 },
+        "expired",
+      ),
+    ).toBe(ended);
+    expect(
+      waitOverText(
+        locale,
+        { kind: "pr_checks", pullRequestNumber: null },
+        "cancelled_by_person",
+      ),
+    ).toBe(turnedOff);
+  },
+);
 
 test.each([...USER_LOCALE_VALUES])(
   "where the reason is withheld, it is the line any refusal of the budget gets there: %s",

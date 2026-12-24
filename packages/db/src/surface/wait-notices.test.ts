@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { SLACK_NOTICE_MESSAGES, type WaitId } from "@werft-ai/contracts";
+import {
+  SLACK_NOTICE_MESSAGES,
+  WAIT_END_REASON_VALUES,
+  type WaitId,
+} from "@werft-ai/contracts";
 import { guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -47,7 +51,12 @@ import {
   waitSession,
   waitWorld,
 } from "../testing/waits.ts";
-import { cancelWait, getWait } from "../waits/index.ts";
+import {
+  cancelWait,
+  getWait,
+  moveWait,
+  type WaitMove,
+} from "../waits/index.ts";
 import { readByMembersOnly } from "./session-slack-place.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -840,6 +849,65 @@ describe("a wait armed", () => {
     await mute();
     await arm();
     expect(await lines()).toEqual([]);
+  });
+
+  /** Moves the armed wait along. */
+  const move = async (to: WaitMove) => {
+    const [wait] = await db.select().from(schema.agentWaits);
+    const moved = await moveWait(db, world.workspaceId, wait?.id as WaitId, to);
+    expect(moved?.state).toBe(to.to);
+  };
+  /** The wait's line, armed and posted. */
+  async function postedLine() {
+    await arm();
+    const store = createPostgresSlackOutboxStore(db);
+    const [line] = await store.claim({ limit: 1, leaseMs: 60_000 });
+    if (line === undefined || store.cards === undefined) throw new Error();
+    await store.beginSend(line);
+    await store.settle(line, { status: "sent", slackTs: "900.000200" });
+    return store.cards;
+  }
+
+  test.each([...WAIT_END_REASON_VALUES])(
+    "owes its line one redraw once it ended as %s",
+    async (reason) => {
+      const cards = await postedLine();
+      await move({ to: "ended", reason, now: new Date() });
+      expect(await cards.markDue()).toBe(1);
+      const [card] = await cards.claim({
+        limit: 5,
+        leaseMs: 60_000,
+        graceMs: 0,
+      });
+      if (card === undefined) throw new Error("no line to redraw");
+      expect(await cards.wait(card)).toEqual({
+        kind: "pr_checks",
+        pullRequestNumber: 412,
+        endReason: reason,
+      });
+      await cards.beginSend(card, 0);
+      await cards.finish(card, {
+        rendered: "done",
+        uncertainRev: card.uncertainRev,
+        windowMs: 0,
+      });
+      expect(await cards.markDue()).toBe(0);
+    },
+  );
+
+  test("leaves its line and [Turn off] while it is waking or held", async () => {
+    const cards = await postedLine();
+    const now = new Date();
+    await move({ to: "waking", now });
+    expect(await cards.markDue()).toBe(0);
+    await move({ to: "held", reason: "budget", now, nextCheckAt: null });
+    expect(await cards.markDue()).toBe(0);
+  });
+
+  test("a line not posted before its wait ended is not posted", async () => {
+    await arm();
+    await move({ to: "ended", reason: "cancelled_by_agent", now: new Date() });
+    expect(await posted()).toEqual([]);
   });
 });
 

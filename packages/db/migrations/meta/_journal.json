@@ -3788,6 +3788,13 @@
       "when": 1798124779182,
       "tag": "0715_waits_held_session_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 716,
+      "version": "7",
+      "when": 1798126486364,
+      "tag": "0716_wait_line_redraw",
+      "breakpoints": true
     }
   ]
 }

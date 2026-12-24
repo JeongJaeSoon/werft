@@ -1,4 +1,8 @@
-import { DEFAULT_USER_LOCALE, slackMessageUrl } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  slackMessageUrl,
+  waitOverText,
+} from "@werft-ai/contracts";
 import type {
   SurfaceCardClaim,
   SurfaceCardRendered,
@@ -16,7 +20,11 @@ import {
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import { sessionUrl, slackOutboxGuard } from "./slack-outbox-render.ts";
+import {
+  sessionUrl,
+  slackOutboxGuard,
+  slackWerftNoticeLine,
+} from "./slack-outbox-render.ts";
 import { withPromptExpiry } from "./slack-prompt-expiry.ts";
 import {
   guardSlackCardBlocks,
@@ -117,6 +125,19 @@ async function drawChoice(
       };
     }
     return "keep";
+  }
+  // A wait's line is Werft's own grey line still, over no [Turn off].
+  if (claim.body.wait_id !== undefined) {
+    const wait = await store.wait(claim);
+    if (wait === null) return null;
+    if (wait.endReason === null) return "keep";
+    const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
+    const text = waitOverText(locale, wait, wait.endReason);
+    return {
+      rendered: "done",
+      text,
+      blocks: [slackWerftNoticeLine(text, locale)],
+    };
   }
   // A routine draft's card loses its [Start] once its proposal expired or
   // was turned on; drawn again from the draft it went out with.
@@ -338,10 +359,13 @@ export async function settleSlackCards(deps: {
           continue;
         }
         const { locale } = claim.body;
-        // A routine draft's line names the person who asked, as it went out.
+        // A routine draft's line names the person who asked, as it went out,
+        // and a wait's went out with none.
         const label = claim.dedupeKey.startsWith("routine_proposal:")
           ? { requestedBy: claim.body.requested_by ?? null }
-          : claim.aiLabel;
+          : claim.body.wait_id === undefined
+            ? claim.aiLabel
+            : undefined;
         const edit = (blocks: unknown[]) =>
           deps.slack.updateMessage(botToken, {
             channelId: claim.channelId,
