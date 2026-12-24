@@ -487,6 +487,18 @@ describe("a session passes the door of where it was asked for, then its share", 
     expect(await count("private/workspace")).toBeNull();
   });
 
+  test("the share names whom workspace reaches by where the session was asked for, whatever its scope is now", async () => {
+    const shares = createPostgresSessionShareStore(db);
+    const audience = async (name: string) =>
+      (await shares.get(ws, sessionOf.get(name) as string))?.audience;
+    expect(await audience("public/workspace")).toBe("agent_users");
+    expect(await audience("public/team")).toBe("agent_users");
+    expect(await audience("console/workspace")).toBe("managing_team");
+    expect(await audience("private/private_channel")).toBe("channel_members");
+    // Behind a private channel's door no `workspace` reaches past it.
+    expect(await audience("private/workspace")).toBeUndefined();
+  });
+
   test("a list, its next page and its count answer the same with and without a session the viewer may not see", async () => {
     const viewer = await viewerOf("inside", []);
     const undo = new Error("undo");

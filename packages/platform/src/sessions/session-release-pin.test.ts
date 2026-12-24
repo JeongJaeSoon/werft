@@ -507,6 +507,7 @@ describe("a session pinned to an agent release", () => {
       "egress_access.read",
       "launch_record.read",
       "session.rename",
+      "session.control",
     ]);
   });
 

@@ -53,11 +53,13 @@ import { useBlockText } from "./text.ts";
 
 /**
  * What a reader can do to a session from these blocks: `control` is every
- * header command, a command's own name that command alone.
+ * header command, a command's own name that command alone. `recover` is the
+ * decisions a session waiting on recovery offers.
  */
 export type SessionAction =
   | "answer"
   | "control"
+  | "recover"
   | "send"
   | SessionControl["action"];
 
@@ -490,7 +492,7 @@ export function RecoveryDecisions({
   }, [shown]);
 
   // A credential that may not send has nothing to press.
-  if (unavailable?.send !== undefined) return null;
+  if ((unavailable?.send ?? unavailable?.recover) !== undefined) return null;
 
   const press = (choice: RecoveryChoice) => {
     if (pressing.current) return;

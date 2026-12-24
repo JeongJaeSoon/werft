@@ -19,7 +19,7 @@ import type {
   SessionStatus,
 } from "@werft-ai/contracts";
 import { queryKeysOf, readOnceMore } from "@werft-ai/core";
-import { useWerft } from "@werft-ai/react";
+import { useSession, useWerft } from "@werft-ai/react";
 import {
   type SessionActionProps,
   SessionDetail,
@@ -69,7 +69,10 @@ import { SelectFilter } from "../components/select-filter.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
-import { useAgentStopOnSession } from "./session-agent-stop.tsx";
+import {
+  useAgentStopOnSession,
+  useControlReason,
+} from "./session-agent-stop.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
@@ -707,6 +710,13 @@ export function SessionDetailScreen() {
   const unavailable = useUnavailable();
   const agentStop = useAgentStopOnSession(id);
   const budgetZero = useBudgetZeroOnSession(id);
+  // Interrupting is not among them: whoever may write may also stop a turn.
+  const session = useSession(id).data;
+  const why = useControlReason(session);
+  const withheld: SessionActionProps["unavailable"] =
+    session?.controllable === false && why
+      ? { pause: why, resume: why, restart: why, terminate: why, recover: why }
+      : {};
   const principal = useMe()?.principal;
   // The admin side's session list is a workspace admin's screen to work in.
   const admin = useRole() === "admin";
@@ -762,6 +772,7 @@ export function SessionDetailScreen() {
         unavailable={{
           ...budgetZero.unavailable,
           ...agentStop.unavailable,
+          ...withheld,
           ...unavailable,
         }}
         refusal={(error) =>

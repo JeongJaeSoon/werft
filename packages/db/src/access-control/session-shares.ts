@@ -442,6 +442,8 @@ async function readShare(
       updatedBy: sessionShares.updatedBy,
       updatedAt: sessionShares.updatedAt,
       audienceLimited: sql<boolean>`(${sessions}.workspace_id IS NOT NULL AND ${managedAgentSession})`,
+      behindDoor: sql<boolean>`${behindPrivateChannel}`,
+      publicChannel: sql<boolean>`${inPublicChannel}`,
     })
     .from(sessions)
     .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
@@ -458,15 +460,27 @@ async function readShare(
     .orderBy(asc(sessionShareTargets.addedAt), asc(sessionShareTargets.id));
   // A row at revision 0 is the placeholder a first change locks on.
   const changed = row.revision !== null && row.revision > 0;
+  const scope = (changed ? row.scope : "workspace") as SessionShareScope;
+  const audience =
+    scope === "private_channel"
+      ? "channel_members"
+      : row.behindDoor
+        ? undefined
+        : !row.audienceLimited
+          ? "workspace"
+          : row.publicChannel
+            ? "agent_users"
+            : "managing_team";
   return {
     sessionId: row.sessionId,
-    scope: (changed ? row.scope : "workspace") as SessionShareScope,
+    scope,
     userIds: targets.flatMap((t) => (t.userId === null ? [] : [t.userId])),
     teamIds: targets.flatMap((t) => (t.teamId === null ? [] : [t.teamId])),
     revision: changed ? (row.revision ?? 0) : 0,
     updatedBy: changed ? row.updatedBy : null,
     updatedAt: changed ? row.updatedAt : null,
     audienceLimited: row.audienceLimited === true,
+    ...(audience && { audience }),
   };
 }
 

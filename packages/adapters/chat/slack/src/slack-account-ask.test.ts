@@ -68,9 +68,29 @@ describe("the card a turn's requester alone sees", () => {
       ["하지 않기", { a: askId, c: "decline" }],
     ]);
     expect(card.text).toBe(
-      "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKED>님에게만 보내요.",
+      "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKED>님에게만 보내요.\nWerft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다.",
     );
   });
+
+  test.each([
+    ["ko", "Werft 웹에서도 이 에이전트를 쓸 수 있는 사람이 봅니다."],
+    ["en", "People who can use this agent can also see it on the Werft web."],
+    ["ja", "Werft のウェブでも、このエージェントを使える人が見られます。"],
+  ] as const)(
+    "either question says in %s who else sees it on the web",
+    (locale, sentence) => {
+      for (const reason of ["failed", "write"] as const) {
+        const card = slackMcpAskCard({
+          ...base,
+          locale,
+          reason,
+          offered: ["personal", "decline"],
+        });
+        expect(card.text).toEndWith(`\n${sentence}`);
+        expect((card.blocks as Block[])[1]?.text?.text).toBe(card.text);
+      }
+    },
+  );
 
   test("their own account in a channel is three buttons, allow, review and decline, with the screen's caveat and no console link", () => {
     const card = slackMcpAskCard({

@@ -465,6 +465,7 @@ function shareText(
   if (share.scope === "private_channel")
     return t("session.share.privateChannel");
   if (share.scope !== "workspace") return null;
+  if (share.audience === "agent_users") return t("session.share.publicChannel");
   // Only those inside the agent see it when its managing team is not the
   // holding team.
   return t(

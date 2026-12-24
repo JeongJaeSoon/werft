@@ -293,6 +293,10 @@ export function sessionDetails(
       ...(await launchRecordsAccess(authorization, actor, detail)),
       isolation_level: running_runtime ? levelOfRuntime(running_runtime) : null,
       ...(await renameAccess(authorization, actor, sessionId)),
+      controllable: await wouldAllow(authorization, actor, "session.control", {
+        kind: "session",
+        id: sessionId,
+      }),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
         detail.attention ??

@@ -63,16 +63,26 @@ function stopLine(t: Translate, stop: StopRecord, at: string) {
       });
 }
 
-/** The way on once the agent is on again: resume the session here. */
-function ResumeAction({
-  id,
-  revision,
-}: {
-  readonly id: string;
-  readonly revision: number;
-}) {
+/**
+ * Why the viewer may not control the session. A server that does not say
+ * whether they may leaves it to its answer.
+ */
+export function useControlReason(
+  session: SessionDetail | undefined,
+): string | undefined {
   const { t } = useI18n();
-  const reason = useScopeReason("sessions:control");
+  const scope = useScopeReason("sessions:control");
+  return (
+    scope ??
+    (session?.controllable === false ? t("session.controlWithheld") : undefined)
+  );
+}
+
+/** The way on once the agent is on again: resume the session here. */
+function ResumeAction({ session }: { readonly session: SessionDetail }) {
+  const { id, revision } = session;
+  const { t } = useI18n();
+  const reason = useControlReason(session);
   const control = useSessionControl(id);
   const whyId = `agent-on-why-${id}`;
   return (
@@ -205,7 +215,7 @@ export function useAgentStopOnSession(id: string): {
             lifted,
             formatTableDateTime(lifted.stopped_at, locale),
           )}
-          action={<ResumeAction id={id} revision={session.revision} />}
+          action={<ResumeAction session={session} />}
         />
       ),
       // Said under the composer it leaves off until the session goes on.
