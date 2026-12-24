@@ -1304,6 +1304,18 @@ describe("what a call costs, whatever it used", () => {
       (route === "openai" && openAiNames(bare(name)))
     );
   };
+  /** The call at its route row's rates, as an operator who typed them in pays. */
+  const atRouteRow = (usage: ProviderUsage) => {
+    const row = Object.hasOwn(ROUTE_ROWS, usage.model)
+      ? ROUTE_ROWS[usage.model]
+      : undefined;
+    if (row === undefined) return undefined;
+    const { costUsd } = priceProviderUsage(
+      { ...usage, model: NOTHING_PRICES },
+      { [NOTHING_PRICES]: { ...row, setAt: "" } },
+    );
+    return { costUsd, pricedBy: "table" } as const;
+  };
   const call = (model: string, part: Partial<ProviderUsage> = {}) => ({
     ...nothing,
     model,
@@ -1324,6 +1336,15 @@ describe("what a call costs, whatever it used", () => {
     cacheCreation1hInputTokens: 1_000_000,
     cacheReadInputTokens: 1_000_000,
   };
+
+  test("a route name in the route table is priced at its row, the same model on a route the table does not list has no price", () => {
+    const part = { inputTokens: 1_000_000, outputTokens: 1_000_000 };
+    expect(priceProviderUsage(call("azure/gpt-5.2", part))).toEqual({
+      costUsd: 15.75,
+      pricedBy: "table",
+    });
+    expect(priceProviderUsage(call("gateway/gpt-5.2", part))).toEqual(UNPRICED);
+  });
 
   test("a call nothing prices has no amount, a priced one pays no less for more tokens, and a settlement is the dearer of two priced models or has none", () => {
     // Mostly one part grown at a time, so another's drop shows.
@@ -1355,8 +1376,8 @@ describe("what a call costs, whatever it used", () => {
           ) {
             expect(answered).toEqual(UNPRICED);
           }
-          // A route never borrows another's rates: only a card's own route
-          // is priced as the card.
+          // A route never borrows another's rates: a card's own route is
+          // priced as the card, a name in the route table at its row's rates.
           if (
             usage.model.indexOf("/") > 0 &&
             !TIERED_NAMES.includes(usage.model)
@@ -1365,7 +1386,7 @@ describe("what a call costs, whatever it used", () => {
               usage.model,
               cardRoute(usage.model)
                 ? priceProviderUsage({ ...usage, model: bare(usage.model) })
-                : UNPRICED,
+                : (atRouteRow(usage) ?? UNPRICED),
             ]);
           }
 
@@ -1454,6 +1475,7 @@ describe("what a call costs, whatever it used", () => {
             none,
             null,
           ],
+          [call("azure/gpt-5.2", million), none, null],
           [
             call("anthropic/claude-sonnet-5", { outputTokens: 1_000_000 }),
             none,
