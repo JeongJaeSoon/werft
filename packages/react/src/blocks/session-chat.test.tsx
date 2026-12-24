@@ -4,6 +4,7 @@ import type { ApiClient } from "@werft-ai/client";
 import type { TurnSummary } from "@werft-ai/contracts";
 import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { SessionEventFrame } from "../sessions.ts";
+import type { SessionWatching } from "./session-watching.ts";
 
 const { render, act } = await setupDom();
 // After setupDom: session-chat loads @werft-ai/ui, whose Radix decides at
@@ -93,13 +94,15 @@ const shape = (items: ReturnType<typeof chatItems>) =>
           ? ["notice", item.text]
           : item.kind === "reminder"
             ? ["reminder", item.state, item.due, item.live ?? false]
-            : [
-                "tool",
-                item.name,
-                item.input,
-                item.result,
-                item.withheld ?? false,
-              ],
+            : item.kind === "reminded"
+              ? ["reminded", item.text]
+              : [
+                  "tool",
+                  item.name,
+                  item.input,
+                  item.result,
+                  item.withheld ?? false,
+                ],
   );
 
 describe("a refused destination's address", () => {
@@ -1149,6 +1152,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
     parts: Partial<TurnSummary>,
     locale: "ko" | "en" | "ja" = "ko",
     routine?: { name: string | null; deleted?: boolean },
+    watching?: Pick<SessionWatching, "continued">,
   ) => {
     const { container } = draw(
       <QueryClientProvider client={new QueryClient()}>
@@ -1161,6 +1165,7 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
             events={[]}
             state="open"
             routine={routine}
+            watching={watching && { rows: [], reminders: [], ...watching }}
             turns={[
               { ...turn("1", "첫 글", null), created_by: person },
               { ...turn("2", "결제 점검해줘", null), ...parts },
@@ -1254,6 +1259,124 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
         "결제 점검해줘",
       );
     }
+  });
+
+  test("a turn that went on by itself says from what in place of the platform's words", () => {
+    const item = show({ requester: asked("agent", {}) }, "ko", undefined, {
+      continued: new Map([["2", "PR #498의 CI가 끝나 이어서 함"]]),
+    });
+    expect(item.querySelector("summary")?.textContent).toStartWith(
+      "PR #498의 CI가 끝나 이어서 함",
+    );
+    expect(item.textContent).not.toContain("Werft가 작업을 이어 가려고");
+  });
+
+  const brief = { goal: "웹훅 재시도를 고친다", done_when: "시험이 초록" };
+  const packed = "## Request\n결제 봐줘\n## Goal\n웹훅 재시도를 고친다";
+
+  test("a person's bubble holds their own words, not the goal packed around them for the agent", () => {
+    const item = show({
+      message: packed,
+      requester: asked("user", {}),
+      created_by: person,
+      person_message: "결제 봐줘",
+      brief,
+    });
+    expect(side(item)).toBe("self");
+    expect(item.textContent).toContain("결제 봐줘");
+    expect(item.textContent).not.toContain("## Goal");
+    expect(item.textContent).not.toContain(brief.goal);
+    // A server from before the field tells no part apart.
+    expect(show({ message: packed }).textContent).toContain("## Goal");
+  });
+
+  test("work a person only started is a line naming them that opens to its goal, never their words", () => {
+    const item = show({
+      message: packed,
+      requester: asked("user", {}),
+      created_by: person,
+      person_message: null,
+      brief,
+    });
+    expect(side(item)).toBeNull();
+    expect(item.querySelector("summary")?.textContent).toStartWith(
+      "김도현님이 제안을 시작했습니다",
+    );
+    const opened = item.querySelector("details > div")?.textContent;
+    expect(opened).toContain(brief.goal);
+    expect(opened).toContain(brief.done_when);
+    expect(item.textContent).not.toContain("## Request");
+  });
+
+  test("a turn whose source was deleted shows neither a person's words nor a goal", () => {
+    const item = show({
+      message: "",
+      requester: asked("user", {}),
+      created_by: person,
+      source_deleted_at: "2026-11-24T00:00:00.000Z",
+      person_message: "결제 봐줘",
+      brief,
+    });
+    expect(item.textContent).not.toContain("결제 봐줘");
+    expect(item.textContent).not.toContain(brief.goal);
+  });
+
+  test("a reminder that went to the thread is a line at its time, and one after the end stands below it", () => {
+    const { container } = draw(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={{} as never}
+          locale="ko"
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat
+            events={[]}
+            state="open"
+            finishedAt="2026-11-23T03:00:00.000Z"
+            finishedNote={<p>PR이 병합되어 닫혔습니다.</p>}
+            turns={[
+              {
+                ...turn("1", "첫 글", null),
+                created_by: person,
+                created_at: "2026-11-23T01:00:00.000Z",
+              },
+              {
+                ...turn("2", "둘째 글", null),
+                created_by: person,
+                created_at: "2026-11-23T02:00:00.000Z",
+              },
+            ]}
+            watching={{
+              rows: [],
+              continued: new Map(),
+              reminders: [
+                {
+                  id: "a",
+                  at: "2026-11-23T01:30:00.000Z",
+                  text: "리뷰가 달렸는지 본다",
+                },
+                {
+                  id: "b",
+                  at: "2026-11-23T04:00:00.000Z",
+                  text: "배포를 본다",
+                },
+              ],
+            }}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    const lines = [...container.querySelectorAll("ol > li, ul > li")].map(
+      (item) => item.textContent ?? "",
+    );
+    const at = (words: string) => lines.findIndex((l) => l.includes(words));
+    expect([
+      at("첫 글"),
+      at("리마인드리뷰가 달렸는지 본다"),
+      at("둘째 글"),
+      at("PR이 병합되어 닫혔습니다."),
+      at("리마인드배포를 본다"),
+    ]).toEqual([0, 1, 2, 3, 4]);
   });
 
   test("a person's own turn, their key's too, is theirs; one of a kind not known stays on the left", () => {
