@@ -1,6 +1,5 @@
 export const workspaceKo = {
   "workspace.description": "워크스페이스 전체에 적용되는 설정입니다.",
-  "workspace.readOnlyMark": "읽기 전용",
   "workspace.name": "워크스페이스 이름",
   "workspace.id": "워크스페이스 ID",
   "workspace.idHint": "API와 CLI에서 이 워크스페이스를 가리킬 때 씁니다.",
@@ -233,7 +232,6 @@ export const workspaceKo = {
 
 export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "Settings that apply to the whole workspace.",
-  "workspace.readOnlyMark": "Read-only",
   "workspace.name": "Workspace name",
   "workspace.id": "Workspace ID",
   "workspace.idHint":
@@ -470,7 +468,6 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
 
 export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.description": "ワークスペース全体に適用される設定です。",
-  "workspace.readOnlyMark": "読み取り専用",
   "workspace.name": "ワークスペース名",
   "workspace.id": "ワークスペース ID",
   "workspace.idHint": "API や CLI でこのワークスペースを指すときに使います。",
