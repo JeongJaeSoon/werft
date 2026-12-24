@@ -66,6 +66,7 @@ import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { pendingAttachmentWhere } from "./repository-attachments.ts";
 import { sessionAllowCovers } from "./request-places.ts";
+import { sessionAllowLasts } from "./session-allow-scope.ts";
 import {
   announceInputWaitEnded,
   inputWaitBefore,
@@ -553,13 +554,14 @@ export function createPostgresWorkerPendingStore(
             subject: grant
               ? pendingRequests.allowSubject
               : pendingRequests.sessionAllowSubject,
-            settled: pendingRequests.settledOutcome,
             settledAt: pendingRequests.settledAt,
             settledReason: pendingRequests.settledReason,
             inputHash: pendingRequests.inputHash,
-            parkedAt: pendingRequests.parkedAt,
-            parkedGrant: permissionGrants.requestId,
-            grantConsumedAt: permissionGrants.consumedAt,
+            lasts: sql<boolean>`COALESCE(${sessionAllowLasts(tx, {
+              attemptId: fence.attemptId,
+              inputHash: input.inputHash,
+              olderWorker: input.olderWorker === true,
+            })}, false)`,
           })
           .from(pendingRequests)
           .leftJoin(
@@ -626,19 +628,7 @@ export function createPostgresWorkerPendingStore(
                 input.grantRequestId,
                 input.turnId,
               ))
-            : // The worker said the run never took it: it allowed nothing.
-              (row.settled === null || row.settled === "answered") &&
-              // A parked allow covers later calls only once its grant's
-              // call is on record as spent.
-              (input.olderWorker === true
-                ? !(
-                    row.parkedGrant !== null &&
-                    row.grantConsumedAt === null &&
-                    row.settledAt !== null
-                  )
-                : (row.parkedAt === null && row.parkedGrant === null) ||
-                  row.grantConsumedAt !== null) &&
-              answer.data.remember === "session") &&
+            : row.lasts && answer.data.remember === "session") &&
           sessionAllowCovers(
             await requestPlace(
               tx,

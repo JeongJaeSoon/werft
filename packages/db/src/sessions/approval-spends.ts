@@ -15,6 +15,10 @@ import {
   turns,
 } from "../schema.ts";
 import { sessionAllowCovers } from "./request-places.ts";
+import {
+  sessionAllowLasts,
+  sessionAllowRunsOwnCall,
+} from "./session-allow-scope.ts";
 import { turnCallerRefusal } from "./turn-caller-limit.ts";
 
 /**
@@ -129,6 +133,7 @@ export async function spendCallApproval(
         eq(pendingRequests.inputHash, input.inputHash),
         // An allow given before the column allows nothing.
         sql`${pendingRequests.allowSubject} IS NOT NULL`,
+        sessionAllowRunsOwnCall(db),
         or(
           and(
             eq(pendingRequests.attemptId, input.attemptId),
@@ -162,10 +167,6 @@ export async function spendCallApproval(
     .select({
       requestId: pendingRequests.requestId,
       subject: pendingRequests.sessionAllowSubject,
-      settled: pendingRequests.settledOutcome,
-      parkedAt: pendingRequests.parkedAt,
-      parkedGrant: permissionGrants.requestId,
-      grantConsumedAt: permissionGrants.consumedAt,
     })
     .from(pendingRequests)
     .leftJoin(
@@ -173,22 +174,15 @@ export async function spendCallApproval(
       eq(permissionGrants.requestId, pendingRequests.requestId),
     )
     .where(
-      // Set only on an allow kept for the session.
-      and(allowed, sql`${pendingRequests.sessionAllowSubject} IS NOT NULL`),
+      and(
+        allowed,
+        // Set only on an allow kept for the session.
+        sql`${pendingRequests.sessionAllowSubject} IS NOT NULL`,
+        sessionAllowLasts(db, input),
+      ),
     );
   const allows: { requestId: string; subject: unknown }[] = [];
   for (const row of kept) {
-    // As sessionAllowAtomic judges a kept allow: one the run never took, or
-    // a parked one whose call is not yet on record as spent, covers nothing.
-    if (
-      (row.settled !== null && row.settled !== "answered") ||
-      !(
-        (row.parkedAt === null && row.parkedGrant === null) ||
-        row.grantConsumedAt !== null
-      )
-    ) {
-      continue;
-    }
     const granted = await requestPlace(
       db,
       async () => [],
