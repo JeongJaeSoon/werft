@@ -573,6 +573,59 @@ describe("[보안] a workspace admin allowing a refused address on the agent's t
     ]);
   });
 
+  test("a returned request is closed: allowing the address then adds it and answers no request", async () => {
+    const { api } = renderAt(ACCESS, {
+      ...refusedRoutes([asked("api.other.com", 8443, "returned")]),
+      "GET /v1/auth/me": () => json(200, me()),
+      [`POST ${DESTINATIONS}`]: () =>
+        json(201, destination("api.other.com", AGENT_ID)),
+    });
+    await screen.findByText("돌려보냄");
+    await allow("api.other.com:8443");
+    await waitForText(document.body, "허용했습니다");
+    expect(posts(api)).toEqual([
+      [
+        DESTINATIONS,
+        {
+          host: "api.other.com",
+          port: 8443,
+          agent_id: AGENT_ID,
+          methods: READ_ONLY,
+        },
+      ],
+    ]);
+  });
+
+  test("a newer block, or a newer allow of another port, does not read as allowed", async () => {
+    const created_at = "2026-12-10T09:00:00.000Z";
+    renderAt(ACCESS, {
+      ...refusedRoutes([]),
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${ALLOWED}`]: () =>
+        json(200, {
+          items: [
+            {
+              ...destination("docs.example.com", null),
+              kind: "block",
+              network: null,
+              created_at,
+            },
+            { ...destination("api.other.com", AGENT_ID), created_at },
+          ],
+        }),
+    });
+    const refused = await section("막힌 기록");
+    await within(refused).findByText(
+      "어드민이 차단한 주소라 허용을 요청할 수 없습니다.",
+    );
+    expect(within(refused).queryByText("허용됨")).toBeNull();
+    expect(
+      within(refused)
+        .getAllByRole("button", { name: /허용하기$/ })
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["api.other.com:8443 허용하기", "old.example.com:443 허용하기"]);
+  });
+
   test("an address refused again after it was allowed can be allowed again", async () => {
     renderAt(ACCESS, {
       ...refusedRoutes([asked("api.other.com", 8443, "allowed")]),

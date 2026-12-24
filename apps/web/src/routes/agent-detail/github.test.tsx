@@ -1912,6 +1912,38 @@ describe("에이전트 GitHub 탭", () => {
     }
   });
 
+  test("[보안] 화면을 보는 중에 어드민에서 빠지면 이미 읽은 App 이름도 사라진다", async () => {
+    const { server } = await activeAgent();
+    const AT = "2026-10-30T00:00:00.000Z";
+    let who = me();
+    const { services } = renderAt(
+      DETAIL,
+      routesFor(server, TAB, {
+        "GET /v1/auth/me": () => json(200, who),
+        [`GET /v1/workspaces/${who.workspace?.id}/github-apps`]: () =>
+          json(200, {
+            github_apps: [
+              {
+                role: "author",
+                app_id: 1,
+                slug: "werft-hanbit",
+                name: "werft-hanbit",
+                html_url: "https://github.com/apps/werft-hanbit",
+                private_key: { updated_at: AT, updated_by: null },
+                created_at: AT,
+                updated_at: AT,
+              },
+            ],
+          }),
+      }),
+    );
+    await screen.findByText("GitHub App werft-hanbit · 저장소 1개");
+    who = { ...memberMe(), workspace: who.workspace };
+    await services.queryClient.refetchQueries({ type: "active" });
+    await screen.findByText("저장소 1개");
+    expect(document.body.textContent).not.toContain("werft-hanbit");
+  });
+
   test("설정을 읽는 동안 자리표시 셋 중 하나만 불러오는 중이라고 읽는다", async () => {
     const { server } = await activeAgent();
     renderAt(DETAIL, {
