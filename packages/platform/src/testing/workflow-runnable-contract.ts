@@ -5,7 +5,7 @@ import type { MakeForgeSubject } from "./forge-contract-subject.ts";
 const soon = () => Date.now() + 30_000;
 
 /**
- * What every `WorkflowRunnable` promises:a dispatch names the run it
+ * What every `WorkflowRunnable` promises: a dispatch names the run it
  * started, and the run reads back by id; a rerun is asked for the whole run
  * or its failed jobs. A failed call throws `GitHubCallError` with the status,
  * and is sent once: a dispatch the forge took and answered 5xx would run
