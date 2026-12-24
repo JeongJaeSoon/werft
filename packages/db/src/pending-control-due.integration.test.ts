@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
-  createAuthorizationPolicy,
   createPendingRequestService,
   type SessionCatalog,
   workerTokenHash,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -22,6 +20,8 @@ import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { waitsOn } from "./testing/lock-wait.ts";
+import { newWorkspaceAdmin } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
@@ -69,7 +69,7 @@ integration("a pendingControl poll and the session row lock", () => {
   }, 60_000);
 
   async function running() {
-    const owner = testCaller(crypto.randomUUID());
+    const owner = await newWorkspaceAdmin(db);
     const gateway = testWorkerGateway(db, CATALOG, {
       pending: createPostgresWorkerPendingStore(db),
     });
@@ -92,7 +92,7 @@ integration("a pendingControl poll and the session row lock", () => {
         request: { kind: "permission", tool: "Bash", input: { command: "ls" } },
       });
       await createPendingRequestService({
-        authorization: createAuthorizationPolicy(),
+        authorization: databasePolicy(db),
         store: createPostgresPendingRequests(db),
       }).answer(owner, worker.sessionId, {
         idempotencyKey: crypto.randomUUID(),

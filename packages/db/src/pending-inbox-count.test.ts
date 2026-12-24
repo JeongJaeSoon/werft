@@ -939,9 +939,8 @@ describe("the counts judge each request as its own decision does", () => {
       "admin claiming to be another person": 0,
       "personal key": 0,
       "agent key": 0,
-      "operator key": 5,
-      // Every request of its agent, none of the second agent's.
-      "operator key held to the agent": 4,
+      "operator key": 0,
+      "operator key held to the agent": 0,
     });
 
     // Neither key is counted waiting in the inbox or the fleet.

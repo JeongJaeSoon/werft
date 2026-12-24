@@ -3778,8 +3778,15 @@
     {
       "idx": 714,
       "version": "7",
-      "when": 1798124534658,
-      "tag": "0714_stop_own_input",
+      "when": 1798123211266,
+      "tag": "0714_clear_env_start_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 715,
+      "version": "7",
+      "when": 1798126756974,
+      "tag": "0715_stop_own_input",
       "breakpoints": true
     }
   ]

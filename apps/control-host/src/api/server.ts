@@ -1616,7 +1616,7 @@ const pullRequestDrain = createPullRequestDrain({
   logger,
 }).start();
 // Each replica reads the state of the pull requests sessions opened; the
-// rate-limit budget is shared through the database (§10).
+// rate-limit budget is shared through the database.
 const sessionOutcomes = createPostgresSessionOutcomes(db);
 const taskCloses = createPostgresTaskCloses(db);
 const outcomeRefresher = createOutcomeRefresher({

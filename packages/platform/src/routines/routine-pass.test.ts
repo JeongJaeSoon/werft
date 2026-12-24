@@ -2154,7 +2154,7 @@ describe("runRoutinePass for a routine made in a thread", () => {
     expect(world.links.length).toBe(1);
   });
 
-  test("T2/T3: behind a person's turn in the routine's thread the run's try waits, and once a task that turn opened holds the thread the run hands its input to it", async () => {
+  test("behind a person's turn in the routine's thread the run's try waits, and once a task that turn opened holds the thread the run hands its input to it", async () => {
     const { world, pass } = inThread();
     world.ahead = true;
     expect(await pass()).toEqual({ ...NOTHING, opened: 1 });

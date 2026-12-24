@@ -274,7 +274,7 @@ describe("ConfirmDialog", () => {
     await user.click(getByText("일시 정지"));
 
     expect(calls).toEqual(["confirm"]);
-    // 서버 응답 전에는 열린 채로 둔다 (§1 optimistic 금지).
+    // Only the server can confirm success.
     expect(baseElement.querySelector("[role='dialog']")).not.toBeNull();
   });
 

@@ -1400,7 +1400,7 @@ export type RouteDeclaration = {
   // Who may call: `scope` routes take an API key or a cookie session,
   // `auth: "session"` routes only a cookie session (a `scope` beside it is the
   // signed-in role's check, never a key's), `auth: "public"` routes sit
-  // outside the auth middleware (03 §3.2 allowlist). Default: scope present →
+  // outside the auth middleware. Default: scope present →
   // both credentials; absent → public probe.
   auth?: "public" | "session";
   // A cookie-only route that no console screen calls yet.

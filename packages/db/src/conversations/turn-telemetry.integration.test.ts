@@ -71,7 +71,7 @@ integration("a conversation turn's hold on PostgreSQL", () => {
     };
   }
 
-  test("D1 a held turn is held and lost for the number 0", async () => {
+  test("a held turn is held and lost for the number 0", async () => {
     const { lease } = await leased();
     const hold =
       await createPostgresConversationTurnTelemetryStore(db).holdOf(lease);
@@ -80,7 +80,7 @@ integration("a conversation turn's hold on PostgreSQL", () => {
     expect([hold.lostForMs, typeof hold.lostForMs]).toEqual([0, "number"]);
   }, 60_000);
 
-  test("D3 a turn reported 2 s ago is lost for a number of ms from 2,000", async () => {
+  test("a turn reported 2 s ago is lost for a number of ms from 2,000", async () => {
     const { queue, now, lease } = await leased();
     await queue.report({
       ...lease,
@@ -99,7 +99,7 @@ integration("a conversation turn's hold on PostgreSQL", () => {
     expect(hold.lostForMs).toBeLessThan(3_000);
   }, 60_000);
 
-  test("D12 ids in upper case find the same row, whose turn id comes back in lower case", async () => {
+  test("ids in upper case find the same row, whose turn id comes back in lower case", async () => {
     const { lease } = await leased();
     const hold = await createPostgresConversationTurnTelemetryStore(db).holdOf({
       turnId: lease.turnId.toUpperCase() as ConversationTurnId,

@@ -570,10 +570,9 @@ export async function lockApprover(
   requester: Requester,
   at: Omit<RequestPlace, "channels">,
 ): Promise<"ok" | "role"> {
-  // A caller from before workspaces, as the policy has it.
-  if (!principal.actor?.workspaceId || at.workspaceId === null) return "ok";
   const { userId } = requester;
   if (
+    !principal.actor?.workspaceId ||
     userId === null ||
     requester.apiKeyId !== null ||
     requester.keyAgentId !== null ||
@@ -592,6 +591,7 @@ export async function lockApprover(
   }
   if (
     rule.agentAdmins &&
+    at.workspaceId !== null &&
     at.agentId !== null &&
     (await lockAdministers(tx, at.workspaceId, at.agentId, userId))
   ) {
