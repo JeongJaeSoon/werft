@@ -107,6 +107,7 @@ async function main() {
       "run",
       "--silent",
       check,
+      "--files",
       ...pushed.files,
     );
     return code !== 0 && code !== DEFERRED;

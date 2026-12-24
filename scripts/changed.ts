@@ -1,6 +1,6 @@
 // `bun scripts/changed.ts typecheck|test`: checks only what differs from the
 // merge base with origin/main (commits, staged, unstaged and untracked files),
-// or only the files named after the mode, as the pre-push hook does.
+// or only the files after --files, which the pre-push hook passes.
 // Locally it is the shortcut for the whole run; a pull request's
 // `check (static)` runs `typecheck --base HEAD^1` (the merge's first parent),
 // and a main push still typechecks everything.
@@ -236,12 +236,12 @@ export function planFor(mode: "typecheck" | "test", files: string[]): Plan {
 
 async function main(args: string[]) {
   const usage =
-    "usage: bun scripts/changed.ts typecheck|test [--base <commit> | <file>...]";
+    "usage: bun scripts/changed.ts typecheck|test [--base <commit> | --files <file>...]";
   let parsed: ReturnType<typeof parseArgs>;
   try {
     parsed = parseArgs({
       args,
-      options: { base: { type: "string" } },
+      options: { base: { type: "string" }, files: { type: "boolean" } },
       allowPositionals: true,
       strict: true,
     });
@@ -253,6 +253,7 @@ async function main(args: string[]) {
   const base = parsed.values.base;
   if (
     (mode !== "typecheck" && mode !== "test") ||
+    named.length > 0 !== (parsed.values.files === true) ||
     (named.length > 0 && base !== undefined)
   ) {
     console.error(usage);
