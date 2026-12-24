@@ -91,8 +91,6 @@ test("each outbox row that names no session is one of these", () => {
 
 test("each writer of outbox rows past the store is one of these", () => {
   expect(uses(/insert\(slackOutbox\)|INSERT INTO slack_outbox\b/g)).toEqual({
-    // An input's mirror again, as it was.
-    "packages/db/src/conversations/conversation-inputs.ts": 1,
     [`${db}/action-notices.ts`]: 3,
     [`${db}/approval-wait-notices.ts`]: 2,
     [`${db}/channel-stop.ts`]: 2,
@@ -105,6 +103,8 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/session-cleanup-notice.ts`]: 2,
     [`${db}/shared-channel-notices.ts`]: 1,
     [`${db}/slack-channel-notices.ts`]: 1,
+    // An input's mirror again, as it was.
+    [`${db}/slack-input-mirrors.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
     // Names its session and link.
     [`${db}/wait-notices.ts`]: 1,
