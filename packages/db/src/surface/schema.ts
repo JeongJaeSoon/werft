@@ -1,4 +1,6 @@
 import {
+  ANSWER_RESUME_VALUES,
+  type AnswerResume,
   BINDING_LISTEN_VALUES,
   BINDING_MODE_VALUES,
   type ConversationCallKey,
@@ -913,6 +915,11 @@ export const conversationJudgments = pgTable(
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     // Till then its judge waits out a 429, holding no slot and no call place.
     waitingUntil: timestamp("waiting_until", { withTimezone: true }),
+    // While the answer it decided on has not started: when it is taken for
+    // lost, to be judged again. A judgment being made again keeps it.
+    answerDueAt: timestamp("answer_due_at", { withTimezone: true }),
+    // What became of an answer taken for lost; null: none was.
+    answerResume: text("answer_resume").$type<AnswerResume>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -1007,6 +1014,13 @@ export const conversationJudgments = pgTable(
       "conversation_judgments_start_result_check",
       sql`${table.startResult} IS NULL OR (${table.startResult} IN (${sql.raw(sqlList(TASK_PROPOSAL_START_RESULT_VALUES))}) AND ${table.taskReplyKind} IS NOT DISTINCT FROM 'start')`,
     ),
+    check(
+      "conversation_judgments_answer_resume_check",
+      sql`${table.answerResume} IN (${sql.raw(sqlList(ANSWER_RESUME_VALUES))})`,
+    ),
+    index("conversation_judgments_answer_due_idx")
+      .on(table.answerDueAt)
+      .where(sql`${table.answerDueAt} IS NOT NULL`),
     // One unasked turn per judgment.
     uniqueIndex("conversation_judgments_turn_uniq")
       .on(table.turnId)
@@ -1369,6 +1383,12 @@ export const slackOutbox = pgTable(
     index("slack_outbox_uncertain_idx")
       .on(table.seq)
       .where(sql`${table.status} = 'uncertain' AND ${table.kind} = 'reply'`),
+    // The conversation answers Slack never confirmed.
+    index("slack_outbox_unsure_idx")
+      .on(table.seq)
+      .where(
+        sql`${table.status} = 'uncertain' AND ${table.kind} = 'conversation_reply'`,
+      ),
   ],
 );
 

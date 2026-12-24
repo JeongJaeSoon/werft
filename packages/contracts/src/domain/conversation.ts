@@ -472,6 +472,23 @@ export const JUDGMENT_ANSWER_VALUES = [
 ] as const;
 export type JudgmentAnswer = (typeof JUDGMENT_ANSWER_VALUES)[number];
 
+/**
+ * What became of an answer a judgment decided on and nothing started: judged
+ * again, or not, as its post was too old or deleted or its text was gone (the
+ * agent no longer listens there). Of one whose send Slack never confirmed:
+ * sent again, as Slack does not hold it, or not, as that could not be told.
+ * Kept for operators, never said in Slack.
+ */
+export const ANSWER_RESUME_VALUES = [
+  "judged_again",
+  "too_late",
+  "source_deleted",
+  "text_gone",
+  "sent_again",
+  "unconfirmed",
+] as const;
+export type AnswerResume = (typeof ANSWER_RESUME_VALUES)[number];
+
 /** A judgment's result: what a record with a decision has. */
 export const JUDGMENT_OUTCOME_VALUES = [
   "judged",
