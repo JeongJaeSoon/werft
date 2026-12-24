@@ -2,112 +2,45 @@ import {
   MODEL_CALL_END_VALUES,
   MODEL_CALL_REFUSED_STATUSES,
   type ModelCallEnd,
-  type ModelCallKind,
   type ModelCallResult,
-  type ModelCallStreamError,
   modelCallResultOf,
 } from "@werft-ai/contracts";
+import type {
+  ModelCallChoice,
+  ModelCallEndCount,
+  ModelCallFilter,
+  ModelCallHealth,
+  ModelCallLatency,
+  ModelCallNumber,
+  ModelCallPeriod,
+  ModelCallReader,
+  ModelCallRow,
+  ModelCallSort,
+  ModelCallSummary,
+  ModelCallTokens,
+  ModelCallUsual,
+} from "@werft-ai/platform";
 import { and, inArray, type SQL, sql } from "drizzle-orm";
 import { CALL_DAY_WAIT, CALL_SLOW, callDayHours } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { attempts, modelCalls } from "../schema.ts";
+import {
+  agents,
+  attempts,
+  conversationCalls,
+  conversations,
+  executions,
+  modelCalls,
+  sessions,
+} from "../schema.ts";
 import { type AddedDays, readPeriod, seenInDays } from "./model-call-month.ts";
 import {
   type Calls,
   inPeriod,
   inReach,
-  type ModelCallPeriod,
-  type ModelCallReader,
   oneMoment,
   planned,
   seenOnly,
 } from "./model-call-reach.ts";
-
-export type ModelCallFilter = {
-  results?: readonly ModelCallResult[];
-  models?: readonly string[];
-  agentIds?: readonly string[];
-  connectionIds?: readonly string[];
-  kinds?: readonly ModelCallKind[];
-  /** The calls that took ten seconds or more, alone. */
-  slow?: boolean;
-  sessionId?: string;
-  conversationId?: string;
-};
-
-export type ModelCallRow = {
-  exchangeId: string;
-  kind: ModelCallKind;
-  agentId: string | null;
-  connectionId: string | null;
-  sessionId: string | null;
-  conversationId: string | null;
-  attemptId: string | null;
-  turnSequence: number | null;
-  /** Which of its turn's calls it was, by when each ended; from 1. */
-  turnCall: number | null;
-  model: string;
-  endedAs: ModelCallEnd;
-  httpStatus: number | null;
-  streamError: ModelCallStreamError | null;
-  providerRequestId: string | null;
-  providerMessageId: string | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
-  cacheCreationInputTokens: number | null;
-  cacheReadInputTokens: number | null;
-  /** The four added up. */
-  tokens: number | null;
-  firstHeaderMs: number | null;
-  durationMs: number | null;
-  /** As the database writes it, to the microsecond a page goes on from. */
-  endedAt: string;
-};
-
-export type ModelCallSort =
-  | "recent"
-  | "longest"
-  | "slowest_first_response"
-  | "most_tokens";
-
-type EndCount = {
-  endedAs: ModelCallEnd;
-  /** Told for an `error` alone, whose reason it decides. */
-  httpStatus: number | null;
-  calls: number;
-};
-/** To ten milliseconds. */
-type Latency = { p50Ms: number | null; p95Ms: number | null };
-/** Of the calls whose answer began. */
-type Tokens = {
-  input: number;
-  output: number;
-  cacheCreation: number;
-  cacheRead: number;
-};
-
-/**
- * A value of a filter that some call of the period has. `ends` is what it
- * would keep under the other filters, empty when they keep none of its calls.
- */
-type Choice<Key> = { key: Key; ends: EndCount[] };
-
-export type ModelCallSummary = {
-  /** Every bucket of the period in order, one with no call too. */
-  buckets: ({ since: Date; ends: EndCount[]; tokens: Tokens } & Latency)[];
-  firstResponse: Latency;
-  counts: {
-    /** Of the period, whatever the filters keep. */
-    all: number;
-    /** What each filter would keep, under the others. */
-    ends: EndCount[];
-    slow: number;
-    models: Choice<string>[];
-    agents: Choice<string | null>[];
-    connections: Choice<string | null>[];
-    kinds: Choice<ModelCallKind>[];
-  };
-};
 
 /** An `error` is taken for the model's; which are refused its status says. */
 const endedWith = (results: readonly ModelCallResult[]) =>
@@ -119,9 +52,9 @@ const endedWith = (results: readonly ModelCallResult[]) =>
     }),
   );
 
-const FAILED = endedWith(["busy", "model_error", "interrupted"]);
+export const FAILED = endedWith(["busy", "model_error", "interrupted"]);
 /** Neither stopped by a person nor of an unknown end: what a ratio is of. */
-const KNOWN = sql`NOT ${endedWith(["stopped", "unknown"])}`;
+export const KNOWN = sql`NOT ${endedWith(["stopped", "unknown"])}`;
 
 const filters = (filter: ModelCallFilter, slow = CALL_SLOW) => {
   const oneOf = (column: SQL, values: readonly string[] | undefined) =>
@@ -141,8 +74,21 @@ const filters = (filter: ModelCallFilter, slow = CALL_SLOW) => {
   };
 };
 
-const inPlace = ({ sessionId, conversationId }: ModelCallFilter) =>
+/** `text` in one of a call's names, whatever its case. */
+function named(text: string): SQL {
+  const has = (name: SQL) => sql`strpos(lower(${name}), lower(${text})) > 0`;
+  const among = (table: SQL, name: SQL) =>
+    sql`(SELECT id FROM ${table} WHERE ${has(name)})`;
+  return sql`(${has(sql`c.model`)} OR ${has(sql`c.connection_id`)}
+    OR c.agent_id IN ${among(sql`${agents}`, sql`name`)}
+    OR c.session_id IN ${among(sql`${sessions}`, sql`title`)}
+    OR c.conversation_id IN ${among(sql`${conversations}`, sql`channel_name`)})`;
+}
+
+/** What the days added up do not tell: such a read is of the calls alone. */
+const inPlace = ({ sessionId, conversationId, text }: ModelCallFilter) =>
   and(
+    text === undefined ? undefined : named(text),
     sessionId === undefined
       ? undefined
       : sql`c.session_id = ${sessionId}::uuid`,
@@ -150,6 +96,10 @@ const inPlace = ({ sessionId, conversationId }: ModelCallFilter) =>
       ? undefined
       : sql`c.conversation_id = ${conversationId}::uuid`,
   );
+
+/** The calls `c` the filters keep. */
+export const keptBy = (filter: ModelCallFilter): SQL =>
+  and(inPlace(filter), ...Object.values(filters(filter))) ?? sql`true`;
 
 // To ten milliseconds, so that a period's calls share few enough waits to be
 // counted by them: sorting each call's own takes longer than all the rest.
@@ -309,7 +259,7 @@ export async function modelCallSummary(
   });
   const of = (part: (typeof rows)[number]["part"]) =>
     rows.filter((row) => row.part === part);
-  const endCount = (row: (typeof rows)[number]): EndCount => ({
+  const endCount = (row: (typeof rows)[number]): ModelCallEndCount => ({
     endedAs: row.ended_as,
     httpStatus: row.http_status,
     calls: Number(row.calls),
@@ -317,8 +267,8 @@ export async function modelCallSummary(
   const callsOf = (part: "all" | "slow") => Number(of(part)[0]?.calls ?? 0);
   const choicesOf = <Key extends string | null>(
     part: "models" | "agents" | "connections" | "kinds",
-  ): Choice<Key>[] => {
-    const ends = new Map<Key, EndCount[]>();
+  ): ModelCallChoice<Key>[] => {
+    const ends = new Map<Key, ModelCallEndCount[]>();
     for (const row of of(part)) {
       const key = row.key as Key;
       const kept = ends.get(key) ?? [];
@@ -330,10 +280,10 @@ export async function modelCallSummary(
   const used = new Map(
     of("tokens").map((row) => [`${row.bucket} ${row.key}`, Number(row.calls)]),
   );
-  const tokens = (nth: number, kind: keyof Tokens) =>
+  const tokens = (nth: number, kind: keyof ModelCallTokens) =>
     used.get(`${nth} ${kind}`) ?? 0;
   const waits = new Map(of("wait").map((row) => [row.bucket, row]));
-  const latency = (nth: number | null): Latency => ({
+  const latency = (nth: number | null): ModelCallLatency => ({
     p50Ms: waits.get(nth)?.p50 ?? null,
     p95Ms: waits.get(nth)?.p95 ?? null,
   });
@@ -375,8 +325,7 @@ export async function modelCallTook(
     db,
     reader,
     sql`${await inReach(db, reader)} AND ${inPeriod(period)}
-      AND ${and(inPlace(filter), ...Object.values(filters(filter))) ?? sql`true`}
-      AND c.duration_ms IS NOT NULL`,
+      AND ${keptBy(filter)} AND c.duration_ms IS NOT NULL`,
   );
   const [row] = await planned<{ ms: number | null }>(
     db,
@@ -388,32 +337,6 @@ export async function modelCallTook(
   );
   return row?.ms ?? null;
 }
-
-/** `calls` are those whose end is known: what a share of them is of. */
-type Failures = { calls: number; busy: number; failed: number };
-
-/** Its times are as the database writes them. */
-export type ModelCallHealth = {
-  connections: ({
-    connectionId: string;
-    /** With those of an unknown end. */
-    every: number;
-    p50Ms: number | null;
-  } & Failures)[];
-  models: ({
-    connectionId: string;
-    model: string;
-    /** Of the whole period, as are the calls that succeeded since. */
-    lastFailedAt: string | null;
-    succeededSince: number;
-  } & Failures)[];
-  /** The hours, each from the hour sharp, a connection's model was busy in. */
-  busyHours: ({
-    connectionId: string;
-    model: string;
-    hour: string;
-  } & Failures)[];
-};
 
 type HealthRow = {
   part: "hour" | "model" | "connection" | "unlike";
@@ -580,14 +503,7 @@ export async function modelCallUsual(
   reader: ModelCallReader,
   { connectionId, model }: { connectionId: string; model: string },
   until: Date,
-): Promise<{
-  calls: number;
-  firstResponseMs: number | null;
-  /** From the first response to the answer's end. */
-  answerMs: number | null;
-  /** Of a call's input tokens, those read from the cache: 0 to 1. */
-  cacheRead: number | null;
-}> {
+): Promise<ModelCallUsual> {
   const since = new Date(until.getTime() - USUAL_MS);
   const read = await seenOnly(
     db,
@@ -622,7 +538,8 @@ export async function modelCallUsual(
 const ALL_TOKENS = sql`(c.input_tokens + c.output_tokens
   + c.cache_creation_input_tokens + c.cache_read_input_tokens)`;
 
-const COLUMNS = sql`c.exchange_id AS "exchangeId", c.kind,
+/** A ModelCallRow of a call `c`. */
+export const COLUMNS = sql`c.exchange_id AS "exchangeId", c.kind,
   c.agent_id AS "agentId", c.connection_id AS "connectionId",
   c.session_id AS "sessionId", c.conversation_id AS "conversationId",
   c.attempt_id AS "attemptId", c.turn_sequence AS "turnSequence",
@@ -645,7 +562,8 @@ const COLUMNS = sql`c.exchange_id AS "exchangeId", c.kind,
 /** How many of the newest calls a page is looked for in first. */
 const NEWEST = 1_000;
 
-const SORTED = {
+/** By which column of a row each sort goes on from it. */
+export const SORTED = {
   most_tokens: { by: ALL_TOKENS, of: "tokens", type: sql`integer` },
   recent: { by: sql`c.ended_at`, of: "endedAt", type: sql`timestamptz` },
   longest: { by: sql`c.duration_ms`, of: "durationMs", type: sql`integer` },
@@ -656,6 +574,10 @@ const SORTED = {
   },
 } as const;
 
+/** A row a page goes on from: its number and what the page is sorted by. */
+export type ModelCallAfter = Pick<ModelCallRow, "exchangeId"> &
+  Partial<ModelCallRow>;
+
 /**
  * One page of the calls the viewer may see, after the row `after` of the page
  * before it. A sort leaves out the calls that have nothing to be placed by.
@@ -665,14 +587,13 @@ export async function modelCallPage(
   reader: ModelCallReader,
   period: ModelCallPeriod,
   filter: ModelCallFilter,
-  page: { sort: ModelCallSort; after?: ModelCallRow; limit: number },
+  page: { sort: ModelCallSort; after?: ModelCallAfter; limit: number },
 ): Promise<ModelCallRow[]> {
   const { by, of, type } = SORTED[page.sort];
   const last = page.after;
   const from = sql`${last?.[of] ?? null}::${type}`;
   const read = sql`${await inReach(db, reader)} AND ${inPeriod(period)}
-    AND ${and(inPlace(filter), ...Object.values(filters(filter))) ?? sql`true`}
-    AND ${by} IS NOT NULL AND ${
+    AND ${keptBy(filter)} AND ${by} IS NOT NULL AND ${
       last === undefined
         ? sql`true`
         : sql`${by} <= ${from} AND (${by}, c.exchange_id) < (${from}, ${last.exchangeId})`
@@ -713,36 +634,54 @@ export async function modelCallPage(
   return pageOf(sql`${modelCalls} c`, true);
 }
 
-/** A number a person holds of a call or of what it was part of. */
-export type ModelCallNumber =
-  | { exchangeId: string }
-  | { attemptId: string }
-  | { sessionId: string; turnSequence: number }
-  | { providerRequestId: string };
-
-function numbered(of: ModelCallNumber): SQL {
+function numbered(of: Exclude<ModelCallNumber, { agentId: string }>): SQL {
   if ("exchangeId" in of) return sql`c.exchange_id = ${of.exchangeId}`;
   if ("providerRequestId" in of) {
     return sql`c.provider_request_id = ${of.providerRequestId}`;
   }
+  if ("sessionId" in of) return sql`c.session_id = ${of.sessionId}::uuid`;
+  if ("conversationTurnId" in of) {
+    return sql`c.exchange_id IN (SELECT exchange_id FROM ${conversationCalls}
+      WHERE conversation_turn_id = ${of.conversationTurnId}::uuid)`;
+  }
   // Through its session, whose index an attempt has none of its own beside.
-  return "attemptId" in of
-    ? sql`c.session_id = (SELECT ${attempts.sessionId} FROM ${attempts}
-        WHERE ${attempts.id} = ${of.attemptId}) AND c.attempt_id = ${of.attemptId}`
-    : sql`c.session_id = ${of.sessionId}::uuid AND c.turn_sequence = ${of.turnSequence}`;
+  if ("attemptId" in of) {
+    return sql`c.session_id = (SELECT session_id FROM ${attempts}
+      WHERE id = ${of.attemptId}) AND c.attempt_id = ${of.attemptId}`;
+  }
+  const session = sql`(SELECT session_id FROM ${executions} WHERE id = ${of.executionId})`;
+  return sql`c.session_id = ${session} AND c.attempt_id IN (SELECT id FROM ${attempts}
+    WHERE session_id = ${session} AND execution_id = ${of.executionId})`;
 }
 
-/** The calls a number names, of any time, newest first; none it may not see. */
+/**
+ * The calls a number names, of any time, newest first, after the row `after`;
+ * none the viewer may not see.
+ */
 export async function modelCallsNumbered(
   db: Database,
   reader: ModelCallReader,
   of: ModelCallNumber,
   limit: number,
+  after?: ModelCallAfter,
 ): Promise<ModelCallRow[]> {
+  if ("agentId" in of) {
+    const always = { since: new Date(0), until: new Date(8.64e13) };
+    const filter = { agentIds: [of.agentId] };
+    return modelCallPage(db, reader, always, filter, {
+      sort: "recent",
+      limit,
+      ...(after && { after }),
+    });
+  }
   const read = await seenOnly(
     db,
     reader,
-    sql`${await inReach(db, reader)} AND ${numbered(of)}`,
+    sql`${await inReach(db, reader)} AND ${numbered(of)} AND ${
+      after === undefined
+        ? sql`true`
+        : sql`(c.ended_at, c.exchange_id) < (${after.endedAt}::timestamptz, ${after.exchangeId})`
+    }`,
     { shared: false },
   );
   return planned<ModelCallRow>(

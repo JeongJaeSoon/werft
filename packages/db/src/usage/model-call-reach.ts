@@ -1,4 +1,4 @@
-import type { SessionViewer } from "@werft-ai/platform";
+import type { ModelCallPeriod, ModelCallReader } from "@werft-ai/platform";
 import { eq, inArray, or, type SQL, sql } from "drizzle-orm";
 import {
   conversationVisibleTo,
@@ -8,31 +8,6 @@ import type { Database } from "../queries.ts";
 import { modelCalls, sessions } from "../schema.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-
-/** Whose calls a read may answer for, whatever else it asks. */
-export type ModelCallReader = {
-  workspaceId: string;
-  /** Decides each session and conversation a call was asked for in. */
-  viewer: SessionViewer;
-  /** The agents whose usage the viewer reads; null for every agent. */
-  agentIds: readonly string[] | null;
-  /**
-   * Beside those agents' calls, the viewer's own of any agent: of a session
-   * they started, or a conversation's made for them.
-   */
-  own?: boolean;
-};
-
-/** By when a call ended, from `since` up to `until`. */
-export type ModelCallPeriod = {
-  since: Date;
-  until: Date;
-  /**
-   * Of whole UTC days: its waits are told to a tenth of a second, as the days
-   * added up keep them, whether or not they are what it is read from.
-   */
-  daily?: boolean;
-};
 
 /** What a read is of: calls named `c`, and which of them. */
 export type Calls = { from: SQL; where: SQL };
@@ -109,7 +84,7 @@ export async function visibleOf(
     db,
     sql`SELECT ${sessions.id} AS place FROM ${sessions}
       WHERE ${sessions.id} = ANY(${listed(places.map((of) => of.session))})
-        AND ${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)}
+        AND ${sessionVisibleTo(db, viewer, true)} AND NOT ${sessionCleanedUp(sessions.id)}
       UNION ALL
       SELECT place FROM unnest(${listed(places.map((of) => of.conversation))}) place
       WHERE ${conversationVisibleTo(viewer, sql`place`)}`,

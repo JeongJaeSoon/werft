@@ -1,3 +1,4 @@
+import type { ModelCallPeriod, ModelCallReader } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
   CALL_DAY,
@@ -19,8 +20,6 @@ import {
   inPeriod,
   inReach,
   listed,
-  type ModelCallPeriod,
-  type ModelCallReader,
   oneMoment,
   type Place,
   planned,

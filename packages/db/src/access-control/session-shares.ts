@@ -158,6 +158,7 @@ const managedAgentSession = sql`EXISTS (SELECT 1 FROM ${agentReleases} mar JOIN 
 function insideSessionAgent(
   db: Database,
   viewer: SessionViewerIdentity,
+  ofThousands = false,
 ): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const keyAgentId = uuidOrNull(viewer.keyAgentId ?? null);
@@ -170,7 +171,9 @@ function insideSessionAgent(
     ...(userId === null
       ? []
       : [
-          sql`EXISTS (SELECT 1 FROM ${agentReleases} iar WHERE iar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, userId, sql`iar.agent_id`)})`,
+          ofThousands
+            ? sql`(${sessions}.agent_release_id, ${sessions}.workspace_id) IN (SELECT iar.id, ia.workspace_id FROM ${agentReleases} iar JOIN ${agents} ia ON ia.id = iar.agent_id WHERE ${insideAgent(db, sql`ia.workspace_id`, userId, sql`ia.id`)})`
+            : sql`EXISTS (SELECT 1 FROM ${agentReleases} iar WHERE iar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, userId, sql`iar.agent_id`)})`,
         ]),
   ];
 }
@@ -220,9 +223,15 @@ export async function sessionCostsSeen(
  * conversation asked for has none. Then its share: `workspace` reaches every
  * member, save that a session of an agent with a managing team reaches only
  * those inside the agent. Read at this decision, so a new managing team or a
- * member leaving the team applies to sessions already made.
+ * member leaving the team applies to sessions already made. `ofThousands`: the
+ * same answer, asked of so many sessions that the agents the viewer is inside
+ * of are better looked up once for all than again for each.
  */
-export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
+export function sessionVisibleTo(
+  db: Database,
+  viewer: SessionViewer,
+  ofThousands = false,
+): SQL {
   const at = sql`${sessions}.parent_conversation_id`;
   return withinShare(
     db,
@@ -232,6 +241,7 @@ export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
     sql`(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
       ELSE ${conversationVisibleTo(viewer, at)} END)`,
+    ofThousands,
   );
 }
 
@@ -284,19 +294,24 @@ const withinShare = (
   db: Database,
   viewer: SessionViewerIdentity,
   door: SQL,
+  ofThousands = false,
 ): SQL =>
   sql`(${door} AND ${anyOf([
     sql`${shareScope} = 'private_channel'`,
-    sql`(${shareScope} = 'workspace' AND ${workspaceWide(db, viewer)})`,
+    sql`(${shareScope} = 'workspace' AND ${workspaceWide(db, viewer, ofThousands)})`,
     ...ownedBy(viewer),
     ...sharedWith(viewer),
   ])})`;
 
-const workspaceWide = (db: Database, viewer: SessionViewerIdentity): SQL =>
+const workspaceWide = (
+  db: Database,
+  viewer: SessionViewerIdentity,
+  ofThousands = false,
+): SQL =>
   anyOf([
     sql`${sessions}.workspace_id IS NULL`,
     sql`NOT ${managedAgentSession}`,
-    ...insideSessionAgent(db, viewer),
+    ...insideSessionAgent(db, viewer, ofThousands),
   ]);
 
 /**

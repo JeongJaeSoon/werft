@@ -23,6 +23,7 @@ import {
   createPostgresSessionShareStore,
   sessionAudienceCount,
   sessionVisibilityBranches,
+  sessionVisibleTo,
   submittedSessionsInShare,
 } from "./session-shares.ts";
 
@@ -255,6 +256,11 @@ async function listed(viewer: SessionViewer): Promise<string[]> {
     if (await shares.visibleTo(ws, id, viewer)) details.push(id);
   }
   expect(named(details)).toEqual(named(ids));
+  const atOnce = await db
+    .select({ id: schema.sessions.id })
+    .from(schema.sessions)
+    .where(sessionVisibleTo(db, viewer, true));
+  expect(named(atOnce.map(({ id }) => id))).toEqual(named(ids));
   const { counts } = await reader.countSessions(ws, {}, viewer);
   expect(Object.values(counts).reduce((sum, n) => sum + n, 0)).toBe(ids.length);
   // The candidate sets a count reads miss nothing the list shows.

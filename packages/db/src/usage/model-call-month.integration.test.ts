@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { randomUUID } from "node:crypto";
+import type { ModelCallReader } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -28,7 +29,6 @@ import {
   sessions,
   workspaces,
 } from "../schema.ts";
-import type { ModelCallReader } from "./model-call-reach.ts";
 import { modelCallHealth, modelCallSummary } from "./model-call-reads.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -129,7 +129,7 @@ integration(
         ]);
     });
 
-    const never = () => {
+    const never = (): void => {
       throw new Error("the days added up were not trusted");
     };
     const told = async (period: typeof PERIOD, onUnlike = never) =>
@@ -180,7 +180,8 @@ integration(
         writing = false;
       });
       const answers = new Set<string>();
-      while (writing) answers.add(await told(PERIOD));
+      // Its figures lack the late calls until then, so they are not trusted.
+      while (writing) answers.add(await told(PERIOD, () => {}));
       await written;
       expect([before, after]).toEqual(expect.arrayContaining([...answers]));
       expect(await told(PERIOD)).toBe(after);

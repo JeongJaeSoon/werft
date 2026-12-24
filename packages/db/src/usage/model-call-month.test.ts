@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { ConversationId, ModelCallEnd } from "@werft-ai/contracts";
+import type { ModelCallFilter, ModelCallReader } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { eq, sql } from "drizzle-orm";
@@ -22,9 +23,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import type { ModelCallReader } from "./model-call-reach.ts";
 import {
-  type ModelCallFilter,
   modelCallHealth,
   modelCallPage,
   modelCallSummary,

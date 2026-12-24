@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { conversationKindSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   MODEL_CALL_KIND_VALUES,
@@ -69,17 +70,44 @@ const filterSchema = z.object({
   slow: z.stringbool().optional(),
   session_id: sessionIdSchema.optional(),
   conversation_id: z.uuid().optional(),
+  // In the name of its model, connection, agent, session or channel.
+  q: z.string().trim().min(1).max(FILTER_VALUE_MAX).optional(),
 });
 
+/** Those that may be repeated in the query, for any of their values. */
+export const MODEL_CALL_REPEATED_FILTERS = [
+  "result",
+  "model",
+  "agent_id",
+  "connection_id",
+  "kind",
+] as const satisfies readonly (keyof typeof filterSchema.shape)[];
+
 const wholeRange = (
-  { from, to }: { from?: Date | undefined; to?: Date | undefined },
+  {
+    period,
+    from,
+    to,
+  }: {
+    period: ModelCallPeriodName;
+    from?: Date | undefined;
+    to?: Date | undefined;
+  },
   ctx: z.RefinementCtx,
 ) => {
   if (from === undefined && to === undefined) return;
-  if (from !== undefined && to !== undefined && from < to) return;
+  const { buckets, seconds } = MODEL_CALL_PERIODS[period];
+  if (
+    from !== undefined &&
+    to !== undefined &&
+    from < to &&
+    to.getTime() - from.getTime() <= buckets * seconds * 1_000
+  ) {
+    return;
+  }
   ctx.addIssue({
     code: "custom",
-    message: "from and to go together, from first",
+    message: "from and to go together, from first, no longer than the period",
     path: ["from"],
   });
 };
@@ -92,6 +120,7 @@ export const modelCallConnectionsQuerySchema = scopeSchema
   .omit({ scope: true })
   .extend(rangeSchema.shape)
   .superRefine(wholeRange);
+export const modelCallBusyQuerySchema = scopeSchema.extend(filterSchema.shape);
 
 export const MODEL_CALL_SORT_VALUES = [
   "recent",
@@ -109,6 +138,15 @@ export const modelCallListQuerySchema = scopeSchema
     cursor: opaqueCursorSchema.max(512).optional(),
   })
   .superRefine(wholeRange);
+
+export const modelCallFindQuerySchema = z.object({
+  number: z.string().trim().min(1).max(FILTER_VALUE_MAX),
+  limit: z.coerce.number().int().min(1).max(MODEL_CALL_PAGE_MAX).default(50),
+  cursor: opaqueCursorSchema.max(512).optional(),
+});
+export const modelCallIdParamsSchema = z.object({
+  id: z.string().min(1).max(FILTER_VALUE_MAX),
+});
 
 /** Calls by the result a person is shown; one with none has no key. */
 const resultCountsSchema = z.partialRecord(
@@ -138,8 +176,6 @@ const periodSchema = z
 const choiceSchema = z
   .object({
     key: z.string().nullable(),
-    // The name it goes by now; null when it has none any more.
-    label: z.string().nullable(),
     results: resultCountsSchema,
   })
   .strict();
@@ -149,7 +185,10 @@ export const modelCallSummaryResponseSchema = z
   .object({
     period: periodSchema,
     refreshed_at: timestampSchema,
-    // Every bucket of the period in order, one with no call too.
+    // No call before it is told of anywhere; null with none recorded yet.
+    recorded_since: timestampSchema.nullable(),
+    // Every bucket of the period in order, one with no call too. A part of
+    // the period, asked for with `from` and `to`, is one.
     buckets: z.array(
       z
         .object({
@@ -169,7 +208,10 @@ export const modelCallSummaryResponseSchema = z
         results: resultCountsSchema,
         slow: countSchema,
         models: z.array(choiceSchema),
-        agents: z.array(choiceSchema),
+        agents: z.array(
+          // null for an agent there is none of any more.
+          choiceSchema.extend({ label: z.string().nullable() }).strict(),
+        ),
         connections: z.array(choiceSchema),
         kinds: z.array(choiceSchema),
       })
@@ -182,12 +224,26 @@ export const modelCallDurationResponseSchema = z
   .object({ p50_ms: msSchema.nullable() })
   .strict();
 
-const failuresSchema = z.object({
-  // Those whose end is known: what a share of them is of.
-  call_count: countSchema,
-  busy_count: countSchema,
-  failed_count: countSchema,
-});
+/**
+ * How a connection does, the first of these that holds:
+ *
+ * - `idle`: no call.
+ * - `busy`: in one hour a model turned away two calls or more, over one in five.
+ * - `recovered`: it did, and that model succeeded five times since.
+ * - `failing`: two other failures or more, over one in ten.
+ * - `slow`: half its first responses took three seconds or more.
+ * - `ok`: none of these.
+ */
+export const MODEL_CONNECTION_STATE_VALUES = [
+  "idle",
+  "busy",
+  "recovered",
+  "failing",
+  "slow",
+  "ok",
+] as const;
+export type ModelConnectionState =
+  (typeof MODEL_CONNECTION_STATE_VALUES)[number];
 
 /**
  * GET /v1/usage/model-calls/connections: how each connection did, by every
@@ -200,27 +256,46 @@ export const modelCallConnectionsResponseSchema = z
     period: periodSchema,
     refreshed_at: timestampSchema,
     connections: z.array(
-      failuresSchema
-        .extend({
+      z
+        .object({
           connection_id: z.string(),
-          label: z.string().nullable(),
-          // With those of an unknown end.
-          every_count: countSchema,
+          state: z.enum(MODEL_CONNECTION_STATE_VALUES),
+          // Those whose end is known, and of them those that failed.
+          call_count: countSchema,
+          failed_count: countSchema,
           first_response_p50_ms: msSchema.nullable(),
-          models: z.array(
-            failuresSchema
-              .extend({
-                model: z.string(),
-                last_failed_at: timestampSchema.nullable(),
-                succeeded_since: countSchema,
-              })
-              .strict(),
-          ),
-          busy_hours: z.array(
-            failuresSchema
-              .extend({ model: z.string(), hour: timestampSchema })
-              .strict(),
-          ),
+          // Of the whole period: its latest failure, and how often the same
+          // model succeeded after it.
+          last_failed_at: timestampSchema.nullable(),
+          succeeded_since: countSchema,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+/**
+ * GET /v1/usage/model-calls/busy: when a model was busy in the period, latest
+ * first. Found among every call the caller may see and counted among those
+ * the scope and the filters keep, `result` aside; one with no failure left
+ * among them is not told of.
+ */
+export const modelCallBusyResponseSchema = z
+  .object({
+    spells: z.array(
+      z
+        .object({
+          since: timestampSchema,
+          until: timestampSchema,
+          model: z.string(),
+          connection_ids: z.array(z.string()).min(1),
+          call_count: countSchema,
+          failed_count: countSchema,
+          // The other models of the same connections, meanwhile.
+          other_call_count: countSchema,
+          other_failed_count: countSchema,
+          last_failed_at: timestampSchema,
+          succeeded_since: countSchema,
         })
         .strict(),
     ),
@@ -235,11 +310,11 @@ export const modelCallSchema = z
     kind: z.enum(MODEL_CALL_KIND_VALUES),
     model: z.string(),
     connection_id: z.string().nullable(),
-    connection_label: z.string().nullable(),
     agent_id: agentIdSchema.nullable(),
     agent_label: z.string().nullable(),
     session_id: sessionIdSchema.nullable(),
     conversation_id: z.uuid().nullable(),
+    conversation_kind: conversationKindSchema.nullable(),
     // The session's title or the channel's name; null for neither.
     place_label: z.string().nullable(),
     // The number of its turn and of the call in it, from 1.
@@ -255,6 +330,30 @@ export const modelCallSchema = z
 /** GET /v1/usage/model-calls. */
 export const modelCallListResponseSchema = z
   .object({
+    items: z.array(modelCallSchema),
+    next_cursor: opaqueCursorSchema.nullable(),
+  })
+  .strict();
+
+export const MODEL_CALL_NUMBER_VALUES = [
+  "call",
+  "session",
+  "conversation_turn",
+  "attempt",
+  "execution",
+  "agent",
+  "provider_request",
+] as const;
+
+/**
+ * GET /v1/usage/model-calls/find: the calls a number names, newest first,
+ * whatever the period. A number the caller may see no call of answers as one
+ * there is none of.
+ */
+export const modelCallFindResponseSchema = z
+  .object({
+    // What the number is of; null when it names no call.
+    found: z.enum(MODEL_CALL_NUMBER_VALUES).nullable(),
     items: z.array(modelCallSchema),
     next_cursor: opaqueCursorSchema.nullable(),
   })
@@ -306,7 +405,14 @@ export type ModelCallConnectionsQuery = z.infer<
 export type ModelCallConnectionsResponse = z.infer<
   typeof modelCallConnectionsResponseSchema
 >;
-export type ModelCallListQuery = z.infer<typeof modelCallListQuerySchema>;
+export type ModelCallBusyQuery = z.infer<typeof modelCallBusyQuerySchema>;
+export type ModelCallBusyResponse = z.infer<typeof modelCallBusyResponseSchema>;
+export type ModelCallFindQuery = z.infer<typeof modelCallFindQuerySchema>;
+export type ModelCallFindResponse = z.infer<typeof modelCallFindResponseSchema>;
+export type ModelCallDurationResponse = z.infer<
+  typeof modelCallDurationResponseSchema
+>;
+export type ModelCallListQuery =z.infer<typeof modelCallListQuerySchema>;
 export type ModelCallListResponse = z.infer<typeof modelCallListResponseSchema>;
 export type ModelCallDetailResponse = z.infer<
   typeof modelCallDetailResponseSchema

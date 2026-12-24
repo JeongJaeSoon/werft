@@ -2,10 +2,17 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type {
+  ConversationCallId,
   ConversationId,
+  ConversationTurnId,
   ModelCallEnd,
   ModelCallResult,
 } from "@werft-ai/contracts";
+import type {
+  ModelCallFilter,
+  ModelCallReader,
+  ModelCallSort,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -13,16 +20,15 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
+  conversationCalls,
   conversations,
+  executions,
   modelCalls,
   sessionCleanups,
   sessionShares,
   sessions,
 } from "../schema.ts";
-import type { ModelCallReader } from "./model-call-reach.ts";
 import {
-  type ModelCallFilter,
-  type ModelCallSort,
   modelCallHealth,
   modelCallPage,
   modelCallSummary,
@@ -30,6 +36,7 @@ import {
   modelCallTook,
   modelCallUsual,
 } from "./model-call-reads.ts";
+import { createPostgresModelCallStore } from "./model-call-store.ts";
 
 let client: PGlite;
 let db: Database;
@@ -167,9 +174,24 @@ test("a call in a session or a conversation the reader may not see is in no figu
   const seen = [
     await it.call({ sessionId: it.open, attemptId, turnSequence: 1, ...times }),
     await it.call({ conversationId: it.ownDm, ...times }),
+    await it.call({ sessionId: it.open, endedAs: "busy", ...times }),
   ];
+  const store = createPostgresModelCallStore(db);
+  const spell = {
+    model: "model-a",
+    connectionIds: ["conn-a", "conn-hidden"],
+    ...PERIOD,
+  };
   const answers = async () => ({
     summary: await summary(it.reader),
+    text: await summary(it.reader, { text: "MODEL" }),
+    busy: await store.busy(it.reader, [spell], {}, PERIOD.until),
+    file: (await store.chunk(it.reader, PERIOD, {}, { limit: 100 })).rows,
+    near: await Promise.all(
+      (await modelCallPage(db, it.reader, PERIOD, {}, { sort: "recent", limit: 9 })).map(
+        (row) => store.near(it.reader, row, 5),
+      ),
+    ),
     health: await modelCallHealth(db, it.reader, PERIOD),
     took: await modelCallTook(db, it.reader, PERIOD, {}),
     usual: await Promise.all(
@@ -189,8 +211,12 @@ test("a call in a session or a conversation the reader may not see is in no figu
     ),
   });
   const before = await answers();
-  expect(total(before.summary.counts.ends)).toBe(2);
-  expect(before.lists.map((ids) => ids.length)).toEqual([2, 2, 2]);
+  expect(total(before.summary.counts.ends)).toBe(3);
+  expect(before.lists.map((ids) => ids.length)).toEqual([3, 3, 3]);
+  expect(before.text).toEqual(before.summary);
+  expect(before.busy).toMatchObject([{ calls: 3, failed: 1 }]);
+  expect(before.file).toHaveLength(3);
+  expect(before.near.map(({ calls }) => calls).sort()).toEqual([1, 2, 2]);
 
   const theirs = { firstHeaderMs: 90_000, durationMs: 99_000 };
   const unseen = [
@@ -224,12 +250,18 @@ test("a call in a session or a conversation the reader may not see is in no figu
     expect(await found({ exchangeId })).toEqual([]);
   }
   expect(await found({ attemptId })).toEqual([seen[0] ?? ""]);
-  expect(await found({ sessionId: it.open, turnSequence: 1 })).toEqual([
-    seen[0] ?? "",
-  ]);
-  expect(await found({ attemptId: hiddenAttemptId })).toEqual([]);
-  expect(await found({ sessionId: it.hidden, turnSequence: 1 })).toEqual([]);
-  expect(await found({ providerRequestId: "req_hidden" })).toEqual([]);
+  expect(new Set(await found({ sessionId: it.open }))).toEqual(
+    new Set([seen[0] ?? "", seen[2] ?? ""]),
+  );
+  expect(new Set(await found({ agentId: it.agentId }))).toEqual(new Set(seen));
+  for (const of of [
+    { attemptId: hiddenAttemptId },
+    { sessionId: it.hidden },
+    { agentId: other.agentId },
+    { providerRequestId: "req_hidden" },
+  ]) {
+    expect(await found(of)).toEqual([]);
+  }
 });
 
 test("a number finds its own calls alone, newest first and of any time", async () => {
@@ -259,13 +291,55 @@ test("a number finds its own calls alone, newest first and of any time", async (
     providerRequestId: "req_late",
     providerMessageId: "msg_late",
   });
-  await it.call({ sessionId, attemptId: "att-other", turnSequence: 3 });
+  const other = await it.call({
+    sessionId,
+    attemptId: "att-other",
+    endedAt: after(-1),
+  });
+  const executionId = `exec-${attemptId}`;
+  await db.insert(executions).values({
+    id: executionId,
+    sessionId,
+    backend: "fake",
+    generation: 1,
+    desiredState: "running",
+    observedState: "running",
+  });
+  const [answer, step] = [
+    await it.call({ conversationId: it.ownDm }),
+    await it.call({ conversationId: it.ownDm }),
+  ];
+  const conversationTurnId = randomUUID() as ConversationTurnId;
+  for (const [exchangeId, turn] of [
+    [answer, conversationTurnId],
+    [step, randomUUID() as ConversationTurnId],
+  ] as const) {
+    await db.insert(conversationCalls).values({
+      id: randomUUID() as ConversationCallId,
+      workspaceId: it.workspaceId,
+      agentId: it.agentId,
+      tokenHash: Buffer.from(exchangeId),
+      rootKind: "user",
+      connectionId: "conn-a",
+      path: "/v1/messages",
+      model: "model-a",
+      maxTokens: 1,
+      maxRequestBytes: 1,
+      state: "in_flight",
+      exchangeId,
+      startedAt: after(0),
+      expiresAt: after(HOUR),
+      conversationTurnId: turn,
+    });
+  }
   const found = async (of: Parameters<typeof modelCallsNumbered>[2]) =>
     (await modelCallsNumbered(db, it.reader, of, 10)).map(
       (row) => row.exchangeId,
     );
   expect(await found({ attemptId })).toEqual([late, old]);
-  expect(await found({ sessionId, turnSequence: 1 })).toEqual([old]);
+  expect(await found({ executionId })).toEqual([late, old]);
+  expect(await found({ sessionId })).toEqual([late, other, old]);
+  expect(await found({ conversationTurnId })).toEqual([answer]);
   expect(await found({ providerRequestId: "req_late" })).toEqual([late]);
   const newest = await modelCallsNumbered(db, it.reader, { attemptId }, 1);
   expect(newest).toMatchObject([
