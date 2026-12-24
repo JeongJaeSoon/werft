@@ -282,7 +282,9 @@ describe("which pull requests can be waited on", () => {
     );
     const { call, seen } = rig(two);
     expect((await call(named("acme/web"))).outcome).toBe("waiting");
-    expect(seen.armed[0]?.target.repositoryId).toBe("id of acme/web");
+    expect(seen.armed[0]?.target).toMatchObject({
+      repositoryId: "id of acme/web",
+    });
   });
 
   test("a repository the agent has not, one the person may not reach, and a number nobody opened are answered alike", async () => {
@@ -312,6 +314,60 @@ describe("which pull requests can be waited on", () => {
       new GitHubUnavailableError("no answer"),
     ]) {
       expect(await rig({ answer }).call(WAIT)).toEqual(refused("unavailable"));
+    }
+  });
+});
+
+describe("waiting for a reply", () => {
+  const REPLY: ConversationWaitToolArgs = {
+    action: "wait",
+    for: "slack_reply",
+    note: "Go on with what they answer.",
+  };
+
+  test("arms for the person who asked in the thread itself, with no repository asked of and GitHub not read", async () => {
+    const { turn, call, seen } = rig({ repositories: [] });
+    expect((await call(REPLY)).outcome).toBe("waiting");
+    expect(seen.armed[0]).toMatchObject({
+      askedBy: { kind: "user", id: turn.requester.id },
+      sourceTs: MENTION,
+      target: { kind: "slack_reply" },
+    });
+    expect(seen.reached[0]).toMatchObject({
+      userId: turn.requester.id,
+      repositoryId: null,
+    });
+    expect(seen.reads).toEqual([]);
+  });
+
+  test("another thread, or a link to one, is refused as that and nothing is armed or taken back", async () => {
+    for (const thread of [
+      "1765875600.000900",
+      "https://acme.slack.com/archives/C2/p1765875600000900",
+    ]) {
+      const { call, seen } = rig({ open: 1 });
+      expect(await call({ ...REPLY, thread })).toEqual(refused("other_thread"));
+      expect(
+        await call({ action: "cancel", for: "slack_reply", thread }),
+      ).toEqual(refused("other_thread"));
+      expect(seen.armed).toEqual([]);
+      expect(seen.cancelled).toEqual([]);
+    }
+  });
+
+  test("[보안] the person and the channel are asked of as for a pull request", async () => {
+    for (const [reason, options] of [
+      ["external_shared_channel", { sharing: "external" }],
+      ["audience_unconfirmed", { sharing: null }],
+      ["guest_author", { arming: { authorKind: "guest" } }],
+      ["budget_refused", { budget: null }],
+      ["tool_not_allowed", { arming: { sourceTs: null } }],
+      ["tool_not_allowed", { reaches: false }],
+      ["dm_not_supported", { place: { kind: "dm", personUserId: id() } }],
+    ] as const) {
+      const { call, seen } = rig(options);
+      expect(await call(REPLY)).toEqual(refused(reason));
+      expect(seen.armed).toEqual([]);
     }
   });
 });

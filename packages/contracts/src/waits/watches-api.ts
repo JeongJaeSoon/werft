@@ -73,12 +73,15 @@ export const waitItemSchema = z.object({
   connection_refused: z.boolean(),
   /** A {@link WaitEndReason}, or any word a later server adds. */
   end_reason: z.string().nullable(),
-  /** What it waits for. */
+  /** What it waits for: a pull request, or a reply in its own thread. */
   target: z.object({
     kind: z.enum(WAIT_TARGET_KIND_VALUES),
-    /** `owner/name`. */
-    repository: z.string(),
-    /** Null while the session's own pull request is still to be opened. */
+    /** `owner/name`; null for a reply. */
+    repository: z.string().nullable(),
+    /**
+     * Null while the session's own pull request is still to be opened, and
+     * for a reply.
+     */
     pull_request_number: z.number().int().positive().nullable(),
     /** The branch of the push it waits on; null where it waits on none. */
     branch: z.string().nullable(),

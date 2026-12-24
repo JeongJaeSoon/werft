@@ -29,9 +29,11 @@ import {
   dropOpenEvent,
   isTopicWait,
   recordOf,
+  repliesSince,
   type WaitNotices,
   type WaitRecord,
   type WaitRow,
+  type WaitTarget,
 } from "./wait-store.ts";
 
 // Waits as a conversation's turn arms them in its thread.
@@ -65,7 +67,12 @@ export async function askerReaches(
   const who = await turnSubmitter(db, workspaceId, userId, null, null);
   if (who === null) return false;
   const usage = await usageOf(db, { workspaceId, agentId, who, lock: false });
-  return usage.allowed && callerReachesRepository(db, asked);
+  if (!usage.allowed) return false;
+  const { repositoryId } = asked;
+  return (
+    repositoryId === null ||
+    callerReachesRepository(db, { ...asked, repositoryId })
+  );
 }
 
 const notHeld = new TxSignal<ConversationWaitArm>("wait_turn_not_held");
@@ -122,12 +129,19 @@ export function createPostgresConversationWaitStore(
             sources: unknown;
             team_id: string | null;
             channel_id: string | null;
+            thread_key: string | null;
           }>(
             await tx.execute(sql`
               SELECT t.workspace_id, t.agent_id, t.topic_id, t.sources,
-                c.team_id, c.channel_id
+                c.team_id, c.channel_id,
+                (SELECT sa.id::text || ':' || tp.slack_channel_id || ':'
+                    || tp.slack_thread_ts
+                  FROM slack_apps sa
+                  WHERE sa.agent_id = t.agent_id AND sa.state = 'created')
+                  AS thread_key
               FROM conversation_turns t
               JOIN conversations c ON c.id = t.conversation_id
+              JOIN conversation_topics tp ON tp.id = t.topic_id
               WHERE t.id = ${input.armedTurnId}::uuid
                 AND t.workspace_id = ${input.workspaceId}::uuid`),
           );
@@ -152,6 +166,14 @@ export function createPostgresConversationWaitStore(
             byWokenTurn,
           });
           if (waitExpired(now, expiresAt)) return refused("past_end");
+          // An app being deleted hears of no reply.
+          const target: WaitTarget | null =
+            input.target.kind !== "slack_reply"
+              ? input.target
+              : turn.thread_key === null
+                ? null
+                : { kind: "slack_reply", slackThreadKey: turn.thread_key };
+          if (target === null) return refused("audience_unconfirmed");
           const armed = await armWait(tx, {
             id: input.id,
             workspaceId: turn.workspace_id,
@@ -161,8 +183,11 @@ export function createPostgresConversationWaitStore(
               armedTurnId: input.armedTurnId,
               sourceTs: input.sourceTs,
             },
-            target: input.target,
-            baseline: input.baseline,
+            target,
+            baseline:
+              target.kind === "slack_reply"
+                ? repliesSince(now)
+                : input.baseline,
             note: input.note,
             askedBy: input.askedBy,
             expiresAt,
@@ -204,8 +229,12 @@ export function createPostgresConversationWaitStore(
             WHERE workspace_id = ${workspaceId}::uuid
               AND topic_id = ${topicId}::uuid AND state <> 'ended'
               AND target_kind = ${target.kind}
-              AND repository_id = ${target.repositoryId}
-              AND pull_request_number = ${target.pullRequestNumber}
+              ${
+                target.kind === "slack_reply"
+                  ? sql``
+                  : sql`AND repository_id = ${target.repositoryId}
+                      AND pull_request_number = ${target.pullRequestNumber}`
+              }
             FOR UPDATE`),
         );
         const now = await dbNow(tx);

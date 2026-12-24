@@ -16,6 +16,7 @@ import {
   isSessionWait,
   isTopicWait,
   recordOf,
+  repliesSince,
   type SessionWait,
   type TopicWait,
   type WaitNotices,
@@ -47,14 +48,16 @@ const waitBlock = sql<RearmBlock | null>`CASE
     WHERE coalesce(open.session_id, open.topic_id) = coalesce(w.session_id, w.topic_id)
       AND open.state <> 'ended'
       AND open.target_kind = w.target_kind
-      AND open.repository_id = w.repository_id
-      AND (open.pull_request_number = w.pull_request_number
-        OR open.push_branch = w.push_branch)) THEN 'taken'
+      AND (open.slack_thread_key = w.slack_thread_key
+        OR (open.repository_id = w.repository_id
+          AND (open.pull_request_number = w.pull_request_number
+            OR open.push_branch = w.push_branch)))) THEN 'taken'
 END`;
 
 export type RestartedWait = {
   wait: SessionWait | TopicWait;
-  repository: string;
+  /** Null for a wait for a reply. */
+  repository: string | null;
   block: RearmBlock | null;
 };
 
@@ -64,7 +67,7 @@ export async function restartedWaits(
   sessionId: SessionId,
 ): Promise<RestartedWait[]> {
   const rows = rowsOf<
-    WaitRow & { repository: string; block: RearmBlock | null }
+    WaitRow & { repository: string | null; block: RearmBlock | null }
   >(
     await db.execute(sql`
       SELECT w.*, coalesce(r.owner || '/' || r.name, w.repository_id) AS repository,
@@ -86,7 +89,7 @@ export async function restartedWaits(
  * Arms a wait a restart ended again, for the person asking and as `askerRoot`
  * from then on: a new row with its baseline, end date and note, which leaves
  * the ended one. Read at once, so what happened meanwhile wakes the agent
- * now. Null when the session has none of that id. Under the session's lock.
+ * now; a reply is one posted from now on. Null when the session has none of that id. Under the session's lock.
  */
 export async function rearmWait(
   tx: Database,
@@ -114,7 +117,8 @@ export async function rearmWait(
     agentId: ended.agentId,
     place: ended.place,
     target: ended.target,
-    baseline: ended.baseline,
+    baseline:
+      ended.target.kind === "slack_reply" ? repliesSince(now) : ended.baseline,
     note: ended.note,
     askedBy: { kind: "user", id: input.userId },
     expiresAt: ended.expiresAt,

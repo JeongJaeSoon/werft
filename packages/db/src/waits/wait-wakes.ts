@@ -310,7 +310,9 @@ async function expiredNotice(
       (await callRefusedNow(tx, wait.place.sessionId));
     return { is: "expired", while: refused ? "connection" : "unfinished" };
   }
-  const opened = wait.target.pullRequestNumber !== null;
+  const { target } = wait;
+  const opened =
+    target.kind === "slack_reply" || target.pullRequestNumber !== null;
   return { is: "expired", while: opened ? "waiting" : "not_opened" };
 }
 
@@ -379,6 +381,8 @@ export function createPostgresWaitReadStore(
           SELECT w.id FROM agent_waits w
           JOIN agents a ON a.id = w.agent_id
           WHERE w.state = 'waiting' AND w.next_check_at <= ${timestamp(now)}
+            -- A reply is no reading of GitHub's (topic-wakes.ts).
+            AND w.target_kind <> 'slack_reply'
             AND w.expires_at > ${timestamp(now)}
             AND a.status = 'active'
             AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
@@ -529,10 +533,11 @@ export function createPostgresWaitReadStore(
     leasedUntil: Date,
   ): Promise<DueWait | null> {
     if (!isSessionWait(wait)) {
-      const { kind, repositoryId, pullRequestNumber } = wait.target;
-      if (pullRequestNumber === null) {
+      const { target } = wait;
+      if (target.kind === "slack_reply" || target.pullRequestNumber === null) {
         throw new Error(`wait ${wait.id} of a thread has no number`);
       }
+      const { kind, repositoryId, pullRequestNumber } = target;
       // The person and the channel are judged where it wakes, in the Slack
       // role: what is read here goes nowhere else.
       return {

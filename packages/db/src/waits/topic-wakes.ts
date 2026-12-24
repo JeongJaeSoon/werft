@@ -1,13 +1,17 @@
+import { randomUUID } from "node:crypto";
 import type {
   AgentId,
   ConversationId,
   ConversationTopicId,
+  InboundDropReason,
+  SlackUserKind,
   WaitId,
   WorkspaceId,
 } from "@werft-ai/contracts";
 import {
   type DueThreadWait,
   type InboundEvent,
+  inboundDedupeKey,
   nextFailureShapes,
   outcomeSeenIn,
   type ThreadWaitJudged,
@@ -28,6 +32,7 @@ import {
   leftForLaterTurns,
   lockWokenPlace,
   personPostedAt,
+  repliesBecame,
   writeWokenTurn,
 } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
@@ -39,6 +44,7 @@ import {
   isTopicWait,
   moveWait,
   recordOf,
+  repliesSince,
   type TopicWait,
   timestamp,
   type WaitNotices,
@@ -120,6 +126,22 @@ async function lastWokenTurn(
   return turn;
 }
 
+/** Null for a wait for a reply. */
+const repositoryOf = ({ target }: TopicWait) =>
+  target.kind === "slack_reply" ? null : target.repositoryId;
+
+/**
+ * The first post after the baseline in the thread of `w`, a wait for a reply
+ * that is to be read; an older image's row names no author and is skipped.
+ */
+const firstReply = sql`LATERAL (
+  SELECT e.id, e.app_id, e.event_id, e.status, e.received_at, e.author_user_id
+  FROM slack_inbound_events e
+  WHERE e.conversation_key = w.slack_thread_key
+    AND e.from_bot IS NOT TRUE AND e.author_user_id IS NOT NULL
+    AND e.received_at > to_timestamp((w.baseline ->> 'since')::float8 / 1000)
+  ORDER BY e.received_at, e.id LIMIT 1) e`;
+
 type JudgeInput = Parameters<ThreadWaitWakeStore["judge"]>[0];
 
 const settled = (as: "waiting" | "held" | "ended") =>
@@ -168,7 +190,7 @@ export function createPostgresThreadWaitWakes(
       agentId: wait.agentId,
       channelId: seen.channel_id ?? "",
       userId: wait.askedBy.id,
-      repositoryId: wait.target.repositoryId,
+      repositoryId: repositoryOf(wait),
     });
     return reaches ? null : { end: "asker_gone" };
   }
@@ -377,6 +399,147 @@ export function createPostgresThreadWaitWakes(
   return {
     judge,
 
+    async replies(limit, after) {
+      const rows = rowsOf<{
+        wait_id: WaitId;
+        workspace_id: WorkspaceId;
+        agent_id: string;
+        reply_id: string;
+        team_id: string;
+        author_user_id: string;
+        installation_id: string | null;
+        kind: SlackUserKind | null;
+      }>(
+        await db.execute(sql`
+          SELECT w.id AS wait_id, w.workspace_id, w.agent_id,
+            e.id AS reply_id, tp.slack_team_id AS team_id, e.author_user_id,
+            i.id AS installation_id, k.kind
+          FROM agent_waits w
+          JOIN agents a ON a.id = w.agent_id
+          JOIN conversation_topics tp ON tp.id = w.topic_id
+          JOIN ${firstReply} ON true
+          LEFT JOIN slack_installations i ON i.app_id = e.app_id
+            AND i.team_id = tp.slack_team_id
+          LEFT JOIN slack_people_kinds k ON k.installation_id = i.id
+            AND k.slack_user_id = e.author_user_id
+          WHERE w.state = 'waiting' AND w.target_kind = 'slack_reply'
+            AND w.next_check_at <= now() AND w.expires_at > now()
+            AND e.status <> 'received'
+            AND a.status = 'active'
+            AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
+            ${
+              after === undefined
+                ? sql``
+                : sql`AND (w.created_at, w.id) > (SELECT p.created_at, p.id
+                    FROM agent_waits p WHERE p.id = ${after.waitId}::uuid)`
+            }
+          ORDER BY w.created_at, w.id
+          LIMIT ${limit}`),
+      );
+      return rows.map((row) => ({
+        waitId: row.wait_id,
+        workspaceId: row.workspace_id,
+        replyId: row.reply_id,
+        author: {
+          workspaceId: row.workspace_id,
+          teamId: row.team_id,
+          slackUserId: row.author_user_id,
+          kind: row.kind,
+          installs:
+            row.installation_id === null
+              ? []
+              : [
+                  {
+                    installationId: row.installation_id,
+                    agentId: row.agent_id,
+                  },
+                ],
+          ask: row.kind === null && row.installation_id !== null,
+        },
+      }));
+    },
+
+    takeReply: ({ workspaceId, waitId, replyId }, author) =>
+      db.transaction(async (tx) => {
+        const wait = await lockOpenWait(tx, workspaceId, waitId);
+        const now = await dbNow(tx);
+        if (
+          wait === null ||
+          !isTopicWait(wait) ||
+          wait.state !== "waiting" ||
+          wait.nextCheckAt === null ||
+          wait.nextCheckAt > now
+        ) {
+          return "gone";
+        }
+        // Armed again since it was read: another reply is its first then.
+        const [reply] = rowsOf<{
+          app_id: string;
+          event_id: string;
+          received_ms: number;
+        }>(
+          await tx.execute(sql`
+            SELECT e.app_id, e.event_id,
+              ceil(extract(epoch FROM e.received_at) * 1000)::float8
+                AS received_ms
+            FROM agent_waits w JOIN ${firstReply} ON true
+            WHERE w.id = ${wait.id}::uuid AND e.id = ${replyId}::uuid`),
+        );
+        if (reply === undefined) return "gone";
+        const person = author === "member";
+        const became = person
+          ? await repliesBecame(
+              tx,
+              wait.place.topicId,
+              new Date(wait.baseline.since ?? 0),
+            )
+          : null;
+        if (became === "open") return "later";
+        const events = createPostgresInboundEventStore(tx);
+        const { ended } = await events.ofWait(workspaceId, wait.id);
+        const event = await events.record({
+          id: randomUUID(),
+          workspaceId,
+          agentId: wait.agentId,
+          source: "slack",
+          kind: "slack_reply",
+          dedupeKey: inboundDedupeKey({
+            source: "slack",
+            armNumber: ended,
+            appId: reply.app_id,
+            eventId: reply.event_id,
+          }),
+          target: { kind: "wait", id: wait.id },
+          originRef: replyId,
+          facts: {},
+          now,
+        });
+        if (event === null) throw new Error(`wait ${wait.id}: event refused`);
+        const drop = (reason: InboundDropReason) =>
+          events.settle(workspaceId, event.id, {
+            state: "dropped",
+            reason,
+            now,
+          });
+        if (!person) {
+          await drop("not_a_person");
+          const next = repliesSince(new Date(reply.received_ms));
+          await tx.execute(sql`
+            UPDATE agent_waits SET baseline = ${JSON.stringify(next)}::jsonb
+            WHERE id = ${wait.id}::uuid`);
+          return "not_a_person";
+        }
+        if (became === "turn") {
+          await drop("already_a_turn");
+          await endWait(tx, wait, "done", parts, now);
+          return "already_a_turn";
+        }
+        await tx.execute(sql`
+          UPDATE agent_waits SET next_check_at = NULL
+          WHERE id = ${wait.id}::uuid`);
+        return "taken";
+      }),
+
     async due(limit, after) {
       const now = timestamp(await dbNow(db));
       const rows = rowsOf<
@@ -399,8 +562,7 @@ export function createPostgresThreadWaitWakes(
           LEFT JOIN ${bindingInChannel(sql`w.agent_id`)}
           LEFT JOIN inbound_events ev ON ev.target_id = w.id
             AND ev.state = 'received'
-          WHERE w.state <> 'ended' AND w.repository_id IS NOT NULL
-            AND a.status = 'active'
+          WHERE w.state <> 'ended' AND a.status = 'active'
             AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
             AND CASE w.state
               WHEN 'waking' THEN NOT ${turnOpen(lastWoken)}
@@ -424,7 +586,7 @@ export function createPostgresThreadWaitWakes(
       return rows.flatMap((row): DueThreadWait[] => {
         const wait = recordOf(row);
         if (!isTopicWait(wait)) return [];
-        const { repositoryId } = wait.target;
+        const repositoryId = repositoryOf(wait);
         return [
           {
             ...boundOf(row),

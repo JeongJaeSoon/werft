@@ -165,7 +165,7 @@ async function threadFollowUp() {
   const turnId = await followUpTurn(db, place, topic.id);
   const armed = await followUpArm(db, followUpArmInput(place, turnId));
   if (armed.outcome !== "armed") throw new Error(armed.outcome);
-  return { id: armed.followUp.id, workspaceId };
+  return { id: armed.followUp.id, workspaceId, topicId: topic.id, turnId };
 }
 
 describe("a restart", () => {
@@ -373,6 +373,37 @@ describe("armed again", () => {
       note: before.note,
     });
     expect((await followUpRow(id)).note).toBeNull();
+  });
+
+  test("a thread's wait for a reply waits for one posted from then on, and is one with the same armed since", async () => {
+    const { topicId, turnId } = await threadFollowUp();
+    const reply = {
+      place: { topicId, armedTurnId: turnId, sourceTs: THREAD.threadTs },
+      target: { kind: "slack_reply", slackThreadKey: "app:C1:100.1" },
+      baseline: { since: 1 },
+    } as const;
+    const id = await armedWait(db, world, reply);
+    await restart();
+    const item = (await restarts())[0]?.items.find((each) => each.id === id);
+    expect(item).toMatchObject({
+      block: null,
+      target: {
+        kind: "slack_reply",
+        repository: null,
+        pullRequestNumber: null,
+      },
+    });
+    const since = await armedWait(db, world, reply);
+    expect(await rearm(id)).toEqual({ outcome: "blocked", block: "taken" });
+    await moveWait(db, world.workspaceId, since, {
+      to: "ended",
+      reason: "cancelled_by_agent",
+      now: new Date(),
+    });
+    const from = Date.now();
+    const again = await waitRow(armedId(await rearm(id)));
+    expect(again.state).toBe("waiting");
+    expect(again.baseline.since).toBeGreaterThan(from - 60_000);
   });
 
   test("someone who may not write in the session arms none", async () => {

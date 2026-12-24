@@ -1205,11 +1205,20 @@ export async function main(
         slackFollowUpWakes(wakeDeps)({ limit: settings.batchSize, deadline }),
       logger,
     );
+    const linkedKinds = wireLinkedSlackKinds({
+      db,
+      apiUrl: slackApiUrlFrom(environment),
+      ...send,
+      appStore: createPostgresSlackAppStore(db, secretKey),
+      secrets: () => createPostgresSecretStore(db, secretKey),
+      logger,
+    });
     await slackFollowUpStep(
       () =>
         slackThreadWaitWakes({
           ...wakeDeps,
           repositoriesOf: agentRepositoriesOn(db, catalog),
+          kinds: linkedKinds,
         })({ limit: settings.batchSize, deadline }),
       logger,
       "thread waits",
@@ -1270,14 +1279,7 @@ export async function main(
     );
     await slackLinkedKindFill({
       accounts: createPostgresLinkedSlackAccountStore(db),
-      kinds: wireLinkedSlackKinds({
-        db,
-        apiUrl: slackApiUrlFrom(environment),
-        ...send,
-        appStore: createPostgresSlackAppStore(db, secretKey),
-        secrets: () => createPostgresSecretStore(db, secretKey),
-        logger,
-      }),
+      kinds: linkedKinds,
       logger,
     });
     // Before the outbox, so a line a changed channel writes goes out now.

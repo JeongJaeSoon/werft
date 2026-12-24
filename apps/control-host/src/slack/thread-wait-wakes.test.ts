@@ -21,6 +21,8 @@ import {
 import { checksSeen } from "@werft-ai/db/testing/waits";
 import {
   createConversationWaitTool,
+  type LinkedSurfaceKind,
+  runReplyJudgments,
   type WaitReading,
 } from "@werft-ai/platform";
 import {
@@ -40,12 +42,17 @@ let w: WokenTurnWorld;
 let sharing: "internal" | "external" | null;
 let membership: "member" | "not_member" | "unconfirmed";
 let repositories: string[];
+/** What Slack says a writer nothing is known of is, and whom it was asked of. */
+let kindNow: LinkedSurfaceKind;
+let askedOf: string[];
 
 beforeEach(async () => {
   w = await wokenTurnWorld();
   sharing = "internal";
   membership = "member";
   repositories = [REPOSITORY];
+  kindNow = "member";
+  askedOf = [];
 }, 60_000);
 
 afterEach(async () => {
@@ -135,6 +142,12 @@ const pass = () =>
     claimMs: MINUTE,
     repositoriesOf: async () =>
       repositories.map((id) => ({ id, repo: {} as never })),
+    kinds: {
+      ask: async ({ slackUserId }) => {
+        askedOf.push(slackUserId);
+        return kindNow;
+      },
+    },
   })({ limit: 10, deadline: Date.now() + 30_000 });
 
 const QUIET = { queued: 0, waiting: 0, held: 0, ended: 0, failed: 0 };
@@ -336,6 +349,223 @@ describe("a wait armed in a thread", () => {
         end_reason: "cancelled_by_person",
       }),
     ]);
+  });
+});
+
+describe("a wait for a reply in its thread", () => {
+  const FOR_REPLY = {
+    action: "wait",
+    for: "slack_reply",
+    note: "go on with what they answer",
+  } satisfies ConversationWaitToolArgs;
+
+  async function waitingForReply() {
+    const thread = await w.newThread();
+    const { answer } = await askedToWait(thread, FOR_REPLY);
+    expect(answer).toMatchObject({ outcome: "waiting" });
+    return thread;
+  }
+  const post = (
+    thread: Thread,
+    by: Partial<Parameters<typeof followUpPost>[2]> = {},
+  ) =>
+    followUpPost(w.db, w.world, { threadTs: thread.threadTs, agoMs: 0, ...by });
+  const drops = async () =>
+    (
+      await w.client.query<{ reason: string }>(
+        "SELECT reason FROM inbound_events WHERE state = 'dropped' ORDER BY received_at",
+      )
+    ).rows.map(({ reason }) => reason);
+
+  test("wakes the agent once when a member replies there, GitHub never read, and ends with that turn", async () => {
+    const thread = await waitingForReply();
+    expect(await said(thread)).toEqual([expect.stringContaining("replies")]);
+    // What was written before the wait, and in another thread, is no reply.
+    await post(thread, { agoMs: MINUTE });
+    await post(await w.newThread());
+    expect(await reads()).toBe(0);
+    expect(await pass()).toEqual(QUIET);
+    await post(thread);
+    await post(thread);
+    expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+    expect(await pass()).toEqual(QUIET);
+    const { turn } = await w.runNext(REPLY);
+    expect(turn.input.text).toContain("Someone replied in the thread");
+    expect(turn.input.text).toContain(FOR_REPLY.note);
+    expect(turn.input.text).not.toContain("GitHub");
+    await w.endings();
+    expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+    expect((await waits())[0]?.end_reason).toBe("done");
+    expect(await turnCount()).toBe(1);
+  });
+
+  test("waits for the next reply when the turn it woke waits again", async () => {
+    const thread = await waitingForReply();
+    await post(thread);
+    await pass();
+    await w.runNext(REPLY, async (held) =>
+      expect(await callTool(held, FOR_REPLY)).toMatchObject({
+        outcome: "waiting",
+      }),
+    );
+    await w.endings();
+    expect(await pass()).toEqual(QUIET);
+    await post(thread);
+    expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+  });
+
+  test("a bot's post wakes nothing; a guest's and an outsider's are recorded as no person's, and a member's after them wakes", async () => {
+    const thread = await waitingForReply();
+    await post(thread, { fromBot: true, author: "U0ROBOT" });
+    expect(await pass()).toEqual(QUIET);
+    expect(await drops()).toEqual([]);
+    for (const kind of ["guest", "external"] as const) {
+      kindNow = kind;
+      await post(thread, { author: `U0${kind}` });
+      expect(await pass()).toEqual(QUIET);
+    }
+    expect(await drops()).toEqual(["not_a_person", "not_a_person"]);
+    expect(await turnCount()).toBe(0);
+    await post(thread);
+    expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+    // Slack is asked only of whoever nothing is known of.
+    expect(askedOf).toEqual(["U0guest", "U0external"]);
+  });
+
+  test("while Slack cannot say who wrote it, it wakes nothing and stays", async () => {
+    const thread = await waitingForReply();
+    await post(thread, { author: "U0NEW" });
+    for (const unsure of ["unconfirmed", "unreadable"] as const) {
+      kindNow = unsure;
+      expect(await pass()).toEqual(QUIET);
+    }
+    expect((await waits())[0]?.state).toBe("waiting");
+    kindNow = "member";
+    expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+  });
+
+  test("a reply that calls the agent gets the one turn it called, and the wait ends with no turn more", async () => {
+    const thread = await waitingForReply();
+    await post(thread, { unread: true });
+    // The mention is not looked at yet: it may be one that calls a turn.
+    expect(await pass()).toEqual(QUIET);
+    const { turnId } = await w.askedTurn(thread.topicId);
+    await w.answered(turnId);
+    await w.client.query(
+      "UPDATE slack_inbound_events SET status = 'processed'",
+    );
+    expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+    expect((await waits())[0]?.end_reason).toBe("done");
+    expect(await drops()).toEqual(["already_a_turn"]);
+    expect(await turnCount()).toBe(0);
+  });
+
+  test.each([["quiet", 1] as const, ["speak", 0] as const])(
+    "a reply still judged for a turn of its own waits for that; judged %s, the wait wakes %d turn",
+    async (decision, queued) => {
+      const thread = await waitingForReply();
+      const ts = w.nextTs();
+      await post(thread);
+      const held = await w.db.transaction((tx) =>
+        schema.holdBufferedInput(
+          tx,
+          {
+            workspaceId: w.world.workspaceId,
+            agentId: w.world.agentId,
+            teamId: FOLLOW_UP_TEAM,
+          },
+          {
+            topicId: thread.topicId,
+            channelId: FOLLOW_UP_CHANNEL,
+            ts,
+            buffered: { body: "it is the second one", slackUserId: "U0ASKER" },
+            judgment: "m1_engaged",
+          },
+        ),
+      );
+      expect(held.outcome).toBe("held");
+      expect(await pass()).toEqual(QUIET);
+      const { judged } = await runReplyJudgments({
+        store: schema.createPostgresM1JudgmentStore(w.db),
+        judge: {
+          judge: async (subject) => ({
+            record: {
+              verdict: { outcome: "judged", decision, reason: "needs_agent" },
+              refs: subject.posts.map((each) => each.ts),
+              sources: { keys: [], overflow: false },
+              releaseId: null,
+              callKey: `${subject.key}:m1` as never,
+              attempts: 1,
+              summary: null,
+              target: decision === "speak" ? ts : null,
+            },
+            left: [],
+            modelCalled: true,
+          }),
+        },
+        logger: w.logger,
+        deadline: Number.POSITIVE_INFINITY,
+      });
+      expect(judged).toBe(1);
+      expect(await pass()).toEqual({ ...QUIET, queued });
+    },
+  );
+
+  test("the same reply wakes it again after a turn that failed, and it stops when they keep failing", async () => {
+    const thread = await waitingForReply();
+    await post(thread);
+    for (let turns = 1; turns <= 3; turns += 1) {
+      expect(await pass()).toEqual({ ...QUIET, queued: 1 });
+      await w.runNext(FAILED);
+      await w.endings();
+      expect(await pass()).toEqual({ ...QUIET, waiting: 1 });
+    }
+    expect(await pass()).toEqual({ ...QUIET, held: 1 });
+    expect(await waits()).toEqual([
+      expect.objectContaining({ state: "held", held_reason: "same_failure" }),
+    ]);
+  });
+
+  test("[보안] as it wakes, the channel and the person who asked are asked of again", async () => {
+    const shared = await waitingForReply();
+    await post(shared);
+    sharing = "external";
+    expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+    sharing = "internal";
+    const deactivated = await waitingForReply();
+    await post(deactivated);
+    await w.client.query(
+      "UPDATE memberships SET disabled_at = now() WHERE user_id = $1",
+      [w.person.userId],
+    );
+    expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+    expect((await waits()).map((wait) => wait.end_reason)).toEqual([
+      "channel_shared",
+      "asker_gone",
+    ]);
+    expect(await turnCount()).toBe(0);
+    for (const thread of [shared, deactivated]) {
+      expect(await said(thread)).toHaveLength(2);
+    }
+  });
+
+  test("with no reply by its end date it ends and says so; taken back, a reply wakes nothing", async () => {
+    const thread = await waitingForReply();
+    await w.client.query(
+      "UPDATE agent_waits SET created_at = now() - interval '8 days', expires_at = now() - interval '1 second'",
+    );
+    await post(thread);
+    expect(await pass()).toEqual({ ...QUIET, ended: 1 });
+    expect((await said(thread)).at(-1)).toContain("No one replied");
+    const other = await waitingForReply();
+    const { answer } = await askedToWait(other, {
+      action: "cancel",
+      for: "slack_reply",
+    });
+    expect(answer).toEqual({ outcome: "cancelled" });
+    await post(other);
+    expect(await pass()).toEqual(QUIET);
+    expect(await turnCount()).toBe(0);
   });
 });
 

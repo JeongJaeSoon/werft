@@ -3,7 +3,6 @@ import type {
   ConversationId,
   WaitHeldCause,
   WaitId,
-  WaitTargetKind,
   WorkspaceId,
 } from "@werft-ai/contracts";
 import type {
@@ -44,8 +43,6 @@ const EVENTS_SHOWN = 50;
 
 type ListedRow = WaitRow & {
   conversation_id: ConversationId | null;
-  target_kind: Exclude<WaitTargetKind, "slack_reply">;
-  repository_id: string;
   at: string;
   cursor_at: string;
   repository: string | null;
@@ -80,7 +77,7 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
     WHERE l.session_id = w.session_id AND l.role = 'primary'
       AND l.thread_id <> ''
     ORDER BY l.created_at LIMIT 1) th ON true
-  WHERE w.target_kind <> 'slack_reply' AND ${where}
+  WHERE ${where}
   ${tail}`;
 
 function inScope(db: Database, scope: WaitListScope): SQL {
@@ -214,7 +211,7 @@ export function createPostgresWaitListStore(db: Database): WaitListStore {
           SELECT count(*) FILTER (WHERE w.state <> 'ended') AS open,
             count(*) FILTER (WHERE w.state = 'ended') AS ended
           FROM agent_waits w
-          WHERE ${inScope(db, scope)} AND w.target_kind <> 'slack_reply'`),
+          WHERE ${inScope(db, scope)}`),
       );
       return { open: Number(row?.open ?? 0), ended: Number(row?.ended ?? 0) };
     },

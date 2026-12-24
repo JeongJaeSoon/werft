@@ -359,18 +359,18 @@ export type InboundSeen =
     }
   /** The push the wait waits on first did not go through. */
   | { source: "werft_push"; armNumber: number; pushIntentId: string }
-  | { source: "slack"; appId: string; eventId: string };
+  | { source: "slack"; armNumber: number; appId: string; eventId: string };
 
 /**
  * The key that tells an inbound event from the same one seen again, for its
- * source. Read from GitHub, the arming goes into it beside what was seen:
- * checks run again on the same commit after the wait was armed again are a
- * new event, not the old one seen twice. Slack sends an event again with
- * the same id.
+ * source. The arming goes into it beside what was seen: checks run again on
+ * the same commit after the wait was armed again are a new event, not the
+ * old one seen twice, and so is a reply whose woken turn failed.
  */
 export function inboundDedupeKey(event: InboundSeen): string {
   if (event.source === "slack") {
-    return JSON.stringify(["slack", event.appId, event.eventId]);
+    const { armNumber, appId, eventId } = event;
+    return JSON.stringify(["slack", armNumber, appId, eventId]);
   }
   if (event.source === "werft_push") {
     return JSON.stringify(["werft_push", event.armNumber, event.pushIntentId]);

@@ -79,22 +79,23 @@ export type WaitRecord = {
   askerRoot: PushRoot | null;
 };
 
-/** A wait on a pull request, wherever it was armed. */
-export type PullRequestWait = Omit<WaitRecord, "target"> & {
-  target: Exclude<WaitRecord["target"], { kind: "slack_reply" }>;
+/** One armed in a session, on a pull request. */
+export type SessionWait = Omit<WaitRecord, "target"> & {
+  place: SessionPlace;
+  target: Exclude<WaitTarget, { kind: "slack_reply" }>;
 };
 
-/** One armed in a session. */
-export type SessionWait = PullRequestWait & { place: SessionPlace };
-
 /** One armed in a conversation's thread. */
-export type TopicWait = PullRequestWait & { place: TopicPlace };
+export type TopicWait = WaitRecord & { place: TopicPlace };
 
 export const isSessionWait = (wait: WaitRecord): wait is SessionWait =>
   "sessionId" in wait.place && wait.target.kind !== "slack_reply";
 
 export const isTopicWait = (wait: WaitRecord): wait is TopicWait =>
-  "topicId" in wait.place && wait.target.kind !== "slack_reply";
+  "topicId" in wait.place;
+
+/** The baseline of a wait for a reply: posts after `at` count. */
+export const repliesSince = (at: Date) => ({ since: at.getTime() });
 
 /** Tells the wait's place what became of it, in the transaction it did. */
 export type WaitNotices = (

@@ -223,6 +223,35 @@ test.each([...USER_LOCALE_VALUES])(
   },
 );
 
+test("a wait for a reply is told as one, naming no pull request, in every language", () => {
+  const subject = {
+    kind: "slack_reply" as const,
+    pullRequestNumber: null,
+    expiresAt: day("2026-10-10"),
+  };
+  expect(waitNoticeText("ko", subject, { is: "armed" })).toBe(
+    `이 스레드에 답글이 오면 이어서 할게요. ${UNTIL}까지 기다려요.`,
+  );
+  const stopped = { is: "held", reason: "same_failure" } as const;
+  expect(waitNoticeText("ko", subject, stopped)).toBe(
+    `같은 실패가 세 번 이어져 답글 뒤의 일을 멈췄어요. 이 스레드에 글을 쓰면 ${UNTIL}까지 이어서 해요.`,
+  );
+  expect(waitNoticeText("ja", subject, stopped)).toStartWith(
+    "同じ失敗が3回続いたため、返信の対応を止めました。",
+  );
+  for (const locale of USER_LOCALE_VALUES) {
+    for (const said of [
+      waitNoticeText(locale, subject, { is: "armed" }),
+      waitNoticeText(locale, subject, { is: "expired", while: "waiting" }),
+      waitNoticeText(locale, subject, { is: "asker_gone" }),
+      waitOverText(locale, subject, "done"),
+      waitOverText(locale, subject, "cancelled_by_person"),
+    ]) {
+      expect(said).not.toMatch(/PR|pull request|\{(pr|until)\}/);
+    }
+  }
+});
+
 test("a pull request not opened yet is named as the new one, and past the end date the line says it was not opened", () => {
   const subject = {
     kind: "pr_checks" as const,

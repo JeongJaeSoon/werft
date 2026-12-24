@@ -95,10 +95,17 @@ describe("the tool a conversation turn waits with", () => {
       repository: "acme/api",
       until: "2026-12-31T00:00:00Z",
     };
+    const reply = {
+      action: "wait",
+      for: "slack_reply",
+      note: "go on with the answer",
+    };
     expect(Object.keys(WAIT_TOOL_INPUT_SCHEMA.properties).sort()).toEqual(
-      Object.keys(all).sort(),
+      [...Object.keys(all), "thread"].sort(),
     );
-    expect(conversationWaitToolArgsSchema.safeParse(all).success).toBe(true);
+    for (const args of [all, reply, { ...reply, thread: "1765875600.0009" }]) {
+      expect(conversationWaitToolArgsSchema.safeParse(args).success).toBe(true);
+    }
     const bad = await call(CONVERSATION_WAIT_TOOL, {
       ...ASKED,
       repository: "../elsewhere",
@@ -144,6 +151,9 @@ describe("the tool a conversation turn waits with", () => {
     expect(
       waitToolAnswer({ outcome: "refused", reason: "dm_not_supported" }).text,
     ).toContain("run it as a task");
+    expect(
+      waitToolAnswer({ outcome: "refused", reason: "other_thread" }).text,
+    ).toContain("they can ask you in that thread");
     // Never told apart: the model must not say whether it exists.
     expect(
       waitToolAnswer({ outcome: "refused", reason: "not_readable" }).text,

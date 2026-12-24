@@ -438,6 +438,11 @@ export const slackInboundEvents = pgTable(
      * which the task clock reads as a person's.
      */
     fromBot: boolean("from_bot"),
+    /**
+     * The Slack id of who wrote the message, kept after the payload is
+     * cleared. Null where `fromBot` is, and on an event that names no one.
+     */
+    authorUserId: text("author_user_id"),
     claimToken: uuid("claim_token"),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     /** Claims so far, lease expiries included. */

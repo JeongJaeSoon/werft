@@ -3,10 +3,10 @@ import type {
   RearmType,
   SessionId,
   WaitId,
+  WaitTargetKind,
   WorkspaceId,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
-import type { PullRequestWaitKind } from "../wait-github-read.ts";
 
 /** What a restart ended, and what keeps a person from arming it again. */
 export type RestartedItem = {
@@ -19,8 +19,9 @@ export type RestartedItem = {
   | {
       type: "wait";
       target: {
-        kind: PullRequestWaitKind;
-        repository: string;
+        kind: WaitTargetKind;
+        /** Null for a reply. */
+        repository: string | null;
         pullRequestNumber: number | null;
         branch: string | null;
       };

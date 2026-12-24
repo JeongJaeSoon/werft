@@ -137,6 +137,7 @@ async function waitWakes(thread: Thread): Promise<Woke> {
   const wakes = slackThreadWaitWakes({
     ...wakeDeps(),
     repositoriesOf: async () => [{ id: "acme/api", repo: {} as never }],
+    kinds: { ask: async () => "member" },
   });
   expect(await wakes(onePass())).toMatchObject({ queued: 1 });
   return { id, askedTs: ts };

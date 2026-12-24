@@ -61,12 +61,20 @@ export function createPostgresSessionRestartStore(
                 id: wait.id,
                 until: wait.expiresAt,
                 block,
-                target: {
-                  kind: wait.target.kind,
-                  repository,
-                  pullRequestNumber: wait.target.pullRequestNumber,
-                  branch: wait.target.push?.branch ?? null,
-                },
+                target:
+                  wait.target.kind === "slack_reply"
+                    ? {
+                        kind: wait.target.kind,
+                        repository: null,
+                        pullRequestNumber: null,
+                        branch: null,
+                      }
+                    : {
+                        kind: wait.target.kind,
+                        repository,
+                        pullRequestNumber: wait.target.pullRequestNumber,
+                        branch: wait.target.push?.branch ?? null,
+                      },
               })),
             ...followUps
               .filter(({ endedAt }) => endedAt.getTime() === at.getTime())

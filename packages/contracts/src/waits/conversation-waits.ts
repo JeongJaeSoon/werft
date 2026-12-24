@@ -25,6 +25,8 @@ export const CONVERSATION_WAIT_REFUSAL_VALUES = [
   // The repository or the pull request is not one the agent may read, or
   // there is none: never told apart.
   "not_readable",
+  // A reply is waited for in the turn's own thread alone, and one was named.
+  "other_thread",
   "ci_read_disabled",
   // GitHub gave no answer just now.
   "unavailable",
@@ -44,17 +46,30 @@ const pullRequest = {
   repository: ciReadRepositorySchema.optional(),
 };
 
+/** A person's reply in the thread the turn is in, and in no other. */
+const reply = {
+  for: z.literal("slack_reply"),
+  /** Taken only to be refused with the reason: no thread is chosen. */
+  thread: z.string().min(1).max(2_000).optional(),
+};
+
+const wait = {
+  action: z.literal("wait"),
+  /** What to do once it happens, in the agent's own words. */
+  note: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
+  until: z.iso.datetime({ offset: true }).optional(),
+};
+const cancel = { action: z.literal("cancel") };
+
 export const conversationWaitToolArgsSchema = z.discriminatedUnion("action", [
-  z
-    .object({
-      action: z.literal("wait"),
-      ...pullRequest,
-      /** What to do once it happens, in the agent's own words. */
-      note: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
-      until: z.iso.datetime({ offset: true }).optional(),
-    })
-    .strict(),
-  z.object({ action: z.literal("cancel"), ...pullRequest }).strict(),
+  z.discriminatedUnion("for", [
+    z.strictObject({ ...wait, ...pullRequest }),
+    z.strictObject({ ...wait, ...reply }),
+  ]),
+  z.discriminatedUnion("for", [
+    z.strictObject({ ...cancel, ...pullRequest }),
+    z.strictObject({ ...cancel, ...reply }),
+  ]),
 ]);
 export type ConversationWaitToolArgs = z.infer<
   typeof conversationWaitToolArgsSchema

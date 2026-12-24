@@ -3,6 +3,7 @@ import type {
   ConversationTurnId,
   SlackUserKind,
   WaitId,
+  WorkspaceId,
 } from "@werft-ai/contracts";
 import type {
   DueInThread,
@@ -10,6 +11,7 @@ import type {
   FollowUpWake,
   FollowUpWakeInput,
 } from "../../conversations/ports/follow-up-store.ts";
+import type { LinkedSurfaceAccount } from "../../surface/ports/linked-surface-people.ts";
 import type { PullRequestWaitKind, WaitBaseline } from "../wait-github-read.ts";
 
 /** What a turn that waits is, as the server keeps it. */
@@ -25,11 +27,14 @@ export type ConversationWaitArming = {
   authorKind: SlackUserKind | null;
 };
 
-export type ConversationWaitTarget = {
-  kind: PullRequestWaitKind;
-  repositoryId: string;
-  pullRequestNumber: number;
-};
+export type ConversationWaitTarget =
+  | {
+      kind: PullRequestWaitKind;
+      repositoryId: string;
+      pullRequestNumber: number;
+    }
+  /** A person's reply in the thread the wait is armed in. */
+  | { kind: "slack_reply" };
 
 export type ConversationWaitArm =
   | { outcome: "armed"; expiresAt: Date }
@@ -47,10 +52,33 @@ export type ConversationWaitArm =
 /** An open wait armed in a thread that something may be done with now. */
 export type DueThreadWait = DueInThread & {
   waitId: WaitId;
-  repositoryId: string;
+  /** Null for a wait for a reply. */
+  repositoryId: string | null;
   /** What the turn it wakes starts with. */
   text: string;
 };
+
+/** The first post by a person in the thread of a wait for a reply. */
+export type ThreadReplySeen = {
+  waitId: WaitId;
+  workspaceId: WorkspaceId;
+  /** The post's row in the Slack inbox. */
+  replyId: string;
+  author: LinkedSurfaceAccount;
+};
+
+/**
+ * What a reply came to: `later`, it may still become a turn of its own;
+ * `not_a_person`, a guest's or another organization's; `already_a_turn`, so
+ * the wait ended with no turn more; `taken`, the wait wakes the agent for it;
+ * `gone`, the wait went on without it.
+ */
+export type ThreadReplyTaken =
+  | "later"
+  | "not_a_person"
+  | "already_a_turn"
+  | "taken"
+  | "gone";
 
 /** What judging one did: `settled`, moved on with no turn to queue. */
 export type ThreadWaitJudged =
@@ -59,6 +87,17 @@ export type ThreadWaitJudged =
 
 /** The waits armed in threads, as the pass that wakes them has them. */
 export interface ThreadWaitWakeStore {
+  /**
+   * The waits for a reply that have one, by whoever `author.kind` says; the
+   * oldest first, after `after` when a page before ended on it. The database
+   * alone is read.
+   */
+  replies(limit: number, after?: ThreadReplySeen): Promise<ThreadReplySeen[]>;
+  /** Records the reply for its wait, by a person of the kind given. */
+  takeReply(
+    reply: ThreadReplySeen,
+    author: SlackUserKind,
+  ): Promise<ThreadReplyTaken>;
   /** Up to `limit` of them, the oldest first, after `after` when a page before ended on it. */
   due(limit: number, after?: DueThreadWait): Promise<DueThreadWait[]>;
   /**
@@ -78,16 +117,16 @@ export interface ThreadWaitWakeStore {
 /** Waits as the conversation turn that arms them has them. */
 export interface ConversationWaitStore {
   /**
-   * Whether the person who asked may have the agent read the repository for
-   * them now: a member in good standing who may use the agent, in the
-   * repositories its limits leave them in this channel.
+   * Whether the person who asked may have the agent go on for them now: a
+   * member in good standing who may use the agent, and for a repository, one
+   * its limits leave them in this channel.
    */
   askerReaches(input: {
     workspaceId: string;
     agentId: string;
     channelId: string;
     userId: string;
-    repositoryId: string;
+    repositoryId: string | null;
   }): Promise<boolean>;
   /** Null when the workspace has no such turn. */
   armingOf(input: {
@@ -106,6 +145,7 @@ export interface ConversationWaitStore {
     > & {
       id: WaitId;
       target: ConversationWaitTarget;
+      /** Of a pull request. A reply is one posted after the arming. */
       baseline: WaitBaseline;
       againInMs: number;
       /** Not read of a turn a wait woke: the end date it has stays. */

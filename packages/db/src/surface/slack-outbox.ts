@@ -694,11 +694,14 @@ function createPostgresSlackCardSettleStore(
         id === undefined
           ? null
           : await getWait(db, claim.workspaceId as WorkspaceId, id);
-      return wait === null || wait.target.kind === "slack_reply"
+      return wait === null
         ? null
         : {
             kind: wait.target.kind,
-            pullRequestNumber: wait.target.pullRequestNumber,
+            pullRequestNumber:
+              wait.target.kind === "slack_reply"
+                ? null
+                : wait.target.pullRequestNumber,
             endReason: wait.endReason,
           };
     },

@@ -126,15 +126,24 @@ export async function followUpPlace(
 export async function followUpPost(
   db: Database,
   world: FollowUpWorld,
-  input: { threadTs: string; agoMs: number; fromBot?: boolean },
+  input: {
+    threadTs: string;
+    agoMs: number;
+    fromBot?: boolean;
+    author?: string;
+    /** Taken in and not looked at yet. */
+    unread?: boolean;
+  },
 ): Promise<void> {
   await db.execute(sql`
     INSERT INTO slack_inbound_events (id, workspace_id, agent_id, team_id,
-      slack_app_id, app_id, event_id, event_type, status, from_bot,
-      conversation_key, received_at)
+      slack_app_id, app_id, event_id, event_type, status, payload, from_bot,
+      author_user_id, conversation_key, received_at)
     SELECT gen_random_uuid(), sa.workspace_id, sa.agent_id, ${FOLLOW_UP_TEAM},
-      sa.id, sa.app_id, ${`Ev${randomUUID()}`}, 'message', 'processed',
-      ${input.fromBot ?? false},
+      sa.id, sa.app_id, ${`Ev${randomUUID()}`}, 'message',
+      ${input.unread ? "received" : "processed"},
+      ${input.unread ? sql`'{}'::jsonb` : sql`NULL`},
+      ${input.fromBot ?? false}, ${input.author ?? FOLLOW_UP_ASKER},
       sa.id::text || ${`:${FOLLOW_UP_CHANNEL}:${input.threadTs}`},
       now() - ${input.agoMs} * interval '1 millisecond'
     FROM slack_apps sa WHERE sa.agent_id = ${world.agentId}::uuid`);

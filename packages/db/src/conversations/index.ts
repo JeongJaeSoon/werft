@@ -168,6 +168,7 @@ export {
   turnProposal,
   withdrawForThreadWork,
 } from "./task-proposals.ts";
+export { repliesBecame } from "./thread-replies.ts";
 export { turnClosedToAsker } from "./turn-asker.ts";
 export {
   type AskRow,

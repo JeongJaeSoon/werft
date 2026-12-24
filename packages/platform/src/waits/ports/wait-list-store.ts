@@ -9,13 +9,13 @@ import type {
   WaitId,
   WaitState,
   WaitStopReason,
+  WaitTargetKind,
   WorkspaceId,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { PageRow } from "../../conversations/ports/follow-up-store.ts";
 import type { InboundEvent } from "../../inbound/ports/inbound-event-store.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
-import type { PullRequestWaitKind } from "../wait-github-read.ts";
 
 /** A wait as a list shows it, with what came in for it. */
 export type WaitListed = {
@@ -32,10 +32,13 @@ export type WaitListed = {
   connectionRefused: boolean;
   endReason: WaitEndReason | null;
   target: {
-    kind: PullRequestWaitKind;
-    /** `owner/name`, or the catalog's id once the repository left it. */
-    repository: string;
-    /** Null while the push that opens it is on its way. */
+    kind: WaitTargetKind;
+    /**
+     * `owner/name`, or the catalog's id once the repository left it; null
+     * for a reply.
+     */
+    repository: string | null;
+    /** Null while the push that opens it is on its way, and for a reply. */
     pullRequestNumber: number | null;
     /** The branch of the session's push it waits on; null for none. */
     branch: string | null;

@@ -640,7 +640,9 @@ describe("the conversation runtime's routes", () => {
     });
     for (const args of [
       { ...call.args, note: undefined },
+      // A reply is of no pull request.
       { ...call.args, for: "slack_reply" },
+      { ...call.args, pull_request_number: undefined },
       { ...call.args, repository: "https://github.com/acme/api" },
     ]) {
       expect((await errorOf(await wait({ ...call, args }))).status).toBe(400);

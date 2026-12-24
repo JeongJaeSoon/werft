@@ -1,7 +1,7 @@
 import type { UserLocale } from "../access-control/auth.ts";
 import type { RearmBlock, RearmType } from "../waits/wait-words.ts";
 import {
-  pullRequestName,
+  namingTarget,
   slackDate,
   type WaitNoticeSubject,
 } from "./slack-wait-notice.ts";
@@ -43,6 +43,7 @@ export const SLACK_RESTART_MESSAGES: Readonly<
       pr_checks: "{pr} · CI가 끝나면 · {until}까지",
       pr_review: "{pr} · 리뷰가 달리면 · {until}까지",
       pr_merged: "{pr} · 머지되면 · {until}까지",
+      slack_reply: "스레드에 답글이 오면 · {until}까지",
     },
     followUp: "스레드 다시 확인 · {until}",
     again: "다시 걸기",
@@ -65,6 +66,7 @@ export const SLACK_RESTART_MESSAGES: Readonly<
       pr_checks: "{pr} · CIが終わったら · {until}まで",
       pr_review: "{pr} · レビューが付いたら · {until}まで",
       pr_merged: "{pr} · マージされたら · {until}まで",
+      slack_reply: "スレッドに返信が来たら · {until}まで",
     },
     followUp: "スレッドをもう一度確認 · {until}",
     again: "もう一度待つ",
@@ -90,6 +92,7 @@ export const SLACK_RESTART_MESSAGES: Readonly<
       pr_checks: "{pr} · when CI finishes · until {until}",
       pr_review: "{pr} · when a review comes in · until {until}",
       pr_merged: "{pr} · when it merges · until {until}",
+      slack_reply: "When someone replies in the thread · until {until}",
     },
     followUp: "Check the thread again · {until}",
     again: "Wait again",
@@ -119,7 +122,8 @@ export function slackRestartedItemText(
   const messages = SLACK_RESTART_MESSAGES[locale];
   return target === null
     ? messages.followUp.replaceAll("{until}", slackDate(until, "time"))
-    : messages.wait[target.kind]
-        .replaceAll("{pr}", pullRequestName(locale, target.pullRequestNumber))
-        .replaceAll("{until}", slackDate(until));
+    : namingTarget(locale, target, messages.wait[target.kind]).replaceAll(
+        "{until}",
+        slackDate(until),
+      );
 }

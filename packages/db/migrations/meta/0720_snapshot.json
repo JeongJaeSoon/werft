@@ -1,6 +1,6 @@
 {
-  "id": "a1ef35d6-2a79-4f84-be7b-77f3746af0ad",
-  "prevId": "da86cda6-2329-4d51-93bf-65b7ce1fd094",
+  "id": "8fa3e711-c9e2-471c-8b20-548edaf53fd7",
+  "prevId": "a1ef35d6-2a79-4f84-be7b-77f3746af0ad",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -33173,6 +33173,12 @@
         "from_bot": {
           "name": "from_bot",
           "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "author_user_id": {
+          "name": "author_user_id",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

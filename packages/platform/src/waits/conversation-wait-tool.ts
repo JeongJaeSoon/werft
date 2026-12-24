@@ -31,7 +31,7 @@ import type {
   ConversationWaitStore,
   ConversationWaitTarget,
 } from "./ports/conversation-wait-store.ts";
-import type { WaitGitHubReader } from "./wait-github-read.ts";
+import type { WaitBaseline, WaitGitHubReader } from "./wait-github-read.ts";
 
 export type ConversationWaitToolOutcome =
   | ConversationWaitToolResponse
@@ -94,6 +94,7 @@ function readRefusal(error: unknown): ConversationWaitRefusal | null {
  * is judged by the server's values alone. Of GitHub it reads only what the
  * wait is for, with the agent's own read-only access and in the agent's own
  * repositories: never a file, and no text of a pull request, review or check.
+ * For a reply it reads nothing of GitHub, and takes no thread but the turn's.
  */
 export function createConversationWaitTool(deps: {
   store: Pick<ConversationReadToolStore, "admit">;
@@ -190,15 +191,20 @@ export function createConversationWaitTool(deps: {
         id: turn.requester.id,
       };
       let target: ConversationWaitTarget;
-      let answer: Awaited<ReturnType<WaitGitHubReader["readToArm"]>>["answer"];
+      let seen = { baseline: {} as WaitBaseline, againInMs: 0 };
       try {
-        const repository = await repositoryOf(turn, args.repository);
-        if (typeof repository === "string") return refused(repository);
-        const asked = {
-          kind: args.for,
-          pullRequestNumber: args.pull_request_number,
-        };
-        target = { ...asked, repositoryId: repository.id };
+        if (args.for === "slack_reply") {
+          if (args.thread !== undefined) return refused("other_thread");
+          target = { kind: args.for };
+        } else {
+          const repository = await repositoryOf(turn, args.repository);
+          if (typeof repository === "string") return refused(repository);
+          target = {
+            kind: args.for,
+            pullRequestNumber: args.pull_request_number,
+            repositoryId: repository.id,
+          };
+        }
         if (args.action === "cancel") {
           const ended = await deps.waits.cancel({
             workspaceId,
@@ -207,6 +213,8 @@ export function createConversationWaitTool(deps: {
           });
           return { outcome: ended === 0 ? "none_set" : "cancelled" };
         }
+        const repositoryId =
+          target.kind === "slack_reply" ? null : target.repositoryId;
         if (
           turn.place.kind !== "channel" ||
           !(await deps.waits.askerReaches({
@@ -214,25 +222,31 @@ export function createConversationWaitTool(deps: {
             agentId,
             channelId: turn.place.channelId,
             userId: askedBy.id,
-            repositoryId: repository.id,
+            repositoryId,
           }))
         ) {
-          return refused("not_readable");
+          return refused(
+            repositoryId === null ? "tool_not_allowed" : "not_readable",
+          );
         }
-        ({ answer } = await deps.reader.readToArm({
-          workspaceId,
-          agentId,
-          ...asked,
-          repository: { repositoryId: repository.id },
-        }));
+        if (target.kind !== "slack_reply") {
+          const { answer } = await deps.reader.readToArm({
+            workspaceId,
+            agentId,
+            kind: target.kind,
+            pullRequestNumber: target.pullRequestNumber,
+            repository: { repositoryId: target.repositoryId },
+          });
+          if (answer.kind === "happened") {
+            const { failure_shape: _shape, ...facts } = answer.facts;
+            return { outcome: "already_happened", facts };
+          }
+          seen = answer;
+        }
       } catch (error) {
         const reason = readRefusal(error);
         if (reason === null) throw error;
         return refused(reason);
-      }
-      if (answer.kind === "happened") {
-        const { failure_shape: _shape, ...facts } = answer.facts;
-        return { outcome: "already_happened", facts };
       }
       const armed = await deps.waits.arm({
         id: crypto.randomUUID() as WaitId,
@@ -243,8 +257,8 @@ export function createConversationWaitTool(deps: {
         holder: lease,
         note: args.note,
         target,
-        baseline: answer.baseline,
-        againInMs: answer.againInMs,
+        baseline: seen.baseline,
+        againInMs: seen.againInMs,
         until: args.until === undefined ? null : new Date(args.until),
       });
       return armed.outcome === "armed"
