@@ -467,6 +467,7 @@ describe("i18n", () => {
     "dm.notStarted.connection",
     "agent.routines.run.reason.provider_refused",
     "agent.followUps.reason.provider_refused",
+    "agent.conversations.detail.providerRefused",
     "workspace.webFetchHint",
     "networkAccess.error.credential_route_host",
     "networkAccess.notice.credentialRoute",

@@ -63,6 +63,7 @@ export {
   deleteRuntimeTurns,
   lockedTurnReadDeleted,
   markTurnGaveUp,
+  markTurnProviderRefused,
   proposalEffectWriter,
   recordRouteEffect,
   recordTaskEffect,

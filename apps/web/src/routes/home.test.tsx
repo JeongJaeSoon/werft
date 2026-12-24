@@ -1126,6 +1126,48 @@ describe("현황", () => {
     absent(within(todo).queryByRole("link", { name: "예산 보기" }));
   });
 
+  test.each([
+    [
+      "its key",
+      [
+        { model: "claude-sonnet-5", since: ago(300) },
+        { model: null, since: ago(180) },
+      ],
+      "anthropic-main 연결의 키가 거절되고 있습니다",
+    ],
+    [
+      "two models",
+      [
+        { model: "claude-sonnet-5", since: ago(120) },
+        { model: "claude-opus-5", since: ago(180) },
+      ],
+      "anthropic-main 연결에서 이 모델이 거절되고 있습니다: claude-sonnet-5, claude-opus-5",
+    ],
+  ])(
+    "a connection refused %s is one to-do, since when, that opens the connections",
+    async (_what, refusals, title) => {
+      renderAt("/", {
+        ...routes(),
+        ...settingsReads([
+          { ...CONNECTION, refusals },
+          { ...CONNECTION, id: "fine", refusals: [] },
+          { ...CONNECTION, id: "off", state: "disabled", refusals },
+          { ...CONNECTION, id: "older-api" },
+        ]),
+      });
+      const todo = await region("할 일");
+      expect(await within(todo).findByText(title)).toBeTruthy();
+      expect(
+        within(todo).getByText("3시간 전부터 거절되고 있습니다."),
+      ).toBeTruthy();
+      expect(
+        within(todo)
+          .getAllByRole("link", { name: "AI 모델에서 보기" })
+          .map((link) => link.getAttribute("href")),
+      ).toEqual(["/settings/workspace/model-connections"]);
+    },
+  );
+
   test("an agent under its own-work stop is no to-do", async () => {
     const { api } = renderAt("/", {
       ...routes(),

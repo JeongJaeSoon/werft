@@ -62,6 +62,10 @@ export const homeKo = {
   "home.todo.budgetOutNote": "다음 달 1일까지 새 호출을 시작하지 않습니다.",
   "home.todo.budgetPace": "이 속도면 {date}에 다 씁니다.",
   "home.todo.toBudget": "예산 보기",
+  "home.todo.keyRefused": "{id} 연결의 키가 거절되고 있습니다",
+  "home.todo.modelsRefused":
+    "{id} 연결에서 이 모델이 거절되고 있습니다: {models}",
+  "home.todo.toConnections": "AI 모델에서 보기",
   "home.todo.egressNote": "워크스페이스 관리자가 허용하거나 거절합니다.",
   "home.todo.toNetwork": "네트워크 접근 열기",
   "home.todo.keys": "곧 만료되는 API 키가 {count}개 있습니다",
@@ -185,6 +189,10 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.budgetOutNote": "No new calls start until the 1st of next month.",
   "home.todo.budgetPace": "At this pace it runs out on {date}.",
   "home.todo.toBudget": "Open budget",
+  "home.todo.keyRefused": "The key of connection {id} is being refused",
+  "home.todo.modelsRefused":
+    "Models being refused on connection {id}: {models}",
+  "home.todo.toConnections": "Open in AI models",
   "home.todo.egressNote": "A workspace admin allows or declines them.",
   "home.todo.toNetwork": "Open network access",
   "home.todo.keys": "API keys expiring soon: {count}",
@@ -315,6 +323,10 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.budgetOutNote": "翌月1日まで新しい呼び出しは始まりません。",
   "home.todo.budgetPace": "このペースでは{date}に使い切ります。",
   "home.todo.toBudget": "予算を開く",
+  "home.todo.keyRefused": "接続 {id} のキーが拒否されています",
+  "home.todo.modelsRefused":
+    "接続 {id} で次のモデルが拒否されています: {models}",
+  "home.todo.toConnections": "AI モデルで開く",
   "home.todo.egressNote": "ワークスペース管理者が許可または却下します。",
   "home.todo.toNetwork": "ネットワークアクセスを開く",
   "home.todo.keys": "まもなく期限切れになる API キーが{count}件あります",
