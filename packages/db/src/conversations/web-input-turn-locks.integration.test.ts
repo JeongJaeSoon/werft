@@ -23,6 +23,7 @@ import { setConversationRollout } from "../surface/conversation-rollout.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { waitsOn } from "../testing/lock-wait.ts";
+import { newAdmin } from "../testing/people.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
 
@@ -238,7 +239,7 @@ integration("a web input's turn start: its locks on PostgreSQL", () => {
         workspaceId: s.workspaceId,
         agentId: s.agentId,
         rollout: "shadow",
-        by: "operator_cli",
+        by: await newAdmin(db, s.workspaceId),
       }).finally(() => {
         lowered = true;
       });

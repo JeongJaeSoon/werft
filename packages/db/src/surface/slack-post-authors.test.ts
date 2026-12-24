@@ -16,13 +16,13 @@ import {
   markPostAuthorsSince,
   POST_AUTHORS_SINCE_KEY,
 } from "../sessions/post-authors-since.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import {
   SLACK_CHANNEL,
   SLACK_TEAM,
   slackAcceptanceStage,
   slackPlaceAt,
 } from "../testing/slack-acceptance.ts";
-import { deleteConversationRecords } from "./conversation-records.ts";
 import { sweepSlackPostAuthors } from "./slack-post-author-sweep.ts";
 import {
   authorsToAsk,
@@ -167,23 +167,14 @@ describe("who wrote a post", () => {
     expect(await kept(workspaceId)).toEqual([["2.000001", "slack_user", "U2"]]);
   });
 
-  test("goes with an admin's delete of the conversation's records, and another channel's stays", async () => {
+  test("goes with a delete of the conversation's records, and another channel's stays", async () => {
     const s = await slackAcceptanceStage(db);
     await recordSlackPostAuthors(db, s.workspaceId, [
       post("1.000001", by("U1")),
       post("1.000001", by("U1"), "C0KEPT"),
     ]);
     await named(s, "1.000001");
-    const email = `${randomUUID()}@example.invalid`;
-    const admin = randomUUID();
-    await db.execute(sql`INSERT INTO users (id, email, display_name)
-      VALUES (${admin}::uuid, ${email}, 'a')`);
-    await db.execute(sql`INSERT INTO memberships (workspace_id, user_id, role)
-      VALUES (${s.workspaceId}::uuid, ${admin}::uuid, 'admin')`);
-    await deleteConversationRecords(db, {
-      conversationId: s.conversationId,
-      by: email,
-    });
+    await removeAllRecords(db, s.conversationId);
     expect(
       await db
         .select({ channelId: slackPostAuthors.channelId })

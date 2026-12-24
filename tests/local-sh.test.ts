@@ -1407,7 +1407,7 @@ printf '%s\\n' "$@" > "${dir}/kubectl-args"
     (await readFile(join(dir, "kubectl-args"), "utf8")).trimEnd().split("\n");
 
   test("execs the CLI in the default release's api Deployment", async () => {
-    const result = run(["grants", "revoke", "team a", "--reason", "left"]);
+    const result = run(["grants", "restore", "team a", "--reason", "left"]);
     expect(result.exitCode).toBe(0);
     expect(await kubectlArgs()).toEqual([
       "-n",
@@ -1421,7 +1421,7 @@ printf '%s\\n' "$@" > "${dir}/kubectl-args"
       "bun",
       "run",
       "apps/control-host/src/cli/grants.ts",
-      "revoke",
+      "restore",
       "team a",
       "--reason",
       "left",

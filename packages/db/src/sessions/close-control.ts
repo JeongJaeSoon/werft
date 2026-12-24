@@ -48,8 +48,6 @@ import { recordTaskClosedReason } from "./task-fields.ts";
 
 const SESSION_CLOSED_SUBTYPE = "session_closed";
 
-/** Who closed a session from the API container's operator command. */
-export const OPERATOR_CLI = "operator_cli";
 /** Who closed a task on its pull request merged or closed. */
 export const PULL_REQUEST_EVENT = "pull_request_event";
 /** Who closed a task on its time rules: idle, or quiet past its limits. */
@@ -179,11 +177,7 @@ export async function finishClose(
 export function closeAtomic(
   db: Database,
   input: CloseSessionInput & {
-    by?:
-      | typeof OPERATOR_CLI
-      | typeof PULL_REQUEST_EVENT
-      | typeof IDLE_RULE
-      | typeof INACTIVE_CLEANUP;
+    by?: typeof PULL_REQUEST_EVENT | typeof IDLE_RULE | typeof INACTIVE_CLEANUP;
     /**
      * Judged once the session is locked; throws when what the close was
      * started for no longer holds, and nothing is written.
@@ -358,10 +352,7 @@ export function closeAtomic(
         actor:
           input.by === undefined
             ? { owner_id: input.principal.ownerId }
-            : {
-                kind: input.by === OPERATOR_CLI ? "operator" : "system",
-                by: input.by,
-              },
+            : { kind: "system", by: input.by },
       },
       turnRowId: null,
       now,

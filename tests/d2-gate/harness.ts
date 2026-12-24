@@ -210,16 +210,18 @@ export class PublicApi {
     private readonly base: string,
     private readonly key: string,
     private readonly releaseId: string,
-    // Answers go as a signed-in person: no key answers them.
+    // Answers and admin calls go as a signed-in person: no key makes them.
     private readonly approveCookie?: string,
   ) {}
 
   async call(method: string, path: string, body?: unknown): Promise<ApiResult> {
-    const answer = method === "POST" && path.endsWith("/answers");
+    const signedIn =
+      path.startsWith("/v1/admin/") ||
+      (method === "POST" && path.endsWith("/answers"));
     const response = await fetch(`${this.base}${path}`, {
       method,
       headers: {
-        ...(answer && this.approveCookie !== undefined
+        ...(signedIn && this.approveCookie !== undefined
           ? { cookie: this.approveCookie, "x-requested-with": "werft-web" }
           : { authorization: `Bearer ${this.key}` }),
         ...(body === undefined ? {} : { "content-type": "application/json" }),

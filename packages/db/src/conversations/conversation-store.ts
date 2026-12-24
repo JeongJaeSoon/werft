@@ -26,17 +26,6 @@ import { dropUnlistenedBuffer, lockAgentsForTally } from "./judgment-buffer.ts";
 
 type ConversationRow = typeof conversations.$inferSelect;
 
-export async function markConversationRecordsDeleted(
-  tx: Database,
-  conversationId: string,
-  adminId: string,
-): Promise<void> {
-  await tx.execute(sql`
-    UPDATE conversations
-    SET records_deleted_at = now(), records_deleted_by_user_id = ${adminId}::uuid
-    WHERE id = ${conversationId}::uuid`);
-}
-
 /** For a recorded deletion made again; a later one keeps its time and person. */
 export async function markConversationRecordsDeletedAgain(
   tx: Database,

@@ -13,7 +13,6 @@
     "reconciler": "bun run src/main.ts reconciler --once",
     "bootstrap-owner": "bun run src/main.ts admin bootstrap-owner",
     "grants": "bun run src/cli/grants.ts",
-    "slack-install": "bun run src/cli/slack-install.ts",
     "slack-app": "bun run src/cli/slack-app.ts",
     "master-key-rewrap": "bun run src/cli/master-key-rewrap.ts",
     "openapi:generate": "bun run scripts/generate-openapi.ts",

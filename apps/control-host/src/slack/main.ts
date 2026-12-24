@@ -109,7 +109,7 @@ import {
   createMentionConversationTurns,
   createUnsolicitedConversationTurns,
   createWebInputConversationTurns,
-  OPERATOR_TURN_TAKE_MS,
+  TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
 import { extensionDepsFor } from "../api/extension-deps.ts";
 import { eventNeutralizer } from "../api/neutral-fields.ts";
@@ -1017,7 +1017,7 @@ export function slackMentionTurnEndings(deps: {
         turn,
         status,
       ),
-    takeMs: OPERATOR_TURN_TAKE_MS,
+    takeMs: TURN_TAKE_MS,
     claimMs: deps.claimMs,
     limit: deps.limit,
     deadline: deps.deadline,

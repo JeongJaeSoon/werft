@@ -557,7 +557,11 @@ async function importIn(
           resource: { kind: "workspace", id: target },
           workspace_id: target,
         },
-        result: { ...auditOf(add), ...(network === null ? {} : { network }) },
+        result: {
+          ...auditOf(add),
+          ...(network === null ? {} : { network }),
+          ...(actor === null ? { by: "operator_cli" } : {}),
+        },
         status: "succeeded",
       }),
     );
