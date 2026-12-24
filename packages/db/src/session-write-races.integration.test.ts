@@ -883,10 +883,14 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       expect(await answeredAt(requestId)).toBeNull();
     });
 
-    test("a share narrowed past a workspace owner does not keep them from answering", async () => {
+    test("a session its starter made private is answered by them alone", async () => {
       const { owner, creator, sessionId, requestId } = await answerable();
       await share(creator, sessionId, "private");
       expect(await answer(owner, sessionId, requestId)).toMatchObject({
+        outcome: "not_found",
+      });
+      expect(await answeredAt(requestId)).toBeNull();
+      expect(await answer(creator, sessionId, requestId)).toMatchObject({
         outcome: "accepted",
       });
       expect(await answeredAt(requestId)).not.toBeNull();

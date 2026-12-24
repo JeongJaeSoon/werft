@@ -29,6 +29,7 @@ import {
   pendingRequests,
   permissionGrants,
   queueMessages,
+  sessionShares,
   sessions,
   turnContinuations,
   turns,
@@ -714,6 +715,41 @@ describe("a park every request of which expired unanswered", () => {
       [turn.requestId, true],
     ]);
     expect(listed?.[0]?.on_expiry).toBe("hold");
+  });
+
+  test("a private session no person started is no exception: the request expires, its turn is over, and the session stays paused", async () => {
+    const turn = await parked();
+    await db
+      .insert(workspaces)
+      .values({ id: OWNER.ownerId, slug: "ws-unstarted", name: "ws" });
+    await db
+      .update(sessions)
+      .set({ workspaceId: OWNER.ownerId, createdByUserId: null })
+      .where(eq(sessions.id, turn.sessionId));
+    await db.insert(sessionShares).values({
+      sessionId: turn.sessionId,
+      ownerId: OWNER.ownerId,
+      workspaceId: OWNER.ownerId,
+      scope: "private",
+    });
+    await lapse(turn.requestId);
+
+    expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([turn.sessionId]);
+
+    const [request] = await db
+      .select({ settledOutcome: pendingRequests.settledOutcome })
+      .from(pendingRequests)
+      .where(eq(pendingRequests.requestId, turn.requestId));
+    expect(request?.settledOutcome).toBe("expired");
+    expect(await line(turn.sessionId)).toEqual([
+      [1, "interrupted", "first input"],
+    ]);
+    expect(await slotsOf(turn.sessionId)).toBe(0);
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: "awaiting_input",
+    });
+    expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([]);
   });
 
   test("its session reads the wait expired once the request lapses, before a pass settles it, as its list already does", async () => {
