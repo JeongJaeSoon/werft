@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { PGlite } from "@electric-sql/pglite";
-import type { CountSessionsQuery } from "@werft-ai/contracts";
+import type { PGlite, Transaction } from "@electric-sql/pglite";
+import type {
+  CountSessionsQuery,
+  SessionShareScope,
+} from "@werft-ai/contracts";
 import {
   countSessionsResponseSchema,
   TURN_WORKER_OWNERSHIP_LOST_REASON,
@@ -24,6 +27,7 @@ import {
   memberTeams,
   pendingRequests,
   sessionShares,
+  sessionShareTargets,
   sessions,
   turns,
 } from "./schema.ts";
@@ -36,6 +40,8 @@ let client: PGlite;
 let db: Database;
 let member: string;
 let colleague: string;
+let inBothTeams: string;
+const [ours, theirs] = [randomUUID(), randomUUID()];
 const known = { id: "", releaseId: "", name: "known agent" };
 const secrets = [
   { id: "", releaseId: "", name: `secret-${randomUUID()}` },
@@ -59,7 +65,7 @@ async function agentOf(teamId: string, agent: typeof known) {
 async function session(
   status: "running" | "idle" | "failed",
   releaseId: string | undefined,
-  scope: "private" | "workspace" = "workspace",
+  scope: SessionShareScope = "workspace",
   by = colleague,
 ) {
   const id = randomUUID();
@@ -133,7 +139,6 @@ async function asking(sessionId: string) {
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
-  const [ours, theirs] = [randomUUID(), randomUUID()];
   await makeFixtureRelease(db, { workspaceId: ws });
   await db.insert(memberTeams).values([
     { id: ours, workspaceId: ws, name: "Ours" },
@@ -145,6 +150,9 @@ beforeAll(async () => {
   await joinTeam(db, manager, theirs, manager);
   await joinTeam(db, manager, ours, mine);
   member = idOf(mine);
+  const both = await person(db, ws, "member");
+  for (const team of [ours, theirs]) await joinTeam(db, manager, team, both);
+  inBothTeams = idOf(both);
   colleague = idOf(await person(db, ws, "member"));
   await agentOf(ours, known);
   for (const secret of secrets) await agentOf(theirs, secret);
@@ -239,6 +247,37 @@ test("the rows add up to the counts, for each reader and filter", async () => {
   ).toEqual([]);
 });
 
+test("both reads run with JIT off, and the connection they ran on keeps its own setting", async () => {
+  const settingOf = async (on: Pick<PGlite, "query">) =>
+    (await on.query<{ jit: string }>("SHOW jit")).rows[0]?.jit;
+  const readWith: (string | undefined)[] = [];
+  // Asked on the transaction itself just before each count is.
+  const watched = new Proxy(client, {
+    get(target, key) {
+      if (key !== "transaction") {
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return (run: (tx: Transaction) => Promise<unknown>) =>
+        target.transaction((tx) =>
+          run({
+            ...tx,
+            query: async (text, params, options) => {
+              if (text.includes("count(*)")) readWith.push(await settingOf(tx));
+              return tx.query(text, params, options);
+            },
+          }),
+        );
+    },
+  });
+  await client.exec("SET jit = on");
+  await createPostgresSessionReader(
+    drizzle(watched, { schema }) as unknown as Database,
+  ).countSessions(ws, { by: "agent" }, viewerOf(member));
+  expect(readWith).toEqual(["off", "off"]);
+  expect(await settingOf(client)).toBe("on");
+});
+
 /** The list a figure opens, read to its end. */
 async function listed(
   userId: string,
@@ -320,4 +359,25 @@ test("each figure is the length of the list it opens, for readers of different r
   expect(after.counted.idle - before.counted.idle).toBe(lost.length);
   expect(after.needsInput - before.needsInput).toBe(waiting.length);
   expect(after.running).toBe(before.running);
+
+  // Let in several ways at once: each session still counts once.
+  const unshared = await figures(inBothTeams);
+  const target = { workspaceId: ws, addedBy: colleague };
+  for (const release of [known.releaseId, hidden?.releaseId]) {
+    // Made by them and inside its agent.
+    await session("idle", release, "workspace", inBothTeams);
+    // Made by them and naming them.
+    const named = await session("idle", release, "people", inBothTeams);
+    // Shared with both their teams.
+    const teamed = await session("idle", release, "team");
+    await db.insert(sessionShareTargets).values([
+      { ...target, id: randomUUID(), sessionId: named, userId: inBothTeams },
+      { ...target, id: randomUUID(), sessionId: teamed, teamId: ours },
+      { ...target, id: randomUUID(), sessionId: teamed, teamId: theirs },
+    ]);
+  }
+  expect(await figures(inBothTeams)).toEqual({
+    ...unshared,
+    idle: Number(unshared.idle) + 6,
+  });
 });
