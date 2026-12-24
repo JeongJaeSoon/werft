@@ -18,6 +18,16 @@ export const slackMessageSchema = z.object({
   channel_type: z.string().optional(),
 });
 
+/** The thread a found message is a reply in: its link alone says it. */
+export function threadOfPermalink(permalink: string | undefined): {
+  threadTs?: string;
+} {
+  const threadTs = /[?&]thread_ts=([0-9]{1,20}\.[0-9]{1,20})(?:&|$)/.exec(
+    permalink ?? "",
+  )?.[1];
+  return threadTs === undefined ? {} : { threadTs };
+}
+
 /**
  * The place fields of a channel message that are in no form Slack gives;
  * empty for one in those forms and for what is not a channel message.

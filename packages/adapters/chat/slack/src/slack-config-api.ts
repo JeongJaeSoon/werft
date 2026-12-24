@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/platform";
 import { z } from "zod";
 import type { SlackCodeChannelApi } from "./slack-code-channel-trial.ts";
+import { threadOfPermalink } from "./slack-message-place.ts";
 
 // The App Configuration API calls the platform makes with a workspace's
 // config token: rotating the token and creating, updating and deleting the
@@ -970,16 +971,6 @@ const searchAnswer = z.object({
       .default([]),
   }),
 });
-
-/** The thread a found message is a reply in: its link alone says it. */
-function threadOfPermalink(permalink: string | undefined): {
-  threadTs?: string;
-} {
-  const threadTs = /[?&]thread_ts=([0-9]{1,20}\.[0-9]{1,20})(?:&|$)/.exec(
-    permalink ?? "",
-  )?.[1];
-  return threadTs === undefined ? {} : { threadTs };
-}
 
 const channelAboutAnswer = z.object({
   channel: z.object({
