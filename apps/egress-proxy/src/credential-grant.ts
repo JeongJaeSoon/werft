@@ -225,6 +225,8 @@ export type ExchangeSince = {
   again?: () => Promise<boolean>;
   caught?: (provider: Response) => number;
   line?: () => LineWait | Record<string, never>;
+  // True as the request starts to go; false again if none of it was written.
+  sending?: (may: boolean) => void;
 };
 
 /**
