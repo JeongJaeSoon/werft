@@ -273,7 +273,6 @@ const SORTED_ROOTS = [
   "deploy/",
   "scripts/",
   "infra/",
-  "examples/",
 ];
 
 /**
@@ -315,13 +314,13 @@ export const WORKSPACE_QUOTA_SUITES = [
  * workspace-quota run: the images copy apps/ and packages/ whole, the stacks
  * read infra/, scripts/ and tests/e2e, tests/conformance and tests/fixtures,
  * and workspace-quota runs WORKSPACE_QUOTA_SUITES. Not another suite's test
- * file, examples/ or the docs site.
+ * file or the docs site.
  */
 export function isProductInput(path: string): boolean {
   if (WORKSPACE_QUOTA_SUITES.includes(path)) return true;
   if (/^tests\/(e2e|conformance|fixtures)\//.test(path)) return true;
   if (TEST_FILE.test(path) || path.startsWith("tests/")) return false;
-  return !/^(examples|apps\/docs)\//.test(path);
+  return !path.startsWith("apps/docs/");
 }
 
 export type Selection = {

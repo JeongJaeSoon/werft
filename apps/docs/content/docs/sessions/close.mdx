@@ -3,13 +3,12 @@ title: "세션 닫기와 복구 결정"
 description: 일을 마친 세션을 close로 닫고, 실행을 terminate하거나 recovery_required 상태를 복구 결정으로 마무리합니다.
 ---
 
-이 문서에서는 SDK·HTTP API 개발자가 일을 마친 세션을 `close`로 닫고, 긴급 중단이 필요할 때 `terminate`하며, `outcome_unknown` 턴에 복구 결정을 내리는 절차를 설명한다.
+이 문서에서는 HTTP API 개발자가 일을 마친 세션을 `close`로 닫고, 긴급 중단이 필요할 때 `terminate`하며, `outcome_unknown` 턴에 복구 결정을 내리는 절차를 설명한다.
 
-아래 예제는 [세션 시작](/sessions/start)의 세션(`sessionId`·`SID`)을 쓴다. 세션을 끝내는 세 방법의 차이는 다음과 같다.
+아래 예제는 [세션 시작](/sessions/start)의 세션(`SID`)을 쓴다. 세션을 끝내는 세 방법의 차이는 다음과 같다.
 
 | 항목 | `close` | `terminate` | 복구 결정 `close` |
 | --- | --- | --- | --- |
-| SDK | `sessions.close` | `sessions.terminate` | `sessions.recoveryDecisions.create` |
 | HTTP API | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions` |
 | scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | 실행 중 턴 | 끝까지 실행 후 checkpoint 저장 | 즉시 강제 종료(`outcome_unknown` 가능) | 이미 멈춘 세션 대상 |
@@ -19,27 +18,6 @@ description: 일을 마친 세션을 close로 닫고, 실행을 terminate하거�
 ## close
 
 `close`는 돌고 있는 턴이 끝나고 checkpoint가 저장될 때까지 기다린 뒤 세션을 `closed`로 닫고, 시작하지 않은 대기 턴을 취소한다(`cancelled_turn_count`).
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { closeResult, waitForReceipt, waitForTurn } from "@werft-ai/sdk";
-
-await waitForTurn(werft, sessionId, created.turn_id);
-const { revision } = await werft.sessions.get(sessionId);
-const accepted = await werft.sessions.close(sessionId, {
-  expected_revision: revision,
-  reason: "work is done",
-});
-const receipt = await waitForReceipt(werft, accepted.receipt_id);
-console.log(receipt.operation, receipt.status, closeResult(receipt));
-```
-
-SDK에서는 `closeResult(receipt)`로 close 결과를, `closeBlocked(session)`으로 막힘 여부를 확인한다.
-
-</Tab>
-<Tab>
 
 ```bash
 until [ "$(curl -sS "$API/v1/sessions/$SID/turns/1" -H "Authorization: Bearer $KEY" | jq -r .status)" = completed ]; do
@@ -60,9 +38,6 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 
 레퍼런스: [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession)
 
-</Tab>
-</Tabs>
-
 닫는 동안 상태는 `closing`이며 열린 권한 요청·질문은 close를 막는다(답하거나 `interrupt`로 해제; 60초 초과 시 `attention: CLOSE_BLOCKED`). 닫힌 뒤 메시지·`pause`·`resume`·`close`·`terminate`는 `409 SESSION_CLOSED`, 이미 끝난 턴의 `interrupt`는 `no_op: true`다. `out/` 산출물 목록과 내려받기는 [API 가이드 11절](/reference/api-guide#11-세션-성과물-목록과-내려받기)을 본다.
 
 ## terminate
@@ -72,35 +47,6 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 - 쉬고 있는 세션은 바로 `stopped`가 되어 `resume`할 수 있다.
 - 실행 중 턴이 있으면 그 턴은 `outcome_unknown`이 되고 세션은 `status: stopped`, `admission_state: recovery_required`로 바뀐다(중단 요청 없이 worker가 사라진 경우는 `failed`/`worker_gone`이며 세션은 `idle` 유지; 미해결 `interrupt`나 `close` drain 중 상실은 `status: failed`).
 - 이미 `recovery_required`인 세션을 `terminate`하면 복구 결정 `close`와 같이 즉시 `closed`로 영구 종료되며 턴은 `outcome_unknown`으로 남는다.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const runaway = await werft.sessions.create({
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  repository_id: "sample-app",
-  message:
-    'GATE-SPEC {"id":"runaway","steps":[],"final":"never","finalDelayMs":300000}',
-});
-const id = runaway.session_id;
-while ((await werft.sessions.turns.get(id, runaway.turn_id)).status !== "running") {
-  await new Promise((resolve) => setTimeout(resolve, 1000));
-}
-const current = await werft.sessions.get(id);
-const terminated = await werft.sessions.terminate(id, {
-  expected_revision: current.revision,
-  reason: "runaway turn",
-});
-console.log(terminated.receipt_status, terminated.external_effects_reverted);
-while ((await werft.sessions.get(id)).admission_state !== "recovery_required") {
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-}
-console.log((await werft.sessions.turns.get(id, runaway.turn_id)).status);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 created=$(curl -sS "$API/v1/sessions" \
@@ -128,9 +74,6 @@ curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{
 
 레퍼런스: [`POST /v1/sessions/{id}/terminate`](/reference/http-api/session-control/terminateSession)
 
-</Tab>
-</Tabs>
-
 ## 복구 결정
 
 `outcome_unknown`은 성공도 실패도 아니므로, 외부 효과를 확인한 사람이 `sessions:recover` scope로 아래 다섯 결정 중 하나를 제출한다.
@@ -142,23 +85,6 @@ curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{
 | `start_fresh` | 이전 대화를 버리고 새 Claude Code 세션에서 대기 입력 실행 |
 | `retry_restore` | 복원 실패 원인 해소 후 같은 checkpoint로 재시도 |
 | `close` | 세션 영구 종료(되돌릴 수 없음) |
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const stopped = await werft.sessions.get(id);
-const decided = await werft.sessions.recoveryDecisions.create(id, {
-  decision: "close",
-  expected_revision: stopped.revision,
-  reason: "nothing to keep",
-});
-const decision = await waitForReceipt(werft, decided.receipt_id);
-console.log(decision.operation, decision.result);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 REV=$(curl -sS "$API/v1/sessions/$TID" -H "Authorization: Bearer $KEY" | jq .revision)
@@ -176,9 +102,6 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 
 레퍼런스: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery)
 
-</Tab>
-</Tabs>
-
 `abandon`과 `confirm_completed`에는 `target_turn_id`가 필수이며 다른 결정에 보내면 `400`이다. `abandon` receipt의 `result.resumable`이 `true`면 `resume`으로 이어 간다.
 
 Slack에서 연 작업 세션이 `recovery_required` 상태이고 실행 중지가 확인된 뒤, 14일 동안 활동·결정이 없거나(작업 조건에 닿았어도 7일이 아닌 14일 적용, 사람이 `abandon`을 고르면 14일 재계산) 작업 이후 열린 PR이 병합되거나 열린 PR 없이 닫히면 Werft가 시스템 `abandon`(`recovery_decision` 이벤트, actor `{kind: system}`)을 기록하고 `closed`로 닫는다(`outcome_unknown` 유지). 닫힐 때 남아 있던 작업 공간은 14일간 보관(`workspace_retained_until`, 콘솔 **작업 공간은 …까지 보관합니다**)된 뒤 회수된다.
@@ -191,4 +114,3 @@ Slack 작업 세션과 DM에서 작업으로 넘긴 세션은 마지막 턴이 c
 
 - [영수증(receipt)](/approvals/request#receipts): 제어 명령 결과 추적
 - [세션 시작](/sessions/start): 저장소 유무별 새 세션 열기
-- [`close-drain.ts` 샘플](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-close/src/close-drain.ts): `CLOSE_BLOCKED` 해소부터 close 커밋까지 전체 SDK 흐름

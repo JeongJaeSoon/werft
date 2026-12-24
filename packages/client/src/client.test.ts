@@ -207,6 +207,26 @@ describe("requests", () => {
     expect(typeof error.message).toBe("string");
   });
 
+  test("Retry-After counts in seconds, on a proxy's page too; a date or an empty header is none", async () => {
+    for (const [header, retryAfterMs] of [
+      ["120", 120_000],
+      ["0", 0],
+      ["Wed, 21 Oct 2026 07:28:00 GMT", undefined],
+      ["", undefined],
+    ] as const) {
+      const api = recording(
+        () =>
+          new Response("<html>bad gateway</html>", {
+            status: 502,
+            headers: { "retry-after": header },
+          }),
+      );
+      const client = createApiClient({ baseUrl: BASE, fetch: api.fetch });
+      const error = await unwrap(client.GET("/v1/auth/me")).catch((e) => e);
+      expect(error).toMatchObject({ retryable: false, retryAfterMs });
+    }
+  });
+
   test("an unreachable server is a NETWORK_ERROR, not a crash", async () => {
     const client = createApiClient({
       baseUrl: BASE,

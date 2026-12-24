@@ -134,7 +134,7 @@ rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 
 key は利用者本人が作ります。Web コンソールの **アカウント › 個人 API キー**（`/account`）か、ログイン済みセッションの `POST /v1/api-keys`（`kind: "personal"`）で作り、scope は作業に必要な範囲に絞ります。平文は発行直後に一度だけ表示されるため、公開ログに残しません。運用者がサーバーで key を発行するコマンドや、他人の個人 key を代わりに作るコマンドはありません。
 
-SDK と HTTP API はこのサーバーアドレスと key で接続します（[SDK インストールから初回セッションまで](/getting-started/quickstart)）。
+HTTP API はこのサーバーアドレスと key で呼び出します（[API で最初のセッションまで](/getting-started/quickstart)）。
 
 key の有効期限は発行時に決まります。[ログインとキーの最大有効期間](#로그인과-키의-최대-수명)を参照してください。
 
@@ -337,4 +337,4 @@ bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$
 <a id="다음에-읽을-곳" />
 ## 次に読む
 
-[モデル接続](/run-server/self-hosting/model-connections)、[SDK インストールから初回セッションまで](/getting-started/quickstart)、[Slack の接続と設定](/integrations/slack)。
+[モデル接続](/run-server/self-hosting/model-connections)、[API で最初のセッションまで](/getting-started/quickstart)、[Slack の接続と設定](/integrations/slack)。

@@ -53,6 +53,8 @@ function app(more: Partial<EgressAccessReadService>) {
         listSessionEgressAccesses: unused,
         listWorkspaceEgressAccesses: unused,
         listAgentEgressAccesses: unused,
+        listWorkspaceEgressRequests: unused,
+        listAgentEgressRequests: unused,
         ...more,
       }),
   });
@@ -115,6 +117,61 @@ describe("the egress-accesses routes", () => {
     ] as const) {
       const response = await server.request(at, { headers: owner });
       expect({ at, status: response.status }).toEqual({ at, status });
+    }
+  });
+
+  test("the request lists take their filters, keep the service's refusals and refuse a level that is none", async () => {
+    const asked: unknown[] = [];
+    const answered = { items: [], next_cursor: null };
+    const listed = app({
+      listWorkspaceEgressRequests: async (_caller, query) => {
+        asked.push(query);
+        return answered;
+      },
+      listAgentEgressRequests: async (_caller, agentId, query) => {
+        asked.push([agentId, query]);
+        return answered;
+      },
+    });
+    const workspace = "/v1/workspace/egress-requests";
+    const agent = `/v1/agents/${AGENT}/egress-requests`;
+    for (const path of [workspace, agent]) {
+      const response = await listed.request(
+        `${path}?key_level=none&requester_id=person&limit=2`,
+        { headers: owner },
+      );
+      expect(response.status).toBe(200);
+      const bad = await listed.request(`${path}?key_level=person`, {
+        headers: owner,
+      });
+      expect(bad.status).toBe(400);
+    }
+    const query = { key_level: "none", requester_id: "person", limit: 2 };
+    expect(asked).toEqual([query, [AGENT, query]]);
+    for (const [error, status, paths] of [
+      [
+        new SessionServiceError("FORBIDDEN", "refused"),
+        403,
+        [workspace, agent],
+      ],
+      [new SessionServiceError("NOT_FOUND", "refused"), 404, [agent]],
+      [
+        new SessionServiceError("BACKEND_UNAVAILABLE", "refused"),
+        503,
+        [workspace, agent],
+      ],
+    ] as const) {
+      const refuse = async () => {
+        throw error;
+      };
+      const server = app({
+        listWorkspaceEgressRequests: refuse,
+        listAgentEgressRequests: refuse,
+      });
+      for (const at of paths) {
+        const response = await server.request(at, { headers: owner });
+        expect(response.status).toBe(status);
+      }
     }
   });
 

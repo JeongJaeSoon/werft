@@ -78,21 +78,13 @@ describe("ci.yml `only` choices", () => {
   const always = ["conformance", "e2e", "quickstart", "workspace-quota"];
   const filtered = Object.entries(ci.jobs ?? {})
     .filter(([, job]) =>
-      /needs\.changes\.outputs\.(site|helm|k8s|ui_pack|sdk_pack)\b/.test(
-        job.if ?? "",
-      ),
+      /needs\.changes\.outputs\.(site|helm|k8s|ui_pack)\b/.test(job.if ?? ""),
     )
     .map(([name]) => name);
 
   test("the path-filtered jobs are found", () => {
     expect(filtered).toEqual(
-      expect.arrayContaining([
-        "docs",
-        "helm-chart",
-        "k8s-smoke",
-        "sdk-pack-smoke",
-        "ui-pack",
-      ]),
+      expect.arrayContaining(["docs", "helm-chart", "k8s-smoke", "ui-pack"]),
     );
   });
 
