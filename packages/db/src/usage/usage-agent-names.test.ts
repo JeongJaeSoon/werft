@@ -331,7 +331,7 @@ test("a key no person stands behind is told of its own agent alone", async () =>
 // readEvents) from telling who lost the membership that let them use it.
 test("agents and their releases are told to who may use them while they are a member", async () => {
   const keptOut = await person(db, ws, "member");
-  const [release] = await db
+  const [{ id: release } = { id: "" }] = await db
     .select({ id: agentReleases.id })
     .from(agentReleases)
     .where(eq(agentReleases.agentId, agent.open));
@@ -341,7 +341,7 @@ test("agents and their releases are told to who may use them while they are a me
       { userId, apiKeyId: null },
       {
         agentIds: [agent.open, agent.shut, randomUUID()],
-        releaseIds: [release?.id ?? ""],
+        releaseIds: [release],
         sessionId: null,
       },
     );
@@ -353,7 +353,7 @@ test("agents and their releases are told to who may use them while they are a me
     .update(memberships)
     .set({ disabledAt: new Date() })
     .where(eq(memberships.userId, idOf(keptOut)));
-  const all = [[agent.open, agent.shut].sort(), [release?.id]];
+  const all = [[agent.open, agent.shut].sort(), [release]];
   expect(await hiddenFrom(idOf(keptOut))).toEqual(all);
   expect(await hiddenFrom(null)).toEqual(all);
 });

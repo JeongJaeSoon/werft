@@ -1,6 +1,7 @@
 import {
   MESSAGE_MAX_BYTES,
   messageTextSchema,
+  type SlackNotice,
   type SlackNoticeMessage,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -231,7 +232,7 @@ export function stoppedNotice(
     | { outcome: "nothing_running" }
     | { outcome: "stopped"; cancelled: number }
   ),
-): SlackNoticeMessage {
+): SlackNotice {
   const { othersWait } = stopped;
   if (stopped.outcome === "nothing_running") {
     return {
