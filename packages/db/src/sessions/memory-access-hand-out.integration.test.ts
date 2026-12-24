@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   type AgentId,
   type AttemptId,
+  conversationInputIdSchema,
   type MemoryAccess,
   type MemoryHarvestRequest,
   type SessionId,
@@ -1356,6 +1357,33 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     expect(settled).toHaveLength(3);
   });
 
+  test("a session whose answers land in two channels is judged by both", async () => {
+    const gateway = gatewayAt();
+    for (const [thread, parent, expected] of [
+      ["member", "member", "read_write"],
+      ["guest", "member", "off"],
+      ["member", "guest", "off"],
+    ] as const) {
+      const worker = await memberSession(gateway, "read_write");
+      await inSlackChannel(worker, { beside: thread });
+      const { channel } = await slackChannel(worker, { beside: parent });
+      const { scope } = await conversationTurnOf(db, worker, {
+        teamId: "T1",
+        channelId: channel,
+      });
+      await db
+        .update(sessions)
+        .set({ parentConversationId: scope.conversation_id })
+        .where(eq(sessions.id, worker.sessionId));
+      await handOut(gateway, worker);
+      expect([thread, parent, await judged(worker.sessionId)]).toEqual([
+        thread,
+        parent,
+        [expected],
+      ]);
+    }
+  });
+
   test("a routine's run is judged by the routine's channel", async () => {
     const gateway = gatewayAt();
     for (const [beside, expected] of [
@@ -1599,13 +1627,25 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
 
   test("a turn asked with other posts beside its own is judged by every one's author", async () => {
     const gateway = gatewayAt();
-    await noted(gateway);
-    for (const who of [
-      "team",
-      "beside",
-      "nobody known",
-      "team, unlinked since",
-    ] as const) {
+    const elsewhere = await noted(gateway);
+    const [another] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, elsewhere.sessionId));
+    const known = ["asker", "other"];
+    // Whose post it is asked with, and the posts kept as the turn's own inputs.
+    for (const [who, kept, otherwise] of [
+      ["team", known],
+      ["beside", known],
+      ["nobody known", known],
+      ["team, unlinked since", known],
+      // As each way a turn takes posts in leaves them, all of the team's:
+      ["team, a conversation's task", ["asker"]],
+      ["team, handed on to work under way", ["asker"], "another turn's"],
+      ["team, a proposal's start", []],
+      ["team, held by the buffer", ["asker"], "held"],
+      ["team, named by its input alone", known, "no place"],
+    ] as [string, string[], string?][]) {
       const worker = await memberSession(gateway, "read_write");
       const { channel } = await inSlackChannel(worker, {});
       const slackUserId = `U${crypto.randomUUID().slice(0, 8)}`;
@@ -1644,26 +1684,43 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         VALUES (${topicId}, ${worker.workspaceId}, ${worker.agentId},
           ${scope.conversation_id}, 'channel', 'T1', ${channel}, '100.000001')`);
       const posts = [
-        { ts: "100.000001", kind: "user", id: worker.userId },
-        { ts: "100.000002", kind: "slack_user", id: slackUserId },
+        {
+          input: conversationInputIdSchema.parse(crypto.randomUUID()),
+          by: "asker",
+          ts: "100.000001",
+          kind: "user",
+          id: worker.userId,
+        },
+        {
+          input: conversationInputIdSchema.parse(crypto.randomUUID()),
+          by: "other",
+          ts: "100.000002",
+          kind: "slack_user",
+          id: slackUserId,
+        },
       ];
       for (const [at, post] of posts.entries()) {
+        const own = kept.includes(post.by);
+        const held = !own && otherwise === "held";
+        if (!own && otherwise === undefined) continue;
         await db.execute(sql`
           INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq,
-            slack_team_id, slack_channel_id, slack_ts, requester_kind, requester_id, turn_id)
-          VALUES (${crypto.randomUUID()}, ${worker.workspaceId}, ${worker.agentId},
+            slack_team_id, slack_channel_id, slack_ts, requester_kind, requester_id,
+            turn_id, body, buffer_expires_at)
+          VALUES (${post.input}, ${worker.workspaceId}, ${worker.agentId},
             ${topicId}, ${at + 1}, 'T1', ${channel}, ${post.ts}, ${post.kind},
-            ${post.id}, ${turn?.id})`);
+            ${post.id}, ${held ? null : own ? turn?.id : another?.id},
+            ${held ? "hi" : null}, CASE WHEN ${held} THEN now() END)`);
       }
       await db
         .update(turns)
         .set({
           sources: {
-            direct: posts.map(({ ts }) => ({
-              team_id: "T1",
-              channel_id: channel,
-              ts,
-            })),
+            direct: posts.map(({ input, by, ts }) =>
+              by === "other" && otherwise === "no place"
+                ? { input_id: input }
+                : { team_id: "T1", channel_id: channel, ts },
+            ),
             inherited: [],
           },
         })

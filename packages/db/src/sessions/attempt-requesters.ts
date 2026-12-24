@@ -98,9 +98,10 @@ export async function creditedRequesterKindOf(
 /**
  * Whether everyone whose words the turns take in is known to be inside the
  * agent now (`insideAgent`): who asked, and for a session's turn (`id`) also
- * who wrote a post it was asked with and who answered what it asked. A key
- * and a routine are their maker's. A turn of the agent's own is the one's it
- * counts with (`turnRequestersOf`). False when nobody is known to have asked.
+ * who wrote each post it came from and who answered what it asked. A post
+ * with no input of the turn's own is by nobody known. A key and a routine are
+ * their maker's. A turn of the agent's own is the one's it counts with
+ * (`turnRequestersOf`). False when nobody is known to have asked.
  */
 export async function askedInsideAgent(
   db: Database,
@@ -131,7 +132,7 @@ export async function askedInsideAgent(
         SELECT i.requester_kind, i.requester_id
         FROM turn
         CROSS JOIN LATERAL jsonb_array_elements(turn.sources->'direct') post
-        JOIN conversation_inputs i ON i.workspace_id = ${agent.workspaceId}::uuid
+        LEFT JOIN conversation_inputs i ON i.workspace_id = ${agent.workspaceId}::uuid
           AND i.slack_team_id = post->>'team_id'
           AND i.slack_channel_id = post->>'channel_id'
           AND i.slack_ts = post->>'ts'

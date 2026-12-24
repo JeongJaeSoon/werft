@@ -95,6 +95,26 @@ describe("an agent's memory folder in the database", () => {
       agentId,
       access,
     ]);
+    // The thread its turns' posts are of, each a post of the asker's.
+    const channelId = `C${randomUUID().slice(0, 8)}`;
+    const { scope } = await conversationTurnOf(
+      db,
+      { workspaceId, agentId, userId: asker },
+      { teamId: PLACE.team_id, channelId },
+    );
+    await client.query(
+      "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'channel', $5, $6, $7)",
+      [
+        scope.topic_id,
+        workspaceId,
+        agentId,
+        scope.conversation_id,
+        PLACE.team_id,
+        channelId,
+        PLACE.ts,
+      ],
+    );
+    let posts = 0;
     const session = async () => {
       const sessionId = randomUUID() as SessionId;
       await client.query(
@@ -115,12 +135,25 @@ describe("an agent's memory folder in the database", () => {
        */
       const turn = async (
         judged: string | null = "read_write",
-        sources: unknown = { direct: [PLACE], inherited: [] },
+        sources: {
+          direct: (typeof PLACE)[];
+          inherited: (typeof PLACE)[];
+          overflow?: true;
+        } | null = {
+          // The agent's first is PLACE; no two turns come from one post.
+          direct: [
+            {
+              ...PLACE,
+              ts: `1700000000.${String(100 + posts).padStart(6, "0")}`,
+            },
+          ],
+          inherited: [],
+        },
         handedOut = false,
       ) => {
         sequence += 1;
-        await client.query(
-          "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources, attempt_id, started_at, requester_kind, requester_id) VALUES ($1, $2, 'hi', 'completed', $3, $4, $5, CASE WHEN $6 THEN now() END, 'user', $7)",
+        const { rows: written } = await client.query<{ id: string }>(
+          "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources, attempt_id, started_at, requester_kind, requester_id) VALUES ($1, $2, 'hi', 'completed', $3, $4, $5, CASE WHEN $6 THEN now() END, 'user', $7) RETURNING id::text AS id",
           [
             sessionId,
             sequence,
@@ -131,6 +164,24 @@ describe("an agent's memory folder in the database", () => {
             asker,
           ],
         );
+        for (const post of sources?.direct ?? []) {
+          posts += 1;
+          await client.query(
+            "INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq, slack_team_id, slack_channel_id, slack_ts, requester_kind, requester_id, turn_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'user', $9, $10)",
+            [
+              randomUUID(),
+              workspaceId,
+              agentId,
+              scope.topic_id,
+              posts,
+              post.team_id,
+              post.channel_id,
+              post.ts,
+              asker,
+              written[0]?.id,
+            ],
+          );
+        }
         return { agentId, sessionId, attemptId, turn: sequence };
       };
       return { sessionId, attemptId, turn };
