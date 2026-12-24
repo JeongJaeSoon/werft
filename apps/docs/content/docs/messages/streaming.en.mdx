@@ -3,36 +3,11 @@ title: "Event streaming"
 description: Subscribe to session SSE events, extract assistant and tool output, and reconnect with Last-Event-ID.
 ---
 
-This page shows SDK and HTTP API developers how to stream session events over SSE (`GET /v1/sessions/{id}/events`, scope `sessions:read`), parse model and tool output, and resume after disconnects using `Last-Event-ID`.
+This page shows HTTP API developers how to stream session events over SSE (`GET /v1/sessions/{id}/events`, scope `sessions:read`), parse model and tool output, and resume after disconnects using `Last-Event-ID`.
 
-A stream replays stored events from the start, then sends live events with a 15-second keepalive so healthy connections stay open. The examples below connect to the session from [Send a message](/messages/send) (`sessionId` / `SID`) for 5 seconds (close via `signal`/`stream.close()` in the SDK or `--max-time` in `curl`).
+A stream replays stored events from the start, then sends live events with a 15-second keepalive so healthy connections stay open. The examples below connect to the session from [Send a message](/messages/send) (`SID`) for 5 seconds (`--max-time` closes them).
 
 ## 1. Subscribe to the event stream
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { AbortedError, type SessionEvent } from "@werft-ai/sdk";
-
-const seen: SessionEvent[] = [];
-const stream = werft.sessions.events.stream(sessionId, {
-  signal: AbortSignal.timeout(5_000),
-});
-try {
-  for await (const event of stream) seen.push(event);
-} catch (error) {
-  if (!(error instanceof AbortedError)) throw error;
-}
-const counts = new Map<string, number>();
-for (const event of seen) counts.set(event.kind, (counts.get(event.kind) ?? 0) + 1);
-console.log(counts);
-```
-
-Each SDK event exposes `id`, `turn_id`, `attempt_id`, `occurred_at`, `kind` (the SSE `event`), and `payload` (inner `data`).
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" -H "Authorization: Bearer $KEY" \
@@ -41,9 +16,6 @@ grep '^event:' events.txt | sort | uniq -c
 ```
 
 Reference: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
-
-</Tab>
-</Tabs>
 
 Each SSE frame carries `event:`, `data:` (JSON with `schema_version`, `session_id`, `turn_id`, `attempt_id`, `occurred_at`, and inner `data`), and `id:`.
 
@@ -62,24 +34,6 @@ Ignore inner fields not listed above (`message`, `session_id`, etc.)—they depe
 
 ## 2. Extract text and tool results
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-for (const event of seen) {
-  if (event.kind === "assistant")
-    console.log((event.payload as { text?: string }).text);
-  if (event.kind === "tool_result") {
-    const result = (event.payload as { tool_result?: { is_error?: boolean } })
-      .tool_result;
-    console.log({ is_error: result?.is_error });
-  }
-}
-```
-
-</Tab>
-<Tab>
-
 ```bash
 awk '/^event: assistant/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -r '.data.text // empty'
@@ -87,34 +41,11 @@ awk '/^event: tool_result/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -c '.data.tool_result | {is_error}'
 ```
 
-</Tab>
-</Tabs>
-
 Judge whether a turn ended from the turn `status` ([Send a message](/messages/send)), and whether the task succeeded from `assistant` and `tool_result` content.
 
 ## 3. Reconnect with `Last-Event-ID`
 
-Pass the last received `id` to resume from the next event without duplicates. The SDK reconnects automatically with `stream.lastEventId`.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const more = werft.sessions.events.stream(sessionId, {
-  lastEventId: stream.lastEventId,
-  signal: AbortSignal.timeout(3_000),
-});
-let count = 0;
-try {
-  for await (const _event of more) count++;
-} catch (error) {
-  if (!(error instanceof AbortedError)) throw error;
-}
-console.log(count);
-```
-
-</Tab>
-<Tab>
+Pass the last received `id` to resume from the next event without duplicates.
 
 ```bash
 LAST=$(awk '/^id: / { id = $2 } END { sub(/\r$/, "", id); print id }' events.txt)
@@ -122,9 +53,6 @@ curl -sSN --max-time 3 "$API/v1/sessions/$SID/events" \
   -H "Authorization: Bearer $KEY" -H "Last-Event-ID: $LAST" > more.txt || true
 grep -c '^event:' more.txt || true
 ```
-
-</Tab>
-</Tabs>
 
 | Response | Cause and action |
 | --- | --- |

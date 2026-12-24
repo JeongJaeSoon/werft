@@ -128,7 +128,7 @@ rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 
 key는 사용자가 직접 만든다. 웹 콘솔의 **내 계정 › 개인 API 키**(`/account`)나 로그인 세션의 `POST /v1/api-keys`(`kind: "personal"`)로 만들고, scope는 작업에 필요한 범위로 줄인다. 평문은 발급 직후 한 번만 보이므로 공개 로그에 남기지 않는다. 운영자가 서버에서 key를 내거나 남의 개인 key를 대신 만드는 명령은 없다.
 
-SDK와 HTTP API는 이 서버 주소와 key로 붙는다([SDK 설치부터 첫 세션까지](/getting-started/quickstart)).
+HTTP API는 이 서버 주소와 key로 부른다([API로 첫 세션까지](/getting-started/quickstart)).
 
 key의 만료는 발급할 때 정해진다. [로그인과 키의 최대 수명](#로그인과-키의-최대-수명)을 본다.
 
@@ -317,4 +317,4 @@ bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$
 
 ## 다음에 읽을 곳
 
-[모델 연결](/run-server/self-hosting/model-connections), [SDK 설치부터 첫 세션까지](/getting-started/quickstart), [Slack 연결과 설정](/integrations/slack).
+[모델 연결](/run-server/self-hosting/model-connections), [API로 첫 세션까지](/getting-started/quickstart), [Slack 연결과 설정](/integrations/slack).

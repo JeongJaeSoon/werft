@@ -5,7 +5,7 @@ description: ローカルマシンに Werft サーバーを立ち上げ、API �
 
 Werft サーバーは API サーバー、scheduler、reconciler、セッションごとに起動する worker コンテナ、PostgreSQL、S3 (SeaweedFS)、サンプルリポジトリを配信する読み取り専用の Git サーバー、egress proxy で構成される。このページではそのすべてを Docker Compose で 1 台のマシンに立ち上げる。モデルはキーなしで動く fake モデルを使うため、Anthropic アカウントは不要である。
 
-立ち上がると、サーバーのアドレスは `http://127.0.0.1:3000` になる。SDK と curl の例は、このアドレスとここで取得する API キーでサーバーに接続する。
+立ち上がると、サーバーのアドレスは `http://127.0.0.1:3000` になる。ドキュメントの curl の例は、このアドレスとここで取得する API キーでサーバーに接続する。
 
 ## 必要なもの
 
@@ -73,7 +73,7 @@ csp_…
 
 `demo-key` は `up` が作成したデモ owner の Web ログインセッションで `POST /v1/api-keys` を呼び、その owner の個人キーを発行する。`key_id` と有効期限は stderr に、キー本体は stdout に一度だけ出力される。再び見ることはできないので、変数にだけ保持する。このキーで作成したセッションはデモ owner のものになる。セッション作成に使うデモエージェントの release id は `scripts/local.sh demo-release release-notes` が出力する。scope は [API キー](/api-keys) にある。
 
-SDK には `baseUrl` でサーバーのアドレス(`API`)を、`apiKey` でこのキーを渡す([SDK のインストール](/getting-started/quickstart#create-a-client))。`WERFT_API_KEY="$KEY"` のように環境変数で渡してもよい。HTTP API の例は `API` と `KEY` を同じターミナルで引き続き使う。
+HTTP API の例は `API` と `KEY` を同じターミナルで引き続き使う。
 
 ## 停止する
 
@@ -96,5 +96,5 @@ scripts/local.sh down
 
 ## 次のステップ
 
-- [SDK のインストール](/getting-started/quickstart): SDK でこのサーバーに接続し、最初のセッションを作る
+- [API で最初のセッションまで](/getting-started/quickstart): `curl` でこのサーバーに接続し、最初のセッションを作る
 - [セルフホスティング](/run-server/self-hosting): 複数の人が使うサーバーを運用する

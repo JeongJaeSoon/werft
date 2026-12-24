@@ -134,7 +134,7 @@ rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 
 Each user makes their own key, in the web console under **My account › Personal API keys** (`/account`) or with `POST /v1/api-keys` (`kind: "personal"`) in a signed-in session, with only the scopes the task needs. The plaintext is shown once right after issuing, so keep it out of public logs. No command issues a key on the server or makes someone else's personal key for them.
 
-The SDK and HTTP API connect using this server address and key ([From SDK install to first session](/getting-started/quickstart)).
+Call the HTTP API with this server address and key ([Your first session with the API](/getting-started/quickstart)).
 
 A key gets its expiry when it is issued. See [Maximum lifetime of sign-ins and API keys](#로그인과-키의-최대-수명).
 
@@ -336,4 +336,4 @@ Do not reset the installation to remove an already-created first admin. Revoke i
 <a id="다음에-읽을-곳" />
 ## Next steps
 
-[Configure model connections](/run-server/self-hosting/model-connections), [From SDK install to first session](/getting-started/quickstart), [Connect and configure Slack](/integrations/slack).
+[Configure model connections](/run-server/self-hosting/model-connections), [Your first session with the API](/getting-started/quickstart), [Connect and configure Slack](/integrations/slack).

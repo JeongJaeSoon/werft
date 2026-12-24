@@ -535,7 +535,6 @@ export const baseline: Baseline = {
     "packages/runtime-core/src/module.ts": 2,
     "packages/runtime-core/src/transcript-store.ts": 1,
     "packages/runtime-core/src/worker-gateway-client.ts": 1,
-    "packages/sdk/src/core/errors.ts": 1,
     "packages/storage/src/scoped-objects.ts": 1,
   },
   errorMessageSearches: {
@@ -584,7 +583,6 @@ export const baseline: Baseline = {
     // test registers none, so going through it leaves every later DOM test in
     // the same process without its portals.
     "apps/web/src/i18n/i18n.test.ts -> ../../../../packages/react/src/components/operations/messages.ts",
-    "packages/sdk/src/client.test.ts -> ../../../docs/openapi.json",
   ],
   undeclaredImports: [
     // Migration tooling under src that only packages/db/scripts and tests
