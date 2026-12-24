@@ -29,6 +29,7 @@ import {
   asc,
   desc,
   eq,
+  getTableColumns,
   gt,
   inArray,
   isNotNull,
@@ -813,8 +814,12 @@ export async function findWorkspace(
   workspaceId: string,
 ): Promise<IdentityWorkspace | null> {
   const [row] = await db
-    .select()
+    .select({
+      ...getTableColumns(workspaces),
+      primaryOwnerName: users.displayName,
+    })
     .from(workspaces)
+    .leftJoin(users, eq(users.id, workspaces.primaryOwnerUserId))
     .where(eq(workspaces.id, workspaceId))
     .limit(1);
   return row ?? null;

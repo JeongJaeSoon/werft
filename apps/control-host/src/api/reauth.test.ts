@@ -434,6 +434,11 @@ describe("handing the role on after signing in again", () => {
     });
     const me = await request("GET", "/v1/auth/me", { cookies: [sam.session] });
     expect(me.status).toBe(200);
+    // The same session reads its new role at once.
+    expect(await me.json()).toMatchObject({
+      user: { id: sam.id, primary_owner: false },
+      workspace_primary_owner: { user_id: pat.id, display_name: "Pat" },
+    });
   });
 
   test("a password moves it back, and a wrong one does not", async () => {

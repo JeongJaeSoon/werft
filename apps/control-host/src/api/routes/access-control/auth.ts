@@ -48,7 +48,6 @@ import {
   guestUse,
   holdsWorkspacePermission,
   type IdentityStore,
-  type IdentityWorkspace,
   type LoginMethodStore,
   type LoginSettingsStore,
   MANAGEMENT_ROLES,
@@ -65,6 +64,7 @@ import {
   type ResolvedWebSession,
   requirePermitted,
   SessionServiceError,
+  type WorkspaceRow,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
 import { getCookie } from "hono/cookie";
@@ -233,9 +233,7 @@ export function passwordClosedTo(
 const PRIMARY_OWNER_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Reads leniently: a settings key this build does not know is left out, not refused. */
-export function workspaceView(
-  row: Omit<IdentityWorkspace, "primaryOwnerUserId">,
-): Workspace {
+export function workspaceView(row: WorkspaceRow): Workspace {
   const settings = storedWorkspaceSettingsSchema.parse(row.settings);
   return {
     id: row.id,
@@ -1392,6 +1390,15 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           ...(namedAt && { primary_owner_since: namedAt.toISOString() }),
         },
         workspace: workspaceView(workspace),
+        ...(principal.role === "admin" && {
+          workspace_primary_owner:
+            workspace.primaryOwnerUserId && workspace.primaryOwnerName
+              ? {
+                  user_id: workspace.primaryOwnerUserId,
+                  display_name: workspace.primaryOwnerName,
+                }
+              : null,
+        }),
         scopes,
         permissions: permissionsOf(principal.role, primaryOwner, sources),
         ...(restricted.length > 0 ? { restricted } : {}),

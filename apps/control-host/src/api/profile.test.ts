@@ -97,6 +97,7 @@ function harness(
       settings: {},
       createdAt: new Date(),
       primaryOwnerUserId: null,
+      primaryOwnerName: null,
     }),
   } as unknown as IdentityStore;
   const provider: LoginProvider = {

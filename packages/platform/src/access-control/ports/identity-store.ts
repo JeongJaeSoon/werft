@@ -20,13 +20,18 @@ export type IdentityUser = {
   disabledAt: Date | null;
 };
 
-export type IdentityWorkspace = {
+export type WorkspaceRow = {
   id: string;
   slug: string;
   name: string;
   settings: unknown;
   createdAt: Date;
+};
+
+export type IdentityWorkspace = WorkspaceRow & {
   primaryOwnerUserId: string | null;
+  /** Null exactly when nobody is named. */
+  primaryOwnerName: string | null;
 };
 
 export type MembershipRole = WorkspaceRole;
@@ -58,7 +63,7 @@ export type BootstrapInput = {
  */
 export type BootstrapResult = {
   user: IdentityUser;
-  workspace: Omit<IdentityWorkspace, "primaryOwnerUserId">;
+  workspace: WorkspaceRow;
   recovered: boolean;
 };
 
