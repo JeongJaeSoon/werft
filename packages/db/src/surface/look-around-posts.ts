@@ -4,14 +4,15 @@ import {
   type TaskProposalId,
   type UserLocale,
 } from "@werft-ai/contracts";
-import {
-  type ConversationTaskDraft,
-  LOOK_AROUND_CHANNEL_SHARED_CODE,
-  LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
-  type SurfaceOutboxWriter,
+import type {
+  ConversationTaskDraft,
+  SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { offered } from "../conversations/index.ts";
+import {
+  offered,
+  withdrawUnpostedLookAroundProposals,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { startsOf } from "./conversation-proposals.ts";
@@ -38,27 +39,6 @@ type Owed = {
 };
 
 /**
- * Withdraws the open proposals whose card, or the post it was to go under,
- * Slack did not take: nobody saw them, and an open one would keep a later run
- * from proposing the same thing. One held back for who shares the channel
- * stays, as does one whose send may have reached Slack: `missing_ts` is one
- * Slack took without naming its post.
- */
-async function withdrawUnposted(db: Database): Promise<void> {
-  await db.execute(sql`
-    UPDATE task_proposals p SET state = 'withdrawn', ended_at = now(),
-      withdrawn_reason = 'unposted'
-    FROM slack_outbox o
-    WHERE p.source_kind = 'look_around' AND p.state = 'open'
-      AND o.dedupe_key IN ('look_around_proposal:' || p.id::text,
-        'look_around_post:' || p.routine_run_id::text)
-      AND o.status = 'failed'
-      AND coalesce(o.error_code, '') NOT IN ('missing_ts',
-        ${LOOK_AROUND_CHANNEL_SHARED_CODE},
-        ${LOOK_AROUND_SHARING_UNCONFIRMED_CODE})`);
-}
-
-/**
  * Posts what look-around runs that are over proposed, at the top of each
  * routine's channel: a run's one proposal as its card there; more than one
  * under one post listing them, the most important first, each card in its
@@ -72,7 +52,7 @@ export function createPostgresLookAroundPosts(
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
 ): (limit: number) => Promise<void> {
   return async (limit) => {
-    await withdrawUnposted(db);
+    await withdrawUnpostedLookAroundProposals(db);
     const owed = rowsOf<Owed>(
       await db.execute(sql`
         SELECT p.id, p.routine_run_id AS run_id, p.draft, p.workspace_id,

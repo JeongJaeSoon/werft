@@ -11,6 +11,8 @@ import type {
 } from "@werft-ai/contracts";
 import {
   type ConversationTaskDraft,
+  LOOK_AROUND_CHANNEL_SHARED_CODE,
+  LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   type LookAroundProposalStore,
   lookAroundProposalSkip,
   lookAroundTargetKey,
@@ -28,6 +30,29 @@ import type { Database } from "../queries.ts";
 import { agentReleases, agents, routines, sessions, turns } from "../schema.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+
+/**
+ * Withdraws the open proposals whose card, or the post it was to go under,
+ * Slack did not take: nobody saw them, and an open one would keep a later run
+ * from proposing the same thing. One held back for who shares the channel
+ * stays, as does one whose send may have reached Slack: `missing_ts` is one
+ * Slack took without naming its post.
+ */
+export async function withdrawUnpostedLookAroundProposals(
+  db: Database,
+): Promise<void> {
+  await db.execute(sql`
+    UPDATE task_proposals p SET state = 'withdrawn', ended_at = now(),
+      withdrawn_reason = 'unposted'
+    FROM slack_outbox o
+    WHERE p.source_kind = 'look_around' AND p.state = 'open'
+      AND o.dedupe_key IN ('look_around_proposal:' || p.id::text,
+        'look_around_post:' || p.routine_run_id::text)
+      AND o.status = 'failed'
+      AND coalesce(o.error_code, '') NOT IN ('missing_ts',
+        ${LOOK_AROUND_CHANNEL_SHARED_CODE},
+        ${LOOK_AROUND_SHARING_UNCONFIRMED_CODE})`);
+}
 
 // The places an item of each kind is found in.
 const ITEM_SOURCES: Record<
