@@ -552,6 +552,7 @@ describe("Slack payload fixtures: cards", () => {
         locale,
         askId: SESSION,
         channelId: "C0ROOM",
+        publicChannel: true,
         requesterSlackUserId: "U0ASKER",
         serverName: "Linear",
         reason,

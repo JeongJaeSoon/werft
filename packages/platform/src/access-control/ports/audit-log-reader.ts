@@ -1,13 +1,28 @@
 import type {
+  AuditEvent,
   ListAuditActorsResponse,
   ListAuditEventsQuery,
   ListAuditEventsResponse,
 } from "@werft-ai/contracts";
+import type { Caller } from "../policy.ts";
 
 export type AuditLogFilter = Omit<ListAuditEventsQuery, "cursor" | "limit">;
 
 /** A page plus, for each item, the cursor that continues after it. */
 export type AuditLogPage = ListAuditEventsResponse & { cursors: string[] };
+
+/**
+ * What the caller is told of a target: its name as it is now, null for one
+ * that is gone, that they may not see, or whose kind has no name. `hidden` is
+ * a target of an agent they are not told of, whose id goes too.
+ */
+export type AuditTargetName = { name: string | null; hidden: boolean };
+
+/** Each target's, in order. */
+export type AuditTargetNames = (
+  caller: Caller,
+  targets: readonly AuditEvent["target"][],
+) => Promise<AuditTargetName[]>;
 
 export interface AuditLogReader {
   /**

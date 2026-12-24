@@ -166,6 +166,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // neither why nor who.
   threadEndedHere:
     "이 대화는 여기서 끝났어요. 다시 부르면 새 세션으로 시작해요.",
+  // A thread that does not show all its work says. Said to all, as above.
+  continuesOnWeb: "이 작업은 웹에서 이어서 볼 수 있어요.",
   // An allow-with-instruction button on a card posted before it was retired.
   noteRetired:
     "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거부를 눌러 주세요",
@@ -196,7 +198,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   sessionLimitUnknownPrice:
     "비용을 셀 수 없어 모델을 부르지 않았어요. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 작업의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문이에요(앞선 호출 때문이면 이 작업에서는 모델을 더 부르지 않아요). 단가를 아는 모델로 새 작업을 맡기거나 워크스페이스 어드민에게 문의해 주세요",
   sessionLimitSpend:
-    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 모두('세션 비용 한도 (USD)', '세션 토큰 한도' 가운데 하나나 둘 다) 올리면 풀려요",
+    "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도에 닿아 모델을 부르지 못했어요. 워크스페이스 어드민이 세션 규칙에서 닿은 한도를 모두('세션 하나의 비용 최대치', '세션 하나의 토큰 최대치' 가운데 하나나 둘 다) 올리면 풀려요",
   // A task a conversation turn would start. The three refusals
   // go to the requester alone and name no permission; the rest are the
   // thread's.
@@ -463,7 +465,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mcpAskChanged: "이 버튼은 처리할 수 없어요. 다시 요청해 주세요",
   // A channel that turned public, its `{count}` sessions now seen more widely.
   channelNowPublic:
-    "이 채널이 공개로 바뀌어, 이 채널의 세션 {count}개를 이제 이 에이전트의 담당 팀과 관리자가 웹 콘솔에서 볼 수 있습니다.",
+    "이 채널이 공개로 바뀌어, 이 채널의 세션 {count}개를 이제 이 에이전트를 쓸 수 있는 사람이 웹 콘솔에서 볼 수 있습니다.",
   // A proposal's second button, the line it leaves in the thread (its {person}
   // the one who pressed, its {bot} the bot to mention), the line added when
   // that is undone, and what the presser alone is told when nothing changed.
@@ -617,6 +619,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     threadMovedOnAlone: "この会話は新しいセッションで続けます。",
     threadEndedHere:
       "この会話はここで終わりました。もう一度呼びかけると、新しいセッションで始めます。",
+    continuesOnWeb: "この作業の続きはWebで見られます。",
     noteRetired:
       "「指示を付けて許可」は提供を終了しました。カードの「許可」か「拒否」を押してください",
     budgetAccountUser:
@@ -637,7 +640,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースの管理者に問い合わせてください",
     sessionLimitSpend:
-      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースの管理者が「セッションルール」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
+      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースの管理者が「セッションルール」で、達した上限をすべて(「1セッションの最大コスト」「1セッションの最大トークン数」のどちらか、または両方)上げると解除されます",
     taskConnect:
       "作業を始めるには、Webコンソールで Slack アカウントを連携してください。",
     taskChannel: "このチャンネルでは作業を始められません",
@@ -828,7 +831,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskNotYours: "この質問には依頼した人だけが答えられます",
     mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
     channelNowPublic:
-      "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントの担当チームと管理者が Web コンソールで見られるようになりました。",
+      "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントを使える人が Web コンソールで見られるようになりました。",
     listenMentionOnly: "このチャンネルでは呼ばれた時だけ答える",
     listenUndo: "元に戻す",
     listenChanged:
@@ -968,6 +971,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     threadMovedOnAlone: "This conversation continues in a new session.",
     threadEndedHere:
       "This conversation ended here. Mention me again to start a new session.",
+    continuesOnWeb: "You can keep following this work on the web.",
     noteRetired:
       "Allow with instruction is no longer offered. Press Allow or Deny on the card",
     budgetAccountUser:
@@ -988,7 +992,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     sessionLimitUnknownPrice:
       "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace admin",
     sessionLimitSpend:
-      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Session cost limit (USD)”, “Session token limit”, or both) under Session rules",
+      "With this call's expected usage, this session would reach its cost or token limit, so the model could not be called. It lifts when a workspace admin raises every limit reached (“Most one session may cost”, “Most tokens one session may use”, or both) under Session rules",
     taskConnect: "To start a task, link your Slack account in the web console.",
     taskChannel: "Tasks can't be started in this channel",
     taskNoRight: "This request doesn't have permission to start a task",
@@ -1182,7 +1186,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskNotYours: "Only the person who asked can answer this question",
     mcpAskChanged: "This button can't be handled. Please ask again",
     channelNowPublic:
-      "This channel is now public, so this agent's responsible team and admins can now see its {count} sessions from this channel in the web console.",
+      "This channel is now public, so everyone who can use this agent can now see its {count} sessions from this channel in the web console.",
     listenMentionOnly: "Only answer when mentioned here",
     listenUndo: "Undo",
     listenChanged:

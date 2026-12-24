@@ -75,6 +75,8 @@ type World = {
   key?: boolean | "personless";
   /** Every session is shared with others only. */
   unshared?: boolean;
+  /** They may use the agent without being on its managing team. */
+  usageOnly?: boolean;
   /** The channels whose member list is still being read. */
   reading?: string[];
   /** SessionShareStore.guestsAlone; a store without it for null. */
@@ -130,7 +132,7 @@ function world(options: World = {}) {
       agentOf: async () => AGENT,
       agentOfRelease: async () => AGENT,
       isAdmin: async () => false,
-      isInside: async () => true,
+      isInside: async () => options.usageOnly !== true,
       usageOf: async () => ({ allowed: true, basis: "public", teamId: null }),
       usableAgents: async () => [AGENT],
     },
@@ -460,6 +462,22 @@ describe("a guest's use of an agent", () => {
         requestAt(session),
       ]),
     ).toEqual([false, false]);
+  });
+
+  // A member the agent is open to starts it; the setting opens that to no
+  // guest and to no one of another organization.
+  test("while it is on, using the agent alone starts nothing", async () => {
+    const starts = async (kind: LinkedSurfaceKind, enabled: boolean) => {
+      const { start, reason } = world({ kind, enabled, usageOnly: true });
+      return [await start(), await reason("task.spawn", "conversation", DM)];
+    };
+    expect(await starts("member", false)).toEqual(["ok", "ok"]);
+    for (const kind of ["guest", "external", "unconfirmed"] as const) {
+      expect([kind, await starts(kind, true)]).toEqual([
+        kind,
+        ["role", "role"],
+      ]);
+    }
   });
 
   test("while it is on, answers what a member would but for a channel they are not in", async () => {

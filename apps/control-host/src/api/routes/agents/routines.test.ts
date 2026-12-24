@@ -336,6 +336,7 @@ describe("the other routine routes", () => {
       "unchanged",
       "source_unreadable",
       "awaited_input",
+      "source_deleted",
     ];
     const read = await detailOf(reasons);
     expect(read.status).toBe(200);

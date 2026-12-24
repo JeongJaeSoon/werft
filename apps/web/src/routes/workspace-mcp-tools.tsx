@@ -7,6 +7,7 @@ import {
   Badge,
   Button,
   Code,
+  EmptyState,
   Field,
   FieldLabel,
   FieldLegend,
@@ -15,13 +16,18 @@ import {
   NativeSelectOption,
   RadioGroup,
   RadioGroupItem,
-  RowLines,
-  RowList,
-  RowListItem,
+  SettingsSection,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
 } from "@werft-ai/ui";
-import { ChevronRight } from "lucide-react";
-import { Fragment, useId, useState } from "react";
+import { Fragment, type ReactNode, useId, useState } from "react";
+import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 
 /**
@@ -85,10 +91,13 @@ interface Draft {
 export function WorkspaceMcpTools({
   server,
   busy,
+  actions,
   onSave,
 }: {
   readonly server: WorkspaceMcpServer;
   readonly busy: boolean;
+  /** Beside the section's title: what re-reads the tools. */
+  readonly actions: ReactNode;
   /** `saved` runs once the server took it, so the form shows its answer. */
   readonly onSave: (
     body: PutWorkspaceMcpToolsRequest,
@@ -96,7 +105,6 @@ export function WorkspaceMcpTools({
   ) => void;
 }) {
   const { t } = useI18n();
-  const titleId = useId();
   const legendId = useId();
   const [draft, setDraft] = useState<Draft | null>(null);
   const shown: Draft = draft ?? {
@@ -122,17 +130,12 @@ export function WorkspaceMcpTools({
   };
 
   return (
-    <details className="group flex flex-col" aria-labelledby={titleId}>
-      <summary className="flex min-h-7 w-fit cursor-pointer list-none items-center gap-2 rounded-control [&::-webkit-details-marker]:hidden">
-        <ChevronRight
-          aria-hidden="true"
-          className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
-        />
-        <Text as="span" weight="medium" id={titleId}>
-          {t("workspaceMcp.toolRules.title")}
-        </Text>
-      </summary>
-      <div className="flex flex-col gap-3 pt-2">
+    <SettingsSection
+      title={t("workspaceMcp.toolRules.title")}
+      description={t("workspaceMcp.toolRules.trust")}
+      actions={actions}
+    >
+      <div className="flex flex-col gap-4">
         {unlistable === null ? null : (
           <Text as="p" variant="sub" className="wrap-anywhere">
             <IsolatedSentence
@@ -175,73 +178,114 @@ export function WorkspaceMcpTools({
             ))}
           </RadioGroup>
         </FieldSet>
-        <Text as="p" variant="meta">
-          {t("workspaceMcp.toolRules.trust")}
-        </Text>
         {server.tools.length === 0 ? (
-          <Text as="p" variant="sub">
-            {t("workspaceMcp.toolRules.empty")}
-          </Text>
+          <EmptyState framed title={t("workspaceMcp.toolRules.empty")} />
         ) : (
-          <RowList
-            variant="joined"
-            aria-label={t("workspaceMcp.toolRules.list", { name })}
+          <TableContainer
+            label={t("workspaceMcp.toolRules.list", { name })}
+            framed
           >
-            {server.tools.map((tool) => {
-              const choice = shown.choices[tool.name] ?? "follow";
-              return (
-                <RowListItem key={tool.name}>
-                  <RowLines>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Code className="wrap-anywhere">{tool.name}</Code>
-                      <Badge variant={tool.read_only ? "blue" : "amber"}>
+            <Table
+              aria-label={t("workspaceMcp.toolRules.list", { name })}
+              stackOnPhone
+            >
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col" ratio={3}>
+                    {t("workspaceMcp.column.tools")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={1}>
+                    {t("workspaceMcp.toolRules.column.hint")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={1}>
+                    {t("workspaceMcp.toolRules.column.now")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={1}>
+                    {t("workspaceMcp.toolRules.column.choice")}
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {server.tools.map((tool) => {
+                  const choice = shown.choices[tool.name] ?? "follow";
+                  return (
+                    <TableRow key={tool.name} className={PHONE_ROW}>
+                      <TableCell
+                        className={`${PHONE_LINE} whitespace-normal py-2`}
+                      >
+                        <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
+                          <Code className="wrap-anywhere">{tool.name}</Code>
+                          {tool.description ? (
+                            <Text
+                              as="span"
+                              variant="meta"
+                              className="wrap-anywhere"
+                            >
+                              {tool.description}
+                            </Text>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        className={PHONE_LINE}
+                        data-label={t("workspaceMcp.toolRules.column.hint")}
+                      >
                         {t(
                           tool.read_only
                             ? "workspaceMcp.toolRules.hint.read"
                             : "workspaceMcp.toolRules.hint.write",
                         )}
-                      </Badge>
-                      <Badge variant={tool.allowed ? "green" : "gray"}>
-                        {t(
-                          tool.allowed
-                            ? "workspaceMcp.toolRules.allowed"
-                            : "workspaceMcp.toolRules.blocked",
-                        )}
-                      </Badge>
-                    </div>
-                    {tool.description ? (
-                      <Text as="span" variant="meta" className="wrap-anywhere">
-                        {tool.description}
-                      </Text>
-                    ) : null}
-                  </RowLines>
-                  <NativeSelect
-                    size="sm"
-                    aria-label={t("workspaceMcp.toolRules.choiceFor", {
-                      name: tool.name,
-                    })}
-                    value={choice}
-                    disabled={busy}
-                    onChange={(event) =>
-                      setDraft({
-                        ...shown,
-                        choices: {
-                          ...shown.choices,
-                          [tool.name]: event.currentTarget.value as Choice,
-                        },
-                      })
-                    }
-                  >
-                    {CHOICES.map((value) => (
-                      <NativeSelectOption key={value} value={value}>
-                        {t(CHOICE_LABEL[value])}
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                </RowListItem>
-              );
-            })}
-          </RowList>
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        className={PHONE_LINE}
+                        data-label={t("workspaceMcp.toolRules.column.now")}
+                      >
+                        <Badge variant={tool.allowed ? "green" : "gray"}>
+                          {t(
+                            tool.allowed
+                              ? "workspaceMcp.toolRules.allowed"
+                              : "workspaceMcp.toolRules.blocked",
+                          )}
+                        </Badge>
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        className={PHONE_LINE}
+                        data-label={t("workspaceMcp.toolRules.column.choice")}
+                      >
+                        <NativeSelect
+                          size="sm"
+                          aria-label={t("workspaceMcp.toolRules.choiceFor", {
+                            name: tool.name,
+                          })}
+                          value={choice}
+                          disabled={busy}
+                          onChange={(event) =>
+                            setDraft({
+                              ...shown,
+                              choices: {
+                                ...shown.choices,
+                                [tool.name]: event.currentTarget
+                                  .value as Choice,
+                              },
+                            })
+                          }
+                        >
+                          {CHOICES.map((value) => (
+                            <NativeSelectOption key={value} value={value}>
+                              {t(CHOICE_LABEL[value])}
+                            </NativeSelectOption>
+                          ))}
+                        </NativeSelect>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
         )}
         {dropped.length === 0 ? null : (
           <Text as="p" variant="sub" className="wrap-anywhere">
@@ -269,6 +313,6 @@ export function WorkspaceMcpTools({
           {t("workspaceMcp.toolRules.save")}
         </Button>
       </div>
-    </details>
+    </SettingsSection>
   );
 }

@@ -236,6 +236,10 @@ From the release after `v0.6.17`, the writer of each Slack message a turn is giv
 
 From the release after `v0.6.17`, session takeover is gone and `GET /v1/takeovers` has a new name. For what changes, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#세션-인수가-없어지는-릴리스).
 
+### Release that puts api first and removes server commands [#api를-먼저-올리고-서버-명령을-확인하는-릴리스]
+
+In the release after `v0.6.17`, web, the slack role, the conversation runtime and the workers must not run ahead of api. The server commands for work the console and the API can do are also gone, and model call records accumulate in PostgreSQL. For what to check before upgrading, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#api를-먼저-올리고-서버-명령을-확인하는-릴리스).
+
 ### Release that changes permission decisions [#권한-판정이-달라지는-릴리스]
 
 After `v0.6.16`, who sees usage and when a turn stops for someone who lost a right both change. The `v0.6.16` migrate Job adds the permission table, and a workspace with no saved assignments is judged by base roles. For the changed decisions, what to do before you upgrade, and how to check and undo, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#권한-판정이-달라지는-릴리스). For the upgrade commands, follow the [steps](#단계) above.

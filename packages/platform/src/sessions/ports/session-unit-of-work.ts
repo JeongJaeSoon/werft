@@ -63,6 +63,9 @@ export function inputLimitsOf(source: InputLimitsSource): InputLimits {
 // message would take retained content past the installation's limit.
 export type InputLimitRefusal = { outcome: "storage_exhausted" };
 
+/** The Slack channels a session is told of; null when which is not known. */
+export type ToldChannels = { channels: readonly string[] | null };
+
 /**
  * A task session's server part, written with the session: the
  * requester's message (its input is the one turn 1 takes), the agent's
@@ -156,9 +159,10 @@ export type AcceptSessionInput = {
   // A preview: the write refuses it unless the requester, a person, still
   // manages the release's agent over the locked rows.
   preview?: true;
-  // It is told of channels other than its own: no guest ever sees it. A fork
-  // takes its source's word for it, whatever is said here.
-  closedToGuests?: true;
+  // It is told of channels other than its own: no guest ever sees it, and
+  // what it says in Slack is held to those channels' readers. A fork takes its
+  // source's word for it, whatever is said here.
+  closedToGuests?: ToldChannels;
   // The session's own waits, kept as given: a request takes the lower of
   // them and the installation's when it is raised.
   permissionWait?: PermissionWaitRequest;
@@ -182,8 +186,6 @@ export type AcceptSessionResult =
   | { outcome: "accepted" | "replayed"; response: CreateSessionResponse }
   | { outcome: "conflict" | "unsupported" }
   | { outcome: "actor_inactive" }
-  /** Outside the agent while axis A is not `use`, judged in the write. */
-  | { outcome: "agent_use_refused" }
   /** The agent is private and the requester is not among those who use it. */
   | { outcome: "agent_private" }
   | { outcome: "caller_limited"; dimension: CallerLimitDimension }
@@ -468,14 +470,14 @@ export interface SessionReader {
   // null when the receipt does not exist or belongs to another owner.
   getReceipt(ownerId: string, receiptId: string): Promise<ReceiptRead | null>;
   /**
-   * Which of these agents and releases `viewer` may not use: the ids
+   * Which of these agents and releases `viewer` is not told of: the ids
    * given that name such an agent or a release of one, and, when `sessionId`
    * is given, that session's own agent and release when it is one. An id of
    * no agent is not hidden; there is nothing to hide.
    */
   hiddenAgentRefs(
     ownerId: string,
-    viewer: SessionViewerIdentity,
+    viewer: SessionViewerIdentity & Pick<SessionViewer, "guest">,
     refs: {
       agentIds: readonly string[];
       releaseIds: readonly string[];

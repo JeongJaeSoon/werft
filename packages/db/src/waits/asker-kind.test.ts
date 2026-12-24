@@ -37,6 +37,7 @@ const {
   linkedAccounts,
   memberships,
   queueMessages,
+  sessions,
   slackInstallations,
   slackPeopleKinds,
   turns,
@@ -283,6 +284,20 @@ describe("when the woken turn is handed out", () => {
     expect(await endOf(id)).toBe("asker_gone");
   });
 });
+
+test.each(["guest", "external", "member"] as const)(
+  "[보안] a woken turn of a session told of other channels, its asker %s by the time it is handed out",
+  async (now) => {
+    await admitGuests(true);
+    await db.update(sessions).set({ closedToGuests: true });
+    await happened("member");
+    expect((await wake()).woken).toBe(1);
+    await slackSays(now);
+    const input = await handOut();
+    expect(input === null).toBe(now !== "member");
+    expect((await wokenTurn()).status === "cancelled").toBe(now !== "member");
+  },
+);
 
 test("a guest's wait is not read any more once guests may not ask", async () => {
   await admitGuests(true);

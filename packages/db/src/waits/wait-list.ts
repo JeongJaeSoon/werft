@@ -13,7 +13,10 @@ import type {
   WaitListStore,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import {
+  agentNamedInSession,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -84,6 +87,18 @@ function inScope(db: Database, scope: WaitListScope): SQL {
       ...(scope.agentId === null
         ? []
         : [sql`w.agent_id = ${scope.agentId}::uuid`]),
+      // A filter by an agent the reader is not told of finds what one by no
+      // agent does. A session's own waits are read with the session.
+      ...(scope.agentId === null || scope.sessionId !== null
+        ? []
+        : [
+            agentNamedInSession(
+              db,
+              scope.workspaceId,
+              scope.viewer,
+              scope.agentId,
+            ),
+          ]),
       ...(scope.askedBy === null
         ? []
         : [sql`w.asked_by_kind = 'user' AND w.asked_by_id = ${scope.askedBy}`]),

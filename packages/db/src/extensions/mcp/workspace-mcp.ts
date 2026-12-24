@@ -33,6 +33,7 @@ import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import { mcpAddressInReceipt } from "./receipt-addresses.ts";
+import { agentsUsingWorkspaceMcp } from "./workspace-mcp-agents.ts";
 import {
   acceptedOf,
   connectionOf,
@@ -390,6 +391,10 @@ export function createPostgresWorkspaceMcpStore(
   return {
     list: (workspaceId, subject = WORKSPACE_MCP_WORKSPACE) =>
       readRecords(db, workspaceId, null, workspaceMcpSubjectRef(subject)),
+
+    agentsUsing: (workspaceId, userId) =>
+      agentsUsingWorkspaceMcp(db, workspaceId, userId),
+
     get: (workspaceId, serverId, subject = WORKSPACE_MCP_WORKSPACE) =>
       readRecord(db, workspaceId, serverId, workspaceMcpSubjectRef(subject)),
 

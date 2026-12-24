@@ -71,14 +71,12 @@ const routes = (
   [`GET ${LIST}`]: () => json(200, { items }),
 });
 
-/** The server's row with its tool access opened. */
+/** The tool access on the page the server's name opens. */
 async function opened() {
-  const list = await screen.findByRole("list", { name: "워크스페이스 서버" });
-  const row = within(list)
-    .getAllByRole("listitem")
-    .find((item) => item.textContent?.includes("wiki")) as HTMLElement;
+  const list = await screen.findByRole("table", { name: "워크스페이스 서버" });
   const user = await setupUser();
-  await user.click(within(row).getByText("도구 권한"));
+  await user.click(within(list).getByRole("link", { name: "wiki" }));
+  const row = await screen.findByRole("region", { name: "도구 권한" });
   return { row, user };
 }
 
@@ -104,10 +102,15 @@ describe("워크스페이스 MCP 도구 권한", () => {
   test("each tool shows what the server says apart from the admin's word", async () => {
     renderAt(PAGE, routes([server()]));
     const { row } = await opened();
-    const tools = within(row).getByRole("list", { name: "wiki의 도구" });
-    const [search, edit] = within(tools).getAllByRole("listitem");
-    expect(search?.textContent).toContain("서버 표시: 읽기");
-    expect(edit?.textContent).toContain("서버 표시: 쓰기");
+    const tools = within(row).getByRole("table", { name: "wiki의 도구" });
+    expect(
+      within(tools)
+        .getAllByRole("columnheader")
+        .map((head) => head.textContent),
+    ).toEqual(["도구", "서버 표시", "지금", "관리자 값"]);
+    const [, search, edit] = within(tools).getAllByRole("row");
+    expect(search?.textContent).toContain("searchFinds pages읽기허용됨");
+    expect(edit?.textContent).toContain("edit_page쓰기허용됨");
     expect(
       (within(row).getByLabelText("edit_page 관리자 값") as HTMLSelectElement)
         .value,
@@ -364,22 +367,13 @@ describe("워크스페이스 MCP 도구 권한", () => {
     );
   });
 
-  test("a server sessions can list, or one from before, says nothing of it", async () => {
-    renderAt(
-      PAGE,
-      routes([
-        server({ tools_unlistable: null }),
-        server({
-          id: "3f2b1c4d-0000-4000-8000-000000000002",
-          name: "notes",
-          tools_unlistable: undefined,
-        }),
-      ]),
-    );
+  test.each([
+    ["can list", null],
+    ["from before", undefined],
+  ])("a server sessions %s says nothing of it", async (_, tools_unlistable) => {
+    renderAt(PAGE, routes([server({ tools_unlistable })]));
     const { row } = await opened();
-    const list = await screen.findByRole("list", { name: "워크스페이스 서버" });
     expect(row.textContent).not.toContain("세션이 이 서버의 도구 목록을");
-    expect(list.textContent).not.toContain("세션이 이 서버의 도구 목록을");
   });
 
   test("each tool says whether agents may call it", async () => {
@@ -407,8 +401,8 @@ describe("워크스페이스 MCP 도구 권한", () => {
       ]),
     );
     const { row } = await opened();
-    const tools = within(row).getByRole("list", { name: "wiki의 도구" });
-    const [search, edit] = within(tools).getAllByRole("listitem");
+    const tools = within(row).getByRole("table", { name: "wiki의 도구" });
+    const [, search, edit] = within(tools).getAllByRole("row");
     expect(search?.textContent).toContain("허용됨");
     expect(search?.textContent).not.toContain("차단됨");
     expect(edit?.textContent).toContain("차단됨");

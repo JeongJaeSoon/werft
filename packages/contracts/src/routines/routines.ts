@@ -71,6 +71,13 @@ export type RoutineSkipReason =
   | "source_unreadable"
   | "awaited_input";
 
+/**
+ * Why a run did not run through, as its record is read: a stored reason, or
+ * `source_deleted`, a look-around run closed because a message it rests on
+ * was deleted.
+ */
+export type RoutineRunReason = RoutineSkipReason | "source_deleted";
+
 /** Why a routine's instructions wait for a member to save them. */
 export type RoutineHold = Extract<
   RoutineSkipReason,

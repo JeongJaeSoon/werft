@@ -1,3 +1,4 @@
+import type { AcceptSessionInput } from "@werft-ai/platform";
 import { type Column, type GetColumnData, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { sessions, type turns } from "../schema.ts";
@@ -102,6 +103,31 @@ export const linkedSessionNarrowed = condition(
     WHERE nsh.session_id = l.session_id
       AND nsh.scope NOT IN ('workspace', 'private_channel'))`,
 );
+
+/** The columns a new session keeps of the channels it is told of. */
+export const toldColumns = (told: AcceptSessionInput["closedToGuests"]) => ({
+  closedToGuests: told !== undefined,
+  toldChannelIds: told?.channels?.slice() ?? null,
+});
+
+/**
+ * Whether the sessions row `session` was told of channels other than its own.
+ * Which is in `told_channel_ids`, null when that is not known.
+ */
+export const toldSession = (session: SQL) =>
+  condition(sql`${session}.closed_to_guests
+    AND ${session}.told_channel_ids IS DISTINCT FROM '{}'`);
+
+/** An outbox row as the statements that judge a send name it. */
+export type OutboxRowName = "c" | "st" | '"slack_outbox"';
+
+/**
+ * FROM and WHERE of row `row`'s session, `ts`, while it was told of a channel
+ * other than the one the row goes to: who reads there read what was said there.
+ */
+export const fromToldSession = (row: OutboxRowName) =>
+  sql`FROM sessions ts WHERE ts.id = ${sql.raw(row)}.session_id AND ts.closed_to_guests
+    AND (ts.told_channel_ids <@ ARRAY[${sql.raw(row)}.channel_id]) IS NOT TRUE`;
 
 /** `privateSession` of one session; under its row's lock no share changes. */
 export async function sessionIsPrivate(

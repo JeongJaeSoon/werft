@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   AUTHOR_CONNECTION,
+  apiError,
   GITHUB_SETTINGS,
   githubConnection,
   githubInstallation,
@@ -126,12 +127,103 @@ const routes = (
   ...extra,
 });
 
+const usedTable = () =>
+  screen.findByRole("table", { name: "에이전트가 쓰는 저장소" });
+
 async function openSheet() {
   const user = await setupUser();
   await user.click(await screen.findByRole("button", { name: "저장소 관리" }));
   const sheet = await screen.findByRole("dialog", { name: "저장소" });
   return { user, sheet };
 }
+
+describe("GitHub 연결 › 에이전트가 쓰는 저장소", () => {
+  const withCatalog = (catalog: object[]) =>
+    routes({
+      [`GET ${LIST}`]: () => json(200, { ...page(77, 1), catalog }),
+    });
+  const agent = (n: number) => ({ id: crypto.randomUUID(), name: `봇 ${n}` });
+
+  test("repositories list the agents using them and the last use", async () => {
+    const [first, second, third] = [agent(1), agent(2), agent(3)];
+    renderAt(
+      PATH,
+      withCatalog([
+        catalogRow({
+          agents: [first, second, third],
+          last_used_at: "2026-11-02T00:00:00.000Z",
+        }),
+        catalogRow({
+          id: "idle",
+          full_name: "acme/idle",
+          agents: [],
+          last_used_at: null,
+        }),
+      ]),
+    );
+    const [, used, idle] = within(await usedTable()).getAllByRole("row");
+    const cells = (row: HTMLElement | undefined) =>
+      Array.from(row?.children ?? []) as HTMLElement[];
+    expect(
+      within(cells(used)[1] as HTMLElement)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([
+      ["봇 1", `/agents/${first?.id}`],
+      ["봇 2", `/agents/${second?.id}`],
+    ]);
+    expect(cells(used)[1]?.textContent).toContain("외 1개");
+    expect(cells(used)[2]?.querySelector("time")?.dateTime).toBe(
+      "2026-11-02T00:00:00.000Z",
+    );
+    expect(
+      cells(idle)
+        .slice(1)
+        .map((cell) => cell.textContent),
+    ).toEqual(["없음", "없음"]);
+    // The line a phone shows instead of the hidden cells.
+    expect(idle?.querySelector("[data-slot=table-summary]")?.textContent).toBe(
+      "없음·마지막 사용 없음",
+    );
+  });
+
+  test("옛 서버가 보내지 않은 값은 없음이라고 하지 않는다", async () => {
+    renderAt(PATH, withCatalog([catalogRow({})]));
+    const [, row] = within(await usedTable()).getAllByRole("row");
+    expect(Array.from(row?.children ?? [], (cell) => cell.textContent)).toEqual(
+      ["acme/api", "", ""],
+    );
+  });
+
+  test("고른 저장소가 없으면 그렇다고 말한다", async () => {
+    renderAt(PATH, withCatalog([]));
+    expect(
+      await screen.findByText("에이전트가 고른 저장소가 없습니다."),
+    ).toBeDefined();
+  });
+
+  test("읽지 못하면 다시 읽을 수 있고, 고를 설치가 없으면 까닭을 말한다", async () => {
+    let answer = () => apiError(409, "INSTALLATION_SUSPENDED", "suspended");
+    renderAt(PATH, routes({ [`GET ${LIST}`]: () => answer() }));
+    const user = await setupUser();
+    const area = await screen.findByRole("region", {
+      name: "에이전트가 쓰는 저장소",
+    });
+    const retry = await within(area).findByRole("button", {
+      name: "다시 시도",
+    });
+    answer = () =>
+      apiError(400, "BAD_REQUEST", "choose", false, {
+        reason_code: "installation_required",
+      });
+    await user.click(retry);
+    expect(
+      await within(area).findByText(
+        "App이 아직 어디에도 설치되지 않았습니다. GitHub에서 App을 설치하세요.",
+      ),
+    ).toBeDefined();
+  });
+});
 
 describe("GitHub 연결 › 저장소 시트", () => {
   test("설치의 저장소를 한 쪽씩 읽고, 설치를 바꾸면 첫 쪽부터 읽는다", async () => {
@@ -292,9 +384,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
           : json(200, page(Number(id), 1));
       },
     });
-    expect(
-      await screen.findByText("에이전트가 고른 저장소 2개 · 설치 밖 1개"),
-    ).toBeDefined();
+    await usedTable();
     const { sheet } = await openSheet();
     expect(
       await within(sheet).findByRole("table", {
@@ -332,9 +422,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
       ...routes(),
       [`GET ${GITHUB_SETTINGS}`]: () => json(200, authorsGone),
     });
-    expect(
-      await screen.findByText("에이전트가 고른 저장소 2개 · 설치 밖 1개"),
-    ).toBeDefined();
+    await usedTable();
     const searches = api.calls
       .filter((call) => call.method === "GET" && call.path === LIST)
       .map((call) => call.search);
@@ -345,9 +433,7 @@ describe("GitHub 연결 › 저장소 시트", () => {
 
   test("설치 밖 저장소는 따로 모여 남는다", async () => {
     renderAt(PATH, routes());
-    expect(
-      await screen.findByText("에이전트가 고른 저장소 2개 · 설치 밖 1개"),
-    ).toBeDefined();
+    await usedTable();
     const { sheet } = await openSheet();
     const outside = await within(sheet).findByRole("table", {
       name: "설치 밖 저장소",

@@ -475,11 +475,10 @@ if [ "$KIND_MODEL" != none ] && [ "$status" = 0 ]; then
   # The execution settings, as the owner: an unowned workspace, and a
   # stopped session's, is reclaimed on the next pass, as smoke.sh's reclaim
   # step needs within 180 s, where the product waits an hour and a day. On
-  # the real model a session spends a dollar at most and a turn runs ten
-  # minutes before it goes on in a new one.
+  # the real model a session spends a dollar at most.
   settings='"workspace_gc_min_age_sec":0,"workspace_stopped_ttl_sec":0'
   [ "$KIND_MODEL" != real ] ||
-    settings+=',"session_cost_limit_usd":1,"max_turn_seconds":600'
+    settings+=',"session_cost_limit_usd":1'
   if [ "$status" = 0 ]; then
     # shellcheck source=../../scripts/lib/scheduler-pass.sh
     . "$root/scripts/lib/scheduler-pass.sh"

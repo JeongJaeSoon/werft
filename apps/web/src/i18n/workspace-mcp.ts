@@ -34,7 +34,16 @@ export const workspaceMcpKo = {
   "workspaceMcp.leftOut.session_full":
     "서버를 2 MiB까지 차례대로 싣는데, 이 서버 앞에서 가득 차 이번 세션에는 빠집니다.",
   "workspaceMcp.toolsReadAt": "{at}에 읽음",
-  "workspaceMcp.namespace": "도구 이름 {namespace}",
+  "workspaceMcp.leftOut.short": "세션에서 빠짐",
+  "workspaceMcp.column.server": "서버",
+  "workspaceMcp.column.state": "상태",
+  "workspaceMcp.column.auth": "로그인 방식",
+  "workspaceMcp.column.tools": "도구",
+  "workspaceMcp.notFound": "이 서버를 찾을 수 없습니다.",
+  "workspaceMcp.connection": "연결",
+  "workspaceMcp.toolNames": "도구 이름",
+  "workspaceMcp.how": "연결 방법",
+  "workspaceMcp.change": "변경",
   "workspaceMcp.actingAs.title": "이 계정으로 동작함",
   "workspaceMcp.actingAs.noneTitle": "자격 없이 호출함",
   "workspaceMcp.actingAs.oauth":
@@ -59,9 +68,9 @@ export const workspaceMcpKo = {
   "workspaceMcp.disconnectFor": "{name} 연결 끊기",
   "workspaceMcp.disconnectTitle": "{name} 연결 끊기",
   "workspaceMcp.disconnectConsequence":
-    "저장한 token을 지우고 인가 서버에 철회를 요청합니다. 이 서버를 쓰는 에이전트의 다음 호출은 거절됩니다. 다시 쓰려면 다시 연결하세요.",
+    "저장한 token을 지우고 인가 서버에 철회를 요청합니다. 워크스페이스 연결로 나가는 에이전트의 호출은 다음부터 거절됩니다. 에이전트 계정이나 연동 계정으로 나가는 호출은 그대로입니다. 다시 쓰려면 다시 연결하세요.",
   "workspaceMcp.disconnectTokenConsequence":
-    "저장한 token을 Werft에서 지웁니다. 그 서비스에서는 token이 계속 유효하니, 더 쓰지 않으면 거기에서 폐기하세요. 이 서버를 쓰는 에이전트의 다음 호출은 거절됩니다. 다시 쓰려면 다시 연결하세요.",
+    "저장한 token을 Werft에서 지웁니다. 그 서비스에서는 token이 계속 유효하니, 더 쓰지 않으면 거기에서 폐기하세요. 워크스페이스 연결로 나가는 에이전트의 호출은 다음부터 거절됩니다. 에이전트 계정이나 연동 계정으로 나가는 호출은 그대로입니다. 다시 쓰려면 다시 연결하세요.",
   "workspaceMcp.disconnected": "{name}의 연결을 끊었습니다.",
   "workspaceMcp.disconnectedNotRevoked":
     "{name}의 연결을 끊었습니다. 인가 서버가 token 철회를 받아들이지 않았으니, 그 서비스의 연결된 앱 설정에서 권한을 직접 지우세요.",
@@ -83,7 +92,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.useOauth": "OAuth로 바꾸기",
   "workspaceMcp.useOauthFor": "{name}을(를) OAuth로 바꾸기",
   "workspaceMcp.accepted": "받는 방식",
-  "workspaceMcp.acceptedFor": "{name}이(가) 받는 방식",
+  "workspaceMcp.acceptedFor": "{name}이(가) 받는 방식 변경",
   "workspaceMcp.accepted.title": "{name}이(가) 받는 인증 방식",
   "workspaceMcp.accepted.body":
     "이 서버에 연결할 때 쓸 수 있는 방식을 고릅니다. 방식을 빼면 그 방식으로 붙은 연결이 모두 끊깁니다.",
@@ -93,7 +102,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.accepted.saved": "{name}이(가) 받는 방식을 바꿨습니다.",
   "workspaceMcp.accepted.unchanged": "{name}이(가) 받는 방식은 그대로입니다.",
   "workspaceMcp.layers": "연결 단위",
-  "workspaceMcp.layersFor": "{name}의 연결 단위",
+  "workspaceMcp.layersFor": "{name}의 연결 단위 변경",
   "workspaceMcp.layers.title": "{name}이(가) 받는 연결 단위",
   "workspaceMcp.layers.body":
     "이 서버의 연결을 누구의 것으로 둘 수 있는지 고릅니다. 단위를 끄면 그 단위의 연결이 모두 끊기고 저장한 비밀값이 지워집니다.",
@@ -248,8 +257,11 @@ export const workspaceMcpKo = {
   "workspaceMcp.toolRules.option.allow_all": "모두 허용",
   "workspaceMcp.toolRules.trust":
     "읽기 허용은 서버가 알린 readOnlyHint를 그대로 믿습니다. 서버가 쓰기 도구를 읽기로 알리면 그 도구도 허용됩니다. 믿지 못하는 서버는 도구별로 막거나 서버를 끄세요.",
-  "workspaceMcp.toolRules.hint.read": "서버 표시: 읽기",
-  "workspaceMcp.toolRules.hint.write": "서버 표시: 쓰기",
+  "workspaceMcp.toolRules.column.hint": "서버 표시",
+  "workspaceMcp.toolRules.column.now": "지금",
+  "workspaceMcp.toolRules.column.choice": "관리자 값",
+  "workspaceMcp.toolRules.hint.read": "읽기",
+  "workspaceMcp.toolRules.hint.write": "쓰기",
   "workspaceMcp.toolRules.allowed": "허용됨",
   "workspaceMcp.toolRules.blocked": "차단됨",
   "workspaceMcp.toolRules.choiceFor": "{name} 관리자 값",
@@ -386,7 +398,16 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.leftOut.session_full":
     "Servers ride in order up to 2 MiB, and the servers before this one filled it, so it is left out of this session.",
   "workspaceMcp.toolsReadAt": "read {at}",
-  "workspaceMcp.namespace": "Tool names {namespace}",
+  "workspaceMcp.leftOut.short": "Left out of sessions",
+  "workspaceMcp.column.server": "Server",
+  "workspaceMcp.column.state": "Status",
+  "workspaceMcp.column.auth": "Sign-in type",
+  "workspaceMcp.column.tools": "Tools",
+  "workspaceMcp.notFound": "This server was not found.",
+  "workspaceMcp.connection": "Connection",
+  "workspaceMcp.toolNames": "Tool names",
+  "workspaceMcp.how": "How it connects",
+  "workspaceMcp.change": "Change",
   "workspaceMcp.actingAs.title": "Runs as this account",
   "workspaceMcp.actingAs.noneTitle": "Called without a credential",
   "workspaceMcp.actingAs.oauth":
@@ -411,9 +432,9 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.disconnectFor": "Disconnect {name}",
   "workspaceMcp.disconnectTitle": "Disconnect {name}",
   "workspaceMcp.disconnectConsequence":
-    "Deletes the stored tokens and asks the authorization server to revoke them. Agents using this server are refused at their next call. Connect again to use it.",
+    "Deletes the stored tokens and asks the authorization server to revoke them. Agents' calls on the workspace connection are refused from the next one. Calls on an agent's account or a linked account go on as before. Connect again to use it.",
   "workspaceMcp.disconnectTokenConsequence":
-    "Deletes the stored token from Werft. The token stays valid at that service, so revoke it there if you no longer need it. Agents using this server are refused at their next call. Connect again to use it.",
+    "Deletes the stored token from Werft. The token stays valid at that service, so revoke it there if you no longer need it. Agents' calls on the workspace connection are refused from the next one. Calls on an agent's account or a linked account go on as before. Connect again to use it.",
   "workspaceMcp.disconnected": "Disconnected {name}.",
   "workspaceMcp.disconnectedNotRevoked":
     "Disconnected {name}. The authorization server did not accept the revocation; remove the access in that service's connected apps.",
@@ -435,7 +456,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.useOauth": "Switch to OAuth",
   "workspaceMcp.useOauthFor": "Switch {name} to OAuth",
   "workspaceMcp.accepted": "Sign-in methods",
-  "workspaceMcp.acceptedFor": "Sign-in methods of {name}",
+  "workspaceMcp.acceptedFor": "Change the sign-in methods of {name}",
   "workspaceMcp.accepted.title": "Sign-in methods {name} takes",
   "workspaceMcp.accepted.body":
     "Choose the methods a connection to this server may use. Taking a method out disconnects every connection made with it.",
@@ -446,7 +467,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.accepted.unchanged":
     "The sign-in methods {name} takes are unchanged.",
   "workspaceMcp.layers": "Connection levels",
-  "workspaceMcp.layersFor": "Connection levels of {name}",
+  "workspaceMcp.layersFor": "Change the connection levels of {name}",
   "workspaceMcp.layers.title": "Connection levels {name} takes",
   "workspaceMcp.layers.body":
     "Choose whose connections this server may have. Turning a level off disconnects every connection at it and deletes its stored secrets.",
@@ -602,8 +623,11 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.option.allow_all": "Allow all",
   "workspaceMcp.toolRules.trust":
     "Read allowance trusts the readOnlyHint the server reports: a write tool the server reports as read-only is allowed too. For a server you do not trust, block tools one by one or turn the server off.",
-  "workspaceMcp.toolRules.hint.read": "Server says: read",
-  "workspaceMcp.toolRules.hint.write": "Server says: write",
+  "workspaceMcp.toolRules.column.hint": "Server says",
+  "workspaceMcp.toolRules.column.now": "Now",
+  "workspaceMcp.toolRules.column.choice": "Admin setting",
+  "workspaceMcp.toolRules.hint.read": "Read",
+  "workspaceMcp.toolRules.hint.write": "Write",
   "workspaceMcp.toolRules.allowed": "Allowed",
   "workspaceMcp.toolRules.blocked": "Blocked",
   "workspaceMcp.toolRules.choiceFor": "Admin setting for {name}",
@@ -746,7 +770,16 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.leftOut.session_full":
     "サーバーは 2 MiB まで順に載せます。このサーバーより前で埋まったため、今回のセッションには載りません。",
   "workspaceMcp.toolsReadAt": "{at} に読み込み",
-  "workspaceMcp.namespace": "ツール名 {namespace}",
+  "workspaceMcp.leftOut.short": "セッションに載らない",
+  "workspaceMcp.column.server": "サーバー",
+  "workspaceMcp.column.state": "状態",
+  "workspaceMcp.column.auth": "認証方式",
+  "workspaceMcp.column.tools": "ツール",
+  "workspaceMcp.notFound": "このサーバーは見つかりません。",
+  "workspaceMcp.connection": "接続",
+  "workspaceMcp.toolNames": "ツール名",
+  "workspaceMcp.how": "接続方法",
+  "workspaceMcp.change": "変更",
   "workspaceMcp.actingAs.title": "このアカウントで動作",
   "workspaceMcp.actingAs.noneTitle": "資格情報なしで呼び出し",
   "workspaceMcp.actingAs.oauth":
@@ -771,9 +804,9 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.disconnectFor": "{name} の接続を切る",
   "workspaceMcp.disconnectTitle": "{name} の接続を切る",
   "workspaceMcp.disconnectConsequence":
-    "保存した token を削除し、認可サーバーに失効を依頼します。このサーバーを使うエージェントの次の呼び出しは拒否されます。使うには再接続してください。",
+    "保存した token を削除し、認可サーバーに失効を依頼します。ワークスペースの接続を使うエージェントの呼び出しは、次から拒否されます。エージェントのアカウントや連携アカウントでの呼び出しはそのままです。使うには再接続してください。",
   "workspaceMcp.disconnectTokenConsequence":
-    "保存した token を Werft から削除します。そのサービスでは token が有効なままなので、もう使わない場合はそちらで失効させてください。このサーバーを使うエージェントの次の呼び出しは拒否されます。使うには再接続してください。",
+    "保存した token を Werft から削除します。そのサービスでは token が有効なままなので、もう使わない場合はそちらで失効させてください。ワークスペースの接続を使うエージェントの呼び出しは、次から拒否されます。エージェントのアカウントや連携アカウントでの呼び出しはそのままです。使うには再接続してください。",
   "workspaceMcp.disconnected": "{name} の接続を切りました。",
   "workspaceMcp.disconnectedNotRevoked":
     "{name} の接続を切りました。認可サーバーが token の失効を受け付けなかったため、そのサービスの連携アプリ設定で権限を直接削除してください。",
@@ -796,7 +829,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.useOauth": "OAuth に切り替え",
   "workspaceMcp.useOauthFor": "{name} を OAuth に切り替え",
   "workspaceMcp.accepted": "受け付ける方式",
-  "workspaceMcp.acceptedFor": "{name} が受け付ける方式",
+  "workspaceMcp.acceptedFor": "{name} が受け付ける方式を変更",
   "workspaceMcp.accepted.title": "{name} が受け付ける認証方式",
   "workspaceMcp.accepted.body":
     "このサーバーへの接続に使える方式を選びます。方式を外すと、その方式で接続したものはすべて切断されます。",
@@ -807,7 +840,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.accepted.unchanged":
     "{name} が受け付ける方式は変わっていません。",
   "workspaceMcp.layers": "接続の単位",
-  "workspaceMcp.layersFor": "{name} の接続の単位",
+  "workspaceMcp.layersFor": "{name} の接続の単位を変更",
   "workspaceMcp.layers.title": "{name} が受け付ける接続の単位",
   "workspaceMcp.layers.body":
     "このサーバーの接続を誰のものとして置けるかを選びます。単位をオフにすると、その単位の接続はすべて切断され、保存したシークレットは削除されます。",
@@ -965,8 +998,11 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.option.allow_all": "すべて許可",
   "workspaceMcp.toolRules.trust":
     "読み取りの許可はサーバーが申告する readOnlyHint をそのまま信頼します。サーバーが書き込みツールを読み取りと申告すると、そのツールも許可されます。信頼できないサーバーは、ツールごとにブロックするかサーバーをオフにしてください。",
-  "workspaceMcp.toolRules.hint.read": "サーバー申告: 読み取り",
-  "workspaceMcp.toolRules.hint.write": "サーバー申告: 書き込み",
+  "workspaceMcp.toolRules.column.hint": "サーバー申告",
+  "workspaceMcp.toolRules.column.now": "現在",
+  "workspaceMcp.toolRules.column.choice": "管理者の設定",
+  "workspaceMcp.toolRules.hint.read": "読み取り",
+  "workspaceMcp.toolRules.hint.write": "書き込み",
   "workspaceMcp.toolRules.allowed": "許可",
   "workspaceMcp.toolRules.blocked": "ブロック",
   "workspaceMcp.toolRules.choiceFor": "{name} の管理者の設定",

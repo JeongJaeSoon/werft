@@ -353,6 +353,7 @@ describe("who each settings screen opens for", () => {
     everyone(`${SETTINGS}/integrations/slack`),
     everyone(`${SETTINGS}/integrations/github`),
     refused(`${SETTINGS}/mcp-servers`),
+    refused(`${SETTINGS}/mcp-servers/${crypto.randomUUID()}`),
     everyone(`${SETTINGS}/skills`),
     refused(`${SETTINGS}/model-connections`),
     refused(`${SETTINGS}/limits`),

@@ -6,6 +6,7 @@ import {
   WERFT_MCP_SERVER,
 } from "../agents/builtin-mcp.ts";
 import { workspaceMcpLeftOutReasonSchema } from "../agents/session-extensions.ts";
+import { usingAgentSchema } from "../agents/using-agent.ts";
 import {
   receiptIdSchema,
   timestampSchema,
@@ -305,7 +306,16 @@ export type WorkspaceMcpServer = z.infer<typeof workspaceMcpServerSchema>;
 
 export const workspaceMcpServerListSchema = z
   .object({
-    items: z.array(workspaceMcpServerSchema),
+    items: z.array(
+      workspaceMcpServerSchema
+        .extend({
+          agents: z.array(usingAgentSchema).optional().meta({
+            description:
+              "The agents it is on for that the caller can see, by name.",
+          }),
+        })
+        .strict(),
+    ),
   })
   .strict();
 export type WorkspaceMcpServerList = z.infer<
@@ -472,7 +482,6 @@ export const personalMcpConnectionSchema = z
   .object({
     server_id: workspaceMcpServerIdSchema,
     name: mcpServerIdSchema,
-    url: z.string(),
     /** The kinds of sign-in the server takes; the person picks one. */
     accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema),
     connection: z

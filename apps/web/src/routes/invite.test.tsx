@@ -207,7 +207,7 @@ describe("쓸 수 없는 초대", () => {
     });
     const user = await accept();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("만료됐거나 회수된 초대입니다");
+    expect(alert.textContent).toContain("만료됐거나 거둔 초대입니다");
     expect(alert.textContent).toContain("새 링크를 요청하세요");
     expect(screen.queryByRole("button", { name: "초대 수락" })).toBeNull();
     await user.click(screen.getByRole("link", { name: "로그인 화면으로" }));
@@ -902,7 +902,7 @@ describe("공급자 가입의 잠금은 화면이 아니라 앱이 쥔다", () =
 describe("공급자 가입의 콜백", () => {
   const CALLBACK = "/auth/callback/0d6a3f1c-2b7e-4c58-9a1d-6e5f4a3b2c1d";
   const REFUSED =
-    "가입하지 못했습니다 — 받은 초대 링크를 다시 열어 처음부터 시도하세요. 계속 안 되면 초대가 회수됐거나 만료됐을 수 있으니 초대한 사람에게 문의하세요.";
+    "가입하지 못했습니다 — 받은 초대 링크를 다시 열어 처음부터 시도하세요. 계속 안 되면 초대를 거뒀거나 초대가 만료됐을 수 있으니 초대한 사람에게 문의하세요.";
   const notAccepted = {
     "POST /v1/auth/oidc/callback": () =>
       apiError(401, "UNAUTHORIZED", "Sign-in was not accepted"),
