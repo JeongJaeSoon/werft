@@ -27,7 +27,10 @@ import {
   createSlackThreadReader,
 } from "../wiring/chat-slack.ts";
 import { createApiApp } from "./app.ts";
-import { conversationConsoleRoutes } from "./conversation-console.ts";
+import {
+  consolePostTexts,
+  conversationConsoleRoutes,
+} from "./conversation-console.ts";
 
 // The primary owner's audit read of what guests, people of other companies
 // and people of a shared channel wrote, through the console's routes with the
@@ -286,10 +289,12 @@ beforeAll(async () => {
       authorization,
       agents: { get: async () => ({ id: agentId }) as never },
       catalog: testCatalog(),
-      threads: createSlackThreadReader(readerDeps),
-      auditThreads: createSlackAuditThreadReader(readerDeps),
+      postTexts: consolePostTexts({
+        threads: createSlackThreadReader(readerDeps),
+        auditThreads: createSlackAuditThreadReader(readerDeps),
+        logger,
+      }),
       stoppedWaits: {} as never,
-      logger,
     }),
   });
 }, 60_000);

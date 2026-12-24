@@ -724,7 +724,7 @@ const {
   welcome: slackWelcome,
   startChannels: slackStartChannels,
   threads: slackThreads,
-  auditThreads: slackAuditThreads,
+  postTexts: slackPostTexts,
 } = wireSlackBot({
   ...slackReads,
   bindings: surfaceBindingStore,
@@ -835,10 +835,8 @@ const conversationConsole = conversationConsoleRoutes({
   authorization,
   agents: agentStore,
   catalog,
-  threads: slackThreads,
-  auditThreads: slackAuditThreads,
+  postTexts: slackPostTexts,
   stoppedWaits,
-  logger,
 });
 const agentSettings = agentSettingRoutes({
   db,

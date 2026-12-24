@@ -50,6 +50,10 @@ import {
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
+import {
+  type ConsolePostTexts,
+  consolePostTexts,
+} from "../api/conversation-console.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
 import {
   agentSlackBotToken,
@@ -137,8 +141,8 @@ export interface SlackBotStage {
    * a routine made in a thread asks it whether the thread is there.
    */
   threads: ConversationThreadReader & RoutineThreadFinder;
-  /** For the primary owner's audit reads alone. */
-  auditThreads: AuditThreadReader;
+  /** The console's reads of Slack posts; only its audit half reads everyone's. */
+  postTexts: ConsolePostTexts;
 }
 
 export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
@@ -163,6 +167,10 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     guests: null,
     logger: deps.logger,
   });
+  const threads = {
+    ...wireSlackThreadReader(deps),
+    ...wireSlackRoutineThreads({ api, appStore, secrets }),
+  };
   return {
     api,
     join,
@@ -182,11 +190,12 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
         logger: deps.logger,
       }),
     },
-    threads: {
-      ...wireSlackThreadReader(deps),
-      ...wireSlackRoutineThreads({ api, appStore, secrets }),
-    },
-    auditThreads: wireSlackAuditThreadReader(deps),
+    threads,
+    postTexts: consolePostTexts({
+      threads,
+      auditThreads: wireSlackAuditThreadReader(deps),
+      logger: deps.logger,
+    }),
   };
 }
 
