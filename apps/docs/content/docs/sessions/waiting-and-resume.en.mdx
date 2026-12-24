@@ -240,6 +240,16 @@ To set a wait:
 
 A turn that carries the work on runs with the permissions of the person who first asked. Each time, the server checks again that this person can still give the agent work.
 
+### Wait in a Slack conversation [#thread-waits]
+
+Mention the agent in a channel thread and ask, for example, "tell me when CI finishes on this PR". It waits in that thread without opening a session. Once it happens, the agent goes on in the same thread. When something needs fixing, it starts a task or hands the work to one already open.
+
+- **Who can set one**: A member who linked their Werft account and mentions the agent. A turn a Slack bot started, or one from a message that did not mention the agent, cannot set one. A turn that a wait started can wait again.
+- **Where**: Threads of channels only your organization uses. It cannot wait in a channel shared with another organization, or where that could not be confirmed. In a direct message, hand the work over as a task: the task's session waits and carries on.
+- **What it reads**: Of a pull request in a repository connected to the agent, only the names and results of checks, the number, author and verdict of reviews, and whether it was merged. It reads no files and no text. For a repository the agent cannot read, it does not say whether the pull request exists.
+
+Each time it carries on, the server checks again whether another organization shares the channel, whether the person who asked still has access, and whether the agent can read the repository. If any of these fails, the wait ends and the thread is told why, once.
+
 ### When a wait stops or ends
 
 | Reason | To carry on |
@@ -255,6 +265,9 @@ A turn that carries the work on runs with the permissions of the person who firs
 | The turn that was pushing stopped or failed, so its push was canceled | Ask again |
 | Someone pressed **Turn off** | Ask again |
 | The session was started over | Press **Wait again** on the line where it started over |
+| A wait set in a thread: the channel is now shared with another organization | Ask again in a channel only your organization uses |
+| A wait set in a thread: the agent can no longer read the repository | Fix the agent's repository settings, then ask again |
+| A wait set in a thread: the message that asked was deleted, or the agent left the channel | Ask again |
 
 A turn stopped by the budget or the session limit does not count as a failure. However often that happens, the wait stays until its end date. If nothing was raised by then, it ends and says why.
 

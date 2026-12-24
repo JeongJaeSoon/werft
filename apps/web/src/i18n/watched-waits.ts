@@ -23,6 +23,9 @@ export const watchedWaitsKo = {
   "waits.end.cancelled_by_agent": "에이전트가 거둠",
   "waits.end.push_cancelled": "PR을 올리지 못함",
   "waits.end.place_gone": "세션이 닫힘",
+  "waits.end.place_gone.thread": "스레드에서 이어 갈 수 없음",
+  "waits.end.channel_shared": "채널을 다른 조직과 함께 쓰게 됨",
+  "waits.end.repository_gone": "저장소를 읽을 수 없음",
   "waits.end.asker_gone": "요청한 사람의 권한이 없어짐",
   "waits.end.needs_person": "구성원이 글을 쓰면 이어 감",
   "waits.end.restarted": "세션을 새로 시작함",
@@ -100,6 +103,12 @@ export const watchedWaitsKo = {
     "PR을 올리던 턴이 끝까지 돌지 못해 PR이 열리지 않았습니다. 이어 가려면 스레드에서 에이전트에게 말하세요.",
   "waits.next.done": "들어온 소식으로 이어서 일했고, 더 기다릴 것이 없습니다.",
   "waits.next.place_gone": "이어서 일할 세션이 닫혀 끝냈습니다.",
+  "waits.next.place_gone.thread":
+    "부탁한 글이 삭제됐거나 에이전트가 채널에서 빠져 끝냈습니다.",
+  "waits.next.channel_shared":
+    "채널을 다른 조직과 함께 쓰게 되어 끝냈고, 요청한 사람에게 알렸습니다. 우리 조직만 쓰는 채널에서 다시 부탁하면 새로 걸 수 있습니다.",
+  "waits.next.repository_gone":
+    "에이전트가 이 저장소를 더는 읽을 수 없어 끝냈고, 요청한 사람에게 알렸습니다. 에이전트의 저장소 설정을 확인한 뒤 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
   "waits.next.asker_gone":
     "요청한 사람이 이 에이전트나 세션을 더 쓸 수 없어 끝냈습니다. 쓸 수 있는 사람이 스레드에서 다시 부탁하면 새로 걸 수 있습니다.",
   "waits.off": "끄기",
@@ -135,6 +144,9 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.end.cancelled_by_agent": "Withdrawn by the agent",
   "waits.end.push_cancelled": "Never pushed",
   "waits.end.place_gone": "Session closed",
+  "waits.end.place_gone.thread": "Can't go on in its thread",
+  "waits.end.channel_shared": "Channel shared with another organization",
+  "waits.end.repository_gone": "Repository can't be read",
   "waits.end.asker_gone": "The person who asked lost access",
   "waits.end.needs_person": "Goes on once a member writes",
   "waits.end.restarted": "Session started over",
@@ -214,6 +226,12 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.next.done":
     "The agent went on with what came in, and there is nothing more to wait for.",
   "waits.next.place_gone": "It ended because its session was closed.",
+  "waits.next.place_gone.thread":
+    "It ended because the message that asked was deleted or the agent left the channel.",
+  "waits.next.channel_shared":
+    "It ended because the channel is now shared with another organization, and the person who asked was told. Ask again in a channel only your organization uses to set a new one.",
+  "waits.next.repository_gone":
+    "It ended because the agent can no longer read this repository, and the person who asked was told. Check the agent's repository settings, then ask again in the thread to set a new one.",
   "waits.next.asker_gone":
     "It ended because the person who asked can no longer use this agent or session. Someone who can may ask again in the thread to set a new one.",
   "waits.off": "Turn off",
@@ -249,6 +267,9 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.end.cancelled_by_agent": "エージェントが取り下げ",
   "waits.end.push_cancelled": "プッシュできなかった",
   "waits.end.place_gone": "セッションが閉じられた",
+  "waits.end.place_gone.thread": "スレッドで続けられない",
+  "waits.end.channel_shared": "チャンネルが他の組織と共有された",
+  "waits.end.repository_gone": "リポジトリを読めない",
   "waits.end.asker_gone": "依頼した人の権限がなくなった",
   "waits.end.needs_person": "メンバーが書き込むと続ける",
   "waits.end.restarted": "セッションをやり直した",
@@ -328,6 +349,12 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
     "届いた内容をもとに作業を続け、ほかに待つものはありません。",
   "waits.next.place_gone":
     "作業を続けるセッションが閉じられたため終了しました。",
+  "waits.next.place_gone.thread":
+    "依頼のメッセージが削除されたか、エージェントがチャンネルから外れたため終了しました。",
+  "waits.next.channel_shared":
+    "チャンネルを他の組織と共有するようになったため終了し、依頼した人に知らせました。自分の組織だけが使うチャンネルでもう一度頼むと、新しく設定できます。",
+  "waits.next.repository_gone":
+    "エージェントがこのリポジトリを読めなくなったため終了し、依頼した人に知らせました。エージェントのリポジトリ設定を確認してからスレッドでもう一度頼むと、新しく設定できます。",
   "waits.next.asker_gone":
     "依頼した人がこのエージェントまたはセッションを使えなくなったため終了しました。使える人がスレッドでもう一度頼むと、新しく設定できます。",
   "waits.off": "オフにする",

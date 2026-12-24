@@ -73,6 +73,8 @@ const END_LABEL = {
   cancelled_by_agent: "waits.end.cancelled_by_agent",
   push_cancelled: "waits.end.push_cancelled",
   place_gone: "waits.end.place_gone",
+  channel_shared: "waits.end.channel_shared",
+  repository_gone: "waits.end.repository_gone",
   asker_gone: "waits.end.asker_gone",
   needs_person: "waits.end.needs_person",
   restarted: "waits.end.restarted",
@@ -113,6 +115,8 @@ const NEXT_LABEL = {
   done: "waits.next.done",
   push_cancelled: "waits.next.push_cancelled",
   place_gone: "waits.next.place_gone",
+  channel_shared: "waits.next.channel_shared",
+  repository_gone: "waits.next.repository_gone",
   asker_gone: "waits.next.asker_gone",
   needs_person: "waits.next.needs_person",
   restarted: "waits.next.restarted",
@@ -209,13 +213,19 @@ export function WaitStatus({ wait }: { readonly wait: Wait }) {
   );
 }
 
+/** Whether it was armed in a thread, with no session, that it cannot go on in. */
+const threadGone = (wait: Wait) =>
+  wait.session_id === null && wait.end_reason === "place_gone";
+
 /** "12월 22일까지" while open; "12월 14일 · 기한이 지남" once ended. */
 export function WaitWhen({ wait }: { readonly wait: Wait }) {
   const { t, locale } = useI18n();
   if (wait.ended_at === null) {
     return t("waits.until", { date: dayOf(wait.expires_at, locale) });
   }
-  const reason = wait.end_reason && labelOf(END_LABEL, wait.end_reason);
+  const reason = threadGone(wait)
+    ? "waits.end.place_gone.thread"
+    : wait.end_reason && labelOf(END_LABEL, wait.end_reason);
   return [dayOf(wait.ended_at, locale), ...(reason ? [t(reason)] : [])].join(
     " · ",
   );
@@ -278,7 +288,9 @@ function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
     ? "waits.next.connection"
     : at === "expired"
       ? expiredKey(wait.target)
-      : at && labelOf(NEXT_LABEL, at);
+      : threadGone(wait)
+        ? "waits.next.place_gone.thread"
+        : at && labelOf(NEXT_LABEL, at);
   return key && t(key, { date: dayOf(wait.expires_at, locale) });
 }
 
@@ -393,7 +405,7 @@ export function WaitDetails({
                   <EventWhat event={event} />
                 </span>
                 <span>{resultOf(t, wait, event)}</span>
-                {event.state === "delivered" ? (
+                {event.state === "delivered" && wait.session_id !== null ? (
                   <Link asChild className="justify-self-end">
                     <RouterLink
                       to="/sessions/$id"
