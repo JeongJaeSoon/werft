@@ -99,6 +99,9 @@ async function drain(
         asked.push(turnId);
         return recheck(turnId);
       },
+      mayTell: async () => {
+        throw new Error("no row here is of a session told of a channel");
+      },
     },
     logger: { info: () => {}, warn: () => {} },
     consoleOrigin: null,

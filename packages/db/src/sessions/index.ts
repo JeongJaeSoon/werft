@@ -238,9 +238,11 @@ export {
 export {
   closedTaskReasonOf,
   fromSessions,
+  fromToldSession,
   joinSession,
   leftJoinSession,
   linkedSessionNarrowed,
+  type OutboxRowName,
   parentConversationOf,
   privateSession,
   type SessionRowName,
@@ -253,6 +255,7 @@ export {
   shareScopeOf,
   taskCloseReason,
   titleSources,
+  toldSession,
   workspaceOfSession,
 } from "./session-projections.ts";
 export {

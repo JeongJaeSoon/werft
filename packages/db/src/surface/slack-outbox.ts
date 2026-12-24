@@ -27,6 +27,7 @@ import type {
   SurfaceOutboxPostedAs,
   SurfaceOutboxStore,
   SurfacePendingPrompt,
+  SurfaceToldPlace,
   SurfaceUnansweredTurn,
   SurfaceUnpostedInstruction,
   SurfaceWorkReportDue,
@@ -41,6 +42,7 @@ import {
   SURFACE_RATE_LIMITED_CODE,
   SURFACE_REACTION_MAX_ATTEMPTS,
   sourceSetOf,
+  surfaceToldKey,
 } from "@werft-ai/platform";
 import {
   and,
@@ -112,6 +114,7 @@ import {
   firstTurnFrom,
   firstTurnStartedAt,
   fromSessions,
+  fromToldSession,
   fromTurns,
   joinSession,
   joinTurn,
@@ -155,7 +158,13 @@ import {
   budgetZeroReaderOfTurn,
   untoldBudgetAlerts,
 } from "./budget-notices.ts";
-import { detachLinks, linkDetached, stillShared } from "./detached-threads.ts";
+import {
+  detachLinks,
+  linkDetached,
+  maySendNow,
+  stillShared,
+  toldPlaceOf,
+} from "./detached-threads.ts";
 import { ofDeletedAgentsTurn, stopCovers } from "./emergency-stop-hold.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
@@ -381,6 +390,8 @@ async function linkTakesNew(
     .where(eq(sessionLinks.id, linkId))
     .for("share");
   if (link === undefined || link.closedAt === null) return true;
+  // The line in place of a last report its thread is not shown.
+  if (dedupeKey === surfaceToldKey(linkId)) return true;
   // A follow-up of an answer stored before the link closed.
   if (
     link.lately &&
@@ -616,6 +627,7 @@ function createPostgresSlackCardSettleStore(
             st.settle_uncertain_latest_at IS NOT NULL AS uncertain,
             pick.inherited, st.settle_attempts,
             NOT ${stillShared(db, sql.raw("st"))} AS detached,
+            ${toldPlaceOf("st")} AS told,
             ${aiLabelOf("st")} AS ai_label,
             ${conversationScopeOf(sql`st.session_id`, sql`st.installation_id`)} AS conversation_scope`),
       );
@@ -636,6 +648,7 @@ function createPostgresSlackCardSettleStore(
           inherited: Boolean(row.inherited),
           attempts: Number(row.settle_attempts),
           detached: Boolean(row.detached),
+          told: row.told as SurfaceToldPlace | null,
           ...(row.ai_label == null
             ? {}
             : { aiLabel: row.ai_label as SurfaceAiLabel }),
@@ -2217,6 +2230,19 @@ export function createPostgresSlackOutboxStore(
               AND (c.next_attempt_at IS NULL OR c.next_attempt_at <= now())
               AND c.held_for_input_id IS NULL
               AND NOT EXISTS (${rateBlocks(sql.raw("c"))})
+              -- What a session told of other channels says waits for what it
+              -- said before in the thread: each is asked about on its own. The
+              -- threads' waiting rows are read once, and only for such a row.
+              AND (NOT EXISTS (
+                  SELECT 1 ${fromToldSession("c")})
+                OR c.id NOT IN (SELECT w.id FROM (
+                  SELECT o.id, o.seq > min(o.seq) FILTER (WHERE o.kind <> 'progress')
+                    OVER (PARTITION BY o.session_link_id) AS behind
+                  FROM slack_outbox o
+                  WHERE o.status IN ('pending', 'sending')
+                    AND o.session_link_id IS NOT NULL
+                    AND o.held_for_input_id IS NULL) w
+                  WHERE w.behind))
               -- An emergency stop's line goes after every send of its agent
               -- to the channel already under way through an install it covers,
               -- a send's own retries included, is done or its lease is.
@@ -2259,6 +2285,7 @@ export function createPostgresSlackOutboxStore(
           attempts: t.attempts,
           seq: t.seq,
           ...entry,
+          told: sql<SurfaceToldPlace | null>`${toldPlaceOf('"slack_outbox"')}`,
           // A DM conversation keeps no team of its own; its install's is it.
           // A conversation's answer has no session: its turn's conversation.
           conversationScope: sql<SurfaceConversationScope | null>`(
@@ -2574,7 +2601,7 @@ export function createPostgresSlackOutboxStore(
               // The marks' locks may have been waited for.
               sql`${t.leaseExpiresAt} > clock_timestamp()`,
               channelNotWaiting(sql.raw('"slack_outbox"')),
-              stillShared(tx, sql.raw('"slack_outbox"')),
+              maySendNow(tx, '"slack_outbox"'),
               sql`(${t.kind} <> 'channel_notice' OR (${channelNoticeListening(sql.raw('"slack_outbox"'), noticeVersions)} AND ${channelNoticeCurrent(sql.raw('"slack_outbox"'), noticeVersions)}))`,
             ),
           )

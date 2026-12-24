@@ -103,6 +103,21 @@ export const linkedSessionNarrowed = condition(
       AND nsh.scope NOT IN ('workspace', 'private_channel'))`,
 );
 
+/**
+ * Whether the sessions row `session` was told of channels other than its own.
+ * Which is in `told_channel_ids`, null when that is not known.
+ */
+export const toldSession = (session: SQL) =>
+  condition(sql`${session}.closed_to_guests
+    AND ${session}.told_channel_ids IS DISTINCT FROM '{}'`);
+
+/** An outbox row as the statements that judge a send name it. */
+export type OutboxRowName = "c" | "st" | '"slack_outbox"';
+
+/** FROM and WHERE of row `row`'s session, `ts`, while it is a `toldSession`. */
+export const fromToldSession = (row: OutboxRowName) =>
+  sql`FROM sessions ts WHERE ts.id = ${sql.raw(row)}.session_id AND ${toldSession(sql.raw("ts"))}`;
+
 /** `privateSession` of one session; under its row's lock no share changes. */
 export async function sessionIsPrivate(
   tx: Database,
