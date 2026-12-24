@@ -57,8 +57,8 @@ import {
   slackBatchCallerOf,
   slackCallerOf,
 } from "./slack-decision.ts";
-import { unescapeSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
+import { withoutFilesNote } from "./slack-files.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
@@ -72,7 +72,11 @@ import {
   slackTraceOf,
 } from "./slack-inbox.ts";
 import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
-import { slackMessageSchema, unreadablePlace } from "./slack-message-place.ts";
+import {
+  slackBodyOf,
+  slackMessageSchema,
+  unreadablePlace,
+} from "./slack-message-place.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
 import {
@@ -191,7 +195,7 @@ export function createSlackSessionHandler(
     }
     const event = parsed.data;
     const ids = { id: claim.id, event_id: claim.eventId };
-    // A person's file or /me line the door let in is no turn either.
+    // A person's /me line the door let in is no turn either.
     if (event.subtype !== undefined && event.subtype !== "thread_broadcast") {
       return;
     }
@@ -326,7 +330,7 @@ export function createSlackSessionHandler(
       ) {
         return null;
       }
-      const bufferedBody = unescapeSlackText(event.text);
+      const bufferedBody = slackBodyOf(event);
       if (!messageTextSchema.safeParse(bufferedBody).success) return null;
       const unheard = await deps.audience.unheardReason({
         agentId: agent.agentId,
@@ -426,7 +430,7 @@ export function createSlackSessionHandler(
       }
       // Deleted since it came: no text to take, and its own row ends it.
       if (follower.deleted) return "deleted" as const;
-      const body = unescapeSlackText(next.text);
+      const body = slackBodyOf(next);
       if (!messageTextSchema.safeParse(body).success) return null;
       const handling = inboundHandling({
         place: "channel",
@@ -452,7 +456,7 @@ export function createSlackSessionHandler(
       return {
         ts: next.ts,
         raw: (follower.payload as { event?: unknown }).event,
-        text: next.text,
+        text: slackBodyOf(next, agent.botUserId),
         body,
         slackUserId: next.user,
         rule: judgeThreadReply(next.text, agent.botUserId),
@@ -775,7 +779,7 @@ export function createSlackSessionHandler(
         if (
           (live.approvedAt !== null &&
             Number(event.ts) * 1000 < live.approvedAt.getTime()) ||
-          !messageTextSchema.safeParse(unescapeSlackText(event.text)).success
+          !messageTextSchema.safeParse(slackBodyOf(event)).success
         ) {
           return unjudged;
         }
@@ -813,7 +817,7 @@ export function createSlackSessionHandler(
       const rule = judgeThreadReply(event.text, agent.botUserId);
       // Held as the buffer holds a post: Slack's entities decoded.
       const buffered = {
-        body: unescapeSlackText(event.text),
+        body: slackBodyOf(event),
         slackUserId: event.user,
       };
       if (work === "closed") {
@@ -969,9 +973,7 @@ export function createSlackSessionHandler(
             {
               ts: event.ts,
               slackUserId: event.user,
-              text: unescapeSlackText(
-                withoutBotMention(event.text, agent.botUserId),
-              ),
+              text: slackBodyOf(event, agent.botUserId),
               inboundEventId: null,
               route,
               raw: (claim.payload as { event?: unknown }).event,
@@ -979,9 +981,7 @@ export function createSlackSessionHandler(
             ...behind.map((reply) => ({
               ts: reply.ts,
               slackUserId: reply.slackUserId,
-              text: unescapeSlackText(
-                withoutBotMention(reply.text, agent.botUserId),
-              ),
+              text: reply.text,
               inboundEventId: reply.inboundEventId,
               route: reply.route,
               raw: reply.raw,
@@ -1204,10 +1204,11 @@ export function createSlackSessionHandler(
         const mentioned =
           next.type === "app_mention" ||
           mentionsBot(next.text, agent.botUserId);
-        const text = unescapeSlackText(
-          withoutBotMention(next.text, agent.botUserId),
-        );
-        if (!messageTextSchema.safeParse(text).success || isStopRequest(text)) {
+        const text = slackBodyOf(next, agent.botUserId);
+        if (
+          !messageTextSchema.safeParse(text).success ||
+          isStopRequest(withoutFilesNote(text))
+        ) {
           break;
         }
         const handling = inboundHandling({
@@ -2485,14 +2486,31 @@ export function createSlackSessionHandler(
       batch !== undefined
         ? slackBatchMessage(batch.posts)
         : editedText === undefined
-          ? unescapeSlackText(withoutBotMention(event.text, agent.botUserId))
+          ? slackBodyOf(event, agent.botUserId)
           : withoutBotMention(editedText, agent.botUserId);
     if (!messageTextSchema.safeParse(message).success) {
+      if (event.fileCount > 0 && (dm || mentioned) && !fromBot) {
+        await deps.notices.record({
+          ...writtenAt,
+          slackUserId: event.user,
+          reason: "files_unread",
+          notice: { message: "filesUnread" },
+          // Slack sends a mention as two events: one line for the post.
+          onceKey: `${agent.installationId}:${surfaceRef}:${event.ts}:files_unread`,
+        });
+        return;
+      }
       const on = { ...asked, botToken, notice, decision, requestId, message };
       await continueOnMention(deps, mentioned && !fromBot && route, on);
       return;
     }
-    await unmuteOnRequest(deps, { ...asked, mentioned, fromBot, message });
+    const words = withoutFilesNote(message);
+    await unmuteOnRequest(deps, {
+      ...asked,
+      mentioned,
+      fromBot,
+      message: words,
+    });
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go
       // together are one turn. Elsewhere each is its own.
@@ -2536,7 +2554,7 @@ export function createSlackSessionHandler(
       found !== null &&
       sessionId !== null &&
       found.openedByTs !== event.ts &&
-      isStopRequest(message) &&
+      isStopRequest(words) &&
       (await stopHandling()) === "stop_session"
     ) {
       // A stop that takes ends here, so the link learns its session first.

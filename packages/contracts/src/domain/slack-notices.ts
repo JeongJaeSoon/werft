@@ -311,6 +311,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // ends its last try with no turn made.
   authorUnconfirmed:
     "Slack에서 보낸 사람을 확인하지 못해 이 메시지를 처리하지 못했어요. 잠시 뒤 다시 멘션해 주세요",
+  // Once for a post to the agent of files and no text.
+  filesUnread: "파일은 아직 읽지 못해요. 내용을 글로 적어 주세요.",
   // Once per request no one may answer where it was asked: in a private
   // channel no one in it may, elsewhere the agent has no one to.
   noApprover:
@@ -701,6 +703,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ブロックされた外部の宛先があります。エージェント管理者がコンソールの「拒否の記録」で確認できます。",
     authorUnconfirmed:
       "Slackで送信した人を確認できなかったため、このメッセージを処理できませんでした。しばらくしてからもう一度メンションしてください",
+    filesUnread: "ファイルはまだ読めません。内容をテキストで書いてください。",
     noApprover:
       "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
     noApproverChannel:
@@ -1045,6 +1048,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Some outside addresses were blocked. An agent admin can see them in the console's Refusal log.",
     authorUnconfirmed:
       "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",
+    filesUnread: "I can't read files yet. Please write what's in them as text.",
     noApprover:
       "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
     noApproverChannel:

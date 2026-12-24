@@ -36,10 +36,8 @@ import {
 } from "@werft-ai/platform";
 import { agentForSlackEvent } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
-import {
-  SLACK_PERSON_ACTIVITY_SUBTYPES,
-  slackConversationKey,
-} from "./slack-inbox.ts";
+import { slackFileCount, withFilesNote } from "./slack-files.ts";
+import { slackConversationKey } from "./slack-inbox.ts";
 import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
 import { slackRequestSignature } from "./slack-signature.ts";
 
@@ -438,6 +436,7 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
           edited?: { ts?: unknown } | null;
           ts?: unknown;
           text?: unknown;
+          files?: unknown;
         }
       | undefined;
     if (inner?.subtype === "tombstone") {
@@ -454,7 +453,12 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
       ) {
         return null;
       }
-      if (typeof inner.text === "string") text = unescapeSlackText(inner.text);
+      if (typeof inner.text === "string") {
+        text = withFilesNote(
+          unescapeSlackText(inner.text),
+          slackFileCount(inner),
+        );
+      }
     } else return null;
     ts = tsOf(inner.ts) ?? tsOf(previous?.ts);
   } else return null;
@@ -734,12 +738,13 @@ export function createSlackEventsService(deps: {
         event.subtype !== undefined &&
         !ACCEPTED_SUBTYPES.has(event.subtype) &&
         !CONVERSION_SUBTYPES.has(event.subtype) &&
-        // A person's file or /me line in a thread is kept: their activity
-        // there, though no turn.
+        // A person's post with files is one of theirs like any other. Their
+        // /me line in a thread is kept: activity there, though no turn.
         !(
-          SLACK_PERSON_ACTIVITY_SUBTYPES.has(event.subtype) &&
-          typeof event.thread_ts === "string" &&
-          event.bot_id === undefined
+          event.bot_id === undefined &&
+          (event.subtype === "file_share" ||
+            (event.subtype === "me_message" &&
+              typeof event.thread_ts === "string"))
         )
       ) {
         return { status: "dropped", dropReason: "message_subtype" };

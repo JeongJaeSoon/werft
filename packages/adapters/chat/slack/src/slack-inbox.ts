@@ -10,15 +10,6 @@ import type {
   SurfaceInboundReceipt,
 } from "@werft-ai/platform";
 
-/**
- * A person's posts that take no turn but are kept as their activity in the
- * thread: a file, a `/me` line.
- */
-export const SLACK_PERSON_ACTIVITY_SUBTYPES: ReadonlySet<string> = new Set([
-  "file_share",
-  "me_message",
-]);
-
 /** An event's `channel_type` as the channel kind a binding records. */
 export const CHANNEL_KIND_OF: Partial<Record<string, SurfaceChannelKind>> = {
   channel: "public_channel",

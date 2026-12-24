@@ -16,6 +16,7 @@ Team members can call agents from Slack channels, threads, and DMs, follow progr
 - **Channel**: Mention `@<agent-slug>` in a connected channel. If channel **Use** is off, mentions are ignored.
 - **Thread**: Replies post in the mentioned message's thread under the agent's name. Follow-ups in an open task thread go to that session. While the task is still opening, a follow-up waits for it; if it has not opened after 10 minutes, one line in the thread says the message was not delivered and asks you to send it again. A line only you see (a refusal, a command's answer) to a new mention in a channel shows in the channel, not under the thread; to a mention inside a thread it shows in that thread.
 - **DM**: Write 1:1 in the Slack app's Messages tab. Requires **One-to-one conversations** enabled and a linked Slack account. All replies and reports post inside the thread of your DM message.
+- **A message with files**: Its text is handled just as it would be without them. What is in the files cannot be read yet, and the agent says so in its answer. When you send files with no text, a line only you see asks you to write what is in them as text.
 - **Start a work session from chat**: Short chat turns do not load MCP servers or skills. Ask the agent to start a task when you need code edits or tools.
 
 ## Ask about other channels [#other-channels]
@@ -32,7 +33,7 @@ An answer that read other channels has one line under it saying where. For examp
 
 Right before posting, the channels read are checked again. If it cannot be confirmed that they may be shown there, a line asking you to ask again is posted instead of the answer.
 
-Task sessions do not read other channels. To hand over work based on them, ask in a short chat first, then start the task.
+Task sessions do not read other channels. To hand over work based on them, ask in a short chat first, then start the task. An answer that read more than 256 messages cannot start or propose a task. The agent says why, so ask again about fewer channels or a shorter time.
 
 ## App Home tab
 

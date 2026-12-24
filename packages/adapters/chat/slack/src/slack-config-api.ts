@@ -12,6 +12,7 @@ import {
   type RotatedConfigToken,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import { slackFileCount } from "./slack-files.ts";
 
 // The App Configuration API calls the platform makes with a workspace's
 // config token: rotating the token and creating, updating and deleting the
@@ -535,6 +536,8 @@ export type SlackThreadMessage = {
   botId?: string;
   subtype?: string;
   text: string;
+  /** Set when files came with it. */
+  fileCount?: number;
 };
 
 /**
@@ -990,6 +993,7 @@ const threadRepliesAnswer = z.object({
         bot_id: z.string().max(64).optional(),
         subtype: z.string().max(64).optional(),
         text: z.string().optional(),
+        files: z.unknown().optional(),
       }),
     )
     .max(1000),
@@ -1140,6 +1144,9 @@ export function createSlackBotApi(
           ...(message.subtype === undefined
             ? {}
             : { subtype: message.subtype }),
+          ...(slackFileCount(message) === 0
+            ? {}
+            : { fileCount: slackFileCount(message) }),
         })),
         nextCursor: answer.response_metadata?.next_cursor || null,
       };

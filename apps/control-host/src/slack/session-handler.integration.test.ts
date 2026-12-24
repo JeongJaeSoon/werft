@@ -27,6 +27,7 @@ import {
   slackBotToken,
   slackCallerOf,
   slackConversationKey,
+  withFilesNote,
   withHeldReplies,
 } from "@werft-ai/chat-slack";
 import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack";
@@ -3455,6 +3456,28 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
     });
   }
 
+  test("a post with a file nobody called the agent in is held as its text is, told of the file; a file alone is neither held nor told", async () => {
+    const fixture = await agentInSlack("main", { rollout: "on" });
+    const { handle, notices, threadNotices } = handler();
+    const file = { subtype: "file_share", files: [{ id: "F1" }, { id: "F2" }] };
+    await deliver(fixture, message("100.000100", file));
+    await deliver(
+      fixture,
+      message("200.000200", { ...file, thread_ts: "200.000100" }),
+    );
+    await deliver(fixture, message("300.000100", { ...file, text: "" }));
+    await drain(handle);
+    const body = withFilesNote("and the next step", 2);
+    expect(
+      (await bufferOf(fixture)).map(({ ts, body }) => ({ ts, body })),
+    ).toEqual([
+      { ts: "100.000100", body },
+      { ts: "200.000200", body },
+    ]);
+    expect(notices).toEqual([]);
+    expect(threadNotices).toEqual([]);
+  });
+
   test("a row left under the removed buffer limit key is ignored: every held post stays, none is counted", async () => {
     const fixture = await agentInSlack("main", { rollout: "shadow" });
     expect(
@@ -4448,31 +4471,28 @@ describe.each(ENGINES)("Slack bot mentions on %s", (engine) => {
     );
   });
 
-  test("a person's file or /me line in the thread takes no turn", async () => {
+  test("a person's /me line in the thread takes no turn", async () => {
     const fixture = await agentInSlack();
     await allowBots(fixture, [REVIEW_BOT]);
     const { handle, threadNotices } = handler();
-    for (const [root, subtype] of [
-      ["100.000100", "file_share"],
-      ["200.000100", "me_message"],
-    ] as const) {
-      const [secs] = root.split(".");
-      await deliver(
-        fixture,
-        message(`${secs}.000106`, { subtype, thread_ts: root, text: "here" }),
-      );
-      await deliver(fixture, botMention(`${secs}.000107`, { thread_ts: root }));
-    }
-    expect(await drain(handle)).toMatchObject({ processed: 4 });
+    const root = "200.000100";
+    await deliver(
+      fixture,
+      message("200.000106", {
+        subtype: "me_message",
+        thread_ts: root,
+        text: "here",
+      }),
+    );
+    await deliver(fixture, botMention("200.000107", { thread_ts: root }));
+    expect(await drain(handle)).toMatchObject({ processed: 2 });
     expect(threadNotices).toEqual([]);
-    const opened = await sessionsOf(fixture);
-    expect(opened).toHaveLength(2);
-    // Only the bots' mentions became turns.
-    for (const session of opened) {
-      expect(await turnsOf(session.id)).toEqual([
-        { sequence: 1, message: "review this", actorId: null },
-      ]);
-    }
+    const [opened, ...others] = await sessionsOf(fixture);
+    expect(others).toEqual([]);
+    // Only the bot's mention became a turn.
+    expect(await turnsOf(opened?.id)).toEqual([
+      { sequence: 1, message: "review this", actorId: null },
+    ]);
   });
 });
 
@@ -4778,7 +4798,7 @@ describe.each(ENGINES)("Slack bot talk that repeats on %s", (engine) => {
       await deliver(
         fixture,
         message("100.000300", {
-          subtype: "file_share",
+          subtype: "me_message",
           thread_ts: THREAD,
           text: "here",
         }),
@@ -4789,7 +4809,7 @@ describe.each(ENGINES)("Slack bot talk that repeats on %s", (engine) => {
         ROOT,
         posted("100.000204"),
         posted("100.000205"),
-        { ts: "100.000300", user: PERSON, subtype: "file_share", text: "here" },
+        { ts: "100.000300", user: PERSON, subtype: "me_message", text: "here" },
         posted("100.000301"),
       ]);
       await deliver(fixture, inThread("100.000301"));
@@ -12651,6 +12671,97 @@ describe.each(ENGINES)(
       expect(notices).toEqual([]);
     });
 
+    const withFile = { subtype: "file_share", files: [{ id: "F0PLAN" }] };
+
+    test("rollout on: a DM with a file is one turn as its text alone is, told of the file; one of a file alone is told once, and no turn", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const { handle, notices } = handler();
+      await deliver(fixture, dmPost("100.000100", withFile));
+      await deliver(fixture, dmPost("100.000100", withFile));
+      await drain(handle);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(1);
+      expect((await leased()).input.text).toBe(
+        withFilesNote("what changed this week", 1),
+      );
+      expect(notices).toEqual([]);
+
+      const alone = dmPost("100.000200", { ...withFile, text: "" });
+      await deliver(fixture, alone);
+      await deliver(fixture, alone);
+      // Without the list of them, as Slack may leave it out.
+      await deliver(
+        fixture,
+        dmPost("100.000300", { subtype: "file_share", text: "" }),
+      );
+      await drain(handle);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(1);
+      expect(
+        notices.map(({ reason, notice, slackUserId, threadTs }) => ({
+          reason,
+          notice,
+          slackUserId,
+          threadTs,
+        })),
+      ).toEqual(
+        ["100.000200", "100.000300"].map((threadTs) => ({
+          reason: "files_unread",
+          notice: { message: "filesUnread" },
+          slackUserId: PERSON,
+          threadTs,
+        })),
+      );
+    });
+
+    test("rollout on: a mention with a file, which Slack sends as two events, is one turn; one with no text is told once", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const { handle, notices } = handler();
+      const both = async (ts: string, text: string) => {
+        const post = { text, files: withFile.files };
+        await deliver(fixture, message(ts, { ...post, subtype: "file_share" }));
+        await deliver(fixture, mention(ts, post));
+      };
+      await both("100.000100", `<@${BOT_USER}> summarize this`);
+      await drain(handle);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(1);
+      expect((await leased()).input.text).toBe(
+        withFilesNote("summarize this", 1),
+      );
+      await both("200.000100", `<@${BOT_USER}>`);
+      await drain(handle);
+      expect(await mentionTurnsOf(fixture)).toHaveLength(1);
+      expect(notices.map(({ reason }) => reason)).toEqual(["files_unread"]);
+    });
+
+    test("a post with a file from someone who may not ask is refused as its text alone is, a file alone too", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      const { handle, notices } = handler();
+      slack.users.set("U0GUEST", { isRestricted: true });
+      slack.users.set("U0PARTNER", { teamId: "T0PARTNER" });
+      const posts = [{}, withFile, { ...withFile, text: "" }];
+      for (const user of ["U0GUEST", "U0PARTNER", "U0OTHER"]) {
+        for (const [n, post] of posts.entries()) {
+          await deliver(
+            fixture,
+            dmPost(`${n + 1}00.000100`, { ...post, user, channel: `D${user}` }),
+          );
+        }
+      }
+      await drain(handle);
+      slack.users.delete("U0GUEST");
+      slack.users.delete("U0PARTNER");
+      expect(await mentionTurnsOf(fixture)).toEqual([]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+      const [text, file, fileAlone] = posts.map((_, n) =>
+        notices
+          .filter(({ threadTs }) => threadTs === `${n + 1}00.000100`)
+          .map(({ reason, slackUserId }) => `${slackUserId} ${reason}`)
+          .sort(),
+      );
+      expect(text).toContain("U0GUEST guest_disabled");
+      expect(file).toEqual(text);
+      expect(fileAlone).toEqual(text);
+    });
+
     test("rollout on: two top-level DMs of one person are two topics of one DM conversation, and no session", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       const { handle } = handler();
@@ -13104,6 +13215,23 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     // The session stays open: decision 35.
     const [after] = await sessionsOf(fixture);
     expect(after?.admissionState).toBe("active");
+  });
+
+  test("a stop word with a file beside it stops the work as the word alone does", async () => {
+    const { fixture, view, session, post } = await workingThread();
+    await deliver(
+      fixture,
+      post(at(1), {
+        text: "멈춰",
+        subtype: "file_share",
+        files: [{ id: "F1" }],
+      }),
+    );
+    await drain(view.handle);
+    expect((await turnStatesOf(session.id)).map((turn) => turn.status)).toEqual(
+      ["running", "cancelled"],
+    );
+    expect(await interruptsOf(session.id)).toHaveLength(1);
   });
 
   test("the requester stops the work of an agent with no admin row, marked ownerless 15 days ago", async () => {
@@ -14239,6 +14367,25 @@ describe.each(ENGINES)(
         // A post its work took is answered there alone.
         expect(outcomes).toEqual([]);
         expect(await unaskedTurns()).toEqual([]);
+      });
+
+      test("a reply with a file waits for M1 and becomes the work's next turn as its text does, told of the file both times", async () => {
+        const { fixture, handle, sessionId } = await workThread("queued");
+        const said = withFilesNote("and the next step", 1);
+        await deliver(fixture, {
+          ...reply(),
+          subtype: "file_share",
+          files: [{ id: "F1" }],
+        });
+        expect(await drain(handle)).toMatchObject({ deferred: 1 });
+        expect(await replyInput()).toMatchObject([{ body: said, held: true }]);
+        expect((await judgeReplies("speak", issuing().speaker)).judged).toBe(1);
+        await due();
+        expect(await drain(handle)).toMatchObject({ processed: 1 });
+        expect(await messagesOf(sessionId)).toEqual([
+          "summarize the thread",
+          said,
+        ]);
       });
 
       test("five replies within 1.5 seconds are one turn of the work: the five in order, each under its poster (94S-2536)", async () => {

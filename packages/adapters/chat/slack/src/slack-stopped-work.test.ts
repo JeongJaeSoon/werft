@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { MESSAGE_MAX_BYTES, slackNoticeText } from "@werft-ai/contracts";
 import type { StoppedWork } from "@werft-ai/platform";
+import { withFilesNote } from "./slack-files.ts";
 import {
   BOT_TALK_HELD_MORE_LINE,
   BOT_TALK_HELD_REFERENCE_LINE,
@@ -91,6 +92,29 @@ describe("the replies a turn carries for reference", () => {
   test("a stop's days leave out a mention of the agent, which had its own answer", () => {
     expect(held(false)).toEqual([
       { ts: "100.000100", body: "one more thing", slackUserId: "U0BOB" },
+    ]);
+  });
+
+  test("a reply with files is carried as its text, saying they came; a stop word or no text beside them is not", () => {
+    const file = { user: "U0BOB", subtype: "file_share", fileCount: 1 };
+    const carried = heldReplyPosts(
+      [
+        { ...file, ts: "100.000100", text: "the plan" },
+        { ...file, ts: "100.000200", text: "stop" },
+        { ...file, ts: "100.000300", text: "" },
+      ],
+      {
+        threadTs: "100.000000",
+        postTs: "100.000500",
+        own: new Set(),
+        from: "100.000100",
+        hidden: false,
+        approvedAt: null,
+        agent: { botUserId: "U0AGENT", werftBotUserIds: [] },
+      },
+    );
+    expect(carried.map(({ body }) => body)).toEqual([
+      withFilesNote("the plan", 1),
     ]);
   });
 

@@ -12,6 +12,7 @@ import {
 import type { SlackThreadMessage } from "./slack-config-api.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import { SLACKBOT_USER_ID } from "./slack-events-service.ts";
+import { withFilesNote, writtenAsText } from "./slack-files.ts";
 import { mentionsBot } from "./slack-mention.ts";
 
 /** At most this many posts are read for the replies a stop left unheard. */
@@ -119,7 +120,7 @@ export function heldReplyPosts(
       !slackTsBefore(post.ts, held.postTs) ||
       post.user === undefined ||
       (post.botId !== undefined && !waitedBot) ||
-      (post.subtype !== undefined && post.subtype !== "thread_broadcast") ||
+      !writtenAsText(post.subtype) ||
       post.user === held.agent.botUserId ||
       post.user === SLACKBOT_USER_ID ||
       held.agent.werftBotUserIds.includes(post.user) ||
@@ -131,8 +132,9 @@ export function heldReplyPosts(
     ) {
       return [];
     }
-    const body = unescapeSlackText(post.text);
-    if (!messageTextSchema.safeParse(body).success || isStopRequest(body)) {
+    const written = unescapeSlackText(post.text);
+    const body = withFilesNote(written, post.fileCount ?? 0);
+    if (!messageTextSchema.safeParse(body).success || isStopRequest(written)) {
       return [];
     }
     const kept = { ts: post.ts, body, slackUserId: post.user };

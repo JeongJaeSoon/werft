@@ -24,6 +24,7 @@ export * from "./slack-decision.ts";
 export type { DockerBlocker } from "./slack-docker-block.ts";
 export * from "./slack-events-finalize.ts";
 export * from "./slack-events-service.ts";
+export { withFilesNote } from "./slack-files.ts";
 export * from "./slack-guard-source.ts";
 export * from "./slack-inbox.ts";
 export * from "./slack-install-service.ts";
@@ -72,6 +73,8 @@ export {
 export * from "./slack-thread-reader.ts";
 export * from "./slack-thread-shadow.ts";
 export * from "./slack-token-gone.ts";
+export { settleUnsureAnswers } from "./slack-unsure-answers.ts";
+export { checkWaitAuthors } from "./slack-wait-authors.ts";
 export type { WaitPress, WaitTurner } from "./slack-wait-notice.ts";
 export * from "./slack-welcome.ts";
 export * from "./slack-welcome-sweep.ts";
