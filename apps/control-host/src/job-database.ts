@@ -10,6 +10,7 @@ import {
   type StructuredLogger,
   sanitizeText,
 } from "@werft-ai/observability";
+import { AppError } from "@werft-ai/runtime-core";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { WAITING_REASON } from "./pass-loop/loop.ts";
@@ -99,9 +100,9 @@ export async function withRoleDatabase<T>(
 }
 
 /** The pass did nothing (requireDeletionsReplayed); main.ts answers PASS_WAITING_EXIT. */
-export class DeletionsNotReplayedError extends Error {
+export class DeletionsNotReplayedError extends AppError {
   constructor() {
-    super(`nothing was done: ${WAITING_REASON}`);
+    super("unavailable", `nothing was done: ${WAITING_REASON}`);
   }
 }
 
