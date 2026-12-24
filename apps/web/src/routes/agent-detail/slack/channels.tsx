@@ -958,7 +958,11 @@ export function SlackChannels({
                                   </Badge>
                                 ) : null}
                                 {paused ? (
-                                  <Badge variant="amber">
+                                  // A whole sentence: it wraps, not clips.
+                                  <Badge
+                                    variant="amber"
+                                    className="h-auto min-h-5 shrink justify-start whitespace-normal rounded-control"
+                                  >
                                     {t("slack.agentAccount.paused")}
                                   </Badge>
                                 ) : null}
