@@ -1126,12 +1126,13 @@ describe("a session under the agent's settings", () => {
       ["dispatch_workflow", { workflow: "ci.yml", ref: "release/1" }],
       ["rerun_workflow", { run_id: 7 }],
     ] as const) {
-      const { details } = payload(await h.call(tool, args)).body.refusal;
-      expect(details).toMatchObject({
-        reason_code: "pushed_ref_refused",
-        hint: expect.stringMatching(
-          /^An agent has pushed to this branch.*ask a person to start it on GitHub$/,
-        ),
+      expect(payload(await h.call(tool, args)).body.refusal).toMatchObject({
+        details: {
+          reason_code: "pushed_ref_refused",
+          hint: expect.stringMatching(
+            /^An agent has pushed to this branch.*ask a person to start it on GitHub$/,
+          ),
+        },
       });
     }
   });
