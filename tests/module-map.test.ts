@@ -622,7 +622,6 @@ describe("module map", () => {
         ].join("\n"),
         "apps/docs/content/docs/index.mdx": "Kollegium keeps the agents.",
         "docs/openapi.json": '{"description":"The Lotse team"}',
-        "packages/sdk/README.md": "Werft SDK",
         "apps/worker/src/conversation/conversation-tools.ts":
           'export const text = "Use Kiel";',
         "packages/contracts/src/access-control/linked-accounts.ts":

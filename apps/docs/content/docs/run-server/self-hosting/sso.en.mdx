@@ -40,7 +40,7 @@ If your installation previously used environment-variable Google sign-in, read [
 ### 1. Create the provider [#1-공급자-만들기]
 
 1. Sign in as an admin and open **Settings > Organization > Login**.
-2. Choose **Add provider** and enter **Name** (button label, up to 64 characters) and **Issuer** (exact string from the IdP, including or omitting any trailing `/`).
+2. Choose **Add login service** and enter **Name** (button label, up to 64 characters) and **Issuer** (exact string from the IdP, including or omitting any trailing `/`).
 3. Choose **Create**. The server immediately validates `<issuer>/.well-known/openid-configuration`; if invalid, nothing is created and the reason is displayed ([Configuration document problems](/run-server/self-hosting/reference/sso-providers#설정-문서의-문제)).
 4. Once validated, a disabled provider is created in **Draft** state and its detail screen opens.
 
@@ -95,7 +95,14 @@ Editing a disabled provider, or disabling a provider whose rules were edited whi
 
 ### 6. Choose who can sign in [#6-누가-들어올-수-있나]
 
-Choose **Change rules** under **Who can sign in** on the detail screen. Changes take effect immediately on an enabled provider; a disabled provider requires a new test sign-in before enabling.
+Whether people can join without an invitation is set once for every provider, with the **Invited people only** switch under **Who can come in** in **Settings > Organization > Login**.
+
+- **On**: new people need an invitation. Existing members sign in as before.
+- **Off**: on providers that list allowed domains, people on those domains join as members without an invitation. A provider with no allowed domain still needs one.
+
+When providers have different rules, two buttons take the place of the switch: **Invited people only** and **Without an invitation too**. Nothing changes until you choose one. A newly added provider starts out needing an invitation.
+
+To set allowed domains and the verified email rule, choose **Change rules** under **Who can sign in** on the provider's detail screen. Changes take effect immediately on an enabled provider; a disabled provider requires a new test sign-in before enabling.
 
 | Rule | Values |
 | --- | --- |
@@ -145,7 +152,7 @@ Enabling a provider with the same issuer (`https://accounts.google.com`) matches
 
 ### 10. Close password sign-in and emergency admin [#10-비밀번호-로그인-닫기와-비상-관리자]
 
-To require everyone to use an OIDC provider, open **Settings > Organization > Login**, scroll to **Danger zone**, and choose **Close** under **Close password sign-in**. Even while closed, one **emergency admin** retains password sign-in in case providers fail.
+To require everyone to use an OIDC provider, open **Settings > Organization > Login** and choose **Turn off** under **Password login**. Even while it is off, one **emergency admin** retains password sign-in in case providers fail.
 
 The emergency admin is one active user with a password whose oldest active membership has the admin role. On a new installation this starts as the first admin; choose **Change** next to **Emergency admin** to pick another admin with membership in this workspace (it cannot be left empty). The designated emergency admin cannot be disabled, demoted from admin, or have their password unlinked (`409`, `emergency_admin`)—switch the emergency admin first (if no other admin has a password, issue one via `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)).
 
@@ -201,7 +208,7 @@ All reason codes are listed in [SSO provider values and reason codes](/run-serve
 - **Change client ID, auth method, or discovery document**: Disable the provider, edit, pass test sign-in, and re-enable (name and **Who can sign in** rules can be edited while enabled).
 - **Rotate client secret**: Choose **Replace value** while enabled to stage the new secret as a candidate; live logins keep using the current secret until test sign-in passes. Re-enter the current secret to cancel the candidate.
 - **Delete a provider**: Disable it first, then choose **Delete** to remove settings and client secret. User identity links stay in the DB, so recreating with the same issuer restores the same user mappings.
-- **Reopen password sign-in**: Choose **Open** under **Password sign-in** to allow password users to sign in again.
+- **Reopen password sign-in**: Choose **Turn on** under **Password login** to allow password users to sign in again.
 - **Offboard a user deleted from the IdP**: Because werft does not receive IdP deletions, **Disable** the user in **Members** to revoke their sessions and personal keys.
 
 ## Security notes [#보안-참고]

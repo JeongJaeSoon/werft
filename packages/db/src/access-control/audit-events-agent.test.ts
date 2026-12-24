@@ -111,6 +111,7 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     expect(
       [added, removed, allowed, other].map((id) => marked.get(id)),
     ).toEqual([true, true, undefined, undefined]);
+    expect(page.items.some((row) => "renamed" in row)).toBe(false);
   });
 
   const byAgent = (agentId: string) => ({

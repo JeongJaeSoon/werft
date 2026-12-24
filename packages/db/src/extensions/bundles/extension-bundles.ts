@@ -50,6 +50,7 @@ import {
 } from "../../schema.ts";
 import { liveSessionsPinning } from "../../sessions/index.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { agentsUsingSkills } from "../skills/skill-agents.ts";
 import {
   engineTwinOf,
   gitVersionJson,
@@ -1558,8 +1559,7 @@ export function createPostgresExtensionBundleStore(
       });
     },
 
-    repositorySkills(workspaceId) {
-      return repositorySkills(db, workspaceId);
-    },
+    repositorySkills: (workspaceId) => repositorySkills(db, workspaceId),
+    agentsUsing: (...person) => agentsUsingSkills(db, ...person),
   };
 }

@@ -327,6 +327,7 @@ export function memoryWorkspaceMcpStore(
         .filter((stored) => stored.record.workspaceId === workspaceId)
         .map(copy);
     },
+    agentsUsing: async () => new Map(),
     async get(workspaceId, serverId, subject) {
       workspaceOnly(subject);
       const stored = held(workspaceId, serverId);

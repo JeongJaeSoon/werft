@@ -141,7 +141,9 @@ function appWith(
           // Approvals have their own test, slack-app-approvals.test.ts.
           approvals: createMemorySlackAppApprovalStarts(apps, installs),
           manifests: {
-            sendAgentAppManifest: () => Promise.reject(new Error("not here")),
+            sendAgentAppManifest: () => {
+              throw new Error("an ordinary install sends no manifest");
+            },
           },
           secrets: enabled ? secrets.store : null,
           tokens: withTokens(

@@ -11,7 +11,7 @@ import {
 } from "@werft-ai/ui";
 import { ExternalLink } from "lucide-react";
 import { type ReactNode, useId } from "react";
-import { SlackTileMark } from "../../../components/brand-marks.tsx";
+import { SlackMark } from "../../../components/brand-marks.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import {
   SLACK_APPROVALS_PATH,
@@ -137,7 +137,7 @@ export function SlackHeader({
       className={SECTION_TARGET}
     >
       <IntegrationHeader
-        icon={SlackTileMark}
+        icon={SlackMark}
         title="Slack"
         titleId={titleId}
         status={

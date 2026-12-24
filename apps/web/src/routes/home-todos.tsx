@@ -465,7 +465,10 @@ export function useHomeTodos(now: number, live = true) {
       title: t("networkAccess.requests.marker", { count: egress }),
       note: t("home.todo.egressNote"),
       link: (
-        <Link to="/settings/workspace/network-access">
+        <Link
+          to="/settings/workspace/network-access"
+          search={{ tab: "requests" }}
+        >
           {t("home.todo.toNetwork")}
         </Link>
       ),

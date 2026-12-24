@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  EGRESS_CONNECTION_DENIAL_REASONS,
   egressDenialReasonSchema,
   listSessionEgressDenialsResponseSchema,
 } from "@werft-ai/contracts";
@@ -339,6 +340,56 @@ describe("a refusal the proxy reports", () => {
       { host: long.slice(0, 253), hostTruncated: true, reason: "path" },
       { host: "api.example.com", hostTruncated: false, reason: null },
     ]);
+  });
+
+  test("a connection's refusal is read with its reason, and by an api from before it as one with none", async () => {
+    const { worker, attemptId } = await reporting();
+    const at = (host: string) => ({
+      sessionId: worker.sessionId,
+      attemptId,
+      turnId: null,
+      host,
+      port: 443,
+      method: "POST",
+    });
+    for (const reason of EGRESS_CONNECTION_DENIAL_REASONS) {
+      await keepEgressDenial(db, {
+        ...at(`${reason.replace(/_/g, "-")}.example`),
+        reason,
+      });
+    }
+    // An api from before the column selects `reason` alone.
+    const olderRead = await db
+      .select({ reason: egressDenials.reason })
+      .from(egressDenials)
+      .where(eq(egressDenials.attemptId, attemptId));
+    expect(olderRead.map((row) => row.reason)).toEqual(
+      EGRESS_CONNECTION_DENIAL_REASONS.map(() => null),
+    );
+    const read = createPostgresEgressDenialRead(db);
+    const { items } = await read.listOfSession({
+      sessionId: worker.sessionId,
+      limit: 20,
+    });
+    expect(items.map((item) => `${item.reason}`).sort()).toEqual(
+      [...EGRESS_CONNECTION_DENIAL_REASONS].sort(),
+    );
+    const lines = await read.summaries({
+      workspaceId: await oneAgents(worker.sessionId),
+      address: { host: "foreign-key.example", port: 443 },
+      limit: 10,
+    });
+    expect(lines?.items[0]?.reasons).toEqual(["foreign_key"]);
+    await expect(
+      client.query(
+        "UPDATE egress_denials SET reason = 'method' WHERE connection_reason = 'place'",
+      ),
+    ).rejects.toThrow("egress_denials_connection_reason_check");
+    await expect(
+      client.query(
+        "UPDATE egress_denials SET reason = connection_reason, connection_reason = NULL WHERE connection_reason = 'place'",
+      ),
+    ).rejects.toThrow("egress_denials_reason_check");
   });
 
   test("a cut host's refusal reads under the contract of an api from before the cut", async () => {

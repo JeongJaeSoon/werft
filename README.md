@@ -10,7 +10,7 @@ Werft is a self-hosted platform where a company builds AI agents and runs them o
 
 - Create agents in the web console, attach skills and MCP servers, and keep their change history.
 - Set tool permissions and require human approval.
-- Start and follow sessions from Slack, the web console, the HTTP API or the TypeScript SDK.
+- Start and follow sessions from Slack, the web console or the HTTP API.
 - Run each session in its own isolated worker on the Claude Agent SDK, then pause, resume and restore it from checkpoints.
 - Connect GitHub to work on repositories and open pull requests.
 - Install on a single server with Docker Compose, or on Kubernetes with the Helm chart.
@@ -38,8 +38,8 @@ Everything is on the [documentation site](https://jeongjaesoon.github.io/werft/e
 | To | Read |
 | --- | --- |
 | Install and upgrade a server | [Self-hosting](https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/), [Upgrading](https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/upgrade-kubernetes/) |
-| Find published images, the Helm chart and the SDK | Published packages in [Self-hosting](https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/) |
-| Drive sessions with the SDK | [SDK quickstart](https://jeongjaesoon.github.io/werft/en/getting-started/quickstart/), [TypeScript SDK reference](https://jeongjaesoon.github.io/werft/en/sdk/) |
+| Find published images and the Helm chart | Published packages in [Self-hosting](https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/) |
+| Start with the API | [Your first session with the API](https://jeongjaesoon.github.io/werft/en/getting-started/quickstart/) |
 | Call the HTTP API | [API use case guide](https://jeongjaesoon.github.io/werft/en/reference/api-guide/) |
 | See what changed and what operators must do | [Changelog](CHANGELOG.md) (Korean) |
 
@@ -57,11 +57,7 @@ These repository documents are in Korean. Tests and CI read some of them. The fu
 
 ## License
 
-Werft is source-available under the [PolyForm Small Business License 1.0.0](LICENSE), except for two directories under the [Apache License 2.0](packages/sdk/LICENSE):
-
-- `packages/sdk` (npm `@werft-ai/sdk`): Apache-2.0, including the whole npm distribution, which bundles code from `packages/client` and types from `packages/contracts` ([NOTICE](packages/sdk/NOTICE))
-- `examples/`: Apache-2.0 ([examples/LICENSE](examples/LICENSE))
-- Everything else (server, web console, other packages including `packages/client`, `packages/contracts` and `packages/ui`): PolyForm Small Business 1.0.0
+Werft is source-available under the [PolyForm Small Business License 1.0.0](LICENSE).
 
 In short, under the "Small Business" section of `LICENSE` (the English original governs):
 

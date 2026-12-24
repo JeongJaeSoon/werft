@@ -31,6 +31,7 @@ import {
   secretOwnerRef,
 } from "@werft-ai/platform";
 import { type SlackAppService, slackAppView } from "./slack-app-service.ts";
+import { isCodeChannelTrial } from "./slack-code-channel-trial.ts";
 import {
   SlackApiError,
   type SlackConfigApi,
@@ -41,7 +42,7 @@ import {
   type SlackConfigTokens,
   slackLacksApp,
 } from "./slack-config-token.ts";
-import { slackAuthorizeUrl } from "./slack-manifest.ts";
+import { askedOfSlackApp, slackAuthorizeUrl } from "./slack-manifest.ts";
 
 const ACTION = "binding.manage" as const;
 
@@ -355,10 +356,12 @@ export function createSlackInstallService(deps: {
       caller: Caller,
       agentId: string,
     ): Promise<StartSlackInstallResponse> {
-      const { stateHash, state, issuedAt, response } = linkFor(
-        await installable(caller, agentId),
-        null,
-      );
+      const target = await installable(caller, agentId);
+      // The app may be older than the trial, and Slack's consent screen grants
+      // no scope the manifest lacks.
+      if (isCodeChannelTrial(agentId))
+        await deps.manifests.sendAgentAppManifest(target.app);
+      const { stateHash, state, issuedAt, response } = linkFor(target, null);
       await ready().states.issueState(stateHash, state, issuedAt);
       return response;
     },
@@ -385,7 +388,7 @@ export function createSlackInstallService(deps: {
         stateHash,
         state,
         now: issuedAt,
-        scopes: slackAppPermissions(target.app).botScopes,
+        scopes: askedOfSlackApp(target.app).botScopes,
       });
       if (started !== "started") throw refused(started);
       return response;

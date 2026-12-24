@@ -6,6 +6,10 @@ import {
   slackPermissionsOf,
 } from "@werft-ai/contracts";
 import { z } from "zod";
+import {
+  CODE_CHANNEL_SCOPE,
+  isCodeChannelTrial,
+} from "./slack-code-channel-trial.ts";
 
 // Slack's limits on what a manifest may say about an app.
 const APP_NAME_MAX = 35;
@@ -19,6 +23,8 @@ export const AGENT_DESCRIPTION_FALLBACK = "Werft 에이전트";
 export const SLACK_AUTHORIZE_URL = "https://slack.com/oauth/v2/authorize";
 
 export type AgentAppManifestInput = {
+  /** Whose app it is, for what one agent's app alone asks. */
+  agentId?: string | null;
   /** The agent's name, shown as the app's. */
   name: string;
   /** The agent's slug: a bot display name allows only a-z, 0-9, `-_.`. */
@@ -55,7 +61,8 @@ const clip = (value: string, max: number) =>
  */
 export function buildAgentAppManifest(input: AgentAppManifestInput) {
   const name = clip(input.name.trim(), APP_NAME_MAX);
-  const { botScopes, botEvents } = input.permissions ?? slackAppPermissions({});
+  const { botScopes, botEvents } =
+    input.permissions ?? askedOfSlackApp({ agentId: input.agentId });
   return {
     display_information: { name },
     features: {
@@ -74,6 +81,11 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
           AGENT_DESCRIPTION_MAX,
         ),
       },
+      // Only beside its scope, which a send no person approved does not add.
+      ...(isCodeChannelTrial(input.agentId) &&
+      botScopes.includes(CODE_CHANNEL_SCOPE)
+        ? { code_channels: { enabled: true } }
+        : {}),
     },
     oauth_config: {
       redirect_urls: [input.redirectUrl],
@@ -173,6 +185,23 @@ export function agentManifestDrift(
   };
 }
 
+/**
+ * What Slack is asked to let the app hold: what its features need, and for the
+ * code channel trial's one agent that scope too. No feature needs the trial's
+ * scope, so an app without it waits for no approval.
+ */
+export function askedOfSlackApp(
+  app: SlackAppGrant & { readonly agentId?: string | null | undefined },
+): SlackAppPermissions {
+  const { botScopes, botEvents } = slackAppPermissions(app);
+  return {
+    botScopes: isCodeChannelTrial(app.agentId)
+      ? [...botScopes, CODE_CHANNEL_SCOPE]
+      : botScopes,
+    botEvents,
+  };
+}
+
 /** The console page Slack sends the installer back to. */
 export function slackAppRedirectUrl(
   consoleOrigin: string,
@@ -193,11 +222,11 @@ export function slackAuthorizeUrl(input: {
   redirectUrl: string;
   state?: string;
   /** The app to approve, for what it is asked to hold; absent, a new one. */
-  app?: SlackAppGrant;
+  app?: Parameters<typeof askedOfSlackApp>[0];
 }): string {
   const params = new URLSearchParams({
     client_id: input.clientId,
-    scope: slackAppPermissions(input.app ?? {}).botScopes.join(","),
+    scope: askedOfSlackApp(input.app ?? {}).botScopes.join(","),
     redirect_uri: input.redirectUrl,
   });
   if (input.state !== undefined) params.set("state", input.state);

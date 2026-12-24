@@ -21,7 +21,6 @@ import {
   type SlackEventsUpdateFailure,
   type SlackManifestSyncError,
   type SlackWarning,
-  slackAppPermissions,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -54,6 +53,7 @@ import { type SlackConfigTokens, slackLacksApp } from "./slack-config-token.ts";
 import { slackEventsUrl } from "./slack-events-finalize.ts";
 import {
   agentManifestDrift,
+  askedOfSlackApp,
   buildAgentAppManifest,
   slackAppRedirectUrl,
 } from "./slack-manifest.ts";
@@ -1320,12 +1320,13 @@ function manifestOf(
   } = {},
 ) {
   return buildAgentAppManifest({
+    agentId: agent.id,
     name: agent.name,
     botName: agent.slug,
     description: agent.role,
     redirectUrl: record.redirectUrl,
     eventsUrl: sent.eventsUrl,
-    permissions: sent.permissions ?? slackAppPermissions(record),
+    permissions: sent.permissions ?? askedOfSlackApp(record),
   });
 }
 

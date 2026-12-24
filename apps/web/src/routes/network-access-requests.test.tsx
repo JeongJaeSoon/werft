@@ -109,12 +109,12 @@ const postsTo = <C extends Call>(calls: readonly C[], path: string) =>
 
 async function requestsTab() {
   const user = await setupUser();
-  await user.click(await screen.findByRole("tab", { name: "요청" }));
+  await user.click(await screen.findByRole("tab", { name: /^요청/ }));
   return user;
 }
 
 describe("허용 요청 탭", () => {
-  test("열린 요청 한 줄에 두 에이전트의 요청, 기록된 막힌 turn, 메모, 같은 주소를 돌려보낸 기록", async () => {
+  test("열린 요청 한 줄에 두 에이전트의 요청, 막힌 턴, 메모, 같은 주소를 거절한 기록", async () => {
     renderAt(PAGE, routes([OPEN]));
     await requestsTab();
     const row = within(
@@ -125,9 +125,9 @@ describe("허용 요청 탭", () => {
     );
     expect(row.textContent).toContain("api.example.com:443");
     expect(row.textContent).toContain(`${OTHER} · 요청한 사람 Owner`);
-    expect(row.textContent).toContain("기록된 막힌 turn 3개");
+    expect(row.textContent).toContain("막힌 턴 3개");
     expect(row.textContent).toContain("메모: release notes");
-    expect(row.textContent).toContain("같은 주소의 이전 요청을 돌려보냄");
+    expect(row.textContent).toContain("같은 주소의 이전 요청을 거절함");
     expect(row.textContent).toContain("이유: Use the mirror");
   });
 
@@ -350,7 +350,7 @@ describe("허용 요청 탭", () => {
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
     expect(
       await within(dialog).findByText(
-        "이 주소와 포트는 세션 규칙의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+        "이 주소와 포트는 세션 규칙의 '패키지 파일을 받아 올 다른 주소'에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
       ),
     ).toBeDefined();
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
@@ -380,12 +380,12 @@ describe("허용 요청 탭", () => {
     await user.click(within(dialog).getByRole("button", { name: "허용" }));
     expect(
       await within(dialog).findByText(
-        "요청한 에이전트가 모두 보관되어 에이전트별로 허용할 곳이 없습니다. 워크스페이스 전체로 허용하거나 돌려보내세요. 요청은 열린 채 남았습니다.",
+        "요청한 에이전트가 모두 보관되어 에이전트별로 허용할 곳이 없습니다. 워크스페이스 전체로 허용하거나 거절하세요. 요청은 열린 채 남았습니다.",
       ),
     ).toBeDefined();
   });
 
-  test("돌려보내기는 적은 이유를 보내고, 모두 돌려보내기는 열린 요청 전부를 한 이유로 보낸다", async () => {
+  test("거절은 적은 이유를 보내고, 모두 거절은 열린 요청 전부를 한 이유로 보낸다", async () => {
     const RETURN_OPEN = `${REQUESTS}/return-open`;
     const { api } = renderAt(PAGE, {
       ...routes([OPEN]),
@@ -395,29 +395,29 @@ describe("허용 요청 탭", () => {
     const user = await requestsTab();
     await user.click(
       await screen.findByRole("button", {
-        name: "api.example.com:443 돌려보내기",
+        name: "api.example.com:443 거절",
       }),
     );
     const one = await screen.findByRole("dialog", {
-      name: "api.example.com:443 요청을 돌려보낼까요?",
+      name: "api.example.com:443 요청을 거절할까요?",
     });
     await user.type(within(one).getByLabelText("이유"), "Not this week");
-    await user.click(within(one).getByRole("button", { name: "돌려보내기" }));
+    await user.click(within(one).getByRole("button", { name: "거절" }));
     expect(
-      await screen.findByText("api.example.com:443 요청을 돌려보냈습니다."),
+      await screen.findByText("api.example.com:443 요청을 거절했습니다."),
     ).toBeDefined();
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
       { decision: "return", reason: "Not this week" },
     ]);
 
-    await user.click(screen.getByRole("button", { name: "모두 돌려보내기" }));
+    await user.click(screen.getByRole("button", { name: "모두 거절" }));
     const all = await screen.findByRole("dialog", {
-      name: "열린 요청 1개를 모두 돌려보낼까요?",
+      name: "열린 요청 1개를 모두 거절할까요?",
     });
     await user.type(within(all).getByLabelText("이유"), "Freeze");
-    await user.click(within(all).getByRole("button", { name: "돌려보내기" }));
+    await user.click(within(all).getByRole("button", { name: "거절" }));
     expect(
-      await screen.findByText("열린 요청 1개를 돌려보냈습니다."),
+      await screen.findByText("열린 요청 1개를 거절했습니다."),
     ).toBeDefined();
     expect(postsTo(api.calls, RETURN_OPEN).map((call) => call.body)).toEqual([
       { reason: "Freeze" },
@@ -428,17 +428,16 @@ describe("허용 요청 탭", () => {
     const { api } = renderAt(PAGE, routes([], [RETURNED]));
     const user = await requestsTab();
     expect(await screen.findByText("열린 요청이 없습니다.")).toBeDefined();
-    expect(screen.queryByRole("button", { name: "모두 돌려보내기" })).toBe(
-      null,
-    );
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "보기" }),
-      "closed",
+    expect(screen.queryByRole("button", { name: "모두 거절" })).toBe(null);
+    await user.click(
+      within(screen.getByRole("group", { name: "보기" })).getByText(
+        "처리한 요청",
+      ),
     );
     const row = within(
       await screen.findByRole("list", { name: "요청" }),
     ).getByRole("listitem");
-    expect(row.textContent).toContain("돌려보냄");
+    expect(row.textContent).toContain("거절함");
     expect(row.textContent).toContain("처리한 사람 Owner");
     expect(row.textContent).toContain("이유: Not this week");
     expect(within(row).queryByRole("button")).toBe(null);
