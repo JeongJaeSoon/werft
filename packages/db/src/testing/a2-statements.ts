@@ -221,7 +221,7 @@ export async function a2Statements(
       })
     ).id,
   );
-  const standalone = async () => {
+  const standalone = async (scope: "private" | "workspace" = "private") => {
     const id = randomUUID();
     await db.insert(sessions).values({
       id,
@@ -237,7 +237,7 @@ export async function a2Statements(
       sessionId: id,
       ownerId: ws,
       workspaceId: ws,
-      scope: "private",
+      scope,
     });
     return id;
   };
@@ -603,7 +603,7 @@ export async function a2Statements(
     VALUES (gen_random_uuid(), ${ws}::uuid, 'agent', ${agentId}::uuid,
       'created', 'A0A2STMT', '1.a2stmt',
       'https://example.invalid/slack/callback')`);
-  const answered = await standalone();
+  const answered = await standalone("workspace");
   const answeredLink = await linkOf(
     answered,
     channelBinding,
@@ -1123,7 +1123,7 @@ export async function a2Statements(
     throw new Error("the held reply's closing work read as open");
   }
   // A session with a channel thread and a turn waiting to run.
-  const queued = await standalone();
+  const queued = await standalone("workspace");
   await linkOf(queued, channelBinding, "C0A2STMT", "600.980000");
   await db.insert(turns).values({
     sessionId: queued,
@@ -1444,6 +1444,12 @@ export async function a2Statements(
   ) {
     throw new Error("the stop's line was not queued for the channel");
   }
+  // Their threads are read no more: private, the channel's moves below leave
+  // them as they are.
+  await db
+    .update(sessionShares)
+    .set({ scope: "private" })
+    .where(inArray(sessionShares.sessionId, [answered, queued]));
   // A channel's sessions follow its kind: a workspace session of the private
   // channel narrows to it with its receipt, and widens back once the channel
   // is public.
@@ -1642,8 +1648,16 @@ export async function a2Statements(
         disabled_reason = NULL, disabled_at = NULL`);
     return link;
   };
-  const dirtyLink = await statusOf(await standalone(), "600.990501", true);
-  const cleanLink = await statusOf(await standalone(), "600.990601", false);
+  const dirtyLink = await statusOf(
+    await standalone("workspace"),
+    "600.990501",
+    true,
+  );
+  const cleanLink = await statusOf(
+    await standalone("workspace"),
+    "600.990601",
+    false,
+  );
   const claimedLinks = (
     await statuses.claim({ limit: 100, leaseMs: 60_000, graceMs: 0 })
   ).map((claim) => claim.sessionLinkId);
@@ -1659,7 +1673,7 @@ export async function a2Statements(
   };
   // A paused session with a thread in a stopped channel: its stopped work
   // says the stop holds it, and once the channel is on again it does not.
-  const pausedHere = await standalone();
+  const pausedHere = await standalone("workspace");
   await linkOf(pausedHere, channelBinding, "C0A2STMT", "600.990701");
   await db
     .update(sessions)
@@ -1763,7 +1777,7 @@ export async function a2Statements(
   };
 
   // A stop's cancel of a thread's queued input marks the thread's status.
-  const queuedHere = await standalone();
+  const queuedHere = await standalone("workspace");
   const queuedLink = await linkOf(
     queuedHere,
     channelBinding,

@@ -1,12 +1,9 @@
 import {
+  FROZEN_SESSION_LIST_LIMIT,
   type ListDepartedRequesterSessionsResponse,
-  type ListTakeoversQuery,
-  type ListTakeoversResponse,
+  type ListFrozenSessionsResponse,
   type MemberView,
-  TAKEOVER_LIST_LIMIT,
-  type TakeOverSessionResponse,
 } from "@werft-ai/contracts";
-import type { SessionShareStore } from "../sessions/ports/session-share-store.ts";
 import { memberView } from "./invite-service.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type {
@@ -16,7 +13,6 @@ import type {
 } from "./ports/member-store.ts";
 import { managingWrite, requirePermitted } from "./require-permitted.ts";
 import {
-  ACTOR_INACTIVE,
   EMERGENCY_ADMIN,
   NOT_FOUND,
   PRIMARY_OWNER,
@@ -52,22 +48,15 @@ const REFUSALS = {
       "FORBIDDEN",
       "This principal no longer manages the workspace's members",
     ),
-  not_awaiting: () =>
-    new SessionServiceError(
-      "REQUEST_STALE",
-      "Session is not awaiting a takeover",
-    ),
 };
 type Refusal = keyof typeof REFUSALS;
 
 /** Throws a refusal's error; any other outcome comes back, narrowed. */
 function accepted<R extends { outcome: string }>(
   result: R,
-  own: Partial<Record<Refusal, () => SessionServiceError>> = {},
 ): Exclude<R, { outcome: Refusal }> {
   if (Object.hasOwn(REFUSALS, result.outcome)) {
-    const outcome = result.outcome as Refusal;
-    throw (own[outcome] ?? REFUSALS[outcome])();
+    throw REFUSALS[result.outcome as Refusal]();
   }
   return result as Exclude<R, { outcome: Refusal }>;
 }
@@ -82,22 +71,10 @@ export type AccessChange = {
 export function createMemberService(deps: {
   authorization: AuthorizationPolicy;
   store: MemberStore;
-  sessions: Pick<SessionShareStore, "privateChannels">;
   newId?: () => string;
 }) {
   const { authorization, store } = deps;
   const newId = deps.newId ?? (() => crypto.randomUUID());
-
-  function personOf(caller: Caller): string {
-    const userId = caller.actor?.userId;
-    if (!userId) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "This principal does not hold member.manage",
-      );
-    }
-    return userId;
-  }
 
   async function setAccess(
     caller: Caller,
@@ -141,23 +118,16 @@ export function createMemberService(deps: {
     disableUser: access("account", true),
     enableUser: access("account", false),
 
-    async listTakeovers(
+    async listFrozenSessions(
       caller: Caller,
-      query: ListTakeoversQuery = {},
-    ): Promise<ListTakeoversResponse> {
+    ): Promise<ListFrozenSessionsResponse> {
       await requirePermitted(authorization, caller, "member.manage", {
         kind: "workspace",
         id: caller.ownerId,
       });
-      const { items, total } = await store.listAwaitingTakeover(
+      const { items, total } = await store.listFrozenSessions(
         caller.ownerId,
-        TAKEOVER_LIST_LIMIT,
-        {
-          ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
-          ...(query.session_id === undefined
-            ? {}
-            : { sessionId: query.session_id }),
-        },
+        FROZEN_SESSION_LIST_LIMIT,
       );
       return {
         total,
@@ -166,8 +136,11 @@ export function createMemberService(deps: {
           agent_id: row.agentId,
           departed_user_id: row.departedUserId,
           status: row.status,
+          admission_state: row.admissionState,
+          revision: row.revision,
           created_at: row.createdAt.toISOString(),
-          takeover_required_at: row.takeoverRequiredAt.toISOString(),
+          frozen_at: row.frozenAt.toISOString(),
+          open_pull_requests: row.openPullRequests,
         })),
       };
     },
@@ -200,7 +173,7 @@ export function createMemberService(deps: {
           privateChannels: seen?.conversationIds ?? [],
           ...(seen?.guest && { guest: seen.guest }),
         },
-        limit: TAKEOVER_LIST_LIMIT,
+        limit: FROZEN_SESSION_LIST_LIMIT,
       });
       // A manager is allowed whatever the id names.
       if (page === null) throw NOT_FOUND();
@@ -215,38 +188,6 @@ export function createMemberService(deps: {
           },
         })),
       };
-    },
-
-    async takeOverSession(
-      caller: Caller,
-      sessionId: string,
-      // Required by the policy when the session is outside the caller's
-      // share; it then rides on the decision and the receipt.
-      justification: string | null = null,
-    ): Promise<TakeOverSessionResponse> {
-      // A private channel's session goes to whoever in its channel may write to
-      // it; anyone else, an owner included, finds no such session.
-      const inChannel =
-        (await deps.sessions.privateChannels(caller.ownerId, sessionId))
-          .length > 0;
-      await requirePermitted(
-        authorization,
-        caller,
-        inChannel ? "session.submit" : "member.manage",
-        { kind: "session", id: sessionId },
-        inChannel ? undefined : (justification ?? undefined),
-      );
-      const result = await store.takeOver({
-        principal: caller,
-        workspaceId: caller.ownerId,
-        sessionId,
-        newRequesterId: personOf(caller),
-        justification: inChannel ? null : justification,
-      });
-      const { receiptId } = accepted(result, {
-        actor_inactive: ACTOR_INACTIVE,
-      });
-      return { receipt_id: receiptId, receipt_status: "succeeded" };
     },
   };
 }

@@ -20,6 +20,7 @@ import type {
   ListAnswerablePendingRequestsResponse,
   ListApiKeysResponse,
   ListConnectionOptionsResponse,
+  ListDepartedRequesterSessionsResponse,
   ListInvitesResponse,
   ListLaunchRecordsResponse,
   ListLinkedAccountsResponse,
@@ -32,7 +33,6 @@ import type {
   ListSessionEgressDenialsResponse,
   ListSessionOutcomesResponse,
   ListSessionsResponse,
-  ListTakeoversResponse,
   ListTeamsResponse,
   ListTurnsResponse,
   LoginMethodsResponse,
@@ -257,18 +257,9 @@ export function queryKeysOf(client: ApiClient) {
     agentSessionLists: [s, "sessions", { list: "agent" }] as const,
     agentSessions: (agentId: string) =>
       [s, "sessions", { list: "agent", agent_id: agentId }] as const,
-    // Under "sessions", so a takeover or any session change refreshes it.
-    takeovers: (filter: TakeoverFilter) =>
-      [
-        s,
-        "sessions",
-        {
-          takeovers: {
-            agent_id: filter.agentId ?? null,
-            session_id: filter.sessionId ?? null,
-          },
-        },
-      ] as const,
+    // Under "sessions", so any session change refreshes them.
+    departedRequesterSessions: (agentId: string) =>
+      [s, "sessions", { list: "departed", agent_id: agentId }] as const,
     session: (id: string) => [s, "sessions", id] as const,
     sessionUsage: (id: string) => [s, "sessions", id, "usage"] as const,
     sessionOutcomes: (id: string) => [s, "sessions", id, "outcomes"] as const,
@@ -491,30 +482,19 @@ export function invitesQuery(client: ApiClient) {
   );
 }
 
-export type TakeoverFilter = {
-  readonly agentId?: string | undefined;
-  readonly sessionId?: string | undefined;
-};
-
-/** Sessions awaiting a takeover: one agent's, or one session, when given. */
-export function takeoversQuery(client: ApiClient, filter: TakeoverFilter = {}) {
+/** An agent's open sessions whose requester left, those the caller may read. */
+export function departedRequesterSessionsQuery(
+  client: ApiClient,
+  agentId: string,
+) {
   return queryOptions(
-    queryKeysOf(client).takeovers(filter),
+    queryKeysOf(client).departedRequesterSessions(agentId),
     () =>
       unwrap(
-        client.GET("/v1/takeovers", {
-          params: {
-            query: {
-              ...(filter.agentId === undefined
-                ? {}
-                : { agent_id: filter.agentId }),
-              ...(filter.sessionId === undefined
-                ? {}
-                : { session_id: filter.sessionId }),
-            },
-          },
+        client.GET("/v1/agents/{id}/departed-requester-sessions", {
+          params: { path: { id: agentId } },
         }),
-      ) as Promise<ListTakeoversResponse>,
+      ) as Promise<ListDepartedRequesterSessionsResponse>,
   );
 }
 

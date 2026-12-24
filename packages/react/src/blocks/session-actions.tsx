@@ -253,6 +253,14 @@ const NOTE_REFUSALS = {
   FORBIDDEN: ["member_approval_only"],
 } as const;
 
+function reasonCode({ details }: ApiError) {
+  return typeof details === "object" &&
+    details !== null &&
+    "reason_code" in details
+    ? details.reason_code
+    : undefined;
+}
+
 function noteRefusal(error: ApiError) {
   if (
     error.code !== "BAD_REQUEST" &&
@@ -261,11 +269,7 @@ function noteRefusal(error: ApiError) {
   ) {
     return undefined;
   }
-  const { details } = error;
-  const reason =
-    typeof details === "object" && details !== null && "reason_code" in details
-      ? details.reason_code
-      : undefined;
+  const reason = reasonCode(error);
   const known: readonly (typeof NOTE_REFUSALS)[keyof typeof NOTE_REFUSALS][number][] =
     NOTE_REFUSALS[error.code];
   return known.find((one) => one === reason);
@@ -293,6 +297,11 @@ export function useRefusal(refusal: SessionActionProps["refusal"]) {
   return (error: ApiError) => {
     const note = noteRefusal(error);
     if (note) return t(`session.refused.note.${note}`);
+    if (
+      error.code === "FORBIDDEN" &&
+      reasonCode(error) === "requester_inactive"
+    )
+      return t("session.refused.requester_inactive");
     const code = SESSION_REFUSALS.find((known) => known === error.code);
     if (code) return t(`session.refused.${code}`);
     return refusal?.(error) ?? t("session.command.refused");

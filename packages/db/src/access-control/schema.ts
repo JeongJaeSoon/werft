@@ -750,7 +750,8 @@ export const authzDecisions = pgTable(
     justificationReference: text("justification_reference"),
     policyVersion: text("policy_version").notNull(),
     requestId: text("request_id").notNull(),
-    // Access decisions; null on every other row.
+    // Access decisions; null on every other row, save the turn an audit read
+    // of tool calls opened.
     accessAxis: text("access_axis").$type<AccessAxis>(),
     sessionId: uuid("session_id"),
     turnId: integer("turn_id"),

@@ -95,4 +95,5 @@ export {
   slackRoutineRunOver,
   slackWerftNoticeEphemeral,
   type TaskProposalStarter,
+  type WaitTurner,
 } from "@werft-ai/chat-slack";

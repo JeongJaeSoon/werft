@@ -21,6 +21,7 @@ const KEEPS: readonly CleanupKeep[] = [
   "running",
   "recovery",
   "unanswered_input",
+  "open_wait",
 ];
 
 /** Every combination of what the verdict reads. */
@@ -99,8 +100,8 @@ describe("cleanupVerdict, every combination of what it reads", () => {
   const facts = everyFact();
   const notKept = (f: CleanupFacts) => f.keep === "none";
 
-  test("answers as the transition table, row by row, for all 1920", () => {
-    expect(facts).toHaveLength(2 * 6 * 2 * 2 * 2 * 2 * 2 * 5);
+  test("answers as the transition table, row by row, for all 2304", () => {
+    expect(facts).toHaveLength(2 * 6 * 2 * 2 * 2 * 2 * 2 * 6);
     const differing = facts.flatMap((f) => {
       const row = TABLE.find(([, matches]) => matches(f));
       const verdict = cleanupVerdict(f);
@@ -109,7 +110,7 @@ describe("cleanupVerdict, every combination of what it reads", () => {
     expect(differing).toEqual([]);
   });
 
-  test("tells 32, waits on 160, lets 280 go, deletes 1, and leaves the rest", () => {
+  test("tells 32, waits on 200, lets 336 go, deletes 1, and leaves the rest", () => {
     const counts: Record<string, number> = {};
     for (const f of facts) {
       const verdict = cleanupVerdict(f);
@@ -117,10 +118,10 @@ describe("cleanupVerdict, every combination of what it reads", () => {
     }
     expect(counts).toEqual({
       notify: 32,
-      wait: 160,
-      release: 280,
+      wait: 200,
+      release: 336,
       delete: 1,
-      none: 1447,
+      none: 1735,
     });
   });
 

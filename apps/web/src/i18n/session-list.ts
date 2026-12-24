@@ -38,20 +38,8 @@ export const sessionListKo = {
   "sessionList.admin.cost": "비용",
   "sessionList.admin.costSum": "비용 합계",
   "sessionList.admin.pageCount": "이 쪽 {count}개",
-  "session.takeover.notice":
-    "요청자가 비활성화되어 이 세션은 인계를 기다립니다. 인계하면 내가 요청자가 되고, 쌓인 입력이 다시 실행됩니다.",
-  "session.takeover.open": "세션 인계하기",
-  "session.takeover.title": "이 세션을 인계할까요?",
-  "session.takeover.description": "사유는 감사 기록에 남습니다.",
-  "session.takeover.reason": "사유",
-  "session.takeover.reasonOptional": "사유 (선택)",
-  "session.takeover.reasonRequired":
-    "나에게 공유되지 않은 세션이라 사유가 필요합니다.",
-  "session.takeover.reasonTooLong": "사유는 {max}자까지 쓸 수 있습니다.",
-  "session.takeover.cancel": "취소",
-  "session.takeover.submit": "인계하기",
-  "session.takeover.submitting": "인계하는 중…",
-  "session.takeover.done": "세션을 인계했습니다. 이제 내가 요청자입니다.",
+  "sessionList.departed": "요청자가 나간 열린 세션만 보는 중입니다.",
+  "sessionList.departed.clear": "필터 지우기",
   "sessionList.adminStop": "관리자 종료",
   "sessionList.adminStop.label": "관리자 종료: {name}",
   "session.adminStop.what":
@@ -87,6 +75,8 @@ export const sessionListKo = {
     "지정한 사람을 그대로 둡니다. 이 창에서는 사람을 더하거나 빼지 않습니다.",
   "session.shareChange.privateWarning":
     "좁히면 다시 넓힐 수 없습니다. 이 세션은 나만 보게 되고, 팀과 이어가려면 새 팀 세션을 엽니다.",
+  "session.shareChange.leavesSlack":
+    "저장하면 Slack 스레드에는 더 올리지 않고 웹에서만 이어 갑니다. 다시 넓혀도 스레드에 이어지지 않으며, 이미 올라간 글은 채널에 남습니다.",
   "session.shareChange.teams": "팀",
   "session.shareChange.teamsLoading": "내 팀을 읽는 중…",
   "session.shareChange.teamsFailed": "내 팀 목록을 읽지 못했습니다.",
@@ -147,22 +137,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.cost": "Cost",
   "sessionList.admin.costSum": "Total cost",
   "sessionList.admin.pageCount": "{count} on this page",
-  "session.takeover.notice":
-    "This session's requester was disabled, so it waits for a takeover. Take it over to become its requester; its queued input then runs again.",
-  "session.takeover.open": "Take over session",
-  "session.takeover.title": "Take over this session?",
-  "session.takeover.description": "The reason is kept in the audit log.",
-  "session.takeover.reason": "Reason",
-  "session.takeover.reasonOptional": "Reason (optional)",
-  "session.takeover.reasonRequired":
-    "This session is not shared with you, so a reason is required.",
-  "session.takeover.reasonTooLong":
-    "The reason can be at most {max} characters.",
-  "session.takeover.cancel": "Cancel",
-  "session.takeover.submit": "Take over",
-  "session.takeover.submitting": "Taking over…",
-  "session.takeover.done":
-    "You took over the session and are now its requester.",
+  "sessionList.departed": "Showing only open sessions whose requester left.",
+  "sessionList.departed.clear": "Clear filter",
   "sessionList.adminStop": "Admin stop",
   "sessionList.adminStop.label": "Admin stop: {name}",
   "session.adminStop.what":
@@ -200,6 +176,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
     "The named people stay as they are; this window does not add or remove anyone.",
   "session.shareChange.privateWarning":
     "Once narrowed, it cannot be widened again. Only you will see this session; to carry on with your team, open a new team session.",
+  "session.shareChange.leavesSlack":
+    "Once saved, nothing more is posted to the Slack thread and the session continues only on the web. Widening it later does not reconnect the thread, and messages already posted stay in the channel.",
   "session.shareChange.teams": "Teams",
   "session.shareChange.teamsLoading": "Reading your teams…",
   "session.shareChange.teamsFailed": "Could not read your teams.",
@@ -259,21 +237,9 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.admin.cost": "費用",
   "sessionList.admin.costSum": "費用合計",
   "sessionList.admin.pageCount": "このページ {count}件",
-  "session.takeover.notice":
-    "依頼者が無効化されたため、このセッションは引き継ぎを待っています。引き継ぐとあなたが依頼者になり、たまっている入力がまた実行されます。",
-  "session.takeover.open": "セッションを引き継ぐ",
-  "session.takeover.title": "このセッションを引き継ぎますか？",
-  "session.takeover.description": "理由は監査記録に残ります。",
-  "session.takeover.reason": "理由",
-  "session.takeover.reasonOptional": "理由（任意）",
-  "session.takeover.reasonRequired":
-    "あなたに共有されていないセッションのため、理由が必要です。",
-  "session.takeover.reasonTooLong": "理由は{max}文字までです。",
-  "session.takeover.cancel": "キャンセル",
-  "session.takeover.submit": "引き継ぐ",
-  "session.takeover.submitting": "引き継ぎ中…",
-  "session.takeover.done":
-    "セッションを引き継ぎました。あなたが依頼者になりました。",
+  "sessionList.departed":
+    "依頼者がいなくなった進行中のセッションのみ表示しています。",
+  "sessionList.departed.clear": "フィルターを解除",
   "sessionList.adminStop": "管理者による終了",
   "sessionList.adminStop.label": "管理者による終了: {name}",
   "session.adminStop.what":
@@ -311,6 +277,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
     "指定した人はそのままにします。この画面では人を追加・削除しません。",
   "session.shareChange.privateWarning":
     "狭めると再び広げられません。このセッションは自分だけが見られるようになり、チームと続けるには新しいチームのセッションを開きます。",
+  "session.shareChange.leavesSlack":
+    "保存すると、Slack のスレッドにはこれ以上投稿されず、Web だけで続きます。あとで広げてもスレッドにはつながらず、投稿済みのメッセージはチャンネルに残ります。",
   "session.shareChange.teams": "チーム",
   "session.shareChange.teamsLoading": "自分のチームを読み込んでいます…",
   "session.shareChange.teamsFailed": "自分のチーム一覧を読み込めませんでした。",

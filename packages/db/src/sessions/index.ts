@@ -2,12 +2,15 @@ export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
+export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 export {
   askedInsideAgent,
   attemptRequestersOf,
+  carryingOnNeedsPerson,
   creditedRequesterKindOf,
   outsideRoutineOfTurn,
   requestAskedOnlyBy,
+  requesterSlackKindOf,
   turnRequesterKindOf,
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
@@ -20,7 +23,10 @@ export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
-export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
+export {
+  type CutTurnRequesterParticipation,
+  requesterStands,
+} from "./cut-turn-retry.ts";
 export {
   type DepartedTurnsSurface,
   stopRequesterTurns,
@@ -52,6 +58,7 @@ export {
   attemptStartedAt,
   holdAttemptFence,
 } from "./fence.ts";
+export { sessionFrozen } from "./frozen.ts";
 export {
   type HiddenSession,
   hiddenSession,
@@ -128,6 +135,7 @@ export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
   attemptEndedTurn,
   newTurnQueue,
+  personWaitsOnTurn,
   runningTurnPersonFlags,
 } from "./queue-keys.ts";
 export {
@@ -158,8 +166,10 @@ export {
 export {
   approvalPlaceOf,
   requesterOfPlace,
+  requesterRootOf,
   rootOf,
 } from "./request-places.ts";
+export { requesterDeparted } from "./requester-departed.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
@@ -229,6 +239,7 @@ export {
   fromSessions,
   joinSession,
   leftJoinSession,
+  linkedSessionNarrowed,
   parentConversationOf,
   privateSession,
   type SessionRowName,
@@ -271,7 +282,6 @@ export { writeSystemReceipt } from "./system-receipts.ts";
 export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
-  takeOverSession,
 } from "./takeover-marks.ts";
 export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
 export {
@@ -285,7 +295,7 @@ export {
   toolCallTotals,
   toolDescriptionsOf,
 } from "./tool-calls.ts";
-export { carriedTurnRefusal } from "./turn-caller-limit.ts";
+export { carriedTurnRefusal, turnCallerRefusal } from "./turn-caller-limit.ts";
 export { slotOnItsWayBack } from "./turn-end-return.ts";
 export {
   type AfterTurnResultAlias,

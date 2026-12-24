@@ -626,7 +626,7 @@ export const sessionSummarySchema = z.object({
     .default(null)
     .meta({
       description:
-        "Who started the session: the signed-in person, or for an API key the person who created the key. It stays the same after a takeover hands the session to someone else. Null for sessions from before people were recorded and for a key with no creator.",
+        "Who started the session: the signed-in person, or for an API key the person who created the key. It stays the same when the session's requester changes, as older releases allowed. Null for sessions from before people were recorded and for a key with no creator.",
     }),
   channel: surfaceKindSchema.nullable().default(null).meta({
     description:
@@ -1092,6 +1092,10 @@ const sessionFilterQuerySchema = z.object({
     description:
       "Matches a session whose title contains it, ignoring case, or whose id starts with it.",
   }),
+  requester_departed: z.literal("true").optional().meta({
+    description:
+      "Keeps open sessions whose requester is no longer a live member of the workspace. With `agent_id`, it lists what `GET /v1/agents/{id}/departed-requester-sessions` counts in `total`.",
+  }),
 });
 export const listSessionsQuerySchema = paginationQuerySchema
   .extend({
@@ -1127,7 +1131,7 @@ const sessionStatusCountsSchema = z.object({
 const PILED_COUNTS = `\`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}. Any figure above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}.`;
 export const countSessionsResponseSchema = z.object({
   counts: sessionStatusCountsSchema.meta({
-    description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\`, \`agent_id\` and \`q\` filters. Statuses excluded by the filters count as zero. ${PILED_COUNTS}`,
+    description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\`, \`agent_id\`, \`requester_departed\` and \`q\` filters. Statuses excluded by the filters count as zero. ${PILED_COUNTS}`,
   }),
   out_of_view: sessionStatusCountsSchema.optional().meta({
     description: `For a workspace admin, the same counts of the workspace's sessions the caller cannot read and \`counts\` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. ${PILED_COUNTS} Present only to an admin and only with no \`q\`, since a count of unreadable sessions matching \`q\` would tell whether their titles hold it. Absent from a server older than the field.`,

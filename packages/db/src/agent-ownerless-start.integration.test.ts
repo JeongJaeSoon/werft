@@ -200,14 +200,6 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       receiptId: randomUUID(),
     });
 
-  const takeOver = (by: Caller, sessionId: string) =>
-    createPostgresMemberStore(db).takeOver({
-      principal: by,
-      workspaceId: by.ownerId,
-      sessionId,
-      newRequesterId: idOf(by),
-    });
-
   async function awaitingTakeover(sessionId: string) {
     const [row] = await db
       .select({ at: sessions.takeoverRequiredAt })
@@ -215,14 +207,6 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       .where(eq(sessions.id, sessionId));
     return row?.at !== null && row?.at !== undefined;
   }
-
-  // The agent detail's count and list read this filter.
-  const listedFor = async (ws: string, agentId: string) =>
-    (
-      await createPostgresMemberStore(db).listAwaitingTakeover(ws, 200, {
-        agentId,
-      })
-    ).items.map((row) => row.sessionId);
 
   // Takes every admin row off the agent: the keeper, then the empty admin
   // team, which goes only with the team archived in the same transaction.
@@ -413,7 +397,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     expect(await create(w.owner, w.releaseId)).toEqual(INACTIVE);
   });
 
-  test("succession first, then takeover: each recovers its own part", async () => {
+  test("succession names an admin and leaves a frozen session frozen", async () => {
     const w = await world();
     const sessionId = await started(w.keeper, w.releaseId);
     expect(await disable(w.owner, w.keeper)).toMatchObject({
@@ -430,17 +414,10 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     expect(await create(w.owner, w.releaseId)).toMatchObject({
       outcome: "accepted",
     });
-    // Succession names an admin; the session still waits for a requester.
     expect(await awaitingTakeover(sessionId)).toBe(true);
-    expect(await listedFor(w.ws, w.agentId)).toEqual([sessionId]);
-    expect(await takeOver(w.owner, sessionId)).toMatchObject({
-      outcome: "taken_over",
-    });
-    expect(await awaitingTakeover(sessionId)).toBe(false);
-    expect(await listedFor(w.ws, w.agentId)).toEqual([]);
   });
 
-  test("the takeover list names each session's agent and keeps one agent's", async () => {
+  test("the frozen list names each session's agent and counts past its limit", async () => {
     const w = await world();
     const other = await agentIn(w.ws, w.owner, w.keeper);
     const mine = await started(w.keeper, w.releaseId);
@@ -450,65 +427,19 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     });
 
     const store = createPostgresMemberStore(db);
-    const listed = await store.listAwaitingTakeover(w.ws, 200);
+    const listed = await store.listFrozenSessions(w.ws, 200);
     expect(listed.total).toBe(2);
-    const all = listed.items;
-    expect(all.map((row) => [row.sessionId, row.agentId]).sort()).toEqual(
+    expect(
+      listed.items.map((row) => [row.sessionId, row.agentId]).sort(),
+    ).toEqual(
       [
         [mine, w.agentId],
         [theirs, other.agentId],
       ].sort(),
     );
-    for (const agentId of [w.agentId, other.agentId]) {
-      expect(await listedFor(w.ws, agentId)).toEqual(
-        all
-          .filter((row) => row.agentId === agentId)
-          .map((row) => row.sessionId),
-      );
-    }
-    expect(await listedFor(w.ws, w.agentId)).toEqual([mine]);
-    expect(await listedFor(w.ws, w.agentId.toUpperCase())).toEqual([mine]);
-    expect(await listedFor(w.ws, randomUUID())).toEqual([]);
-    // Another workspace's agent id finds nothing here.
-    expect(await listedFor((await world()).ws, w.agentId)).toEqual([]);
 
-    // The total counts past the limit; the session filter finds one.
-    const cut = await store.listAwaitingTakeover(w.ws, 1);
+    const cut = await store.listFrozenSessions(w.ws, 1);
     expect([cut.items.length, cut.total]).toEqual([1, 2]);
-    expect(
-      await store.listAwaitingTakeover(w.ws, 200, {
-        sessionId: theirs.toUpperCase(),
-      }),
-    ).toMatchObject({ items: [{ sessionId: theirs }], total: 1 });
-    expect(
-      await store.listAwaitingTakeover(w.ws, 200, { sessionId: randomUUID() }),
-    ).toEqual({ items: [], total: 0 });
-  });
-
-  test("takeover first, then succession: each recovers its own part", async () => {
-    const w = await world();
-    const sessionId = await started(w.keeper, w.releaseId);
-    expect(await disable(w.owner, w.keeper)).toMatchObject({
-      outcome: "changed",
-    });
-    await markedAgo(w.agentId, "30 days");
-    expect(await listedFor(w.ws, w.agentId)).toEqual([sessionId]);
-
-    expect(await takeOver(w.owner, sessionId)).toMatchObject({
-      outcome: "taken_over",
-    });
-    expect(await listedFor(w.ws, w.agentId)).toEqual([]);
-    // Taking over a session names its requester, not an admin of the agent;
-    // the agent starts either way.
-    expect(await create(w.owner, w.releaseId)).toMatchObject(ACCEPTED);
-
-    const heir = await person(w.ws);
-    expect(await admin(w.owner, w.agentId, heir)).toMatchObject({
-      outcome: "added",
-    });
-    expect(await create(w.owner, w.releaseId)).toMatchObject({
-      outcome: "accepted",
-    });
   });
 
   // Runs `body` in a transaction on a client of its own. Whatever `body` did

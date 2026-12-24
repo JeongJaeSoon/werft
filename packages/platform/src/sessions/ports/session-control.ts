@@ -12,6 +12,11 @@ import type {
   InputLimits,
 } from "./session-unit-of-work.ts";
 
+export type EndedAdmissionState = Extract<
+  AdmissionState,
+  "stopping" | "stopped" | "closing" | "closed"
+>;
+
 export type TerminateSessionInput = {
   principal: Principal;
   sessionId: string;
@@ -46,8 +51,9 @@ export type TerminateSessionResult =
       admissionState: AdmissionState;
       currentRevision: number;
     }
-  // A closed session has nothing left to terminate.
-  | { outcome: "rejected"; admissionState: Extract<AdmissionState, "closed"> }
+  // A closed session has nothing left to terminate, nor does the admin's end
+  // on a frozen one that has ended.
+  | { outcome: "rejected"; admissionState: EndedAdmissionState }
   // Bound through the legacy pod lifecycle, which has no kill path; the
   // command is refused rather than accepted on a promise nothing can keep.
   | { outcome: "unsupported" };

@@ -55,6 +55,19 @@ export type GitHubPullRequestFile = {
   patch: string | null;
 };
 
+/** A submitted review of a pull request, without what it says. */
+export type GitHubPullRequestReview = {
+  id: number;
+  /** Null when GitHub no longer has the account. */
+  author: { login: string; isBot: boolean } | null;
+  /** GitHub's word for it: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED`. */
+  state: string;
+  submittedAt: Date;
+};
+
+/** What a person may do in a repository, by every way they were given it. */
+export type GitHubRepositoryPermission = "admin" | "write" | "read" | "none";
+
 /** One job of a workflow run. */
 export type GitHubWorkflowJob = {
   id: number;
@@ -146,6 +159,20 @@ export interface GitHubApi {
     number: number,
     page: number,
   ): Promise<{ files: GitHubPullRequestFile[] }>;
+  /**
+   * One page (from 1) of the pull request's reviews, oldest first, and
+   * whether GitHub may hold more. A review still being written is left out.
+   * One request, never retried or held back for a rate limit.
+   */
+  listPullRequestReviews(
+    number: number,
+    page: number,
+  ): Promise<{ reviews: GitHubPullRequestReview[]; more: boolean }>;
+  /**
+   * The highest permission `login` has in the repository. GitHub names the
+   * maintain role `write` and the triage role `read`. One request, as above.
+   */
+  getRepositoryPermission(login: string): Promise<GitHubRepositoryPermission>;
   /**
    * Reads the pull request's body and writes back what `edit` makes of it,
    * with `title` in the same write when one is given. When `edit` answers

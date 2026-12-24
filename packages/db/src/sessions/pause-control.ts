@@ -192,10 +192,10 @@ export function pauseAtomic(
     });
     if ("done" in opened) return opened.done;
     const { session, now } = opened;
-    // A person's pause takes over a park: the session stays where the park
+    // A person's pause adopts a park: the session stays where the park
     // took it, but as their pause, which only they resume.
     if (session.pauseReason === "awaiting_input") {
-      const taken = await takeOverPark(tx, session, { scope, input, now });
+      const taken = await adoptPark(tx, session, { scope, input, now });
       // The park already said it was waiting; a person's pause changes who
       // may resume it.
       if (taken.outcome === "accepted") {
@@ -306,7 +306,7 @@ export function pauseAtomic(
  * superseded, so the person's is the open one pendingControl delivers, and
  * the drain commits under it.
  */
-async function takeOverPark(
+async function adoptPark(
   tx: Database,
   session: SessionRow,
   context: {

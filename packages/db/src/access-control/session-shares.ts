@@ -68,6 +68,7 @@ import {
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
+  sessionFrozen,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -103,7 +104,7 @@ export const behindPrivateChannel = sql`(${shareScope} = 'private_channel' OR EX
 // order is in requester-locks.ts.
 
 // The creator branches of sessionVisibleTo: the caller holds the session
-// now, which a takeover hands to someone else.
+// now, which is not the starter for one taken over before takeover was removed.
 function ownedBy(viewer: SessionViewerIdentity): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const apiKeyId = uuidOrNull(viewer.apiKeyId);
@@ -465,9 +466,9 @@ async function setShare(
     if (!userIds.every((id) => live.has(id))) {
       return { outcome: "invalid_target" };
     }
-    // The session row before the teams and the share row, as an input
-    // takes it (requester-locks.ts), so an input is judged wholly before or
-    // wholly after this change, a first one with no share row included.
+    // The session row before the teams and the share row (requester-locks.ts):
+    // an input is judged wholly before or after this change, a first one too.
+    // Not FOR UPDATE: a Slack line, holding its link, keys to this row.
     const [session] = await tx
       .select({
         id: sessions.id,
@@ -483,7 +484,7 @@ async function setShare(
         ),
       )
       .limit(1)
-      .for("update");
+      .for("no key update");
     if (!session) return { outcome: "not_found" };
     // A preview stays its creator's alone: what the agent does before it is
     // published is not shown to the team.
@@ -767,6 +768,22 @@ export function createPostgresSessionShareStore(
     async cleanedUp(ownerId, sessionId) {
       if (!UUID.test(sessionId)) return null;
       return sessionCleanedUpAt(db, ownerId, sessionId.toLowerCase());
+    },
+
+    async frozen(ownerId, sessionId) {
+      if (!UUID.test(sessionId)) return false;
+      const [row] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.id, sessionId.toLowerCase()),
+            eq(sessions.ownerId, ownerId),
+            sessionFrozen(),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
     },
 
     privateChannels: (ownerId, sessionId) =>
