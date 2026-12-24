@@ -415,11 +415,10 @@ test("a drain of what is queued only sends it, after the closing of what may not
   const outbox = new Proxy(
     {},
     {
-      get: (_, name: string) => async () => {
+      // Told when looked up: the status step swallows what its store throws.
+      get: (_, name: string) => {
         asked.push(name);
-        const answer = answers[name];
-        if (answer === undefined) throw new Error(`${name} was asked`);
-        return answer();
+        return answers[name];
       },
     },
   );
