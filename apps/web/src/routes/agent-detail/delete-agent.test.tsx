@@ -26,7 +26,7 @@ describe("에이전트 삭제", () => {
     const page = within(container);
     const user = await setupUser();
     const zone = await page.findByRole("region", { name: "위험 구역" });
-    expectStackGap(zone, "var(--werft-space-8)");
+    expectStackGap(zone, "var(--werft-space-section)");
     expectPaneGap(zone);
     const row = within(zone).getByRole("button", { name: "에이전트 삭제" });
     await user.click(row);
@@ -83,7 +83,7 @@ describe("에이전트 삭제", () => {
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     const page = within(container);
-    await page.findByText(/볼 수만 있습니다/);
+    await page.findByText(/보기만 할 수 있습니다/);
     expect(page.queryByRole("region", { name: "위험 구역" }) === null).toBe(
       true,
     );

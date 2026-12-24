@@ -22,6 +22,7 @@ import type {
   MemoryIndexResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { LoadMoreButton } from "@werft-ai/react/components";
 import {
   Alert,
   Button,
@@ -38,7 +39,7 @@ import {
   EmptyState,
   Link,
   RowLines,
-  Section,
+  SettingsSection,
   Skeleton,
   Table,
   TableBody,
@@ -53,20 +54,19 @@ import {
 import { useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
-import {
-  CursorListFailure,
-  ListPagination,
-  useCursorPage,
-} from "../../components/list-pages.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
 import { reasonRefusal } from "../../components/refusal.ts";
-import { PHONE_LINE, PHONE_ROW } from "../../components/stacked-cells.ts";
-import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
+import {
+  PHONE_LINE,
+  PHONE_ROW,
+  WRAPPED_CELL,
+} from "../../components/stacked-cells.ts";
+import { type MessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 import { MemorySettings } from "./memory-settings.tsx";
 
-/** Rows on one page of the list. */
-export const REFUSAL_PAGE_SIZE = 50;
+/** Rows one read of a list asks for. */
+const PAGE_SIZE = 50;
 
 type Refusal = MemoryHarvestRefusalItem;
 
@@ -121,12 +121,12 @@ const named = (char: string) =>
   `⟨U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
 
 /** The path with every character that is not drawn as itself named instead. */
-export function shownPath(path: string): string {
+function shownPath(path: string): string {
   return path.replace(UNDRAWN, named);
 }
 
 /** A body drawn the same way, its line breaks and tabs kept. */
-export function shownBody(body: string): string {
+function shownBody(body: string): string {
   return body.replace(UNDRAWN, (char) =>
     char === "\n" || char === "\t" ? char : named(char),
   );
@@ -145,7 +145,7 @@ function refusalPagesQuery(
           params: {
             path: { id: agentId },
             query: {
-              limit: REFUSAL_PAGE_SIZE,
+              limit: PAGE_SIZE,
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },
@@ -167,7 +167,7 @@ function heldPagesQuery(client: ApiClient, agentId: string, enabled: boolean) {
           params: {
             path: { id: agentId },
             query: {
-              limit: REFUSAL_PAGE_SIZE,
+              limit: PAGE_SIZE,
               ...(pageParam ? { cursor: pageParam } : {}),
             },
           },
@@ -198,10 +198,7 @@ function memoryIndexQuery(
   });
 }
 
-/**
- * What harvests left out of the agent's memory folder, newest first: when,
- * why and which path. Never a file's body.
- */
+/** How the agent uses its memory, and what was not written to it. */
 export function MemoryTab({
   agentId,
   manages,
@@ -214,70 +211,14 @@ export function MemoryTab({
   readonly mounted: boolean;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const [page, setPage] = useState(1);
-  const pages = useInfiniteQuery(
-    refusalPagesQuery(client, agentId, manages && mounted),
-  );
-  const listed = useCursorPage({
-    list: pages,
-    page,
-    pageSize: REFUSAL_PAGE_SIZE,
-    onPageChange: setPage,
-  });
-  const forbidden = !manages || isApiError(pages.error, "FORBIDDEN");
-  // The tab only opens on an agent the screen has read, and an api that has the
-  // route answers a missing agent with the same 404 as one that has none, so a
-  // 404 here is an older api that does not list this yet.
-  const unavailable = isApiError(pages.error) && pages.error.status === 404;
+  if (!manages) {
+    return <Text variant="sub">{t("agent.memory.forbidden")}</Text>;
+  }
   return (
-    <div className="flex min-w-0 flex-col gap-6">
-      {manages ? <MemorySettings agentId={agentId} enabled={mounted} /> : null}
-      <Section
-        className="min-w-0"
-        title={t("agent.memory.title")}
-        description={t("agent.memory.hint")}
-      >
-        <IndexNotice agentId={agentId} enabled={manages && mounted} />
-        {forbidden ? (
-          <Text variant="sub">{t("agent.memory.forbidden")}</Text>
-        ) : unavailable ? (
-          <EmptyState
-            framed
-            size="sm"
-            title={t("agent.memory.unavailable.title")}
-            description={t("agent.memory.unavailable.body")}
-          />
-        ) : pages.isPending ? (
-          <Skeleton lines={3} label={t("agent.memory.loading")} />
-        ) : pages.error &&
-          !pages.data?.pages.some((one) => one.items.length > 0) ? (
-          <LoadFailure
-            error={pages.error}
-            onRetry={() => void pages.refetch()}
-          />
-        ) : listed.items.length === 0 ? (
-          <EmptyState
-            framed
-            size="sm"
-            title={t("agent.memory.empty")}
-            description={t("agent.memory.emptyHint")}
-          />
-        ) : (
-          <div
-            aria-busy={listed.busy}
-            data-busy={listed.busy}
-            className="flex min-w-0 flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
-          >
-            <RefusalTable rows={listed.items} />
-            <CursorListFailure list={pages} page={listed} />
-            <ListPagination list={listed} />
-          </div>
-        )}
-      </Section>
-      {forbidden || unavailable ? null : (
-        <HeldSection agentId={agentId} enabled={manages && mounted} />
-      )}
+    <div className="flex min-w-0 flex-col gap-8">
+      <MemorySettings agentId={agentId} enabled={mounted} />
+      <IndexNotice agentId={agentId} enabled={mounted} />
+      <NotWritten agentId={agentId} enabled={mounted} />
     </div>
   );
 }
@@ -299,7 +240,7 @@ function IndexNotice({
   // A control host older than `length` judged `over` by UTF-8 bytes.
   const length: number | undefined = index.length;
   return (
-    <Alert variant="amber" data-status="index-over" className="mb-4">
+    <Alert variant="amber" data-status="index-over">
       <output>
         {length === undefined
           ? t("agent.memory.index.overBytes", {
@@ -315,11 +256,28 @@ function IndexNotice({
   );
 }
 
+type NotWrittenRow = {
+  readonly key: string;
+  readonly at: string;
+  readonly firstAt?: string;
+  readonly path: string;
+  readonly reason: string;
+  /** The text kept apart, for a file that was not refused. */
+  readonly held?: Held;
+};
+
+/** The time a list's unread rows are older than; empty once all are read. */
+const readBackTo = (
+  list: { readonly hasNextPage: boolean },
+  rows: readonly NotWrittenRow[],
+) => (list.hasNextPage ? (rows.at(-1)?.at ?? "") : "");
+
 /**
- * Revisions kept outside the folder, newest first: when, why, which path and
- * whose turn, each body read one at a time. Nothing here lets one in.
+ * What a turn left in the memory folder that was not written down, newest
+ * first and why: files refused, whose text is gone, and texts kept apart,
+ * which a person reads and erases one at a time. Nothing here lets one in.
  */
-function HeldSection({
+function NotWritten({
   agentId,
   enabled,
 }: {
@@ -328,154 +286,205 @@ function HeldSection({
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const [page, setPage] = useState(1);
-  const pages = useInfiniteQuery(heldPagesQuery(client, agentId, enabled));
-  const listed = useCursorPage({
-    list: pages,
-    page,
-    pageSize: REFUSAL_PAGE_SIZE,
-    onPageChange: setPage,
-  });
-  // An api from before this list answers 404; the refusals above say the rest.
-  if (isApiError(pages.error) && pages.error.status === 404) return null;
+  const refusals = useInfiniteQuery(
+    refusalPagesQuery(client, agentId, enabled),
+  );
+  const held = useInfiniteQuery(heldPagesQuery(client, agentId, enabled));
+  const refused = (refusals.data?.pages ?? []).flatMap((page, at) =>
+    page.items.map((row, index) => refusedRow(t, row, `${at}:${index}`)),
+  );
+  const apart = (held.data?.pages ?? []).flatMap((page) =>
+    page.items.map(
+      (row): NotWrittenRow => ({
+        key: `${row.document_id}:${row.revision}`,
+        at: row.created_at,
+        path: shownPath(row.path),
+        reason: t(
+          Object.hasOwn(HELD_CAUSE_LABEL, row.cause)
+            ? HELD_CAUSE_LABEL[row.cause]
+            : "agent.memory.reason.unknown",
+        ),
+        held: row,
+      }),
+    ),
+  );
+  // One list may be read further back than the other: a row older than what
+  // either still has to give waits, or it would stand in the wrong place.
+  const back = [readBackTo(refusals, refused), readBackTo(held, apart)]
+    .sort()
+    .at(-1) as string;
+  const rows = [...refused, ...apart]
+    .filter((row) => row.at >= back)
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  const lists = [refusals, held];
+  // An api from before a list answers 404 for its path; the other says the rest.
+  const absent = (list: (typeof lists)[number]) =>
+    isApiError(list.error) && list.error.status === 404;
+  const failed = lists.find((list) => list.error !== null && !absent(list));
+  const more = lists.filter((list) => list.hasNextPage);
   return (
-    <Section
-      className="min-w-0"
-      title={t("agent.memory.held.title")}
-      description={t("agent.memory.held.hint")}
+    <SettingsSection
+      title={t("agent.memory.title")}
+      description={t("agent.memory.hint")}
     >
-      {pages.isPending ? (
-        <Skeleton lines={2} label={t("agent.memory.held.loading")} />
-      ) : pages.error &&
-        !pages.data?.pages.some((one) => one.items.length > 0) ? (
-        <LoadFailure error={pages.error} onRetry={() => void pages.refetch()} />
-      ) : listed.items.length === 0 ? (
-        <Text variant="sub">{t("agent.memory.held.empty")}</Text>
+      {lists.some((list) => list.isPending) ? (
+        <Skeleton lines={3} label={t("agent.memory.loading")} />
+      ) : absent(refusals) ? (
+        <EmptyState
+          framed
+          size="sm"
+          title={t("agent.memory.unavailable.title")}
+          description={t("agent.memory.unavailable.body")}
+        />
       ) : (
-        <div
-          aria-busy={listed.busy}
-          data-busy={listed.busy}
-          className="flex min-w-0 flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
-        >
-          <HeldTable agentId={agentId} rows={listed.items} />
-          <CursorListFailure list={pages} page={listed} />
-          <ListPagination list={listed} />
-        </div>
+        <>
+          {rows.length > 0 ? (
+            <NotWrittenTable agentId={agentId} rows={rows} />
+          ) : failed ? null : (
+            <EmptyState
+              framed
+              size="sm"
+              title={t("agent.memory.empty")}
+              description={t("agent.memory.emptyHint")}
+            />
+          )}
+          {failed?.error ? (
+            <LoadFailure
+              error={failed.error}
+              onRetry={() =>
+                void (failed.isFetchNextPageError
+                  ? failed.fetchNextPage()
+                  : failed.refetch())
+              }
+            />
+          ) : null}
+          <LoadMoreButton
+            hasMore={failed === undefined && more.length > 0}
+            loading={lists.some((list) => list.isFetchingNextPage)}
+            busy={lists.some((list) => list.isFetching)}
+            onLoadMore={() => {
+              for (const list of more) {
+                void list.fetchNextPage({ cancelRefetch: false });
+              }
+            }}
+            messages={{
+              more: t("sessions.more"),
+              loading: t("sessions.loadingMore"),
+            }}
+          />
+        </>
       )}
-    </Section>
+    </SettingsSection>
   );
 }
 
-// A reason is a sentence and a path has no spaces: both wrap.
-const WRAPPED = `${PHONE_LINE} whitespace-normal wrap-anywhere`;
+function refusedRow(t: Translate, row: Refusal, key: string): NotWrittenRow {
+  // A folder that could not be listed is recorded as the whole turn with the
+  // path reason; it is not a name that cannot be a memory file.
+  const reason: MessageKey =
+    row.path === WHOLE_TURN_PATH && row.reason === "path"
+      ? "agent.memory.reason.folderUnread"
+      : row.reason === "size" &&
+          row.cause != null &&
+          Object.hasOwn(SIZE_CAUSE_LABEL, row.cause)
+        ? SIZE_CAUSE_LABEL[row.cause]
+        : Object.hasOwn(REASON_LABEL, row.reason)
+          ? REASON_LABEL[row.reason]
+          : "agent.memory.reason.unknown";
+  return {
+    key,
+    at: row.last_at,
+    ...(row.first_at === row.last_at ? {} : { firstAt: row.first_at }),
+    path:
+      row.path === WHOLE_TURN_PATH
+        ? t("agent.memory.wholeTurn")
+        : shownPath(row.path) +
+          ([...row.path].length >= RECORDED_PATH_LENGTH ? "…" : ""),
+    reason: t(reason),
+  };
+}
 
-function HeldTable({
+function NotWrittenTable({
   agentId,
   rows,
 }: {
   readonly agentId: string;
-  readonly rows: readonly Held[];
+  readonly rows: readonly NotWrittenRow[];
 }) {
   const { t, locale } = useI18n();
-  const column = {
-    time: t("agent.memory.column.time"),
-    reason: t("agent.memory.column.reason"),
-    path: t("agent.memory.column.path"),
-    session: t("agent.memory.held.column.session"),
-    body: t("agent.memory.held.column.body"),
-  };
   return (
-    <TableContainer label={t("agent.memory.held.title")} framed>
-      <Table aria-label={t("agent.memory.held.title")} stackOnPhone>
+    <TableContainer label={t("agent.memory.title")} framed>
+      <Table aria-label={t("agent.memory.title")} stackOnPhone>
         <TableHeader>
           <TableRow>
-            <TableHead scope="col" ratio={0}>
-              {column.time}
+            <TableHead scope="col" ratio={1.5}>
+              {t("agent.memory.column.text")}
             </TableHead>
             <TableHead scope="col" ratio={1}>
-              {column.reason}
-            </TableHead>
-            <TableHead scope="col" ratio={1.5}>
-              {column.path}
+              {t("agent.memory.column.reason")}
             </TableHead>
             <TableHead scope="col" ratio={0}>
-              {column.session}
+              {t("agent.memory.column.time")}
             </TableHead>
             <TableHead scope="col" ratio={0} variant="actions">
-              {column.body}
+              <span className="sr-only">
+                {t("agent.memory.column.actions")}
+              </span>
             </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((row) => (
-            <TableRow
-              key={`${row.document_id}:${row.revision}`}
-              className={PHONE_ROW}
-            >
-              <TableCell className={PHONE_LINE}>
-                <TableTime value={row.created_at} locale={locale} />
-              </TableCell>
-              <TableCell keepOnPhone className={WRAPPED}>
-                {t(
-                  Object.hasOwn(HELD_CAUSE_LABEL, row.cause)
-                    ? HELD_CAUSE_LABEL[row.cause]
-                    : "agent.memory.reason.unknown",
-                )}
-              </TableCell>
-              <TableCell keepOnPhone className={WRAPPED}>
+          {rows.map(({ key, at, firstAt, path, reason, held }) => (
+            <TableRow key={key} className={PHONE_ROW}>
+              <TableCell keepOnPhone className={WRAPPED_CELL}>
                 <Text
                   as="span"
                   dir="ltr"
                   translate="no"
                   className="wrap-anywhere font-mono"
-                  title={shownPath(row.path)}
+                  title={path}
                 >
-                  {shownPath(row.path)}
+                  {path}
                 </Text>
               </TableCell>
-              <TableCell
-                keepOnPhone
-                className={PHONE_LINE}
-                data-label={column.session}
-              >
-                {row.session_id ? (
-                  <Link asChild variant="table">
-                    <RouterLink
-                      to="/sessions/$id"
-                      params={{ id: row.session_id }}
-                      title={row.session_id}
-                    >
-                      {row.turn_id === null
-                        ? t("agent.memory.held.session")
-                        : t("agent.memory.held.turn", { turn: row.turn_id })}
-                    </RouterLink>
-                  </Link>
-                ) : (
-                  <Text as="span" variant="meta">
-                    {t("agent.memory.held.noSession")}
-                  </Text>
-                )}
+              <TableCell keepOnPhone className={WRAPPED_CELL}>
+                {reason}
               </TableCell>
-              <TableCell keepOnPhone variant="actions" className={PHONE_LINE}>
-                {row.erased_at ? (
+              <TableCell keepOnPhone className={PHONE_LINE}>
+                <RowLines>
+                  <TableTime value={at} locale={locale} />
+                  {firstAt ? (
+                    <Text variant="meta">
+                      {t("agent.memory.firstAt")}{" "}
+                      <TableTime value={firstAt} locale={locale} />
+                    </Text>
+                  ) : null}
+                </RowLines>
+              </TableCell>
+              <TableCell
+                keepOnPhone={held !== undefined}
+                variant="actions"
+                className={PHONE_LINE}
+              >
+                {held === undefined ? null : held.erased_at ? (
                   <RowLines>
                     <Text
                       as="span"
                       variant="meta"
                       className="whitespace-normal wrap-anywhere"
                     >
-                      {row.erased_by
+                      {held.erased_by
                         ? t("agent.memory.held.erasedBy", {
-                            name: row.erased_by.name,
+                            name: held.erased_by.name,
                           })
                         : t("agent.memory.held.erasedAtRestore")}
                     </Text>
-                    <TableTime value={row.erased_at} locale={locale} />
+                    <TableTime value={held.erased_at} locale={locale} />
                   </RowLines>
                 ) : (
                   <div className="flex min-w-0 flex-wrap justify-end gap-2 whitespace-normal max-md:justify-start">
-                    <HeldBody agentId={agentId} row={row} />
-                    <EraseRevision agentId={agentId} row={row} />
+                    <HeldBody agentId={agentId} row={held} />
+                    <EraseRevision agentId={agentId} row={held} />
                   </div>
                 )}
               </TableCell>
@@ -661,6 +670,15 @@ function HeldBody({
             {shownBody(read.data.body)}
           </CodeBlock>
         )}
+        {row.session_id ? (
+          <Link asChild>
+            <RouterLink to="/sessions/$id" params={{ id: row.session_id }}>
+              {row.turn_id === null
+                ? t("agent.memory.held.session")
+                : t("agent.memory.held.turn", { turn: row.turn_id })}
+            </RouterLink>
+          </Link>
+        ) : null}
         <DialogFooter>
           <DialogClose asChild>
             <Button type="button" variant="outline">
@@ -670,85 +688,5 @@ function HeldBody({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function RefusalTable({ rows }: { readonly rows: readonly Refusal[] }) {
-  const { t, locale } = useI18n();
-  const column = {
-    time: t("agent.memory.column.time"),
-    reason: t("agent.memory.column.reason"),
-    path: t("agent.memory.column.path"),
-  };
-  return (
-    <TableContainer label={t("agent.memory.title")} framed>
-      <Table aria-label={t("agent.memory.title")} stackOnPhone>
-        <TableHeader>
-          <TableRow>
-            <TableHead scope="col" ratio={0}>
-              {column.time}
-            </TableHead>
-            <TableHead scope="col" ratio={1}>
-              {column.reason}
-            </TableHead>
-            <TableHead scope="col" ratio={1.5}>
-              {column.path}
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row, index) => {
-            // A folder that could not be listed is recorded as the whole turn with
-            // the path reason; it is not a name that cannot be a memory file.
-            const reasonKey: MessageKey =
-              row.path === WHOLE_TURN_PATH && row.reason === "path"
-                ? "agent.memory.reason.folderUnread"
-                : row.reason === "size" &&
-                    row.cause != null &&
-                    Object.hasOwn(SIZE_CAUSE_LABEL, row.cause)
-                  ? SIZE_CAUSE_LABEL[row.cause]
-                  : Object.hasOwn(REASON_LABEL, row.reason)
-                    ? REASON_LABEL[row.reason]
-                    : "agent.memory.reason.unknown";
-            const path =
-              row.path === WHOLE_TURN_PATH
-                ? t("agent.memory.wholeTurn")
-                : shownPath(row.path) +
-                  ([...row.path].length >= RECORDED_PATH_LENGTH ? "…" : "");
-            return (
-              // A path and body make a row; neither is unique alone on a page.
-              // biome-ignore lint/suspicious/noArrayIndexKey: the page's order is the server's
-              <TableRow key={index} className={PHONE_ROW}>
-                <TableCell className={PHONE_LINE}>
-                  <RowLines>
-                    <TableTime value={row.last_at} locale={locale} />
-                    {row.first_at !== row.last_at ? (
-                      <Text variant="meta">
-                        {t("agent.memory.firstAt")}{" "}
-                        <TableTime value={row.first_at} locale={locale} />
-                      </Text>
-                    ) : null}
-                  </RowLines>
-                </TableCell>
-                <TableCell keepOnPhone className={WRAPPED}>
-                  {t(reasonKey)}
-                </TableCell>
-                <TableCell keepOnPhone className={WRAPPED}>
-                  <Text
-                    as="span"
-                    dir="ltr"
-                    translate="no"
-                    className="wrap-anywhere font-mono"
-                    title={path}
-                  >
-                    {path}
-                  </Text>
-                </TableCell>
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
-    </TableContainer>
   );
 }

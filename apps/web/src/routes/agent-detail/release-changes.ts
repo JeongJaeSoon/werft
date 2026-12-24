@@ -179,6 +179,22 @@ function leafChanges(
 }
 
 /**
+ * What going back from `current` to `target` changes. A release pins the
+ * GitHub settings of its day, but a session reads the agent's own, so a
+ * rollback leaves them and they are not listed.
+ */
+export const rollbackChanges = (
+  current: AgentRelease,
+  target: AgentRelease,
+  cardOf: (versionId: string) => AgentCard | undefined,
+): ReleaseChange[] =>
+  releaseChanges(current, target, cardOf).filter(({ area, field }) =>
+    "path" in field
+      ? !field.path.startsWith("github.")
+      : area !== "repositories" && field.key !== "actionsAllow",
+  );
+
+/**
  * What `after` changed against `before`, in RELEASE_AREAS order. Each
  * release is read with the card of its own version; a release whose version
  * is missing compares without its card.

@@ -291,15 +291,15 @@ export const workspaceMcpKo = {
     "서버의 도구 목록에 없는 도구가 있습니다. 도구를 다시 읽은 뒤 저장하세요.",
   "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
   "agentWorkspaceMcp.description":
-    "워크스페이스의 서버는 모두 기본으로 켜져 있습니다. 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절되고, 다시 켠 서버와 새로 등록된 서버는 이미 시작한 세션에서도 다음 턴부터 씁니다.",
+    "워크스페이스에 등록한 MCP 서버는 기본으로 씁니다. 이 에이전트가 쓰지 않을 것은 끕니다.",
   "agentWorkspaceMcp.empty":
     "워크스페이스에 등록한 서버가 없습니다. 어드민이 설정 > MCP 서버에서 등록합니다.",
   "agentWorkspaceMcp.toggle": "{name} 켜기",
   "agentWorkspaceMcp.actingAs": "{name}의 외부 계정으로 동작",
   "agentWorkspaceMcp.notConnected": "연결 전에는 도구가 보이지 않습니다.",
   "agentWorkspaceMcp.needsReauth": "다시 연결해야 도구가 보입니다.",
-  "agentWorkspaceMcp.denyHint":
-    "켠 서버의 도구 하나를 막으려면 에이전트 설정의 deny에 mcp__서버__도구를, 서버를 통째로 막으려면 mcp__서버__*를 넣으세요.",
+  "agentWorkspaceMcp.settings": "MCP 서버 설정",
+  "agentWorkspaceMcp.tools.blockedCount": "도구 {count}개 막음",
   "agentWorkspaceMcp.saved": "켠 서버를 저장했습니다.",
   "agentWorkspaceMcp.error.server_unknown":
     "워크스페이스에 없는 서버입니다. 새로고침하세요.",
@@ -656,7 +656,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "A tool is not in the server's tool list. Read the tools again, then save.",
   "agentWorkspaceMcp.title": "Workspace MCP servers",
   "agentWorkspaceMcp.description":
-    "Every server of the workspace is on by default. One turned off is refused even to a running session at its next request; one turned on again, or newly registered, is there in sessions already started from their next turn.",
+    "This agent uses every MCP server of the workspace. Turn off the ones it should not use.",
   "agentWorkspaceMcp.empty":
     "The workspace has no servers. An admin registers them under Settings > MCP servers.",
   "agentWorkspaceMcp.toggle": "Turn on {name}",
@@ -664,8 +664,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.notConnected": "No tools are shown until it is connected.",
   "agentWorkspaceMcp.needsReauth":
     "Its tools are shown again once reconnected.",
-  "agentWorkspaceMcp.denyHint":
-    "To block one tool of a server, put mcp__server__tool in the agent settings' deny; to block the whole server, mcp__server__*.",
+  "agentWorkspaceMcp.settings": "MCP server settings",
+  "agentWorkspaceMcp.tools.blockedCount": "Tools blocked: {count}",
   "agentWorkspaceMcp.saved": "Saved the servers that are on.",
   "agentWorkspaceMcp.error.server_unknown":
     "That server is not the workspace's. Reload.",
@@ -1029,15 +1029,15 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "サーバーのツール一覧にないツールがあります。ツールを再読み込みしてから保存してください。",
   "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",
   "agentWorkspaceMcp.description":
-    "ワークスペースのサーバーは既定ですべてオンです。オフにしたサーバーは実行中のセッションでも次のリクエストから拒否され、もう一度オンにしたサーバーと新しく登録されたサーバーは開始済みのセッションでも次のターンから使えます。",
+    "ワークスペースに登録した MCP サーバーは既定で使います。このエージェントが使わないものはオフにします。",
   "agentWorkspaceMcp.empty":
     "ワークスペースに登録したサーバーはありません。管理者が設定 > MCP サーバーで登録します。",
   "agentWorkspaceMcp.toggle": "{name} をオン",
   "agentWorkspaceMcp.actingAs": "{name} の外部アカウントで動作",
   "agentWorkspaceMcp.notConnected": "接続するまでツールは表示されません。",
   "agentWorkspaceMcp.needsReauth": "再接続するとツールが表示されます。",
-  "agentWorkspaceMcp.denyHint":
-    "オンにしたサーバーのツールをひとつ止めるにはエージェントの設定の deny に mcp__サーバー__ツール を、サーバーごと止めるには mcp__サーバー__* を入れてください。",
+  "agentWorkspaceMcp.settings": "MCP サーバーの設定",
+  "agentWorkspaceMcp.tools.blockedCount": "ツール{count}個をブロック",
   "agentWorkspaceMcp.saved": "オンにしたサーバーを保存しました。",
   "agentWorkspaceMcp.error.server_unknown":
     "ワークスペースにないサーバーです。再読み込みしてください。",

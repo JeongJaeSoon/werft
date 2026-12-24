@@ -16,11 +16,9 @@ import {
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { render, renderAt, waitFor, within } = await appHarness();
+const { cleanup, render, renderAt, waitFor, within } = await appHarness();
 const { I18nProvider } = await import("../../i18n/i18n.tsx");
-const { AgentStateBadge, AgentStateText } = await import(
-  "../../components/agent-state.tsx"
-);
+const { AgentStateText } = await import("../../components/agent-state.tsx");
 const { agentEmergencyStopEn, agentEmergencyStopJa, agentEmergencyStopKo } =
   await import("../../i18n/agent-emergency-stop.ts");
 
@@ -253,6 +251,29 @@ describe("긴급 정지 대화상자", () => {
     },
   );
 
+  test("폰에서 [긴급 정지], [다시 켜기], [삭제]는 글 아래에 있고, 멈추기 전 설명은 열린 세션이 멈춘다고 적는다", async () => {
+    for (const emergencyStop of [null, STOPPED]) {
+      const { container } = renderAt(SETTINGS, {
+        ...agentServer({ emergencyStop }).routes,
+        "GET /v1/auth/me": () => json(200, me()),
+      });
+      const zone = await within(container).findByRole("region", {
+        name: "위험 구역",
+      });
+      const buttons = within(zone).getAllByRole("button");
+      expect(buttons).toHaveLength(2);
+      for (const button of buttons) {
+        expect(button.closest(".max-sm\\:row-start-3")).not.toBeNull();
+      }
+      expect(
+        zone.textContent?.includes(
+          "열린 세션을 모두 바로 멈추고, 다시 켤 때까지 새 세션과 대화를 받지 않습니다.",
+        ),
+      ).toBe(emergencyStop === null);
+      cleanup();
+    }
+  });
+
   test("위험 구역 안 [다시 켜기]는 시안의 되돌리는 단추처럼 센 테두리다", async () => {
     const { container } = renderAt(SETTINGS, {
       ...agentServer({ emergencyStop: STOPPED }).routes,
@@ -381,32 +402,6 @@ describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카
     expect(section.textContent).not.toContain("일시 정지");
   });
 
-  test("상세 설정 카드 부제도 일시 정지가 아니라 긴급 정지라고 한다", async () => {
-    const { container } = renderAt(SETTINGS, {
-      ...(await stoppedRoutes("paused")),
-      "GET /v1/auth/me": () => json(200, me()),
-    });
-    const summary = await within(container).findByRole("region", {
-      name: "에이전트 카드",
-    });
-    await within(summary).findByText(
-      "지금 설정이지만 에이전트가 긴급 정지되어 새 세션은 쓰지 않습니다. 읽기 전용.",
-    );
-    expect(summary.textContent).not.toContain("일시 정지");
-  });
-
-  test("보관된 에이전트는 멈춘 기록이 남아 있어도 보관됨이라고 한다", async () => {
-    const { container } = renderAt(SETTINGS, {
-      ...(await stoppedRoutes("archived")),
-      "GET /v1/auth/me": () => json(200, me()),
-    });
-    const kept = await within(container).findByRole("region", {
-      name: "에이전트 카드",
-    });
-    await within(kept).findByText(/보관됨 상태라 새 세션은 쓰지 않습니다/);
-    expect(kept.textContent).not.toContain("긴급 정지");
-  });
-
   test("보관된 에이전트의 개요 활성화 단계도 멈춘 기록이 남아 있어도 보관됨이라고 한다", async () => {
     const { container } = renderAt(`/agents/${AGENT_ID}`, {
       ...(await stoppedRoutes("archived")),
@@ -444,17 +439,17 @@ describe("긴급 정지 상태 글", () => {
     ).not.toBeNull();
   });
 
-  test("영어 상세 머리 배지는 긴 꼴이고, 한국어는 짧은 자리에서도 한 번만 읽힌다", () => {
-    const agent = { ...listed, active_release_id: "rel-1" } as const;
+  test("영어 상세 머리는 긴 꼴이고, 한국어는 짧은 자리에서도 한 번만 읽힌다", () => {
+    const { activation: _, ...stopped } = listed;
     const en = render(
       <I18nProvider locale="en">
-        <AgentStateBadge agent={agent} />
+        <AgentStateText agent={{ ...stopped, active_release_id: "rel-1" }} />
       </I18nProvider>,
     );
     expect(en.container.textContent).toBe("Emergency stop");
     const ko = render(
       <I18nProvider locale="ko">
-        <AgentStateBadge agent={agent} short />
+        <AgentStateText agent={listed} />
       </I18nProvider>,
     );
     expect(ko.container.textContent).toBe("긴급 정지됨");

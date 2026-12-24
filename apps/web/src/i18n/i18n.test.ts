@@ -93,6 +93,7 @@ import {
   agentSettingsKo,
 } from "./agent-settings.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
+import { agentSlackEn, agentSlackJa, agentSlackKo } from "./agent-slack.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
@@ -458,8 +459,6 @@ describe("i18n", () => {
     "agent.created",
     "agentCard.connection",
     "agentCard.connectionNone",
-    "agent.effective.connection",
-    "agent.rollback.connection",
     "agent.releases.field.connection",
     "agent.ready.releaseTodo",
     "agent.newSession.blocked.connection",
@@ -843,6 +842,7 @@ describe("i18n", () => {
         skillRepositorySkillsKo,
         skillReviewKo,
         agentSkillsKo,
+        agentSlackKo,
         skillRepositoryWaitKo,
         githubKo,
         githubDeliveriesKo,
@@ -920,6 +920,7 @@ describe("i18n", () => {
         skillRepositorySkillsJa,
         skillReviewJa,
         agentSkillsJa,
+        agentSlackJa,
         skillRepositoryWaitJa,
         githubJa,
         githubDeliveriesJa,
@@ -997,6 +998,7 @@ describe("i18n", () => {
         skillRepositorySkillsEn,
         skillReviewEn,
         agentSkillsEn,
+        agentSlackEn,
         skillRepositoryWaitEn,
         githubEn,
         githubDeliveriesEn,
@@ -1141,7 +1143,7 @@ describe("no profile in copy", () => {
   // Merging starts off on the agent and the workspace caps it; the hint must
   // say where the cap is and must not claim there is no merge at all.
   test.each([
-    ["ko", agentGitHubKo, /앱 연동 > GitHub/, /머지.*꺼진 채로 시작하고/],
+    ["ko", agentGitHubKo, /앱 연동 > GitHub/, /병합.*꺼진 채로 시작하고/],
     ["en", agentGitHubEn, /App integrations > GitHub/, /Merging.*start off/],
     ["ja", agentGitHubJa, /アプリ連携 > GitHub/, /マージ.*オフで始まり/],
   ] as const)(

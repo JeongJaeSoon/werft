@@ -35,6 +35,7 @@ describe("워크스페이스 설정의 에이전트 기억", () => {
     const user = await setupUser();
     await user.click(within(choices).getByRole("button", { name: "끄기" }));
     expect(pressed(choices)).toEqual(["끄기"]);
+    expect(choices.getAttribute("aria-busy")).toBe("true");
     // A second pick waits its turn: two writes could land in either order.
     await user.click(
       within(choices).getByRole("button", { name: "읽기 전용" }),
