@@ -214,7 +214,7 @@ async function request(at: Work) {
   await client.query(
     `INSERT INTO executions (id, session_id, backend, generation,
        desired_state, observed_state)
-     VALUES ($2, $1, 'local_docker', 0, 'running', 'running')`,
+     VALUES ($2, $1, 'local_docker', 1, 'running', 'running')`,
     names.slice(0, 2),
   );
   await client.query(
