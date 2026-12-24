@@ -621,7 +621,6 @@ describe("finishDelete", () => {
         }),
       ).toEqual({ outcome: "revoked" });
     }
-    // The operator CLI's `slack-install register` registers directly.
     expect(
       await registerSlackInstallation(db, {
         workspaceId: WORKSPACE,

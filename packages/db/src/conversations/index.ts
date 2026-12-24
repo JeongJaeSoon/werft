@@ -35,7 +35,6 @@ export {
   conversationChannelOf,
   conversationKindOf,
   createPostgresConversationStore,
-  markConversationRecordsDeleted,
   markConversationRecordsDeletedAgain,
 } from "./conversation-store.ts";
 export { listedTurns } from "./conversation-turn-list.ts";
@@ -61,6 +60,7 @@ export {
 } from "./conversation-turn-queue.ts";
 export {
   countTaskOpenFailure,
+  deleteRoutineTurnsOverBy,
   deleteRuntimeTurns,
   insertOwnTurn,
   lockedTurnReadDeleted,

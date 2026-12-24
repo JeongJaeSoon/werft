@@ -54,16 +54,6 @@ export const CONVERSATION_CALL_TOKEN_TTL_MS = 2 * 60_000;
 // The one route a conversation call takes.
 export const CONVERSATION_CALL_PATH = SMALL_CALL_PATH;
 
-// An operator's own call is charged as an operator key's and keyed under
-// this prefix, which is how its ledger row is told from every other call's:
-// the ledger has no column for a key's kind.
-export const OPERATOR_CALL_KEY_PREFIX = "operator-";
-const OPERATOR_ROOT: BudgetRoot = {
-  kind: "key",
-  keyKind: "operator",
-  createdByUserId: null,
-};
-
 export const hashConversationCallToken = hashToken;
 
 /**
@@ -225,8 +215,8 @@ export function createConversationCalls(deps: {
   store: ConversationCallStore;
   catalog: Pick<SessionCatalog, "connections">;
 }) {
-  const issueWith = async (
-    input: {
+  return {
+    async issue(input: {
       workspaceId: string;
       agentId: string;
       conversationId: ConversationId;
@@ -242,104 +232,20 @@ export function createConversationCalls(deps: {
       model: string;
       maxTokens: number;
       maxRequestBytes: number;
-    },
-    ttlMs = CONVERSATION_CALL_TOKEN_TTL_MS,
-  ): Promise<ConversationCallIssued> => {
-    for (const [name, value] of [
-      ["maxTokens", input.maxTokens],
-      ["maxRequestBytes", input.maxRequestBytes],
-      ["attempt", input.attempt],
-      ["ttlMs", ttlMs],
-    ] as const) {
-      if (!Number.isSafeInteger(value) || value < 1) {
-        throw new RangeError(`${name} must be a positive integer: ${value}`);
-      }
-    }
-    if (!input.callKey.endsWith(`:${input.callClass}`)) {
-      throw new RangeError(
-        `call key ${input.callKey} is not of class ${input.callClass}`,
-      );
-    }
-    const found = callConnection(deps.catalog, input.connectionId, input.model);
-    if ("reason" in found)
-      return { outcome: "unavailable", reason: found.reason };
-    if (input.root.kind === "none" && (await deps.store.providerRefused(input)))
-      return { outcome: "unavailable", reason: "provider_refused" };
-    const { connection } = found;
-    const callId = conversationCallIdSchema.parse(crypto.randomUUID());
-    const token = `${CONVERSATION_CALL_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
-    const unmetered = operatorUnmetered(input.model, {
-      billing: connection.provider.billing,
-      billingOverrides: connection.billingOverrides,
-    });
-    const reserve = conversationCallReserve(input, connection.modelRates);
-    const issued = await deps.store.issueAtomic({
-      ...input,
-      callId,
-      tokenHash: hashConversationCallToken(token),
-      path: CONVERSATION_CALL_PATH,
-      reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
-      unmetered,
-      pricedBy: chargedOn(reserve, {
-        unmetered,
-        network: connectionNetworkOf(connection),
-      }).pricedBy,
-      ttlMs,
-    });
-    if (issued.outcome !== "issued") return issued;
-    return { outcome: "issued", callId, token, expiresAt: issued.expiresAt };
-  };
-  type Issue = Parameters<typeof issueWith>[0];
-  return {
-    /** Every call but an operator's own: its root and its key prefix are refused here. */
-    async issue(input: Issue): Promise<ConversationCallIssued> {
-      if (
-        (input.root.kind === "key" && input.root.keyKind === "operator") ||
-        input.callKey.startsWith(OPERATOR_CALL_KEY_PREFIX)
-      ) {
-        throw new RangeError(
-          "An operator's calls are issued by issueOperatorTurn alone",
-        );
-      }
-      return issueWith(input);
-    },
-    /**
-     * A turn an operator started by hand, for the operator's command alone:
-     * nothing a person, a key or Slack reaches calls this. Writes the turn
-     * and its permit; each provider call the turn makes on the permit is
-     * reserved when the proxy asks for it, charged to the agent's account as
-     * an operator key's call, which runs whether or not the agent has a
-     * budget.
-     */
-    async issueOperatorTurn(input: {
-      workspaceId: string;
-      agentId: string;
-      conversationId: ConversationId;
-      topicId: ConversationTopicId;
-      turnId: ConversationTurnId;
-      /** Who ran the command, kept as the turn's requester. */
-      operator: string;
-      releaseId: string | null;
-      connectionId: string;
-      model: string;
-      /** What each call of the turn may use. */
-      maxTokens: number;
-      maxRequestBytes: number;
-      /**
-       * How long the permit lasts: the turn's wait to be taken and then its
-       * lease. The proxy asks again while a call runs, and a permit that
-       * ended by then cuts a turn still inside its own limit.
-       */
-      ttlMs: number;
-    }): Promise<ConversationTurnPermitIssued> {
+    }): Promise<ConversationCallIssued> {
       for (const [name, value] of [
         ["maxTokens", input.maxTokens],
         ["maxRequestBytes", input.maxRequestBytes],
-        ["ttlMs", input.ttlMs],
+        ["attempt", input.attempt],
       ] as const) {
         if (!Number.isSafeInteger(value) || value < 1) {
           throw new RangeError(`${name} must be a positive integer: ${value}`);
         }
+      }
+      if (!input.callKey.endsWith(`:${input.callClass}`)) {
+        throw new RangeError(
+          `call key ${input.callKey} is not of class ${input.callClass}`,
+        );
       }
       const found = callConnection(
         deps.catalog,
@@ -348,25 +254,34 @@ export function createConversationCalls(deps: {
       );
       if ("reason" in found)
         return { outcome: "unavailable", reason: found.reason };
-      const { operator, ...turn } = input;
-      const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
-      const issued = await deps.store.issueTurnPermitAtomic({
-        ...turn,
+      if (
+        input.root.kind === "none" &&
+        (await deps.store.providerRefused(input))
+      )
+        return { outcome: "unavailable", reason: "provider_refused" };
+      const { connection } = found;
+      const callId = conversationCallIdSchema.parse(crypto.randomUUID());
+      const token = `${CONVERSATION_CALL_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
+      const unmetered = operatorUnmetered(input.model, {
+        billing: connection.provider.billing,
+        billingOverrides: connection.billingOverrides,
+      });
+      const reserve = conversationCallReserve(input, connection.modelRates);
+      const issued = await deps.store.issueAtomic({
+        ...input,
+        callId,
         tokenHash: hashConversationCallToken(token),
-        requester: { kind: "operator", id: operator },
-        root: OPERATOR_ROOT,
         path: CONVERSATION_CALL_PATH,
-        callKey: conversationCallKeySchema.parse(
-          `${OPERATOR_CALL_KEY_PREFIX}${input.turnId}:m2`,
-        ),
+        reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
+        unmetered,
+        pricedBy: chargedOn(reserve, {
+          unmetered,
+          network: connectionNetworkOf(connection),
+        }).pricedBy,
+        ttlMs: CONVERSATION_CALL_TOKEN_TTL_MS,
       });
       if (issued.outcome !== "issued") return issued;
-      return {
-        outcome: "issued",
-        token,
-        expiresAt: issued.expiresAt,
-        place: issued.place,
-      };
+      return { outcome: "issued", callId, token, expiresAt: issued.expiresAt };
     },
     /**
      * A person's mention of the agent in Slack as a turn: writes the turn,

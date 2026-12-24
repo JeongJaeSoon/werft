@@ -6,7 +6,7 @@ description: Connect a Slack workspace, install agent Slack apps, and configure 
 Workspace admins and agent admins set up the Slack connection in the console: they connect a Slack workspace and configure agent apps, channels, approvals, reporting, and bot rules.
 
 <Callout type="info">
-For day-to-day team usage (mentions, DMs, stopping work, and approval cards), see [Use agents in Slack](/integrations/slack-use). For manual install registration and recovery CLIs (`slack-app.ts`, `slack-install.ts`), see [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli).
+For day-to-day team usage (mentions, DMs, stopping work, and approval cards), see [Use agents in Slack](/integrations/slack-use). For the server command that creates the account-linking app (`slack-app.ts`), see [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli).
 </Callout>
 
 ## Connect a Slack workspace and install the agent app
@@ -193,8 +193,7 @@ Ask it to look and propose, such as "every weekday morning look around this repo
 
 All bot messages are ignored by default. Agent admins can allow specific external bots from the same Slack workspace under **Slack > Defaults > Bots to answer**. Allowed bots trigger replies only on direct @mentions in channels or threads (DMs, unmentioned posts, the agent's own bot, other Werft agent bots, Slackbot, and Slack Connect bots are always ignored).
 
-If a bot conversation repeats the same pattern 3 times or goes 30 minutes without progress or human input, the thread pauses for a person. Bot-started sessions have no human requester and yield queue priority to human turns. For terminal recovery bot commands, see [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli).
-
+If a bot conversation repeats the same pattern 3 times or goes 30 minutes without progress or human input, the thread pauses for a person. Bot-started sessions have no human requester and yield queue priority to human turns.
 ## Notification language
 
 Platform notices and **Open in web** links follow the language selected in web console **Language & theme** (`PATCH /v1/auth/me`: Korean, Japanese, or English). A notice everyone in a thread sees uses the language fixed on the agent card; when the card follows the user, the language of whoever started the session or turn; with neither, English. A notice only one person sees uses that person's language.
@@ -209,5 +208,5 @@ API responses for sessions and turns started in a channel carry the channel name
 
 - [Use agents in Slack](/integrations/slack-use): Team guide for mentions, DMs, approvals, and stopping tasks
 - [Slack data handling and storage](/integrations/slack-data): What is collected, kept, and deleted
-- [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli): Manual install registration and recovery commands
+- [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli): The command that creates the account-linking app
 - [Connect GitHub](/integrations/github): Repository, push, and PR integration

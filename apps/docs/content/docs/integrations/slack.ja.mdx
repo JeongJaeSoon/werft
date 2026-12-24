@@ -6,7 +6,7 @@ description: Slack ワークスペースを接続し、コンソールでエー�
 Slack の接続は、ワークスペース管理者とエージェント管理者がコンソールで行う。Slack ワークスペースを接続し、コンソールからエージェントアプリ・チャンネル・承認・報告・ボット呼び出しルールを設定する手順を説明する。
 
 <Callout type="info">
-メンバー向けの Slack での呼び出し・承認・停止手順は [Slack でエージェントを使う](/integrations/slack-use) を参照する。手動インストール登録や復旧用のサーバー CLI（`slack-app.ts`、`slack-install.ts`）は [Slack 運用者 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli) に分離されている。
+メンバー向けの Slack での呼び出し・承認・停止手順は [Slack でエージェントを使う](/integrations/slack-use) を参照する。アカウント連携用アプリをサーバーで作るコマンド（`slack-app.ts`）は [Slack 運用者 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli) を参照する。
 </Callout>
 
 ## コンソールでアプリ設置とチャンネル接続
@@ -193,7 +193,7 @@ Slack・Web どちらで処理してもボタンは消え、結果（`許可済�
 
 既定ではすべてのボットメッセージを無視する。エージェント管理者が **Slack > 既定 > 応答するボット**で同一ワークスペースの外部ボットを選ぶと、チャンネル・スレッドでの直接 @メンションにだけ応答する（DM、メンションなし投稿、自ボット、同一 Werft の他エージェントボット、Slackbot、Slack Connect ボットは常に除外）。
 
-人なしで同じやり取りが 3 回続くか、進展なく 30 分経つと自動待機し、人の投稿または Web 応答で再開する。ボット開始セッションは開始者なしとなり、実行枠待ちで人のターンより後ろに並ぶ。復旧用 CLI は [Slack 運用者 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli) を参照する。
+人なしで同じやり取りが 3 回続くか、進展なく 30 分経つと自動待機し、人の投稿または Web 応答で再開する。ボット開始セッションは開始者なしとなり、実行枠待ちで人のターンより後ろに並ぶ。
 
 ## 通知の言語
 
@@ -209,5 +209,5 @@ Slack のメンション・DM・スレッド返信から始めたセッション
 
 - [Slack でエージェントを使う](/integrations/slack-use): メンバー向けの呼び出し・DM・承認・停止手順
 - [Slack データの取り扱いと保存](/integrations/slack-data): 収集項目と保持・削除基準
-- [Slack 運用者 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli): 手動インストール登録と復旧コマンド
+- [Slack 運用者 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli): アカウント連携用アプリを作るコマンド
 - [GitHub 連携](/integrations/github): リポジトリ・push・PR の設定

@@ -22,7 +22,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { deleteConversationRecords } from "../surface/conversation-records.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
@@ -158,15 +158,6 @@ describe("task proposals", () => {
     await client.query(
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'acme', 'acme')",
       [workspaceId],
-    );
-    const adminId = randomUUID();
-    await client.query(
-      "INSERT INTO users (id, email, display_name) VALUES ($1, 'admin@example.invalid', 'admin')",
-      [adminId],
-    );
-    await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
-      [workspaceId, adminId],
     );
     const team = await fixtureTeam(db, workspaceId);
     await client.query(
@@ -696,11 +687,9 @@ describe("task proposals", () => {
       sources: { direct: [slackKey("1700000000.000210")], inherited: [] },
     });
     await opened({ turnId });
-    const result = await deleteConversationRecords(db, {
-      conversationId,
-      by: "admin@example.invalid",
+    expect(await removeAllRecords(db, conversationId)).toMatchObject({
+      counts: { turns: 1 },
     });
-    expect(result).toMatchObject({ outcome: "deleted", counts: { turns: 1 } });
     expect(await proposalRows()).toEqual([]);
     expect(
       (await client.query("SELECT 1 FROM task_proposal_sources")).rows,

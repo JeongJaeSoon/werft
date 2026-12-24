@@ -71,17 +71,11 @@ export interface ConversationCallStore {
     exchangeId: string;
   }): Promise<ConversationCallAuthorization>;
   /**
-   * Writes a conversation turn `running` and its permit together: neither
-   * reserves anything, each call on the permit does.
-   */
-  issueTurnPermitAtomic(
-    input: ConversationTurnPermitInput,
-  ): Promise<ConversationTurnPermitIssue>;
-  /**
    * A person's mention of the agent as a conversation turn: writes the turn
    * `running` with the mention as its source, its permit, and the
-   * mention's engagement pointing at it, together or not at all. A message
-   * already engaged (Slack's retry of the event) adds nothing.
+   * mention's engagement pointing at it, together or not at all. Neither the
+   * turn nor the permit reserves anything: each call on the permit does. A
+   * message already engaged (Slack's retry of the event) adds nothing.
    */
   issueMentionTurnAtomic(
     input: ConversationMentionTurnInput,
@@ -320,13 +314,7 @@ export type ConversationTurnPermitInput = {
   agentId: string;
   conversationId: ConversationId;
   topicId: ConversationTopicId;
-  /** Whom the turn serves, as its row keeps it. */
-  requester: {
-    kind: "user" | "slack_user" | "slack_bot" | "operator";
-    id: string;
-  };
   releaseId: string | null;
-  root: BudgetRoot;
   connectionId: string;
   path: string;
   model: string;
@@ -337,10 +325,7 @@ export type ConversationTurnPermitInput = {
   ttlMs: number;
 };
 
-export type ConversationMentionTurnInput = Omit<
-  ConversationTurnPermitInput,
-  "requester" | "root"
-> & {
+export type ConversationMentionTurnInput = ConversationTurnPermitInput & {
   /** Who mentioned the agent, as the server knows them: the turn's requester and its budget root. */
   requesterUserId: string;
   installationId: string;
@@ -374,10 +359,7 @@ export type ConversationMentionTurnInput = Omit<
   };
 };
 
-export type ConversationWebInputTurnInput = Omit<
-  ConversationTurnPermitInput,
-  "requester" | "root"
-> & {
+export type ConversationWebInputTurnInput = ConversationTurnPermitInput & {
   /** Who wrote the input, signed in: the turn's requester and its budget root. */
   requesterUserId: UserId;
   /** The input taken: the turn's one source, written by that person in its topic. */
@@ -408,10 +390,7 @@ export type ConversationWebInputTurnIssue =
   // The agent is paused or archived.
   | { outcome: "agent_inactive" };
 
-export type ConversationUnsolicitedTurnInput = Omit<
-  ConversationTurnPermitInput,
-  "requester" | "root"
-> & {
+export type ConversationUnsolicitedTurnInput = ConversationTurnPermitInput & {
   judgmentId: ConversationJudgmentId;
   teamId: string;
   channelId: string;

@@ -130,10 +130,8 @@ afterEach(async () => {
 
 const place = () => ({ workspaceId: ws.id, agentId });
 
-const set = (
-  rollout: "off" | "shadow" | "on",
-  by: "operator_cli" | { userId: string } = { userId: ws.admin },
-) => setConversationRollout(db, { ...place(), rollout, by });
+const set = (rollout: "off" | "shadow" | "on", userId: string = ws.admin) =>
+  setConversationRollout(db, { ...place(), rollout, by: { userId } });
 
 /** Puts the switch as SQL does: no order, no receipt. */
 async function forceRollout(rollout: "off" | "shadow" | "on") {
@@ -224,7 +222,7 @@ test("the agents that answer are the workspace's own whose switch is on", async 
 describe("the conversation switch", () => {
   const VALUES = ["off", "shadow", "on"] as const;
   type Value = (typeof VALUES)[number];
-  const CALLERS = ["admin", "operator_cli", "member"] as const;
+  const CALLERS = ["admin", "member"] as const;
   type Caller = (typeof CALLERS)[number];
 
   /** The tables of the document, written out apart from the code. */
@@ -276,12 +274,7 @@ describe("the conversation switch", () => {
               [agentId],
             );
           }
-          const answer = await set(
-            to,
-            caller === "operator_cli"
-              ? caller
-              : { userId: caller === "admin" ? ws.admin : ws.member },
-          );
+          const answer = await set(to, ws[caller]);
 
           const outcome = rule(from, to, caller);
           const changed = outcome === "changed";
@@ -340,21 +333,18 @@ describe("the conversation switch", () => {
                         agent_id: agentId,
                         before: from,
                         after: to,
-                        by: caller === "operator_cli" ? caller : "web",
+                        by: "web",
                         reason: lowers ? "rollout_lowered" : null,
                         buffered_dropped: dropped,
                         cancelled_turns: lowers ? 4 : 0,
                         report_modes_kept: kept === null ? 0 : 2,
                         untold_threads: lowers ? 1 : 0,
                       },
-                      actor:
-                        caller === "operator_cli"
-                          ? null
-                          : {
-                              principal: { kind: "user", id: ws.admin },
-                              actor_user_id: ws.admin,
-                              agent_id: null,
-                            },
+                      actor: {
+                        principal: { kind: "user", id: ws.admin },
+                        actor_user_id: ws.admin,
+                        agent_id: null,
+                      },
                     },
                   ]
                 : [],
@@ -445,10 +435,10 @@ describe("the conversation switch", () => {
     }).toEqual({ receipts: changes, beforeOn: ["shadow"] });
     expect(
       await setConversationRollout(db, {
-        workspaceId: randomUUID(),
-        agentId,
+        workspaceId: ws.id,
+        agentId: randomUUID(),
         rollout: "off",
-        by: "operator_cli",
+        by: { userId: ws.admin },
       }),
     ).toEqual({ outcome: "not_found" });
   }, 15_000);

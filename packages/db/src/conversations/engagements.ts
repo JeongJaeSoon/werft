@@ -22,7 +22,7 @@ export async function deleteInstallEngagements(
 export async function deleteChannelEngagements(
   tx: Database,
   place: M1Place,
-  upTo?: string,
+  upTo: string,
 ) {
   return rowsOf<{ ts: string }>(
     await tx.execute(sql`

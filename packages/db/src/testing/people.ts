@@ -88,6 +88,11 @@ export async function teamPerson(
   return userId;
 }
 
+/** A new admin of the workspace, as a change of its settings names one. */
+export const newAdmin = async (db: Database, workspaceId: string) => ({
+  userId: idOf(await person(db, workspaceId, "admin")),
+});
+
 export const acting = (caller: Caller): TeamActor => ({
   principal: caller,
   workspaceId: caller.ownerId,

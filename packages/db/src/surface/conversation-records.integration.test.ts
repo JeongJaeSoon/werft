@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  type ConversationId,
-  conversationIdSchema,
   conversationInputIdSchema,
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
@@ -20,11 +18,10 @@ import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
 import { lockSlackSourceMark } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { deletionBucket } from "../testing/deletion-bucket.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
-import { deleteConversationRecords } from "./conversation-records.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 
@@ -32,15 +29,12 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const TEAM = "T0ADM";
 
-integration("admin delete of a conversation's records on PostgreSQL", () => {
+integration("a delete of a conversation's records on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
   const workspaceId = randomUUID();
   const agentId = randomUUID();
-  const admin = randomUUID();
-  const member = randomUUID();
-  const adminEmail = `admin-${admin.slice(0, 8)}@example.invalid`;
   let tsCounter = 1793000000;
   let seq = 0;
   let channelCounter = 0;
@@ -53,19 +47,6 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
       [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
     );
-    for (const [id, email, role] of [
-      [admin, adminEmail, "admin"],
-      [member, `member-${member.slice(0, 8)}@example.invalid`, "member"],
-    ]) {
-      await pool.query(
-        "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'u')",
-        [id, email],
-      );
-      await pool.query(
-        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)",
-        [workspaceId, id, role],
-      );
-    }
     const team = await fixtureTeamSql(pool, workspaceId);
     await pool.query(
       withAdminTeam(
@@ -145,7 +126,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
         TEAM,
         place.channelId,
         ts,
-        member,
+        randomUUID(),
         session.turnId,
       ],
     );
@@ -239,7 +220,6 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
         throughTurn: null,
       }),
     );
-  const idOf = (id: string) => conversationIdSchema.parse(id) as ConversationId;
 
   test("removes the three records of the conversation, stops only the session holding a removed message, and keeps sessions, turns and inputs", async () => {
     const place = await channel();
@@ -274,14 +254,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
       buffered: 1,
     });
 
-    const result = await deleteConversationRecords(db, {
-      conversationId: idOf(place.conversationId),
-      by: adminEmail.toUpperCase(),
-    });
-
-    expect(result).toEqual({
-      outcome: "deleted",
-      workspaceId,
+    expect(await removeAllRecords(db, place.conversationId)).toEqual({
       counts: {
         engagements: 1,
         summaryLines: 1,
@@ -331,43 +304,10 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
       "SELECT records_deleted_by_user_id AS by, records_deleted_at IS NOT NULL AS at FROM conversations WHERE id = $1",
       [place.conversationId],
     );
-    expect(row.rows).toEqual([{ by: admin, at: true }]);
-    const receipts = await pool.query(
-      "SELECT actor, target_ref, result FROM receipts WHERE operation = 'delete_conversation_records'",
-    );
-    expect(receipts.rows).toEqual([
-      {
-        actor: {
-          principal: { kind: "user", id: admin },
-          actor_user_id: admin,
-          agent_id: null,
-        },
-        target_ref: {
-          resource: { kind: "conversation", id: place.conversationId },
-          workspace_id: workspaceId,
-        },
-        result: {
-          conversation_id: place.conversationId,
-          engagements: 1,
-          summary_lines: 1,
-          buffered: 1,
-          turns: 0,
-          posts: 0,
-          introductions: 0,
-          marked: 1,
-          by: "operator_cli",
-        },
-      },
-    ]);
+    expect(row.rows).toEqual([{ by: null, at: true }]);
 
-    // Again: nothing more goes, no second receipt, the same rows.
-    const again = await deleteConversationRecords(db, {
-      conversationId: idOf(place.conversationId),
-      by: adminEmail,
-    });
-    expect(again).toEqual({
-      outcome: "unchanged",
-      workspaceId,
+    // Again: nothing more goes, and the same rows stay.
+    expect(await removeAllRecords(db, place.conversationId)).toEqual({
       counts: {
         engagements: 0,
         summaryLines: 0,
@@ -379,12 +319,6 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
       },
       sessionsStopped: [],
     });
-    expect(
-      await count(
-        "SELECT count(*) AS n FROM receipts WHERE operation = 'delete_conversation_records'",
-        [],
-      ),
-    ).toBe(1);
     expect(await sessionRows()).toEqual(before);
   });
 
@@ -398,13 +332,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
     };
     const taker = await sessionWith(takerSources);
 
-    const result = await deleteConversationRecords(db, {
-      conversationId: idOf(place.conversationId),
-      by: adminEmail,
-    });
-
-    expect(result).toMatchObject({
-      outcome: "deleted",
+    expect(await removeAllRecords(db, place.conversationId)).toMatchObject({
       counts: {
         engagements: 0,
         summaryLines: 0,
@@ -436,10 +364,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
     await b.query("SELECT 1 FROM conversations WHERE id = $1 FOR SHARE", [
       place.conversationId,
     ]);
-    const deleting = deleteConversationRecords(db, {
-      conversationId: idOf(place.conversationId),
-      by: adminEmail,
-    });
+    const deleting = removeAllRecords(db, place.conversationId);
     // Until the delete waits on B.
     while (
       Number(
@@ -471,7 +396,6 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
 
     expect(bLock).toBe("locked");
     expect(await deleting).toMatchObject({
-      outcome: "deleted",
       counts: {
         engagements: 0,
         summaryLines: 0,
@@ -520,10 +444,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
     await send.query("SELECT 1 FROM slack_outbox WHERE id = $1 FOR UPDATE", [
       post,
     ]);
-    const deleting = deleteConversationRecords(db, {
-      conversationId: idOf(place.conversationId),
-      by: adminEmail,
-    });
+    const deleting = removeAllRecords(db, place.conversationId);
     while (
       (await count(
         "SELECT count(*) AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
@@ -552,7 +473,6 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
 
     expect(mark).toBe("locked");
     expect(await deleting).toMatchObject({
-      outcome: "deleted",
       counts: { buffered: 1, turns: 0, posts: 1, marked: 1 },
     });
     expect(
@@ -654,15 +574,11 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
       });
       try {
         await Promise.race([written.promise, writing]);
-        const deleting = deleteConversationRecords(db, {
-          conversationId: idOf(place.conversationId),
-          by: adminEmail,
-        });
+        const deleting = removeAllRecords(db, place.conversationId);
         expect(await waitsOn(pid, deleting)).toBe(true);
         commit.resolve();
         expect(await writing).toBe("enqueued");
         expect(await deleting).toMatchObject({
-          outcome: "deleted",
           counts: { turns: 1, posts: 1 },
         });
       } finally {
@@ -679,20 +595,18 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
       const { client, pid } = await connection();
       const reached = Promise.withResolvers<void>();
       const commit = Promise.withResolvers<void>();
-      const { store } = deletionBucket();
-      // The record is written last, in the delete's transaction.
-      const deleting = deleteConversationRecords(
-        drizzle(client, { schema }),
-        { conversationId: idOf(place.conversationId), by: adminEmail },
-        {
-          ...store,
-          async write(record) {
+      // The delete's transaction, done but for its commit.
+      const on: Database = drizzle(client, { schema });
+      const held: Database = Object.assign(Object.create(on), {
+        transaction: (work: Parameters<Database["transaction"]>[0]) =>
+          on.transaction(async (tx) => {
+            const removed = await work(tx);
             reached.resolve();
             await commit.promise;
-            return store.write(record);
-          },
-        },
-      );
+            return removed;
+          }),
+      });
+      const deleting = removeAllRecords(held, place.conversationId);
       try {
         await Promise.race([reached.promise, deleting]);
         const writing = enqueue(db);
@@ -709,76 +623,10 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
     }, 30_000);
   });
 
-  test("a dry run counts and changes nothing", async () => {
-    const place = await channel();
-    await mention(place);
-    await buffered(place);
-    const result = await deleteConversationRecords(db, {
-      conversationId: idOf(place.conversationId),
-      by: adminEmail,
-      dryRun: true,
-    });
-    expect(result).toMatchObject({
-      outcome: "dry_run",
-      counts: {
-        engagements: 1,
-        summaryLines: 0,
-        buffered: 1,
-        turns: 0,
-        marked: 1,
-      },
-    });
-    expect(await recordsLeft(place)).toMatchObject({
-      engagements: 1,
-      buffered: 1,
-    });
-    expect(
-      await count(
-        "SELECT count(*) AS n FROM deleted_sources WHERE channel_id = $1",
-        [place.channelId],
-      ),
-    ).toBe(0);
-  });
-
-  test("refuses a member, a DM conversation and an unknown id, and changes nothing", async () => {
-    const place = await channel();
-    await buffered(place);
-    expect(
-      await deleteConversationRecords(db, {
-        conversationId: idOf(place.conversationId),
-        by: `member-${member.slice(0, 8)}@example.invalid`,
-      }),
-    ).toEqual({ outcome: "not_admin" });
-    expect((await recordsLeft(place)).buffered).toBe(1);
-    const dm = await createPostgresConversationStore(
-      db,
-    ).findOrCreateConversation({
-      kind: "dm",
-      workspaceId,
-      agentId,
-      personUserId: member,
-    });
-    expect(
-      await deleteConversationRecords(db, {
-        conversationId: idOf(dm.id),
-        by: adminEmail,
-      }),
-    ).toEqual({ outcome: "dm_not_supported" });
-    expect(
-      await deleteConversationRecords(db, {
-        conversationId: idOf(randomUUID()),
-        by: adminEmail,
-      }),
-    ).toEqual({ outcome: "not_found" });
-  });
-
-  test("a Slack delete of a message an admin delete marked makes the mark Slack's", async () => {
+  test("a Slack delete of a message such a delete marked makes the mark Slack's", async () => {
     const place = await channel();
     const held = await buffered(place);
-    await deleteConversationRecords(db, {
-      conversationId: idOf(place.conversationId),
-      by: adminEmail,
-    });
+    await removeAllRecords(db, place.conversationId);
     const at = new Date();
     expect(
       await createPostgresSlackSourceMarkStore(db).markDeleted({
