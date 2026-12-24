@@ -1459,18 +1459,14 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       expect(
         (await rows())
           .filter((row) => row.kind !== "reply")
-          .map((row) => [row.kind, row.status, row.body.text]),
-      ).toEqual([
-        [
-          "failure_notice",
-          "sent",
-          expect.toBeOneOf(
-            Object.values(SLACK_NOTICE_MESSAGES).map(
-              (said) => said.outsideSourceDeleted,
+          .map((row) => [
+            row.kind,
+            row.status,
+            Object.values(SLACK_NOTICE_MESSAGES).some(
+              (said) => said.outsideSourceDeleted === row.body.text,
             ),
-          ),
-        ],
-      ]);
+          ]),
+      ).toEqual([["failure_notice", "sent", true]]);
     });
 
     test("an overflowed set is still judged by an earlier turn's message it no longer lists", async () => {

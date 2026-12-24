@@ -440,7 +440,7 @@ describe("the egress check on a stopped turn (PGlite)", () => {
         object_store: "ok",
         mcp: "turn_stopped",
         packages: "turn_stopped",
-      };
+      } as const;
       expect(await all()).toEqual(refused);
       // Back to `allocated`, which only the locked check answers.
       for (const purpose of PURPOSES) {
