@@ -88,12 +88,23 @@ const PROVIDER_REFUSALS = new Set([
   "permission_error",
 ]);
 
+// As Werkzeug and Django, webpack, and Vite word their check of the header.
+const HOST_REFUSED =
+  /\binvalid host\b|\bhost header\b|\bthis host \([^)]*\) is not allowed\b/i;
+
 /**
  * What kind of refusal a provider's 401 or 403 is, for the log. Only words
- * from here go to it: the answer may echo the request or the credential.
+ * from here go to it: the answer may echo the request or the credential. A
+ * 401 whose answer does not say is a bad key; a 403 may be a right not given.
  */
-export function refusalKindOf(answer: string | null): string {
-  if (answer === null) return "unreadable";
+export function refusalKindOf(answer: string | null, status: number): string {
+  const said = answer === null ? "unreadable" : kindSaidBy(answer);
+  return status === 401 && UNSAID.has(said) ? "authentication_error" : said;
+}
+
+const UNSAID = new Set(["unreadable", "empty", "unrecognized"]);
+
+function kindSaidBy(answer: string): string {
   if (answer === "") return "empty";
   let error: { code?: unknown; type?: unknown } | undefined;
   try {
@@ -105,9 +116,7 @@ export function refusalKindOf(answer: string | null): string {
   for (const named of [error?.code, error?.type]) {
     if (typeof named === "string" && PROVIDER_REFUSALS.has(named)) return named;
   }
-  return /invalid host|host header|this host\b/i.test(answer)
-    ? "host_not_allowed"
-    : "unrecognized";
+  return HOST_REFUSED.test(answer) ? "host_not_allowed" : "unrecognized";
 }
 
 export function isBudgetRefusal(body: unknown): body is object {

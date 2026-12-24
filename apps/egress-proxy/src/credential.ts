@@ -1341,7 +1341,10 @@ export function startCredentialProxy(
       logger.warn("Provider upstream refused the credential route", {
         ...fields,
         status: response.status,
-        upstream_error_kind: encoded ? "unreadable" : refusalKindOf(text),
+        upstream_error_kind: refusalKindOf(
+          encoded ? null : text,
+          response.status,
+        ),
       });
     }
     if (unsafe) {

@@ -4700,19 +4700,30 @@ describe("startCredentialProxy", () => {
             `Blocked request. This host ("${word}") is not allowed.`,
           ),
         ],
+        // Said by the answer, whatever the status.
+        ["host_not_allowed", refused(401, `Invalid host header ${word}`)],
         ["empty", refused(403, null)],
-        ["unrecognized", named({ type: word })],
-        ["unrecognized", refused(401, `null ${word}`)],
-        ["unrecognized", refused(401, "null")],
+        ["unrecognized", refused(403, `this host is busy ${word}`)],
+        ["unrecognized", refused(403, JSON.stringify({ error: word }))],
+        ["unrecognized", refused(403, `null ${word}`)],
+        ["unrecognized", refused(403, "null")],
         [
           "unrecognized",
           (request) =>
             new Response(`${word} ${request.headers.get("x-api-key")}`, {
-              status: 401,
+              status: 403,
             }),
         ],
         ["unreadable", refused(403, word, { "content-encoding": "gzip" })],
         ["unreadable", refused(403, word.repeat(2_000))],
+        // Not said: a 401 alone is a bad key.
+        ["authentication_error", named({ type: word })],
+        ["authentication_error", refused(401, word)],
+        ["authentication_error", refused(401, null)],
+        [
+          "authentication_error",
+          refused(401, word, { "content-encoding": "gzip" }),
+        ],
       ];
       let answer = cases[0]?.[1] ?? (() => new Response(null));
       const up = upstream((request) => answer(request));
