@@ -70,6 +70,7 @@ const NAMED_TO_THOSE_TOLD = {
     "listAgentBudgetAlerts",
     "listApiKeys",
     "listRepositoryDockerNotices",
+    "listSlackAppApprovals",
     "listTaskProposals",
     "listUsableAgents",
     "listWatches items.*.agent_id",
