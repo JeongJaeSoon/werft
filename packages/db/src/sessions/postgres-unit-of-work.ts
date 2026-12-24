@@ -558,13 +558,9 @@ export function createPostgresSessionUnitOfWork(
           workspaceId,
           releaseId: input.agentReleaseId,
           from,
+          readBefore: input.readBefore,
         });
-        if (surfaceRefusal === "source_deleted") {
-          return { outcome: "source_deleted" };
-        }
-        if (surfaceRefusal === "emergency_stopped") {
-          return { outcome: "emergency_stopped" };
-        }
+        if (surfaceRefusal !== null) return { outcome: surfaceRefusal };
         const refused = await admitInput(tx, {
           message: input.message,
           limits: input.limits,

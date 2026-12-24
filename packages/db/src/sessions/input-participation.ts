@@ -74,6 +74,8 @@ export type SessionInputParticipation<Part = unknown> = {
       workspaceId: string | null | undefined;
       releaseId: string | undefined;
       from: StartFrom<Part>;
+      /** As `AcceptSessionInput.readBefore`. */
+      readBefore?: unknown;
     },
   ): Promise<"source_deleted" | "emergency_stopped" | null>;
   /** A new session: what its first turn is stored with. */
@@ -203,12 +205,13 @@ export const withoutSurface: SessionInputParticipation = {
   readOrigin() {
     return null;
   },
-  async startRefused(_tx, { from }) {
-    if (from !== undefined) throw new Error(NEEDS_SURFACE);
+  async startRefused(_tx, { from, readBefore }) {
+    if (from !== undefined || readBefore !== undefined) {
+      throw new Error(NEEDS_SURFACE);
+    }
     return null;
   },
-  async startSources(_tx, { readBefore }) {
-    if (readBefore !== undefined) throw new Error(NEEDS_SURFACE);
+  async startSources() {
     return { sources: null, textAuthors: [] };
   },
   async handedOnEnded(_tx, from) {
