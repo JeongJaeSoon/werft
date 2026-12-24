@@ -17,9 +17,9 @@ import {
   STATUS_VOCABULARY,
   sessionState,
   sessionStateName,
+  stateSaysAdmission,
   statusDot,
   statusLabel,
-  stopSaysAdmission,
 } from "./vocabulary.ts";
 
 // Queries come from `render()`, never from `screen`: the DOM is registered
@@ -336,10 +336,35 @@ describe("상태 어휘", () => {
       },
       true,
     ],
+    [
+      {
+        status: "needs_input",
+        admission_state: "paused",
+        pause_reason: "awaiting_input",
+      },
+      true,
+    ],
+    [{ status: "needs_input", admission_state: "paused" }, false],
+    [
+      {
+        status: "needs_input",
+        admission_state: "paused",
+        pause_reason: "emergency_stopped",
+      },
+      true,
+    ],
+    [
+      {
+        status: "queued",
+        admission_state: "paused",
+        pause_reason: "awaiting_input",
+      },
+      false,
+    ],
   ] as const)(
-    "whether 멈춤 says the admission of %j already: %p",
+    "whether the state of %j says its admission already: %p",
     (session, said) => {
-      expect(stopSaysAdmission(session as SessionStateFields)).toBe(said);
+      expect(stateSaysAdmission(session as SessionStateFields)).toBe(said);
     },
   );
 

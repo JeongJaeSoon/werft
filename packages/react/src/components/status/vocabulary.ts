@@ -233,15 +233,20 @@ export function sessionStateName(
 }
 
 /**
- * Whether the state "stopped" has said the session's admission already. A
- * stopped session may still owe a recovery decision, or be paused by a person.
+ * Whether the session's state has said its admission already. A session waiting
+ * for an answer is soon paused for it, which is no news. A stopped session may
+ * still owe a recovery decision, or be paused by a person.
  */
-export function stopSaysAdmission(session: SessionStateFields): boolean {
+export function stateSaysAdmission(session: SessionStateFields): boolean {
+  if (sessionStateName(session) !== "stopped")
+    return (
+      session.status === "needs_input" &&
+      session.pause_reason === "awaiting_input"
+    );
   return (
-    sessionStateName(session) === "stopped" &&
-    (session.admission_state === "stopped" ||
-      session.pause_reason === "emergency_stopped" ||
-      Boolean(session.admin_termination))
+    session.admission_state === "stopped" ||
+    session.pause_reason === "emergency_stopped" ||
+    Boolean(session.admin_termination)
   );
 }
 

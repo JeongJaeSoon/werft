@@ -309,8 +309,8 @@ export {
   type StatusStateOf,
   type StatusTone,
   sessionState,
+  stateSaysAdmission,
   statusAxisLabel,
   statusDot,
   statusLabel,
-  stopSaysAdmission,
 } from "./status/vocabulary.ts";

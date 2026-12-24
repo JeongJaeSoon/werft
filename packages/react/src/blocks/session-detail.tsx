@@ -53,7 +53,7 @@ import { CHAT_FRAME, useFollowEnd } from "../components/session/follow-end.ts";
 import { useMinute } from "../components/session/use-minute.ts";
 import {
   sessionStateName,
-  stopSaysAdmission,
+  stateSaysAdmission,
 } from "../components/status/vocabulary.ts";
 import { useKeptFailure } from "../kept-failure.ts";
 import {
@@ -728,10 +728,10 @@ export function SessionDetail({
                   className="min-w-0 gap-1.5 text-control"
                 />
                 {/* A paused session otherwise reads the same as an idle one;
-                    a stopped or finished one has said it already. */}
+                    a stopped, finished or waiting one has said it already. */}
                 {detail.admission_state === "active" ||
                 finished ||
-                stopSaysAdmission(detail) ? null : (
+                stateSaysAdmission(detail) ? null : (
                   <StatusLabel
                     axis="admission"
                     state={detail.admission_state}
