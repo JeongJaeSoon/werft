@@ -281,11 +281,17 @@ describe("the key and the hash a write is handed", () => {
 
   test("a start: the caller's key and the hash of the request's body alone, with or without its Slack message", async () => {
     const { service, accepted } = setup({});
+    const readBefore = {
+      sources: { direct: [], inherited: [] },
+      standings: [],
+    };
     await service.createSession(actor, start as never);
     await service.createSession(actor, {
       ...start,
       ...slack,
       parentConversationId: "019a0000-0000-7000-8000-0000000000c1",
+      closedToGuests: true,
+      readBefore,
     } as never);
     expect(
       accepted.map((input) => [input.idempotencyKey, input.payloadHash]),
@@ -297,7 +303,11 @@ describe("the key and the hash a write is handed", () => {
       channel: "slack",
       ...slack,
       parentConversationId: "019a0000-0000-7000-8000-0000000000c1",
+      closedToGuests: true,
+      readBefore,
     });
+    expect(accepted[0]).not.toHaveProperty("closedToGuests");
+    expect(accepted[0]).not.toHaveProperty("readBefore");
   });
 
   test("an input: the same, with or without its Slack message and the conversation turn that hands it on", async () => {
@@ -313,6 +323,7 @@ describe("the key and the hash a write is handed", () => {
       origin: messageOrigin(message, {
         topic,
         sources: { direct: [], inherited: [] },
+        standings: [],
       }),
     };
     await service.appendMessage(actor, SESSION, input as never);

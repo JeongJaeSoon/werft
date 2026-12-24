@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -7,10 +7,19 @@ import { createPostgresMemoryStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
+import { sweepSlackPostAuthors } from "../surface/slack-post-author-sweep.ts";
+import {
+  authorsToAsk,
+  textAuthorsFor,
+  touchSlackPostAuthors,
+} from "../surface/slack-post-authors.ts";
 import { conversationTurnOf } from "../testing/memory-scenes.ts";
 import { teamPerson } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
-import { askedInsideAgent } from "./attempt-requesters.ts";
+import {
+  askedInsideAgent,
+  turnAskedFromOutside,
+} from "./attempt-requesters.ts";
 import { memoryAccessOfNext, memoryAccessSince } from "./memory-turns.ts";
 
 // The planner's estimate of every statement that judges a turn's memory
@@ -195,6 +204,89 @@ test("everyone the turns take words from counts, however many they are", async (
     .set({ sources })
     .where(eq(schema.turns.id, long.id));
 }, 60_000);
+
+describe("with who wrote each post kept", () => {
+  const SET = 256;
+  const conversationSources = {
+    inherited: [],
+    direct: Array.from({ length: SET }, (_, n) => ({
+      team_id: "T1",
+      channel_id: "C1",
+      ts: `${LONG}.${String(n + 1).padStart(6, "0")}`,
+    })),
+  };
+
+  beforeAll(async () => {
+    const { workspaceId, sessionId } = world;
+    await db.execute(sql`
+      INSERT INTO slack_post_authors (workspace_id, team_id, channel_id, ts, author_kind, author_id)
+      SELECT i.workspace_id, i.slack_team_id, i.slack_channel_id, i.slack_ts, 'slack_user', i.requester_id
+      FROM conversation_inputs i
+      WHERE i.workspace_id = ${workspaceId}::uuid AND i.slack_ts IS NOT NULL
+      ON CONFLICT DO NOTHING`);
+    await db.execute(sql`
+      UPDATE turns t SET text_authors = (
+        SELECT jsonb_agg(jsonb_build_object('kind', 'slack_user', 'team_id', 'T1',
+          'id', a.author_id, 'standing', 'member'))
+        FROM jsonb_array_elements(t.sources->'direct') post
+        JOIN slack_post_authors a ON a.workspace_id = ${workspaceId}::uuid
+          AND a.team_id = 'T1' AND a.channel_id = 'C1' AND a.ts = post->>'ts')
+      WHERE t.session_id = ${sessionId}`);
+  });
+
+  afterAll(async () => {
+    await db.execute(sql`
+      UPDATE turns SET text_authors = NULL WHERE session_id = ${world.sessionId}`);
+    await db.execute(sql`DELETE FROM slack_post_authors`);
+  });
+
+  for (const analyzed of [false, true]) {
+    test(`every statement that keeps, reads and judges them stays under the cost of compiling it, ${analyzed ? "tables analyzed" : "tables never analyzed"}`, async () => {
+      if (analyzed) await client.exec("ANALYZE");
+      const readers = slackSessionPlaceParticipation;
+      const { workspaceId, sessionId } = world;
+      const [long] = await db
+        .select()
+        .from(schema.turns)
+        .where(
+          and(
+            eq(schema.turns.sessionId, sessionId),
+            eq(schema.turns.sequence, LONG),
+          ),
+        );
+      if (long === undefined) throw new Error("no long turn");
+      expect(long.textAuthors).toHaveLength(PEOPLE);
+      expect(await turnAskedFromOutside(db, long)).toBe(false);
+      expect(await memoryAccessSince(db, sessionId, LONG, readers)).toBe(
+        "read_write",
+      );
+      const sources = conversationSources;
+      expect(await authorsToAsk(db, workspaceId, sources)).toHaveLength(SET);
+      for (const read of [
+        () => turnAskedFromOutside(db, long),
+        () => memoryAccessSince(db, sessionId, LONG, readers),
+        () => memoryAccessOfNext(db, sessionId, readers),
+        () => authorsToAsk(db, workspaceId, sources),
+        () => textAuthorsFor(db, { workspaceId, sources, standings: [] }),
+        () =>
+          touchSlackPostAuthors(
+            db,
+            workspaceId,
+            sources.direct.map(({ ts }) => ({
+              inputId: null,
+              place: { teamId: "T1", channelId: "C1", ts },
+            })),
+          ),
+        () =>
+          sweepSlackPostAuthors(db, { limit: 1_000, dryRun: true, checkMs: 0 }),
+      ]) {
+        const { cost, query } = await costliest(read);
+        if (cost >= JIT_ABOVE_COST) console.error(query);
+        expect(cost).toBeLessThan(JIT_ABOVE_COST);
+      }
+    }, 60_000);
+  }
+});
 
 for (const analyzed of [false, true]) {
   test(`every statement that judges a turn's memory access stays under the cost of compiling it, ${analyzed ? "tables analyzed" : "tables never analyzed"}`, async () => {

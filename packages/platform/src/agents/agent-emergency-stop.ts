@@ -1,4 +1,5 @@
 import type {
+  AgentEmergencyStopPreview,
   AgentEmergencyStopRequest,
   AgentEmergencyStopResponse,
   ReenableAgentResponse,
@@ -42,6 +43,24 @@ export function createAgentEmergencyStopService(deps: {
   };
 
   return {
+    /** For whoever may stop it, whose stop reaches sessions they cannot see. */
+    async previewAgentEmergencyStop(
+      caller: Caller,
+      agentId: string,
+    ): Promise<AgentEmergencyStopPreview> {
+      await permitted(caller, agentId);
+      const counts = await store.preview({
+        workspaceId: caller.ownerId,
+        agentId,
+      });
+      if (counts === null) throw NOT_FOUND();
+      return {
+        agent_id: agentId.toLowerCase(),
+        open_sessions: counts.openSessions,
+        running_turns: counts.runningTurns,
+      };
+    },
+
     async emergencyStopAgent(
       caller: Caller,
       agentId: string,

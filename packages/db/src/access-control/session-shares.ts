@@ -224,7 +224,8 @@ export async function sessionCostsSeen(
  * conversation asked for has none. Then its share: `workspace` reaches every
  * member, save that a session of an agent with a managing team reaches only
  * those inside the agent. Read at this decision, so a new managing team or a
- * member leaving the team applies to sessions already made.
+ * member leaving the team applies to sessions already made. A guest is held
+ * from one told of other channels, whichever channels they are in.
  */
 export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
   const at = sql`${sessions}.parent_conversation_id`;
@@ -233,7 +234,7 @@ export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
     viewer,
     // A share still the channel's holds its members alone, though the channel
     // is public now.
-    sql`(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
+    sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
       ELSE ${conversationVisibleTo(viewer, at)} END)`,
   );
@@ -466,9 +467,9 @@ async function setShare(
     if (!userIds.every((id) => live.has(id))) {
       return { outcome: "invalid_target" };
     }
-    // The session row before the teams and the share row, as an input
-    // takes it (requester-locks.ts), so an input is judged wholly before or
-    // wholly after this change, a first one with no share row included.
+    // The session row before the teams and the share row (requester-locks.ts):
+    // an input is judged wholly before or after this change, a first one too.
+    // Not FOR UPDATE: a Slack line, holding its link, keys to this row.
     const [session] = await tx
       .select({
         id: sessions.id,
@@ -484,7 +485,7 @@ async function setShare(
         ),
       )
       .limit(1)
-      .for("update");
+      .for("no key update");
     if (!session) return { outcome: "not_found" };
     // A preview stays its creator's alone: what the agent does before it is
     // published is not shown to the team.

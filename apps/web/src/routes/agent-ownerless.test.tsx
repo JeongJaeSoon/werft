@@ -38,7 +38,9 @@ describe("관리자 없는 에이전트: 목록", () => {
   test("워크스페이스 관리자는 알림을 보고, 모아 보기로 관리자 없는 에이전트만 읽는다", async () => {
     const user = await setupUser();
     const { api } = renderAt("/agents", { ...meAs(me()), ...routes });
-    const alert = await screen.findByText("관리자가 없는 에이전트 1개");
+    // The sidebar's badge has the same words.
+    const main = within(await screen.findByRole("main"));
+    const alert = await main.findByText("관리자가 없는 에이전트 1개");
     expect(
       within(
         alert.closest("[role=alert], [data-slot=alert]") as HTMLElement,
@@ -71,7 +73,7 @@ describe("관리자 없는 에이전트: 목록", () => {
       expect(screen.queryByRole("link", { name: "결제 봇" })).toBeNull(),
     );
     expect(screen.getByRole("link", { name: "주인 없는 봇" })).toBeDefined();
-    expect(screen.queryByText("관리자가 없는 에이전트 1개")).toBeNull();
+    expect(main.queryByText("관리자가 없는 에이전트 1개")).toBeNull();
   });
 
   test("관리자가 아닌 구성원에게는 알림이 없다", async () => {
@@ -128,7 +130,7 @@ describe("관리자 없는 에이전트: 상세", () => {
       name: "요청자가 나간 열린 세션 2개",
     });
     expect(link.getAttribute("href")).toBe(
-      `/sessions?agent=${AGENT_ID}&left=1`,
+      `/sessions?agent_id=${AGENT_ID}&left=1`,
     );
   });
 

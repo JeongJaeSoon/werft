@@ -6,11 +6,10 @@ import type {
   DmTurn,
   DmTurnEndReason,
 } from "@werft-ai/contracts";
-import type { StatusDotStatus } from "@werft-ai/ui";
 import { reasonCode } from "../components/refusal.ts";
 import type { MessageKey } from "../i18n/i18n.tsx";
 
-/** How often a topic, or the topic list, is read again while a turn waits or runs. */
+/** How often a conversation is read again while a turn waits or runs. */
 export const DM_REFETCH_MS = 3_000;
 
 /** The pace after a read again failed, unless the server asks for longer. */
@@ -87,48 +86,6 @@ export function sendFailure(error: unknown): SendFailure {
     error.status >= 500
     ? "retry"
     : "refused";
-}
-
-export type TopicStatus =
-  | "answering"
-  | "answered"
-  | "noReply"
-  | "handedToTask"
-  | "dmTurnedOff"
-  | "failed"
-  | "none";
-
-export const TOPIC_STATUS: Readonly<
-  Record<
-    TopicStatus,
-    { readonly label: MessageKey; readonly dot: StatusDotStatus }
-  >
-> = {
-  answering: { label: "dm.status.answering", dot: "run" },
-  answered: { label: "dm.status.answered", dot: "done" },
-  noReply: { label: "dm.status.noReply", dot: "idle" },
-  handedToTask: { label: "dm.status.handedToTask", dot: "done" },
-  dmTurnedOff: { label: "dm.status.dmTurnedOff", dot: "idle" },
-  failed: { label: "dm.status.failed", dot: "failed" },
-  none: { label: "dm.status.none", dot: "idle" },
-};
-
-/** A topic's state in the list, from its newest turn. */
-export function topicStatus(
-  // An API from before task_session_id leaves it out.
-  item: Pick<DmTopicItem, "open" | "last_turn"> &
-    Partial<Pick<DmTopicItem, "task_session_id">>,
-): TopicStatus {
-  const turn = item.last_turn;
-  if (item.open || (turn !== null && turn.state !== "ended")) {
-    return "answering";
-  }
-  if (turn === null) return item.task_session_id ? "handedToTask" : "none";
-  if (turn.end_reason === "dm_turned_off") return "dmTurnedOff";
-  if (turn.end_reason !== "decided") return "failed";
-  if (turn.decision === "reply") return "answered";
-  if (turn.decision === "no_reply") return "noReply";
-  return "handedToTask";
 }
 
 /** Why a turn ended without deciding, as one line under the message. */

@@ -41,6 +41,7 @@ import {
   lockIntroductions,
 } from "./channel-introductions.ts";
 import { lockNoticeApp, uncarryNotices } from "./publish-notices.ts";
+import { dropSlackPostAuthors } from "./slack-post-authors.ts";
 
 /** What one admin delete removes, or would remove on a dry run. */
 export type ConversationRecordCounts = {
@@ -426,6 +427,7 @@ async function removeRecords(
                 (${place.workspaceId}::uuid, ${place.teamId}, ${place.channelId})
               AND ts IN (${texts(records.marks)})`);
           }
+          await dropSlackPostAuthors(tx, place, records.marks);
           const summary = summaryHeld
             ? await deleteChannelSummary(tx, place)
             : { lines: 0, sourceTs: [] };

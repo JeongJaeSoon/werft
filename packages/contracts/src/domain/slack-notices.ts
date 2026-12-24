@@ -162,6 +162,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   threadMovedOn:
     "이 대화는 새 세션에서 이어 가요. 앞 대화는 웹의 이전 세션에 있어요.",
   threadMovedOnAlone: "이 대화는 새 세션에서 이어 가요.",
+  // A channel thread whose work goes on without it. Said to all: it tells
+  // neither why nor who.
+  threadEndedHere:
+    "이 대화는 여기서 끝났어요. 다시 부르면 새 세션으로 시작해요.",
   // An allow-with-instruction button on a card posted before it was retired.
   noteRetired:
     "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거부를 눌러 주세요",
@@ -354,6 +358,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   proposalTargetGone: "원본이 없어져 시작하지 않았어요",
   proposalTargetClosed: "그사이 닫혀서 시작하지 않았어요",
   proposalTargetUnread: "지금 확인할 수 없어요. 잠시 뒤 다시 눌러 주세요",
+  // To a guest, or one whose kind is not known, alone: the proposal's
+  // look-around watched other channels.
+  proposalMembersOnly: "이 제안은 워크스페이스 구성원만 시작할 수 있어요",
   // To its starter alone, when the reply it started with could not be read
   // again for the task's first turn.
   proposalStartWordsUnread:
@@ -598,6 +605,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     threadMovedOn:
       "この会話は新しいセッションで続けます。これまでの会話はWebの前のセッションにあります。",
     threadMovedOnAlone: "この会話は新しいセッションで続けます。",
+    threadEndedHere:
+      "この会話はここで終わりました。もう一度呼びかけると、新しいセッションで始めます。",
     noteRetired:
       "「指示を付けて許可」は提供を終了しました。カードの「許可」か「拒否」を押してください",
     budgetAccountUser:
@@ -727,6 +736,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     proposalTargetClosed: "その間に閉じられたため、開始しませんでした",
     proposalTargetUnread:
       "今は確認できません。しばらくしてからもう一度押してください",
+    proposalMembersOnly:
+      "この提案を開始できるのは、ワークスペースのメンバーだけです",
     proposalStartWordsUnread:
       "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
     lookAroundPostHeading:
@@ -939,6 +950,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     threadMovedOn:
       "This conversation continues in a new session. The earlier conversation is in the previous session on the web.",
     threadMovedOnAlone: "This conversation continues in a new session.",
+    threadEndedHere:
+      "This conversation ended here. Mention me again to start a new session.",
     noteRetired:
       "Allow with instruction is no longer offered. Press Allow or Deny on the card",
     budgetAccountUser:
@@ -1067,6 +1080,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     proposalTargetClosed: "It was closed in the meantime, so it didn't start",
     proposalTargetUnread:
       "This can't be checked right now. Press again in a moment",
+    proposalMembersOnly:
+      "Only members of the workspace can start this proposal",
     proposalStartWordsUnread:
       "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
     lookAroundPostHeading:

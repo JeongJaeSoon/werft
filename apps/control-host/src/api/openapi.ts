@@ -31,8 +31,11 @@ import {
   agentApiConnectionParamsSchema,
   agentBudgetLimitResponseSchema,
   agentCallerLimitsSchema,
+  agentChannelSearchRequestSchema,
+  agentChannelSearchSchema,
   agentDetailSchema,
   agentDmSettingsSchema,
+  agentEmergencyStopPreviewSchema,
   agentEmergencyStopRequestSchema,
   agentEmergencyStopResponseSchema,
   agentGitHubActivityResponseSchema,
@@ -72,6 +75,8 @@ import {
   bootstrapRequestSchema,
   bootstrapResponseSchema,
   CREDENTIAL_LIFETIME_DEFAULT_DAYS,
+  channelReadingRequestSchema,
+  channelReadingResponseSchema,
   checkSkillRepositoryResponseSchema,
   closeLostCheckpointNoticesRequestSchema,
   closeSessionRequestSchema,
@@ -230,6 +235,8 @@ import {
   listConversationTurnsQuerySchema,
   listConversationTurnsResponseSchema,
   listDepartedRequesterSessionsResponseSchema,
+  listDmMessagesQuerySchema,
+  listDmMessagesResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
   listEgressAccessesQuerySchema,
@@ -472,6 +479,8 @@ import {
   setConnectionModelsRequestSchema,
   setConversationRolloutRequestSchema,
   setLoginProviderSecretRequestSchema,
+  setRoutineChannelsRequestSchema,
+  setRoutineChannelsResponseSchema,
   setSessionShareRequestSchema,
   setSessionShareResponseSchema,
   setSettingsCredentialRequestSchema,
@@ -661,6 +670,7 @@ const requestComponents = {
   ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
   ListEgressAllowRequestsQuery: listEgressAllowRequestsQuerySchema,
   ListAgentEgressAllowRequestsQuery: listAgentEgressAllowRequestsQuerySchema,
+  ListDmMessagesQuery: listDmMessagesQuerySchema,
   ListDmTopicsQuery: listDmTopicsQuerySchema,
   ReadDmTopicQuery: readDmTopicQuerySchema,
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
@@ -748,7 +758,10 @@ const requestComponents = {
   PublicWebReadRequest: publicWebReadRequestSchema,
   PublicWebReadResponse: publicWebReadResponseSchema,
   AgentPublicWebRead: agentPublicWebReadSchema,
+  ChannelReadingRequest: channelReadingRequestSchema,
+  ChannelReadingResponse: channelReadingResponseSchema,
   AgentWebSearchRequest: agentWebSearchRequestSchema,
+  AgentChannelSearchRequest: agentChannelSearchRequestSchema,
   WorkspaceEmergencyStopRequest: workspaceEmergencyStopRequestSchema,
   PersonalMcpReviewRequest: personalMcpReviewRequestSchema,
   CreateAchievementCategoryRequest: createAchievementCategoryRequestSchema,
@@ -1163,6 +1176,7 @@ const responseComponents = {
   CancelWaitResponse: cancelWaitResponseSchema,
   StartTaskProposalResponse: startTaskProposalResponseSchema,
   ListTaskProposalsResponse: listTaskProposalsResponseSchema,
+  ListDmMessagesResponse: listDmMessagesResponseSchema,
   ListDmTopicsResponse: listDmTopicsResponseSchema,
   ReadDmTopicResponse: readDmTopicResponseSchema,
   PostDmMessageRequest: postDmMessageRequestSchema,
@@ -1175,6 +1189,8 @@ const responseComponents = {
   AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
   AgentDmSettings: agentDmSettingsSchema,
   AgentWebSearch: agentWebSearchSchema,
+  AgentChannelSearch: agentChannelSearchSchema,
+  AgentEmergencyStopPreview: agentEmergencyStopPreviewSchema,
   AgentEmergencyStopResponse: agentEmergencyStopResponseSchema,
   ReenableAgentResponse: reenableAgentResponseSchema,
   AgentBudgetLimitResponse: agentBudgetLimitResponseSchema,
@@ -1188,6 +1204,8 @@ const responseComponents = {
   RoutineCounts: routineCountsSchema,
   CreateRoutineRequest: createRoutineRequestSchema,
   RoutineReceiptResponse: routineReceiptResponseSchema,
+  SetRoutineChannelsRequest: setRoutineChannelsRequestSchema,
+  SetRoutineChannelsResponse: setRoutineChannelsResponseSchema,
   SaveRoutineInstructionsRequest: saveRoutineInstructionsRequestSchema,
   GetRoutineQuery: getRoutineQuerySchema,
   RoutineDetail: routineDetailSchema,
@@ -1535,7 +1553,7 @@ const EXAMPLE_ROUTINE = {
   created_at: "2026-12-14T02:10:00.000Z",
 };
 const ROUTINE_WHO_SEES =
-  "Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one.";
+  "Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one.";
 const EXAMPLE_WORKSPACE_MCP_SERVER_ID = "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40";
 const EXAMPLE_WORKSPACE_MCP_SERVER = {
   id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
@@ -1907,6 +1925,9 @@ const EXAMPLE_WORKSPACE = {
     web_fetch_preflight: false,
     audit_slack_text_hidden: false,
     personal_mcp_review_all: false,
+    channel_history_days: 7,
+    channel_history_posts: 50,
+    channel_search: true,
     achievement_judge: {
       connection_id: null,
       threshold: 0.9,
@@ -2940,6 +2961,35 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         public_web_read: true,
         receipt_id: "019a0000-0000-7000-8000-0000000000c2",
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/channel-reading",
+    operationId: "setChannelReading",
+    tag: "Workspace settings",
+    summary: "Set how the workspace's agents read Slack channels (admin)",
+    description:
+      "How far back (`channel_history_days`, 7 days at first) and how many posts at a time (`channel_history_posts`, 50 at first) a conversation reads a channel its agent is in; it may go on to earlier posts from there. `channel_search` (true at first) is whether an agent someone calls in Slack may search every public channel, those it is not in too; while false, agents read only the channels they are in, and no agent can be turned on by itself (PUT /v1/agents/{id}/channel-search). A conversation turn that starts reading after the change goes by the new values. Writes a `set_channel_reading` receipt with the values before and after. The current values are in `workspace.settings` of GET /v1/auth/me.",
+    auth: "session",
+    body: "ChannelReadingRequest",
+    requestExample: {
+      channel_history_days: 7,
+      channel_history_posts: 50,
+      channel_search: true,
+    },
+    success: {
+      status: 200,
+      schema: "ChannelReadingResponse",
+      description: "Saved; the values as stored and the receipt's id.",
+      example: {
+        channel_history_days: 7,
+        channel_history_posts: 50,
+        channel_search: true,
+        receipt_id: "019a0000-0000-7000-8000-0000000000c3",
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
@@ -9385,7 +9435,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's conversation turns, newest first",
     description:
-      "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; `introduce` for the agent's own turn that introduced it in a channel a person invited it to, which starts nothing; `propose_routine` for a person's turn in a Slack channel that drafted the scheduled run they asked for, which runs nothing until someone starts it; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision. `withheld` is always false. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn listed. Only the turns of conversations the caller may view are listed: a DM's to its person alone, a private channel's (or one no binding calls public) to its members now; the others are left out without a line or a count. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.",
+      "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it, or `provider_refused` when a person's message went unanswered because the model provider refused the connection's key or model (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; `introduce` for the agent's own turn that introduced it in a channel a person invited it to, which starts nothing; `propose_routine` for a person's turn in a Slack channel that drafted the scheduled run they asked for, which runs nothing until someone starts it; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision. `withheld` is always false. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn listed. Only the turns of conversations the caller may view are listed: a DM's to its person alone, a private channel's (or one no binding calls public) to its members now; the others are left out without a line or a count. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListConversationTurnsQuery",
     success: {
@@ -9439,7 +9489,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "One conversation turn, with what was said",
     description:
-      "One turn of the agent, as GET /v1/agents/{id}/conversation-turns lists it (`turn`), with the message it answered and its answer. A turn that list would not show (another agent's, one of a conversation the caller may not view, a web message's holder row, an unasked message left unanswered, or none) answers 404. `messages` holds the message the turn answered (none for a turn whose input was not a message): its `id`, `source` (`web`, written in the console, or `slack`), `sent_at`, and `body`. A web message's text is Werft's own and kept; a Slack message's is not stored, so it is read from Slack on each request and kept nowhere. With no `body`, `body_state` says why (`withheld` is no longer answered): `loading` (Slack's read still on its way; read again), `unavailable` (Slack could not be read, or a web message's kept text is gone) or `deleted` (gone from Slack). `slack` is its place in Slack with a `url` (a web message's once Slack mirrors it). A Slack message whose record Werft has let go since is not in `messages`: `slack_only` says the turn answered one, its text Slack's alone, with its `slack` place and `url` (null when the turn kept none); it is null for any other turn, and an older server leaves it out. `answer` is a `reply` decision's text (null for any other decision), with the same `body_state` when it has no `body`. `repository_reads` are the places in repositories the agent's own turn read, first read first, as the server saw them and never what was read: each with its `kind` (`tree`, `file`, `pull_request`, `ci_status` or `ci_log`, or a kind a later release added), the `repository` catalog id, and its `path`, `number` (a pull request's or a CI run's) and `commit` where the kind has one, and `read_at`; none for a turn that read no repository, and an older server leaves it out. The turn is the conversation's: a DM's is its person's alone, a private channel's (or one no binding calls public) its members' now, as the conversation's own view is judged, and that decision is recorded. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.",
+      "One turn of the agent, as GET /v1/agents/{id}/conversation-turns lists it (`turn`), with the message it answered and its answer. A turn that list would not show (another agent's, one of a conversation the caller may not view, a web message's holder row, an unasked message left unanswered, or none) answers 404. `messages` holds the message the turn answered (none for a turn whose input was not a message): its `id`, `source` (`web`, written in the console, or `slack`), `sent_at`, and `body`. A web message's text is Werft's own and kept; a Slack message's is not stored, so it is read from Slack on each request and kept nowhere. With no `body`, `body_state` says why (`withheld` is no longer answered): `loading` (Slack's read still on its way; read again), `unavailable` (Slack could not be read, or a web message's kept text is gone) or `deleted` (gone from Slack). `slack` is its place in Slack with a `url` (a web message's once Slack mirrors it). A Slack message whose record Werft has let go since is not in `messages`: `slack_only` says the turn answered one, its text Slack's alone, with its `slack` place and `url` (null when the turn kept none); it is null for any other turn, and an older server leaves it out. `answer` is a `reply` decision's text (null for any other decision), with the same `body_state` when it has no `body`. `repository_reads` are the places in repositories the agent's own turn read, first read first, as the server saw them and never what was read: each with its `kind` (`tree`, `file`, `pull_request`, `ci_status` or `ci_log`, or a kind a later release added), the `repository` catalog id, and its `path`, `number` (a pull request's or a CI run's) and `commit` where the kind has one, and `read_at`; none for a turn that read no repository, and an older server leaves it out. `channel_reads` are the turn's reads of the chat's other channels, first read first and never what a post said: each of `items` with its `channel` (`id` and `name`; null when the read was refused without saying of which channel), `method` (`history` or `search`, or one a later release added), the period read (`since`, `until`; null for a search), how many `posts`, `refused` (why it was not read or not used; null for one that was) and `read_at`. A read of a channel the caller may not see is only counted, in `hidden`; an older server leaves it out. The turn is the conversation's: a DM's is its person's alone, a private channel's (or one no binding calls public) its members' now, as the conversation's own view is judged, and that decision is recorded. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -9537,7 +9587,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Open task proposals of the agents the caller is inside",
     description:
-      "The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. A proposal is listed only when the caller may view its conversation (a DM is its person's alone; a private channel's is its members' now), with what it says: `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`. `withheld` is always false. No count for a badge is given. Signed in; API keys are refused. It changes nothing.",
+      "The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. A proposal is listed only when the caller may view its conversation (a DM is its person's alone; a private channel's is its members' now), with what it says: `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`, and `looked_at` names the Slack channels that run read. What a run that watched any channel but its routine's own proposed is listed to no guest. `unposted=true` lists in their place the look-around proposals that never went up in Slack, each with why as `unposted_reason`, until `expires_at` or until the same is proposed again; none of them can be started. `withheld` is always false. No count for a badge is given. Signed in; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListTaskProposalsQuery",
     success: {
@@ -9598,13 +9648,17 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Start a task the agent proposed, as its requester",
     description:
-      "Presses the proposal's [Start] as the caller's own Slack account linked in the proposal's Slack team, as if they had pressed it in its thread: the same judgment makes the caller the task's requester (their linked account, `task.spawn`, a private channel's membership), the proposal starts once whoever presses it in Slack or here, and one past its time does not start. `result` is `started`, `already_started` (someone started it first; nothing opens), `expired`, `refused` (the caller may not ask for a task there) or `unavailable` (it cannot start now). A refusal or a task that did not open is also told to the caller in Slack, as a press there is; a line that cannot be sent changes no result. With no active Slack account of the caller's linked in that team nothing is pressed: `result` is `refused` and `reason` `unlinked`; `reason` is null otherwise. The proposal's id is the `id` of GET /v1/task-proposals or the `proposal.id` of GET /v1/agents/{id}/conversation-turns/{turn_id}. Those inside the agent may press it: the workspace's admins, the agent's admins and the live members of its managing team; anyone else, a proposal of another agent's, or none, answers 404. A task started from a thread carries that thread on, so one who may not view the proposal's conversation (the proposal is `withheld` to them) is refused with 403 FORBIDDEN and `details.reason_code` `conversation_withheld`, and nothing is pressed; that decision is recorded. The console says so in its own words (ko: \"이 대화를 볼 수 있는 사람만 시작할 수 있습니다.\"). Signed in; API keys are refused.",
+      "Presses the proposal's [Start] as the caller's own Slack account linked in the proposal's Slack team, as if they had pressed it in its thread: the same judgment makes the caller the task's requester (their linked account, `task.spawn`, a private channel's membership), the proposal starts once whoever presses it in Slack or here, and one past its time does not start. `result` is `started`, `already_started` (someone started it first; nothing opens), `expired`, `refused` (the caller may not ask for a task there) or `unavailable` (it cannot start now). A refusal or a task that did not open is also told to the caller in Slack, as a press there is; a line that cannot be sent changes no result. With no active Slack account of the caller's linked in that team nothing is pressed: `result` is `refused` and `reason` `unlinked`; `reason` is null otherwise. `session_id` names the session the proposal opened, on `started` and `already_started` alike, when the caller may read it; it is left out when they may not and when no session is open yet. The proposal's id is the `id` of GET /v1/task-proposals or the `proposal.id` of GET /v1/agents/{id}/conversation-turns/{turn_id}. Those inside the agent may press it: the workspace's admins, the agent's admins and the live members of its managing team; anyone else, a proposal of another agent's, or none, answers 404. A task started from a thread carries that thread on, so one who may not view the proposal's conversation (the proposal is `withheld` to them) is refused with 403 FORBIDDEN and `details.reason_code` `conversation_withheld`, and nothing is pressed; that decision is recorded. The console says so in its own words (ko: \"이 대화를 볼 수 있는 사람만 시작할 수 있습니다.\"). Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
       schema: "StartTaskProposalResponse",
       description: "What the press came to.",
-      example: { result: "started", reason: null },
+      example: {
+        result: "started",
+        reason: null,
+        session_id: "019a0000-0000-7000-8000-0000000000e1",
+      },
     },
     errors: [401, 403, 404, 503],
     idempotent: false,
@@ -9927,6 +9981,55 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 404, 503],
   },
   {
+    method: "get",
+    path: "/v1/agents/{id}/dm/messages",
+    operationId: "listDmMessages",
+    tag: "Agents",
+    summary: "The caller's own DM with the agent, across its topics",
+    description:
+      "The signed-in person's own DM with the agent as one conversation: the newest `limit` messages of all its topics (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Each message has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `session_ids`: the sessions the message opened, in the order they opened. A session the caller may not read, or one the cleanup of unused sessions hid, is left out. A Slack message's text is read from its topic's Slack thread, as in the topic's read. `open` is true while a turn of any topic waits or runs: read again until it is false. `dm_enabled` and `rollout_on` are as in the topic list. Whoever calls, a workspace's admins included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListDmMessagesQuery",
+    success: {
+      status: 200,
+      schema: "ListDmMessagesResponse",
+      description: "A page of the caller's own DM, oldest first.",
+      example: {
+        messages: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000e1",
+            topic_id: "019a0000-0000-7000-8000-0000000000d1",
+            session_ids: [],
+            source: "web",
+            sent_at: "2026-12-07T05:02:00.000Z",
+            body: "How is the staging deploy configured?",
+            body_state: null,
+            slack: null,
+            mirror: "not_target",
+            not_started: null,
+            turns: [
+              {
+                id: "019a0000-0000-7000-8000-0000000000c1",
+                attempt: 1,
+                state: "ended",
+                waiting: null,
+                started_at: "2026-12-07T05:02:00.000Z",
+                ended_at: "2026-12-07T05:02:09.000Z",
+                decision: "reply",
+                end_reason: "decided",
+                answer: "The staging deploy reads its settings from …",
+              },
+            ],
+          },
+        ],
+        next_cursor: null,
+        open: false,
+        dm_enabled: true,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
     method: "post",
     path: "/v1/agents/{id}/dm/messages",
     operationId: "postDmMessage",
@@ -10228,6 +10331,44 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/agents/{id}/channel-search",
+    operationId: "getAgentChannelSearch",
+    tag: "Agents",
+    summary: "Read whether the agent may search public Slack channels",
+    description:
+      "`channel_search_off` is the agent's own switch; `workspace_channel_search` is its workspace's. The agent searches only while the workspace's is on and the agent's is not off, and only with a Slack app whose bot token has `search:read.public`; with any other app it answers as if the switch were off. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentChannelSearch",
+      description: "The agent's switch and its workspace's.",
+      example: { channel_search_off: false, workspace_channel_search: true },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/channel-search",
+    operationId: "putAgentChannelSearch",
+    tag: "Agents",
+    summary:
+      "Turn search of public Slack channels off or on for one agent (admin)",
+    description:
+      "Saves on the agent whether it is kept from searching public Slack channels while its workspace lets it; it makes no release and applies from the next search. While off, the agent reads only the channels it is in. Turned back on, the agent follows its workspace again; while the workspace has it off, turning one agent on is 400 `workspace_channel_search_off`. A change writes a `set_agent_channel_search` receipt with `channel_search_off_before` and `channel_search_off_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.",
+    auth: "session",
+    body: "AgentChannelSearchRequest",
+    requestExample: { channel_search_off: true },
+    success: {
+      status: 200,
+      schema: "AgentChannelSearch",
+      description: "Saved; the setting as it is now.",
+      example: { channel_search_off: true, workspace_channel_search: true },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
     path: "/v1/agents/{id}/public-web-read",
     operationId: "getAgentPublicWebRead",
     tag: "Agents",
@@ -10262,6 +10403,27 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/emergency-stop",
+    operationId: "previewAgentEmergencyStop",
+    tag: "Agents",
+    summary: "Count what an emergency stop of the agent would stop",
+    description:
+      "How many of the agent's sessions have not ended (`open_sessions`), and how many of its turns, in sessions and conversations, are under way (`running_turns`), as of this read. The counts cover sessions the caller may not see, since the stop reaches them too, and name none of them. For whoever may stop the agent: admins and the agent's admins, signed in; anyone else is 403, API keys too. An id that is no agent of this workspace, or a deleted one, is 404. Changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentEmergencyStopPreview",
+      description: "The counts now; more may start before the stop.",
+      example: {
+        agent_id: "019a0000-0000-7000-8000-0000000000b1",
+        open_sessions: 6,
+        running_turns: 1,
+      },
+    },
+    errors: [401, 403, 404, 503],
   },
   {
     method: "post",
@@ -10527,7 +10689,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getRoutine",
     tag: "Agents",
     summary: "A routine and its runs",
-    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. One with \`reason\` \`budget_zero\` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a \`look_around\` routine's run skipped as \`sharing_unconfirmed\` when Slack could not say whether another organization shares the channel: its next time asks again. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A \`look_around\` routine's runs count their \`proposals\` by how each stands, and \`this_month\` sums its calendar month so far in its own time zone; its \`cost_usd\` is null for a caller who may not read the agent's usage. Both are null for a \`task\` routine. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
+    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. One with \`reason\` \`budget_zero\` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a \`look_around\` routine's run skipped as \`sharing_unconfirmed\` when Slack could not say whether another organization shares the channel: its next time asks again. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A \`look_around\` routine's runs count their \`proposals\` by how each stands, and \`this_month\` sums its calendar month so far in its own time zone; its \`cost_usd\` is null for a caller who may not read the agent's usage. Both are null for a \`task\` routine. A run's \`channels\` are the Slack channels it watched: how many posts of the day before it each read, or in \`reason\` why it was skipped, and never what a post said; a guest is not given them. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
     auth: "session",
     query: "GetRoutineQuery",
     success: {
@@ -10598,6 +10760,39 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 503],
     idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/routines/{id}/channels",
+    operationId: "setRoutineChannels",
+    tag: "Agents",
+    summary: "Set the public channels a look-around routine reads",
+    description:
+      "Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.",
+    auth: "session",
+    body: "SetRoutineChannelsRequest",
+    requestExample: { channel_ids: ["C0123456789", "C0987654321"] },
+    success: {
+      status: 200,
+      schema: "SetRoutineChannelsResponse",
+      description: "The routine as it is now, and what was not taken.",
+      example: {
+        routine: {
+          ...EXAMPLE_ROUTINE,
+          kind: "look_around",
+          sources: [
+            {
+              id: "4d0b9a57-6c1e-4f38-9a2d-7e5c3b1f8d60",
+              kind: "channel",
+              channel_id: "C0123456789",
+            },
+          ],
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+        refused: [{ channel_id: "C0987654321", reason: "external_shared" }],
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
   },
   {
     method: "put",
@@ -10857,7 +11052,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Search the channels the agent's Slack bot can see",
     description:
-      "Channels whose name starts with `q` (any case, a leading `#` ignored), by name, `limit` per page (default 20, at most 50): every public channel of the install and the private ones the bot is already in. `is_member` says whether the bot is in the channel. The server reads the app's whole list from Slack (`conversations.list` with the bot token) and keeps it for 60 seconds per app, up to 10,000 channels (`truncated: true` past that); a binding change in the same API process drops it sooner. Pass `next_cursor` back as `cursor` with the same `q` for the next page; once the list it pages through has been replaced the cursor answers 400 CURSOR_EXPIRED, and the search starts over. When Slack rate limits, the last list read is returned with `stale: true`, or 503 with Slack's `Retry-After` when there is none; Slack is not asked again before then. The agent needs an installed Slack app with a bot token (409 SLACK_NOT_INSTALLED). Admins and the agent's admins.",
+      "Channels whose name starts with `q` (any case, a leading `#` ignored), by name, `limit` per page (default 20, at most 50): every public channel of the install and the private ones the bot is already in. `is_member` says whether the bot is in the channel, and `external_shared` is true where Slack lists it as shared with another organization, or an invitation to one as pending. The server reads the app's whole list from Slack (`conversations.list` with the bot token) and keeps it for 60 seconds per app, up to 10,000 channels (`truncated: true` past that); a binding change in the same API process drops it sooner. Pass `next_cursor` back as `cursor` with the same `q` for the next page; once the list it pages through has been replaced the cursor answers 400 CURSOR_EXPIRED, and the search starts over. When Slack rate limits, the last list read is returned with `stale: true`, or 503 with Slack's `Retry-After` when there is none; Slack is not asked again before then. The agent needs an installed Slack app with a bot token (409 SLACK_NOT_INSTALLED). Admins and the agent's admins.",
     auth: "session",
     query: "SearchSlackChannelsQuery",
     success: {
@@ -14290,6 +14485,8 @@ const QUERY_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "Only the proposals this look-around routine's runs made. A routine of an agent the caller is not inside, or none, lists nothing.",
   "GET /v1/usage/outcomes agent_id":
     "With `scope=agent`, the agent whose sessions to count; refused with any other scope.",
+  "GET /v1/task-proposals unposted":
+    "`true` lists the look-around proposals that never went up in Slack in place of the open ones.",
   "GET /v1/task-proposals agent_id":
     "Lists only this agent's open proposals; one the caller is not inside lists nothing.",
   "GET /v1/usage/summary group_by":

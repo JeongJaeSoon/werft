@@ -176,6 +176,7 @@ export const SESSION_SKELETON = {
   takeover_required_at: "keep",
   agent_release_id: "keep",
   preview: "keep",
+  closed_to_guests: "keep",
   runtime_spec: NULLED,
   spec_source: NULLED,
   spec_source_digest: NULLED,
@@ -225,6 +226,7 @@ export const SESSION_SKELETON = {
   task_closing: "keep",
   task_closed_reason: "keep",
   task_closed_at: "keep",
+  closed_unfinished: "keep",
 } as const satisfies Record<string, Left>;
 
 /**
@@ -260,6 +262,7 @@ export const TURN_SKELETON = {
   caller_channel: NULLED,
   caller_limit_digest: NULLED,
   sources: NULLED,
+  text_authors: NULLED,
   memory_access: "keep",
   // A purged session takes no next turn to compare it with.
   agents_md_digest: NULLED,

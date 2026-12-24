@@ -713,6 +713,7 @@ async function queueWokenTurn(
       ...requester,
       ...(await newTurnQueue(tx, { ...requester, sessionId })),
       sources: await newTurnSources(tx, { sessionId, slackMessage: null }),
+      textAuthors: [],
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert the woken turn");

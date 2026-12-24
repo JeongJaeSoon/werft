@@ -201,7 +201,7 @@ describe("에이전트 상세 탭", () => {
       name: "결제 담당",
     });
     await waitFor(() =>
-      expect(heading.nextElementSibling?.textContent).toBe("미게시"),
+      expect(heading.nextElementSibling?.textContent).toBe("게시 전"),
     );
     expect(heading.nextElementSibling?.getAttribute("data-slot")).toBe("badge");
     const description = document.getElementById(
@@ -636,7 +636,7 @@ describe("에이전트 상세 탭", () => {
       ["1a2b3c4d", "작업 상태: 쉬는 중", "세션 상태: 일시 정지됨", ""],
       [
         "2b3c4d5e",
-        "작업 상태: 중단됨",
+        "작업 상태: 하던 일이 끊김",
         "세션 상태: 열림",
         "설정: 10월 30일 14:30",
       ],

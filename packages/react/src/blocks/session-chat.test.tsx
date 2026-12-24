@@ -592,7 +592,7 @@ describe("chatItems for a turn's wait on an answer", () => {
       },
     });
 
-  test("a park and an expiry are each a notice line; a lost wait is none", () => {
+  test("an expiry is a notice line; a park, which the open request says itself, and a lost wait are none", () => {
     expect(
       chatItems(
         [waited("5", "parked"), waited("6", "lost"), waited("7", "expired")],
@@ -600,7 +600,6 @@ describe("chatItems for a turn's wait on an answer", () => {
         (part) => part.key,
       ),
     ).toMatchObject([
-      { kind: "notice", id: "5", text: "session.event.inputWaitParked" },
       { kind: "notice", id: "7", text: "session.event.inputWaitExpired" },
     ]);
   });
@@ -1086,20 +1085,17 @@ describe("chatItems for a turn a budget refused", () => {
   });
 });
 
-describe("SessionChat's sides for a person's instruction", async () => {
+const draw = render;
+describe("SessionChat's sides for an instruction, by who asked", async () => {
   const { QueryClient, QueryClientProvider } = await import(
     "@tanstack/react-query"
   );
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { WerftProvider } = await import("../provider.tsx");
   const { SessionChat } = await import("./session-chat.tsx");
-  const VIEWER = "0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f50";
-  const OTHER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
   const render = (
     created_by: TurnSummary["created_by"],
-    viewerUserId: string | undefined,
-    permalink: string | null = null,
     channel: TurnSummary["channel"] = "slack",
   ) =>
     renderToStaticMarkup(
@@ -1117,47 +1113,170 @@ describe("SessionChat's sides for a person's instruction", async () => {
                 ...turn("1", "결제 점검해줘", null),
                 created_by,
                 channel,
-                slack_permalink: permalink,
               },
             ]}
-            viewerUserId={viewerUserId}
           />
         </WerftProvider>
       </QueryClientProvider>,
     );
 
-  const person = (user_id: string) => ({ user_id, display_name: "김도현" });
+  const person = {
+    user_id: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+    display_name: "김도현",
+  };
 
-  test("the viewer's own turn is on the right, with no channel", () => {
-    const html = render(person(VIEWER), VIEWER);
+  test("a person's turn is on the right with their name and channel, with no word of who reads it", () => {
+    for (const [channel, source] of [
+      ["slack", "Slack"],
+      ["web", "웹 콘솔"],
+      ["api", "API"],
+    ] as const) {
+      const html = render(person, channel);
+      expect(html).toContain('data-side="self"');
+      expect(html).toContain("김도현");
+      expect(html).toContain(source);
+    }
+  });
+
+  const asked = (kind: string, more: { name?: string; carried?: boolean }) => ({
+    kind,
+    id: crypto.randomUUID(),
+    auth_method: null,
+    carried: false,
+    ...more,
+  });
+  const show = (
+    parts: Partial<TurnSummary>,
+    locale: "ko" | "en" | "ja" = "ko",
+    routine?: { name: string | null; deleted?: boolean },
+  ) => {
+    const { container } = draw(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={{} as never}
+          locale={locale}
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat
+            events={[]}
+            state="open"
+            routine={routine}
+            turns={[
+              { ...turn("1", "첫 글", null), created_by: person },
+              { ...turn("2", "결제 점검해줘", null), ...parts },
+            ]}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+    const items = container.querySelectorAll<HTMLElement>("ol > li, ul > li");
+    const last = items[items.length - 1];
+    if (!last) throw new Error("no instruction drawn");
+    return last;
+  };
+  const side = (item: HTMLElement) =>
+    item.querySelector("[data-side]")?.getAttribute("data-side") ?? null;
+  const author = (item: HTMLElement) =>
+    item.querySelector("header > span")?.textContent;
+
+  test.each([
+    ["ko", "API 키", "Slack 봇", "봇"],
+    ["en", "API key", "Slack bot", "Bot"],
+    ["ja", "API キー", "Slack ボット", "ボット"],
+  ] as const)(
+    "a key no person made and a Slack bot are on the right, named in words, in %s",
+    (locale, key, bot, mark) => {
+      const byKey = show({ requester: asked("api_key", {}) }, locale);
+      expect([side(byKey), author(byKey)]).toEqual(["self", key]);
+      // A bot that took a person's name still reads as a bot.
+      const named = show(
+        { requester: asked("slack_bot", { name: "김도현" }) },
+        locale,
+      );
+      expect([side(named), author(named)]).toEqual(["self", `김도현 ${mark}`]);
+      const unnamed = show({ requester: asked("slack_bot", {}) }, locale);
+      expect([side(unnamed), author(unnamed)]).toEqual(["self", bot]);
+    },
+  );
+
+  test.each([
+    ["ko", "루틴 “주간 문의 요약”이 지시를 보냈습니다"],
+    ["en", "Routine “주간 문의 요약” sent an instruction"],
+    ["ja", "ルーティン「주간 문의 요약」が指示を送信しました"],
+  ] as const)(
+    "a routine's instruction to an open session is a centred line that opens to all its words, in %s",
+    async (locale, words) => {
+      const item = show(
+        {
+          requester: asked("routine", {}),
+          routine: { id: crypto.randomUUID(), name: "주간 문의 요약" },
+        },
+        locale,
+      );
+      expect(side(item)).toBeNull();
+      const line = item.querySelector("details");
+      const summary = item.querySelector("summary");
+      if (!line || !summary) throw new Error("no line");
+      expect(summary.textContent).toStartWith(words);
+      expect(line.open).toBe(false);
+      const user = await setupUser();
+      await user.click(summary);
+      expect(line.open).toBe(true);
+      expect(line.lastElementChild?.textContent).toBe("결제 점검해줘");
+    },
+  );
+
+  test("a routine that is withheld or deleted is said so, with no name", () => {
+    for (const [routine, words] of [
+      [{ withheld: true }, "루틴이 지시를 보냈습니다"],
+      [{ deleted: true }, "삭제된 루틴이 지시를 보냈습니다"],
+      [null, "루틴이 지시를 보냈습니다"],
+    ] as const) {
+      const item = show({ requester: asked("routine", {}), routine });
+      expect(item.querySelector("summary")?.textContent).toStartWith(words);
+    }
+  });
+
+  test("what the platform sent to carry on is its line, though the person before it is still named on the turn", () => {
+    for (const requester of [
+      asked("user", { carried: true }),
+      asked("slack_bot", { carried: true }),
+      asked("routine", { carried: true }),
+      asked("agent", {}),
+    ]) {
+      const item = show({ requester, created_by: person });
+      expect(side(item)).toBeNull();
+      expect(item.querySelector("summary")?.textContent).toStartWith(
+        "Werft가 작업을 이어 가려고 보냈습니다",
+      );
+      expect(item.textContent).not.toContain("김도현");
+      expect(item.querySelector("details > div")?.textContent).toBe(
+        "결제 점검해줘",
+      );
+    }
+  });
+
+  test("a person's own turn, their key's too, is theirs; one of a kind not known stays on the left", () => {
+    for (const kind of ["user", "api_key"]) {
+      const item = show({ requester: asked(kind, {}), created_by: person });
+      expect([side(item), author(item)]).toEqual(["self", "김도현"]);
+    }
+    // A routine opened the session: a later turn with no record is not its.
+    for (const requester of [null, asked("newer_kind", {})]) {
+      const item = show({ requester }, "ko", { name: "주간 문의 요약" });
+      expect([side(item), author(item)]).toEqual(["other", "지시"]);
+    }
+  });
+
+  test("a turn with no recorded sender is on the left, with its channel", () => {
+    const html = render(null);
+    expect(html).toContain('data-side="other"');
+    expect(html).toContain("Slack");
+  });
+
+  test("a turn with no channel names no source", () => {
+    const html = render(person, null);
     expect(html).toContain('data-side="self"');
-    expect(html).not.toContain("Slack");
-  });
-
-  test("another person's turn is on the left with their name and channel", () => {
-    const html = render(person(OTHER), VIEWER);
-    expect(html).toContain('data-side="other"');
-    expect(html).toContain("김도현");
-    expect(html).toContain("Slack");
-  });
-
-  test("an unknown viewer claims no turn", () => {
-    expect(render(person(VIEWER), undefined)).toContain('data-side="other"');
-  });
-
-  test("a turn with no recorded sender is not the viewer's", () => {
-    const html = render(null, VIEWER);
-    expect(html).toContain('data-side="other"');
-    expect(html).toContain("Slack");
-  });
-
-  test("no viewer and no recorded sender do not match each other", () => {
-    expect(render(null, undefined)).toContain('data-side="other"');
-  });
-
-  test("another person's turn with no channel names no source", () => {
-    const html = render(person(OTHER), VIEWER, null, null);
-    expect(html).toContain('data-side="other"');
     expect(html).not.toContain("session.channel");
     expect(html).not.toContain("Slack");
   });

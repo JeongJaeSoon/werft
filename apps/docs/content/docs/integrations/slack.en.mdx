@@ -64,7 +64,7 @@ In Slack, on the console and over the API, personal keys included, a guest canno
 
 ## Channel settings and permission boundaries
 
-Agent admins manage Slack apps and channel bindings on the agent detail's Slack tab in the console. These screens are not for API keys or scripts.
+Agent admins manage Slack apps and channel bindings on the agent detail's Slack tab in the console. The tab's channel list also shows which Slack channels the agent is listening to now. These screens are not for API keys or scripts.
 
 | On the screen | Purpose |
 | --- | --- |
@@ -77,6 +77,12 @@ Agent admins manage Slack apps and channel bindings on the agent detail's Slack 
 - **Externally shared channels (Slack Connect)**: `listen: "free"` is refused (`400 external_shared_channel`). In externally shared channels, guest requests, or turns where Slack cannot confirm sharing or sender identity, workspace MCP server calls are automatically blocked ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)). While Slack reports a pending invitation to another organization, the channel is treated as externally shared too. Once five minutes have passed since the last check Slack is asked again, and the channel counts as internal only once Slack says it is neither shared nor invited. In an externally shared channel, or one whose sharing is not known, a conversation turn does not read the channel summary, and reads earlier turns and tasks of the current thread only. A task in progress goes on after its channel is shared or another organization is invited to it. Whoever asked for the task is told so once, in a message only they see, and the agent is told on every turn.
 - **Channel archive, rename, and delete**: Archiving or renaming updates channel state and name only. Deleting a channel marks its binding `gone` and clears home status, approval, and channel summary. Uninstalling the app in Slack (`app_uninstalled`, `tokens_revoked`) revokes the installation and active identity.
 - **Reactions, web DM mirroring, and deleted messages**: Agent apps use `reactions:write` (adds one 👀 on messages the agent answers) and `im:write` (mirrors web one-to-one messages into Slack DM as `Name (Web console)`). Turns initiated by a deleted Slack message are redacted as "Deleted in Slack" in the web console and API.
+
+## Channel reading [#channel-reading]
+
+Called in a short chat, an agent can read [messages in other channels](/integrations/slack-use#other-channels) it is in and answer from them. A workspace admin sets how many days back it first reads (7 by default, 90 at most) and how many messages it reads at a time (50 by default, 100 at most) in **Slack channel reading** under **Settings > Connections & tools > App integrations > Slack**. When it needs more, it goes on to earlier ones.
+
+For what is kept of the messages, see [Data handling and storage](/integrations/slack-data).
 
 ## Approvals and answers
 
@@ -132,6 +138,7 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
   - A refusal only its requester sees (pressing an approval button without the right to answer, a budget or call limit) still shows in a muted thread.
   - Not posted: answers and progress lines (waiting its turn, running late, picked up, trying again). Progress lines already posted are edited when the thread is muted to "Progress updates are off because this thread is muted. Use !status to see where things stand.", and so is a task thread's progress message. Unmuting before that edit goes out leaves them as they were. See the hidden state with `!status` or on the agent's **Conversations** screen in the console. A stop made by a person in the thread gets no extra line.
 - **Work stopped or ended away from the thread**: Pausing, ending or closing a task, or stopping its current turn, from the console or the API is told once in the task's thread, muted or not. A pause says it goes on only once resumed in the session on the web. A stopped turn says to write here to go on, unless a waiting message starts right away. Nothing is told when no turn was running, or when a task already told as ended is closed without having worked again. The person's name is shown only where the thread is known to be read by company members alone, and left out in a channel shared with another organization, one with guests, or one that cannot be told. Work stopped because a member was disabled is told without a reason or a name. A channel's emergency stop posts only its own line.
+- **Work shown to fewer people**: When a channel thread's task is changed on the web to anything narrower than the team, the thread gets one line that the conversation ended, and the task goes on only on the web. Mentioning the agent there again opens a new session ([details](/sessions/start)).
 - **Unknown command**: A single unrecognized `!` word (such as `!stauts`) starts no work and shows only to you: ``Unknown command. Run `!help` to see available commands.``
 - **Continue with a bare mention**: In a task's thread whose turn was cut off, mentioning the agent with nothing else is the same as pressing **Continue** on the cut-off notice. The turn's input runs again from the last save point, and the notice changes to `Continuing from the last save point`. Only one turn is made, whichever of the button, a mention or the web comes first. With no cut-off turn, or in a stopped or paused session, nothing happens, as before. If the cut-off turn's message was changed or deleted, it does not go on, and whoever asked is told. Changes and deletions that Werft has seen are taken into account. A change made while Werft was off may not be. Example: `@agent`
 

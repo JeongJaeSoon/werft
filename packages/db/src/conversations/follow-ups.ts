@@ -39,6 +39,7 @@ import {
   followUpWakes,
   stopUnstartedTry,
 } from "./follow-up-wake.ts";
+import { leftForLaterTurns } from "./input-texts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { threadWorkSession } from "./session-work.ts";
 
@@ -348,7 +349,7 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
           if (shut !== undefined) return { outcome: "cancelled_by_person" };
           const [replaced] = rowsOf<{
             id: string;
-            note: string;
+            note: string | null;
             woken_turn_id: string | null;
           }>(
             await tx.execute(sql`
@@ -359,7 +360,10 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
             WHERE f.id = prev.id AND f.state IN ${OPEN}
               AND f.agent_id = ${turn.agent_id}::uuid
               AND f.topic_id = ${turn.topic_id}::uuid
-            RETURNING f.id::text AS id, prev.note,
+            RETURNING f.id::text AS id,
+              (SELECT ${leftForLaterTurns(sql`prev.note`)}
+                FROM conversation_turns ct
+                WHERE ct.id = prev.armed_turn_id) AS note,
               f.woken_turn_id::text AS woken_turn_id`),
           );
           // As a cancel: a try of the one replaced that has not started ends

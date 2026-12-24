@@ -46,6 +46,9 @@ const app = (service: Partial<AgentEmergencyStopService>) =>
     registerRoutes: (router) =>
       registerAgentEmergencyStopRoutes(router, {
         service: {
+          previewAgentEmergencyStop: async () => {
+            throw new Error("not asked");
+          },
           emergencyStopAgent: async () => {
             throw new Error("not asked");
           },
@@ -61,6 +64,41 @@ const post = (body: unknown) => ({
   method: "POST",
   headers: { ...owner, "Content-Type": "application/json" },
   body: JSON.stringify(body),
+});
+
+describe("GET /v1/agents/{id}/emergency-stop", () => {
+  const read = (
+    previewAgentEmergencyStop: AgentEmergencyStopService["previewAgentEmergencyStop"],
+  ) =>
+    app({ previewAgentEmergencyStop }).request(
+      `/v1/agents/${AGENT}/emergency-stop`,
+      { headers: owner },
+    );
+
+  test("answers the two totals and nothing else", async () => {
+    const response = await read(async (_caller, agentId) => ({
+      agent_id: agentId,
+      open_sessions: 6,
+      running_turns: 1,
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      agent_id: AGENT,
+      open_sessions: 6,
+      running_turns: 1,
+    });
+  });
+
+  test.each([
+    ["FORBIDDEN", 403],
+    ["NOT_FOUND", 404],
+  ] as const)("the service's %s answers %i", async (code, status) => {
+    const response = await read(async () => {
+      throw new SessionServiceError(code, "refused");
+    });
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ error: { code } });
+  });
 });
 
 describe("POST /v1/agents/{id}/emergency-stop and /reenable", () => {
@@ -206,6 +244,7 @@ describe("DELETE /v1/agents/{id} of an emergency-stopped agent, over the real po
         registerRoutes: (router) => {
           registerAgentEmergencyStopRoutes(router, {
             service: {
+              ...stops,
               emergencyStopAgent: (_key, id, body) =>
                 stops.emergencyStopAgent(admin, id, body),
               reenableAgent: (_key, id, body) =>

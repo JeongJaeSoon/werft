@@ -23,6 +23,7 @@ import {
   type ThreadConversationReadable,
   threadCommandOf,
 } from "@werft-ai/platform";
+import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   authorizeSlackInput,
@@ -34,11 +35,7 @@ import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { placeOf, withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
-import {
-  sessionUrl,
-  slackAiLabelSuffix,
-  withSlackAiLabel,
-} from "./slack-outbox-render.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import { stoppedWorkNotice } from "./slack-stopped-work.ts";
 
@@ -267,17 +264,7 @@ async function statusOf(
     STATUS_NO_READ,
   );
   if ("told" in decided) return decided.told;
-  const detail = await deps.sessions
-    .getSession(decided.caller, work.sessionId)
-    .catch((error: unknown) => {
-      if (
-        !(error instanceof SessionServiceError) ||
-        RETRYABLE_SESSION_CODES.has(error.code)
-      ) {
-        throw error;
-      }
-      return null;
-    });
+  const detail = await seenSession(deps, decided.caller, work.sessionId);
   if (detail === null) return [STATUS_NO_READ];
   const facts = await deps.sessionLinks.statusOf({
     id: work.linkId,
@@ -305,6 +292,25 @@ async function statusOf(
 }
 
 const STATUS_NO_READ: SlackNotice = { message: "statusNoRead" };
+
+/**
+ * The session as `caller` reads it; null for one not shared with them, which
+ * the decision on its thread's link cannot tell.
+ */
+const seenSession = (
+  deps: Pick<ThreadCommandDeps, "sessions">,
+  caller: Caller,
+  sessionId: string,
+): Promise<SessionDetail | null> =>
+  deps.sessions.getSession(caller, sessionId).catch((error: unknown) => {
+    if (
+      !(error instanceof SessionServiceError) ||
+      RETRYABLE_SESSION_CODES.has(error.code)
+    ) {
+      throw error;
+    }
+    return null;
+  });
 
 /** What a line in the post's thread is said with. */
 type ThreadPost = Pick<
@@ -376,6 +382,9 @@ async function muteOf(
       message: "muteNotPermitted",
     });
     if ("told" in decided) return decided.told;
+    if ((await seenSession(deps, decided.caller, work.sessionId)) === null) {
+      return [{ message: "muteNotPermitted" }];
+    }
     const link = { id: work.linkId, sessionId: work.sessionId };
     went = (await deps.sessionLinks.setMuted(link, muted)) ? "changed" : "same";
   }

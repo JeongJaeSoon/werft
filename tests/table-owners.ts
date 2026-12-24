@@ -2,58 +2,75 @@ import { posix } from "node:path";
 import * as ts from "typescript";
 
 /**
- * M5 (tests/module-map.test.ts): every table in packages/db/src/schema.ts has
- * one owner folder in docs/architecture/table-owners.md. Which folders write
- * or read a table is left to review.
+ * Who owns a table, for M5 and M6 (tests/module-map.test.ts): the first folder
+ * under packages/db/src of the file that declares it. The rows of
+ * docs/architecture/table-owners.md say the same owners in words.
  */
 
 export const ownersFile = "docs/architecture/table-owners.md";
 export const schemaFile = "packages/db/src/schema.ts";
-const dbSource = "packages/db/src/";
+export const dbSource = "packages/db/src/";
 
-/** schema.ts and every file it passes on with `export *`, as drizzle-kit reads them. */
-export function schemaSource(read: (file: string) => string): string {
-  const barrel = read(schemaFile);
-  const file = ts.createSourceFile(schemaFile, barrel, ts.ScriptTarget.Latest);
-  const sources = [barrel];
-  for (const statement of file.statements)
+export type Table = {
+  /** The name drizzle code uses. */
+  id: string;
+  /** The name SQL uses. */
+  name: string;
+  /** The file that declares it. */
+  file: string;
+};
+
+/** Every pgTable of schema.ts and the files it passes on with `export *`, as drizzle-kit reads them. */
+export function schemaTables(read: (file: string) => string): Table[] {
+  const parse = (file: string) =>
+    ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest);
+  const barrel = parse(schemaFile);
+  const files = [barrel];
+  for (const statement of barrel.statements)
     if (
       ts.isExportDeclaration(statement) &&
       !statement.exportClause &&
       statement.moduleSpecifier &&
       ts.isStringLiteral(statement.moduleSpecifier)
     )
-      sources.push(
-        read(
+      files.push(
+        parse(
           posix.join(posix.dirname(schemaFile), statement.moduleSpecifier.text),
         ),
       );
-  return sources.join("\n");
-}
-
-/** The id and SQL name of every pgTable schema.ts exports. */
-function schemaTables(source: string): Map<string, string> {
-  const file = ts.createSourceFile(schemaFile, source, ts.ScriptTarget.Latest);
-  const tables = new Map<string, string>();
-  for (const statement of file.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const { name, initializer } of statement.declarationList.declarations)
-      if (
-        ts.isIdentifier(name) &&
-        initializer &&
-        ts.isCallExpression(initializer) &&
-        ts.isIdentifier(initializer.expression) &&
-        initializer.expression.text === "pgTable" &&
-        initializer.arguments[0] &&
-        ts.isStringLiteral(initializer.arguments[0])
-      )
-        tables.set(name.text, initializer.arguments[0].text);
-  }
+  const tables: Table[] = [];
+  for (const file of files)
+    for (const statement of file.statements) {
+      if (!ts.isVariableStatement(statement)) continue;
+      for (const { name, initializer } of statement.declarationList
+        .declarations)
+        if (
+          ts.isIdentifier(name) &&
+          initializer &&
+          ts.isCallExpression(initializer) &&
+          ts.isIdentifier(initializer.expression) &&
+          initializer.expression.text === "pgTable" &&
+          initializer.arguments[0] &&
+          ts.isStringLiteral(initializer.arguments[0])
+        )
+          tables.push({
+            id: name.text,
+            name: initializer.arguments[0].text,
+            file: file.fileName,
+          });
+    }
   return tables;
 }
 
+/** The domain folder of a file in packages/db/src; none for a file at its root or outside it. */
+export function dbFolder(file: string): string | undefined {
+  if (!file.startsWith(dbSource)) return undefined;
+  const [folder, rest] = file.slice(dbSource.length).split("/");
+  return rest === undefined ? undefined : folder;
+}
+
 /** Each table's owner folder, as the rows of table-owners.md give it. */
-function tableOwners(markdown: string): Array<[string, string]> {
+function writtenOwners(markdown: string): Array<[string, string]> {
   const table =
     /<!-- table-owners:begin -->\n([\s\S]*?)<!-- table-owners:end -->/.exec(
       markdown.replace(/\r\n?/g, "\n"),
@@ -65,37 +82,30 @@ function tableOwners(markdown: string): Array<[string, string]> {
     .map((row) => [row[1] ?? "", row[2] ?? ""]);
 }
 
+/** What is wrong with the owners: a table declared outside a domain folder, or a row that says another owner. */
 export function tableOwnerGaps(
   markdown: string,
-  schema: string,
-  files: readonly string[],
+  tables: readonly Table[],
 ): string[] {
-  const tables = new Set(schemaTables(schema).values());
-  const folders = new Set(
-    files
-      .filter((file) => file.startsWith(dbSource))
-      .map((file) => file.slice(dbSource.length).split("/"))
-      .filter((parts) => parts.length > 1)
-      .map((parts) => parts[0]),
-  );
   const gaps: string[] = [];
+  const owners = new Map<string, string>();
+  for (const { name, file } of tables) {
+    const folder = dbFolder(file);
+    if (!folder || folder === "testing")
+      gaps.push(`${name}: declared in ${file}, which is no domain folder`);
+    owners.set(name, folder ?? "");
+  }
   const seen = new Set<string>();
-  for (const [table, owner] of tableOwners(markdown)) {
+  for (const [table, written] of writtenOwners(markdown)) {
     if (seen.has(table)) gaps.push(`${table}: ${ownersFile} has it twice`);
     seen.add(table);
-    if (!tables.has(table))
+    const owner = owners.get(table);
+    if (owner === undefined)
       gaps.push(`${table}: in ${ownersFile}, not a table of ${schemaFile}`);
-    if (owner === "testing")
+    else if (owner !== written)
       gaps.push(
-        `${table}: its owner testing holds test helpers; give it a domain folder`,
+        `${table}: ${ownersFile} says ${written}, its declaration is in ${owner}`,
       );
-    else if (!folders.has(owner))
-      gaps.push(`${table}: its owner ${owner} is no folder of ${dbSource}`);
   }
-  for (const table of tables)
-    if (!seen.has(table))
-      gaps.push(
-        `${table}: a table of ${schemaFile} ${ownersFile} does not list`,
-      );
   return gaps.sort();
 }

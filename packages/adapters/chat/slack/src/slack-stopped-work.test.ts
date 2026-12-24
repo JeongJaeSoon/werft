@@ -127,7 +127,7 @@ describe("the replies a turn carries for reference", () => {
         ts: "100.000110",
         body: "<@U0AGENT> again?",
         slackUserId: "U0REVIEW",
-        bot: true,
+        botId: "B1",
       },
     ]);
     // A person's mention still had its own answer.

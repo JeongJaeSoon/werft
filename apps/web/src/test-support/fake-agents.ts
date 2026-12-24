@@ -1,11 +1,13 @@
-import type {
-  AgentCard,
-  AgentDetail,
-  AgentRelease,
-  AgentVersion,
-  agentCardRequestSchema,
-  ConnectionOption,
-  TeamView,
+import {
+  type AgentCard,
+  type AgentDetail,
+  type AgentListItem,
+  type AgentRelease,
+  type AgentVersion,
+  type agentCardRequestSchema,
+  agentListItemSchema,
+  type ConnectionOption,
+  type TeamView,
 } from "@werft-ai/contracts";
 import type { z } from "zod";
 import {
@@ -60,6 +62,37 @@ export const CONNECTIONS: ConnectionOption[] = [
     model_successors: {},
   },
 ];
+
+/** An active agent as the agent list reads it. */
+export function agentListItem(
+  over: Partial<AgentListItem> & { name: string },
+): AgentListItem {
+  const at = "2026-10-01T00:00:00.000Z";
+  return agentListItemSchema.parse({
+    id: crypto.randomUUID(),
+    workspace_id: WORKSPACE_ID,
+    slug: `agent-${crypto.randomUUID().slice(0, 8)}`,
+    description: null,
+    managing_team_id: crypto.randomUUID(),
+    managing_team_name: "플랫폼팀",
+    status: "active",
+    active_release_id: crypto.randomUUID(),
+    activation_revision: 1,
+    auto_model_migration: false,
+    packages_enabled: false,
+    security_level: "standard",
+    docker_policy: "repository",
+    dm_enabled: true,
+    model_migration_failure: null,
+    ownerless: false,
+    ownerless_since: null,
+    created_by: crypto.randomUUID(),
+    created_at: at,
+    updated_at: at,
+    activation: "active",
+    ...over,
+  });
+}
 
 /**
  * The agents API as one stateful server: two tabs on the same server see
@@ -253,6 +286,8 @@ export function agentServer({
       json(200, { items: [detail().agent], next_cursor: null }),
     "GET /v1/connections": () => json(200, { items: CONNECTIONS }),
     "GET /v1/teams": () => json(200, { items: [TEAM], next_cursor: null }),
+    [`GET ${path}/channel-search`]: () =>
+      json(200, { channel_search_off: false, workspace_channel_search: true }),
     [`GET /v1/teams/${TEAM_ID}`]: () =>
       json(200, {
         ...TEAM,
@@ -324,6 +359,8 @@ export function agentServer({
       });
     },
     [`GET ${path}`]: () => json(200, detail()),
+    [`GET ${path}/emergency-stop`]: () =>
+      json(200, { agent_id: AGENT_ID, open_sessions: 6, running_turns: 1 }),
     [`POST ${path}/emergency-stop`]: async (request: Request) => {
       const { reason } = (await request.json()) as { reason: string };
       if (stop) return apiError(409, "REVISION_CONFLICT", "Stopped already");

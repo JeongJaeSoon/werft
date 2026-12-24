@@ -45,7 +45,7 @@ checkpoint 一つの transcript 合計（root と全 subagent JSONL 全体）は
 
 ### 上限を超えた場合 [#상한을-넘으면]
 
-- `durability.checkpoint_pending_reason` に `transcript_too_large`（または `transcript_part_too_large`）を記録し SSE `transcript_limit_reached` を送ります。Slack スレッドには、そのときの大きさと基準、続け方（新しいセッション、または Web の「新しい文脈で続ける」）をセッションごとに一度知らせます。
+- `durability.checkpoint_pending_reason` に `transcript_too_large`（または `transcript_part_too_large`）を記録し SSE `transcript_limit_reached` を送ります。Slack スレッドには、そのときの大きさと基準、続け方（新しいセッション、または Web の「最初からやり直す」）をセッションごとに一度知らせます。
 - 当該 turn は `completed` で終わりますが checkpoint はコミットされず、以後の新規メッセージと通常 `close` は `409 CHECKPOINT_UNAVAILABLE` で拒否されます（新規セッションまたは `start_fresh`・terminate 後の recovery close を使用）。
 - interrupt された turn で checkpoint が拒否されると `outcome_unknown`（`interrupt_checkpoint_unavailable`）となりセッションが `recovery_required` になります。最後にコミットされた checkpoint のみが復元点として残ります（`CONTEXT_GAP`）。
 
@@ -105,6 +105,7 @@ Werft はセッション削除 API を持ちません。[未使用セッショ�
 | 会話入力受付行（`conversation_inputs`） | PostgreSQL | 無期限 | なし | なし |
 | 判断バッファ（`conversation_inputs` バッファ行） | PostgreSQL | 判断・追いつき完了まで（`3` 分/`10` 分、またはディスクが満杯になるまで） | reconciler・[管理者削除](#대화-기록의-관리자-삭제) | `JUDGMENT_BUFFER_DISK_MB`（[設定](/run-server/self-hosting/reference/configuration)） |
 | 関与記録（`conversation_engagements`） | PostgreSQL | 無期限 | [管理者削除](#대화-기록의-관리자-삭제) | なし |
+| 読んだ Slack メッセージの投稿者（`slack_post_authors`、id のみ） | PostgreSQL | そのメッセージを出典とする記録がある間（1 日 1 回確認） | reconciler・出典削除・アプリ削除・[管理者削除](#대화-기록의-관리자-삭제) | なし |
 | 会話ターン（`conversation_turns`）・許可（`conversation_turn_permits`） | PostgreSQL | 無期限（許可はターン lease 連動） | [管理者削除](#대화-기록의-관리자-삭제)（Web 入力行は維持） | なし |
 | チャンネル要約（`channel_summaries` 等） | PostgreSQL | 現行版は無期限、旧版は `7` 日 | reconciler・出典削除/編集・[管理者削除](#대화-기록의-관리자-삭제) | なし |
 | 会話ターンキュー（`conversation_turn_queue`） | PostgreSQL | 待機中は暗号化保管（効果待ち最大 `60` 分、終了 `10` 分後整理） | sweep | なし |
@@ -141,7 +142,7 @@ purge job はセッションの内容を消す前に[削除の記録](/run-serve
 <a id="대화-기록의-관리자-삭제" />
 ## 会話記録の管理者削除
 
-ワークスペースの管理者の依頼時にチャンネル会話一件の関与記録・チャンネル要約（全版）・会話ターン（ルーティンのターンを含む）・そのターンが Slack に投稿した内容の送信行（`slack_outbox`）・チャンネル紹介が提案したタスク・判断バッファを削除する運用者 CLI です（API route なし、DM は `dm_not_supported` 拒否）。まだ送信していない投稿は送信しません。チャンネルを紹介した記録は残るため、紹介の投稿が再び送られることはありません。先に `--dry-run` で件数を確認します。
+ワークスペースの管理者の依頼時にチャンネル会話一件の関与記録・チャンネル要約（全版）・会話ターン（ルーティンのターンを含む）・そのターンが Slack に投稿した内容の送信行（`slack_outbox`）・それらの記録が指すメッセージの投稿者（`slack_post_authors`）・チャンネル紹介が提案したタスク・判断バッファを削除する運用者 CLI です（API route なし、DM は `dm_not_supported` 拒否）。まだ送信していない投稿は送信しません。チャンネルを紹介した記録は残るため、紹介の投稿が再び送られることはありません。先に `--dry-run` で件数を確認します。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run

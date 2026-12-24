@@ -1,11 +1,14 @@
+import type { RoutineScheduleInput } from "@werft-ai/contracts";
 import { routineScheduleText } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
 import { isUuid } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { routines } from "./schema.ts";
 
+export { recordChannelFindings } from "./look-around-channels.ts";
 export {
   createPostgresRoutineProposalStarts,
+  expireRoutineProposalOf,
   openRoutineProposal,
 } from "./routine-proposal-starts.ts";
 export {
@@ -35,9 +38,10 @@ export async function readStartingRoutines(
         inArray(routines.id, ids.filter(isUuid)),
       ),
     );
-  return rows.map(({ schedule, timeZone, state, ...routine }) => ({
+  return rows.map(({ state, ...routine }) => ({
     ...routine,
+    schedule: routine.schedule as RoutineScheduleInput,
     deleted: state === "deleted",
-    scheduleText: `${routineScheduleText(schedule)} (${timeZone})`,
+    scheduleText: `${routineScheduleText(routine.schedule)} (${routine.timeZone})`,
   }));
 }

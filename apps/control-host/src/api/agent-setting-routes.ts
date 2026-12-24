@@ -1,6 +1,7 @@
 import {
   createPostgresAgentBudgetAlertStore,
   createPostgresAgentBudgetStore,
+  createPostgresAgentChannelSearchStore,
   createPostgresAgentEmergencyStopStore,
   createPostgresAgentGitHubStore,
   createPostgresAgentProactiveStore,
@@ -25,6 +26,7 @@ import {
   channelSharingNow,
   createAgentBudgetAlertService,
   createAgentBudgetService,
+  createAgentChannelSearchService,
   createAgentEmergencyStopService,
   createAgentProactiveService,
   createAgentPublicWebReadService,
@@ -37,12 +39,14 @@ import {
   createWorkspaceEmergencyStopService,
   type DeletionRecords,
   type RoutineThreadFinder,
+  type SurfaceBindingService,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
+import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
 import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
@@ -56,9 +60,9 @@ import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-resul
 /**
  * The console's routes on an agent's settings that apply at once, not
  * through a release: its memory, what a harvest left out, its one-to-one
- * conversations, its web search, its public web read, its routines, its
- * emergency stop, its monthly budget, whether it speaks first in channels,
- * and what a new agent's first day heard;
+ * conversations, its web search, its search of public channels, its public web
+ * read, its routines, its emergency stop, its monthly budget, whether it
+ * speaks first in channels, and what a new agent's first day heard;
  * and the emergency stop of the whole workspace, which applies at once as
  * an agent's does.
  */
@@ -69,6 +73,7 @@ export function agentSettingRoutes(deps: {
   routineThreads: RoutineThreadFinder;
   channelMembers: ChannelMemberCheckable;
   channelSharing: ChannelSharingReadable;
+  slackBindings: Pick<SurfaceBindingService, "watchSlackChannel">;
   deletionRecords: DeletionRecords;
   logger: StructuredLogger;
 }): (router: ApiRouter) => void {
@@ -90,6 +95,10 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresAgentWebSearchStore(db),
   });
+  const channelSearch = createAgentChannelSearchService({
+    authorization,
+    store: createPostgresAgentChannelSearchStore(db),
+  });
   const publicWebRead = createAgentPublicWebReadService({
     authorization,
     store: createPostgresAgentPublicWebReadStore(db),
@@ -103,6 +112,7 @@ export function agentSettingRoutes(deps: {
     threads: deps.routineThreads,
     members: deps.channelMembers,
     sharingOf: channelSharingNow({ sharing: deps.channelSharing }),
+    watchChannel: deps.slackBindings.watchSlackChannel,
   });
   const emergencyStop = createAgentEmergencyStopService({
     authorization,
@@ -139,6 +149,7 @@ export function agentSettingRoutes(deps: {
     registerMemoryAccessRoutes(router, access);
     registerDmSettingsRoutes(router, dm);
     registerAgentWebSearchRoutes(router, webSearch);
+    registerAgentChannelSearchRoutes(router, channelSearch);
     registerAgentPublicWebReadRoutes(router, publicWebRead);
     registerRoutineRoutes(router, routines);
     registerAgentEmergencyStopRoutes(router, {

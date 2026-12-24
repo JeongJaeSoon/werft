@@ -421,6 +421,11 @@ export const agentSummarySchema = z
      * model has left it.
      */
     release_model: z.string().min(1).nullable(),
+    /**
+     * The model the newest draft names while there is no active release, else
+     * null. Absent from a server older than the field.
+     */
+    draft_model: z.string().min(1).nullable().optional(),
     /** Admins by display name (email when unset), then admin teams by name. */
     admins: z.array(z.string()),
     /**

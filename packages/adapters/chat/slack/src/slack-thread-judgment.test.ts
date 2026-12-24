@@ -590,6 +590,8 @@ function sharedChannelHandler(options: {
   const installationId = crypto.randomUUID();
   const bindingId = crypto.randomUUID();
   const releaseId = crypto.randomUUID();
+  // Who Slack says is the other organization's; a test may add to it.
+  const partners = new Set([PARTNER]);
   // Slack user id → the person their linked account names.
   const people = new Map<string, string>([
     [MEMBER, crypto.randomUUID()],
@@ -608,7 +610,7 @@ function sharedChannelHandler(options: {
   };
   const userInfo = async (_token: string, id: string) => ({
     id,
-    team_id: id === PARTNER ? "T0PARTNER" : TEAM,
+    team_id: partners.has(id) ? "T0PARTNER" : TEAM,
   });
   const live = {
     status: "ready",
@@ -765,7 +767,7 @@ function sharedChannelHandler(options: {
     agentsUrl: "",
   };
   let row = 0;
-  const claimOf = (event: Record<string, unknown>) =>
+  const claimOf = (event: Record<string, unknown>, beside = {}) =>
     ({
       id: `row-${++row}`,
       eventId: `Ev${row}`,
@@ -776,18 +778,20 @@ function sharedChannelHandler(options: {
       slackAppId: "sa",
       attempts: 1,
       claimToken: "claim",
-      payload: { event },
+      payload: { event, ...beside },
     }) as unknown as SurfaceInboundClaim;
   return {
     agentId,
+    partners,
     turns,
     decisions,
     logged,
     receive: async (
       event: Record<string, unknown>,
       followers: Record<string, unknown>[] = [],
+      beside = {},
     ) => {
-      const claim = claimOf(event);
+      const claim = claimOf(event, beside);
       const behind: SurfaceInboundFollower[] = followers.map((follower) => ({
         id: `row-behind-${String(follower.ts)}`,
         eventId: `Ev-behind-${String(follower.ts)}`,
@@ -828,6 +832,50 @@ const postBy = (user: string, ts: string, text: string, threadTs?: string) => ({
   ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
   user,
   text,
+});
+
+describe("a mention that carries the posts behind it in a thread whose work closed", () => {
+  const again = mentionBy(MEMBER, "3.0", "pick this up again", "1.0");
+  const behind = postBy(COLLEAGUE, "3.1", "with the logs", "1.0");
+  const wrote = (ts: string, id: string) => ({
+    place: { teamId: TEAM, channelId: "C1", ts },
+    writer: { kind: "slack_user", id },
+  });
+
+  test("says who wrote each of them", () => {
+    const thread = sharedChannelHandler({
+      sharing: "internal",
+      closedWork: true,
+    });
+    return thread.receive(again, [behind]).then(() => {
+      expect(thread.turns).toMatchObject([
+        {
+          carried: { posts: ["3.1"] },
+          written: [wrote("3.0", MEMBER), wrote("3.1", COLLEAGUE)],
+        },
+      ]);
+    });
+  });
+
+  test("goes by what each writer is as it is carried, not by an answer from before", () => {
+    const thread = sharedChannelHandler({
+      sharing: "internal",
+      closedWork: true,
+    });
+    return thread
+      .receive(postBy(COLLEAGUE, "2.0", "looks slow today", "1.0"))
+      .then((heard) => {
+        expect(heard).toMatchObject({ buffered: { slackUserId: COLLEAGUE } });
+        thread.partners.add(COLLEAGUE);
+        return thread.receive(again, [behind]);
+      })
+      .then(() => {
+        expect(thread.turns).toMatchObject([
+          { text: "pick this up again", written: [wrote("3.0", MEMBER)] },
+        ]);
+        expect(thread.turns[0]?.carried).toBeUndefined();
+      });
+  });
 });
 
 describe("a channel shared with another organization (Slack Connect): unheard unless the agent is called", () => {
@@ -911,4 +959,36 @@ describe("a channel shared with another organization (Slack Connect): unheard un
       { ts: "3.1", text: "and the logs too", carried: undefined },
     ]);
   });
+});
+
+describe("what a mention's turn is started with", () => {
+  test("the search pass its event was kept with, and none when it had none", async () => {
+    const { receive, turns } = sharedChannelHandler({ sharing: "internal" });
+    const searchPass = crypto.randomUUID();
+    await receive(mentionBy(MEMBER, "5.0", "who knows of it"), [], {
+      search_pass: searchPass,
+    });
+    await receive(mentionBy(MEMBER, "6.0", "who knows of it"));
+    expect(turns).toHaveLength(2);
+    expect(turns[0]).toMatchObject({ searchPass });
+    expect(turns[1]).not.toHaveProperty("searchPass");
+  });
+
+  test.each([
+    ["short", "the logs too", ["3.1"]],
+    ["past the characters of a turn", "a".repeat(9_000), undefined],
+    ["past the bytes of a message", "가".repeat(6_000), undefined],
+  ])(
+    "the mention behind it, unless the two are together too long: %s",
+    async (_name, text, carried) => {
+      const { receive, turns } = sharedChannelHandler({
+        sharing: "internal",
+        closedWork: true,
+      });
+      await receive(mentionBy(MEMBER, "3.0", text, "1.0"), [
+        mentionBy(COLLEAGUE, "3.1", text, "1.0"),
+      ]);
+      expect(turns.map((turn) => turn.carried?.posts)).toEqual([carried]);
+    },
+  );
 });

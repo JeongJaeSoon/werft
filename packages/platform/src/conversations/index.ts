@@ -16,6 +16,7 @@ export {
   taskProposalResult,
   taskProposalView,
 } from "./task-proposal-rules.ts";
+export type { CarriedAuthors, ReadBefore } from "./text-authors.ts";
 export {
   shareScopeOf,
   type ThreadOpening,

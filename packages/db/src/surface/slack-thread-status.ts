@@ -22,23 +22,37 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { linkDetached } from "./detached-threads.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import { ms, type Raw } from "./slack-shared.ts";
 
 const dateOf = (value: unknown) =>
   value === null || value === undefined ? null : new Date(value as string);
 
-// A link the status may still go to: its session attached, the link and its
-// installation live, the thread not muted, and the bot still in its channel.
-const LIVE_LINK = sql`
+// A link whose thread Slack still takes a status of: its session attached, its
+// installation live, and the bot still in its channel.
+const REACHABLE_LINK = sql`
   l.session_id IS NOT NULL
-  AND l.revoked_at IS NULL
-  AND NOT l.muted
   AND NOT ${channelLeft(sql`l.installation_id`, sql`l.channel_id`)}
   AND EXISTS (
     SELECT 1 FROM slack_installations i
     WHERE i.id = l.installation_id AND i.status <> 'revoked'
   )`;
+
+// A link the status follows its session on: also not detached, nor muted.
+const liveLink = () =>
+  sql`${REACHABLE_LINK} AND NOT ${linkDetached()} AND NOT l.muted`;
+
+// A detached link whose thread still shows its session at work, or may: owed
+// one idle status, unless the thread has a new session, whose status it shows.
+const leftAtWork = () => sql`${linkDetached()}
+  AND (c.sent_status IN ('processing', 'suspended')
+    OR c.uncertain_latest_at IS NOT NULL)
+  AND NOT EXISTS (
+    SELECT 1 FROM session_links nl
+    WHERE nl.installation_id = l.installation_id
+      AND nl.surface_ref = l.surface_ref
+      AND nl.closed_at IS NULL AND nl.id <> l.id)`;
 
 const TARGET = sql`
   l.id AS session_link_id, l.session_id, l.workspace_id, a.id AS slack_app_id,
@@ -154,12 +168,13 @@ export function createPostgresSlackThreadStatusStore(
             SELECT c.session_link_id, c.claim_token IS NOT NULL AS inherited
             FROM slack_thread_status c
             JOIN session_links l ON l.id = c.session_link_id
-            WHERE ${LIVE_LINK}
+            WHERE ((${liveLink()}
+                AND (c.dirty_rev > c.sent_rev OR c.uncertain_latest_at IS NOT NULL))
+              OR (${REACHABLE_LINK} AND ${leftAtWork()}))
               AND c.disabled_reason IS NULL
               AND c.inflight_at IS NULL
               AND (c.claim_token IS NULL OR c.lease_expires_at + ${ms(graceMs)} <= now())
               AND (c.next_at IS NULL OR c.next_at <= now())
-              AND (c.dirty_rev > c.sent_rev OR c.uncertain_latest_at IS NOT NULL)
             ORDER BY c.next_at NULLS FIRST, c.session_link_id
             LIMIT ${limit}
             FOR UPDATE OF c SKIP LOCKED
@@ -168,7 +183,7 @@ export function createPostgresSlackThreadStatusStore(
             AND l.id = st.session_link_id
           RETURNING ${TARGET}, st.claim_token, st.dirty_rev, st.uncertain_rev,
             st.uncertain_latest_at IS NOT NULL AS uncertain, pick.inherited,
-            st.sent_status, st.sent_at`),
+            st.sent_status, st.sent_at, ${linkDetached()} AS detached`),
       );
       return rows.map(
         (row): SurfaceThreadStatusClaim => ({
@@ -180,6 +195,7 @@ export function createPostgresSlackThreadStatusStore(
           inherited: Boolean(row.inherited),
           sentStatus: (row.sent_status as string | null) ?? null,
           sentAt: dateOf(row.sent_at),
+          detached: Boolean(row.detached),
         }),
       );
     },
@@ -297,7 +313,7 @@ export function createPostgresSlackThreadStatusStore(
           FROM session_links l
           ${TARGET_JOIN}
           LEFT JOIN slack_thread_status st ON st.session_link_id = l.id
-          WHERE ${LIVE_LINK}
+          WHERE ${liveLink()}
             AND (st.session_link_id IS NULL OR (
               st.sent_status IS DISTINCT FROM 'closed'
               AND st.disabled_reason IS NULL))

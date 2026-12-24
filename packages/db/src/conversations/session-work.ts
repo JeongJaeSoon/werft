@@ -1,10 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import { joinSession } from "../sessions/index.ts";
 
-export {
-  CLOSED_WORK_ADMISSION_STATES,
-  sessionWorkClosed,
-} from "@werft-ai/platform";
+export { sessionWorkClosed } from "@werft-ai/platform";
 
 /**
  * Of the session the latest link of a topic's Slack thread names, `column`
@@ -29,6 +26,15 @@ const threadWork =
     ${heldAt === undefined ? sql`` : sql`AND (${heldAt} IS NULL OR l.created_at <= ${heldAt})`}
   ORDER BY l.created_at DESC, l.id DESC LIMIT 1)`;
 
-export const threadWorkAdmission = threadWork(sql`s.admission_state`);
+/**
+ * The admission of session row `s` as its Slack thread reads it: work whose
+ * thread was detached goes on elsewhere, so to the thread it is closed.
+ */
+export const workAdmission = sql`(CASE WHEN EXISTS (
+    SELECT 1 FROM session_links dl
+    WHERE dl.session_id = s.id AND dl.revoked_at IS NOT NULL)
+  THEN 'closed' ELSE s.admission_state END)`;
+
+export const threadWorkAdmission = threadWork(workAdmission);
 export const threadWorkSession = threadWork(sql`l.session_id`);
 export const threadWorkLinkedAt = threadWork(sql`l.created_at`);
