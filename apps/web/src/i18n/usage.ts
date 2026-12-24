@@ -6,7 +6,6 @@ export const usageKo = {
   "usage.duration.minutes": "{m}분",
   "usage.duration.seconds": "{s}초",
   "usage.kpi.estimated": "추정",
-  "usage.kpi.costNote": "제공업체 청구액과 다를 수 있음",
 };
 
 export const usageEn: Record<keyof typeof usageKo, string> = {
@@ -17,7 +16,6 @@ export const usageEn: Record<keyof typeof usageKo, string> = {
   "usage.duration.minutes": "{m}m",
   "usage.duration.seconds": "{s}s",
   "usage.kpi.estimated": "Est.",
-  "usage.kpi.costNote": "May differ from the provider's bill",
 };
 
 export const usageJa: Record<keyof typeof usageKo, string> = {
@@ -28,5 +26,4 @@ export const usageJa: Record<keyof typeof usageKo, string> = {
   "usage.duration.minutes": "{m}分",
   "usage.duration.seconds": "{s}秒",
   "usage.kpi.estimated": "推定",
-  "usage.kpi.costNote": "プロバイダーの請求額と異なる場合があります",
 };

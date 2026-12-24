@@ -14,7 +14,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=access`;
+const ACCESS = `/agents/${AGENT_ID}?tab=connect`;
 const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
 const SERVER_ID = "3f2b1c4d-0000-4000-8000-000000000001";
 const TOOLS = `${SERVERS}/${SERVER_ID}/tools`;
@@ -108,6 +108,47 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
         .getByRole("checkbox", { name: "edit_page 이 에이전트에서 막기" })
         .getAttribute("aria-checked"),
     ).toBe("true");
+  });
+
+  test("a block keeps what someone else changed on that server since the page was read", async () => {
+    const other = server({
+      server_id: "3f2b1c4d-0000-4000-8000-000000000009",
+      name: "other",
+      tools: [],
+    });
+    let items = [other, server()];
+    const { api } = renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () => json(200, { items }),
+      [`PUT ${TOOLS}`]: () =>
+        json(200, { servers: { items }, receipt_id: RECEIPT_ID }),
+    });
+    const { mcp, user } = await opened();
+    // Only a server with a blocked tool counts them.
+    const counted = within(mcp).queryAllByText(/도구 \d+개 막음/);
+    expect(counted).toHaveLength(1);
+    expect(counted[0]?.textContent).toContain("도구 1개 막음");
+    const box = within(mcp).getByRole("checkbox", {
+      name: "edit_page 이 에이전트에서 막기",
+    });
+    items = [
+      other,
+      server({
+        tools: server().tools.map((tool) => ({
+          ...tool,
+          agent_blocked: false,
+        })),
+      }),
+    ];
+    await user.click(box);
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method === "PUT" && call.path === TOOLS)
+          .map((call) => call.body),
+      ).toEqual([{ tool_choices: { edit_page: "block" } }]),
+    );
   });
 
   test("nothing on the agent's screen widens a tool to allowed", async () => {
@@ -222,7 +263,8 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
       expect(
         api.calls.filter((c) => c.method === "GET" && c.path === SERVERS)
           .length,
-      ).toBe(2),
+        // On opening, before the save and after its refusal.
+      ).toBe(3),
     );
   });
 });

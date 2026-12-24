@@ -5,7 +5,7 @@ description: "セッションのコミットを GitHub ブランチへ push 要�
 
 このページでは、HTTP API 開発者がセッションの checkpoint コミットを `agent/<session-id>` ブランチへ push 要求し、レシート（`receipt`）で push や制御コマンドの結果を最後まで追跡する方法を説明します。
 
-セッションはリポジトリへ直接 push しません。作業結果は checkpoint にコミットとして保存され、push リクエスト（`sessions:write` スコープ）でプラットフォームに push を依頼します。push に人の承認手順はなく、エージェントの push ポリシー（GitHub タブの**添付リポジトリの push**）が許可していれば作成と同時に `approved` となってプラットフォームが push します。不許可の場合はリクエストが作成されず `403 FORBIDDEN`（`repository_not_allowed`）で拒否され、拒否記録がレシートに残ります。
+セッションはリポジトリへ直接 push しません。作業結果は checkpoint にコミットとして保存され、push リクエスト（`sessions:write` スコープ）でプラットフォームに push を依頼します。push に人の承認手順はなく、エージェントの [push ポリシー](/integrations/github)が許可していれば作成と同時に `approved` となってプラットフォームが push します。不許可の場合はリクエストが作成されず `403 FORBIDDEN`（`repository_not_allowed`）で拒否され、拒否記録がレシートに残ります。
 
 | push 状態 | 意味 |
 | --- | --- |
