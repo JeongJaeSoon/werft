@@ -376,11 +376,6 @@ export const sessions = pgTable(
     // run rules applied. Nothing writes or reads it any more; kept with the
     // rows written then.
     engineSettingsStart: jsonb("engine_settings_start").$type<unknown>(),
-    // The user variables an older build copied into the session at accept
-    // (`{entries, skipped, captured_at}`). Nothing writes, reads or hands one
-    // out any more; a trigger at close and the reconciler's purge drop the
-    // values. Null on a session that took none.
-    envStart: jsonb("env_start").$type<unknown>(),
     extensions: jsonb("extensions").$type<unknown>(),
     // The run configs (`RuntimeConfig[]`, newest first, at most
     // MAX_RESTORE_CONFIGS) the session's checkpoints were made under before
