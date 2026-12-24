@@ -85,3 +85,25 @@ export type GitPushResult =
 export interface Pushable {
   push(input: GitPushInput): Promise<GitPushResult>;
 }
+
+/** What taking a client's own `git push` needs before {@link Pushable} sends it. */
+export interface PushReceivable {
+  /** The remote's branches, `refs/heads/<name>` → commit; null unread. */
+  branches(
+    input: Pick<
+      GitPushInput,
+      "directory" | "remoteUrl" | "headers" | "deadline"
+    >,
+  ): Promise<ReadonlyArray<readonly [string, string]> | null>;
+  /**
+   * The pack a client sent with its new commits, as a bundle `push` takes,
+   * and the commits it builds on and leaves out. Null for one that cannot be
+   * read. The bundle's objects are the client's: `push` checks them.
+   */
+  open(
+    input: Pick<GitPushInput, "directory" | "deadline"> & {
+      pack: Uint8Array;
+      commits: readonly string[];
+    },
+  ): Promise<{ bundle: string; needs: readonly string[] } | null>;
+}

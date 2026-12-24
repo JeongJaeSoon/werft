@@ -1,6 +1,11 @@
-import { stat } from "node:fs/promises";
+import { stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { GitPushInput, GitPushResult, Pushable } from "@werft-ai/platform";
+import type {
+  GitPushInput,
+  GitPushResult,
+  Pushable,
+  PushReceivable,
+} from "@werft-ai/platform";
 import {
   DEFAULT_MAX_GIT_MEMORY_BYTES,
   gitRefNameAcceptable,
@@ -24,6 +29,9 @@ import {
 } from "./internal-route.ts";
 
 const DEFAULT_GIT_PUSH_TIMEOUT_MS = 5 * 60_000;
+// Tens of thousands of branches (one cut off is only packed again whole) or
+// 200,000 commits.
+const MAX_LISTED_BYTES = 8 * 1024 * 1024;
 // What a new branch on an empty remote is compared with.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
@@ -53,72 +61,140 @@ export function createGitPusher(
      */
     internalOrigins?: readonly string[];
   } = {},
-): Pushable {
+): Pushable & PushReceivable {
   const internalRoute = internalRouteMatcher(options.internalOrigins ?? []);
   const gitRunner = options.gitRunner ?? defaultGitRunner;
   const timeoutMs = options.timeoutMs ?? DEFAULT_GIT_PUSH_TIMEOUT_MS;
   const memoryBytes = options.maxGitMemoryBytes ?? DEFAULT_MAX_GIT_MEMORY_BYTES;
 
+  /** git in a new bare repository of `directory`, taking `bytes` of objects. */
+  async function throwaway(
+    input: Pick<GitPushInput, "directory" | "deadline"> &
+      Partial<Pick<GitPushInput, "remoteUrl" | "headers">>,
+    bytes: number,
+  ) {
+    const { headers = [] } = input;
+    const repository = join(input.directory, "repo.git");
+    const limits: GitResourceLimits = {
+      cpuSeconds: Math.ceil(timeoutMs / 1000),
+      fileSizeBytes: bytes + memoryBytes + 1024 * 1024,
+      memoryBytes,
+    };
+    const baseEnv = {
+      ...UNTRUSTED_GIT_ENV,
+      LC_ALL: "C",
+      TMPDIR: input.directory,
+    };
+    const remoteEnv: Record<string, string> = {
+      ...baseEnv,
+      GIT_ALLOW_PROTOCOL: "http:https",
+      GIT_CONFIG_COUNT: String(headers.length + 1),
+      GIT_CONFIG_KEY_0: "http.followRedirects",
+      GIT_CONFIG_VALUE_0: "false",
+    };
+    headers.forEach(([name, value], index) => {
+      remoteEnv[`GIT_CONFIG_KEY_${index + 1}`] =
+        `http.${input.remoteUrl}.extraHeader`;
+      remoteEnv[`GIT_CONFIG_VALUE_${index + 1}`] = `${name}: ${value}`;
+    });
+    const git = (
+      args: readonly string[],
+      remote = false,
+      outputLimitBytes?: number,
+    ) => {
+      const left = Math.min(timeoutMs, input.deadline - Date.now());
+      if (left <= 0) throw new Error("the push ran past its deadline");
+      return gitRunner([...gitConfigArgs(UNTRUSTED_GIT_CONFIG), ...args], {
+        clearGitEnvironment: true,
+        cwd: input.directory,
+        env: remote ? remoteEnv : baseEnv,
+        limits,
+        ...(outputLimitBytes === undefined ? {} : { outputLimitBytes }),
+        timeoutMs: left,
+      });
+    };
+    const must = async (what: string, args: readonly string[]) => {
+      const result = await git(args);
+      if (result.exitCode !== 0) {
+        throw new Error(`${what} failed with exit code ${result.exitCode}`);
+      }
+      return result.stdout;
+    };
+    await must("git init", [
+      "init",
+      "--quiet",
+      "--bare",
+      "--template=",
+      repository,
+    ]);
+    const inRepo = (args: readonly string[]) => [
+      "--git-dir",
+      repository,
+      ...args,
+    ];
+    return { git, inRepo, must, repository };
+  }
+
   return {
+    async branches(input) {
+      const { git, inRepo } = await throwaway(input, 0);
+      const listed = await git(
+        inRepo(["ls-remote", input.remoteUrl, "refs/heads/*"]),
+        true,
+        MAX_LISTED_BYTES,
+      );
+      return listed.exitCode === 0
+        ? [...parseLsRemote(listed.stdout).refs]
+        : null;
+    },
+
+    async open(input) {
+      const { git, inRepo, repository } = await throwaway(
+        input,
+        input.pack.byteLength,
+      );
+      const pack = join(repository, "objects", "pack", "pack-pushed.pack");
+      await writeFile(pack, input.pack);
+      const indexed = await git(inRepo(["index-pack", pack]));
+      if (indexed.exitCode !== 0) return null;
+      // Only commits are walked; a `?` is one the pack builds on and does not
+      // hold.
+      const walked = await git(
+        inRepo(["rev-list", "--missing=print", ...input.commits]),
+        false,
+        MAX_LISTED_BYTES,
+      );
+      if (walked.exitCode !== 0 || walked.truncated === true) return null;
+      const needs = walked.stdout
+        .split("\n")
+        .filter((line) => line.startsWith("?"))
+        .map((line) => line.slice(1));
+      const bundle = join(input.directory, "pushed.bundle");
+      const heads = input.commits.map(
+        (commit, at) => `${commit} refs/heads/pushed-${at}\n`,
+      );
+      await writeFile(
+        bundle,
+        Buffer.concat([
+          Buffer.from(`# v2 git bundle\n${heads.join("")}\n`),
+          input.pack,
+        ]),
+      );
+      return { bundle, needs };
+    },
+
     async push(input: GitPushInput): Promise<GitPushResult> {
-      const repository = join(input.directory, "repo.git");
+      // The ref becomes half of a refspec, which a `:` would split elsewhere.
+      if (!gitRefNameAcceptable(input.ref)) {
+        return refused("push_failed", "the target is not a usable ref");
+      }
       const sizes = await Promise.all(
         input.bundles.map(async (bundle) => (await stat(bundle)).size),
       );
-      const chainBytes = sizes.reduce((sum, size) => sum + size, 0);
-      const limits: GitResourceLimits = {
-        cpuSeconds: Math.ceil(timeoutMs / 1000),
-        fileSizeBytes: chainBytes + memoryBytes + 1024 * 1024,
-        memoryBytes,
-      };
-      const baseEnv = {
-        ...UNTRUSTED_GIT_ENV,
-        LC_ALL: "C",
-        TMPDIR: input.directory,
-      };
-      const remoteEnv: Record<string, string> = {
-        ...baseEnv,
-        GIT_ALLOW_PROTOCOL: "http:https",
-        GIT_CONFIG_COUNT: String(input.headers.length + 1),
-        GIT_CONFIG_KEY_0: "http.followRedirects",
-        GIT_CONFIG_VALUE_0: "false",
-      };
-      input.headers.forEach(([name, value], index) => {
-        remoteEnv[`GIT_CONFIG_KEY_${index + 1}`] =
-          `http.${input.remoteUrl}.extraHeader`;
-        remoteEnv[`GIT_CONFIG_VALUE_${index + 1}`] = `${name}: ${value}`;
-      });
-      const git = (args: readonly string[], remote = false) => {
-        const left = Math.min(timeoutMs, input.deadline - Date.now());
-        if (left <= 0) throw new Error("the push ran past its deadline");
-        return gitRunner([...gitConfigArgs(UNTRUSTED_GIT_CONFIG), ...args], {
-          clearGitEnvironment: true,
-          cwd: input.directory,
-          env: remote ? remoteEnv : baseEnv,
-          limits,
-          timeoutMs: left,
-        });
-      };
-      const must = async (what: string, args: readonly string[]) => {
-        const result = await git(args);
-        if (result.exitCode !== 0) {
-          throw new Error(`${what} failed with exit code ${result.exitCode}`);
-        }
-        return result.stdout;
-      };
-
-      await must("git init", [
-        "init",
-        "--quiet",
-        "--bare",
-        "--template=",
-        repository,
-      ]);
-      const inRepo = (args: readonly string[]) => [
-        "--git-dir",
-        repository,
-        ...args,
-      ];
+      const { git, inRepo, must, repository } = await throwaway(
+        input,
+        sizes.reduce((sum, size) => sum + size, 0),
+      );
       const { remoteBase } = input;
       if (remoteBase?.fetch === true) {
         for (const [at, commit] of remoteBase.commits.entries()) {
