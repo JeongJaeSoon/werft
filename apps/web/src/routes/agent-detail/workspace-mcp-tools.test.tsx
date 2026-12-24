@@ -126,7 +126,9 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
     });
     const { mcp, user } = await opened();
     // Only a server with a blocked tool counts them.
-    expect(within(mcp).queryAllByText(/도구 \d+개 막음/)).toHaveLength(1);
+    const counted = within(mcp).queryAllByText(/도구 \d+개 막음/);
+    expect(counted).toHaveLength(1);
+    expect(counted[0]?.textContent).toContain("도구 1개 막음");
     const box = within(mcp).getByRole("checkbox", {
       name: "edit_page 이 에이전트에서 막기",
     });
