@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { type TextAuthor, UNKNOWN_AUTHOR } from "@werft-ai/platform";
+import {
+  type TextAuthor,
+  UNKNOWN_AUTHOR,
+  unnamedInsideAuthor,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -460,6 +464,17 @@ describe("a session in no channel", () => {
           await turn(1, { ...asked(insider), textAuthors: [author] });
           await (all ? inside() : notAll());
         }
+      });
+
+      test("a writer known to be of the workspace but not by name is not known to be inside, beside others who are", async () => {
+        const named: TextAuthor = { kind: "user", id: insider };
+        await turn(1, { ...asked(insider), textAuthors: [named] });
+        await inside();
+        await turn(1, {
+          ...asked(insider),
+          textAuthors: [named, unnamedInsideAuthor("T1")],
+        });
+        await notAll();
       });
 
       test("whoever answered what it asked", async () => {
