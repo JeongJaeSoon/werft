@@ -10,7 +10,7 @@ import {
   type StructuredLogger,
   sanitizeText,
 } from "@werft-ai/observability";
-import { AppError } from "@werft-ai/runtime-core";
+import { AppError } from "@werft-ai/platform";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import { WAITING_REASON } from "./pass-loop/loop.ts";
