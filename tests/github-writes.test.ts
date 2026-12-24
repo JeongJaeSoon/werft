@@ -240,15 +240,16 @@ const AGENT = "019a0000-0000-7000-8000-0000000000c1";
 function person(
   by: "web" | "key" | "agent key",
   who: { kind: "member" | "guest"; external: boolean; alone: boolean },
+  role: "member" | "admin" = "member",
 ) {
-  const scopes = [...scopesForRole("member")];
+  const scopes = [...scopesForRole(role)];
   const principal: Extract<Principal, { kind: "user" | "api_key" }> =
     by === "web"
       ? {
           kind: "user",
           id: PERSON,
           workspace_id: WORKSPACE,
-          role: "member",
+          role,
           scopes,
         }
       : {
@@ -401,6 +402,26 @@ describe("what a caller writes to GitHub", () => {
         if (method === "platform" || !("admin" in method)) continue;
         const outcome = await outcomeOf(method.admin(made, actor));
         expect([by, name, outcome === "went on"]).toEqual([by, name, false]);
+      }
+    }
+  });
+
+  test("an admin's write asks of the admin what any write to GitHub asks", async () => {
+    const outside = { external: false, alone: false };
+    for (const [who, expected] of [
+      [{ ...outside, kind: "member" }, "went on"],
+      [{ ...outside, kind: "guest" }, "member_approval_only"],
+      [{ ...outside, kind: "member", external: true }, "member_approval_only"],
+      [{ ...outside, kind: "guest", alone: true }, "went on"],
+    ] as const) {
+      const { actor, services: made } = person("web", who, "admin");
+      for (const [name, method] of methods) {
+        if (method === "platform" || !("admin" in method)) continue;
+        expect([
+          who,
+          name,
+          await outcomeOf(method.admin(made, actor)),
+        ]).toEqual([who, name, expected]);
       }
     }
   });

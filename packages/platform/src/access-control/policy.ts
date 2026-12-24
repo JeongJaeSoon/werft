@@ -1022,9 +1022,10 @@ export function createAuthorizationPolicy(
         return [told && unseen !== null ? unseen : answer, scopes];
       }
     } else if (
-      // Whatever is written to GitHub, too: a personal key does no more than
-      // its person does signed in.
+      // Whatever is written to GitHub, too, an admin's close included: a
+      // personal key does no more than its person does signed in.
       (action === "session.approve" ||
+        action === "session.admin_close_pull_requests" ||
         (action === "session.submit" && resource.github_write === true)) &&
       resource.id !== null &&
       (await onlyForMembers(outsider, resource.owner_scope, resource.id, false))
