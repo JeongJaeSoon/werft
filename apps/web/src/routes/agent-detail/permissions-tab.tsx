@@ -4,7 +4,6 @@ import { ManagingTeam } from "../../components/managing-team.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
 import { useToast } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { AgentEgress } from "./egress.tsx";
 import {
   type Place,
   type Placed,
@@ -12,12 +11,11 @@ import {
   TabSection,
 } from "./placement.tsx";
 import { UsableBy } from "./usable-by.tsx";
-import { AgentWebSearch } from "./web-search.tsx";
 
 /**
- * Its people say a done change in one toast shared by both sections, and
- * keep the page for a refusal. Its own component, so the toast timer does
- * not redraw the whole detail.
+ * Whose the agent is, who may use it and who manages it. A done change is
+ * said in one toast the sections share; the page keeps a refusal. Its own
+ * component, so the toast timer does not redraw the whole detail.
  */
 export function PermissionsTab({
   detail,
@@ -43,6 +41,8 @@ export function PermissionsTab({
           onOutcome={outcomeAt("admins")}
         />
         <UsableBy agentId={agent.id} manages={manages} notify={notify} />
+      </TabSection>
+      <TabSection anchor="acc-admins">
         <AgentAdmins
           agentId={agent.id}
           managingTeamId={agent.managing_team_id}
@@ -52,8 +52,6 @@ export function PermissionsTab({
         <PlacedOutcome placed={placed} at="admins" />
         {toast}
       </TabSection>
-      <AgentEgress agentId={agent.id} />
-      <AgentWebSearch agentId={agent.id} />
     </>
   );
 }

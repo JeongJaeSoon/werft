@@ -309,6 +309,7 @@ describe("the skill service", () => {
       name: "research",
       version: 1,
       has_scripts: true,
+      description: "Use for research",
       review: "pending",
     });
     const again = await service.register(web, upload("research"));

@@ -6,30 +6,26 @@ export const agentGitHubKo = {
     "이 에이전트가 GitHub에서 쓰는 저장소와 기능입니다. 워크스페이스가 정한 상한 안에서 고릅니다. App과 설치는 워크스페이스의 앱 연동 > GitHub에서 관리합니다.",
   "agentGitHub.turnOn": "GitHub 켜기",
   "agentGitHub.disableRow": "GitHub 사용 끄기",
-  "agentGitHub.pushHint":
-    "이 에이전트가 만든 commit을 agent/<세션> 브랜치로 push할 수 있는지 정합니다. 바꾼 것은 화면 아래에 붙는 저장 막대에서 함께 저장합니다.",
   "agentGitHub.addSubmit": "추가",
   "agentGitHub.table.repository": "저장소",
   "agentGitHub.table.use": "사용",
-  "agentGitHub.table.workflow": "워크플로",
+  "agentGitHub.table.workflow": "workflow",
   "agentGitHub.table.ref": "ref",
   "agentGitHub.table.remove": "빼기",
-  "agentGitHub.table.receipt": "기록",
+  "agentGitHub.table.did": "한 일",
   "agentGitHub.table.at": "시각",
   "agent.tabs.github": "GitHub",
   "agentGitHub.sectionNav": "GitHub 구역",
   "agentGitHub.manage": "관리",
-  "agentGitHub.section.allowlist": "Actions 허용 목록",
-  "agentGitHub.section.push": "push 규칙",
+  "agentGitHub.section.allowlist": "실행할 수 있는 workflow",
   "agentGitHub.section.activity": "최근 기록",
   "agentGitHub.state.on": "사용 중",
   "agentGitHub.state.off": "꺼짐",
+  "agentGitHub.status.app": "GitHub App {name}",
   "agentGitHub.status.repositories": "저장소 {count}개",
   "agentGitHub.status.repositoriesLegacy": "저장소: 지금 설정대로",
   "agentGitHub.on": "켜짐",
   "agentGitHub.off": "꺼짐",
-  "agentGitHub.badge.default": "기본",
-  "agentGitHub.badge.unsaved": "저장 전",
   "agentGitHub.enabledHint":
     "끄면 이 에이전트에 새 GitHub 토큰을 내주지 않습니다. 끝나지 않은 세션도 다음 GitHub 요청부터 거절됩니다. 바로 반영됩니다.",
   "agentGitHub.disableTitle": "GitHub 사용을 끌까요?",
@@ -40,23 +36,11 @@ export const agentGitHubKo = {
   "agentGitHub.enabledOff": "GitHub 사용을 껐습니다.",
   "agentGitHub.offNote":
     "GitHub 사용이 꺼져 있어 아래 설정은 읽기만 할 수 있습니다.",
-  "agentGitHub.pending.title": "저장하지 않은 변경 {count}건",
-  "agentGitHub.pending.firstTitle": "GitHub 설정을 아직 저장하지 않았습니다",
-  "agentGitHub.pending.body":
-    "저장하면 새 세션은 바로, 에이전트 설정으로 도는 끝나지 않은 세션은 다음 턴부터 적용됩니다. 권한을 줄이는 변경은 진행 중인 턴에도 바로 적용됩니다.",
-  "agentGitHub.pending.save": "저장",
-  "agentGitHub.pending.saving": "저장하는 중…",
-  "agentGitHub.pending.revert": "되돌리기",
-  "agentGitHub.pending.reload": "버리고 새로 읽기",
   "agentGitHub.saved": "GitHub 설정을 저장했습니다.",
-  "agentGitHub.conflict":
-    "다른 곳에서 GitHub 설정이 먼저 바뀌어 저장하지 않았습니다. 변경을 버리고 새로 읽은 뒤 다시 바꾸세요.",
-  "agentGitHub.stale":
-    "다른 곳에서 GitHub 설정이 바뀌어 이 변경은 저장할 수 없습니다. 버리고 새로 읽으세요.",
   "agentGitHub.legacy":
-    "이 에이전트에는 저장한 GitHub 설정이 아직 없습니다. 그동안은 지금 설정의 GitHub 값(없으면 워크스페이스가 허용하는 저장소 전체)으로 동작하고, 저장하면 이후 세션부터 아래 설정을 씁니다.",
+    "이 에이전트에는 저장한 GitHub 설정이 아직 없습니다. 그동안은 지금 설정의 GitHub 값(없으면 워크스페이스가 허용하는 저장소 전체)으로 동작하고, 아래에서 하나라도 바꾸면 이후 세션부터 아래 설정을 씁니다.",
   "agentGitHub.repositoriesHint":
-    '이 에이전트가 쓸 GitHub 저장소를 켭니다. 켜고 끄는 즉시 저장되고, 처음 켜면 나머지 GitHub 설정도 지금 적용 중인 값으로 함께 저장됩니다. 켠 저장소는 붙인 저장소 목록을 가진 세션(에이전트 설정으로 도는 세션)이면 실행 중에도 붙일 수 있고, 그 밖의 세션(시작할 때의 설정으로 도는 세션)은 다음 세션부터 씁니다. 끈 저장소는 끝나지 않은 세션에서도 바로 쓸 수 없습니다. 토큰은 켠 저장소 하나로만 좁혀 발급합니다. 자세한 내용은 문서 GitHub 연동의 "세션 도중 저장소 붙이기"를 보세요.',
+    "워크스페이스의 GitHub App이 닿는 저장소 가운데 이 에이전트가 쓸 것을 켭니다. 바꾸면 바로 저장하고, 끈 저장소는 끝나지 않은 세션에서도 바로 쓸 수 없습니다.",
   "agentGitHub.repositoriesNone":
     "이 App이 닿는 저장소가 없습니다. 워크스페이스 GitHub 설정에서 App 설치를 확인하세요.",
   "agentGitHub.ceilingUnset":
@@ -72,31 +56,41 @@ export const agentGitHubKo = {
   "agentGitHub.repositoriesFoot":
     "목록에 없는 저장소는 GitHub에서 App 설치에 더하면 나타납니다.",
   "agentGitHub.permissionsHint":
-    "이 에이전트가 쓰는 기능입니다. 기본은 PR 작성·수정까지입니다. 브랜치 보호·필수 리뷰·CODEOWNERS처럼 GitHub가 막는 것은 저장소 설정을 따릅니다. 머지, 리뷰 승인, workflow 직접 실행은 꺼진 채로 시작하고, 워크스페이스의 앱 연동 > GitHub에서 허용한 것만 여기서 켭니다.",
-  "agentGitHub.base": "PR 작성·수정",
+    "워크스페이스가 앱 연동 > GitHub에서 연 기능 안에서 이 에이전트에게 켭니다. 병합, 리뷰 승인, workflow 실행은 꺼진 채로 시작하고, 브랜치 보호처럼 GitHub가 막는 것은 저장소 설정을 따릅니다. 바꾸면 바로 저장합니다. 켠 것은 새 세션과 다음 턴부터, 끈 것은 도는 턴에도 바로 적용합니다.",
+  "agentGitHub.base": "PR 열고 고치기",
   "agentGitHub.baseHint":
-    "agent/<세션> 브랜치로 push하고, PR을 열고 고치고, 코멘트를 남깁니다. 필요한 권한: contents·pull requests 쓰기",
-  "agentGitHub.baseState": "항상 켜짐",
+    "agent/<세션> 브랜치로 push하고, PR을 열고, 코멘트를 답니다.",
+  "agentGitHub.baseState": "늘 켜짐",
   "agentGitHub.feature.review": "리뷰 승인",
   "agentGitHub.feature.reviewHint":
-    "리뷰용 App으로 PR에 승인 리뷰를 남깁니다. 권장 권한이면 GitHub는 이 승인을 필수 리뷰로 세지 않으므로, 브랜치 규칙이 리뷰를 요구하면 쓰기 권한이 있는 사람의 승인처럼 GitHub가 인정하는 승인이 따로 필요합니다. 필요한 권한: 리뷰용 App의 pull requests 쓰기",
-  "agentGitHub.feature.reviewHelp":
-    "켜면 에이전트가 스스로 리뷰를 남기고 승인합니다.",
-  "agentGitHub.feature.merge": "자기 PR 머지",
+    "리뷰용 App으로 사람 대신 PR을 승인합니다. 켤 때 한 번 더 묻습니다.",
+  "agentGitHub.feature.merge": "자기 PR 병합",
   "agentGitHub.feature.mergeHint":
-    "사용자가 머지하라고 지시하면 자기 세션이 연 PR을 squash로 머지합니다. 필요한 권한: contents 쓰기, pull requests 읽기",
-  "agentGitHub.feature.mergeHelp":
-    "켜면 에이전트가 스스로 자기 PR을 머지합니다. 필수 check와 리뷰 조건은 저장소 규칙이 정합니다. 규칙이 없는 저장소에서는 check나 리뷰를 기다리지 않습니다. 충돌이 있거나 draft인 PR은 병합하지 않습니다.",
-  "agentGitHub.feature.actions": "workflow 직접 실행 (실행·재실행·취소)",
+    "병합하라는 지시를 받으면 자기 세션이 연 PR을 병합합니다. 켤 때 한 번 더 묻습니다.",
+  "agentGitHub.feature.actions": "workflow 실행",
   "agentGitHub.feature.actionsHint":
-    "허용 목록의 workflow만 실행(workflow_dispatch)하거나 다시 실행합니다. 필요한 권한: actions 쓰기",
-  "agentGitHub.feature.actionsHelp":
-    "켜면 에이전트가 스스로 workflow를 실행하고, 다시 돌리고, 취소합니다. push와 PR로 도는 CI는 이 스위치와 상관없이 GitHub가 돌립니다.",
-  "agentGitHub.feature.workflows": "workflow 파일 수정과 CI 결과 보기",
-  "agentGitHub.feature.workflowsHelp":
-    "켜면 에이전트가 스스로 workflow 파일을 고쳐 push하고, PR의 CI 결과를 읽습니다.",
+    "아래에 고른 workflow만 실행하고, 다시 돌리고, 취소합니다. push와 PR로 도는 CI는 이 스위치와 상관없이 GitHub가 돌립니다.",
+  "agentGitHub.feature.workflows": "workflow 파일 고치고 CI 결과 보기",
   "agentGitHub.feature.workflowsHint":
-    ".github/workflows 아래 파일을 바꾼 commit도 push하고, 세션 저장소의 CI 결과를 읽습니다. 필요한 권한: workflows 쓰기, actions·checks 읽기",
+    ".github/workflows 아래 파일을 바꾼 commit도 push하고, 세션 저장소의 CI 결과를 읽습니다.",
+  "agentGitHub.turnOnFeature": "켜기",
+  "agentGitHub.confirm.review.title": "리뷰 승인을 켤까요?",
+  "agentGitHub.confirm.review.body":
+    "에이전트가 사람 대신 PR을 승인합니다. 저장소 규칙과 App 권한에 따라 이 승인이 병합에 필요한 승인으로 셀 수 있습니다.",
+  "agentGitHub.confirm.merge.title": "자기 PR 병합을 켤까요?",
+  "agentGitHub.confirm.merge.body":
+    "에이전트가 자기가 연 PR을 직접 병합합니다. 필수 check와 리뷰는 저장소 규칙이 정합니다. 규칙이 없는 저장소에서는 check나 리뷰를 기다리지 않고 병합합니다.",
+  "agentGitHub.confirm.actionsOff.title": "workflow 실행을 끌까요?",
+  "agentGitHub.confirm.actionsOff.body":
+    "실행할 수 있는 workflow {count}개도 목록에서 지워집니다. 다시 켜면 새로 골라야 합니다.",
+  "agentGitHub.push.blocked":
+    "이 에이전트의 push는 모든 저장소에서 막혀 있습니다.",
+  "agentGitHub.push.blockedState": "push 막힘",
+  "agentGitHub.push.unblock": "막음 풀기",
+  "agentGitHub.push.unblockTitle": "push 막음을 풀까요?",
+  "agentGitHub.push.unblockBody":
+    "풀면 에이전트가 사람의 승인 없이 agent/<세션> 브랜치로 push합니다. 이 화면에서는 다시 막을 수 없습니다. 막으려면 GitHub의 저장소 규칙이나 이 탭의 저장소 스위치를 쓰세요.",
+  "agentGitHub.push.unblocked": "push 막음을 풀었습니다.",
   "agentGitHub.featureReason.app_permission_missing":
     "App에 이 권한이 없습니다. GitHub App 설정에서 더한 뒤 설치를 다시 승인하세요.",
   "agentGitHub.featureReason.over_workspace_ceiling":
@@ -110,38 +104,31 @@ export const agentGitHubKo = {
   "agentGitHub.reviewerNotInstalled":
     "리뷰용 App이 설치되지 않은 저장소: {repositories}. 그 저장소의 리뷰는 GitHub가 거절합니다.",
   "agentGitHub.workflowsActions":
-    "workflow 파일 수정과 workflow 직접 실행을 같이 켜면, 에이전트가 허용 목록의 워크플로 파일을 자기 브랜치에서 고칠 수 있습니다. 사람이 그 브랜치를 머지하면 고친 파일이 실행 대상이 됩니다.",
+    "두 workflow 스위치를 같이 켜면, 에이전트가 실행할 수 있는 workflow의 파일을 자기 브랜치에서 고칠 수 있습니다. 그 브랜치가 병합되면 고친 파일이 실행 대상이 됩니다.",
   "agentGitHub.ceilingNote":
     "워크스페이스 상한은 어드민이 앱 연동 > GitHub에서 정합니다.",
   "agentGitHub.allowlistHint":
-    "Actions 실행이 켜져 있을 때 이 목록의 워크플로만 실행하거나 다시 실행합니다. 목록 밖의 workflow_dispatch와 다시 실행은 거절합니다.",
-  "agentGitHub.allowlistEmpty": "목록에 없는 워크플로는 실행하지 않습니다.",
+    "이 목록의 workflow만 실행하거나 다시 실행합니다. 목록 밖의 실행은 거절합니다.",
+  "agentGitHub.allowlistEmpty": "목록에 없는 workflow는 실행하지 않습니다.",
   "agentGitHub.refDefault": "기본 브랜치만",
   "agentGitHub.refPattern": "ref 패턴 {ref}",
   "agentGitHub.remove": "빼기",
   "agentGitHub.removeLabel": "{workflow} 빼기",
-  "agentGitHub.workflow": "워크플로 파일",
+  "agentGitHub.workflow": "workflow 파일",
   "agentGitHub.ref": "ref 패턴 (선택)",
   "agentGitHub.refHint": "비우면 기본 브랜치만. * 는 / 를 넘지 않습니다.",
-  "agentGitHub.add": "워크플로 추가",
+  "agentGitHub.add": "workflow 추가",
   "agentGitHub.workflowInvalid":
     "release.yml처럼 .yml이나 .yaml로 끝나는 파일 이름만 넣으세요. 경로는 받지 않습니다.",
   "agentGitHub.refAgent":
     "agent/ 브랜치는 에이전트가 내용을 정하므로 실행 대상이 될 수 없습니다.",
   "agentGitHub.refInvalid": "ref 패턴은 255자 이하로 넣으세요.",
   "agentGitHub.duplicate": "이미 목록에 있는 항목입니다.",
-  "agentGitHub.full": "허용 목록은 32개까지입니다.",
+  "agentGitHub.full": "목록은 32개까지입니다.",
   "agentGitHub.allowlistNote":
-    "push나 pull_request로 자동 실행되는 워크플로는 막지 않습니다. 저장소의 Actions 설정을 따릅니다. 허용 목록에 넣는 워크플로는 입력값으로 실행할 코드나 checkout ref를 고르지 않아야 합니다.",
-  "agentGitHub.pushAttached": "첨부 저장소 push",
-  "agentGitHub.pushAttachedHint":
-    "모든 저장소의 agent/<세션> 브랜치로 push할 때의 한도입니다. push에 사람 승인은 없고, 허용하지 않음이면 push를 거절합니다.",
-  "agentGitHub.pushAttached.allow": "허용",
-  "agentGitHub.pushAttached.deny": "허용하지 않음",
-  "agentGitHub.pushAttachedAllowNote":
-    "첨부 저장소는 사람 승인 없이 붙으므로, 허용하면 붙이기와 push가 사람 없이 이어집니다. 대상은 agent/<세션> 브랜치뿐이고 force push는 하지 않습니다.",
+    "push나 pull_request로 자동 실행되는 workflow는 막지 않습니다. 저장소의 Actions 설정을 따릅니다. 목록에 넣는 workflow는 입력값으로 실행할 코드나 checkout ref를 고르지 않아야 합니다.",
   "agentGitHub.activityHint":
-    "토큰 발급과 거절, 설정 변경, 워크플로 실행은 감사 기록(receipt)에 남습니다. 볼 수 있는 세션의 기록만 보입니다.",
+    "거절된 요청, 설정 변경, workflow 실행입니다. 볼 수 있는 세션의 기록만 보입니다.",
   "agentGitHub.activityEmpty": "아직 GitHub 기록이 없습니다.",
   "agentGitHub.activity.set_agent_github.on": "GitHub 사용 켬",
   "agentGitHub.activity.set_agent_github.off": "GitHub 사용 끔",
@@ -208,31 +195,27 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "The repositories and features this agent uses on GitHub, chosen within the workspace's ceiling. The Apps and installations are managed in the workspace's App integrations > GitHub.",
   "agentGitHub.turnOn": "Turn GitHub on",
   "agentGitHub.disableRow": "Turn off GitHub",
-  "agentGitHub.pushHint":
-    "Whether this agent may push its commits to agent/<session> branches. Changes are saved together in the save bar at the bottom of the screen.",
   "agentGitHub.addSubmit": "Add",
   "agentGitHub.table.repository": "Repository",
   "agentGitHub.table.use": "Use",
   "agentGitHub.table.workflow": "Workflow",
   "agentGitHub.table.ref": "Ref",
   "agentGitHub.table.remove": "Remove",
-  "agentGitHub.table.receipt": "Record",
+  "agentGitHub.table.did": "Action",
   "agentGitHub.table.at": "When",
   "agent.tabs.github": "GitHub",
   "agentGitHub.sectionNav": "GitHub sections",
   "agentGitHub.manage": "Manage",
-  "agentGitHub.section.allowlist": "Actions allow list",
-  "agentGitHub.section.push": "Push rule",
+  "agentGitHub.section.allowlist": "Workflows it can run",
   "agentGitHub.section.activity": "Recent activity",
   "agentGitHub.state.on": "In use",
   "agentGitHub.state.off": "Off",
+  "agentGitHub.status.app": "GitHub App {name}",
   "agentGitHub.status.repositories": "{count} repositories",
   "agentGitHub.status.repositoriesLegacy":
     "Repositories: as the current settings set",
   "agentGitHub.on": "On",
   "agentGitHub.off": "Off",
-  "agentGitHub.badge.default": "Default",
-  "agentGitHub.badge.unsaved": "Unsaved",
   "agentGitHub.enabledHint":
     "When off, this agent gets no new GitHub token. Running sessions are refused from their next GitHub request. Takes effect at once.",
   "agentGitHub.disableTitle": "Turn GitHub off?",
@@ -242,23 +225,11 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.enabledOn": "GitHub is on.",
   "agentGitHub.enabledOff": "GitHub is off.",
   "agentGitHub.offNote": "GitHub is off, so the settings below are read only.",
-  "agentGitHub.pending.title": "{count} unsaved changes",
-  "agentGitHub.pending.firstTitle": "GitHub settings are not saved yet",
-  "agentGitHub.pending.body":
-    "Saving applies to new sessions at once, and to running sessions on the agent settings from their next turn. A change that narrows a permission also applies to a running turn at once.",
-  "agentGitHub.pending.save": "Save",
-  "agentGitHub.pending.saving": "Saving…",
-  "agentGitHub.pending.revert": "Revert",
-  "agentGitHub.pending.reload": "Discard and reload",
   "agentGitHub.saved": "GitHub settings saved.",
-  "agentGitHub.conflict":
-    "The GitHub settings changed elsewhere first, so nothing was saved. Discard your changes, reload, and make them again.",
-  "agentGitHub.stale":
-    "The GitHub settings changed elsewhere, so these changes cannot be saved. Discard them and reload.",
   "agentGitHub.legacy":
-    "This agent has no saved GitHub settings yet. It runs on the current settings' GitHub values (every repository the workspace allows, if none). Saving makes later sessions use the settings below.",
+    "This agent has no saved GitHub settings yet. It runs on the current settings' GitHub values (every repository the workspace allows, if none). Changing any of the settings below makes later sessions use them.",
   "agentGitHub.repositoriesHint":
-    'Turn on the GitHub repositories this agent may use. A switch saves as soon as you flip it, and the first one you turn on also saves the other GitHub settings as they currently apply. A repository you turn on can be attached mid-run in a session that has an attached-repository list (one that runs on the agent settings); any other session (one that runs on the settings it started with) uses it from the next session. One you turn off is refused in running sessions too. Each token is narrowed to a single enabled repository. See "Attaching a repository mid-session" in the GitHub integration docs.',
+    "Turn on the ones this agent may use, among those the workspace's GitHub App reaches. A change saves at once, and one you turn off is refused in running sessions too.",
   "agentGitHub.repositoriesNone":
     "The App reaches no repositories. Check its installation in the workspace GitHub settings.",
   "agentGitHub.ceilingUnset":
@@ -275,31 +246,41 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.repositoriesFoot":
     "A repository missing here appears once you add it to the App's installation on GitHub.",
   "agentGitHub.permissionsHint":
-    "The features this agent uses. By default an agent writes pull requests and nothing more. What GitHub enforces, such as branch protection, required reviews and CODEOWNERS, follows the repository's settings. Merging, approving reviews and running workflows directly start off, and are turned on here only where the workspace allows them in App integrations > GitHub.",
-  "agentGitHub.base": "Write pull requests",
+    "Turned on for this agent, within what the workspace opens in App integrations > GitHub. Merging, approving reviews and running workflows start off, and what GitHub enforces, such as branch protection, follows the repository's settings. A change saves at once: what you turn on applies from new sessions and the next turn, what you turn off applies to a running turn too.",
+  "agentGitHub.base": "Open and update PRs",
   "agentGitHub.baseHint":
-    "Pushes to agent/<session> branches, opens and updates pull requests, comments. Needs: contents and pull requests write",
+    "Pushes to agent/<session> branches, opens PRs and comments.",
   "agentGitHub.baseState": "Always on",
   "agentGitHub.feature.review": "Approve reviews",
   "agentGitHub.feature.reviewHint":
-    "Leaves approving reviews with the reviewer App. With the recommended permissions GitHub does not count them toward required reviews, so where a branch rule requires a review, another approval GitHub counts is still needed, such as one from a person with write access. Needs: the reviewer App's pull requests write",
-  "agentGitHub.feature.reviewHelp":
-    "When on, the agent leaves and approves reviews on its own.",
-  "agentGitHub.feature.merge": "Merge its own pull requests",
+    "Approves PRs in place of a person, with the reviewer App. Asks once more when turned on.",
+  "agentGitHub.feature.merge": "Merge its own PRs",
   "agentGitHub.feature.mergeHint":
-    "When a person tells it to, squash-merges a pull request its own session opened. Needs: contents write, pull requests read",
-  "agentGitHub.feature.mergeHelp":
-    "When on, the agent merges its own pull requests on its own. The repository's rules decide on required checks and reviews. A repository with no such rules waits for no check or review. A pull request with a conflict, or a draft, is not merged.",
-  "agentGitHub.feature.actions": "Run workflows directly (run, rerun, cancel)",
+    "Merges a PR its own session opened, when told to. Asks once more when turned on.",
+  "agentGitHub.feature.actions": "Run workflows",
   "agentGitHub.feature.actionsHint":
-    "Runs (workflow_dispatch) or reruns only workflows on the allow list. Needs: actions write",
-  "agentGitHub.feature.actionsHelp":
-    "When on, the agent runs, reruns and cancels workflows on its own. CI that runs on push and pull requests is run by GitHub whatever this switch says.",
-  "agentGitHub.feature.workflows": "Edit workflow files and see CI results",
-  "agentGitHub.feature.workflowsHelp":
-    "When on, the agent edits and pushes workflow files and reads CI results on its own.",
+    "Runs, reruns and cancels only the workflows chosen below. GitHub runs CI on pushes and PRs whatever this switch says.",
+  "agentGitHub.feature.workflows": "Edit workflow files and read CI results",
   "agentGitHub.feature.workflowsHint":
-    "Also pushes commits that change files under .github/workflows, and reads CI results of the session's repository. Needs: workflows write, actions and checks read",
+    "Also pushes commits that change files under .github/workflows, and reads CI results of the session's repository.",
+  "agentGitHub.turnOnFeature": "Turn on",
+  "agentGitHub.confirm.review.title": "Turn on review approval?",
+  "agentGitHub.confirm.review.body":
+    "The agent approves PRs in place of a person. Depending on the repository's rules and the App's permissions, it may count as the approval a merge needs.",
+  "agentGitHub.confirm.merge.title": "Turn on merging its own PRs?",
+  "agentGitHub.confirm.merge.body":
+    "The agent merges the PRs it opened. The repository's rules decide on required checks and reviews. In a repository with no such rules it merges without waiting for a check or a review.",
+  "agentGitHub.confirm.actionsOff.title": "Turn off running workflows?",
+  "agentGitHub.confirm.actionsOff.body":
+    "The list of workflows it can run ({count}) is cleared too. After turning it on again you choose them anew.",
+  "agentGitHub.push.blocked":
+    "This agent's pushes are blocked in every repository.",
+  "agentGitHub.push.blockedState": "Pushes blocked",
+  "agentGitHub.push.unblock": "Unblock",
+  "agentGitHub.push.unblockTitle": "Unblock pushes?",
+  "agentGitHub.push.unblockBody":
+    "The agent then pushes to agent/<session> branches without a person's approval. This screen cannot block it again. To block pushes, use the repository's rules on GitHub or the repository switches on this tab.",
+  "agentGitHub.push.unblocked": "Pushes are unblocked.",
   "agentGitHub.featureReason.app_permission_missing":
     "The App lacks this permission. Add it in the GitHub App's settings, then approve the installation again.",
   "agentGitHub.featureReason.over_workspace_ceiling":
@@ -313,11 +294,11 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.reviewerNotInstalled":
     "The reviewer App is not installed on: {repositories}. GitHub refuses reviews there.",
   "agentGitHub.workflowsActions":
-    "With workflow edits and direct runs both on, the agent can change an allowed workflow file on its own branch. Once a person merges that branch, the changed file is what runs.",
+    "With both workflow switches on, the agent can change the file of a workflow it can run on its own branch. Once that branch is merged, the changed file is what runs.",
   "agentGitHub.ceilingNote":
     "Admins set the workspace ceiling in App integrations > GitHub.",
   "agentGitHub.allowlistHint":
-    "With Run Actions on, only workflows on this list run or rerun. Any other workflow_dispatch or rerun is refused.",
+    "Only workflows on this list run or rerun. Any other is refused.",
   "agentGitHub.allowlistEmpty": "No workflow outside the list runs.",
   "agentGitHub.refDefault": "Default branch only",
   "agentGitHub.refPattern": "ref pattern {ref}",
@@ -333,18 +314,11 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
     "agent/ branches hold what the agent wrote, so they never run.",
   "agentGitHub.refInvalid": "Keep the ref pattern to 255 characters.",
   "agentGitHub.duplicate": "That entry is already on the list.",
-  "agentGitHub.full": "The allow list holds up to 32 entries.",
+  "agentGitHub.full": "The list holds up to 32 entries.",
   "agentGitHub.allowlistNote":
     "Workflows that run on push or pull_request are not blocked; the repository's Actions settings decide. A workflow on this list must not let its inputs choose the code it runs or the ref it checks out.",
-  "agentGitHub.pushAttached": "Push to attached repositories",
-  "agentGitHub.pushAttachedHint":
-    "The limit for pushing to agent/<session> branches of every repository. No person approves a push; Do not allow refuses it.",
-  "agentGitHub.pushAttached.allow": "Allow",
-  "agentGitHub.pushAttached.deny": "Do not allow",
-  "agentGitHub.pushAttachedAllowNote":
-    "A repository is attached without a person's approval, so allowing this lets attaching and pushing run with no person involved. It reaches only agent/<session> branches and never force-pushes.",
   "agentGitHub.activityHint":
-    "Tokens issued or refused, setting changes and workflow runs are kept as receipts. Only sessions you can see are shown.",
+    "Refused requests, setting changes and workflow runs. Only sessions you can see are shown.",
   "agentGitHub.activityEmpty": "No GitHub activity yet.",
   "agentGitHub.activity.set_agent_github.on": "GitHub turned on",
   "agentGitHub.activity.set_agent_github.off": "GitHub turned off",
@@ -415,30 +389,26 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "このエージェントが GitHub で使うリポジトリと機能です。ワークスペースが決めた上限の中で選びます。App とインストールはワークスペースの アプリ連携 > GitHub で管理します。",
   "agentGitHub.turnOn": "GitHub をオンにする",
   "agentGitHub.disableRow": "GitHub をオフにする",
-  "agentGitHub.pushHint":
-    "このエージェントが作った commit を agent/<セッション> ブランチに push できるかを決めます。変更は画面下に固定される保存バーでまとめて保存します。",
   "agentGitHub.addSubmit": "追加",
   "agentGitHub.table.repository": "リポジトリ",
   "agentGitHub.table.use": "使用",
   "agentGitHub.table.workflow": "ワークフロー",
   "agentGitHub.table.ref": "ref",
   "agentGitHub.table.remove": "外す",
-  "agentGitHub.table.receipt": "記録",
+  "agentGitHub.table.did": "したこと",
   "agentGitHub.table.at": "日時",
   "agent.tabs.github": "GitHub",
   "agentGitHub.sectionNav": "GitHub の項目",
   "agentGitHub.manage": "管理",
-  "agentGitHub.section.allowlist": "Actions 許可リスト",
-  "agentGitHub.section.push": "push のルール",
+  "agentGitHub.section.allowlist": "実行できるワークフロー",
   "agentGitHub.section.activity": "最近の記録",
   "agentGitHub.state.on": "利用中",
   "agentGitHub.state.off": "オフ",
+  "agentGitHub.status.app": "GitHub App {name}",
   "agentGitHub.status.repositories": "リポジトリ {count} 件",
   "agentGitHub.status.repositoriesLegacy": "リポジトリ: 現在の設定どおり",
   "agentGitHub.on": "オン",
   "agentGitHub.off": "オフ",
-  "agentGitHub.badge.default": "既定",
-  "agentGitHub.badge.unsaved": "未保存",
   "agentGitHub.enabledHint":
     "オフにすると、このエージェントに新しい GitHub トークンを出しません。実行中のセッションも次の GitHub リクエストから拒否されます。すぐ反映されます。",
   "agentGitHub.disableTitle": "GitHub をオフにしますか?",
@@ -448,23 +418,11 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.enabledOn": "GitHub をオンにしました。",
   "agentGitHub.enabledOff": "GitHub をオフにしました。",
   "agentGitHub.offNote": "GitHub がオフのため、以下の設定は読むだけです。",
-  "agentGitHub.pending.title": "未保存の変更 {count} 件",
-  "agentGitHub.pending.firstTitle": "GitHub 設定はまだ保存されていません",
-  "agentGitHub.pending.body":
-    "保存すると、新しいセッションにはすぐ、エージェントの設定で動く実行中のセッションには次のターンから適用されます。権限を絞る変更は、実行中のターンにもすぐ適用されます。",
-  "agentGitHub.pending.save": "保存",
-  "agentGitHub.pending.saving": "保存中…",
-  "agentGitHub.pending.revert": "元に戻す",
-  "agentGitHub.pending.reload": "破棄して読み込み直す",
   "agentGitHub.saved": "GitHub の設定を保存しました。",
-  "agentGitHub.conflict":
-    "その間に別の場所で GitHub の設定が変わったため、保存していません。変更を破棄して読み込み直し、もう一度変更してください。",
-  "agentGitHub.stale":
-    "別の場所で GitHub の設定が変わったため、この変更は保存できません。破棄して読み込み直してください。",
   "agentGitHub.legacy":
-    "このエージェントにはまだ保存された GitHub の設定がありません。現在の設定の GitHub の値(なければワークスペースが許可するすべてのリポジトリ)で動きます。保存すると、以降のセッションは以下の設定を使います。",
+    "このエージェントにはまだ保存された GitHub の設定がありません。現在の設定の GitHub の値(なければワークスペースが許可するすべてのリポジトリ)で動きます。以下のどれかを変えると、以降のセッションは以下の設定を使います。",
   "agentGitHub.repositoriesHint":
-    "このエージェントが使う GitHub リポジトリをオンにします。スイッチは切り替えるとすぐ保存され、最初にオンにしたときは残りの GitHub 設定も今適用中の値で一緒に保存されます。オンにしたリポジトリは、付けたリポジトリの一覧を持つセッション(エージェントの設定で動くセッション)なら実行中でも付けられ、それ以外のセッション(開始時の設定で動くセッション)は次のセッションから使われます。オフにしたリポジトリは実行中のセッションでもすぐ使えなくなります。トークンはオンのリポジトリ 1 つに絞って発行します。詳しくはドキュメント GitHub 連携の「セッションの途中でリポジトリを付ける」を参照してください。",
+    "ワークスペースの GitHub App が届くリポジトリのうち、このエージェントが使うものをオンにします。変えるとすぐ保存され、オフにしたリポジトリは実行中のセッションでもすぐ使えなくなります。",
   "agentGitHub.repositoriesNone":
     "この App が届くリポジトリがありません。ワークスペースの GitHub 設定で App のインストールを確認してください。",
   "agentGitHub.ceilingUnset":
@@ -480,32 +438,41 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.repositoriesFoot":
     "一覧にないリポジトリは、GitHub で App のインストールに加えると表示されます。",
   "agentGitHub.permissionsHint":
-    "このエージェントが使う機能です。既定は PR の作成・修正までです。ブランチ保護・必須レビュー・CODEOWNERS のように GitHub が止めるものはリポジトリの設定に従います。マージ、レビュー承認、ワークフローの直接実行はオフで始まり、ワークスペースの アプリ連携 > GitHub で許可したものだけをここでオンにします。",
-  "agentGitHub.base": "PR の作成・修正",
+    "ワークスペースが アプリ連携 > GitHub で開いた機能の範囲で、このエージェントにオンにします。マージ、レビュー承認、ワークフローの実行はオフで始まり、ブランチ保護のように GitHub が止めるものはリポジトリの設定に従います。変えるとすぐ保存されます。オンにしたものは新しいセッションと次のターンから、オフにしたものは実行中のターンにもすぐ適用されます。",
+  "agentGitHub.base": "PR の作成と更新",
   "agentGitHub.baseHint":
-    "agent/<セッション> ブランチに push し、PR を開いて直し、コメントを残します。必要な権限: contents・pull requests の書き込み",
+    "agent/<セッション> ブランチに push し、PR を開き、コメントします。",
   "agentGitHub.baseState": "常にオン",
-  "agentGitHub.feature.review": "レビュー承認",
+  "agentGitHub.feature.review": "レビューの承認",
   "agentGitHub.feature.reviewHint":
-    "レビュー用 App で PR に承認レビューを残します。推奨する権限では GitHub はこの承認を必須レビューに数えないため、ブランチのルールがレビューを求める場合は、書き込み権限を持つ人の承認など、GitHub が数える承認が別に必要です。必要な権限:レビュー用 App の pull requests の書き込み",
-  "agentGitHub.feature.reviewHelp":
-    "オンにすると、エージェントが自分でレビューを残して承認します。",
+    "レビュー用 App で、人の代わりに PR を承認します。オンにするとき再確認します。",
   "agentGitHub.feature.merge": "自分の PR のマージ",
   "agentGitHub.feature.mergeHint":
-    "人が指示したとき、自分のセッションが開いた PR を squash でマージします。必要な権限: contents の書き込み、pull requests の読み取り",
-  "agentGitHub.feature.mergeHelp":
-    "オンにすると、エージェントが自分で自分の PR をマージします。必須チェックとレビューの条件はリポジトリのルールが決めます。ルールのないリポジトリではチェックやレビューを待ちません。競合がある PR や draft の PR はマージしません。",
-  "agentGitHub.feature.actions":
-    "ワークフローの直接実行 (実行・再実行・キャンセル)",
+    "マージするよう指示されたとき、自分のセッションが開いた PR をマージします。オンにするとき再確認します。",
+  "agentGitHub.feature.actions": "ワークフローの実行",
   "agentGitHub.feature.actionsHint":
-    "許可リストのワークフローだけを実行(workflow_dispatch)または再実行します。必要な権限: actions の書き込み",
-  "agentGitHub.feature.actionsHelp":
-    "オンにすると、エージェントが自分でワークフローを実行・再実行・キャンセルします。push と PR で動く CI は、このスイッチに関係なく GitHub が実行します。",
-  "agentGitHub.feature.workflows": "ワークフローファイルの変更と CI 結果の確認",
-  "agentGitHub.feature.workflowsHelp":
-    "オンにすると、エージェントが自分でワークフローファイルを変更して push し、PR の CI 結果を読みます。",
+    "下で選んだワークフローだけを実行・再実行・キャンセルします。push と PR で動く CI は、このスイッチに関係なく GitHub が実行します。",
+  "agentGitHub.feature.workflows": "ワークフローファイルの編集と CI 結果の確認",
   "agentGitHub.feature.workflowsHint":
-    ".github/workflows 以下のファイルを変えた commit も push し、セッションのリポジトリの CI 結果を読みます。必要な権限: workflows の書き込み、actions・checks の読み取り",
+    ".github/workflows 以下のファイルを変えた commit も push し、セッションのリポジトリの CI 結果を読みます。",
+  "agentGitHub.turnOnFeature": "オンにする",
+  "agentGitHub.confirm.review.title": "レビューの承認をオンにしますか?",
+  "agentGitHub.confirm.review.body":
+    "エージェントが人の代わりに PR を承認します。リポジトリのルールと App の権限によっては、マージに必要な承認として数えられます。",
+  "agentGitHub.confirm.merge.title": "自分の PR のマージをオンにしますか?",
+  "agentGitHub.confirm.merge.body":
+    "エージェントが自分で開いた PR をマージします。必須チェックとレビューはリポジトリのルールが決めます。ルールのないリポジトリでは、チェックやレビューを待たずにマージします。",
+  "agentGitHub.confirm.actionsOff.title": "ワークフローの実行をオフにしますか?",
+  "agentGitHub.confirm.actionsOff.body":
+    "実行できるワークフロー {count} 件もリストから消えます。もう一度オンにしたら選び直す必要があります。",
+  "agentGitHub.push.blocked":
+    "このエージェントの push はすべてのリポジトリで止められています。",
+  "agentGitHub.push.blockedState": "push 停止中",
+  "agentGitHub.push.unblock": "停止を解除",
+  "agentGitHub.push.unblockTitle": "push の停止を解除しますか?",
+  "agentGitHub.push.unblockBody":
+    "解除すると、エージェントは人の承認なしで agent/<セッション> ブランチに push します。この画面では再び止められません。止めるには、GitHub のリポジトリルールか、このタブのリポジトリのスイッチを使ってください。",
+  "agentGitHub.push.unblocked": "push の停止を解除しました。",
   "agentGitHub.featureReason.app_permission_missing":
     "App にこの権限がありません。GitHub App の設定で加えてから、インストールを承認し直してください。",
   "agentGitHub.featureReason.over_workspace_ceiling":
@@ -519,11 +486,11 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.reviewerNotInstalled":
     "レビュー用 App がインストールされていないリポジトリ: {repositories}。そこでのレビューは GitHub が拒否します。",
   "agentGitHub.workflowsActions":
-    "ワークフローファイルの変更と直接実行を両方オンにすると、エージェントが許可リストのワークフローファイルを自分のブランチで変えられます。人がそのブランチをマージすると、変えたファイルが実行対象になります。",
+    "2 つのワークフローのスイッチを両方オンにすると、エージェントが実行できるワークフローのファイルを自分のブランチで変えられます。そのブランチがマージされると、変えたファイルが実行対象になります。",
   "agentGitHub.ceilingNote":
     "ワークスペースの上限は管理者が アプリ連携 > GitHub で決めます。",
   "agentGitHub.allowlistHint":
-    "Actions の実行がオンのとき、このリストのワークフローだけを実行・再実行します。リスト外の workflow_dispatch と再実行は拒否します。",
+    "このリストのワークフローだけを実行・再実行します。リスト外の実行は拒否します。",
   "agentGitHub.allowlistEmpty": "リストにないワークフローは実行しません。",
   "agentGitHub.refDefault": "既定のブランチのみ",
   "agentGitHub.refPattern": "ref パターン {ref}",
@@ -539,18 +506,11 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
     "agent/ ブランチはエージェントが中身を決めるため、実行対象にできません。",
   "agentGitHub.refInvalid": "ref パターンは 255 文字以下にしてください。",
   "agentGitHub.duplicate": "すでにリストにある項目です。",
-  "agentGitHub.full": "許可リストは 32 件までです。",
+  "agentGitHub.full": "リストは 32 件までです。",
   "agentGitHub.allowlistNote":
-    "push や pull_request で自動実行されるワークフローは止めません。リポジトリの Actions 設定に従います。許可リストに入れるワークフローは、入力値で実行するコードや checkout する ref を選ばないものにしてください。",
-  "agentGitHub.pushAttached": "追加リポジトリへの push",
-  "agentGitHub.pushAttachedHint":
-    "すべてのリポジトリの agent/<セッション> ブランチへ push するときの上限です。push に人の承認はなく、許可しないなら push を拒否します。",
-  "agentGitHub.pushAttached.allow": "許可",
-  "agentGitHub.pushAttached.deny": "許可しない",
-  "agentGitHub.pushAttachedAllowNote":
-    "追加リポジトリは人の承認なしで追加されるため、許可すると、追加と push が人を介さず続きます。対象は agent/<セッション> ブランチだけで、force push は行いません。",
+    "push や pull_request で自動実行されるワークフローは止めません。リポジトリの Actions 設定に従います。リストに入れるワークフローは、入力値で実行するコードや checkout する ref を選ばないものにしてください。",
   "agentGitHub.activityHint":
-    "トークンの発行と拒否、設定の変更、ワークフローの実行は監査記録(receipt)に残ります。見られるセッションの記録だけを表示します。",
+    "拒否されたリクエスト、設定の変更、ワークフローの実行です。見られるセッションの記録だけを表示します。",
   "agentGitHub.activityEmpty": "まだ GitHub の記録がありません。",
   "agentGitHub.activity.set_agent_github.on": "GitHub をオン",
   "agentGitHub.activity.set_agent_github.off": "GitHub をオフ",

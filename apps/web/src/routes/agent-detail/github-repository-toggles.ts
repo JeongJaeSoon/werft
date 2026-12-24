@@ -21,15 +21,26 @@ const REFUSALS: Partial<Record<string, MessageKey>> = {
   settings_seed_unavailable: "github.repo.notPublished",
 };
 
-/** What the server confirmed for one switch: the revision it left behind. */
-export type SavedSwitch = {
-  readonly revision: number;
-  readonly ref: string;
-  readonly enabled: boolean;
-};
-
 /** Per agent and outside React: a remount still waits behind a request in flight. */
 const queues = new Map<string, Promise<void>>();
+
+/**
+ * Runs `work` once the agent's earlier GitHub saves are over, refused or not.
+ * The server keeps one settings revision for all of them, so two at once
+ * would race for it.
+ */
+export function inTurn<T>(agentId: string, work: () => Promise<T>): Promise<T> {
+  const next = (queues.get(agentId) ?? Promise.resolve()).then(work);
+  const over = next.then(
+    () => {},
+    () => {},
+  );
+  queues.set(agentId, over);
+  void over.then(() => {
+    if (queues.get(agentId) === over) queues.delete(agentId);
+  });
+  return next;
+}
 
 const without = <V>(
   held: Readonly<Record<string, V>>,
@@ -40,25 +51,17 @@ const without = <V>(
 };
 
 /**
- * One request per switch, run one after another for the whole agent: the
- * server keeps a single settings revision, so two at once would race for it.
- * A click shows at once (`wanted`) and goes back when refused, with the
- * reason in `errors`. A request carries the state asked for, never a flip of
- * what the server held when its turn came.
+ * One request per switch, each in its turn. A click shows at once (`wanted`)
+ * and goes back when refused, with the reason in `errors`. A request carries
+ * the state asked for, never a flip of what the server held when its turn
+ * came.
  */
-export function useRepositoryToggles(
-  agentId: string,
-  onSaved?: (saved: SavedSwitch) => void,
-) {
+export function useRepositoryToggles(agentId: string) {
   const { client } = useWerft();
-  // Read at call time so a request already in flight reports to the latest tab.
-  const reportSaved = useRef(onSaved);
-  reportSaved.current = onSaved;
   const cache = useQueryClient();
   const { t } = useI18n();
   const [wanted, setWanted] = useState<Readonly<Record<string, boolean>>>({});
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
-  const [pending, setPending] = useState(0);
   const newest = useRef(new Map<string, number>());
   const clicks = useRef(0);
   const kept = useRef(new Set<string>());
@@ -101,9 +104,7 @@ export function useRepositoryToggles(
     kept.current.delete(key);
     setWanted((held) => ({ ...held, [key]: enabled }));
     setErrors((held) => without(held, key));
-    setPending((count) => count + 1);
-    const queued = queues.get(agentId) ?? Promise.resolve();
-    const next = queued.then(async () => {
+    void inTurn(agentId, async () => {
       // An older request finishing must not clear a newer click on the row.
       const latest = () => newest.current.get(key) === click;
       try {
@@ -128,15 +129,6 @@ export function useRepositoryToggles(
           queryKey: githubKey(client, agentId),
         });
         const reread = cache.getQueryState(githubKey(client, agentId));
-        // No receipt means the repository already was in that state and the
-        // revision did not move: whatever raised it came from somewhere else.
-        if (answered.receipt_id !== null) {
-          reportSaved.current?.({
-            revision: answered.settings_revision,
-            ref: answered.repository.ref,
-            enabled,
-          });
-        }
         // The save went through but the re-read failed: the cache still
         // holds the old value, so keep showing what was saved. Recorded even
         // when a newer click is queued: the server holds this value now.
@@ -166,14 +158,9 @@ export function useRepositoryToggles(
           queryKey: queryKeysOf(client).agent(agentId),
           exact: true,
         });
-        setPending((count) => count - 1);
       }
-    });
-    queues.set(agentId, next);
-    void next.then(() => {
-      if (queues.get(agentId) === next) queues.delete(agentId);
     });
   };
 
-  return { wanted, errors, pending: pending > 0, toggle };
+  return { wanted, errors, toggle };
 }
