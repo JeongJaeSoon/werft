@@ -5,6 +5,7 @@ import { scopesForRole } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresApiConnectionStore,
+  createPostgresEgressAccessRead,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   egressAccesses,
@@ -221,7 +222,8 @@ async function connected(sessionId: string, secretKey: SecretKey) {
     { methods: null, pathPatterns: [] },
   );
   if (!("saved" in made)) throw new Error(made.refused);
-  const value = `not-a-real-key-${crypto.randomUUID()}`;
+  // Ends in no hex digit, so a search for its last four cannot hit an id.
+  const value = `not-a-real-key-${crypto.randomUUID()}-zqxj`;
   await store.putKey(admin, null, made.saved.id, {
     fields: [{ field_no: 1, value }],
   });
@@ -230,7 +232,7 @@ async function connected(sessionId: string, secretKey: SecretKey) {
     { sessionId, connectionId: made.saved.id, fieldNo: 1 },
     { fakePrefix: "", fakeLength: null },
   );
-  return { value, standIn };
+  return { value, standIn, userId };
 }
 
 const post = (path: string, body: unknown) =>
@@ -247,7 +249,7 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       "test",
     );
     const { sessionId } = await forwarding();
-    const { value, standIn } = await connected(sessionId, secretKey);
+    const { value, standIn, userId } = await connected(sessionId, secretKey);
     const { logger, records } = recordingLogger();
     const serve = listener(logger, secretKey);
     const question = {
@@ -396,6 +398,17 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
     ]);
     expect(onRows).not.toContain(value);
     expect(onRows).not.toContain(standIn);
+    // Nor in what the list of requests answers.
+    const listed = await createPostgresEgressAccessRead(db).requests({
+      workspaceId: TEST_OWNER,
+      viewer: { userId, apiKeyId: null, agentIds: [] },
+      limit: 50,
+    });
+    expect(listed?.items.length).toBeGreaterThan(0);
+    const answer = JSON.stringify(listed);
+    for (const secret of [value, standIn, value.slice(-4)]) {
+      expect(answer).not.toContain(secret);
+    }
     await fixtureEgressEntry(db, {
       workspaceId: TEST_OWNER,
       host: "keys.example.com",
