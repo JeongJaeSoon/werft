@@ -801,8 +801,11 @@ function stage(
       if (world.endFails) throw new Error("the database is down");
       world.sessionsEnded.push(sessionId);
     },
-    freeThread: async (_installationId, surfaceRef) => {
-      world.links = world.links.filter((l) => l.surfaceRef !== surfaceRef);
+    links: {
+      closeUnlessPrivate: async ({ id }) => {
+        world.links = world.links.filter((link) => link.id !== id);
+        return true;
+      },
     },
     postLookAroundProposals: async (limit) => {
       world.postsAsked.push(limit);
@@ -2380,6 +2383,26 @@ describe("runRoutinePass for a routine made in a thread", () => {
     expect(world.appended).toEqual([]);
     expect(world.opened.map(({ link }) => link.threadId)).toEqual([THREAD]);
     expect(world.runs[0]?.sessionId).not.toBe(stopped);
+  });
+
+  test("a thread another session took while the stopped one was looked at: that session keeps it, and the run joins it", async () => {
+    const { world, deps, pass } = inThread();
+    const stopped = held(world);
+    world.sourceDeleted = true;
+    const joined = deps.store.joinedSession;
+    let other = "";
+    deps.store.joinedSession = async (sessionId) => {
+      const found = await joined(sessionId);
+      if (other === "") {
+        world.links = [];
+        other = held(world);
+      }
+      return found;
+    };
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(other).not.toBe(stopped);
+    expect(world.links.map(({ sessionId }) => sessionId)).toEqual([other]);
+    expect(world.appended.map(([id]) => id)).toEqual([other]);
   });
 
   test.each(["interrupted", "cancelled"] as const)(

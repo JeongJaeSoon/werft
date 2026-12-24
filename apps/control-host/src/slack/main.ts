@@ -909,12 +909,7 @@ export function slackRoutineRuns(deps: {
     sessions,
     endSourceDeletedSession: (sessionId) =>
       endSourceDeletedSession(db, controls, sessionId),
-    freeThread: async (installationId, surfaceRef) => {
-      const route = await threads.route(installationId, surfaceRef);
-      if (route === "revoked" || !route.link || !route.sessionId) return;
-      const { link, sessionId } = route;
-      await links.closeUnlessPrivate({ id: link.id, sessionId });
-    },
+    links,
     logger,
   };
   return (options: { limit: number; deadline: number }) =>

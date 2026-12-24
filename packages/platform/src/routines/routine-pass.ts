@@ -28,7 +28,10 @@ import {
 import { InstallationConfigUnavailableError } from "../limits/index.ts";
 import type { SessionService } from "../sessions/index.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
-import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
+import type {
+  SessionLinkRecord,
+  SessionLinkStore,
+} from "../surface/ports/session-link-store.ts";
 import type { LookAroundChannelReads } from "./look-around-channel-reads.ts";
 import {
   HANDED_POSTS_LIMIT,
@@ -369,8 +372,7 @@ export type RoutinePassDeps = {
   sessions: Pick<SessionService, "createSession">;
   /** Ends the session of a run closed on a deleted source, as the system. */
   endSourceDeletedSession(sessionId: string): Promise<void>;
-  /** Frees a thread of the session it holds, for work to open another there. */
-  freeThread(installationId: string, surfaceRef: string): Promise<void>;
+  links: Pick<SessionLinkStore, "closeUnlessPrivate">;
   /**
    * What look-around runs that are over proposed and is not posted yet, up
    * to `limit` proposals: each written once however often it is asked for.
@@ -912,7 +914,15 @@ export async function runRoutinePass(
       if (typeof found === "object" && found.kind === "route") {
         const held = await deps.store.joinedSession(found.sessionId);
         if (held?.sourceDeleted) {
-          await deps.freeThread(routine.installationId, surfaceRef);
+          const { sessionId } = found;
+          const now = await deps.threads.route(
+            routine.installationId,
+            surfaceRef,
+          );
+          // Another session opened there since keeps the thread.
+          if (now !== "revoked" && now.link && now.sessionId === sessionId) {
+            await deps.links.closeUnlessPrivate({ id: now.link.id, sessionId });
+          }
           found = await target();
         }
       }
