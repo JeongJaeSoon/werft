@@ -69,16 +69,12 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "agent.settings_read": { judged: "agent_read", readOnly: true },
   "agent.manage": { roles: MANAGERS, agentAdmin: true },
   "agent.emergency_stop": { roles: MANAGERS, agentAdmin: true },
-  "agent.restore": { roles: MANAGERS },
   "agent.admin.manage": { roles: MANAGERS, agentAdmin: true },
   "agent.ownerless.manage": { roles: MANAGERS },
   "agent.usage.manage": { roles: MANAGERS, agentAdmin: true },
   "agent.budget_read": { roles: MANAGERS, agentAdmin: true },
   "agent.budget.manage": { roles: MANAGERS },
-  "credential.bind": { roles: MANAGERS, agentAdmin: true },
-  "variable.workspace.manage": { roles: MANAGERS },
   "api_connection.manage": { roles: MANAGERS },
-  "variable.agent.manage": { roles: MANAGERS, agentAdmin: true },
   "binding.manage": { roles: MANAGERS, agentAdmin: true },
   // No role approves: only the agent's own admins do, workspace admins
   // included only when they administer the agent.

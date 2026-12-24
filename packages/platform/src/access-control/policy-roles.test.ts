@@ -218,20 +218,6 @@ const TABLE: [
   ["외부 계정 연결(자기 것)", "account.link", onWorkspace, "oooxx"],
   ["정의 수정·release·활성화", "agent.manage", onAgentA, "oxoxx"],
   ["도구 권한 정책 변경", "agent.manage", onAgentA, "oxoxx"],
-  ["자격 참조 연결·해제", "credential.bind", onAgentA, "oxoxx"],
-  [
-    "워크스페이스 변수 읽기·쓰기·허락",
-    "variable.workspace.manage",
-    onWorkspace,
-    "oxxxx",
-  ],
-  ["그 에이전트의 변수 읽기·쓰기", "variable.agent.manage", onAgentA, "oxoxx"],
-  [
-    "다른 에이전트의 변수 (에이전트 admin)",
-    "variable.agent.manage",
-    { kind: "agent", id: AGENT_B },
-    "oxxxx",
-  ],
   ["에이전트 관리자 지정", "agent.admin.manage", onAgentA, "oxoxx"],
   ["에이전트 사용 범위 편집", "agent.usage.manage", onAgentA, "oxoxx"],
   ["그 에이전트의 월 예산 읽기", "agent.budget_read", onAgentA, "oxoxx"],
@@ -336,7 +322,6 @@ const TABLE: [
   ],
   ["성과 규칙·판정 설정 관리", "achievement_rule.manage", onWorkspace, "oxxxx"],
   ["그 에이전트의 성과 확인·거절", "achievement.review", onAgentA, "oxoxx"],
-  ["보관한 에이전트 되살리기", "agent.restore", onAgentA, "oxxxx"],
   // Every agent, across the workspace, is the roles' alone.
   ["모든 에이전트 관리", "agent.manage", onWorkspace, "oxxxx"],
   // Not an agent's admin's: the list spans the workspace.
@@ -547,7 +532,6 @@ describe("design 4.1 role table", () => {
   test("an agent's admin manages that agent and no other", async () => {
     for (const action of [
       "agent.manage",
-      "credential.bind",
       "agent.admin.manage",
       "agent.usage.manage",
       "binding.manage",
@@ -745,11 +729,7 @@ describe("a service key bound to an agent", () => {
   });
 
   test("takes no management action, its own agent's included", async () => {
-    for (const action of [
-      "agent.manage",
-      "api_key.manage",
-      "credential.bind",
-    ] as const) {
+    for (const action of ["agent.manage", "api_key.manage"] as const) {
       expect(await decide(action, onAgentA)).toMatchObject({
         outcome: "deny",
         reason_code: "role",
