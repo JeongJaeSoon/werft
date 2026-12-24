@@ -188,7 +188,11 @@ export function RoutinesTab({
     retry: false,
   });
   const rows = list.data?.items ?? [];
-  const channelOf = useChannelNames(agentId, manages, rows);
+  const channelOf = useChannelNames(
+    agentId,
+    manages,
+    rows.map((row) => row.channel_id),
+  );
 
   if (isApiError(list.error, "FORBIDDEN")) {
     return <Text variant="sub">{agentRefusal(t, list.error, role)}</Text>;
@@ -261,12 +265,9 @@ export function RoutinesTab({
 export function useChannelNames(
   agentId: string,
   manages: boolean,
-  rows: readonly Routine[],
+  ids: readonly string[],
 ) {
-  const channels = useSlackChannelNames(
-    agentId,
-    manages ? rows.map((row) => row.channel_id) : [],
-  );
+  const channels = useSlackChannelNames(agentId, ids, manages);
   return (id: string) => {
     const found = channels.data?.items.find((one) => one.id === id);
     return found?.state === "known" ? `#${found.name}` : id;

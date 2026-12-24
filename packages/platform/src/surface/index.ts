@@ -11,3 +11,4 @@ export {
   type LifecycleStop,
   lifecycleStopOf,
 } from "./inbound-handling.ts";
+export type { WatchedChannel } from "./surface-binding-service.ts";

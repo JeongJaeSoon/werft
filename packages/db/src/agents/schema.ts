@@ -140,6 +140,12 @@ export const agents = pgTable(
      */
     webSearchOff: boolean("web_search_off").notNull().default(false),
     /**
+     * An admin turned the search of public Slack channels off for this agent
+     * alone. Read at every search, so it needs no release; while its
+     * workspace has it off it changes nothing.
+     */
+    channelSearchOff: boolean("channel_search_off").notNull().default(false),
+    /**
      * An admin lets this agent's sessions read unlisted public addresses.
      * Read at every question the egress proxy asks, so it needs no release;
      * the workspace can have it on for every agent instead.

@@ -84,6 +84,11 @@ export type MentionTurnRequest = {
   };
   /** Who wrote the mention and each post of `carried`; a try again names none. */
   written: readonly WrittenPost[];
+  /**
+   * What Slack let the app search with for this message, sealed. A try again
+   * carries none: it went with the turn it was for.
+   */
+  searchPass?: string;
   traceContext?: string;
 };
 
@@ -1181,6 +1186,10 @@ export function createConversationRuntimeTurns(deps: {
         input.takes?.includes(
           "follow_up_tools" satisfies ConversationTurnTake,
         ) === true;
+      const takesChannelReadTools =
+        input.takes?.includes(
+          "channel_read_tools" satisfies ConversationTurnTake,
+        ) === true;
       const takesInstructionsNotice =
         input.takes?.includes(
           "instructions_notice" satisfies ConversationTurnTake,
@@ -1218,12 +1227,13 @@ export function createConversationRuntimeTurns(deps: {
                     },
                   }),
             };
-            // Checked with the repository read and follow-up tools the turn
-            // was queued with; a runtime that did not say it takes them is
-            // handed none.
+            // Checked with the repository read, follow-up and channel read
+            // tools the turn was queued with; a runtime that did not say it
+            // takes them is handed none.
             const {
               repository_read_tools: repositoryReadTools,
               follow_up_tools: followUpTools,
+              channel_read_tools: channelReadTools,
               ...checked
             } = deps.topicSessions === undefined
               ? turn
@@ -1240,6 +1250,9 @@ export function createConversationRuntimeTurns(deps: {
                 : {}),
               ...(takesFollowUpTools && followUpTools !== undefined
                 ? { follow_up_tools: followUpTools }
+                : {}),
+              ...(takesChannelReadTools && channelReadTools !== undefined
+                ? { channel_read_tools: channelReadTools }
                 : {}),
             };
             // Names that cannot be read are left out the same way: the turn
@@ -1271,7 +1284,18 @@ export function createConversationRuntimeTurns(deps: {
       leaseId: ConversationTurnLeaseId;
       result: ConversationTurnResult;
     }): Promise<ConversationTurnReport> {
-      const recorded = await deps.queue.report({ ...input, now: now() });
+      // What a look-around's turn reported of a channel is its run's alone,
+      // and dropped once it may no longer be told: the queue keeps none of it.
+      const result: ConversationTurnResult =
+        input.result.outcome === "completed" &&
+        input.result.decision?.tool === "report_channel"
+          ? { outcome: "completed", text: input.result.text }
+          : input.result;
+      const recorded = await deps.queue.report({
+        ...input,
+        result,
+        now: now(),
+      });
       if (recorded === "recorded") {
         deps.topicSessions?.ended(
           input.turnId,

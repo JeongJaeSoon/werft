@@ -2,8 +2,10 @@ import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
+  ChannelReadRefusal,
   ConversationProposalEffect,
   ConversationTurnBodyState,
+  ConversationTurnChannelReads,
   ReadConversationTurnResponse,
   StartTaskProposalResponse,
   TaskProposalStartResult,
@@ -96,6 +98,80 @@ export function repositoryReadLine(
     place.commit === null ? null : `@${place.commit.slice(0, 7)}`,
   ].filter((part) => part !== null);
   return [place.repository, key ? t(key) : place.kind, ...at].join(" · ");
+}
+
+const CHANNEL_READ_REFUSED_LABEL = {
+  not_found: "agent.conversations.detail.channelRead.not_found",
+  private_elsewhere: "agent.conversations.detail.channelRead.private_elsewhere",
+  not_in_channel: "agent.conversations.detail.channelRead.not_in_channel",
+  outsiders_here: "agent.conversations.detail.channelRead.outsiders_here",
+  channel_off: "agent.conversations.detail.channelRead.channel_off",
+  external_shared: "agent.conversations.detail.channelRead.external_shared",
+  sharing_unconfirmed:
+    "agent.conversations.detail.channelRead.sharing_unconfirmed",
+  unavailable: "agent.conversations.detail.channelRead.unavailable",
+  search_off: "agent.conversations.detail.channelRead.search_off",
+  search_call_again: "agent.conversations.detail.channelRead.search_call_again",
+  search_rate_limited:
+    "agent.conversations.detail.channelRead.search_rate_limited",
+  withheld: "agent.conversations.detail.channelRead.withheld",
+} as const satisfies Record<ChannelReadRefusal, MessageKey>;
+
+/** The turn's reads of other channels; nothing for a turn that read none. */
+function ChannelReads({
+  reads,
+}: {
+  readonly reads: ConversationTurnChannelReads;
+}) {
+  const { t, locale } = useI18n();
+  if (reads.items.length === 0 && reads.hidden === 0) return null;
+  return (
+    <Part title={t("agent.conversations.detail.channelReads")}>
+      {reads.items.length === 0 ? null : (
+        <ul className="m-0 flex min-w-0 flex-col gap-1 p-0">
+          {reads.items.map((read) => (
+            <li
+              key={`${read.channel?.id} ${read.method} ${read.refused}`}
+              className="wrap-anywhere"
+            >
+              <Text variant="sub">
+                {read.channel === null
+                  ? t("agent.conversations.detail.channelRead.unnamed")
+                  : `#${read.channel.name ?? read.channel.id}`}
+                {read.method === "search"
+                  ? ` · ${t("agent.conversations.detail.channelRead.search")}`
+                  : null}
+                {read.since !== null && read.until !== null ? (
+                  <>
+                    {" · "}
+                    <TableTime value={read.since} locale={locale} />
+                    {" – "}
+                    <TableTime value={read.until} locale={locale} />
+                  </>
+                ) : null}
+                {" · "}
+                {read.refused === null
+                  ? t("agent.conversations.detail.channelRead.posts", {
+                      count: read.posts,
+                    })
+                  : t(
+                      labelKey(CHANNEL_READ_REFUSED_LABEL, read.refused) ??
+                        CHANNEL_READ_REFUSED_LABEL.unavailable,
+                    )}
+              </Text>
+            </li>
+          ))}
+        </ul>
+      )}
+      {reads.hidden === 0 ? null : (
+        <Text variant="sub">
+          {t("agent.conversations.detail.channelRead.hidden", {
+            count: reads.hidden,
+          })}
+        </Text>
+      )}
+    </Part>
+  );
 }
 
 const PROPOSAL_RESULT_LABEL = {
@@ -467,6 +543,7 @@ function TurnBody({
               : turn.read_tools.map((tool) => toolLabel(t, tool)).join(", ")}
         </Text>
       </Part>
+      {read.channel_reads ? <ChannelReads reads={read.channel_reads} /> : null}
       {places === undefined ? null : (
         <Part title={t("agent.conversations.detail.repositoryReads")}>
           {places === null ? (

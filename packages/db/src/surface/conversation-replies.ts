@@ -9,7 +9,10 @@ import type {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { dmTopicLinkedSince } from "../access-control/index.ts";
-import { replyAwaitsMirror } from "../conversations/index.ts";
+import {
+  answerChannelsRead,
+  replyAwaitsMirror,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { turnNoticeLocale } from "./notice-locale.ts";
@@ -127,6 +130,7 @@ export function createPostgresConversationReplies(
       ) {
         return turn.awaits_mirror ? "mirror_pending" : "no_thread";
       }
+      const channelsRead = (await answerChannelsRead(db, [turnId])).get(turnId);
       const name = turn.requester_name?.replace(/\s+/g, " ").trim();
       const enqueued = await outbox.enqueue({
         workspaceId: turn.workspace_id,
@@ -143,6 +147,9 @@ export function createPostgresConversationReplies(
           text: turn.answer_text,
           ...(turn.locale === null ? {} : { locale: turn.locale }),
           ...(name ? { requested_by: name } : {}),
+          ...(channelsRead === undefined
+            ? {}
+            : { channels_read: channelsRead }),
         },
         dedupeKey: conversationReplyDedupeKey(turnId),
         sources: turn.sources,

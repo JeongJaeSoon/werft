@@ -1,5 +1,6 @@
 import {
   type MessageIntake,
+  type ReadBefore,
   readMessageOrigin,
   sourceSetOf,
   type TextAuthor,
@@ -23,6 +24,7 @@ import { m1GateOpenForWrite } from "./m1-judgments.ts";
 import { linkTaskEnded, reservationReleased } from "./session-link-openers.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
 import {
+  authorsReadBefore,
   recordSlackPostAuthors,
   textAuthorsFor,
   touchSlackPostAuthors,
@@ -105,7 +107,7 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       return null;
     },
 
-    async startSources(tx, { workspaceId, sessionId, from }) {
+    async startSources(tx, { workspaceId, sessionId, from, readBefore }) {
       // A task's first input carries what its conversation turn read.
       return {
         sources:
@@ -115,7 +117,16 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
                 sessionId,
                 slackMessage: from?.place ?? null,
               }),
-        textAuthors: await textAuthorsOfIntake(tx, workspaceId, from?.part),
+        textAuthors: [
+          ...(await textAuthorsOfIntake(tx, workspaceId, from?.part)),
+          ...(readBefore === undefined || workspaceId == null
+            ? []
+            : await authorsReadBefore(
+                tx,
+                workspaceId,
+                readBefore as ReadBefore,
+              )),
+        ],
       };
     },
 

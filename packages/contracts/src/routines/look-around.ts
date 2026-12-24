@@ -6,19 +6,22 @@ import type { z } from "zod";
 
 /**
  * What a watched place is: a repository's code, its issues and pull requests,
- * its CI workflows, the agent's past tasks, or a workspace connector.
+ * its CI workflows, the agent's past tasks, a workspace connector, or a public
+ * Slack channel the agent is in.
  */
 export type LookAroundSourceKind =
   | "code"
   | "issues"
   | "ci"
   | "past_tasks"
-  | "connector";
+  | "connector"
+  | "channel";
 
 /**
  * One place a look-around routine watches, under an id the routine gives it:
  * a repository by its catalog id, as the agent's GitHub settings name it; a
- * workspace MCP server by its id; or the agent's own past tasks.
+ * workspace MCP server by its id; the agent's own past tasks; or a channel of
+ * the routine's install by its Slack id.
  */
 export type LookAroundSource =
   | {
@@ -27,7 +30,8 @@ export type LookAroundSource =
       repositoryId: string;
     }
   | { id: string; kind: "connector"; serverId: string }
-  | { id: string; kind: "past_tasks" };
+  | { id: string; kind: "past_tasks" }
+  | { id: string; kind: "channel"; channelId: string };
 
 /**
  * The one thing in a place a proposal is about. An issue and a pull request
@@ -38,7 +42,8 @@ export type LookAroundItem =
   | { kind: "pull_request"; number: number }
   | { kind: "workflow"; name: string }
   | { kind: "task"; taskId: string }
-  | { kind: "connector_item"; id: string };
+  | { kind: "connector_item"; id: string }
+  | { kind: "message"; ts: string };
 
 /** A proposal's target: its place and its item, as one comparable string. */
 export type LookAroundTargetKey = string & z.$brand<"LookAroundTargetKey">;

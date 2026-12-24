@@ -1,6 +1,6 @@
 {
-  "id": "bfe34a19-3d2e-4941-bbe2-867a1c73da21",
-  "prevId": "96aa83a4-64b8-4ed7-971b-e9e50fc29d1b",
+  "id": "d5679ae1-944f-4ddc-82a3-82959691e474",
+  "prevId": "bfe34a19-3d2e-4941-bbe2-867a1c73da21",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6097,6 +6097,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "channel_search_off": {
+          "name": "channel_search_off",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -8731,6 +8738,12 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "search_pass": {
+          "name": "search_pass",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -9444,7 +9457,7 @@
         },
         "conversation_turns_decision_check": {
           "name": "conversation_turns_decision_check",
-          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply','propose_task','propose_routine','introduce')"
+          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply','propose_task','propose_routine','introduce','report_channel')"
         },
         "conversation_turns_limit_check": {
           "name": "conversation_turns_limit_check",
@@ -11228,7 +11241,7 @@
         },
         "task_proposals_withdrawn_check": {
           "name": "task_proposals_withdrawn_check",
-          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work','target_gone','target_closed','unposted'))"
+          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work','target_gone','target_closed','unposted','no_home','home_off','home_outsiders','home_unconfirmed'))"
         },
         "task_proposals_source_check": {
           "name": "task_proposals_source_check",
@@ -22265,6 +22278,13 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": false
+        },
+        "closed_to_guests": {
+          "name": "closed_to_guests",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -33202,6 +33222,28 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "slack_outbox_post_idx": {
+          "name": "slack_outbox_post_idx",
+          "columns": [
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "slack_ts",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"slack_outbox\".\"slack_ts\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -36636,6 +36678,261 @@
         "slack_post_authors_author_check": {
           "name": "slack_post_authors_author_check",
           "value": "CASE \"slack_post_authors\".\"author_kind\" WHEN 'slack_user' THEN \"slack_post_authors\".\"author_id\" IS NOT NULL WHEN 'agent' THEN \"slack_post_authors\".\"author_id\" IS NOT NULL WHEN 'bot' THEN true WHEN 'unknown' THEN \"slack_post_authors\".\"author_id\" IS NULL ELSE false END"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.conversation_turn_channel_reads": {
+      "name": "conversation_turn_channel_reads",
+      "schema": "",
+      "columns": {
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "channel_name": {
+          "name": "channel_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "since": {
+          "name": "since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "until": {
+          "name": "until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posts": {
+          "name": "posts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "refused": {
+          "name": "refused",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "conversation_turn_channel_reads_turn_fk": {
+          "name": "conversation_turn_channel_reads_turn_fk",
+          "tableFrom": "conversation_turn_channel_reads",
+          "tableTo": "conversation_turns",
+          "columnsFrom": [
+            "turn_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "conversation_turn_channel_reads_channel_key": {
+          "name": "conversation_turn_channel_reads_channel_key",
+          "nullsNotDistinct": true,
+          "columns": [
+            "turn_id",
+            "channel_id",
+            "method",
+            "refused"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "conversation_turn_channel_reads_method_check": {
+          "name": "conversation_turn_channel_reads_method_check",
+          "value": "\"conversation_turn_channel_reads\".\"method\" IN ('history','search')"
+        },
+        "conversation_turn_channel_reads_refused_check": {
+          "name": "conversation_turn_channel_reads_refused_check",
+          "value": "\"conversation_turn_channel_reads\".\"refused\" IN ('not_found','private_elsewhere','not_in_channel','outsiders_here','channel_off','external_shared','sharing_unconfirmed','unavailable','search_off','search_call_again','search_rate_limited','withheld')"
+        },
+        "conversation_turn_channel_reads_channel_check": {
+          "name": "conversation_turn_channel_reads_channel_check",
+          "value": "(\"conversation_turn_channel_reads\".\"team_id\" IS NULL) = (\"conversation_turn_channel_reads\".\"channel_id\" IS NULL)\n        AND (\"conversation_turn_channel_reads\".\"channel_id\" IS NOT NULL OR (\"conversation_turn_channel_reads\".\"refused\" IS NOT NULL AND \"conversation_turn_channel_reads\".\"channel_name\" IS NULL))\n        AND (\"conversation_turn_channel_reads\".\"channel_id\" IS NULL OR \"conversation_turn_channel_reads\".\"refused\" IS NULL OR \"conversation_turn_channel_reads\".\"refused\" NOT IN ('not_found', 'private_elsewhere'))\n        AND (\"conversation_turn_channel_reads\".\"channel_name\" IS NULL OR char_length(\"conversation_turn_channel_reads\".\"channel_name\") BETWEEN 1 AND 80)"
+        },
+        "conversation_turn_channel_reads_period_check": {
+          "name": "conversation_turn_channel_reads_period_check",
+          "value": "(\"conversation_turn_channel_reads\".\"since\" IS NULL) = (\"conversation_turn_channel_reads\".\"until\" IS NULL) AND \"conversation_turn_channel_reads\".\"posts\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.look_around_channels": {
+      "name": "look_around_channels",
+      "schema": "",
+      "columns": {
+        "run_id": {
+          "name": "run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_name": {
+          "name": "channel_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'queued'"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posts": {
+          "name": "posts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "findings": {
+          "name": "findings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "look_around_channels_turn_idx": {
+          "name": "look_around_channels_turn_idx",
+          "columns": [
+            {
+              "expression": "turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"look_around_channels\".\"turn_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "look_around_channels_run_fk": {
+          "name": "look_around_channels_run_fk",
+          "tableFrom": "look_around_channels",
+          "tableTo": "routine_runs",
+          "columnsFrom": [
+            "run_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "look_around_channels_pkey": {
+          "name": "look_around_channels_pkey",
+          "columns": [
+            "run_id",
+            "source_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "look_around_channels_state_check": {
+          "name": "look_around_channels_state_check",
+          "value": "\"look_around_channels\".\"state\" IN ('queued', 'turn_queued', 'read', 'skipped') AND (\"look_around_channels\".\"state\" = 'skipped') = (\"look_around_channels\".\"reason\" IS NOT NULL) AND (\"look_around_channels\".\"reason\" IS NULL OR \"look_around_channels\".\"reason\" IN ('private_channel', 'external_shared', 'sharing_unconfirmed', 'channel_off', 'not_in_channel', 'outsiders_here', 'unavailable')) AND (\"look_around_channels\".\"turn_id\" IS NOT NULL OR \"look_around_channels\".\"state\" NOT IN ('turn_queued', 'read')) AND (\"look_around_channels\".\"state\" <> 'skipped' OR \"look_around_channels\".\"findings\" = '[]'::jsonb)"
+        },
+        "look_around_channels_value_check": {
+          "name": "look_around_channels_value_check",
+          "value": "\"look_around_channels\".\"channel_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"look_around_channels\".\"posts\" >= 0 AND \"look_around_channels\".\"attempt\" BETWEEN 0 AND 2"
         }
       },
       "isRLSEnabled": false

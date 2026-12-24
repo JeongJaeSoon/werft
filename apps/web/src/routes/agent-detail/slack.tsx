@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { useToast } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
+import { channelSearch } from "../channel-search-open.ts";
 import { SectionNavLayout } from "./section-nav.tsx";
 import { useSlackApp } from "./slack/actions.ts";
 import {
@@ -20,6 +21,7 @@ import { SlackSkeleton } from "./slack/connect.tsx";
 import { SlackJudgments } from "./slack/judgments.tsx";
 import { SlackProactiveSection } from "./slack/proactive.tsx";
 import { unverifiedApp, useSlackBindings } from "./slack/queries.ts";
+import { SlackSearchSection } from "./slack/search.tsx";
 import {
   SECTION,
   SECTION_LABEL,
@@ -97,12 +99,14 @@ export default function SlackTab({
       );
     if (app.isPending || identities.isPending) return <SlackSkeleton />;
   }
+  const searchShown = connected && manages && channelSearch.open;
   // As on the GitHub tab: the card and what this agent does in Slack, then
   // under Manage the danger zone, which exists only while there is an app to
   // revoke or delete. Before the first install there are no channels yet.
   const keys: readonly SectionKey[] = [
     "slack",
     ...(connected ? (["proactive", "channels"] as const) : []),
+    ...(searchShown ? (["search"] as const) : []),
     ...(connected && !homeStep ? (["judgments"] as const) : []),
     ...(installed && !homeStep ? (["basic"] as const) : []),
     ...(manages ? (["token"] as const) : []),
@@ -147,6 +151,17 @@ export default function SlackTab({
             // The address section offers Recheck only for an installed app.
             canRecheck={manages && installed && eventUrl(slack) !== null}
             installed={installed}
+          />
+        ) : null}
+        {searchShown ? (
+          <SlackSearchSection
+            agentId={agentId}
+            unapproved={
+              app.data?.reauthorization?.missing_scopes.includes(
+                "search:read.public",
+              ) ?? false
+            }
+            notify={notify}
           />
         ) : null}
         {connected && !homeStep ? (
