@@ -622,7 +622,10 @@ describe("wireConversationReads", () => {
     const { readTools } = wireConversationReads({
       db,
       catalog: PRESS_CATALOG,
-      store: { admit: async () => ({ outcome: "admitted", turn }) },
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+        readTooMuch: async () => false,
+      },
       channels: {
         call: async (...asked: unknown[]) => {
           calls.push(asked);

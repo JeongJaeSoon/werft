@@ -141,5 +141,8 @@ test("both judgments read the writers from the one list", () => {
     // The insert, and the turns that carry another's list on.
     `${db}/sessions/post-authors-since.ts`,
     `${db}/sessions/postgres-unit-of-work.ts`,
+    // Who to ask Slack about again, written back over `unknown` alone. It
+    // judges nothing.
+    `${db}/sessions/unconfirmed-authors.ts`,
   ]);
 });
