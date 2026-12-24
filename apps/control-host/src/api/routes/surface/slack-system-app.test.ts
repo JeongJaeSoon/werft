@@ -18,6 +18,7 @@ import {
   createPostgresSlackAppStore,
   createPostgresSlackConfigTokenStore,
   createPostgresSlackInstallStore,
+  createPostgresSlackSystemAppStore,
   linkedAccounts,
   memberships,
   receipts,
@@ -431,9 +432,18 @@ describe("installing it", () => {
     await using w = await world();
     await w.install();
     w.slack.failures.set("auth.revoke", "fatal_error");
+    const [app] = await w.ownApps();
+    const kept = () =>
+      slackBotToken(
+        createPostgresSecretStore(db, key),
+        w.workspaceId,
+        app?.id ?? "",
+      );
+    expect(await kept()).not.toBeNull();
     const response = await w.send("DELETE", w.base);
     expect(await response.json()).toMatchObject({ token_revoked: false });
     expect((await w.get()).state).toBe("not_installed");
+    expect(await kept()).toBeNull();
   });
 
   test("an icon Slack does not take stops nothing", async () => {
@@ -663,6 +673,17 @@ describe("an app removed in Slack", () => {
     await w.service.checkInstalls();
     w.slack.failures.set("auth.test", "internal_error");
     expect((await w.get()).state).toBe("disconnected");
+  });
+
+  test("is not said of an install made since the token was read", async () => {
+    await using w = await world();
+    await w.install();
+    const store = createPostgresSlackSystemAppStore(db, key);
+    const [read] = await store.installs(w.workspaceId);
+    if (!read) throw new Error("nothing installed");
+    await w.install();
+    await store.lost(read);
+    expect((await w.get()).state).toBe("connected");
   });
 
   test("a Slack that answers nothing of use changes nothing", async () => {
