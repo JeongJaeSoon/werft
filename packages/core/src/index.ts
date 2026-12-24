@@ -1,3 +1,7 @@
+export {
+  ENDED_ADMISSION_STATES,
+  QUIET_ADMISSION_STATES,
+} from "@werft-ai/contracts/admission-sets";
 export { EGRESS_PRESETS } from "@werft-ai/contracts/egress-presets";
 export {
   AGENT_GITHUB_ACTIONS_ALLOW_MAX,

@@ -51,3 +51,8 @@ export {
   slackDmTurnedOff,
 } from "./slack-input-mirrors.ts";
 export { renameOutboxSources } from "./slack-outbox-entry.ts";
+export {
+  dropSlackPostAuthors,
+  recordSlackPostAuthors,
+  touchSlackPostAuthors,
+} from "./slack-post-authors.ts";

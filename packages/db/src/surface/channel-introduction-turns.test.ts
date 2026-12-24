@@ -209,7 +209,7 @@ describe("an introduction's turn and post", () => {
     const turn = turnWrite();
     const woke = await store().wakeAtomic({
       intro: { ...intro, ...placed },
-      sources: ["1765000000.000100"],
+      sources: [{ ts: "1765000000.000100", slackUserId: "U0WRITER" }],
       turn,
     });
     return { intro, placed, turn, woke };
