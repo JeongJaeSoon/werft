@@ -317,9 +317,16 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                               "additionalProperties": false,
                               "properties": {
                                 "agent_release_id": {
-                                  "maxLength": 128,
-                                  "minLength": 1,
-                                  "type": "string",
+                                  "anyOf": [
+                                    {
+                                      "maxLength": 128,
+                                      "minLength": 1,
+                                      "type": "string",
+                                    },
+                                    {
+                                      "type": "null",
+                                    },
+                                  ],
                                 },
                                 "agent_settings_revision": {
                                   "anyOf": [
