@@ -69,6 +69,7 @@ import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { textAuthorsAgain } from "./post-authors-since.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import {
@@ -851,6 +852,7 @@ async function rerunUnknownTurn(
       callerChannel: old.callerChannel ?? old.slackMessage?.channel_id ?? null,
       callerLimitDigest: old.callerLimitDigest,
       sources: old.sources,
+      textAuthors: textAuthorsAgain(old),
       // What the first delivery put in front of the input is put there again.
       prependedTurn: old.prependedTurn,
       prependSkipReason: old.prependSkipReason,

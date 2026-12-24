@@ -675,8 +675,8 @@ export function createPostgresMentionTurnRetries(
       const [turn] = rowsOf<{
         workspace_id: string;
         agent_id: string;
-        conversation_id: string;
-        topic_id: string;
+        conversation_id: ConversationId;
+        topic_id: ConversationTopicId;
         slack_installation_id: string;
         requester_id: string;
         slack_subject: ConversationTurnSurfaceSubject | null;
@@ -727,6 +727,7 @@ export function createPostgresMentionTurnRetries(
           ts: turn.ts,
         },
         requesterUserId: turn.requester_id,
+        written: [],
         text,
         surfaceSubject: turn.slack_subject,
         inputId: turn.input_id,

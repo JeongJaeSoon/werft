@@ -5,6 +5,10 @@ import type {
   SessionDetail as SessionDetailData,
 } from "@werft-ai/contracts";
 import {
+  ENDED_ADMISSION_STATES,
+  MOVING_ADMISSION_STATES,
+} from "@werft-ai/contracts/admission-sets";
+import {
   Badge,
   Button,
   ConfirmDialog,
@@ -1063,20 +1067,6 @@ export function PendingAnswers({
 /** The commands with a button; stopping the running turn is the composer's. */
 type ControlAction = Exclude<SessionControl["action"], "interrupt">;
 
-// On the way to a state that takes different commands.
-const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
-  "pausing",
-  "resuming",
-  "stopping",
-]);
-
-const ENDED: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
-  "stopping",
-  "stopped",
-  "closing",
-  "closed",
-]);
-
 /**
  * The commands an admission state takes. Recovery decisions are their own
  * screen; a closed or stopping session takes nothing here.
@@ -1175,7 +1165,7 @@ export function SessionControls({
   // Focus sits on the outcome line only until a command other than
   // terminate is drawn again.
   const parked = useRef(false);
-  const moving = MOVING.has(session.admission_state);
+  const moving = MOVING_ADMISSION_STATES.includes(session.admission_state);
 
   // A command's button may leave with the new state, taking focus with it:
   // hand the keyboard to what the session takes now, until the state the
@@ -1371,7 +1361,7 @@ export function SessionComposer({
       ? t("session.composer.adminStopped")
       : inactive
         ? t(
-            ENDED.has(session.admission_state)
+            ENDED_ADMISSION_STATES.includes(session.admission_state)
               ? "session.composer.inactive"
               : "session.composer.held",
           )

@@ -41,7 +41,7 @@ import {
   taskTerms,
   type UnopenedThreadTask,
 } from "./conversation-tasks.ts";
-import { messageOrigin } from "./message-origin.ts";
+import { type MessageIntake, messageOrigin } from "./message-origin.ts";
 import type {
   StartableTaskProposal,
   TaskProposalStore,
@@ -54,6 +54,7 @@ import {
   withDirectSources,
 } from "./source-sets.ts";
 import type { TaskProposalMessages } from "./task-proposal-expiry.ts";
+import type { AuthorStanding, CarriedAuthors } from "./text-authors.ts";
 import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
 
 /** A press of a proposal's [Start], as Slack sent it. */
@@ -273,6 +274,7 @@ export async function startTaskProposal(
     tasks: Pick<ConversationTaskStore, "dropUnopenedLink">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
     repositoriesOf: AgentRepositoriesOf;
+    carriedAuthors: CarriedAuthors;
     /** The handling table's view of the proposal's channel; null for none. */
     placeOf(
       proposal: StartableTaskProposal,
@@ -618,6 +620,37 @@ export async function startTaskProposal(
     thread_ts: workTs === openerTs ? null : workTs,
     permalink: null,
   };
+  // The press has no retry: authors Slack does not name now are unknown.
+  const standings = await deps
+    .carriedAuthors(proposal, sources)
+    .catch(() => []);
+  // The starting reply is the presser's, whom this press just judged.
+  const authors: Pick<MessageIntake, "written"> & {
+    standings: readonly AuthorStanding[];
+  } =
+    carried === undefined
+      ? { standings }
+      : {
+          written: [
+            {
+              place: {
+                teamId: thread.teamId,
+                channelId: thread.channelId,
+                ts: carried.ts,
+              },
+              writer: { kind: "slack_user", id: press.slackUserId },
+            },
+          ],
+          standings: [
+            ...standings,
+            {
+              kind: "slack_user",
+              teamId: thread.teamId,
+              id: press.slackUserId,
+              standing: judged.subject.surface.slack_user_kind ?? "unknown",
+            },
+          ],
+        };
   // The thread's session is another task of the same post's: this one goes
   // into it as a message, keyed by its proposal so a press again adds it once.
   if (sessionId !== null && proposal.siblingSessionId === sessionId) {
@@ -627,7 +660,7 @@ export async function startTaskProposal(
         body: { message, mode: "enqueue" },
         // No topic: the post is already the first task's input, and one
         // message is taken by one turn.
-        origin: messageOrigin(source, { sources }),
+        origin: messageOrigin(source, { sources, ...authors }),
       });
     } catch (error) {
       if (!(error instanceof SessionServiceError)) throw error;
@@ -677,6 +710,7 @@ export async function startTaskProposal(
           engagement: "proactive",
         },
         sources,
+        ...authors,
       }),
       task: taskTerms(message, proposal.draft),
     };
