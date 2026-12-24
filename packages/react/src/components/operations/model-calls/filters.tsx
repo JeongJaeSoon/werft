@@ -351,8 +351,8 @@ export interface CallToolsProps {
   readonly onFiltersToggle: () => void;
   /** A number is being looked for, whatever the filters are. */
   readonly byNumber: boolean;
-  /** Opens the one call the search box's number names. */
-  readonly onSearchEnter: () => void;
+  /** Opens the one call the number typed names. */
+  readonly onSearchEnter: (text: string) => void;
 }
 
 /** Over the list: the search, the quick picks, the order and what is picked. */
@@ -496,7 +496,7 @@ function CallSearch({
 }: {
   readonly text: string;
   readonly onTextChange: (text: string) => void;
-  readonly onEnter: () => void;
+  readonly onEnter: (text: string) => void;
 }) {
   const { m } = useCallsMessages();
   const [typed, setTyped] = useState(text);
@@ -526,7 +526,9 @@ function CallSearch({
       value={typed}
       onChange={(event) => setTyped(event.currentTarget.value)}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && !event.nativeEvent.isComposing) onEnter();
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          onEnter(typed.trim());
+        }
       }}
       wrapperClassName="max-w-none flex-1 basis-40 max-md:basis-full"
     />

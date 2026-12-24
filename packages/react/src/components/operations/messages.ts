@@ -46,7 +46,7 @@ export interface OperationsFormat {
   readonly clock: (iso: string, timeZone?: string) => string;
 }
 
-export type OperationsTab = "usage" | "now" | "tools" | "limits";
+export type OperationsTab = "usage" | "calls" | "now" | "tools" | "limits";
 
 export interface OperationsHeadMessages {
   readonly title: string;
@@ -549,6 +549,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tabs: "사용량 탭",
         tab: {
           usage: "비용",
+          calls: "모델 호출",
           now: "지금 도는 것",
           tools: "도구 활동",
           limits: "에이전트 예산",
@@ -753,6 +754,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tabs: "利用状況のタブ",
         tab: {
           usage: "費用",
+          calls: "モデル呼び出し",
           now: "現在の稼働",
           tools: "ツールの利用",
           limits: "エージェントの予算",
@@ -960,6 +962,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tabs: "Usage tabs",
         tab: {
           usage: "Cost",
+          calls: "Model calls",
           now: "Running now",
           tools: "Tool activity",
           limits: "Agent budgets",

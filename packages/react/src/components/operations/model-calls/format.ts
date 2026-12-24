@@ -5,7 +5,6 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const MONTHS_EN = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 
-const two = (value: number) => String(value).padStart(2, "0");
 const dayOf = (at: number) => Math.floor(at / DAY);
 
 /** Every time of the calls is UTC, as the usage screen's days are. */

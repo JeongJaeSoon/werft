@@ -72,6 +72,7 @@ export {
   type UsageTotalsMessages,
   type UsageTrendMessages,
 } from "./operations/messages.ts";
+export * from "./operations/model-calls/index.ts";
 export {
   OperationsHead,
   type OperationsHeadProps,

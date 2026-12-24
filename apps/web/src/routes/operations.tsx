@@ -421,12 +421,19 @@ function usageToolCallsQuery(
 
 const TAB_PATHS: Readonly<Record<OperationsTab, string>> = {
   usage: "/operations/usage",
+  calls: "/operations/model-calls",
   now: "/operations",
   tools: "/operations/tools",
   limits: "/operations/limits",
 };
 
-const TABS: readonly OperationsTab[] = ["usage", "now", "tools", "limits"];
+const TABS: readonly OperationsTab[] = [
+  "usage",
+  "calls",
+  "now",
+  "tools",
+  "limits",
+];
 
 function useCurrentTab() {
   const pathname = useRouterState({
