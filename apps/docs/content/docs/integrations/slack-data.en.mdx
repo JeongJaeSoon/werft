@@ -32,7 +32,7 @@ Werft does not train any AI model on messages it reads in Slack. Agents call mod
 | Engagement records | Location and kind (mention, reply, etc.) of messages the agent joined (no text) | Not deleted automatically |
 | Channels read | For each turn, the channel and its name, how it was read, the period, the number of messages, and why one was not read (no text) | Not deleted automatically. Deleted with the conversation records when an admin has them deleted |
 | Channels a session was started from | For each session, the IDs of the channels read (no names, no text) | Deleted with the session |
-| Slack's `action_token` | An encrypted copy of the value Slack sends with the event of a person's call | Deleted when that turn ends |
+| Slack's `action_token` | An encrypted copy of the value Slack sends with the event of a person's call. It is taken out of the event before the event is stored | Deleted when that turn ends |
 | Unanswered input copy | Encrypted input of a mention, DM, or [web one-to-one](/agents/dm) message abandoned after retries (no UI or API view) | Kept for 7 days after abandonment, then deleted; deleted immediately if removed in Slack |
 | Work requests and session records | Request text, agent replies, session events | When **Unused session cleanup** (off by default) is enabled, inactive sessions (30–3650 days) get a 7-day notice, are soft-deleted, and purged with workspace files 7 days later. Active or awaiting-input sessions are skipped |
 | Messages sent to Slack | Text to post and its location (channel, ts) | When the app is removed, the text of every message sent through that install, or meant to be, is deleted whatever its state, and the location stays. The text of an install whose app was not removed is kept as it is |

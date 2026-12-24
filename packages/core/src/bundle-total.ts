@@ -12,7 +12,9 @@
  */
 export const TOTAL_BYTES: Record<string, number> = {
   ".": 4608,
-  "./schemas": 113 * 1024,
+  // v0.6.18 grew the response schemas and their descriptions: 115,985 bytes,
+  // 273 over 113 KiB.
+  "./schemas": 113 * 1024 + 512,
   "./forms": 105 * 1024 + 512,
 };
 
