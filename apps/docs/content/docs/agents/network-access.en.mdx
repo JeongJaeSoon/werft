@@ -165,6 +165,14 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `websocket` | Asked for a connection upgrade such as websocket at an address Werft opens |
 | `tls_handshake_failed` | The tool did not finish TLS with Werft's certificate (it may not trust the certificate) |
 | `web_search_off` | A model call carried the web search tool while web search is off for the agent. The host is the model connection's |
+| `not_connected` | An API connection's address with no connection on |
+| `foreign_key` | A key slot of an API connection held a value Werft did not give this session |
+| `keyless` | The address opens only to requests carrying the key Werft gave |
+| `look_around` | No API connection key is used in a look-around run |
+| `two_connections` | One request carried the keys of two connections |
+| `place` | No key is used where guests or other organizations may take part |
+| `no_key` | No key is stored for the connection |
+| `key_unusable` | The stored key cannot be used |
 
 A `git_fetch` in `hints` means a POST whose path ends in `/git-upload-pack`, that is a git clone or fetch, was refused. Only this kind of hint is kept, not the path. The console shows "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs." with a link to [Open git fetch only](#git-fetch-only).
 

@@ -261,7 +261,7 @@ async function main(args: string[]) {
     files,
     workspaces(root),
     typecheckTargets(root),
-    () => discover(root, ["tests", "packages", "apps", "examples"]),
+    () => discover(root, ["tests", "packages", "apps"]),
     (file) => directImports(root, file),
   );
   if (picked.run === "stop") {
