@@ -30,6 +30,7 @@ import {
   TableTime,
   Text,
   Textarea,
+  Link as TextLink,
 } from "@werft-ai/ui";
 import { useId, useRef, useState } from "react";
 
@@ -54,6 +55,12 @@ const ENDED: ReadonlySet<SessionSummary["admission_state"]> = new Set([
   "closing",
   "closed",
 ]);
+
+const RESULT = {
+  closed: "members.frozen.result.closed",
+  merged: "members.frozen.result.merged",
+  open: "members.frozen.result.open",
+} as const;
 
 type Asking =
   | { readonly kind: "end"; readonly session: FrozenSession }
@@ -179,15 +186,15 @@ export function MemberFrozenScreen() {
                     {row.open_pull_requests.length === 0
                       ? "—"
                       : row.open_pull_requests.map((pull) => (
-                          <a
+                          <TextLink
                             key={pull.url}
-                            className="block underline"
+                            className="block"
                             href={pull.url}
                             target="_blank"
-                            rel="noreferrer"
+                            newTabLabel={t("members.frozen.newTab")}
                           >
                             {pullRequestName(pull)}
-                          </a>
+                          </TextLink>
                         ))}
                   </TableCell>
                   <TableCell
@@ -381,7 +388,7 @@ function ActDialog({
         <ul aria-live="polite">
           {results.map((pull) => (
             <li key={pull.number}>
-              #{pull.number} {t(`members.frozen.result.${pull.state}`)}
+              #{pull.number} {t(RESULT[pull.state])}
             </li>
           ))}
         </ul>

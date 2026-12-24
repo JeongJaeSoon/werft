@@ -77,7 +77,7 @@ describe("a disabled member's frozen sessions", () => {
     expect(table.textContent).toContain(SESSION);
     expect(table.textContent).toContain("얼림");
     expect(
-      within(table).getByRole("link", { name: "acme/app #7" }),
+      within(table).getByRole("link", { name: /^acme\/app #7.*새 탭/ }),
     ).toBeDefined();
     expect(
       within(table).queryByRole("button", {

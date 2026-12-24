@@ -352,6 +352,8 @@ export function agentServer({
       return json(200, { dm_enabled: dmEnabled });
     },
     [`GET ${path}/admins`]: () => json(200, { users: [], teams: [] }),
+    [`GET ${path}/departed-requester-sessions`]: () =>
+      json(200, { items: [], total: 0 }),
     [`PATCH ${path}`]: async (request: Request) => {
       const body = (await request.json()) as {
         name?: string;

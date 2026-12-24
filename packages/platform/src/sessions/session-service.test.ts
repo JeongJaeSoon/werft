@@ -459,9 +459,10 @@ const ROWS: Row[] = [
     "append",
     { outcome: "awaiting_takeover" },
     error(
-      "TAKEOVER_REQUIRED",
-      "The person who asked for this session has left; it takes no messages until an owner takes it over",
-      409,
+      "FORBIDDEN",
+      "The person who asked for this session is disabled; it takes no more input",
+      403,
+      { reason_code: "requester_inactive" },
     ),
   ],
   ["append", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
