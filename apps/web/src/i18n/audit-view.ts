@@ -75,6 +75,9 @@ export const auditViewKo = {
   "auditView.toolResult": "결과",
   "auditView.toolFailed": "결과 (오류)",
   "auditView.toolNotRun": "실행하지 않음",
+  "auditView.toolPersonal": "개인 연결로 받은 결과라 보이지 않습니다.",
+  "auditView.toolUnrecorded":
+    "어느 연결로 받은 결과인지 기록이 없어 보이지 않습니다.",
   "auditView.toolWithheld":
     "Slack에서 지운 지시의 턴이라 도구 이름만 보입니다.",
   "auditView.toolTruncated": "내용이 많아 뒤의 호출은 보이지 않습니다.",
@@ -168,6 +171,10 @@ export const auditViewEn = {
   "auditView.toolResult": "Result",
   "auditView.toolFailed": "Result (error)",
   "auditView.toolNotRun": "Did not run",
+  "auditView.toolPersonal":
+    "Not shown, because it came through a person's own connection.",
+  "auditView.toolUnrecorded":
+    "Not shown, because there is no record of which connection it came through.",
   "auditView.toolWithheld":
     "The instruction of this turn was deleted in Slack, so only tool names show.",
   "auditView.toolTruncated":
@@ -263,6 +270,9 @@ export const auditViewJa = {
   "auditView.toolResult": "結果",
   "auditView.toolFailed": "結果（エラー）",
   "auditView.toolNotRun": "実行されていません",
+  "auditView.toolPersonal": "個人の接続で受け取った結果のため表示されません。",
+  "auditView.toolUnrecorded":
+    "どの接続で受け取った結果か記録がないため表示されません。",
   "auditView.toolWithheld":
     "Slack で指示が削除されたターンのため、ツール名だけを表示します。",
   "auditView.toolTruncated": "内容が多いため、後の呼び出しは表示されません。",

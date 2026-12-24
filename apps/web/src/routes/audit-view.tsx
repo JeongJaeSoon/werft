@@ -663,7 +663,7 @@ function ToolBodies({
   readonly opened: Opened;
   readonly turnId: string;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const { client } = useWerft();
   const [asked, setAsked] = useState(false);
   const read = useQuery({
@@ -732,6 +732,26 @@ function ToolBodies({
                 <CodeBlock className="max-h-60 overflow-y-auto">
                   {call.result.text}
                 </CodeBlock>
+              </>
+            ) : null}
+            {call.result_withheld ? (
+              <>
+                <Text variant="meta">
+                  {t(
+                    call.result_withheld.is_error
+                      ? "auditView.toolFailed"
+                      : "auditView.toolResult",
+                  )}
+                  {" · "}
+                  {formatTimestamp(call.result_withheld.at, locale)}
+                </Text>
+                <Text>
+                  {t(
+                    call.result_withheld.reason === "personal_connection"
+                      ? "auditView.toolPersonal"
+                      : "auditView.toolUnrecorded",
+                  )}
+                </Text>
               </>
             ) : null}
           </div>

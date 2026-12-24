@@ -6280,7 +6280,37 @@
                       "type": "null"
                     }
                   ],
-                  "description": "Null when the turn's events hold no result for the call, and when `withheld` is true."
+                  "description": "Null when the turn's events hold no result for the call, and when `withheld` is true or `result_withheld` is there."
+                },
+                "result_withheld": {
+                  "description": "In place of a result an audit read is never sent: one a person's own MCP connection may have brought back (`personal_connection`), read again from a file the engine kept it in included, or one of an MCP call with no record of whose connection it used (`connection_not_recorded`).",
+                  "type": "object",
+                  "properties": {
+                    "reason": {
+                      "type": "string",
+                      "enum": [
+                        "personal_connection",
+                        "connection_not_recorded"
+                      ]
+                    },
+                    "is_error": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "reason",
+                    "is_error",
+                    "at"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [

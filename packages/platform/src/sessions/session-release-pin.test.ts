@@ -312,6 +312,7 @@ function setup(
       auditHiddenTitles: unreached,
       auditStoredTexts: unreached,
       auditToolCalls: unreached,
+      auditMcpAccounts: unreached,
       auditAnsweredInSlack: unreached,
       readEvents: unreached,
     },

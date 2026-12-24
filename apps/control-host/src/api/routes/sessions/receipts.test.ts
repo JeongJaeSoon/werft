@@ -87,6 +87,7 @@ function app(
       auditHiddenTitles: async () => null,
       auditStoredTexts: async () => new Map(),
       auditToolCalls: async () => new Map(),
+      auditMcpAccounts: async () => ({ tools: [], beforeOrIn: false }),
       auditAnsweredInSlack: async () => new Map(),
       readEvents: async () => null,
     },

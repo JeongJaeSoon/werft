@@ -40,6 +40,7 @@ import {
   type SessionSpend,
   sessionBudgetOf,
 } from "../limits/index.ts";
+import { withheldFromAudit } from "./audit-withheld-results.ts";
 import { budgetAccountAttention } from "./budget-account-attention.ts";
 import {
   keepsBudgetAmounts,
@@ -450,7 +451,8 @@ export function sessionReads(
     },
 
     // Read through the events the session screen is sent, so an audit read
-    // shows no more of a call than that screen does.
+    // shows no more of a call than that screen does, and less where a result
+    // is a person's own (`withheldFromAudit`).
     async auditReadToolCalls(
       actor: Caller,
       sessionId: string,
@@ -465,6 +467,9 @@ export function sessionReads(
         { ...actor, subject: { ...actor.subject, ...reason } },
         "session.audit_read",
         { kind: "session", id: sessionId, turn_id: sequence },
+      );
+      const withheldResult = withheldFromAudit(
+        await reader.auditMcpAccounts(actor.ownerId, sessionId, turnId),
       );
       const calls = new Map<string, AuditToolCallsResponse["calls"][number]>();
       let chars = 0;
@@ -499,6 +504,15 @@ export function sessionReads(
             const call = result && calls.get(result.tool_call_id);
             if (!result || !call) continue;
             const { tool_call_id: _, ...shown } = result;
+            const why = withheldResult(call, shown.text);
+            if (why !== null) {
+              call.result_withheld = {
+                reason: why,
+                is_error: shown.is_error,
+                at: frame.data.occurred_at,
+              };
+              continue;
+            }
             chars += shown.text.length;
             call.result = shown;
           }

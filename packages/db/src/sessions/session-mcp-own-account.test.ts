@@ -36,6 +36,8 @@ import { idOf, person } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { queuedSession } from "../testing/sessions.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
+import { auditReads } from "./audit-reads.ts";
+import { insertUnlinkedReceipt } from "./receipt-writes.ts";
 import { nextMcpTurn } from "./session-mcp-audience.ts";
 
 // Whose own MCP account a session's calls may use: its holder's, in a session
@@ -737,4 +739,55 @@ test("a call on the account is recorded under it while that connection stands", 
   });
   await setConnection(`user:${owner}`, { state: "none" });
   expect((await call(own.generation)).outcome).toBe("reconnected");
+});
+
+test("an audit read is told whose connection each of a turn's tools used, from the calls on record", async () => {
+  const { ownerId } = await state();
+  const accounts = (turnId: string, of = ownerId) =>
+    auditReads(db).auditMcpAccounts(of, sessionId, turnId);
+  const call = (
+    turnId: string,
+    tool: string,
+    connection_owner: string | undefined,
+    { server = "tracker", status = "accepted" } = {},
+  ) =>
+    insertUnlinkedReceipt(db, {
+      id: randomUUID(),
+      ownerId,
+      requestId: null,
+      operation: "call_mcp",
+      targetRef: { session_id: sessionId, turn_id: turnId, request_id: null },
+      status: status as "accepted",
+      result: { server_id: server, tool, connection_owner },
+      actor: null,
+    });
+  await turn(1, { ...asked(owner), endedAt: new Date() });
+  await turn(2, asked(owner));
+  await call("1", "read", "workspace");
+  await call("1", "read", "agent");
+  // Refused before a connection was chosen: nothing came back on one.
+  await call("1", "read", undefined, { status: "failed" });
+  await call("1", "open", undefined, { server: "github" });
+  expect(await accounts("1")).toEqual({
+    tools: [{ server: "tracker", tool: "read", account: "shared" }],
+    beforeOrIn: false,
+  });
+
+  await call("2", "read", "workspace");
+  await call("2", "read", "user");
+  await call("2", "old", undefined);
+  expect(await accounts("2")).toEqual({
+    tools: [
+      { server: "tracker", tool: "old", account: "unrecorded" },
+      { server: "tracker", tool: "read", account: "personal" },
+    ],
+    beforeOrIn: true,
+  });
+  expect(await accounts("2", randomUUID())).toEqual({
+    tools: [],
+    beforeOrIn: false,
+  });
+  // A later turn may read again what an earlier one had kept in a file.
+  await turn(3, asked(owner));
+  expect(await accounts("3")).toEqual({ tools: [], beforeOrIn: true });
 });

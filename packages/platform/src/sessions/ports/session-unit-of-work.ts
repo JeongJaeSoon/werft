@@ -394,6 +394,21 @@ export class InvalidCursorError extends Error {
   }
 }
 
+export type AuditMcpAccounts = {
+  /**
+   * The turn's tools on record, by server and the server's own name for the
+   * tool: `personal` once any call of it used a person's own connection,
+   * `unrecorded` once one that went out does not say whose it used.
+   */
+  tools: readonly {
+    server: string;
+    tool: string;
+    account: "shared" | "personal" | "unrecorded";
+  }[];
+  /** Whether any turn so far has a tool that is not `shared`. */
+  beforeOrIn: boolean;
+};
+
 export interface SessionReader {
   // Only the sessions visible to `viewer`.
   listSessions(
@@ -426,6 +441,13 @@ export interface SessionReader {
     sessionId: string,
     turnIds: readonly string[],
   ): Promise<ReadonlyMap<string, { name: string; count: number }[]>>;
+  // Whose connections the MCP calls of the session went out on, up to the end
+  // of the turn named.
+  auditMcpAccounts(
+    ownerId: string,
+    sessionId: string,
+    turnId: string,
+  ): Promise<AuditMcpAccounts>;
   // The stored instruction, end reason and answer of the turns named, by turn
   // id, also for a turn every other read shows without them.
   auditStoredTexts(

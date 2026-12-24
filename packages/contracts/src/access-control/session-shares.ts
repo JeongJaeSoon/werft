@@ -207,8 +207,19 @@ export const auditToolCallsResponseSchema = z
         }),
         result: toolResultSchema.omit({ tool_call_id: true }).nullable().meta({
           description:
-            "Null when the turn's events hold no result for the call, and when `withheld` is true.",
+            "Null when the turn's events hold no result for the call, and when `withheld` is true or `result_withheld` is there.",
         }),
+        result_withheld: z
+          .strictObject({
+            reason: z.enum(["personal_connection", "connection_not_recorded"]),
+            is_error: z.boolean().nullable(),
+            at: timestampSchema,
+          })
+          .optional()
+          .meta({
+            description:
+              "In place of a result an audit read is never sent: one a person's own MCP connection may have brought back (`personal_connection`), read again from a file the engine kept it in included, or one of an MCP call with no record of whose connection it used (`connection_not_recorded`).",
+          }),
       }),
     ),
     withheld: z.boolean().meta({

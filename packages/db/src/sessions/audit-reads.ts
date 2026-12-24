@@ -1,10 +1,12 @@
-import type { SessionReader } from "@werft-ai/platform";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { BUILTIN_MCP_SERVER_NAMES } from "@werft-ai/contracts";
+import type { AuditMcpAccounts, SessionReader } from "@werft-ai/platform";
+import { and, eq, gte, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import {
   events,
   pendingRequests,
+  receipts,
   sessionEventArchives,
   sessions,
   toolCallAudits,
@@ -213,6 +215,67 @@ async function auditToolCalls(
   return calls;
 }
 
+/** From the `call_mcp` receipts of the registered servers' calls. */
+async function auditMcpAccounts(
+  db: Database,
+  ownerId: string,
+  sessionId: string,
+  turnId: string,
+): Promise<AuditMcpAccounts> {
+  const owner = sql`${receipts.result} ->> 'connection_owner'`;
+  const personal = sql<boolean>`bool_or(${owner} = 'user') IS TRUE`;
+  // A refused call may name none: nothing was asked on anyone's.
+  const unrecorded = sql<boolean>`bool_or(${owner} IS NULL AND ${receipts.status} = 'accepted')`;
+  const sequence = sql<string | null>`${receipts.targetRef} ->> 'turn_id'`;
+  const server = sql<string>`${receipts.result} ->> 'server_id'`;
+  const tool = sql<string>`${receipts.result} ->> 'tool'`;
+  // receipts has no index on its session; the owner's, over the time the
+  // session ran up to the turn's end, keeps the read to those rows.
+  const rows = await db
+    .select({ sequence, server, tool, personal, unrecorded })
+    .from(turns)
+    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .innerJoin(
+      receipts,
+      and(
+        eq(receipts.ownerId, sessions.ownerId),
+        gte(receipts.createdAt, sessions.createdAt),
+        sql`${receipts.createdAt} <= coalesce(${turns.endedAt}, now()) + interval '1 minute'`,
+        eq(receipts.operation, "call_mcp"),
+        sql`${receipts.targetRef} ->> 'session_id' = ${sessionId}`,
+        sql`${tool} IS NOT NULL`,
+        notInArray(server, [...BUILTIN_MCP_SERVER_NAMES]),
+      ),
+    )
+    .where(
+      and(
+        eq(sessions.ownerId, ownerId),
+        eq(turns.sessionId, sessionId),
+        eq(turns.sequence, Number(turnId)),
+      ),
+    )
+    .groupBy(sequence, server, tool)
+    .orderBy(server, tool);
+  return {
+    tools: rows.flatMap((row) =>
+      row.sequence === turnId
+        ? [
+            {
+              server: row.server,
+              tool: row.tool,
+              account: row.personal
+                ? ("personal" as const)
+                : row.unrecorded
+                  ? ("unrecorded" as const)
+                  : ("shared" as const),
+            },
+          ]
+        : [],
+    ),
+    beforeOrIn: rows.some((row) => row.personal || row.unrecorded),
+  };
+}
+
 /** The session reader's reads that only an audit read makes. */
 export const auditReads = (
   db: Database,
@@ -221,8 +284,11 @@ export const auditReads = (
   | "auditHiddenTitles"
   | "auditStoredTexts"
   | "auditToolCalls"
+  | "auditMcpAccounts"
   | "auditAnsweredInSlack"
 > => ({
+  auditMcpAccounts: (ownerId, sessionId, turnId) =>
+    auditMcpAccounts(db, ownerId, sessionId, turnId),
   auditToolCalls: (ownerId, sessionId, turnIds) =>
     auditToolCalls(db, ownerId, sessionId, turnIds),
   auditAnsweredInSlack: (ownerId, sessionId, turnIds) =>
