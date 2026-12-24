@@ -504,6 +504,12 @@ describe("[보안] whether what was read in a channel may be told in a place now
     ["private", "in a DM", "member", "yes"],
     ["private", "in a DM", "not_member", "no"],
     ["private", "in a DM", "unconfirmed", "unknown"],
+    ["not joined now and public", "in another channel", null, "yes"],
+    ["not joined now and public", "in a DM", null, "yes"],
+    ["not joined now, kept as public", "in another channel", null, "unknown"],
+    ["not joined now, kept as public", "in a DM", null, "unknown"],
+    ["not joined now, kept as private", "in another channel", null, "unknown"],
+    ["not joined now, kept as private", "in a DM", null, "unknown"],
     ["not connected and public", "in another channel", null, "yes"],
     ["not connected and public", "in a DM", null, "yes"],
     ["not connected and not shown as public", "in a DM", null, "unknown"],
@@ -515,9 +521,10 @@ describe("[보안] whether what was read in a channel may be told in a place now
     ],
   ] as const)("one %s, told %s (%p): %s", async (kind, where, isIn, want) => {
     const s = setup();
-    s.channel.private = kind === "private";
+    s.channel.private = kind.endsWith("private");
+    s.channel.joined = !kind.startsWith("not joined");
     if (kind.startsWith("not connected")) s.state.channel = null;
-    if (kind === "not connected and public") {
+    if (kind.startsWith("not") && kind.endsWith(" and public")) {
       s.state.unjoined = { sharing: "external" };
     }
     const asked: string[] = [];

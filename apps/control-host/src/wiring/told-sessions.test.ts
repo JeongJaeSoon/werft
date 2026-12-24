@@ -40,10 +40,12 @@ let client: PGlite;
 let db: Database;
 /**
  * Slack as it stands: who is in each channel, whether it answers, and whether
- * the channel is shared, null while it does not say.
+ * the channel is shared, null while it does not say. `shows` is what it says a
+ * channel asked about is, absent while it does not say.
  */
 let slack: {
   in: Record<string, string[]>;
+  shows: Record<string, "public" | "private">;
   up: boolean;
   shared: boolean | null;
 };
@@ -55,6 +57,7 @@ beforeEach(async () => {
   db = drizzle(client, { schema }) as unknown as Database;
   slack = {
     in: { [HERE]: ["U0PERSON", "U0MATE"], C0PRIV: ["U0PERSON"] },
+    shows: {},
     up: true,
     shared: false,
   };
@@ -288,8 +291,10 @@ const wired = () => ({
     calls.push(method);
     if (!slack.up) return new Response(null, { status: 503 });
     const channel = new URLSearchParams(String(init?.body)).get("channel");
+    const shown = slack.shows[channel ?? ""];
     return Response.json({
       ok: true,
+      ...(shown && { channel: { is_private: shown === "private" } }),
       members:
         method === "users.list" ? PEOPLE : (slack.in[channel ?? ""] ?? []),
     });
@@ -506,6 +511,47 @@ describe("[보안] a session told of another channel, in its thread", () => {
     slack.shared = false;
     expect(await later()).toEqual(["waits"]);
   });
+
+  test("one told of its own channel and of another is held to both", async () => {
+    const at = await work([HERE, "C0PUB"]);
+    await line(at, "members alone");
+    expect(await pass()).toEqual(["members alone"]);
+    await membersNow(HERE, ["U0PERSON", "U0GUEST"]);
+    await line(at, "a guest too");
+    expect(await pass()).toEqual([ON_WEB]);
+    expect(await errors(at)).toContainEqual(WITHHELD);
+
+    await membersNow(HERE, ["U0PERSON", "U0MATE"]);
+    const both = await work([HERE, "C0PRIV"]);
+    await line(both, "of a private channel");
+    expect(await pass()).toEqual([ON_WEB]);
+  });
+
+  test("one told of a channel the agent is not in now waits until Slack shows that one as public", async () => {
+    for (const away of [
+      "UPDATE surface_bindings SET membership = 'awaiting_invite' WHERE external_surface_id = 'C0PUB'",
+      "UPDATE surface_bindings SET membership = 'join_failed' WHERE external_surface_id = 'C0PUB'",
+      "UPDATE surface_bindings SET status = 'gone' WHERE external_surface_id = 'C0PUB'",
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id, channel_state)
+       VALUES (gen_random_uuid(), '${WORKSPACE}', '${AGENT}', 'channel', 'T0TOLD', 'C0PUB', 'archived')`,
+      "UPDATE conversations SET channel_state = 'deleted' WHERE channel_id = 'C0PUB'",
+    ]) {
+      await client.exec(
+        `UPDATE surface_bindings SET membership = 'joined', status = 'ready'; ${away}`,
+      );
+      for (const channel of [HERE, DM]) {
+        await clear();
+        slack.shows = {};
+        const at = await work(["C0PUB"], channel);
+        await line(at, "held");
+        expect(await pass()).toEqual([]);
+        slack.shows = { C0PUB: "private" };
+        expect(await later()).toEqual([]);
+        slack.shows = { C0PUB: "public" };
+        expect(await later()).toEqual(["held"]);
+      }
+    }
+  }, 30_000);
 
   test("one told of a private channel says nothing anywhere but there", async () => {
     const at = await work(["C0PUB", "C0PRIV"]);

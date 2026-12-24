@@ -340,7 +340,8 @@ export function createChannelReadGate(deps: {
           channelId,
           viewer: null,
         });
-        if (channel === null) {
+        // The stored kind counts only for a channel the agent is in now.
+        if (!channel?.joined) {
           const found = await deps.audience.publicChannel({ ...to, channelId });
           return found === null ? "unknown" : "yes";
         }
