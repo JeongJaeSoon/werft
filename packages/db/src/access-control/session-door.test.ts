@@ -595,7 +595,7 @@ describe("a session passes the door of where it was asked for, then its share", 
   test("the sessions a count takes, the viewer's agents looked up once, are those a list takes asking of each: for every viewer, some sessions cleaned up", async () => {
     const both = randomUUID();
     const undo = new Error("undo");
-    const present = [conversation.private];
+    const present = [conversation.private, conversation.public];
     await db
       .transaction(async (rolledBack) => {
         const tx = rolledBack as unknown as Database;
@@ -608,14 +608,12 @@ describe("a session passes the door of where it was asked for, then its share", 
           .insert(schema.memberships)
           .values({ workspaceId: ws, userId: both, role: "member" });
         for (const teamId of [teams.managing, teams.usage]) {
-          await tx
-            .insert(schema.memberTeamMembers)
-            .values({
-              id: randomUUID(),
-              workspaceId: ws,
-              teamId,
-              userId: both,
-            });
+          await tx.insert(schema.memberTeamMembers).values({
+            id: randomUUID(),
+            workspaceId: ws,
+            teamId,
+            userId: both,
+          });
         }
         const cleaned = [
           "console/workspace",
