@@ -296,6 +296,9 @@ export function createConversationTurnRunner(deps: {
               decisionOnly.has(permitKey) && !decides.has(tool)
                 ? DECISION_TOOLS_ONLY
                 : null,
+            // Accepted by the control host: nothing is left for the model to
+            // say. One it refused leaves none here, and the model decides again.
+            endsTurn: () => deps.tools.decision(permitKey) !== undefined,
           })
           .start({
             config: {

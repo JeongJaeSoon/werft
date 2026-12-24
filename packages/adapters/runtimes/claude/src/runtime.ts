@@ -436,6 +436,7 @@ export function buildSdkOptions(
     ) {
       hooks.wakeupScheduled?.(input.tool_use_id, input.tool_response);
     }
+    if (hooks.endsTurn?.() === true) return { continue: false };
     const note = notes.get(input.tool_use_id);
     notes.delete(input.tool_use_id);
     const preflight =

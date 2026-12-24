@@ -645,6 +645,7 @@ describe("createConversationTurnRunner", () => {
       // Where its session sees the engine exit, before the directory goes.
       processObserver: expect.any(EngineProcesses),
       precheckTool: expect.any(Function),
+      endsTurn: expect.any(Function),
     });
     expect(seen.start?.config).toEqual({
       mode: "new",
