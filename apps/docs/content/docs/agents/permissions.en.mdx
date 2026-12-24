@@ -272,7 +272,7 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 
 The tools of the built-in `github` server are refused for the same reasons (`forbidden`, `details.reason_code`). `list_repositories` and `attach_repository`, which list and attach an allowed repository, and clone, fetch and LFS work as usual.
 
-When someone without the limit asks next, a new worker takes that turn and the earlier limit does not carry over. Background work the earlier turn left ends, and the conversation says so in one line. If the working folder cannot be saved, the worker stays and the limit lasts until the next turn.
+When someone these refusals do not apply to asks next, a new worker takes that turn and starts without them. Background work the earlier turn left ends, and the conversation says so in one line. If the working folder cannot be saved, the worker stays and keeps refusing until the next turn.
 
 When a server the workspace registered rejects the connected credential with a 401 (expired, revoked, and so on), the egress proxy does not pass the server's body or headers to the session and answers only `401 mcp_server_unauthorized`. As with the refusals above, the Claude engine reports that the server's tools cannot be found. A workspace admin reconnecting the server clears it. The built-in servers (`werft`, `github`) are not covered by this note.
 
