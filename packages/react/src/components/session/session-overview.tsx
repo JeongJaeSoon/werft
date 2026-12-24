@@ -19,15 +19,21 @@ import {
   GridTableHeader,
   GridTableRow,
   SlackMark,
+  type StatusDotStatus,
   TableTime,
   Text,
   type TimestampLocale,
 } from "@werft-ai/ui";
 import { Globe, SquareTerminal } from "lucide-react";
 import type { JSX, ReactNode } from "react";
+import {
+  type SessionStateName,
+  sessionStateName,
+  stateSaysAdmission,
+  statusDot,
+} from "../status/vocabulary.ts";
 import { type SessionRowLink, SessionRowOpener } from "./session-row.tsx";
 import {
-  isSessionCutOff,
   type SessionWaitLabel,
   useShownWait,
 } from "./session-status-label.tsx";
@@ -134,7 +140,7 @@ export function SessionOverviewTable({
 }
 
 export interface SessionOverviewRowMessages {
-  readonly status: (status: SessionStatus) => string;
+  readonly status: (status: SessionStateName) => string;
   /**
    * Beside the status of a session whose admission says more than it, e.g.
    * "복구 필요"; the row has no admission column of its own.
@@ -144,8 +150,6 @@ export interface SessionOverviewRowMessages {
   readonly statusAxis: string;
   /** Read in place of the status once the session has waited long. */
   readonly wait?: SessionWaitLabel | undefined;
-  /** In place of the status of an idle session cut off mid-turn: "중단됨". */
-  readonly cutOff?: string | undefined;
   /** Names the channel icon: "Slack", "웹 콘솔", "API". */
   readonly channel: (channel: SurfaceKind) => string;
   /** The duration of a session still at work: "끝나지 않음". */
@@ -196,15 +200,14 @@ export function sessionReminderOf(
   return sessionWakeupSchema.safeParse(session.wakeup).data ?? null;
 }
 
-/** A session's status as a pill; there is no "done" status to draw green. */
-const STATUS_VARIANT = {
-  queued: "gray",
-  running: "blue",
-  needs_input: "amber",
+/** A session's state as a pill, in its dot's colour. */
+const DOT_VARIANT = {
+  wait: "amber",
+  run: "blue",
   idle: "gray",
+  done: "gray",
   failed: "red",
-  stopped: "gray",
-} as const satisfies Record<SessionStatus, BadgeProps["variant"]>;
+} as const satisfies Record<StatusDotStatus, BadgeProps["variant"]>;
 
 /** Statuses whose session is still at work, so it has no duration yet. */
 const AT_WORK: ReadonlySet<SessionStatus> = new Set([
@@ -264,11 +267,13 @@ export function SessionOverviewRow({
   const name = session.title ?? withheld ?? session.id;
   const shownWait = useShownWait(session);
   const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
-  const admission = QUIET_ADMISSION_STATES.includes(session.admission_state)
-    ? null
-    : session.admission_state;
+  const state = sessionStateName(session);
+  const admission =
+    stateSaysAdmission(session) ||
+    QUIET_ADMISSION_STATES.includes(session.admission_state)
+      ? null
+      : session.admission_state;
   const atWork = AT_WORK.has(session.status);
-  const cutOff = messages.cutOff !== undefined && isSessionCutOff(session);
   // A session at work is "not finished"; otherwise its finished turns' run
   // time, so idle, paused and answer-waiting time between turns is not counted.
   const duration = atWork
@@ -344,10 +349,8 @@ export function SessionOverviewRow({
       </GridTableCell>
       <GridTableCell className="flex-wrap gap-1">
         <span className="sr-only">{messages.statusAxis}: </span>
-        <Badge variant={STATUS_VARIANT[cutOff ? "failed" : session.status]}>
-          {cutOff && messages.cutOff
-            ? messages.cutOff
-            : (waitWords ?? messages.status(session.status))}
+        <Badge variant={DOT_VARIANT[statusDot("session", state)]}>
+          {waitWords ?? messages.status(state)}
         </Badge>
         {admission ? (
           <Badge variant={admission === "recovery_required" ? "red" : "gray"}>

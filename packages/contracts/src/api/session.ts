@@ -12,6 +12,7 @@ import {
 } from "../domain/budget.ts";
 import { conversationIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
+import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
 import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../shared/agent-card.ts";
 import {
@@ -570,6 +571,14 @@ export const sessionSummarySchema = z.object({
       description:
         "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it or it was deleted, and null for other sessions. Older servers may omit this field.",
     }),
+  // Beside `routine_source`, whose strict shape an older web refuses to widen.
+  routine_schedule: z
+    .object({ schedule: routineScheduleSchema, time_zone: z.string().min(1) })
+    .optional()
+    .meta({
+      description:
+        "When the routine that opened the session runs, in its own time zone. Present only when `routine_source` names the routine, and absent from a server older than the field.",
+    }),
   routine_deleted: z.boolean().optional().meta({
     description:
       "True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise.",
@@ -643,6 +652,10 @@ export const sessionSummarySchema = z.object({
   revision: revisionSchema,
   admission_state: admissionStateSchema,
   status: sessionStatusSchema.meta({ description: NEEDS_INPUT_PROJECTION }),
+  awaiting: z.array(z.enum(PENDING_REQUEST_KIND_VALUES)).optional().meta({
+    description:
+      "While `status` is `needs_input`, the kinds of request it waits on: `permission`, `question` or both. Empty otherwise. Absent from a server older than the field.",
+  }),
   // Optional, so a summary from an older server parses; the detail carries
   // the whole wait.
   input_wait: inputWaitSchema.pick({ state: true }).nullable().optional().meta({
@@ -702,6 +715,10 @@ export const sessionSummarySchema = z.object({
     description:
       "True when the session's last turn was cut off partway and no turn follows it yet, the platform's own run of it again included: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`), or a server shutdown stopped it (`worker_drained`) after repeated shutdowns had let no tool finish, so the session waits for a person (its stream says `turn_drain_held`). A shutdown stop that a new turn carries on is not one. The session goes on from its last checkpoint with its next input or, for every case but the shutdown one, `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
   }),
+  closed_unfinished: z.boolean().optional().meta({
+    description:
+      "True on a `closed` session whose task its own rules closed (its pull requests or its time rules) when it had failed or waited on a recovery decision: `status` reads `stopped` all the same, and `?status=` and the counts take it as that. The console shows it as failed rather than finished. False for any other session, one a person closed included, and for one closed before the server kept this. Absent from a server older than the field.",
+  }),
   wakeup: sessionWakeupSchema.nullable().optional().meta({
     description:
       "A wakeup the session's agent set for itself to check back later, read from its latest worker. `next`: one is still set and that worker is running; `at` is the earliest still set. `paused`: one went without running: that worker ended with it still set (`at` is the earliest such), or the worker said it dropped one (when the session goes idle, a person stopped its turn, its budget ran out, …) and no turn started since (`at` is the one dropped). Sending the session a message goes on from there; a wakeup is not carried to a new worker. Null when none is set or was dropped, for a closed session, and once those records were archived. Absent from a server older than the field.",
@@ -715,6 +732,10 @@ export const sessionSummarySchema = z.object({
       description:
         "When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
     }),
+  pause_reason: pauseReasonSchema.nullable().optional().meta({
+    description:
+      "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when an admin emergency-stopped its agent, or its agent in its Slack channel (it resumes only once the agent, or the channel, is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
+  }),
   parent_conversation_id: conversationIdSchema.nullable().optional().meta({
     description:
       "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
@@ -834,10 +855,6 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   input_wait: inputWaitSchema.nullable().optional().meta({
     description:
       "The requests the session waits on and the stage of that wait; null when it waits on none. `waiting`, `parking` and `parked` read the requests GET /v1/sessions/{id}/pending-requests lists; `expired` reads the parked turn's requests after the last one expired. Absent from a server older than the field.",
-  }),
-  pause_reason: pauseReasonSchema.nullable().optional().meta({
-    description:
-      "Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field.",
   }),
   emergency_stop_binding_id: surfaceBindingIdSchema.nullable().optional().meta({
     description:

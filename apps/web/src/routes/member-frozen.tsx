@@ -7,6 +7,7 @@ import type {
   ListFrozenSessionsResponse,
   SessionSummary,
 } from "@werft-ai/contracts";
+import { ENDED_ADMISSION_STATES } from "@werft-ai/core";
 import { useAdminTerminateSession, useWerft } from "@werft-ai/react";
 import {
   Button,
@@ -49,13 +50,6 @@ import { errorKey, useI18n } from "../i18n/i18n.tsx";
 // The contract's; the web takes contracts as types only.
 const REASON_MAX = 1000;
 const LIST_MAX = 200;
-/** contracts ENDED_ADMISSION_STATES. */
-const ENDED: ReadonlySet<SessionSummary["admission_state"]> = new Set([
-  "stopping",
-  "stopped",
-  "closing",
-  "closed",
-]);
 
 const RESULT = {
   closed: "members.frozen.result.closed",
@@ -171,7 +165,7 @@ export function MemberFrozenScreen() {
                     variant="nowrap"
                     className={PHONE_LINE}
                   >
-                    {ENDED.has(row.admission_state) ? (
+                    {ENDED_ADMISSION_STATES.includes(row.admission_state) ? (
                       <StatusText status="done">
                         {t("members.frozen.ended")}
                       </StatusText>
@@ -209,7 +203,9 @@ export function MemberFrozenScreen() {
                     variant="actions"
                     className={`${PHONE_LINE} max-md:text-left`}
                   >
-                    {ENDED.has(row.admission_state) ? null : (
+                    {ENDED_ADMISSION_STATES.includes(
+                      row.admission_state,
+                    ) ? null : (
                       <RowAction
                         variant="danger"
                         aria-label={t("members.frozen.endFor", {

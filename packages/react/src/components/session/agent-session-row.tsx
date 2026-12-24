@@ -1,8 +1,4 @@
-import type {
-  AdmissionState,
-  SessionStatus,
-  SessionSummary,
-} from "@werft-ai/contracts";
+import type { AdmissionState, SessionSummary } from "@werft-ai/contracts";
 import {
   Code,
   formatSettingLabel,
@@ -14,10 +10,13 @@ import {
 import type { JSX, ReactNode } from "react";
 
 import { StatusLabel } from "../status/status-label.tsx";
+import {
+  type SessionStateName,
+  sessionStateName,
+} from "../status/vocabulary.ts";
 import { shortSessionId } from "./session-overview.tsx";
 import { type SessionRowLink, SessionRowOpener } from "./session-row.tsx";
 import {
-  isSessionCutOff,
   SessionStatusLabel,
   type SessionWaitLabel,
 } from "./session-status-label.tsx";
@@ -27,9 +26,7 @@ export interface AgentSessionRowMessages {
   readonly open: (name: string) => string;
   /** In place of a title its source took away. */
   readonly titleDeleted: string;
-  readonly status: (status: SessionStatus) => string;
-  /** In place of the status of a session cut off mid-turn. */
-  readonly cutOff: string;
+  readonly status: (status: SessionStateName) => string;
   readonly wait: SessionWaitLabel;
   readonly statusAxis: string;
   readonly admission: (state: AdmissionState) => string;
@@ -60,7 +57,7 @@ export function AgentSessionRow({
   const shortId = shortSessionId(session.id);
   const title =
     session.title ?? (session.title_deleted_at ? messages.titleDeleted : null);
-  const cutOff = isSessionCutOff(session);
+  const state = sessionStateName(session);
   // Named by when it was saved; an older server without the label names it
   // by nothing a person reads.
   const release = !session.agent
@@ -87,8 +84,8 @@ export function AgentSessionRow({
       </GridTableCell>
       <GridTableCell>
         <SessionStatusLabel
-          status={cutOff ? "failed" : session.status}
-          label={cutOff ? messages.cutOff : messages.status(session.status)}
+          status={state}
+          label={messages.status(state)}
           wait={session}
           waitLabel={messages.wait}
           axisLabel={messages.statusAxis}

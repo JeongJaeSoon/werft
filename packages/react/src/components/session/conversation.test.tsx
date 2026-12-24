@@ -276,6 +276,91 @@ describe("Composer", () => {
     expect(button.disabled).toBe(true);
   });
 
+  describe("while work runs", () => {
+    const stopWith = (pending = false) => ({
+      label: "Stop",
+      pending,
+      onStop: mock(() => {}),
+    });
+
+    test("the button stops an empty field's work, and sends once something is typed", async () => {
+      const user = await setupUser();
+      const stop = stopWith();
+      const onSend = mock((_text: string) => Promise.resolve());
+      const { getByRole, getByLabelText, queryByRole } = render(
+        <Composer messages={COMPOSER} onSend={onSend} stop={stop} />,
+      );
+      await user.click(getByRole("button", { name: "Stop" }));
+      expect(stop.onStop).toHaveBeenCalledTimes(1);
+      expect(onSend).toHaveBeenCalledTimes(0);
+
+      await user.type(getByLabelText("Message"), "wait");
+      expect(queryByRole("button", { name: "Stop" })).toBeNull();
+      await user.click(getByRole("button", { name: "Send" }));
+      expect(onSend).toHaveBeenCalledWith("wait");
+      expect(stop.onStop).toHaveBeenCalledTimes(1);
+      // The field cleared, so the button is the stop again.
+      await waitFor(() =>
+        expect(queryByRole("button", { name: "Stop" }) === null).toBe(false),
+      );
+    });
+
+    test("Enter in an empty field neither stops nor sends", async () => {
+      const user = await setupUser();
+      const stop = stopWith();
+      const onSend = mock(() => {});
+      const { getByLabelText } = render(
+        <Composer messages={COMPOSER} onSend={onSend} stop={stop} />,
+      );
+      await user.type(getByLabelText("Message"), "{Enter}");
+      expect(stop.onStop).toHaveBeenCalledTimes(0);
+      expect(onSend).toHaveBeenCalledTimes(0);
+    });
+
+    test("a field that takes no messages can still stop the work", async () => {
+      const user = await setupUser();
+      const stop = stopWith();
+      const { getByRole } = render(
+        <Composer
+          messages={COMPOSER}
+          onSend={() => {}}
+          stop={stop}
+          disabled
+          disabledReason="Held"
+        />,
+      );
+      await user.click(getByRole("button", { name: "Stop" }));
+      expect(stop.onStop).toHaveBeenCalledTimes(1);
+    });
+
+    test("a stop on its way is not sent again, and keeps the keyboard", async () => {
+      const user = await setupUser();
+      const stop = stopWith(true);
+      const { getByRole } = render(
+        <Composer messages={COMPOSER} onSend={() => {}} stop={stop} />,
+      );
+      const button = getByRole("button", { name: "Stop" });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      await user.tab();
+      await user.tab();
+      expect(document.activeElement === button).toBe(true);
+      await user.keyboard("{Enter}");
+      expect(stop.onStop).toHaveBeenCalledTimes(0);
+    });
+
+    test("the keyboard moves to the field when the work ends under the button", async () => {
+      const user = await setupUser();
+      const composer = (stop?: ReturnType<typeof stopWith>) => (
+        <Composer messages={COMPOSER} onSend={() => {}} stop={stop} />
+      );
+      const { getByLabelText, rerender } = render(composer(stopWith()));
+      await user.tab();
+      await user.tab();
+      rerender(composer());
+      expect(document.activeElement === getByLabelText("Message")).toBe(true);
+    });
+  });
+
   test("입력 상자·입력란·보내기 단추는 시안의 크기와 색 class를 갖는다", () => {
     const { getByRole, getByLabelText } = render(
       <Composer messages={COMPOSER} onSend={() => {}} />,

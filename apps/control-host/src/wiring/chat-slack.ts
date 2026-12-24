@@ -14,6 +14,7 @@ export {
   createSlackAudience,
   createSlackAudienceCache,
   createSlackBotApi,
+  createSlackBotNames,
   createSlackChannelConversionHandler,
   createSlackChannelGuests,
   createSlackChannelJoiner,
