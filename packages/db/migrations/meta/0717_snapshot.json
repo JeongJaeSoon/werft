@@ -1,6 +1,6 @@
 {
-  "id": "d307d394-1613-428d-8edb-540825c19638",
-  "prevId": "4e4da26b-48a7-4c80-b090-df8a6571c3a0",
+  "id": "e93e4cf4-cdb2-4765-b934-11c268e7c03a",
+  "prevId": "a3581f30-15ca-4408-8121-56e1930c6fb4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11783,6 +11783,27 @@
           ],
           "isUnique": false,
           "where": "\"egress_requests\".\"key_subject\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "egress_requests_workspace_idx": {
+          "name": "egress_requests_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "allowed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -27325,6 +27346,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "connection_reason": {
+          "name": "connection_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -27434,6 +27461,10 @@
         "egress_denials_host_check": {
           "name": "egress_denials_host_check",
           "value": "char_length(\"egress_denials\".\"host\") <= 253"
+        },
+        "egress_denials_connection_reason_check": {
+          "name": "egress_denials_connection_reason_check",
+          "value": "\"egress_denials\".\"connection_reason\" IS NULL OR (\"egress_denials\".\"reason\" IS NULL AND \"egress_denials\".\"connection_reason\" IN ('not_connected', 'foreign_key', 'keyless', 'look_around', 'two_connections', 'place', 'no_key', 'key_unusable', 'github_read_only', 'github_unavailable', 'access_lost', 'budget_spent'))"
         }
       },
       "isRLSEnabled": false

@@ -292,6 +292,10 @@ export const egressRequests = pgTable(
       "egress_requests_identity_check",
       sql`${table.identity} IS NULL OR (${table.identity} = 'github_app' AND ${table.connectionId} IS NULL)`,
     ),
+    index("egress_requests_workspace_idx").on(
+      table.workspaceId,
+      table.allowedAt,
+    ),
     index("egress_requests_agent_idx").on(
       table.workspaceId,
       table.agentId,

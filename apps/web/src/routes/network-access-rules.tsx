@@ -1,5 +1,6 @@
 import type { ApiError } from "@werft-ai/client";
 import type {
+  EgressDenialReason,
   EgressDenialSummary,
   EgressDestination,
   EgressEntryMethod,
@@ -381,7 +382,19 @@ const REASONS = {
   websocket: "networkAccess.denied.reason.websocket",
   tls_handshake_failed: "networkAccess.denied.reason.tls_handshake_failed",
   web_search_off: "networkAccess.denied.reason.web_search_off",
-} as const satisfies Record<string, MessageKey>;
+  not_connected: "networkAccess.denied.reason.not_connected",
+  foreign_key: "networkAccess.denied.reason.foreign_key",
+  keyless: "networkAccess.denied.reason.keyless",
+  look_around: "networkAccess.denied.reason.look_around",
+  two_connections: "networkAccess.denied.reason.two_connections",
+  place: "networkAccess.denied.reason.place",
+  no_key: "networkAccess.denied.reason.no_key",
+  key_unusable: "networkAccess.denied.reason.key_unusable",
+  github_read_only: "networkAccess.denied.reason.github_read_only",
+  github_unavailable: "networkAccess.denied.reason.github_unavailable",
+  access_lost: "networkAccess.denied.reason.access_lost",
+  budget_spent: "networkAccess.denied.reason.budget_spent",
+} as const satisfies Record<EgressDenialReason, MessageKey>;
 
 /** A reason from a newer server shows as sent. */
 const reasonText = (t: Translate, reason: string) =>

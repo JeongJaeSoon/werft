@@ -38,6 +38,8 @@ const NO_BODY: EchoBody = { framed: 0, runs: [] };
  * that could begin a key in either reading, and none of a match is ever
  * handed on.
  */
+export const ECHOED_KEY = "response echoed a key";
+
 export function createEchoGuard(secrets: readonly string[]) {
   const needles = secrets.map((secret) => Buffer.from(secret, "utf8"));
   const longest = Math.max(...needles.map((needle) => needle.byteLength));
@@ -71,7 +73,7 @@ export function createEchoGuard(secrets: readonly string[]) {
         places = places.slice(Math.max(0, places.length - longest + 1));
       }
       seen += bytes.byteLength;
-      if (wire.found || body.found) return { error: "response echoed a key" };
+      if (wire.found || body.found) return { error: ECHOED_KEY };
       const all = Buffer.concat([held, bytes]);
       const fromBody =
         body.pending === 0 ? seen : (places[places.length - body.pending] ?? 0);

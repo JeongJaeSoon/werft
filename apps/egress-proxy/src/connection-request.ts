@@ -66,8 +66,12 @@ export type ConnectionQuestion = {
 };
 
 export type ConnectionAnswer =
-  /** `secrets` are the key values the head now carries. */
-  { kind: "send"; head: string; secrets: string[] } | UnlistedReply;
+  /**
+   * `secrets` are the key values the head now carries; `requestId` names the
+   * row the request's end is filled into, absent from an older API.
+   */
+  | { kind: "send"; head: string; secrets: string[]; requestId?: string }
+  | UnlistedReply;
 
 export type ConnectionRequests = (
   question: ConnectionQuestion,
@@ -136,7 +140,12 @@ export function createConnectionRequests(options: {
         before === undefined ? field.value : `${before}, ${field.value}`;
     }
     const where = { host, port };
-    let body: { decision?: unknown; reason?: unknown; headers?: unknown };
+    let body: {
+      decision?: unknown;
+      reason?: unknown;
+      headers?: unknown;
+      request_id?: unknown;
+    };
     try {
       const response = await fetch(url, {
         method: "POST",
@@ -206,6 +215,9 @@ export function createConnectionRequests(options: {
       kind: "send",
       head: `${lines.join("\r\n")}\r\n\r\n`,
       secrets: [...new Set(secrets)],
+      ...(typeof body.request_id === "string"
+        ? { requestId: body.request_id }
+        : {}),
     };
   };
 }

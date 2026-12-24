@@ -99,9 +99,25 @@ export type ApiConnectionRequestStore = {
     host: string;
     port: number;
   }): Promise<boolean>;
-  /** Throws when the row cannot be written. */
-  record(row: ApiConnectionRequestRecord): Promise<void>;
+  /** The row's id. Throws when the row cannot be written. */
+  record(row: ApiConnectionRequestRecord): Promise<string>;
+  /** Keeps a refusal on the session's list of refused destinations. */
+  refused(
+    caller: ApiConnectionCaller,
+    refusal: {
+      host: string;
+      port: number;
+      method: string;
+      /** Left out for an address no allowed address covers. */
+      reason: ApiConnectionDenialReason | undefined;
+    },
+  ): Promise<void>;
 };
+
+/** A refusal as the list names it: `blocked` is the lists' own word. */
+export type ApiConnectionDenialReason =
+  | Exclude<ApiConnectionRefusal, "stale">
+  | "blocked";
 
 export type ApiConnectionRefusal =
   | "stale"
@@ -150,7 +166,8 @@ const onlyReads = (methods: readonly string[], path: string): boolean =>
   (methods.every((method) => method === "POST") && path === "/graphql");
 
 export type ApiConnectionAnswer =
-  | { decision: "allow"; headers: Record<string, string> }
+  /** `request_id` names the row the proxy tells the request's end for. */
+  | { decision: "allow"; headers: Record<string, string>; request_id: string }
   | { decision: "deny"; reason: ApiConnectionRefusal };
 
 type Question = {
@@ -166,6 +183,13 @@ type Question = {
   /** The values of the headers a connection to the address names. */
   headers: Record<string, string>;
 };
+
+/** Refuses the caller's request, and keeps the refusal on its session's list. */
+type Refuse = (
+  reason: Exclude<ApiConnectionRefusal, "stale">,
+  /** The list's word for it, where the proxy's answer says it otherwise. */
+  kept?: { reason: ApiConnectionDenialReason | undefined },
+) => Promise<ApiConnectionAnswer>;
 
 /**
  * Whether a request may carry a key: not where another organization or a guest
@@ -210,6 +234,8 @@ export function createApiConnectionRequestService(deps: {
   }) => Promise<string>;
   /** Absent where the installation has no GitHub gate. */
   github?: SessionGitHubIdentity;
+  /** A refusal that could not be kept; the request is refused all the same. */
+  refusalNotKept: (error: unknown) => void;
 }) {
   const deny = (reason: ApiConnectionRefusal): ApiConnectionAnswer => ({
     decision: "deny",
@@ -244,21 +270,22 @@ export function createApiConnectionRequestService(deps: {
     github: SessionGitHubIdentity,
     caller: ApiConnectionCaller,
     { host, port, methods, path, recordedPath, headers }: Question,
+    refuse: Refuse,
   ): Promise<ApiConnectionAnswer> {
     const { workspaceId, agentId, sessionId } = caller;
     if (await deps.store.blocked({ workspaceId, agentId, host, port })) {
-      return deny("not_connected");
+      return refuse("not_connected", { reason: "blocked" });
     }
     const standIn = githubStandIn(deps.secretKey(), sessionId);
     const sent = (headers.authorization ?? "").replace(/^(bearer|token) /i, "");
     let token: string | null = null;
     if (sent === standIn) {
-      if (!onlyReads(methods, path)) return deny("github_read_only");
+      if (!onlyReads(methods, path)) return refuse("github_read_only");
       if (attemptRequesterRefusal(caller, { connecting: false }) !== null) {
-        return deny("place");
+        return refuse("place");
       }
       const refusal = await github.refusal(caller);
-      if (refusal !== null) return deny(refusal);
+      if (refusal !== null) return refuse(refusal);
       const [, owner, name] = /^\/repos\/([^/]+)\/([^/]+)/.exec(path) ?? [];
       try {
         token = await github.readToken(
@@ -271,12 +298,12 @@ export function createApiConnectionRequestService(deps: {
           error instanceof GitHubGateError ||
           error instanceof ForgeCredentialError
         ) {
-          return deny("github_unavailable");
+          return refuse("github_unavailable");
         }
         throw error;
       }
     }
-    await deps.store.record({
+    const requestId = await deps.store.record({
       ...caller,
       connectionId: null,
       identity: token === null ? null : "github_app",
@@ -289,6 +316,7 @@ export function createApiConnectionRequestService(deps: {
     return {
       decision: "allow",
       headers: token === null ? {} : { authorization: `Bearer ${token}` },
+      request_id: requestId,
     };
   }
 
@@ -302,6 +330,12 @@ export function createApiConnectionRequestService(deps: {
     const caller = await deps.store.caller(tokenHash);
     if (caller === null) return deny("stale");
     const { workspaceId, agentId } = caller;
+    const refuse: Refuse = async (reason, kept = { reason }) => {
+      await deps.store
+        .refused(caller, { host, port, method: methods[0] ?? "", ...kept })
+        .catch(deps.refusalNotKept);
+      return deny(reason);
+    };
     const fields = await deps.store.fields({
       workspaceId,
       agentId,
@@ -315,7 +349,7 @@ export function createApiConnectionRequestService(deps: {
         ? deps.github
         : undefined;
     if (fields.length === 0 && github === undefined) {
-      return deny("not_connected");
+      return refuse("not_connected");
     }
 
     let recordedPath = question.recordedPath;
@@ -342,25 +376,27 @@ export function createApiConnectionRequestService(deps: {
       }
     }
     if (github !== undefined && matched.size === 0) {
-      return askGitHub(github, caller, { ...question, recordedPath });
+      return askGitHub(github, caller, { ...question, recordedPath }, refuse);
     }
     for (const header of slots.keys()) {
       if ((question.headers[header] ?? "") !== "" && !matched.has(header)) {
-        return deny("foreign_key");
+        return refuse("foreign_key");
       }
     }
     const named = new Set([...matched.values()].map((f) => f.connectionId));
-    if (named.size > 1) return deny("two_connections");
+    if (named.size > 1) return refuse("two_connections");
     // A connection opens its address to its own key only, and one that opens
     // none sends its key only where the address is allowed apart.
     const [sent] = matched.values();
     if (sent?.opensAddress === true) {
       // An open tunnel is rejudged only every 30 s; a block stops the key now.
       if (await deps.store.blocked({ workspaceId, agentId, host, port })) {
-        return deny("not_connected");
+        return refuse("not_connected", { reason: "blocked" });
       }
     } else if (!(await deps.store.allowedApart({ tokenHash, host, port }))) {
-      return deny(sent === undefined ? "keyless" : "not_connected");
+      return sent === undefined
+        ? refuse("keyless")
+        : refuse("not_connected", { reason: undefined });
     }
 
     // A request that names no connection goes out keyless as the first one
@@ -385,12 +421,12 @@ export function createApiConnectionRequestService(deps: {
           : "method";
       return false;
     });
-    if (chosen === undefined) return deny(refusal);
+    if (chosen === undefined) return refuse(refusal);
 
     const headers: Record<string, string> = {};
     let key: ApiConnectionRequestRecord["key"] = null;
     if (matched.size > 0) {
-      if (caller.readOnly) return deny("look_around");
+      if (caller.readOnly) return refuse("look_around");
       let from = caller;
       if (from.place === "stale") {
         await askPlace(from.sessionId);
@@ -398,7 +434,7 @@ export function createApiConnectionRequestService(deps: {
         if (again === null) return deny("stale");
         from = again;
       }
-      if (!takesKey(from)) return deny("place");
+      if (!takesKey(from)) return refuse("place");
       const level = chosen.agentId === null ? "workspace" : "agent";
       const found = await deps.store.key({
         workspaceId,
@@ -406,16 +442,16 @@ export function createApiConnectionRequestService(deps: {
         connectionId: chosen.connectionId,
         level,
       });
-      if (found === null) return deny("no_key");
+      if (found === null) return refuse("no_key");
       for (const [header, field] of matched) {
         const value = found.values.get(field.fieldNo);
-        if (value === undefined) return deny("key_unusable");
+        if (value === undefined) return refuse("key_unusable");
         headers[header] =
           field.placement === "bearer" ? `Bearer ${value}` : value;
       }
       key = { level, version: found.version };
     }
-    await deps.store.record({
+    const requestId = await deps.store.record({
       ...caller,
       connectionId: chosen.connectionId,
       identity: null,
@@ -425,6 +461,6 @@ export function createApiConnectionRequestService(deps: {
       port,
       path: recordedPath,
     });
-    return { decision: "allow", headers };
+    return { decision: "allow", headers, request_id: requestId };
   };
 }

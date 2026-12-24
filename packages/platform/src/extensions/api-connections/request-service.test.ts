@@ -62,7 +62,8 @@ function setUp(options: {
   /** Each token's own session, where a test drives more than one. */
   callerOf?: (tokenHash: Uint8Array) => Partial<ApiConnectionCaller>;
   holds?: string;
-  record?: () => Promise<void>;
+  record?: () => Promise<string>;
+  refused?: () => Promise<void>;
   /** Whether an allowed address opens the host by itself. */
   allowed?: boolean;
   /** Whether a block row covers the address. */
@@ -73,7 +74,14 @@ function setUp(options: {
 }) {
   const rows: ApiConnectionRequestRecord[] = [];
   const read: string[] = [];
+  const kept: Array<Parameters<ApiConnectionRequestStore["refused"]>[1]> = [];
+  const lost: unknown[] = [];
   const store: ApiConnectionRequestStore = {
+    refused:
+      options.refused ??
+      (async (_caller, refusal) => {
+        kept.push(refusal);
+      }),
     blocked: options.blocked ?? (async () => false),
     caller: async (tokenHash) =>
       options.caller === null
@@ -90,6 +98,7 @@ function setUp(options: {
       options.record ??
       (async (row) => {
         rows.push(row);
+        return "row-1";
       }),
   };
   const answer = createApiConnectionRequestService({
@@ -99,6 +108,7 @@ function setUp(options: {
     observePlace: { observe: options.observe ?? (async () => undefined) },
     placeWaitMs: 50,
     ...(options.github === undefined ? {} : { github: options.github }),
+    refusalNotKept: (error) => lost.push(error),
   });
   const ask = (
     headers: Record<string, string>,
@@ -124,8 +134,107 @@ function setUp(options: {
       recordedPath: request.recorded ?? request.path ?? "/v1/things",
       headers,
     });
-  return { ask, rows, read };
+  return { ask, rows, read, kept, lost };
 }
+
+test("each refusal is kept for the session's list under its own word, and a session that is gone keeps none", async () => {
+  const bearer = field();
+  const header = field({ placement: "header", paramName: "x-api-key" });
+  const sent = { authorization: `Bearer ${standInOf(bearer)}` };
+  const keys = { workspace: new Map([[1, realValue()]]) };
+  const shut = field({ opensAddress: false });
+  const shutSent = { authorization: `Bearer ${standInOf(shut)}` };
+  const limited = field({ methods: ["GET"], pathPatterns: ["^/v1/"] });
+  const limitedSent = { authorization: `Bearer ${standInOf(limited)}` };
+  type Case = [
+    Parameters<typeof setUp>[0],
+    Record<string, string>,
+    { methods?: string[]; path?: string },
+    Parameters<ApiConnectionRequestStore["refused"]>[1]["reason"],
+  ];
+  const cases: Case[] = [
+    [{ fields: [] }, sent, {}, "not_connected"],
+    [
+      { fields: [bearer] },
+      { authorization: "Bearer [REDACTED]" },
+      {},
+      "foreign_key",
+    ],
+    [
+      { fields: [bearer, header] },
+      { ...sent, "x-api-key": standInOf(header) },
+      {},
+      "two_connections",
+    ],
+    [
+      { fields: [bearer], keys, blocked: async () => true },
+      sent,
+      {},
+      "blocked",
+    ],
+    [{ fields: [shut] }, {}, {}, "keyless"],
+    // An address no allowed address covers, as the lists' own refusals say it.
+    [{ fields: [shut] }, shutSent, {}, undefined],
+    [{ fields: [limited] }, limitedSent, {}, "method"],
+    [
+      { fields: [limited] },
+      limitedSent,
+      { methods: ["GET"], path: "/v2/things" },
+      "path",
+    ],
+    [
+      { fields: [limited] },
+      limitedSent,
+      { methods: ["GET"], path: "/v1/../v2" },
+      "traversal",
+    ],
+    [{ fields: [bearer], caller: { readOnly: true } }, sent, {}, "look_around"],
+    [{ fields: [bearer], caller: { place: "external" } }, sent, {}, "place"],
+    [{ fields: [bearer] }, sent, {}, "no_key"],
+    [
+      { fields: [bearer], keys: { workspace: new Map() } },
+      sent,
+      {},
+      "key_unusable",
+    ],
+  ];
+  for (const [options, headers, request, reason] of cases) {
+    const { ask, kept } = setUp(options);
+    expect((await ask(headers, request)).decision).toBe("deny");
+    expect(kept).toStrictEqual([
+      {
+        host: "api.example.invalid",
+        port: 443,
+        method: request.methods?.[0] ?? "POST",
+        reason,
+      },
+    ]);
+  }
+  for (const gone of [{ holds: "address" }, { caller: null }]) {
+    const { ask, kept } = setUp({ fields: [bearer], ...gone });
+    await ask(sent);
+    expect(kept).toEqual([]);
+  }
+  const allowed = setUp({ fields: [bearer], keys });
+  await allowed.ask(sent);
+  expect(allowed.kept).toEqual([]);
+});
+
+test("[보안] a refusal that cannot be kept is refused all the same, and said so", async () => {
+  const full = new Error("no row");
+  const { ask, lost, read } = setUp({
+    fields: [field()],
+    refused: async () => {
+      throw full;
+    },
+  });
+  expect(await ask({ authorization: "Bearer [REDACTED]" })).toEqual({
+    decision: "deny",
+    reason: "foreign_key",
+  });
+  expect(lost).toEqual([full]);
+  expect(read).toEqual([]);
+});
 
 test("a stand-in becomes its connection's key, the agent's or the workspace's, and the row names which", async () => {
   const bearer = field({ agentId: caller.agentId });
@@ -140,6 +249,8 @@ test("a stand-in becomes its connection's key, the agent's or the workspace's, a
   expect(await both.ask(sent)).toEqual({
     decision: "allow",
     headers: { authorization: `Bearer ${own}` },
+    // What the proxy tells the request's end under.
+    request_id: "row-1",
   });
   expect(both.rows).toMatchObject([
     {
@@ -157,6 +268,7 @@ test("a stand-in becomes its connection's key, the agent's or the workspace's, a
   expect(await workspaceOnly.ask(sent)).toEqual({
     decision: "allow",
     headers: { authorization: `Bearer ${shared}` },
+    request_id: "row-1",
   });
   expect(JSON.stringify([both.rows, workspaceOnly.rows])).not.toContain(
     "not-a-real-key",
@@ -173,7 +285,11 @@ test("a named header is swapped, and its stand-in is masked out of the recorded 
   });
   expect(
     await ask({ "x-api-key": standIn }, { recorded: `/a/${standIn}?q=***` }),
-  ).toEqual({ decision: "allow", headers: { "x-api-key": value } });
+  ).toEqual({
+    decision: "allow",
+    headers: { "x-api-key": value },
+    request_id: "row-1",
+  });
   expect(rows[0]?.path).toBe("/a/***?q=***");
 });
 
@@ -190,6 +306,7 @@ test("[보안] an empty key header goes out only where the address is allowed ap
   expect(await ask({ authorization: "" })).toEqual({
     decision: "allow",
     headers: {},
+    request_id: "row-1",
   });
   expect(rows).toMatchObject([{ key: null }]);
   expect(read).toEqual([]);
@@ -496,6 +613,8 @@ describe("[보안] a session's own requests to GitHub's API", () => {
     const swapped = {
       decision: "allow",
       headers: { authorization: `Bearer ${appToken}` },
+      // What the proxy tells the request's end under.
+      request_id: "row-1",
     } as const;
     expect(
       await ask(ours, {
@@ -539,6 +658,7 @@ describe("[보안] a session's own requests to GitHub's API", () => {
       expect(await ask(headers, { methods: ["DELETE"] })).toEqual({
         decision: "allow",
         headers: {},
+        request_id: "row-1",
       });
     }
     expect(asked).toEqual([]);
@@ -551,7 +671,7 @@ describe("[보안] a session's own requests to GitHub's API", () => {
   });
 
   test("the token goes on no request that writes", async () => {
-    const { ask, rows, asked } = lending();
+    const { ask, rows, asked, kept } = lending();
     for (const request of [
       { methods: ["POST"], path: "/repos/acme/app/pulls" },
       { methods: ["PUT"], path: "/repos/acme/app/pulls/1/merge" },
@@ -567,6 +687,13 @@ describe("[보안] a session's own requests to GitHub's API", () => {
       });
     }
     expect([rows, asked]).toEqual([[], []]);
+    expect(kept).toHaveLength(6);
+    expect(kept[0]).toEqual({
+      host: "api.github.com",
+      port: 443,
+      method: "POST",
+      reason: "github_read_only",
+    });
   });
 
   test.each([
@@ -590,12 +717,18 @@ describe("[보안] a session's own requests to GitHub's API", () => {
   ] as const)(
     "no token is asked for with %o %o",
     async (options, github, reason) => {
-      const { ask, rows, asked } = lending(github, options);
+      const { ask, rows, asked, kept } = lending(github, options);
       expect(await ask(ours, { methods: ["GET"] })).toEqual({
         decision: "deny",
         reason,
       });
       expect([rows, asked]).toEqual([[], []]);
+      // On the session's list, under the list's own word for a blocked address.
+      expect(kept.map((refusal) => refusal.reason)).toEqual(
+        reason === "stale"
+          ? []
+          : [reason === "not_connected" ? "blocked" : reason],
+      );
     },
   );
 
@@ -625,7 +758,7 @@ describe("[보안] a session's own requests to GitHub's API", () => {
       new GitHubGateError("ambiguous_app", null),
       new ForgeCredentialError("not installed"),
     ]) {
-      const { ask, rows } = lending({
+      const { ask, rows, kept } = lending({
         readToken: async () => {
           throw error;
         },
@@ -635,11 +768,13 @@ describe("[보안] a session's own requests to GitHub's API", () => {
         reason: "github_unavailable",
       });
       expect(rows).toEqual([]);
+      expect(kept).toMatchObject([{ reason: "github_unavailable" }]);
     }
     const { ask, rows } = lending({ readToken: async () => null });
     expect(await ask(ours, { methods: ["GET"] })).toEqual({
       decision: "allow",
       headers: {},
+      request_id: "row-1",
     });
     expect(rows).toMatchObject([{ identity: null }]);
   });
@@ -671,6 +806,7 @@ describe("[보안] a session's own requests to GitHub's API", () => {
     ).toEqual({
       decision: "allow",
       headers: { authorization: `Bearer ${own}` },
+      request_id: "row-1",
     });
     expect(both.rows).toMatchObject([
       { connectionId: bearer.connectionId, identity: null },

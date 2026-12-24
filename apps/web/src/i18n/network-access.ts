@@ -213,6 +213,27 @@ export const networkAccessKo = {
     "도구가 Werft 인증서를 믿지 않았을 수 있음",
   "networkAccess.denied.reason.web_search_off":
     "웹 검색이 꺼진 에이전트의 모델 요청에 웹 검색 도구가 들어 있었음",
+  "networkAccess.denied.reason.not_connected": "이 주소에 켜진 API 연결이 없음",
+  "networkAccess.denied.reason.foreign_key":
+    "키 자리에 Werft가 이 세션에 준 값이 아닌 값이 있었음",
+  "networkAccess.denied.reason.keyless":
+    "Werft가 준 키를 실은 요청만 여는 주소",
+  "networkAccess.denied.reason.look_around":
+    "둘러보기 실행에서는 키를 쓰지 않음",
+  "networkAccess.denied.reason.two_connections":
+    "한 요청에 두 연결의 키가 있었음",
+  "networkAccess.denied.reason.place":
+    "게스트나 외부 조직이 있을 수 있는 곳이라 키를 쓰지 않음",
+  "networkAccess.denied.reason.no_key": "이 연결에 저장된 키가 없음",
+  "networkAccess.denied.reason.key_unusable": "저장된 키를 쓸 수 없음",
+  "networkAccess.denied.reason.github_read_only":
+    "세션의 GitHub token은 읽기만 할 수 있음",
+  "networkAccess.denied.reason.github_unavailable":
+    "GitHub App의 token을 받지 못함",
+  "networkAccess.denied.reason.access_lost":
+    "일을 시킨 사람이 이 세션을 더는 쓸 수 없음",
+  "networkAccess.denied.reason.budget_spent":
+    "에이전트의 월 예산이 0이거나 다 씀",
   "networkAccess.denied.methods": "막힌 메서드: {methods}",
   "networkAccess.denied.gitFetch":
     "git 받기가 막혔습니다. 전체 메서드로 바꾸거나 문서의 받기만 예를 쓰세요.",
@@ -520,6 +541,28 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "the tool may not trust Werft's certificate",
   "networkAccess.denied.reason.web_search_off":
     "a model call carried the web search tool while web search is off for the agent",
+  "networkAccess.denied.reason.not_connected":
+    "no API connection is on for this address",
+  "networkAccess.denied.reason.foreign_key":
+    "a key slot held a value Werft did not give this session",
+  "networkAccess.denied.reason.keyless":
+    "this address opens only to requests carrying the key Werft gave",
+  "networkAccess.denied.reason.look_around":
+    "no key is used in a look-around run",
+  "networkAccess.denied.reason.two_connections":
+    "one request carried the keys of two connections",
+  "networkAccess.denied.reason.place":
+    "no key is used where guests or other organizations may take part",
+  "networkAccess.denied.reason.no_key": "no key is stored for this connection",
+  "networkAccess.denied.reason.key_unusable": "the stored key cannot be used",
+  "networkAccess.denied.reason.github_read_only":
+    "the session's GitHub token only reads",
+  "networkAccess.denied.reason.github_unavailable":
+    "no GitHub App token could be issued",
+  "networkAccess.denied.reason.access_lost":
+    "whoever asked for the work can no longer use the session",
+  "networkAccess.denied.reason.budget_spent":
+    "the agent's monthly budget is 0 or spent",
   "networkAccess.denied.methods": "Refused methods: {methods}",
   "networkAccess.denied.gitFetch":
     "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs.",
@@ -832,6 +875,27 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "ツールが Werft の証明書を信頼しなかった可能性",
   "networkAccess.denied.reason.web_search_off":
     "Web 検索がオフのエージェントのモデル呼び出しに Web 検索ツールが含まれていた",
+  "networkAccess.denied.reason.not_connected":
+    "このアドレスでオンになっている API 接続がない",
+  "networkAccess.denied.reason.foreign_key":
+    "キーの欄に、Werft がこのセッションに渡した値ではない値があった",
+  "networkAccess.denied.reason.keyless":
+    "Werft が渡したキーを載せたリクエストだけに開くアドレス",
+  "networkAccess.denied.reason.look_around": "見回りの実行ではキーを使わない",
+  "networkAccess.denied.reason.two_connections":
+    "1 つのリクエストに 2 つの接続のキーがあった",
+  "networkAccess.denied.reason.place":
+    "ゲストや外部の組織がいる可能性がある場所ではキーを使わない",
+  "networkAccess.denied.reason.no_key": "この接続に保存されたキーがない",
+  "networkAccess.denied.reason.key_unusable": "保存されたキーを使えない",
+  "networkAccess.denied.reason.github_read_only":
+    "セッションの GitHub トークンは読み取りしかできない",
+  "networkAccess.denied.reason.github_unavailable":
+    "GitHub App のトークンを取得できない",
+  "networkAccess.denied.reason.access_lost":
+    "作業を依頼した人がこのセッションをもう使えない",
+  "networkAccess.denied.reason.budget_spent":
+    "エージェントの月間予算が 0 か、使い切っている",
   "networkAccess.denied.methods": "拒否されたメソッド: {methods}",
   "networkAccess.denied.gitFetch":
     "git の取得が拒否されました。すべてのメソッドに切り替えるか、ドキュメントの取得専用の例を使ってください。",

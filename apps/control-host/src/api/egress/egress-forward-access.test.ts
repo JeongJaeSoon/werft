@@ -5,9 +5,11 @@ import { scopesForRole } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresApiConnectionStore,
+  createPostgresEgressAccessRead,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   egressAccesses,
+  egressDenials,
   egressRequests,
   memberships,
   sessions,
@@ -224,7 +226,8 @@ async function connected(sessionId: string, secretKey: SecretKey) {
     { methods: null, pathPatterns: [] },
   );
   if (!("saved" in made)) throw new Error(made.refused);
-  const value = `not-a-real-key-${crypto.randomUUID()}`;
+  // Ends in no hex digit, so a search for its last four cannot hit an id.
+  const value = `not-a-real-key-${crypto.randomUUID()}-zqxj`;
   await store.putKey(admin, null, made.saved.id, {
     fields: [{ field_no: 1, value }],
   });
@@ -233,7 +236,7 @@ async function connected(sessionId: string, secretKey: SecretKey) {
     { sessionId, connectionId: made.saved.id, fieldNo: 1 },
     { fakePrefix: "", fakeLength: null },
   );
-  return { value, standIn };
+  return { value, standIn, userId };
 }
 
 const post = (path: string, body: unknown) =>
@@ -250,7 +253,7 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       "test",
     );
     const { sessionId } = await forwarding();
-    const { value, standIn } = await connected(sessionId, secretKey);
+    const { value, standIn, userId } = await connected(sessionId, secretKey);
     const { logger, records } = recordingLogger();
     const serve = listener(logger, secretKey);
     const question = {
@@ -285,14 +288,46 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       headers: { authorization: `Bearer ${standIn}` },
     };
     const answered = await serve(post("/connection-request", request));
-    expect(await answered.json()).toEqual({
+    const allowed = (await answered.json()) as { request_id: string };
+    expect<object>(allowed).toEqual({
       decision: "allow",
       headers: { authorization: `Bearer ${value}` },
+      request_id: expect.any(String),
     });
     const rows = await db
       .select()
       .from(egressRequests)
       .where(eq(egressRequests.sessionId, sessionId));
+    expect(rows).toMatchObject([{ id: allowed.request_id, endedAt: null }]);
+
+    const end = {
+      request_id: allowed.request_id,
+      status: 200,
+      bytes_sent: 120,
+      bytes_received: 45,
+      end_reason: "done",
+      age_ms: 60_000,
+    };
+    const ends = (one: object) => post("/egress-request-ends", { ends: [one] });
+    expect((await serve(ends({ ...end, end_reason: "gone" }))).status).toBe(
+      400,
+    );
+    expect((await serve(ends(end))).status).toBe(204);
+    // Told again, or otherwise, a filled row keeps what it has.
+    await serve(ends({ ...end, status: 500, end_reason: "client_closed" }));
+    const [ended] = await db
+      .select()
+      .from(egressRequests)
+      .where(eq(egressRequests.id, allowed.request_id));
+    expect(ended).toMatchObject({
+      status: 200,
+      bytesSent: 120,
+      bytesReceived: 45,
+      endReason: "done",
+    });
+    const since = Date.now() - (ended?.endedAt?.getTime() ?? 0);
+    expect(since).toBeGreaterThanOrEqual(59_000);
+    expect(since).toBeLessThan(120_000);
     expect(rows).toMatchObject([
       {
         keySubject: "workspace",
@@ -341,12 +376,52 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       decision: "deny",
       reason: "keyless",
     });
+    // Kept on the session's refused destinations, with no key or stand-in.
+    const refused = await db
+      .select()
+      .from(egressDenials)
+      .where(eq(egressDenials.sessionId, sessionId));
+    // Beside the forward route's own refusal, above.
+    expect(
+      refused.filter((row) => row.connectionReason !== null),
+    ).toMatchObject([
+      {
+        host: "keys.example.com",
+        port: 443,
+        method: "POST",
+        reason: null,
+        connectionReason: "keyless",
+      },
+    ]);
+    const onRows = JSON.stringify([
+      refused,
+      await db
+        .select()
+        .from(egressRequests)
+        .where(eq(egressRequests.sessionId, sessionId)),
+    ]);
+    expect(onRows).not.toContain(value);
+    expect(onRows).not.toContain(standIn);
+    // Nor in what the list of requests answers.
+    const listed = await createPostgresEgressAccessRead(db).requests({
+      workspaceId: TEST_OWNER,
+      viewer: { userId, apiKeyId: null, agentIds: [] },
+      limit: 50,
+    });
+    expect(listed?.items.length).toBeGreaterThan(0);
+    const answer = JSON.stringify(listed);
+    for (const secret of [value, standIn, value.slice(-4)]) {
+      expect(answer).not.toContain(secret);
+    }
     await fixtureEgressEntry(db, {
       workspaceId: TEST_OWNER,
       host: "keys.example.com",
     });
     const apart = await serve(post("/connection-request", bare));
-    expect(await apart.json()).toEqual({ decision: "allow", headers: {} });
+    expect(await apart.json()).toMatchObject({
+      decision: "allow",
+      headers: {},
+    });
 
     // Between turns the session's connections still answer, on no turn's row.
     await db
@@ -620,22 +695,27 @@ describe("a session's own requests to GitHub's API on the authorizer's listener 
       decision: "allow",
       connection: { headers: ["authorization"] },
     });
-    const read = async (authorization: string) =>
-      (
-        await serve(
-          post("/connection-request", {
-            token: WORKER_TOKEN,
-            host: "api.github.com",
-            port: 443,
-            client: "10.0.3.2",
-            methods: ["GET"],
-            path: "/repos/acme/app",
-            raw_path: "/repos/acme/app",
-            recorded_path: "/repos/acme/app",
-            headers: { authorization },
-          }),
-        )
-      ).json();
+    const named: string[] = [];
+    const read = async (authorization: string) => {
+      const response = await serve(
+        post("/connection-request", {
+          token: WORKER_TOKEN,
+          host: "api.github.com",
+          port: 443,
+          client: "10.0.3.2",
+          methods: ["GET"],
+          path: "/repos/acme/app",
+          raw_path: "/repos/acme/app",
+          recorded_path: "/repos/acme/app",
+          headers: { authorization },
+        }),
+      );
+      const { request_id, ...answer } = (await response.json()) as {
+        request_id?: string;
+      };
+      if (request_id !== undefined) named.push(request_id);
+      return answer;
+    };
     const standIn = `token ${githubStandIn(secretKey, sessionId)}`;
     const pasted = `token not-a-real-pat-${crypto.randomUUID()}`;
     expect(await read(standIn)).toEqual({
@@ -656,6 +736,34 @@ describe("a session's own requests to GitHub's API on the authorizer's listener 
     const kept = JSON.stringify([rows, records]);
     expect(kept).not.toContain(appToken);
     expect(kept).not.toContain(pasted);
+
+    // The proxy tells how each ended under the id its answer named.
+    expect(named).toEqual(rows.map((row) => row.id));
+    const told = await serve(
+      post("/egress-request-ends", {
+        ends: named.map((request_id, index) => ({
+          request_id,
+          status: index === 0 ? 200 : 404,
+          bytes_sent: 10,
+          bytes_received: 20,
+          end_reason: "done",
+          age_ms: 0,
+        })),
+      }),
+    );
+    expect(told.status).toBe(204);
+    expect(
+      await db
+        .select({
+          identity: egressRequests.identity,
+          status: egressRequests.status,
+        })
+        .from(egressRequests)
+        .orderBy(egressRequests.allowedAt),
+    ).toEqual([
+      { identity: "github_app", status: 200 },
+      { identity: null, status: 404 },
+    ]);
 
     await db.update(schema.agents).set({ githubEnabled: false });
     expect(await read(standIn)).toEqual({

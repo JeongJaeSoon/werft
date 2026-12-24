@@ -1,6 +1,8 @@
+import type { EgressRequestLine } from "@werft-ai/contracts";
 import type { EgressAccessReadStore } from "@werft-ai/platform";
-import { and, asc, count, desc, eq, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, like, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { sessionVisibleTo } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -10,7 +12,14 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
-import { egressAccesses, turns } from "../schema.ts";
+import {
+  apiConnections,
+  egressAccesses,
+  egressRequests,
+  sessions,
+  turns,
+} from "../schema.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { sessionAgentOf } from "./egress-denials.ts";
 
 const iso = (value: Date) => value.toISOString();
@@ -20,6 +29,144 @@ export function createPostgresEgressAccessRead(
 ): EgressAccessReadStore {
   return {
     sessionAgent: (sessionId) => sessionAgentOf(db, sessionId),
+
+    async requests({
+      workspaceId,
+      agentId,
+      viewer,
+      connection_id,
+      key_level,
+      requester_id,
+      cursor: after,
+      limit,
+    }) {
+      if (
+        agentId !== undefined &&
+        !(await unarchivedAgents(db, workspaceId, [agentId])).has(agentId)
+      ) {
+        return null;
+      }
+      const cursor = after ? decodeCreatedAtCursor(after) : null;
+      const named = and(
+        eq(apiConnections.workspaceId, egressRequests.workspaceId),
+        eq(apiConnections.id, egressRequests.connectionId),
+      );
+      const asked = and(
+        eq(egressRequests.workspaceId, workspaceId),
+        agentId === undefined ? undefined : eq(egressRequests.agentId, agentId),
+        connection_id
+          ? eq(egressRequests.connectionId, connection_id)
+          : undefined,
+        key_level === undefined
+          ? undefined
+          : key_level === "none"
+            ? isNull(egressRequests.keySubject)
+            : key_level === "workspace"
+              ? eq(egressRequests.keySubject, "workspace")
+              : like(egressRequests.keySubject, "agent:%"),
+      );
+      // What the sessions screen would show the viewer. A line is kept out
+      // unless this is true, and counted where it is not.
+      const viewable = sql`(${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`;
+      const rows = await db
+        .select({
+          row: egressRequests,
+          sequence: turns.sequence,
+          connectionName: apiConnections.name,
+          cursorAt: sql<string>`${egressRequests.allowedAt}::text`,
+        })
+        .from(egressRequests)
+        .innerJoin(sessions, eq(sessions.id, egressRequests.sessionId))
+        .leftJoin(turns, eq(turns.id, egressRequests.turnId))
+        .leftJoin(apiConnections, named)
+        .where(
+          and(
+            asked,
+            viewable,
+            requester_id
+              ? eq(egressRequests.requesterId, requester_id)
+              : undefined,
+            cursor
+              ? sql`(${egressRequests.allowedAt}, ${egressRequests.id}) < (${cursor.created_at}::timestamptz, ${cursor.id}::uuid)`
+              : undefined,
+          ),
+        )
+        .orderBy(desc(egressRequests.allowedAt), desc(egressRequests.id))
+        .limit(limit + 1)
+        .catch(rethrowCursorCastError);
+      const unseen =
+        after || requester_id
+          ? undefined
+          : await db
+              .select({
+                connection_id: egressRequests.connectionId,
+                connection_name: apiConnections.name,
+                host: egressRequests.host,
+                port: egressRequests.port,
+                requests: count(),
+                failed:
+                  sql<number>`count(*) FILTER (WHERE ${egressRequests.status} >= 400 OR ${egressRequests.endReason} IN ('echo_cut', 'upstream_failed'))`.mapWith(
+                    Number,
+                  ),
+                last_used_on: sql<string>`to_char(max(${egressRequests.allowedAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
+              })
+              .from(egressRequests)
+              .innerJoin(sessions, eq(sessions.id, egressRequests.sessionId))
+              .leftJoin(apiConnections, named)
+              .where(and(asked, sql`${viewable} IS NOT TRUE`))
+              .groupBy(
+                egressRequests.connectionId,
+                apiConnections.name,
+                egressRequests.host,
+                egressRequests.port,
+              )
+              .orderBy(
+                asc(egressRequests.connectionId),
+                asc(egressRequests.host),
+                asc(egressRequests.port),
+              );
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      return {
+        items: page.map(({ row, sequence, connectionName }) => ({
+          id: row.id,
+          agent_id: row.agentId,
+          session_id: row.sessionId,
+          turn_id: sequence === null ? null : String(sequence),
+          requester_kind: row.requesterKind,
+          requester_id: row.requesterId,
+          connection_id: row.connectionId,
+          connection_name: connectionName,
+          identity: row.identity as EgressRequestLine["identity"],
+          key_level:
+            row.keySubject === null
+              ? "none"
+              : row.keySubject === "workspace"
+                ? "workspace"
+                : "agent",
+          key_version: row.keyVersion,
+          method: row.method,
+          host: row.host,
+          port: row.port,
+          path: row.path,
+          path_truncated: row.pathTruncated,
+          allowed_at: iso(row.allowedAt),
+          ended_at: row.endedAt === null ? null : iso(row.endedAt),
+          status: row.status,
+          bytes_sent: row.bytesSent,
+          bytes_received: row.bytesReceived,
+          end_reason: row.endReason as EgressRequestLine["end_reason"],
+        })),
+        nextCursor:
+          rows.length > limit && last
+            ? encodeCreatedAtCursor({
+                created_at: last.cursorAt,
+                id: last.row.id,
+              })
+            : null,
+        ...(unseen && { unseen }),
+      };
+    },
 
     async listOfSession({ sessionId, route, cursor: after, limit }) {
       const cursor = after ? decodeCreatedAtCursor(after) : null;
