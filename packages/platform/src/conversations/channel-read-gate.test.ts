@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type AnswerChannelsRead,
   type AuthorizationRequest,
   conversationIdSchema,
   conversationTopicIdSchema,
@@ -25,6 +26,8 @@ const IN_CHANNEL = {
   channelId: "C1",
   private: false,
 } as const;
+
+const FOUND_AT = new Date("2026-12-03T04:12:00.000Z");
 
 /** A person's turn in public #C1, asking of #C2, a public one it may read. */
 function setup() {
@@ -88,12 +91,17 @@ function setup() {
           : [
               ...state.read.map((channelId) => ({
                 channelId,
+                channelName: null,
                 method: "history" as const,
+                readAt: FOUND_AT,
                 ageMs,
               })),
-              ...state.found.map((channelId) => ({
+              // Each a minute before the one listed ahead of it.
+              ...state.found.map((channelId, i) => ({
                 channelId,
+                channelName: `${channelId}-name`,
                 method: "search" as const,
+                readAt: new Date(FOUND_AT.getTime() - i * 60_000),
                 ageMs,
               })),
             ];
@@ -102,7 +110,6 @@ function setup() {
       localeOf: async () => "ko",
       async withhold(_turnId, why) {
         seen.withheld.push(why);
-        state.read = why;
       },
     },
     authorization: {
@@ -442,7 +449,8 @@ describe("what a turn read, judged again before it goes out", () => {
       reason: "channel_search_answer_late",
     } as const;
     expect(await s.gate.recheck(s.turn.turnId)).toEqual(late);
-    // A row of the same turn that comes after is told the same.
+    // Kept so, a row of the same turn that comes after is told the same.
+    s.state.read = "answer_late";
     expect(await s.gate.recheck(s.turn.turnId)).toEqual(late);
     expect(s.seen.withheld).toEqual(["answer_late", "answer_late"]);
   });
@@ -478,8 +486,13 @@ describe("what a turn read, judged again before it goes out", () => {
 });
 
 describe("[보안] how what a turn read stands for what it left", () => {
-  const none = { elsewhere: false, open: true, channels: [] as string[] };
-  const open = { elsewhere: true, open: true, channels: ["C2"] };
+  const none = {
+    elsewhere: false,
+    open: true,
+    channels: [] as string[],
+    found: null as AnswerChannelsRead | null,
+  };
+  const open = { ...none, elsewhere: true, channels: ["C2"] };
   const closed = { ...open, open: false };
   // Which channels it was told of is not known either.
   const untold = { ...closed, channels: null };
@@ -490,14 +503,23 @@ describe("[보안] how what a turn read stands for what it left", () => {
     expect(await standing()).toEqual(none);
     s.state.read = ["C1"];
     expect(await standing()).toEqual({ ...none, channels: ["C1"] });
-    const channels = ["C1", "C2"];
-    s.state.read = channels;
-    s.state.found = ["C2"];
+    const channels = ["C1", "C2", "C3"];
+    s.state.read = ["C1", "C2"];
+    s.state.found = ["C2", "C3"];
     s.state.unjoined = { sharing: "internal" };
-    expect(await standing()).toEqual({ ...open, channels });
+    // What a search found, the first found first, with when that was.
+    const found = {
+      history: [],
+      search: [
+        { id: "C3", name: "C3-name" },
+        { id: "C2", name: "C2-name" },
+      ],
+      found_at: "2026-12-03T04:11:00.000Z",
+    };
+    expect(await standing()).toEqual({ ...open, channels, found });
     for (const outsiders of ["present", "unknown"] as const) {
       s.state.outsiders = outsiders;
-      expect(await standing()).toEqual({ ...closed, channels });
+      expect(await standing()).toEqual({ ...closed, channels, found });
     }
     expect(s.seen.withheld).toEqual([]);
   });

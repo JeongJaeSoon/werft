@@ -85,9 +85,10 @@ export async function turnChannelReads(
 }
 
 /**
- * The other channels each turn's answer was made from, for the line under it.
- * A turn that read none, or none but its own, is not in the map: a read
- * refused, one that found nothing, and one withheld made no part of it.
+ * The channels each turn's answer was made from, for the line under it: the
+ * others it read, and any a search found posts in, its own too. A turn with
+ * neither is not in the map: a read refused, one that found nothing, and one
+ * withheld made no part of it.
  */
 export async function answerChannelsRead(
   db: Database,
@@ -99,10 +100,11 @@ export async function answerChannelsRead(
     id: string;
     name: string | null;
     days: number | null;
+    read_at: Date | string;
   }>(
     // The period is told from the read back; a few minutes are no day more.
     await db.execute(sql`
-      SELECT r.turn_id, r.channel_id AS id, r.channel_name AS name,
+      SELECT r.turn_id, r.channel_id AS id, r.channel_name AS name, r.read_at,
         CASE WHEN r.method = 'history' THEN GREATEST(1, ceil(
           extract(epoch FROM r.read_at - r.since) / 86400 - 0.01))::int
         END AS days
@@ -111,14 +113,17 @@ export async function answerChannelsRead(
       JOIN conversations c ON c.id = t.conversation_id
       WHERE r.turn_id = ANY(${`{${turnIds.join(",")}}`}::uuid[])
         AND r.refused IS NULL AND r.posts > 0
-        AND r.channel_id IS DISTINCT FROM c.channel_id
+        AND (r.method = 'search'
+          OR r.channel_id IS DISTINCT FROM c.channel_id)
       ORDER BY r.read_at, r.channel_id`),
   );
   const read = new Map<ConversationTurnId, AnswerChannelsRead>();
-  for (const { turn_id: turnId, id, name, days } of rows) {
+  for (const { turn_id: turnId, id, name, days, read_at } of rows) {
     const line = read.get(turnId) ?? { history: [], search: [] };
-    if (days === null) line.search.push({ id, name });
-    else line.history.push({ id, name, days });
+    if (days === null) {
+      line.search.push({ id, name });
+      line.found_at ??= new Date(read_at).toISOString();
+    } else line.history.push({ id, name, days });
     read.set(turnId, line);
   }
   return read;
@@ -292,12 +297,14 @@ export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
     async channelsRead(turnId) {
       const rows = rowsOf<{
         channel_id: string;
+        channel_name: string | null;
         method: ChannelReadMethod;
         refused: ChannelReadWithheld | null;
+        read_at: Date | string;
         age_ms: number;
       }>(
         await db.execute(sql`
-          SELECT channel_id, method, refused,
+          SELECT channel_id, channel_name, method, refused, read_at,
             (extract(epoch FROM now() - read_at) * 1000)::float8 AS age_ms
           FROM conversation_turn_channel_reads
           WHERE turn_id = ${turnId}::uuid
@@ -307,7 +314,9 @@ export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
         rows.find((row) => row.refused !== null)?.refused ??
         rows.map((row) => ({
           channelId: row.channel_id,
+          channelName: row.channel_name,
           method: row.method,
+          readAt: new Date(row.read_at),
           ageMs: row.age_ms,
         }))
       );

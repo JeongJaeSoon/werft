@@ -22351,6 +22351,8 @@ export interface components {
                             id: string;
                             name: string | null;
                         }[];
+                        /** Format: date-time */
+                        found_at?: string;
                     } | null;
                 }[];
                 /** Format: uuid */
@@ -22456,6 +22458,8 @@ export interface components {
                             id: string;
                             name: string | null;
                         }[];
+                        /** Format: date-time */
+                        found_at?: string;
                     } | null;
                 }[];
             }[];

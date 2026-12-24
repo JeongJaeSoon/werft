@@ -1,5 +1,6 @@
 import type {
   AdmissionState,
+  AnswerChannelsRead,
   AuthorizationSubject,
   BudgetOwnerKind,
   ConversationId,
@@ -163,6 +164,9 @@ export type AcceptSessionInput = {
   // what it says in Slack is held to those channels' readers. A fork takes its
   // source's word for it, whatever is said here.
   closedToGuests?: ToldChannels;
+  // The channels a search found posts in that its message was written from:
+  // its answers in Slack say so. A fork takes its source's here too.
+  foundBySearch?: AnswerChannelsRead;
   // The session's own waits, kept as given: a request takes the lower of
   // them and the installation's when it is raised.
   permissionWait?: PermissionWaitRequest;

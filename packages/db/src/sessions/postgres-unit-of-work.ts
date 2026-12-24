@@ -612,6 +612,7 @@ export function createPostgresSessionUnitOfWork(
           agentReleaseId: input.agentReleaseId,
           preview: input.preview === true,
           ...toldColumns(input.closedToGuests),
+          foundBySearch: input.foundBySearch ?? null,
           ...((await newSessionPin(tx, input.agentReleaseId, model)) ?? {}),
           permissionWaitOverride: input.permissionWait ?? null,
           workspaceId: actor?.workspaceId ?? null,

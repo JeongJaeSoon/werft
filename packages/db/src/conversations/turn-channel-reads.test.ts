@@ -387,7 +387,9 @@ describe("a turn's channel reads on PostgreSQL", () => {
       for (const method of ["history", "search"] as const) {
         expect(kept).toContainEqual({
           channelId: "C0HOME",
+          channelName: "home",
           method,
+          readAt: expect.any(Date),
           ageMs: expect.any(Number),
         });
       }
@@ -473,6 +475,18 @@ describe("a turn's channel reads on PostgreSQL", () => {
       expect(await line()).toEqual({
         history: [{ id: "C0SUPPORT", name: "C0SUPPORT", days: 7 }],
         search: [{ id: "C0NEWS", name: null }],
+        found_at: expect.any(String),
+      });
+      // What a search found is said of the turn's own channel too, and the
+      // day told is the first search's.
+      const first = (await line())?.found_at;
+      await store().record(
+        turnId,
+        read({ method: "search", since: null, until: null }),
+      );
+      expect(await line()).toMatchObject({
+        search: [{ id: "C0NEWS" }, { id: "C0HOME" }],
+        found_at: first,
       });
       // Going on to an earlier page widens the period it tells.
       await store().record(

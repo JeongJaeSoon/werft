@@ -48,8 +48,11 @@ export type ChannelReadWithheld = Extract<
 /** A channel whose posts a turn holds. */
 export type HeldChannelRead = {
   channelId: string;
+  /** As Slack named it when it was read. */
+  channelName: string | null;
   method: ChannelReadMethod;
-  /** Since the turn first read it so, by the store's clock. */
+  /** When the turn first read it so, and how long ago by the store's clock. */
+  readAt: Date;
   ageMs: number;
 };
 

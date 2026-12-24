@@ -109,7 +109,7 @@ let withdrawals: string[];
 let outsiders: "absent" | "present" | "unknown";
 let outsidersAsked: number;
 /** How what the proposal's turn read stands, and the turns that was asked of. */
-let reads: ChannelReadStanding;
+let reads: Omit<ChannelReadStanding, "found">;
 let readsAsked: string[];
 /** The proposals whose press was noted. */
 let noted: string[];
@@ -346,7 +346,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
       channelReads: {
         async standing(turnId) {
           readsAsked.push(turnId);
-          return reads;
+          return { ...reads, found: null };
         },
       },
       async outsidersIn(channel) {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type {
+  AnswerChannelsRead,
   AuthorizationSubject,
   ChannelReadRefusal,
   ConversationTurnId,
@@ -74,20 +75,39 @@ export interface ChannelReadAudience {
 
 /**
  * How a turn's reads stand now: whether any was of a channel other than its
- * own, whether all it read may go where it answers, and the channels it read,
- * null when that is not known.
+ * own, whether all it read may go where it answers, the channels it read,
+ * null when that is not known, and those a search found posts in, null for
+ * none.
  */
 export type ChannelReadStanding = {
   elsewhere: boolean;
   open: boolean;
   channels: string[] | null;
+  found: AnswerChannelsRead | null;
 };
 
 const CLOSED: ChannelReadStanding = {
   elsewhere: true,
   open: false,
   channels: null,
+  found: null,
 };
+
+/** The channels a search found posts in, with when the first was found. */
+function foundIn(read: readonly HeldChannelRead[]): AnswerChannelsRead | null {
+  const [first, ...rest] = read
+    .filter(({ method }) => method === "search")
+    .sort((a, b) => a.readAt.getTime() - b.readAt.getTime());
+  if (first === undefined) return null;
+  return {
+    history: [],
+    search: [first, ...rest].map(({ channelId, channelName }) => ({
+      id: channelId,
+      name: channelName,
+    })),
+    found_at: first.readAt.toISOString(),
+  };
+}
 
 /** Why a read is not made; the two left out are of one that was. */
 export type ChannelReadGateRefusal = Exclude<
@@ -313,7 +333,7 @@ export function createChannelReadGate(deps: {
   ): Promise<ChannelReadStanding> {
     if (typeof read === "string") return CLOSED;
     if (read.length === 0) {
-      return { elsewhere: false, open: true, channels: [] };
+      return { elsewhere: false, open: true, channels: [], found: null };
     }
     const turn = await deps.store.turnOf(turnId);
     if (turn === null) return CLOSED;
@@ -335,6 +355,7 @@ export function createChannelReadGate(deps: {
       ),
       open: stands.every(Boolean),
       channels: [...new Set(read.map(({ channelId }) => channelId))],
+      found: foundIn(read),
     };
   }
 

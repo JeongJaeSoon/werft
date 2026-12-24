@@ -347,11 +347,12 @@ const rateBlocks = (row: SQL) => sql`
 // names: a turn's answer, failure or follow-up, a card, a push's result. A push a turn's
 // intent made is that turn's sender's: its `requested_by` is the session's
 // creator. A row of any other key, or a sender who is no user, has the line
-// alone.
+// alone. An answer of a session started with what a search found says so,
+// whatever the rollout is by now.
 const aiLabelOf = (alias: "o" | "st") => {
   const row = outboxRow(alias);
   return sql`(
-  SELECT json_build_object('requestedBy', (
+  SELECT jsonb_build_object('requestedBy', (
     SELECT u.display_name FROM users u WHERE u.id = CASE
       WHEN ${row}.dedupe_key LIKE 'reply:%' OR ${row}.dedupe_key LIKE 'failure:%'
         OR ${row}.dedupe_key LIKE 'prompt:%'
@@ -366,9 +367,13 @@ const aiLabelOf = (alias: "o" | "st") => {
         sql`${row}.session_id`,
         sql`split_part(${row}.dedupe_key, ':', 2)`,
       )}
-    END))
+    END)) || CASE WHEN fs.found_by_search IS NULL THEN '{}'
+      ELSE jsonb_build_object('channelsRead', fs.found_by_search) END
   FROM agents a
-  WHERE a.id = ${row}.agent_id AND a.conversation_rollout = 'on'
+  LEFT JOIN sessions fs ON fs.id = ${row}.session_id
+    AND (${row}.dedupe_key LIKE 'reply:%' OR ${row}.dedupe_key LIKE 'after_turn:%')
+  WHERE a.id = ${row}.agent_id
+    AND (a.conversation_rollout = 'on' OR fs.found_by_search IS NOT NULL)
 )`;
 };
 

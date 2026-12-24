@@ -468,7 +468,14 @@ function ChannelsReadLine({ read }: { readonly read: AnswerChannelsRead }) {
             ),
           }),
         read.search.length > 0 &&
-          t("dm.answer.found", { channels: list(read.search.map(name)) }),
+          (read.found_at === undefined
+            ? t("dm.answer.found", { channels: list(read.search.map(name)) })
+            : t("dm.answer.foundOn", {
+                channels: list(read.search.map(name)),
+                day: formatTableDateTime(read.found_at, locale, {
+                  dateAlone: true,
+                }),
+              })),
       ]
         .filter(Boolean)
         .join(" · ")}

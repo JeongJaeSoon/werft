@@ -557,7 +557,12 @@ export function wiredProposalPresses(
       return targetReading;
     },
     channelReads: {
-      standing: async () => ({ elsewhere: false, open: true, channels: [] }),
+      standing: async () => ({
+        elsewhere: false,
+        open: true,
+        channels: [],
+        found: null,
+      }),
     },
     logger: new StructuredLogger({ sinks: [sink] }),
     agentSettings: {} as SlackInteractionsStageDeps["agentSettings"],
