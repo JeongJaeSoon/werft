@@ -15,11 +15,14 @@ import {
   isApiError,
   unwrap,
 } from "@werft-ai/client";
-import type { Agent } from "@werft-ai/contracts";
+import type { Agent, LookAroundUnpostedReason } from "@werft-ai/contracts";
 import { agentQuery, readOnceMore } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
+  Alert,
+  AlertActions,
+  AlertDescription,
   Badge,
   Button,
   ConfirmDialog,
@@ -65,6 +68,12 @@ import {
 import { AgentNotFound } from "./agent-not-found.tsx";
 import { ProposalStart, proposalsKey } from "./conversation-turn-detail.tsx";
 import {
+  CHANNEL_REASON,
+  PickChannels,
+  watchedChannels,
+} from "./routine-channels.tsx";
+import { RoutineHeld } from "./routine-held.tsx";
+import {
   KindBadge,
   labelOf,
   makerName,
@@ -80,6 +89,8 @@ import {
   useChannelNames,
   usePeopleNames,
 } from "./routines.tsx";
+import { useSlackBindings } from "./slack/queries.ts";
+import { SECTION } from "./slack/shared.ts";
 import { agentWorkspaceMcpQuery } from "./workspace-mcp.tsx";
 
 type RoutineDetail = components["schemas"]["RoutineDetail"];
@@ -115,6 +126,8 @@ const RUN_REASON = {
   budget_zero: "agent.routines.run.reason.budget_zero",
   provider_refused: "agent.routines.run.reason.provider_refused",
   membership_unconfirmed: "agent.routines.run.reason.membership_unconfirmed",
+  guest_instructions: "agent.routines.run.reason.guest_instructions",
+  writer_unconfirmed: "agent.routines.run.reason.writer_unconfirmed",
   channel_shared: "agent.routines.run.reason.channel_shared",
   sharing_unconfirmed: "agent.routines.run.reason.sharing_unconfirmed",
   unchanged: "agent.routines.run.reason.unchanged",
@@ -203,9 +216,11 @@ const SOURCE_LINE = {
 function SourceList({
   agentId,
   sources,
+  channelOf,
 }: {
   readonly agentId: string;
   readonly sources: readonly Source[];
+  readonly channelOf: (id: string) => string;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -215,7 +230,8 @@ function SourceList({
   });
   const serverName = (id: string) =>
     servers.data?.items.find((server) => server.server_id === id)?.name ?? id;
-  const line = (source: Source) => {
+  const channels = sources.filter((source) => source.kind === "channel");
+  const line = (source: Exclude<Source, { kind: "channel" }>) => {
     switch (source.kind) {
       case "code":
       case "issues":
@@ -233,11 +249,22 @@ function SourceList({
   };
   return (
     <ul className="m-0 flex min-w-0 flex-col gap-1 p-0">
-      {sources.map((source) => (
-        <li key={source.id} className="wrap-anywhere">
-          {line(source)}
+      {sources.map((source) =>
+        source.kind === "channel" ? null : (
+          <li key={source.id} className="wrap-anywhere">
+            {line(source)}
+          </li>
+        ),
+      )}
+      {channels.length > 0 ? (
+        <li className="wrap-anywhere">
+          {t("agent.routines.source.channels", {
+            channels: channels
+              .map((source) => channelOf(source.channel_id))
+              .join(", "),
+          })}
         </li>
-      ))}
+      ) : null}
     </ul>
   );
 }
@@ -271,8 +298,21 @@ function RoutineView({
   const [notice, setNotice] = useState("");
   const [deleting, setDeleting] = useState(false);
   const names = usePeopleNames([routine]);
-  const channelOf = useChannelNames(agent.id, manages, [routine]);
+  const [picking, setPicking] = useState(false);
   const allowed = routine.allowed;
+  const watched = watchedChannels(routine);
+  const watchesOthers = watched.some((id) => id !== routine.channel_id);
+  const bindings = useSlackBindings(
+    agent.id,
+    watchesOthers || allowed?.set_channels === true,
+  );
+  const home =
+    bindings.data?.items.find((one) => one.home)?.external_surface_id ?? null;
+  const channelOf = useChannelNames(agent.id, manages, [
+    routine.channel_id,
+    ...watched,
+    ...(home === null ? [] : [home]),
+  ]);
   const act = useMutation<MessageKey, ApiError, Act>({
     onMutate: () => setNotice(""),
     mutationFn: async (kind) => {
@@ -324,7 +364,23 @@ function RoutineView({
       : routine.state === "paused" && allowed?.resume
         ? ("resume" as const)
         : null;
-  const place = placeText(t, channelOf(routine.channel_id), routine);
+  // A look-around that watches other channels proposes in the home channel.
+  const place = !watchesOthers ? (
+    placeText(t, channelOf(routine.channel_id), routine)
+  ) : bindings.isSuccess && home === null ? (
+    <StatusText status="wait">{t("agent.routines.place.noHome")}</StatusText>
+  ) : (
+    <RowLines>
+      <span>
+        {home === null
+          ? t("slack.home")
+          : t("agent.routines.place.home", { channel: channelOf(home) })}
+      </span>
+      <Text variant="meta" className="whitespace-normal">
+        {t("agent.routines.place.homeWhy")}
+      </Text>
+    </RowLines>
+  );
   const pausedWhy = labelOf(PAUSED_REASON, routine.paused_reason);
 
   return (
@@ -366,25 +422,54 @@ function RoutineView({
         </PageBreadcrumb>
       }
       actions={
-        toggle ? (
-          <Button
-            type="button"
-            variant="outline"
-            aria-disabled={act.isPending || undefined}
-            once={true}
-            onClick={() => {
-              if (!act.isPending) act.mutate(toggle);
-            }}
-          >
-            {t(
-              toggle === "pause"
-                ? "agent.routines.pause"
-                : "agent.routines.resume",
-            )}
-          </Button>
+        toggle || allowed?.set_channels ? (
+          <>
+            {allowed?.set_channels ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setNotice("");
+                  setPicking(true);
+                }}
+              >
+                {t("agent.routines.pick.open")}
+              </Button>
+            ) : null}
+            {toggle ? (
+              <Button
+                type="button"
+                variant="outline"
+                aria-disabled={act.isPending || undefined}
+                once={true}
+                onClick={() => {
+                  if (!act.isPending) act.mutate(toggle);
+                }}
+              >
+                {t(
+                  toggle === "pause"
+                    ? "agent.routines.pause"
+                    : "agent.routines.resume",
+                )}
+              </Button>
+            ) : null}
+          </>
         ) : undefined
       }
     >
+      {picking ? (
+        <PickChannels
+          agentId={agent.id}
+          routine={routine}
+          channelOf={channelOf}
+          home={home === null ? null : channelOf(home)}
+          onClose={() => setPicking(false)}
+          onSaved={() => {
+            setPicking(false);
+            setNotice(t("agent.routines.pick.saved"));
+          }}
+        />
+      ) : null}
       {act.error ? (
         <FieldError>{routineRefusal(t, act.error, role)}</FieldError>
       ) : null}
@@ -397,6 +482,7 @@ function RoutineView({
       {routine.state === "ended" ? (
         <Text variant="sub">{t("agent.routines.detail.ended")}</Text>
       ) : null}
+      <RoutineHeld routine={routine} />
       <section>
         {/* The label column is as wide as its longest label, as in the prototype, also on a phone. */}
         <KeyValueList
@@ -426,6 +512,7 @@ function RoutineView({
                       <SourceList
                         agentId={agent.id}
                         sources={routine.sources}
+                        channelOf={channelOf}
                       />
                     ),
                   },
@@ -483,7 +570,14 @@ function RoutineView({
         />
       </section>
       {routine.kind === "look_around" ? (
-        <OpenProposals agentId={agent.id} routineId={routine.id} />
+        <>
+          <OpenProposals agentId={agent.id} routineId={routine.id} />
+          <UnpostedProposals
+            agentId={agent.id}
+            routineId={routine.id}
+            manages={manages}
+          />
+        </>
       ) : null}
       <Section
         title={t("agent.routines.runs")}
@@ -643,6 +737,161 @@ function OpenProposals({
   );
 }
 
+/** What a proposal says, when it was made and where its run looked. */
+function ProposalWords({ proposal }: { readonly proposal: OpenProposal }) {
+  const { t, locale } = useI18n();
+  // Its first line is the title.
+  const more = proposal.goal?.split("\n").slice(1).join("\n").trim();
+  const lookedAt = proposal.looked_at ?? [];
+  return (
+    <>
+      <RowLines>
+        <span className="flex min-w-0 items-start gap-2 font-medium">
+          <Badge>{t("agent.routines.proposals.kind")}</Badge>
+          <span className="min-w-0 wrap-anywhere">{proposal.title}</span>
+        </span>
+        <Text variant="meta" className="whitespace-normal wrap-anywhere">
+          <TableTime value={proposal.opened_at} locale={locale} />
+          {proposal.unposted_reason ? null : (
+            <>
+              {" "}
+              · {t("agent.routines.proposals.expires")}{" "}
+              <TableTime value={proposal.expires_at} locale={locale} />
+            </>
+          )}
+          {lookedAt.length > 0 ? (
+            <>
+              {" "}
+              ·{" "}
+              {t("agent.routines.proposals.lookedAt", {
+                channels: lookedAt.map(watchedName).join(", "),
+              })}
+            </>
+          ) : null}
+        </Text>
+      </RowLines>
+      {more ? (
+        <p className="m-0 whitespace-pre-wrap wrap-anywhere">{more}</p>
+      ) : null}
+      {proposal.done_when ? (
+        <p className="m-0 whitespace-pre-wrap wrap-anywhere">
+          {t("agent.routines.proposals.doneWhen")} {proposal.done_when}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+const watchedName = ({
+  channel_id,
+  name,
+}: {
+  readonly channel_id: string;
+  readonly name: string | null;
+}) => (name === null ? channel_id : `#${name}`);
+
+const UNPOSTED_REASON = {
+  unposted: "agent.routines.unposted.unposted",
+  no_home: "agent.routines.unposted.no_home",
+  home_off: "agent.routines.unposted.home_off",
+  home_outsiders: "agent.routines.unposted.home_outsiders",
+  home_unconfirmed: "agent.routines.unposted.home_unconfirmed",
+} as const satisfies Record<LookAroundUnpostedReason, MessageKey>;
+
+/** What the routine's runs proposed that never went up in Slack, and why. */
+function UnpostedProposals({
+  agentId,
+  routineId,
+  manages,
+}: {
+  readonly agentId: string;
+  readonly routineId: string;
+  readonly manages: boolean;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const pages = useInfiniteQuery({
+    queryKey: [...proposalsKey(client, agentId), routineId, "unposted"],
+    queryFn: async ({ pageParam }) => {
+      const page = await unwrap(
+        client.GET("/v1/task-proposals", {
+          params: {
+            query: {
+              routine_id: routineId,
+              unposted: "true",
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      );
+      // An older server does not know the question, and lists the open ones.
+      return {
+        ...page,
+        items: page.items.filter((item) => item.unposted_reason),
+      };
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: readOnceMore(),
+    retry: false,
+  });
+  const items = pages.data?.pages.flatMap((page) => page.items) ?? [];
+  if (items.length === 0 && !pages.error) return null;
+  return (
+    <Section
+      title={t("agent.routines.unposted.title")}
+      badge={
+        items.length > 0 ? (
+          <ItemCount
+            count={pages.hasNextPage ? `${items.length}+` : items.length}
+            countLabel={undefined}
+            tone="attention"
+          />
+        ) : undefined
+      }
+    >
+      <div className="flex min-w-0 flex-col gap-4">
+        {items.length > 0 ? (
+          <RowList variant="joined" framed={false} className="border-y">
+            {items.map((item) => {
+              const reason = item.unposted_reason ?? null;
+              const why = labelOf(UNPOSTED_REASON, reason);
+              return (
+                <RowListItem
+                  key={item.id}
+                  className="flex-col items-stretch px-0 text-control"
+                >
+                  <ProposalWords proposal={item} />
+                  <Alert>
+                    <AlertDescription>
+                      {t(why ?? "agent.routines.unposted.unposted")}
+                    </AlertDescription>
+                    {manages && reason !== "unposted" ? (
+                      <AlertActions>
+                        <Button asChild size="sm" variant="outline">
+                          <RouterLink
+                            to="/agents/$id"
+                            params={{ id: agentId }}
+                            search={{ tab: "slack" }}
+                            hash={SECTION.channels}
+                          >
+                            {t("agent.routines.unposted.setHome")}
+                          </RouterLink>
+                        </Button>
+                      </AlertActions>
+                    ) : null}
+                  </Alert>
+                </RowListItem>
+              );
+            })}
+          </RowList>
+        ) : null}
+        <PagedListFooter list={pages} />
+      </div>
+    </Section>
+  );
+}
+
 function ProposalRow({
   agentId,
   proposal,
@@ -655,7 +904,7 @@ function ProposalRow({
   readonly open: boolean;
   readonly onPressed: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const skip = useMutation<unknown, ApiError>({
@@ -670,29 +919,9 @@ function ProposalRow({
         queryKey: proposalsKey(client, agentId),
       }),
   });
-  // Its first line is the title.
-  const more = proposal.goal?.split("\n").slice(1).join("\n").trim();
   return (
     <RowListItem className="flex-col items-stretch px-0 text-control">
-      <RowLines>
-        <span className="flex min-w-0 items-start gap-2 font-medium">
-          <Badge>{t("agent.routines.proposals.kind")}</Badge>
-          <span className="min-w-0 wrap-anywhere">{proposal.title}</span>
-        </span>
-        <Text variant="meta">
-          <TableTime value={proposal.opened_at} locale={locale} /> ·{" "}
-          {t("agent.routines.proposals.expires")}{" "}
-          <TableTime value={proposal.expires_at} locale={locale} />
-        </Text>
-      </RowLines>
-      {more ? (
-        <p className="m-0 whitespace-pre-wrap wrap-anywhere">{more}</p>
-      ) : null}
-      {proposal.done_when ? (
-        <p className="m-0 whitespace-pre-wrap wrap-anywhere">
-          {t("agent.routines.proposals.doneWhen")} {proposal.done_when}
-        </p>
-      ) : null}
+      <ProposalWords proposal={proposal} />
       <div className="flex flex-wrap items-start gap-2">
         <ProposalStart
           agentId={agentId}
@@ -722,6 +951,16 @@ function ProposalRow({
   );
 }
 
+/** Every one was taken back as it never went up in Slack. */
+const noneUp = ({
+  open,
+  started,
+  expired,
+  withdrawn,
+  unposted,
+}: NonNullable<RoutineRun["proposals"]>) =>
+  open + started + expired === 0 && withdrawn === unposted;
+
 /** What a look-around run's proposals came to, as its result. */
 function proposalsMade(
   t: Translate,
@@ -732,6 +971,12 @@ function proposalsMade(
   const dot = open > 0 ? "wait" : started > 0 ? "done" : "idle";
   if (count === 0)
     return { count, dot, text: t("agent.routines.run.foundNothing") };
+  if (noneUp(made))
+    return {
+      count,
+      dot: "wait",
+      text: t("agent.routines.run.proposals.noneUp", { count }),
+    };
   if (open === count)
     return {
       count,
@@ -760,6 +1005,21 @@ const countWithParts = (
     .filter(([, count]) => count > 0)
     .map(([key, count]) => t(key, { count }))
     .join(" · ");
+
+/** Those that never went up, counted only where the result does not say it. */
+const unpostedText = (
+  t: Translate,
+  made: NonNullable<RoutineRun["proposals"]>,
+) =>
+  countWithParts(t, [
+    ["agent.routines.run.unposted", noneUp(made) ? 0 : made.unposted],
+    ["agent.routines.run.unposted.channelShared", made.unposted_channel_shared],
+    [
+      "agent.routines.run.unposted.sharingUnconfirmed",
+      made.unposted_sharing_unconfirmed,
+    ],
+    ["agent.routines.run.unposted.refused", made.unposted_refused ?? 0],
+  ]);
 
 // Scheduled for | result | tokens used | session.
 
@@ -806,6 +1066,7 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
               ? proposalsMade(t, run.proposals)
               : undefined;
             const ended = run.state === "ended" ? made : undefined;
+            const unposted = run.proposals && unpostedText(t, run.proposals);
             return (
               <TableRow
                 key={run.id}
@@ -837,28 +1098,26 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
                         {made.text}
                       </Text>
                     ) : null}
-                    {run.proposals && run.proposals.unposted > 0 ? (
+                    {unposted ? (
                       <Text variant="meta" className="whitespace-normal">
-                        {countWithParts(t, [
-                          [
-                            "agent.routines.run.unposted",
-                            run.proposals.unposted,
-                          ],
-                          [
-                            "agent.routines.run.unposted.channelShared",
-                            run.proposals.unposted_channel_shared,
-                          ],
-                          [
-                            "agent.routines.run.unposted.sharingUnconfirmed",
-                            run.proposals.unposted_sharing_unconfirmed,
-                          ],
-                          [
-                            "agent.routines.run.unposted.refused",
-                            run.proposals.unposted_refused ?? 0,
-                          ],
-                        ])}
+                        {unposted}
                       </Text>
                     ) : null}
+                    {run.channels?.map((channel) => {
+                      const why = labelOf(CHANNEL_REASON, channel.reason);
+                      return why ? (
+                        <Text
+                          key={channel.channel_id}
+                          variant="meta"
+                          className="whitespace-normal wrap-anywhere"
+                        >
+                          {t("agent.routines.run.channelSkipped", {
+                            channel: watchedName(channel),
+                          })}{" "}
+                          {t(why)}
+                        </Text>
+                      ) : null;
+                    })}
                     {run.paused_for_input === true ? (
                       <Text variant="meta" className="whitespace-normal">
                         {run.state === "open"

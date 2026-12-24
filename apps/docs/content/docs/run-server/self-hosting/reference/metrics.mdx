@@ -54,12 +54,12 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_scheduler_pass_workspaces_scanned_total` | counter | 없음 | pass들이 거두려고 훑은 작업 공간 volume 수의 합. 나이와 상관없이 목록에 든 것을 모두 센다 |
 | `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass들이 단계마다 쓴 초. `reconcile`(실행 맞춤, 주인 없는 자원, 망), `make_room`(쉬는 worker 내림, park 당김, 자리 넘김 청, 양보 청), `fill`(띄우기), `workspaces`(volume 거두기) |
 | `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | 없음 | 마지막 pass가 끝난 때. DB 시계의 Unix 초 |
-| `werft_worker_startups_total` | counter | `start_kind` | 엔진의 첫 반응까지 간 worker 시작 수를 작업 폴더를 찾은 꼴별로. `restore`(저장본에서 되살림), `clone`(새로 받음), `reuse`(volume의 checkout을 그대로 씀), `recreate`(이 세션의 깨진 checkout을 다시 받음), `init`(저장소 없는 세션의 빈 git), `keep`(저장소 없는 세션의 자기 git) |
+| `werft_worker_startups_total` | counter | `start_kind` | 엔진의 첫 반응까지 간 worker 시작 수를 작업 폴더를 찾은 꼴별로. `restore`(저장본에서 되살림), `clone`(새로 받음), `reuse`(volume의 checkout을 그대로 씀. 도장이 맞아 되살리지 않은 시작 포함), `recreate`(이 세션의 깨진 checkout을 다시 받음), `init`(저장소 없는 세션의 빈 git), `keep`(저장소 없는 세션의 자기 git) |
 | `werft_worker_startup_duration_seconds` | histogram | `phase`, `start_kind`, `le` | 위 시작의 단계별 시간. `launch`(자리 받음부터 worker의 claim까지, DB 시계), `workspace`(작업 폴더 준비부터 되살리기와 붙은 저장소까지), `engine`(그 뒤 엔진의 첫 반응까지). bucket 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300초 |
 | `werft_sessions_waiting_for_capacity` | gauge | 없음 | worker Pod를 띄웠지만 들어갈 node가 없어 시작을 기다리는 세션 수. Kubernetes가 Pod를 `Unschedulable`로 둔 경우다. Docker에서는 daemon이 worker 망을 `EXECUTION_NETWORK_LIMIT`개 쥐고 있어 worker를 만들지 못한 세션도 센다 |
-| `werft_seat_handover_requested_total` | counter | 없음 | 자리가 모두 찼을 때, 기다리는 사람에게 자리를 넘기려고 배경 작업을 멈추라고 알린 쉬는 worker 수. launch마다 한 번 센다. 이 값에서 `werft_seat_handover_duration_seconds_count`를 빼면 알림을 받고도 자리를 지킨 worker(저장 실패, 또는 멈추지 않게 띄운 worker)와 아직 멈추는 중인 worker의 수다. 자리를 지킨 worker는 저마다 로그에 `worker.handover.kept` 한 줄을 남긴다(`metric: seat_handover_kept_total`, `reason`은 `capture_failed`나 `not_stopped`, 저장이 거절된 까닭은 `capture_refused`) |
+| `werft_seat_handover_requested_total` | counter | 없음 | 자리가 모두 찼을 때, 기다리는 턴(사람의 것이나 루틴의 것)에 자리를 넘기려고 배경 작업을 멈추라고 알린 쉬는 worker 수. launch마다 한 번 센다. 이 값에서 `werft_seat_handover_duration_seconds_count`를 빼면 알림을 받고도 자리를 지킨 worker(저장 실패, 또는 멈추지 않게 띄운 worker)와 아직 멈추는 중인 worker의 수다. 자리를 지킨 worker는 저마다 로그에 `worker.handover.kept` 한 줄을 남긴다(`metric: seat_handover_kept_total`, `reason`은 `capture_failed`나 `not_stopped`, 저장이 거절된 까닭은 `capture_refused`) |
 | `werft_seat_handover_duration_seconds` | histogram | `le` | 위 worker 가운데 자리를 내놓은 것의, scheduler의 요청부터 자리가 돌아오기까지 걸린 시간. bucket 5, 15, 30, 60, 120, 300초 |
-| `werft_seat_handover_late_total` | counter | 없음 | 자리를 내놓은 위 worker 가운데, 알림을 받은 뒤 120초가 지나서야 자리가 돌아온 수. scheduler는 120초가 지나면 그 자리를 오는 자리로 세지 않고, 같은 사람을 위해 다음 worker에 요청한다 |
+| `werft_seat_handover_late_total` | counter | 없음 | 자리를 내놓은 위 worker 가운데, 알림을 받은 뒤 120초가 지나서야 자리가 돌아온 수. scheduler는 120초가 지나면 그 자리를 오는 자리로 세지 않고, 같은 턴을 위해 다음 worker에 요청한다 |
 | `werft_held_replies_unanswered` | gauge | 없음 | 작업의 판단을 기다리던 Slack 답글 가운데, M1이 끼어들기로 판단했는데 10분이 지나도 청하지 않은 턴도 세션 턴도 답하지 않은 글 수. 0이 아니면 slack 역할 로그의 `Slack reply M1 spoke to is left unanswered`를 본다. 링크가 먼저 닫혀 닫힌 스레드의 길로 간 글은 로그에 없고 이 값에만 있다 |
 | `werft_slack_uninstall_purges_overdue` | gauge | 없음 | 지운 Slack 설치에서 온 내용을 지우기로 한 예약 가운데, 14영업일을 넘기고도 끝나지 않은 수. 0보다 크면 14영업일 삭제 약속을 넘길 수 있으니 경보를 건다. reconciler 로그의 `Removed Slack install purge is overdue`를 보고, `session-purge` 작업이 돌고 있는지와 그 설치의 세션이 비어 가는지 확인한다 |
 | `werft_input_queue_oldest_age_seconds` | gauge | 없음 | worker가 아직 가져가지 않은 입력 중 가장 오래된 것의 나이. 비면 0 |
@@ -146,6 +146,7 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 |---|---|---|---|
 | `werft_slack_event_responses_total` | counter | `code` | Slack Events API 요청 URL(`/v1/slack/events/{agent_id}`)에 보낸 응답 수를 HTTP status별로. 기록 전 2.5초 상한에 걸린 503과 요청 시간 상한의 503도 센다 |
 | `werft_egress_authorizer_refusals_total` | counter | `code` | egress 판정기 리스너(`EGRESS_AUTHORIZER_PORT`)가 401·409로 답한 수. 401은 proxy의 bearer가 틀렸거나, worker의 egress 토큰이 없거나 만료·회수된 경우다. 409는 이미 받은 보고와 다른 보고가 다시 온 경우다. 셀 때마다 api 로그에 `event: egress.authorizer.refused`(`fields.status`) 한 줄을 남긴다. Datadog은 이 줄로 센다 |
+| `werft_model_call_records_dropped_total` | counter | 없음 | 모델 호출이 어떻게 끝났는지의 기록 가운데 egress proxy가 버린 수. proxy는 api가 받지 못하는 동안 기록을 10,000개까지 메모리에 두고, 넘으면 새 기록을 버린다. 버린 수는 다음 기록과 함께 온다. 호출과 비용은 바뀌지 않는다 |
 
 ## 라벨 규칙
 
@@ -167,9 +168,26 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 | `worker_stops_total` | worker | `1`, attempt가 끝날 때 | `kind`, `cause`(`drain_signal`은 종료 신호, `drain_requested`는 서버가 입력을 더 주지 않음, `budget_exceeded`는 비용·토큰 예산, 그 밖은 `kind`와 같음) |
 | `drain_capture_owed_seconds` | worker | 내려가며 남은 저장에 쓴 초 | `result`(`captured`, `budget_spent`, `failed`), `asked_by`(`signal`, `gateway`), `capture_seconds` |
 | `budget_capture_owed_seconds` | worker | 예산이 다해 내려가며 저장에 쓴 초 | `result`(`captured`, `failed`) |
+| `workspace_reuse_declined` | worker | `1`, 남은 작업 폴더를 그대로 쓰라고 받았지만 되살렸을 때 | `reason`(아래) |
 | `context_gaps_total` | control-host | `1` | `detected_at`(`claim`, `execution_gone`) |
 | `session_reattach_seconds` | control-host | worker가 세션을 돌려준 뒤 다시 claim될 때까지의 초 | 없음 |
 | `storage_unavailable_total` | control-host | `1`, 객체 저장소 때문에 API 요청이 503일 때 | `route_template` |
+
+`workspace_reuse_declined`의 `reason`은 아래 값만 나온다. 그대로 쓴 시작은 이 줄을 남기지 않고 `start_kind="reuse"`로만 센다.
+
+| `reason` | 뜻 |
+|---|---|
+| `no_seal` | 디스크에 도장이 없다 |
+| `other_seal` | 디스크의 도장이 서버가 준 것과 다르다 |
+| `git_directory` | `.git`이 그대로 쓸 수 없는 꼴이다 |
+| `unfinished_restore` | 끝나지 않은 되살리기가 남아 있다 |
+| `unsound_objects` | git 객체가 `git fsck`를 통과하지 못했다 |
+| `instructions_unavailable` | 지침 commit을 받을 방법이 없다 |
+| `instructions_unfetched` | 지침 commit을 받지 못했다 |
+| `workspace_changed` | 작업 폴더가 도장을 찍은 때와 다르다 |
+| `other_checkpoint` | 이번에 되살리는 저장본이 도장의 것이 아니다 |
+| `attach_failed` | 그대로 쓴 뒤 추가 저장소를 받지 못해 저장본에서 다시 세웠다 |
+| `error` | 확인하거나 정리하다 실패했다(worker 로그의 `worker.workspace.reuse_failed`) |
 
 ## compose 지표와의 대응
 

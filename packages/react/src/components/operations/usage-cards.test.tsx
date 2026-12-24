@@ -133,6 +133,32 @@ describe("기간 합계 카드", () => {
     );
   });
 
+  test("단가 미상 호출만 있으면 비용과 세션당 비용은 $0.00이 아니라 금액 미상이고, 토큰은 둘로 나눠 적는다", () => {
+    const { getByRole } = withPlatform(
+      <UsageTotalsCard
+        buckets={[day("2026-10-21", 3, "0.000000")]}
+        mix={MIX}
+        unknownPrice={{ call_count: 3, token_count: 20_000 }}
+      />,
+    );
+    const card = getByRole("region", { name: "기간 합계" });
+    expect(within(card).getAllByText("금액 미상")).toHaveLength(2);
+    expect(card.textContent).not.toContain("$0.00");
+    expect(within(card).getByText("비용을 센 호출의 토큰 1만")).toBeTruthy();
+    expect(within(card).getByText("단가 미상 호출의 토큰 2만")).toBeTruthy();
+  });
+
+  test("1센트에 못 미치는 비용은 $0.00이 아니라 <$0.01로 쓴다", () => {
+    const { container } = withPlatform(
+      <UsageTotalsCard
+        buckets={[day("2026-10-21", 1, "0.000063")]}
+        mix={MIX}
+      />,
+    );
+    expect(container.textContent).toContain("<$0.01");
+    expect(container.textContent).not.toContain("$0.00");
+  });
+
   test("칸 글은 시안 그대로이고 토큰은 27.4M 꼴이다", () => {
     const tiles = (locale: "ko" | "en" | "ja") => {
       const { container, unmount } = withPlatform(

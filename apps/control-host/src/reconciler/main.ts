@@ -2,6 +2,7 @@ import type * as schema from "@werft-ai/db";
 import {
   announceLapsedInputWaits,
   createPostgresConversationCalls,
+  createPostgresConversationRuntimeTokenStore,
   createPostgresLookAroundStops,
   createPostgresRoutinePausedLines,
   createPostgresRoutineProposalMessages,
@@ -17,12 +18,13 @@ import {
   expireOverdueInterrupts,
   expireOverdueTerminations,
   expireParkedGroups,
+  finishEarlierRecordDeletes,
   interruptRevokedTurns,
   parkDueRequests,
+  processedSlackInboundPayloadPurge,
   projectToolCalls,
   pruneChannelSummaryHistory,
   purgeEndedAuthAttemptWindows,
-  purgeExpiredEnvStart,
   purgeExpiredSlackChannelMembers,
   purgeFailedSlackInboundPayloads,
   purgeJudgmentBuffer,
@@ -31,10 +33,13 @@ import {
   reconcileExpiredLeases,
   reconcileOverdueInterrupts,
   reconcileProviderExchanges,
+  recordUnreportedModelCalls,
   releaseSharedTakeoverMarks,
   remindParkedGroups,
+  runWaitWakes,
   settleEndedAttemptExchanges,
   settleExpiredJudgmentExchanges,
+  sweepSlackPostAuthors,
   syncHandOffClosing,
   unknownBudgetByAccount,
 } from "@werft-ai/db";
@@ -64,6 +69,7 @@ import {
 import { runConversationCallReconciler } from "./conversation-calls.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
 import { runJudgmentExchangeSettle } from "./judgment-exchanges.ts";
+import { runUnreportedModelCalls } from "./model-calls.ts";
 import { runPendingDeletionRecords } from "./pending-deletion-records.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
@@ -71,12 +77,14 @@ import {
   type ReconcilerRun,
   runReconciler,
 } from "./reconcile.ts";
+import { runRuntimeExpiry } from "./runtime-expiry.ts";
 import {
   runSessionForkCopy,
   sessionForkCopyOver,
 } from "./session-fork-copy.ts";
 import { runSharedTakeoverRelease } from "./shared-takeover-release.ts";
 import { runTaskProposalExpiry } from "./task-proposal-expiry.ts";
+import { runWaitWakePass } from "./wait-wakes.ts";
 
 // Measured on 18M events (packages/db/bench/tool-calls.ts, deleted in
 // 06c9dc351; read it at 06c9dc351^): a batch of results alone took 4s at
@@ -87,6 +95,13 @@ const TOOL_CALL_BATCH_SIZE = 5_000;
 const TOOL_CALL_BUDGET_MS = 10_000;
 // Sign-in keys can be made faster than one batch a pass deletes.
 const AUTH_ATTEMPT_PURGE_BUDGET_MS = 2_000;
+const EARLIER_DELETES_BUDGET_MS = 5_000;
+// Kept between passes, which share a process: each goes on after the last.
+const purgeProcessedPayloads = processedSlackInboundPayloadPurge({
+  pageSize: 1_000,
+  budgetMs: 2_000,
+  restMs: 24 * 60 * 60_000,
+});
 
 /**
  * Whether this pass only reports: `--dry-run` makes it one whatever the
@@ -130,11 +145,18 @@ export async function reconcilerPass(
   environment: NodeJS.ProcessEnv,
   logger: StructuredLogger,
   forcedDryRun: boolean,
+  purgeProcessed = purgeProcessedPayloads,
 ): Promise<void> {
   const dryRun = await passDryRun(db, logger, forcedDryRun);
   const unread: { error?: InstallationConfigUnavailableError } = {};
   await reconcileOnce(db, environment, logger, dryRun, (error) => {
     unread.error = error;
+  });
+  // Before the passes that settle such calls, which take their rows away.
+  await runUnreportedModelCalls({
+    dryRun,
+    logger,
+    record: (options) => recordUnreportedModelCalls(db, options),
   });
   // Before the ledger's pass, so a call it settles is not first logged
   // as expired unsettled.
@@ -218,15 +240,48 @@ export async function reconcilerPass(
       });
     }
   }
+  await runWaitWakePass({
+    logger,
+    dryRun,
+    wake: (onError) => runWaitWakes(db, onError),
+  });
   await runSharedTakeoverRelease({
     logger,
     dryRun,
     release: () => releaseSharedTakeoverMarks(db),
   });
+  await runRuntimeExpiry({
+    logger,
+    dryRun,
+    store: createPostgresConversationRuntimeTokenStore(db),
+  });
   if (!dryRun) {
     await withDeletionRecords(logger, environment, (records) =>
       runPendingDeletionRecords({ db, logger, records }),
     );
+    const finished = await finishEarlierRecordDeletes(db, {
+      budgetMs: EARLIER_DELETES_BUDGET_MS,
+      onFailure: (conversationId, error) =>
+        logger.warn("What an earlier delete left was not deleted", {
+          conversation_id: conversationId,
+          error: String(error),
+        }),
+    });
+    if (finished > 0) {
+      logger.info("What earlier deletes of conversation records left deleted", {
+        conversations: finished,
+      });
+    }
+    try {
+      const rows = await purgeProcessed(db);
+      if (rows > 0) {
+        logger.info("Payloads of processed Slack events cleared", { rows });
+      }
+    } catch (error) {
+      logger.warn("Payloads of processed Slack events were not cleared", {
+        error: String(error),
+      });
+    }
   }
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({
@@ -313,13 +368,13 @@ export function reconcileOnce(
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),
     deleteExpiredWebSessions: (options) =>
       deleteExpiredWebSessions(db, options),
-    purgeExpiredEnvStart: (options) => purgeExpiredEnvStart(db, options),
     purgeFailedSlackInboundPayloads: (options) =>
       purgeFailedSlackInboundPayloads(db, options),
     purgeJudgmentBuffer: (options) =>
       purgeJudgmentBuffer(db, { ...options, diskBytes }),
     purgeSlackSourceMarks: (options) =>
       purgeUnknownSlackSourceMarks(db, options),
+    sweepSlackPostAuthors: (options) => sweepSlackPostAuthors(db, options),
     pruneChannelSummaryHistory: (options) =>
       pruneChannelSummaryHistory(db, options),
     purgeSlackChannelMembers: (options) =>

@@ -70,10 +70,6 @@ describe("reconciler run", () => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return 6;
       },
-      purgeExpiredEnvStart: async (options) => {
-        expect(options).toEqual({ dryRun: false, limit: 100 });
-        return 4;
-      },
       purgeFailedSlackInboundPayloads: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return 8;
@@ -92,6 +88,10 @@ describe("reconciler run", () => {
       purgeSlackSourceMarks: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return { deleted: 3, edited: 2 };
+      },
+      sweepSlackPostAuthors: async (options) => {
+        expect(options).toEqual({ dryRun: false, limit: 100 });
+        return 7;
       },
       pruneChannelSummaryHistory: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
@@ -156,7 +156,6 @@ describe("reconciler run", () => {
     expect(result.parkedExpired).toEqual(["session-f"]);
     expect(result.reminded).toEqual(["session-r"]);
     expect(result.webSessionsDeleted).toBe(6);
-    expect(result.envStartsPurged).toBe(4);
     expect(result.slackInboundPayloadsPurged).toBe(8);
     expect(result.judgmentBufferPurged).toEqual({
       expired: 9,
@@ -167,6 +166,7 @@ describe("reconciler run", () => {
       batches: 3,
     });
     expect(result.slackSourceMarksPurged).toEqual({ deleted: 3, edited: 2 });
+    expect(result.slackPostAuthorsPurged).toBe(7);
     expect(result.channelSummaryHistoryPruned).toEqual({
       channels: 2,
       versions: 5,
@@ -239,11 +239,6 @@ describe("reconciler run", () => {
       }),
       expect.objectContaining({
         level: "info",
-        message: "Expired session variable values purged",
-        fields: { dry_run: false, purged_count: 4 },
-      }),
-      expect.objectContaining({
-        level: "info",
         message: "Failed Slack inbound payloads purged",
         fields: { dry_run: false, purged_count: 8 },
       }),
@@ -263,6 +258,11 @@ describe("reconciler run", () => {
         level: "info",
         message: "Unknown Slack source marks purged",
         fields: { dry_run: false, deleted_count: 3, edited_count: 2 },
+      }),
+      expect.objectContaining({
+        level: "info",
+        message: "Unused Slack post authors purged",
+        fields: { dry_run: false, purged_count: 7 },
       }),
       expect.objectContaining({
         level: "info",
@@ -406,10 +406,6 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return 0;
       },
-      purgeExpiredEnvStart: async ({ dryRun }) => {
-        seen.push(dryRun);
-        return 2;
-      },
       purgeFailedSlackInboundPayloads: async ({ dryRun }) => {
         seen.push(dryRun);
         return 1;
@@ -428,6 +424,10 @@ describe("reconciler run", () => {
       purgeSlackSourceMarks: async ({ dryRun }) => {
         seen.push(dryRun);
         return { deleted: 1, edited: 0 };
+      },
+      sweepSlackPostAuthors: async ({ dryRun }) => {
+        seen.push(dryRun);
+        return 0;
       },
       pruneChannelSummaryHistory: async ({ dryRun }) => {
         seen.push(dryRun);
@@ -492,14 +492,7 @@ describe("reconciler run", () => {
     expect(sink.records.map((record) => record.message)).not.toContain(
       "Inactive session cleanup applied",
     );
-    expect(run.envStartsPurged).toBe(2);
     expect(run.slackInboundPayloadsPurged).toBe(1);
-    expect(sink.records).toContainEqual(
-      expect.objectContaining({
-        message: "Expired session variable values purged",
-        fields: { dry_run: true, purged_count: 2 },
-      }),
-    );
     expect(sink.records).toContainEqual(
       expect.objectContaining({
         message: "Failed Slack inbound payloads purged",
@@ -548,7 +541,6 @@ describe("reconciler run", () => {
         remindParked: async () => [],
         announceInputReturns: async () => [],
         deleteExpiredWebSessions: async () => 0,
-        purgeExpiredEnvStart: async () => 0,
         purgeFailedSlackInboundPayloads: async () => 0,
         purgeJudgmentBuffer: async () => ({
           expired: 0,
@@ -559,6 +551,7 @@ describe("reconciler run", () => {
           batches: 0,
         }),
         purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
+        sweepSlackPostAuthors: async () => 0,
         pruneChannelSummaryHistory: async () => ({
           channels: 0,
           versions: 0,
@@ -636,7 +629,6 @@ describe("reconciler run", () => {
         return [];
       },
       deleteExpiredWebSessions: async () => 0,
-      purgeExpiredEnvStart: async () => 0,
       purgeFailedSlackInboundPayloads: async () => 0,
       purgeJudgmentBuffer: async () => ({
         expired: 0,
@@ -647,6 +639,7 @@ describe("reconciler run", () => {
         batches: 0,
       }),
       purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
+      sweepSlackPostAuthors: async () => 0,
       pruneChannelSummaryHistory: async () => ({
         channels: 0,
         versions: 0,

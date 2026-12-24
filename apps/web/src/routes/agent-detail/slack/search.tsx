@@ -1,0 +1,131 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ApiError, unwrap } from "@werft-ai/client";
+import { useWerft } from "@werft-ai/react";
+import {
+  FieldError,
+  SettingRow,
+  SettingsSection,
+  Skeleton,
+  Switch,
+  Text,
+} from "@werft-ai/ui";
+import { useId } from "react";
+import {
+  refusalText,
+  useHasPermission,
+  useRole,
+} from "../../../auth/guard.tsx";
+import { LoadFailure } from "../../../components/load-failure.tsx";
+import type { Notify } from "../../../components/toast.tsx";
+import { useI18n } from "../../../i18n/i18n.tsx";
+import { slackKey } from "./queries.ts";
+import { SECTION, SECTION_TARGET } from "./shared.ts";
+
+/**
+ * Whether this agent may search the public channels it is not in, for whoever
+ * manages it. Only the workspace's admins get a switch, and only while the
+ * workspace has it on; an app not approved for it yet searches nothing.
+ */
+export function SlackSearchSection({
+  agentId,
+  unapproved,
+  notify,
+}: {
+  readonly agentId: string;
+  /** The app's install does not hold the search scope yet. */
+  readonly unapproved: boolean;
+  readonly notify: Notify;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const role = useRole();
+  const cache = useQueryClient();
+  const admin = useHasPermission("workspace.manage");
+  const whyId = useId();
+  const key = [...slackKey(client, agentId), "channel-search"];
+  const read = useQuery({
+    queryKey: key,
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/agents/{id}/channel-search", {
+          params: { path: { id: agentId } },
+        }),
+      ),
+    retry: false,
+  });
+  const save = useMutation<unknown, ApiError, boolean>({
+    mutationFn: (off) =>
+      unwrap(
+        client.PUT("/v1/agents/{id}/channel-search", {
+          params: { path: { id: agentId } },
+          body: { channel_search_off: off },
+        }),
+      ),
+    onSuccess: (_, off) =>
+      notify(
+        t(off ? "agentChannelSearch.savedOff" : "agentChannelSearch.savedOn"),
+      ),
+    onSettled: () => cache.invalidateQueries({ queryKey: key }),
+  });
+  const workspaceOn = read.data?.workspace_channel_search === true;
+  const on = workspaceOn && !read.data?.channel_search_off;
+  const why = [
+    workspaceOn ? null : t("agentChannelSearch.workspaceOff"),
+    on && unapproved ? t("agentChannelSearch.unapproved") : null,
+    admin ? null : t("agentWebSearch.adminOnly"),
+  ].filter((line) => line !== null);
+  return (
+    <SettingsSection
+      id={SECTION.search}
+      tabIndex={-1}
+      className={SECTION_TARGET}
+      titleAs="h3"
+      title={t("workspace.channelSearch")}
+      rows={
+        read.data ? (
+          <SettingRow
+            title={t("agentChannelSearch.label")}
+            description={t("agentChannelSearch.hint")}
+            status={
+              <Text as="span" variant="sub">
+                {t(on ? "workspace.switchOn" : "workspace.switchOff")}
+              </Text>
+            }
+            meta={
+              <>
+                <div id={whyId} className="flex flex-col gap-1">
+                  {why.map((line) => (
+                    <Text key={line} variant="meta">
+                      {line}
+                    </Text>
+                  ))}
+                </div>
+                {save.error ? (
+                  <FieldError>
+                    {refusalText(t, save.error, "workspace.manage", role)}
+                  </FieldError>
+                ) : null}
+              </>
+            }
+            control={
+              <Switch
+                checked={on}
+                aria-label={t("agentChannelSearch.label")}
+                aria-describedby={whyId}
+                aria-disabled={save.isPending || undefined}
+                disabled={!admin || !workspaceOn}
+                onCheckedChange={(next) => save.mutate(!next)}
+              />
+            }
+          />
+        ) : undefined
+      }
+    >
+      {read.isPending ? (
+        <Skeleton className="h-16 w-full" label={t("status.loading.title")} />
+      ) : read.isLoadingError ? (
+        <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+      ) : null}
+    </SettingsSection>
+  );
+}

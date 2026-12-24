@@ -12,7 +12,6 @@ import {
   EXECUTION_SEATS_BASIS_VALUES,
   type ExecutionSeatsBasis,
   type ImagePackages,
-  SESSION_SHARE_SCOPE_VALUES,
   WERFT_CONFIG_MOMENTS,
   type WerftConfigMoment,
 } from "@werft-ai/contracts";
@@ -42,6 +41,7 @@ import {
 import {
   agents,
   checkpoints,
+  launchPlans,
   type SettingsCredentialSource,
   users,
   workspaces,
@@ -49,7 +49,6 @@ import {
 import { bytea } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { receipts, sessions, turns } from "./schema.ts";
-import { launchPlans } from "./schema-launch-plans.ts";
 
 // Metadata only. Neither commands, variable values nor tool output belong in the history.
 export const sessionRepositoryCommands = pgTable(
@@ -399,6 +398,10 @@ export const attempts = pgTable(
     // stays open across turns, so a later turn of the attempt may use it
     // unmarked. Null when none was let out, and on attempts from before it.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
+    // The queued turn this attempt's worker was last asked to leave to a new
+    // one (worker-change.ts): asked again about it, the worker stayed, and is
+    // handed it. Null when none was, and on attempts from before it.
+    stopAskedTurnId: bigint("stop_asked_turn_id", { mode: "number" }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
@@ -729,9 +732,9 @@ export const workerImagePackages = pgTable("worker_image_packages", {
 // worker's own calls, each egress purpose its egress proxy route (`mcp` only
 // for a session whose agent release names a server). `egress_report` carries
 // no credential: the forward proxy reads it to ask what the attempt may reach
-// and to name what it turned away (`egress_denials`), bound to its first asker's
-// address: another revokes it alone. All are issued, extended and revoked
-// together otherwise, and a token only ever works for its own purpose.
+// and to name what it turned away (`egress_denials`), held to the address its
+// worker bound: another is refused. All are issued, extended and revoked
+// together, and a token only ever works for its own purpose.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {
@@ -1256,41 +1259,6 @@ export const workers = pgTable("workers", {
     withTimezone: true,
   }).notNull(),
 });
-
-// Who sees a session. No row reads as `workspace`, which is what every
-// session made before this table, and every web, API and channel session
-// since, starts as.
-export const sessionShares = pgTable(
-  "session_shares",
-  {
-    sessionId: uuid("session_id").primaryKey(),
-    ownerId: text("owner_id").notNull(),
-    workspaceId: uuid("workspace_id").notNull(),
-    scope: text().notNull(),
-    updatedBy: uuid("updated_by").references(() => users.id),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    revision: integer().notNull().default(1),
-  },
-  (table) => [
-    // NOT NULL workspace_id makes this pin the row to its session's
-    // workspace; a legacy session has none and cannot be shared.
-    foreignKey({
-      name: "session_shares_session_fk",
-      columns: [table.sessionId, table.ownerId, table.workspaceId],
-      foreignColumns: [sessions.id, sessions.ownerId, sessions.workspaceId],
-    }),
-    unique("session_shares_workspace_session_key").on(
-      table.workspaceId,
-      table.sessionId,
-    ),
-    check(
-      "session_shares_scope_check",
-      sql`${table.scope} IN (${sqlLiterals(SESSION_SHARE_SCOPE_VALUES)})`,
-    ),
-  ],
-);
 
 export type SettingsOrigin = "import" | "console";
 

@@ -62,7 +62,6 @@ export function useAgentAdmin(
       admins.data?.teams.some((team) => roles.has(team.team_id))) ||
     roles?.has(agent.managing_team_id);
   if (manages) return "admin";
-  if (admins.isError || mine.isError) return "read";
-  if (!admins.data || !mine.data) return "pending";
-  return "read";
+  // One read failing settles nothing while the other may still show it.
+  return admins.isPending || mine.isPending ? "pending" : "read";
 }

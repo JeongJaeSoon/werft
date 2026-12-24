@@ -432,12 +432,15 @@ export const listSessionAchievementsResponseSchema = z
     items: z.array(sessionAchievementSchema),
     /** The session's latest judgment; null before its first. */
     judgment: achievementJudgmentSchema.nullable(),
-    /** The session's finished judgments, and what their calls cost. */
+    /**
+     * The session's finished judgments, and what their calls cost: absent for
+     * a reader who is not told what the session cost.
+     */
     judgment_count: z.number().int().nonnegative(),
-    judge_cost_usd: z.number().nonnegative(),
+    judge_cost_usd: z.number().nonnegative().optional(),
     /**
      * Those calls whose usage never came back, counted from an estimate.
-     * Absent from an older server.
+     * Absent with the cost, and from an older server.
      */
     judge_estimated_call_count: z.number().int().nonnegative().optional(),
   })

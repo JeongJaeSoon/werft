@@ -23,6 +23,16 @@ const SOURCES = {
   direct: [{ team_id: "T0A1", channel_id: "C0A1", ts: "1792800000.000300" }],
   inherited: [],
 };
+const STANDING = {
+  kind: "slack_user" as const,
+  teamId: "T0A1",
+  id: "U0A2",
+  standing: "member" as const,
+};
+const WRITTEN = {
+  place: { teamId: "T0A1", channelId: "C0A1", ts: "1792800000.000300" },
+  writer: { kind: "slack_user" as const, id: "U0A2" },
+};
 
 describe("a Slack input's origin", () => {
   test("reads back the message and the intake it was made of, the same objects", () => {
@@ -34,6 +44,15 @@ describe("a Slack input's origin", () => {
         ownInboundEventId: "00000000-0000-4000-8000-0000000000e2",
       } as never,
       sources: SOURCES,
+      standings: [STANDING, { ...STANDING, kind: "bot" as const, id: null }],
+      written: [
+        WRITTEN,
+        {
+          ...WRITTEN,
+          writer: { kind: "bot" as const, id: "B1", userId: "U1" },
+        },
+        { ...WRITTEN, writer: { kind: "unknown" as const } },
+      ],
     };
     const read = readMessageOrigin(messageOrigin(MESSAGE, intake));
     expect(read?.message).toBe(MESSAGE);
@@ -56,8 +75,27 @@ describe("a Slack input's origin", () => {
       { ...origin, intake: [] },
       { ...origin, intake: { topic: TOPIC, who: "U0A1" } },
       { ...origin, intake: { topic: { topicId: TOPIC } } },
-      { ...origin, intake: { sources: { direct: [] } } },
-      { ...origin, intake: { sources: { direct: [null], inherited: [] } } },
+      { ...origin, intake: { sources: { direct: [] }, standings: [] } },
+      {
+        ...origin,
+        intake: { sources: { direct: [null], inherited: [] }, standings: [] },
+      },
+      // What the posts' authors are goes with the posts.
+      { ...origin, intake: { sources: SOURCES } },
+      { ...origin, intake: { standings: [STANDING] } },
+      {
+        ...origin,
+        intake: {
+          sources: SOURCES,
+          standings: [{ ...STANDING, standing: "admin" }],
+        },
+      },
+      {
+        ...origin,
+        intake: { written: [{ ...WRITTEN, writer: { kind: "slack_user" } }] },
+      },
+      // Never the post's text.
+      { ...origin, intake: { written: [{ ...WRITTEN, text: "the post" }] } },
       { ...origin, intake: { topic: { ...TOPICS, engagement: "heard" } } },
       { ...origin, intake: { topic: { ...TOPICS, topicId: "t1" } } },
       {

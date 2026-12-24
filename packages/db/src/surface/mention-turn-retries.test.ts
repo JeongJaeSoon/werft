@@ -24,9 +24,11 @@ import { type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
+import { clearProviderRefusals } from "../limits/provider-refusals.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { insertInstallationManager } from "../testing/installation-manager.ts";
+import { withGuestUseOpen } from "../testing/linked-slack.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { followUpCancelledKey } from "./follow-up-notices.ts";
 import {
@@ -37,6 +39,7 @@ import {
   MENTION_WAIT_NOTICE_KEY_PREFIX,
 } from "./mention-turn-retries.ts";
 import { mentionsWaitingLate } from "./ports/mentions-waiting.ts";
+import { readByMembersOnly } from "./session-slack-place.ts";
 
 let client: PGlite;
 let db: Database;
@@ -110,6 +113,22 @@ test("a mention's next try is read with its turn's install, its message, its req
     text: "deploy the docs",
     surfaceSubject: null,
     inputId: "00000000-0000-4000-8000-0000000008a7",
+    attempt: 2,
+    written: [],
+  });
+
+  // A guest's is not tried again, unless guest use is open.
+  await client.query(
+    `UPDATE conversation_turns SET slack_subject =
+       '{"subject":{"surface":{"slack_user_kind":"guest"}}}'::jsonb`,
+  );
+  await client.query(
+    `INSERT INTO workspaces (id, slug, name, settings)
+     VALUES ($1, 'ws', 'ws', '{"slack_guest_enabled": true}')`,
+    [WORKSPACE],
+  );
+  expect(await retries.requestOf(TURN)).toBe("off");
+  expect(await withGuestUseOpen(() => retries.requestOf(TURN))).toMatchObject({
     attempt: 2,
   });
 });
@@ -432,6 +451,8 @@ async function refusedMentions() {
   const retries = createPostgresMentionTurnRetries(
     db,
     SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+    undefined,
+    "https://console.example",
   );
   // Connected by a build that heard nothing of its sharing.
   const connect = () =>
@@ -451,6 +472,8 @@ async function refusedMentions() {
   const refused = async (
     by: "budget_zero" | "budget",
     slackUserKind?: "guest",
+    /** The limit already reached, not a call larger than what is left. */
+    spent = false,
   ) => {
     const { turn } = await tryOf({ ageMs: 1_000, topic, state: "ended" });
     await client.query(
@@ -464,7 +487,7 @@ async function refusedMentions() {
         randomBytes(32),
         `turn-${turn}:m2`,
         by,
-        by === "budget" ? 2.8672 : null,
+        by === "budget" && !spent ? 2.8672 : null,
       ],
     );
     await client.query(
@@ -537,7 +560,7 @@ test("a mention refused with too little of the budget left is told so in its thr
     to: null,
     text,
   });
-  const noReason = line(SLACK_NOTICE_MESSAGES.en.mentionExpiredShort);
+  const noReason = line(SLACK_NOTICE_MESSAGES.en.budgetUntold);
 
   // Its channel is connected to no agent any more.
   expect(await tell()).toEqual(noReason);
@@ -553,6 +576,67 @@ test("a mention refused with too little of the budget left is told so in its thr
   expect(await tell("unlinked")).toEqual(noReason);
   await hear(true);
   expect(await tell()).toEqual(noReason);
+});
+
+test("a mention refused with the budget used up says whose limit only to a member in a channel the workspace alone reads", async () => {
+  const { retries, connect, hear, refused, told } = await refusedMentions();
+  const tell = async (kind?: "guest" | "unlinked") => {
+    const turn = await refused(
+      "budget",
+      kind === "guest" ? kind : undefined,
+      true,
+    );
+    if (kind === "unlinked") {
+      await client.query(
+        "UPDATE conversation_turns SET requester_kind = 'slack_user', requester_id = 'U0ASKER' WHERE id = $1",
+        [turn],
+      );
+    }
+    expect(await retries.tell(turn, "budget")).toBe("enqueued");
+    return (await told()).at(-1)?.text;
+  };
+  const untold = SLACK_NOTICE_MESSAGES.en.budgetUntold;
+
+  await connect();
+  expect(await tell()).toBe(untold);
+  await hear(false);
+  expect(await tell()).toStartWith("The agent's monthly budget limit");
+  expect(await tell("guest")).toBe(untold);
+  expect(await tell("unlinked")).toBe(untold);
+  await hear(true);
+  expect(await tell()).toBe(untold);
+});
+
+test("the budget page's link is in the line of a workspace admin who reads it alone, and in no other", async () => {
+  const { retries, connect, hear, refused } = await refusedMentions();
+  await connect();
+  await hear(false);
+  const linkOf = async (spent: boolean, role: "admin" | "member") => {
+    await client.query(
+      "UPDATE memberships SET role = $1 WHERE workspace_id = $2 AND user_id = $3",
+      [role, WORKSPACE, PERSON],
+    );
+    const by = spent ? "budget" : "budget_zero";
+    const turn = await refused(by, undefined, spent);
+    expect(await retries.tell(turn, "budget")).toBe("enqueued");
+    const { rows } = await client.query<{ link: string | null }>(
+      "SELECT body->>'link_url' AS link FROM slack_outbox ORDER BY created_at DESC LIMIT 1",
+    );
+    return rows[0]?.link;
+  };
+
+  expect(await linkOf(false, "admin")).toBe(
+    `https://console.example/agents/${AGENT}?tab=settings`,
+  );
+  expect(await linkOf(false, "member")).toBeNull();
+  // The used-up line of a channel thread is read by others too.
+  expect(await linkOf(true, "admin")).toBeNull();
+  // In a DM the admin reads it alone.
+  await client.query("UPDATE conversation_topics SET slack_channel_id = 'D1'");
+  expect(await linkOf(true, "admin")).toBe(
+    `https://console.example/agents/${AGENT}?tab=settings`,
+  );
+  expect(await linkOf(true, "member")).toBeNull();
 });
 
 test.each([
@@ -1078,6 +1162,11 @@ test.each([
         [install, user, kind],
       );
     }
+    await client.query(
+      `INSERT INTO slack_people_reads (installation_id, read_at)
+       VALUES ($1, now()), ($2, now())`,
+      [other, INSTALLATION],
+    );
     for (const [install, at, list] of [
       [other, channel, "read"],
       [INSTALLATION, "C2", "read"],
@@ -1103,14 +1192,26 @@ test.each([
 
     expect(await retriesOf().tell(turn, "provider_refused")).toBe("enqueued");
     const words = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
-    const { rows } = await client.query(
-      "SELECT body ->> 'text' AS text FROM slack_outbox",
+    const { rows } = await client.query<{
+      text: string;
+      for_members: string | null;
+    }>(
+      "SELECT body ->> 'text' AS text, body ->> 'for_members' AS for_members FROM slack_outbox",
     );
-    expect(rows).toEqual([
-      {
-        text: c.full ? words.mentionProviderRefused : words.mentionExpiredShort,
-      },
-    ]);
+    expect(rows).toHaveLength(1);
+    const { text = "", for_members = null } = rows[0] ?? {};
+    // A channel's row names it only in the line its readers are asked for.
+    if (channel !== "D1") expect(text).toBe(words.mentionExpiredShort);
+    if (c.judged !== undefined || c.now !== undefined) {
+      expect(for_members).toBeNull();
+    }
+    const members = await readByMembersOnly(db, {
+      installationId: INSTALLATION,
+      channelId: channel,
+    });
+    expect(members ? (for_members ?? text) : text).toBe(
+      c.full ? words.mentionProviderRefused : words.mentionExpiredShort,
+    );
   },
 );
 
@@ -1312,6 +1413,66 @@ test("a try given up after its tries writes gave_up_after_retries as its turn's 
     [turn],
   );
   expect(rows).toEqual([{ end_reason: "gave_up_after_retries" }]);
+});
+
+test("a try its provider refused keeps provider_refused as its turn's detail once the refusal is cleared; one that ended with no reason kept stays as it is", async () => {
+  const retries = retriesOf();
+  const triedOnce = async (endReason: string, endDetail: string | null) => {
+    const turn = await undecidedTry({
+      input: randomUUID(),
+      attempt: 1,
+      ageMs: 40 * MINUTE_MS,
+      endReason,
+    });
+    await client.query(
+      "UPDATE conversation_turns SET end_detail = $2 WHERE id = $1",
+      [turn, endDetail],
+    );
+    const call = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_calls (id, workspace_id, agent_id, token_hash,
+         root_kind, connection_id, path, model, max_tokens, max_request_bytes,
+         expires_at, conversation_id, call_class, call_key, attempt,
+         conversation_turn_id, state, exchange_id, started_at, ended_at, usage,
+         cost_usd, tokens)
+       VALUES ($1::uuid, $2, $3, convert_to($4, 'UTF8'), 'none', 'conn',
+         '/v1/messages', 'model', 100, 1000, now(), $5, 'm2', $6, 1,
+         $7, 'settled', $4, now() - interval '1 minute', now(), '{}', 0, 0)`,
+      [call, WORKSPACE, AGENT, call, CONVERSATION, `turn-${turn}:m2`, turn],
+    );
+    return turn;
+  };
+  const endOf = async (turn: ConversationTurnId) =>
+    (
+      await client.query(
+        "SELECT end_reason, end_detail FROM conversation_turns WHERE id = $1",
+        [turn],
+      )
+    ).rows;
+  const refused = await triedOnce("engine_failed", "api_error");
+  // The same end of the engine's for a provider too busy: no refusal stands.
+  expect((await retries.attemptOf(refused))?.providerRefused).toBe(false);
+  await client.query(
+    `INSERT INTO provider_refusals (connection_id, model, status,
+       first_refused_at, last_refused_at) VALUES ('conn', '', 401, now(), now())`,
+  );
+  expect((await retries.attemptOf(refused))?.providerRefused).toBe(true);
+
+  await retries.providerRefused(refused);
+  await clearProviderRefusals(db, "conn");
+
+  expect((await retries.attemptOf(refused))?.providerRefused).toBe(false);
+  expect(await endOf(refused)).toEqual([
+    { end_reason: "engine_failed", end_detail: "provider_refused" },
+  ]);
+
+  const unkept = await triedOnce("engine_failed", null);
+  await client.query(
+    "UPDATE conversation_turns SET end_reason = NULL WHERE id = $1",
+    [unkept],
+  );
+  await retries.providerRefused(unkept);
+  expect(await endOf(unkept)).toEqual([{ end_reason: null, end_detail: null }]);
 });
 
 /**

@@ -48,6 +48,7 @@ import {
   teamKeepsAdmin,
 } from "./managing-team-keep-one.ts";
 import { lockPeople } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 /**
  * `administers`, inside a write: the rows that make it true are share-locked
@@ -281,6 +282,7 @@ async function setManagingTeam(
       workspaceId,
       result: { from: before?.teamId ?? null, to: teamId },
     });
+    await notifyPermissionChange(tx, workspaceId);
     return { outcome: "set", agent: await agentRow(tx, agentId) };
   });
 }
@@ -536,6 +538,7 @@ async function change(
         workspaceId,
         result: { subject: { kind: subject.kind, id: subjectId } },
       });
+      await notifyPermissionChange(tx, workspaceId);
     }
     return {
       outcome: changed ? (add ? "added" : "removed") : "unchanged",

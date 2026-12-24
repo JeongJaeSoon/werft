@@ -58,8 +58,7 @@ function passOver(
 ) {
   const steps: string[] = [];
   const joinedLimits: number[] = [];
-  const woken: { attempt: number; text: string; sources: readonly string[] }[] =
-    [];
+  const woken: Parameters<ChannelIntroductionPassDeps["wake"]>[1][] = [];
   const store: ChannelIntroductionTurnStore = {
     async joined(limit) {
       joinedLimits.push(limit);
@@ -109,8 +108,16 @@ function passOver(
       return {
         about: { name: "payments", topic: "Card payments", purpose: "" },
         messages: [
-          { ts: "1765000000.000100", text: "the deploy failed again" },
-          { ts: "1765000100.000200", text: "who owns the retry job?" },
+          {
+            ts: "1765000000.000100",
+            slackUserId: "U1",
+            text: "the deploy failed again",
+          },
+          {
+            ts: "1765000100.000200",
+            slackUserId: "U2",
+            text: "who owns the retry job?",
+          },
         ],
       };
     },
@@ -158,8 +165,8 @@ describe("an introduction waiting for its turn", () => {
     });
     expect(pass.steps).toEqual(["guests", "channel", "wake:1"]);
     expect(pass.woken[0]?.sources).toEqual([
-      "1765000000.000100",
-      "1765000100.000200",
+      { ts: "1765000000.000100", slackUserId: "U1" },
+      { ts: "1765000100.000200", slackUserId: "U2" },
     ]);
   });
 
@@ -455,16 +462,19 @@ describe("an introduction being posted", () => {
 describe("an introduction's turn input", () => {
   const about = { name: "payments", topic: "Card payments", purpose: "Ops" };
 
-  test("holds the channel and its messages in data blocks, their ts its sources", () => {
+  test("holds the channel and its messages in data blocks, their ts and writers its sources", () => {
     const input = channelIntroductionTurnInput(
       about,
       [
-        { ts: "1.000001", text: "first" },
-        { ts: "2.000002", text: "second" },
+        { ts: "1.000001", slackUserId: "U1", text: "first" },
+        { ts: "2.000002", slackUserId: "U2", text: "second" },
       ],
       true,
     );
-    expect(input.sources).toEqual(["1.000001", "2.000002"]);
+    expect(input.sources).toEqual([
+      { ts: "1.000001", slackUserId: "U1" },
+      { ts: "2.000002", slackUserId: "U2" },
+    ]);
     expect(input.text).toContain("name: #payments");
     expect(input.text).toContain("[message] first\n");
     expect(input.text).toContain("[message] second");
@@ -472,8 +482,8 @@ describe("an introduction's turn input", () => {
 
   test("drops the oldest messages until it fits", () => {
     const messages = [
-      { ts: "1.000001", text: "a".repeat(400) },
-      { ts: "2.000002", text: "newest" },
+      { ts: "1.000001", slackUserId: "U1", text: "a".repeat(400) },
+      { ts: "2.000002", slackUserId: "U2", text: "newest" },
     ];
     const whole = channelIntroductionTurnInput(about, messages, true);
     const fitted = channelIntroductionTurnInput(
@@ -482,7 +492,7 @@ describe("an introduction's turn input", () => {
       true,
       whole.text.length - 1,
     );
-    expect(fitted.sources).toEqual(["2.000002"]);
+    expect(fitted.sources).toEqual([{ ts: "2.000002", slackUserId: "U2" }]);
     expect(fitted.text).not.toContain("a".repeat(400));
   });
 

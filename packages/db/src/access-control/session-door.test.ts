@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { type SessionShareScope, scopesForRole } from "@werft-ai/contracts";
-import { callerFor, type SessionViewer } from "@werft-ai/platform";
+import type { SessionShareScope } from "@werft-ai/contracts";
+import type { SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
-  createPostgresMemberStore,
   createPostgresRoutineStore,
   createPostgresSessionCleanupAdmin,
   createPostgresSessionReader,
@@ -390,6 +389,31 @@ describe("a session passes the door of where it was asked for, then its share", 
     expect(seen).toEqual(["console/workspace", "public/workspace"]);
   });
 
+  test("[보안] one told of other channels is no guest's, their own or in every channel though they are; a member sees it as before", async () => {
+    const marked = sessionOf.get("public/workspace") as string;
+    const starter = await viewerOf("starter", [conversation.private]);
+    const guest: SessionViewer = {
+      ...starter,
+      guest: { publicIn: Object.values(conversation), dms: true },
+    };
+    const before = await listed(starter);
+    expect(await listed(guest)).toEqual(before);
+    const mark = (closedToGuests: boolean) =>
+      db
+        .update(schema.sessions)
+        .set({ closedToGuests })
+        .where(eq(schema.sessions.id, marked));
+    await mark(true);
+    try {
+      expect(await listed(starter)).toEqual(before);
+      expect(await listed(guest)).toEqual(
+        before.filter((name) => name !== "public/workspace"),
+      );
+    } finally {
+      await mark(false);
+    }
+  });
+
   test("a guest keeps only the public channels they are in, their DMs while let in, and the console's", async () => {
     const origins = async (viewer: SessionViewer) =>
       new Set((await listed(viewer)).map((name) => name.split("/")[0]));
@@ -517,38 +541,4 @@ describe("a session passes the door of where it was asked for, then its share", 
         if (error !== undo) throw error;
       });
   });
-});
-
-test("no one takes over a DM's session; the console's is taken over", async () => {
-  const take = async (name: string) => {
-    const session = eq(schema.sessions.id, sessionOf.get(name) as string);
-    await db
-      .update(schema.sessions)
-      .set({ takeoverRequiredAt: new Date() })
-      .where(session);
-    const { outcome } = await createPostgresMemberStore(db).takeOver({
-      principal: callerFor(
-        {
-          kind: "user",
-          id: people.inside,
-          workspace_id: ws,
-          role: "member",
-          scopes: [...scopesForRole("member")],
-        },
-        { kind: "web" },
-        randomUUID(),
-      ),
-      workspaceId: ws,
-      sessionId: sessionOf.get(name) as string,
-      newRequesterId: people.inside,
-      justification: null,
-    });
-    const [row] = await db
-      .select({ holder: schema.sessions.createdByUserId })
-      .from(schema.sessions)
-      .where(session);
-    return [outcome, row?.holder];
-  };
-  expect(await take("dm/private")).toEqual(["not_found", people.starter]);
-  expect(await take("console/private")).toEqual(["taken_over", people.inside]);
 });

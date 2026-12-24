@@ -301,6 +301,94 @@ describe("the work side's rows", () => {
     expect(sessionRows()).toHaveLength(6);
   });
 
+  test("a session an admin stopped, with its agent or on its own, reads as stopped and not as resting", async () => {
+    const held = {
+      ...workSession("긴급 정지", "idle"),
+      admission_state: "paused",
+      pause_reason: "emergency_stopped",
+    } as SessionSummary;
+    const ended = {
+      ...workSession("관리자 종료", "idle"),
+      admission_state: "stopped",
+      admin_termination: { at: held.created_at, reason: "a leak" },
+    } as SessionSummary;
+    renderAt("/inbox", {
+      ...signedIn,
+      ...workRoutes({ sessions: [held, ended] }),
+    });
+    await waitFor(() => expect(sessionRows()).toHaveLength(2));
+    expect(within(group("세션")).getAllByText(", 멈춤")).toHaveLength(2);
+    expect(within(group("세션")).queryByText(", 쉬는 중")).toBeNull();
+  });
+
+  for (const [awaiting, words] of [
+    [["question", "permission"], "승인 대기"],
+    // The approval is answered and the question is left.
+    [["question"], "답변 대기"],
+  ] as const) {
+    test(`waiting on ${awaiting.join(" and ")}: the head and the sidebar both say ${words}, and each request has its card`, async () => {
+      const waiting = {
+        ...workSession("배포 점검", "needs_input"),
+        awaiting: [...awaiting],
+      } as SessionSummary;
+      const at = new Date().toISOString();
+      const asked = {
+        turn_id: "1",
+        attempt_id: "att_1",
+        created_at: at,
+        expires_at: new Date(Date.now() + 600_000).toISOString(),
+      };
+      const requests = {
+        permission: {
+          ...asked,
+          kind: "permission",
+          request_id: "req_p",
+          tool: "Bash",
+          input: { command: "ls" },
+        },
+        question: {
+          ...asked,
+          kind: "question",
+          request_id: "req_q",
+          questions: [
+            {
+              question_id: "q1",
+              prompt: "어느 브랜치에 올릴까요?",
+              options: [{ option_id: "main", label: "main" }],
+              multi_select: false,
+              allow_free_text: false,
+            },
+          ],
+        },
+      };
+      renderAt(`/sessions/${waiting.id}`, {
+        ...signedIn,
+        ...workRoutes({ sessions: [waiting] }),
+        [`GET /v1/sessions/${waiting.id}`]: () =>
+          json(200, {
+            ...workSessionDetail(waiting),
+            pending_request_count: awaiting.length,
+          }),
+        [`GET /v1/sessions/${waiting.id}/pending-requests`]: () =>
+          json(200, {
+            answerable: true,
+            items: awaiting.map((kind) => requests[kind]),
+          }),
+      });
+      const option = await screen.findByRole("button", { name: "main" });
+      expect(option.isConnected).toBe(true);
+      expect(screen.queryAllByRole("button", { name: /^허용/ })).toHaveLength(
+        awaiting.length - 1,
+      );
+      expect(
+        document.querySelector("main header [data-axis=session]")?.textContent,
+      ).toBe(`작업 상태: ${words}`);
+      expect(within(group("세션")).getByText(`, ${words}`).isConnected).toBe(
+        true,
+      );
+    });
+  }
+
   test("a status this build has not learned reads as unknown; the screen still draws", async () => {
     // The production client only warns on a contract mismatch, so the value
     // reaches the screen as the server sent it.
@@ -371,10 +459,22 @@ describe("the work side's rows", () => {
     expect(stopped.textContent?.endsWith(", 긴급 정지됨")).toBe(true);
   });
 
-  for (const [items, more, shown, name] of [
-    [0, false, "0", "수신함 할 일 0개"],
-    [2, false, "2", "수신함 할 일 2개"],
-    [100, true, "100+", "수신함 할 일 100개 이상"],
+  const stoppedWait = () => ({
+    wait_id: crypto.randomUUID(),
+    session_id: crypto.randomUUID(),
+    session_title: null,
+    agent_id: crypto.randomUUID(),
+    agent_name: null,
+    reason: "budget",
+    repository: "acme/api",
+    pull_request_number: 1,
+    stopped_at: "2026-12-18T01:00:00.000Z",
+  });
+  for (const [items, more, shown, name, stopped] of [
+    [0, false, "0", "수신함 할 일 0개", undefined],
+    [2, false, "2", "수신함 할 일 2개", undefined],
+    [100, true, "100+", "수신함 할 일 100개 이상", undefined],
+    [1, false, "3", "수신함 할 일 3개", [stoppedWait(), stoppedWait()]],
   ] as const) {
     test(`the inbox's badge: ${shown}`, async () => {
       renderAt("/dm", {
@@ -399,6 +499,7 @@ describe("the work side's rows", () => {
               },
             })),
             more,
+            stopped_waits: stopped,
           }),
       });
       const inbox = await screen.findByRole("link", { name });
@@ -442,7 +543,7 @@ describe("the work side's rows", () => {
       ...signedIn,
       ...workRoutes({}),
     });
-    await waitFor(() => expect(history.location.pathname).toBe("/sessions"));
-    expect(history.location.search).toBe("?relation=started");
+    await screen.findByRole("heading", { level: 1, name: "내 세션" });
+    expect(history.location.pathname).toBe("/my-sessions");
   });
 });

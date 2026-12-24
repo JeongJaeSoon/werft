@@ -14,6 +14,7 @@ import {
   type ConversationToolTurn,
   createConversationReadTools,
   createThreadPostTexts,
+  type PostWriter,
   READ_TOOL_DATA_NOTE,
 } from "@werft-ai/platform";
 import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
@@ -46,6 +47,8 @@ function readerWith(options: {
   unheard?: Record<string, SlackUnheardReason>;
   token?: string | null;
   sharingRefused?: Error;
+  /** Each bot's own user; an error is thrown. */
+  bots?: Record<string, string | null | Error>;
 }) {
   const calls: string[] = [];
   const warned: unknown[] = [];
@@ -63,6 +66,12 @@ function readerWith(options: {
           messages: options.posts ?? [],
           nextCursor: options.nextCursor ?? null,
         };
+      },
+      async botUserOf(_token, botId) {
+        calls.push(`bot ${botId}`);
+        const user = options.bots?.[botId] ?? null;
+        if (user instanceof Error) throw user;
+        return user;
       },
     },
     audience: {
@@ -177,8 +186,15 @@ describe("createSlackThreadReader", () => {
         { ts: "103.0", botId: "B0BOT", user: "U0BOTUSER", text: "bot said" },
         { ts: "104.0", subtype: "channel_join", user: "U0NEW", text: "joined" },
         { ts: "105.0", text: "no author" },
+        {
+          ts: "106.0",
+          subtype: "thread_broadcast",
+          user: "U0ASKER",
+          text: "sent to the channel too",
+        },
       ],
       unheard: { U0GUEST: "guest_author", U0PARTNER: "external_author" },
+      bots: { B0BOT: "U0BOTUSER" },
     });
     expect(await reader.read(asked)).toEqual({
       outcome: "read",
@@ -188,7 +204,16 @@ describe("createSlackThreadReader", () => {
           author: { kind: "person", slackUserId: "U0ASKER" },
           text: "first",
         },
-        { ts: "103.0", author: { kind: "bot" }, text: "bot said" },
+        {
+          ts: "103.0",
+          author: { kind: "bot", botId: "B0BOT", slackUserId: "U0BOTUSER" },
+          text: "bot said",
+        },
+        {
+          ts: "106.0",
+          author: { kind: "person", slackUserId: "U0ASKER" },
+          text: "sent to the channel too",
+        },
       ],
       withheld: 3,
     });
@@ -198,7 +223,95 @@ describe("createSlackThreadReader", () => {
       "author U0ASKER T0ACME",
       "author U0GUEST T0ACME",
       "author U0PARTNER T0ACME",
+      "bot B0BOT",
+      "author U0ASKER T0ACME",
     ]);
+  });
+
+  describe("a post through an app", () => {
+    const person = { kind: "person", slackUserId: "U0ASKER" } as const;
+    const read = async (
+      post: Partial<SlackThreadMessage>,
+      bots: Record<string, string | null | Error> = { B0APP: "U0APPBOT" },
+    ) => {
+      const { reader } = readerWith({
+        posts: [{ ts: "101.0", text: "hi", ...post }],
+        unheard: { U0GUEST: "guest_author", U0PARTNER: "external_author" },
+        bots,
+      });
+      const answer = await reader.read(asked);
+      if (answer.outcome !== "read") return answer;
+      return {
+        authors: answer.messages.map(({ author }) => author),
+        withheld: answer.withheld,
+      };
+    };
+
+    test("is its bot's when the user is the bot's own, or it names none", async () => {
+      expect(await read({ botId: "B0APP", user: "U0APPBOT" })).toEqual({
+        authors: [{ kind: "bot", botId: "B0APP", slackUserId: "U0APPBOT" }],
+        withheld: 0,
+      });
+      expect(await read({ botId: "B0APP" })).toEqual({
+        authors: [{ kind: "bot", botId: "B0APP", slackUserId: undefined }],
+        withheld: 0,
+      });
+      expect(await read({ subtype: "bot_message" })).toEqual({
+        authors: [{ kind: "bot", botId: null, slackUserId: undefined }],
+        withheld: 0,
+      });
+    });
+
+    test("is a member's when the user is one", async () => {
+      const members = { authors: [person], withheld: 0 };
+      expect(await read({ botId: "B0APP", user: "U0ASKER" })).toEqual(members);
+      expect(
+        await read({ botId: "B0APP", user: "U0ASKER" }, { B0APP: null }),
+      ).toEqual(members);
+      expect(await read({ subtype: "bot_message", user: "U0ASKER" })).toEqual(
+        members,
+      );
+    });
+
+    test("is withheld when the user is a guest or a stranger", async () => {
+      for (const user of ["U0GUEST", "U0PARTNER"]) {
+        for (const [post, bots] of [
+          [{ botId: "B0APP", user }, undefined],
+          [{ botId: "B0APP", user }, { B0APP: null }],
+          [{ subtype: "bot_message", user }, undefined],
+        ] as const) {
+          expect(await read(post, bots)).toEqual({ authors: [], withheld: 1 });
+        }
+      }
+    });
+
+    test("is withheld when Slack does not say whose the bot is; its 429 ends the read", async () => {
+      const post = { botId: "B0APP", user: "U0ASKER" };
+      expect(
+        await read(post, {
+          B0APP: new SlackApiError("bots.info", "fatal_error", true),
+        }),
+      ).toEqual({ authors: [], withheld: 1 });
+      expect(
+        await read(post, { B0APP: new SlackRateLimitedError("bots.info", 30) }),
+      ).toEqual({ outcome: "rate_limited", retryAfterMs: 30_000 });
+    });
+
+    test("has its bot asked about once a page", async () => {
+      const { reader, calls } = readerWith({
+        posts: ["1.0", "2.0", "3.0"].map((ts) => ({
+          ts,
+          botId: "B0APP",
+          user: "U0APPBOT",
+          text: "hi",
+        })),
+        bots: { B0APP: "U0APPBOT" },
+      });
+      await reader.read(asked);
+      expect(calls.filter((call) => call.startsWith("bot "))).toEqual([
+        "bot B0APP",
+      ]);
+    });
   });
 
   test("a post is read from Slack's escapes, a person's and a bot's", async () => {
@@ -391,6 +504,7 @@ describe("createSlackThreadReader", () => {
               nextCursor: null,
             };
           },
+          botUserOf: async () => null,
         },
         audience: createSlackAudience({
           slack: {
@@ -629,6 +743,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
   async function readThread(
     channelId: string,
     place: ConversationToolTurn["place"],
+    more: { ts: string; user: string; botId: string; text: string }[] = [],
   ) {
     const slack = createFakeSlackWebApi({ teamId: "T0ACME" });
     const token = fakeSlackValue("xoxb");
@@ -643,7 +758,9 @@ describe("a conversation turn's read_thread over the Slack API", () => {
     slack.threads.set(`${channelId}/${TS}`, [
       { ts: TS, user: "U0ME", text: "mine" },
       { ts: "1765083600.000200", botId: "B0TURN", text: "answer" },
+      ...more,
     ]);
+    slack.users.set("U0GUEST", { isRestricted: true });
     const api = createSlackBotApi({
       apiUrl: "http://slack.test/api",
       fetch: (async (input: RequestInfo | URL, init?: RequestInit) =>
@@ -668,17 +785,23 @@ describe("a conversation turn's read_thread over the Slack API", () => {
       thread: { teamId: "T0ACME", channelId, ts: TS },
     };
     const unused = () => Promise.reject(new Error("not asked here"));
+    const writers: PostWriter[] = [];
     const tools = createConversationReadTools({
       store: {
         admit: async () => ({ outcome: "admitted", turn }),
         recordDecision: unused,
         closeThreadReads: unused,
-        addDirectSources: async () => true,
+        addDirectSources: async (_turnId, _keys, written = []) => {
+          writers.push(...written.map(({ writer }) => writer));
+          return true;
+        },
         markInternalRead: unused,
         deletedAmong: async () => [],
         endedTurns: unused,
         openTasks: unused,
         threadTask: unused,
+        postedReplies: unused,
+        deletedReplyTurns: unused,
         previousTurn: unused,
         earlierReads: unused,
         channelBinding: unused,
@@ -717,8 +840,37 @@ describe("a conversation turn's read_thread over the Slack API", () => {
       leaseId: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
       tool: "read_thread",
     });
-    return { answered, warned };
+    return { answered, warned, writers };
   }
+
+  test("a post through an app is kept as its user's, as its bot's when the user is the bot's own, and not when a guest wrote it", async () => {
+    const { answered, writers } = await readThread(
+      "D0ME",
+      { kind: "dm", personUserId: crypto.randomUUID() },
+      ["U0ME", "UA0TURNBOT", "U0GUEST"].map((user, i) => ({
+        ts: `1765083601.00010${i}`,
+        user,
+        botId: "BA0TURN",
+        text: `by ${user}`,
+      })),
+    );
+    const { messages, withheld } = JSON.parse(
+      answered.outcome === "read" ? answered.text : "{}",
+    );
+    expect(withheld).toBe(1);
+    expect(messages.map(({ text }: { text: string }) => text)).toEqual([
+      "mine",
+      "answer",
+      "by U0ME",
+      "by UA0TURNBOT",
+    ]);
+    expect(writers).toEqual([
+      { kind: "slack_user", id: "U0ME" },
+      { kind: "bot", id: "B0TURN", userId: undefined },
+      { kind: "slack_user", id: "U0ME" },
+      { kind: "bot", id: "BA0TURN", userId: "UA0TURNBOT" },
+    ]);
+  });
 
   test("a DM turn reads its thread's posts; a turn with no DM behind it, or a private channel's, is unavailable", async () => {
     const dm = await readThread("D0ME", {

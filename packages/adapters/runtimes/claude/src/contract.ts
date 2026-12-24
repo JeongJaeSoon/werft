@@ -600,8 +600,16 @@ class ClaudeContractRun implements AgentRun {
     return this.driver.interrupt();
   }
 
-  stopShellTasks(): Promise<void> {
-    return this.driver.stopShellTasks?.() ?? Promise.resolve();
+  stopShellTasks(only?: (command: string) => boolean): Promise<void> {
+    return this.driver.stopShellTasks?.(only) ?? Promise.resolve();
+  }
+
+  stopSubagents(): Promise<number> {
+    return this.driver.stopSubagents?.() ?? Promise.resolve(0);
+  }
+
+  backgroundTasks(): readonly { id: string; command: string | null }[] {
+    return this.driver.backgroundTasks?.() ?? [];
   }
 
   parkable(): ParkReadiness {
@@ -731,6 +739,14 @@ class ClaudeContractRun implements AgentRun {
         ...decision,
         approval: { localId: approval.localId, inputHash: approval.inputHash },
       };
+    }
+    if (
+      decision.behavior === "deny" &&
+      request.classifier !== undefined &&
+      (answer.kind === "selected" ||
+        (answer.kind === "cancelled" && answer.reason === "expired"))
+    ) {
+      return { ...decision, byPeople: true };
     }
     return decision;
   }

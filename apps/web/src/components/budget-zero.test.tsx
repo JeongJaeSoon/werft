@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SessionDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import type { Locale } from "../i18n/i18n.tsx";
-import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
+import { AGENT_ID, agentServer, TEAM } from "../test-support/fake-agents.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
@@ -62,8 +62,11 @@ function openSession({
   budgeted = () => false,
   routes = {},
   tab = "",
+  failures = [],
 }: {
   tab?: "" | "?tab=info";
+  /** The error event of each failed turn, as streamed. */
+  failures?: readonly Record<string, string>[];
   who?: ReturnType<typeof me>;
   admins?: string[];
   more?: number;
@@ -81,7 +84,24 @@ function openSession({
     [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
       json(200, { answerable: true, items: [] }),
     [`GET /v1/sessions/${SESSION_ID}/events`]: () =>
-      apiError(503, "UNAVAILABLE", "no stream"),
+      failures.length === 0
+        ? apiError(503, "UNAVAILABLE", "no stream")
+        : new Response(
+            failures
+              .map(
+                (data, at) =>
+                  `id: ${at + 1}\nevent: error\ndata: ${JSON.stringify({
+                    schema_version: 1,
+                    session_id: SESSION_ID,
+                    turn_id: `${at + 1}`,
+                    attempt_id: null,
+                    occurred_at: AT,
+                    data,
+                  })}\n\n`,
+              )
+              .join(""),
+            { headers: { "content-type": "text/event-stream" } },
+          ),
   });
 }
 
@@ -140,9 +160,16 @@ describe("a session whose agent has a budget of 0", () => {
     expect(top.textContent).toContain(
       "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
     );
-    expect(top.querySelector("a")?.getAttribute("href")).toBe(
+    const set = top.querySelector("a");
+    expect(set?.getAttribute("href")).toBe(
       `/agents/${AGENT_ID}?tab=settings#set-budget`,
     );
+    // No triangle: the tone and the words say it. The button ends the line.
+    expect(top.querySelectorAll("svg")).toHaveLength(0);
+    expect(set?.previousElementSibling?.getAttribute("data-slot")).toBe(
+      "alert-description",
+    );
+    expect(set?.parentElement?.className.split(" ")).toContain("flex-wrap");
     await waitFor(() =>
       expect(document.body.textContent).toContain(
         "이 에이전트의 월 예산이 없어 세션이 멈췄습니다. 예산이 정해지면 이어서 쓸 수 있습니다.",
@@ -177,6 +204,117 @@ describe("a session whose agent has a budget of 0", () => {
       ),
     );
     expect(own.querySelector("a") === null).toBe(true);
+  });
+
+  describe("after a turn it stopped", () => {
+    const REFUSED = {
+      code: "BUDGET_EXCEEDED",
+      message: "refused",
+      budget_owner: "agent",
+    };
+    const ZERO = { ...REFUSED, budget_zero: "true" };
+    const BOX =
+      "에이전트에 월 예산이 없어 모델을 부르지 않았습니다. 워크스페이스 어드민이 예산을 정하면 바로 쓸 수 있습니다.";
+    const stopped = () =>
+      session({
+        attention: {
+          code: "BUDGET_EXCEEDED",
+          reason: "refused",
+          budget_owner: "agent",
+          budget_zero: true,
+        },
+      });
+    const failedTurns = (count: number) =>
+      waitFor(() => {
+        const lines = [
+          ...document.querySelectorAll("[data-slot=session-turn-failed]"),
+        ].map((line) => line.textContent ?? "");
+        expect(lines).toHaveLength(count);
+        return lines;
+      });
+    const said = () => document.body.textContent?.split(BOX).length ?? 0;
+
+    test("the banner and the composer's line say why, the turn only that it failed; a turn that failed on anything else keeps its words", async () => {
+      const opened = openSession({
+        shown: stopped,
+        failures: [ZERO, REFUSED, { code: "X", message: "디스크가 찼습니다" }],
+      });
+      await banner();
+      const [zero, spent, other] = await failedTurns(3);
+      await settled(opened);
+      expect(said() - 1).toBe(0);
+      expect(zero).toMatch(/^턴이 실패했습니다 \([^)]+\)$/);
+      expect(spent).toContain("에이전트의 이번 달 예산 한도에 닿아");
+      expect(other).toContain("디스크가 찼습니다");
+    });
+
+    test("where no banner and no line say it, for a viewer who may not read the agent, the turn and the box do", async () => {
+      const opened = openSession({
+        shown: stopped,
+        failures: [ZERO],
+        routes: {
+          [`GET /v1/agents/${AGENT_ID}`]: () =>
+            apiError(404, "NOT_FOUND", "not found"),
+        },
+      });
+      const [zero] = await failedTurns(1);
+      await settled(opened);
+      expect(zero).toContain(BOX);
+      expect(said() - 1).toBe(2);
+    });
+
+    test("once a budget is set the turn says again why it failed", async () => {
+      openSession({ budgeted: () => true, failures: [ZERO] });
+      const [zero] = await failedTurns(1);
+      expect(zero).toContain(BOX);
+    });
+  });
+
+  test("until it is read whether the viewer is the agent's admin the banner waits and the composer is closed; a read that fails leaves the words that hold for anyone", async () => {
+    const MEMBER =
+      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤)이 예산을 정하면 쓸 수 있습니다.";
+    const AGENT_ADMIN =
+      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민(정서윤)이 예산을 정하면 움직입니다.";
+    for (const [answer, words] of [
+      [
+        () =>
+          json(200, {
+            items: [{ id: TEAM.id, name: TEAM.name, role: "member" }],
+            next_cursor: null,
+          }),
+        AGENT_ADMIN,
+      ],
+      [() => json(200, { items: [], next_cursor: null }), MEMBER],
+      [() => apiError(403, "FORBIDDEN", "refused"), MEMBER],
+    ] as const) {
+      const gate = Promise.withResolvers<void>();
+      openSession({
+        who: memberMe(),
+        routes: {
+          // Answers first, and with nothing that settles it.
+          [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
+            apiError(403, "FORBIDDEN", "refused"),
+          "GET /v1/my-teams": async () => {
+            await gate.promise;
+            return answer();
+          },
+        },
+      });
+      const field = await composer();
+      await waitFor(() => expect(field.disabled).toBe(true));
+      await screen.findByText(
+        "이 에이전트의 월 예산이 없어 세션이 멈췄습니다. 예산이 정해지면 이어서 쓸 수 있습니다.",
+      );
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-status=budget-zero]") === null,
+        ).toBe(true),
+      );
+      expect(document.body.textContent).not.toContain("지금은 움직이지");
+      gate.resolve();
+      expect((await banner()).textContent).toBe(words);
+      cleanup();
+    }
   });
 
   test("a closed session says nothing of the budget", async () => {

@@ -4,6 +4,7 @@ import {
   type ConversationAuditReadResponse,
   type ConversationInputId,
   type ConversationTurnBodyState,
+  type ConversationTurnChannelReads,
   type ConversationTurnId,
   type ConversationTurnItem,
   INITIATOR_ROOT_KINDS,
@@ -103,6 +104,11 @@ export interface ConversationTurnListStore {
   repositoryReads(
     turnId: ConversationTurnId,
   ): Promise<NonNullable<ReadConversationTurnResponse["repository_reads"]>>;
+  /** Its reads of other channels, those the viewer may not see counted alone. */
+  channelReads(
+    turnId: ConversationTurnId,
+    viewer: ConversationViewer,
+  ): Promise<ConversationTurnChannelReads>;
 }
 
 /**
@@ -174,7 +180,7 @@ export function createConversationTurnListService(deps: {
         kind: "conversation",
         id: row.conversationId,
       });
-      return opened(row, async ({ ts, sentAt }) =>
+      const view = await opened(row, async ({ ts, sentAt }) =>
         row.thread === null
           ? undefined
           : (
@@ -188,6 +194,13 @@ export function createConversationTurnListService(deps: {
               })
             ).get(ts),
       );
+      return {
+        ...view,
+        channel_reads: await store.channelReads(
+          row.item.id,
+          await conversationViewerFor(authorization, caller, [agentId]),
+        ),
+      };
     },
 
     /**

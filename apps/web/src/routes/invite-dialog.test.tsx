@@ -28,7 +28,7 @@ const created = () =>
   json(201, {
     invite_id: "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a",
     invite_token: TOKEN,
-    accept_path: "/invite/test",
+    accept_path: `/invite#token=${TOKEN}`,
     accept_url: null,
     expires_at: "2026-10-18T00:00:00.000Z",
   });
@@ -36,14 +36,16 @@ const created = () =>
 // Each answer a token of its own, as the server gives.
 const createdEach = () => {
   let n = 0;
-  return () =>
-    json(201, {
+  return () => {
+    const each = `${"k".repeat(42)}${n++}`;
+    return json(201, {
       invite_id: "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a",
-      invite_token: `${"k".repeat(42)}${n++}`,
-      accept_path: "/invite/test",
+      invite_token: each,
+      accept_path: `/invite#token=${each}`,
       accept_url: null,
       expires_at: "2026-10-18T00:00:00.000Z",
     });
+  };
 };
 
 function renderMembers(invite: () => Response = created) {
@@ -164,7 +166,7 @@ describe("초대 보내기 대화상자", () => {
     const link = (await within(dialog).findByLabelText(
       "초대 링크",
     )) as HTMLInputElement;
-    expect(link.value).toBe(`${window.location.origin}/invite/${TOKEN}`);
+    expect(link.value).toBe(`${window.location.origin}/invite#token=${TOKEN}`);
     expect(dialogTitle(dialog)).toBe(LINK_TITLE);
     noStepper();
     // Same dialog, the form gone from it.

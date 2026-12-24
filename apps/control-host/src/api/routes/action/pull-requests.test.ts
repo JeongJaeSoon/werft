@@ -9,6 +9,7 @@ import {
   type SessionScope,
 } from "@werft-ai/contracts";
 import {
+  type AuthorizationPolicy,
   createAuthorizationPolicy,
   createGitHubGate,
   createPullRequestService,
@@ -27,10 +28,13 @@ import {
 import { releasePolicy } from "@werft-ai/platform/testing/github";
 import { hashApiKey } from "../../keys.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { bearerFor } from "../../test-support/bearer.ts";
 import { registerPullRequestRoutes } from "./pull-requests.ts";
 
 const createApiApp = recordRouteErrors("routes/action/pull-requests.test.ts");
 
+const WORKSPACE = crypto.randomUUID();
+const ADMIN = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const PUSH = "22222222-2222-4222-8222-222222222222";
 const AGENT = "019a0000-0000-7000-8000-0000000000e1";
@@ -59,6 +63,8 @@ function app(
     release?: GitHubSessionContext["release"];
     policy?: GitHubSessionContext["policy"];
     schedule?: ScheduleOutcome;
+    frozen?: boolean;
+    authorization?: AuthorizationPolicy;
   } = {},
 ) {
   const receipts: PullRequestReceipt[] = [];
@@ -102,6 +108,12 @@ function app(
       throw new Error("not used");
     },
     listPullRequestFiles: async () => {
+      throw new Error("not used");
+    },
+    listPullRequestReviews: async () => {
+      throw new Error("not used");
+    },
+    getRepositoryPermission: async () => {
       throw new Error("not used");
     },
     listWorkflowRunJobs: async () => {
@@ -197,7 +209,7 @@ function app(
       role === "author" ? { kind: "fixed", connection } : null,
     store: {
       context: async (sessionId) => ({
-        ownerId: "owner-a",
+        ownerId: WORKSPACE,
         sessionId,
         repositoryId: "app",
         attachedRepositoryIds: null,
@@ -222,7 +234,29 @@ function app(
     },
   });
   const service = createPullRequestService({
-    authorization: createAuthorizationPolicy(),
+    authorization:
+      options.authorization ??
+      createAuthorizationPolicy({
+        // The approver's key is an admin's; the others stand for no person.
+        identity: {
+          reread: async ({ principal }) => ({
+            status: "ok",
+            principal,
+            ...(principal.id === "key-csp_approver" && {
+              keyCreator: { userId: ADMIN, role: "admin" },
+            }),
+          }),
+        },
+        sessions: {
+          visibleTo: async () => true,
+          originOf: async () => ({
+            creatorUserId: null,
+            creatorApiKeyId: null,
+          }),
+          cleanedUp: async () => null,
+          frozen: async () => options.frozen ?? false,
+        },
+      }),
     catalog: CATALOG,
     gate,
     redact: (line) => line,
@@ -236,6 +270,8 @@ function app(
     logger: { warn: () => {} },
     store: {
       previewAgent: async () => null,
+      isFrozenSession: async () => options.frozen ?? false,
+      listPullRequestSources: async () => [],
       failHeadMoved: async () => {},
       schedule: async (input) => {
         scheduleCalls.push(input);
@@ -243,7 +279,7 @@ function app(
         return options.schedule;
       },
       findSource: async (ownerId, sessionId, pushRequestId) =>
-        ownerId === "owner-a" && sessionId === SESSION && pushRequestId === PUSH
+        ownerId === WORKSPACE && sessionId === SESSION && pushRequestId === PUSH
           ? source
           : null,
       findPullRequest: async () => recorded,
@@ -285,12 +321,13 @@ function app(
         const agent = key === "csp_agent";
         return {
           id: `key-${key}`,
-          ownerId: "owner-a",
-          workspaceId: null,
+          ownerId: WORKSPACE,
+          workspaceId: WORKSPACE,
           kind: agent ? ("agent" as const) : ("personal" as const),
           agentId: agent ? AGENT : null,
-          createdByUserId: null,
-          creatorRole: null,
+          ...(key === "csp_approver"
+            ? { createdByUserId: ADMIN, creatorRole: "admin" as const }
+            : { createdByUserId: null, creatorRole: null }),
           scopes: [...(KEYS[key] ?? [])],
         };
       },
@@ -570,5 +607,41 @@ describe("pull request routes", () => {
         post(app(), "/comments", { body: "x", marker: "Bad Marker" }),
       ),
     ).toMatchObject({ status: 400, code: "BAD_REQUEST" });
+  });
+
+  test("closes a frozen session's pull requests for an admin, and no other session's", async () => {
+    const close = (target: ReturnType<typeof app>, body: unknown) =>
+      target.api.request(`/v1/admin/sessions/${SESSION}/pull-requests/close`, {
+        method: "POST",
+        headers: {
+          Authorization: bearerFor("019a0000-0000-7000-8000-0000000000f1"),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+    const body = { justification: "left the company" };
+
+    const frozen = await close(app({ frozen: true }), body);
+    expect(frozen.status).toBe(200);
+    expect(await frozen.json()).toEqual({ pull_requests: [] });
+    expect(await errorOf(close(app(), body))).toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
+    expect(await errorOf(close(app(), {}))).toMatchObject({ status: 400 });
+    expect(
+      await errorOf(
+        close(app(), { justification: "x".repeat(2 * 1024 * 1024) }),
+      ),
+    ).toMatchObject({ status: 413 });
+    const hidden = app({
+      authorization: {
+        authorize: async () => ({
+          outcome: "deny",
+          reason_code: "not_found",
+        }),
+      } as never,
+    });
+    expect(await errorOf(close(hidden, body))).toMatchObject({ status: 404 });
   });
 });

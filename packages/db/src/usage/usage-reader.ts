@@ -51,13 +51,13 @@ import {
   INSTALLATION_STORAGE_SCOPE,
   installationSessionCounts,
   lineCounts,
+  seatSessions,
   sessionCleanedUp,
   toolCallDays,
   toolCallFindings,
   toolCallPage,
   toolCallTotals,
   toolDescriptionsOf,
-  withModelLine,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -65,6 +65,8 @@ import { mentionsWaitingLate } from "../surface/ports/mentions-waiting.ts";
 import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
 import { agentCostsOf } from "./agent-costs.ts";
 import { pairTokenSums } from "./cache-hour-writes.ts";
+import { readCostliestSessions } from "./costliest-sessions.ts";
+import { executeWithoutJit } from "./execute-without-jit.ts";
 import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
@@ -91,7 +93,13 @@ import {
   type UnknownPriceGroupRow,
   unknownPriceByKey,
 } from "./usage-breakdown.ts";
-import { callNarrowed, startedBy, talkedBy } from "./usage-filter.ts";
+import {
+  callNarrowed,
+  periodBounds,
+  startedBy,
+  talkedBy,
+} from "./usage-filter.ts";
+import { readSeatTime } from "./usage-seat-time.ts";
 import {
   rollupOfPeriod,
   type SeriesTopRow,
@@ -199,27 +207,6 @@ function talkOf(row: TalkColumns): UsageConversationCostRecord {
       agentUsd: row.talk_agent_usd,
     },
   };
-}
-
-function periodBounds(period: { since: Date; until?: Date }) {
-  const since = sql`${period.since.toISOString()}::timestamptz`;
-  // The API's clock passed since; the database's may be a moment behind,
-  // and a period must not end before it starts.
-  const until = period.until
-    ? sql`${period.until.toISOString()}::timestamptz`
-    : sql`greatest(now(), ${since})`;
-  return { since, until };
-}
-
-// On a 90-day installation JIT spent longer compiling than the aggregate ran,
-// so it is off for that one transaction. Measured by
-// packages/db/bench/usage-reads.ts, deleted in 06c9dc351 (see 06c9dc351^).
-async function executeWithoutJit<Row>(db: Database, query: SQL) {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`SET LOCAL jit = off`);
-    const rows = rowsOf<Row>(await tx.execute(query));
-    return rows;
-  });
 }
 
 type BreakdownRow = Partial<TalkColumns> & BreakdownFiguresRow;
@@ -737,10 +724,17 @@ function counted(condition: SQL | undefined) {
 export function createPostgresUsageReader(db: Database): UsageReader {
   return {
     async executionQueueFlow(windowSec, budget) {
-      const flow = await executionQueueFlow(db, windowSec, budget);
-      const model = await readProviderLineAgentWaits(db);
-      return { ...flow, agents: withModelLine(flow.agents, model) };
+      return executionQueueFlow(
+        db,
+        windowSec,
+        budget,
+        await readProviderLineAgentWaits(db),
+      );
     },
+
+    seatSessions: (ownerId, viewer) =>
+      seatSessions(db, ownerId, viewer, { servedTitle }),
+
     async installationUsage(budget) {
       const [row] = await db
         .select({
@@ -965,7 +959,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
     async usageOutcomes(filter, period) {
       const { since, until } = periodBounds(period);
       // Outcomes are counted per session before the join, so a session's
-      // cost adds once however many pull requests it opened (§10).
+      // cost adds once however many pull requests it opened.
       const rows = await executeWithoutJit<OutcomeRow>(
         db,
         sql`
@@ -1376,6 +1370,11 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         totals: figures(total),
       } satisfies UsagePeopleRecord;
     },
+
+    usageSeatTime: (reach, period) => readSeatTime(db, reach, period),
+
+    usageSessions: (filter, options) =>
+      readCostliestSessions(db, filter, options),
 
     async usageTools(filter, tools, limit) {
       const totals = await toolCallTotals(db, filter, {

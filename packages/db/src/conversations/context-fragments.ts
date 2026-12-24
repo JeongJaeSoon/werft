@@ -30,7 +30,13 @@ import { leftJoinSession } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
-import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
+import {
+  ANSWER_DELETED,
+  answersForLaterTurns,
+  inputTexts,
+  leftForLaterTurns,
+  POSTS_OF_TURN,
+} from "./input-texts.ts";
 
 /** The conversation columns a fragment's scope is read off. */
 type ConversationColumns = {
@@ -147,10 +153,24 @@ export function createPostgresContextFragmentSource(
       workspaceId: string;
       agentId: string;
       conversationId: ConversationId;
+      topicId: ConversationTopicId;
     }): Promise<Date | null> {
       const [row] = rowsOf<{ records_deleted_at: Date | string | null }>(
         await db.execute(sql`
-          SELECT c.records_deleted_at FROM conversations c
+          SELECT GREATEST(c.records_deleted_at, (
+            SELECT max(d.marked_at)
+            FROM conversation_topics t
+            JOIN deleted_sources d ON d.workspace_id = t.workspace_id
+              AND d.team_id = t.slack_team_id
+              AND d.channel_id = t.slack_channel_id
+            JOIN slack_outbox o ON o.channel_id = d.channel_id
+              AND o.slack_ts = d.ts
+            JOIN conversation_turns ct ON ct.id = o.conversation_turn_id
+            WHERE t.id = ${ref.topicId}::uuid AND ct.conversation_id = c.id
+              -- A turn that decided nothing left its thread a notice instead.
+              AND ct.state = 'decided' AND ${POSTS_OF_TURN}
+          )) AS records_deleted_at
+          FROM conversations c
           WHERE c.id = ${ref.conversationId}::uuid
             AND c.workspace_id = ${ref.workspaceId}::uuid
             AND c.agent_id = ${ref.agentId}::uuid`),
@@ -308,9 +328,10 @@ export function createPostgresContextFragmentSource(
                 AND ct.workspace_id = c.workspace_id
                 AND ct.agent_id = c.agent_id
                 AND ct.state = 'decided' AND ct.ended_at IS NOT NULL
+                AND NOT ${ANSWER_DELETED}
               ORDER BY ct.ended_at, ct.id`),
           );
-          const answers = await turnAnswerTexts(
+          const answers = await answersForLaterTurns(
             tx,
             turns.map((row) => row.turn_id),
           );
@@ -325,7 +346,8 @@ export function createPostgresContextFragmentSource(
               scope: scopeOfRow(row),
               sources: [...set.direct, ...set.inherited],
               turnId: row.turn_id,
-              answer,
+              answer: answer.text,
+              posted: answer.posted,
               endedAt: new Date(row.ended_at),
             });
           }
@@ -334,16 +356,20 @@ export function createPostgresContextFragmentSource(
           const [proposal] = rowsOf<
             ConversationColumns & {
               proposal_id: TaskProposalId;
-              draft: ConversationTaskDraft;
+              draft: ConversationTaskDraft | null;
               opened_at: Date | string;
               source_ts: string;
             }
           >(
             await tx.execute(sql`
-              SELECT p.id AS proposal_id, p.draft, p.opened_at, p.source_ts,
+              SELECT p.id AS proposal_id,
+                CASE WHEN NOT ${ANSWER_DELETED}
+                  THEN ${leftForLaterTurns(sql`p.draft`)} END AS draft,
+                p.opened_at, p.source_ts,
                 ${conversationColumns("c")}
               FROM task_proposals p
               JOIN conversations c ON c.id = p.conversation_id
+              JOIN conversation_turns ct ON ct.id = p.turn_id
               WHERE c.id = ${conversation.id}::uuid
                 AND p.topic_id = ${options.topicId}::uuid
                 AND p.agent_id = c.agent_id

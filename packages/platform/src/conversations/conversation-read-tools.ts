@@ -1,9 +1,11 @@
 import {
   CHANNEL_INTRODUCTION_DECISIONS,
+  CHANNEL_REPORT_DECISIONS,
   CONVERSATION_READ_LIST_LIMIT,
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
   CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
   CONVERSATION_TURN_DECISION_VALUES,
+  type ConversationChannelRead,
   type ConversationDecision,
   type ConversationDecisionToolResponse,
   type ConversationReadTool,
@@ -13,6 +15,8 @@ import {
   type ConversationTurnId,
   type ConversationTurnLeaseId,
   conversationDecisionTools,
+  ENDED_SESSION_STATUSES,
+  SEARCH_COPIED_REASON,
   type SseEvent,
 } from "@werft-ai/contracts";
 import type {
@@ -25,11 +29,17 @@ import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
 import { withoutBudgetAmounts } from "../sessions/index.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
-import type {
-  ChannelMemberQuestion,
-  ChannelMembership,
-} from "../surface/ports/channel-member-checkable.ts";
+import {
+  type PlaceMembers,
+  type PlacePerson,
+  personInPlace,
+} from "../surface/ports/person-in-place.ts";
 import { maskSecrets } from "../text-checks.ts";
+import {
+  CHANNEL_READ_WITHHELD_REASON,
+  type ChannelReadGate,
+} from "./channel-read-gate.ts";
+import type { ChannelReads } from "./channel-reads.ts";
 import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
 import type {
   ConversationRepositoryReads,
@@ -46,13 +56,20 @@ import {
   type RoutineDraftSource,
   routineDraftSources,
 } from "./routine-proposal-rules.ts";
-import { placeSource, type SourceKey } from "./source-sets.ts";
+import {
+  placeSource,
+  type SourceKey,
+  type SourcePlace,
+} from "./source-sets.ts";
+import type { WrittenPost } from "./text-authors.ts";
 import { WEB_INPUT_TURN_DECISIONS } from "./web-inputs.ts";
 
 /** The newest events of its task read_task_progress reads. */
 export const TASK_PROGRESS_EVENT_COUNT = 30;
 /** The most characters of one event's text read_task_progress shows. */
 const TASK_PROGRESS_TEXT_CHARS = 500;
+/** The reason kept of every decision of a turn that reported of a channel. */
+const CHANNEL_REPORT_REASON = "channel_report";
 
 export type ConversationDecisionToolOutcome =
   | ConversationDecisionToolResponse
@@ -64,24 +81,17 @@ export type ConversationReadToolOutcome =
   | { outcome: "read"; text: string }
   | {
       outcome: "refused";
-      reason: ConversationReadToolRefusal | ConversationRepositoryReadRefusal;
+      reason:
+        | ConversationReadToolRefusal
+        | ConversationRepositoryReadRefusal
+        | Extract<
+            Awaited<ReturnType<ChannelReads["call"]>>,
+            { outcome: "refused" }
+          >["reason"];
     }
   | { outcome: "unknown_turn" }
   | { outcome: "not_holder" }
   | { outcome: "lease_expired" };
-
-/** Whether a turn's requester is a member of a private channel now. */
-export type ConversationChannelDoor = {
-  /** A Werft user. */
-  membership(input: ChannelMemberQuestion): Promise<ChannelMembership>;
-  /** A Slack account of the turn's install. */
-  slackMembership(
-    input: Omit<ChannelMemberQuestion, "userId"> & {
-      installationId: string;
-      slackUserId: string;
-    },
-  ): Promise<ChannelMembership>;
-};
 
 /**
  * Put before every result, which the model reads as data: what someone wrote in
@@ -119,6 +129,18 @@ export function fittedReadResult<T>(
     drop(kept);
   }
 }
+
+/** A post as it was read, with who wrote it. */
+export const writtenPost = (
+  place: SourcePlace,
+  { author }: Pick<ConversationThreadMessage, "author">,
+): WrittenPost => ({
+  place,
+  writer:
+    author.kind === "person"
+      ? { kind: "slack_user", id: author.slackUserId }
+      : { kind: "bot", id: author.botId, userId: author.slackUserId },
+});
 
 // A thread keeps its first message, the topic's own start, and loses the
 // oldest replies after it.
@@ -189,6 +211,15 @@ function stepOf(item: SseEvent): Record<string, unknown> | null {
   }
 }
 
+/** The person a turn is for; null when none is behind it. */
+function personOf(turn: ConversationToolTurn): PlacePerson | null {
+  const { kind, id } = turn.requester;
+  if (kind === "user") return { kind, id };
+  return kind === "slack_user"
+    ? { kind, id, installationId: turn.installationId }
+    : null;
+}
+
 /** A read whose turn ended before its sources were kept. */
 class ReadAfterTurnEnded extends Error {}
 
@@ -203,7 +234,8 @@ class ReadAfterTurnEnded extends Error {}
 export function createConversationReadTools(deps: {
   store: ConversationReadToolStore;
   threads: ConversationThreadReader;
-  door: ConversationChannelDoor;
+  /** Whether a turn's requester is in its private channel now. */
+  door: PlaceMembers;
   /** The channel summary, read through the context assembler. */
   contexts: Pick<TopicTurnContexts, "channelSummary" | "sharing">;
   /** A task's events, read as the session API reads them. */
@@ -222,44 +254,22 @@ export function createConversationReadTools(deps: {
   ) => Promise<readonly { serverId: string; name: string }[]>;
   /** Whether another organization shares the turn's channel, as of now. */
   sharingOf: ReturnType<typeof turnChannelSharingNow>;
+  /** The reads of the chat's other channels; absent, a turn has none. */
+  channels?: Pick<ChannelReadGate, "recheck"> &
+    Pick<ChannelReads, "call" | "searchCopied">;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
 
-  async function memberNow(
-    turn: ConversationToolTurn,
-    channelId: string,
-  ): Promise<ChannelMembership | null> {
-    const asked = {
-      workspaceId: turn.workspaceId,
-      agentId: turn.agentId,
-      channelId,
-    };
-    switch (turn.requester.kind) {
-      case "user":
-        return deps.door.membership({ ...asked, userId: turn.requester.id });
-      case "slack_user":
-        return turn.installationId === null
-          ? "unconfirmed"
-          : deps.door.slackMembership({
-              ...asked,
-              installationId: turn.installationId,
-              slackUserId: turn.requester.id,
-            });
-      default:
-        // No person: the turn reads in its own channel only.
-        return null;
-    }
-  }
-
   async function sourcesRead(
     turn: ConversationToolTurn,
     keys: SourceKey[],
+    written: WrittenPost[],
   ): Promise<void> {
     if (keys.length === 0) return;
     // The topic's next turn reads them back from there, whichever API
     // process hands it out.
-    if (!(await deps.store.addDirectSources(turn.turnId, keys))) {
+    if (!(await deps.store.addDirectSources(turn.turnId, keys, written))) {
       throw new ReadAfterTurnEnded();
     }
   }
@@ -269,6 +279,10 @@ export function createConversationReadTools(deps: {
       throw new ReadAfterTurnEnded();
     }
   }
+
+  // Known to be shared with no other organization: a DM, or such a channel.
+  const isInternal = async (turn: ConversationToolTurn) =>
+    (await deps.contexts.sharing(turn)) === "internal";
 
   async function readThread(
     turn: ConversationToolTurn,
@@ -328,10 +342,21 @@ export function createConversationReadTools(deps: {
       shown,
       dropOldestReply,
     );
-    const kept = (JSON.parse(text) as { messages: { ts: string }[] }).messages;
+    const kept = new Set(
+      (JSON.parse(text) as { messages: { ts: string }[] }).messages.map(
+        (message) => message.ts,
+      ),
+    );
+    const { teamId, channelId } = thread;
+    const written = read.messages.flatMap((message) =>
+      kept.has(message.ts)
+        ? [writtenPost({ teamId, channelId, ts: message.ts }, message)]
+        : [],
+    );
     await sourcesRead(
       turn,
-      kept.map((message) => placeSource({ ...thread, ts: message.ts })),
+      written.map(({ place }) => placeSource(place)),
+      written,
     );
     return { outcome: "read", text };
   }
@@ -367,6 +392,7 @@ export function createConversationReadTools(deps: {
     await sourcesRead(
       turn,
       lines.slice(0, kept).flatMap((line) => line.sources),
+      [],
     );
     return { outcome: "read", text };
   }
@@ -374,7 +400,7 @@ export function createConversationReadTools(deps: {
   async function readTurns(
     turn: ConversationToolTurn,
   ): Promise<ConversationReadToolOutcome> {
-    const internal = (await deps.contexts.sharing(turn)) === "internal";
+    const internal = await isInternal(turn);
     const records = await deps.store.endedTurns({
       turn,
       topicOnly: !internal,
@@ -387,8 +413,13 @@ export function createConversationReadTools(deps: {
         ended_at: record.endedAt.toISOString(),
         this_topic: record.topicId === turn.topicId,
         decision: record.decision,
-        reason: record.reason,
-        answer: record.answer === null ? null : truncatePost(record.answer),
+        // Said to no one, so only an internal channel's turn is given it.
+        reason: internal ? record.reason : null,
+        // As is an answer its thread does not show.
+        answer:
+          record.answer === null || !(internal || record.posted)
+            ? null
+            : truncatePost(record.answer),
       })),
       dropLast,
     );
@@ -397,6 +428,7 @@ export function createConversationReadTools(deps: {
     await sourcesRead(
       turn,
       records.slice(0, kept).flatMap((record) => record.sources),
+      [],
     );
     return { outcome: "read", text };
   }
@@ -404,7 +436,7 @@ export function createConversationReadTools(deps: {
   // Who a turn's task reads are for: its person, or none.
   function viewerOf(
     turn: ConversationToolTurn,
-    member: ChannelMembership | null,
+    member: "member" | null,
   ): SessionViewer | null {
     return turn.requester.kind === "user"
       ? {
@@ -417,17 +449,33 @@ export function createConversationReadTools(deps: {
       : null;
   }
 
-  // The tasks list_open_tasks lists, and the only ones route_to_task names.
-  function openTasks(
+  // The tasks list_open_tasks lists, and the only ones route_to_task names:
+  // outside an internal channel, the turn's own thread's alone.
+  async function openTasks(
     turn: ConversationToolTurn,
-    member: ChannelMembership | null,
+    member: "member" | null,
+    internal: boolean,
   ) {
+    if (!internal) {
+      const task = await threadTask(turn, member);
+      return task === null ||
+        (ENDED_SESSION_STATUSES as readonly string[]).includes(task.status)
+        ? []
+        : [task];
+    }
     return deps.store.openTasks({
       turn,
       viewer: viewerOf(turn, member),
       limit: CONVERSATION_READ_LIST_LIMIT,
     });
   }
+
+  const threadTask = (turn: ConversationToolTurn, member: "member" | null) =>
+    deps.store.threadTask({
+      turn,
+      viewer: viewerOf(turn, member),
+      events: TASK_PROGRESS_EVENT_COUNT,
+    });
 
   // The task's newest events, oldest first, page by page from its cursor.
   async function newestEvents(task: {
@@ -460,13 +508,10 @@ export function createConversationReadTools(deps: {
 
   async function readTaskProgress(
     turn: ConversationToolTurn,
-    member: ChannelMembership | null,
+    member: "member" | null,
   ): Promise<ConversationReadToolOutcome> {
-    const task = await deps.store.threadTask({
-      turn,
-      viewer: viewerOf(turn, member),
-      events: TASK_PROGRESS_EVENT_COUNT,
-    });
+    const internal = await isInternal(turn);
+    const task = await threadTask(turn, member);
     // None, and one the turn may not see, read the same.
     if (task === null) {
       return {
@@ -479,10 +524,30 @@ export function createConversationReadTools(deps: {
         ),
       };
     }
-    const steps = (await newestEvents(task)).flatMap((item) => {
+    const items = await newestEvents(task);
+    const { sessionId } = task;
+    const turnIds = [
+      ...new Set(items.flatMap(({ data }) => data.turn_id ?? [])),
+    ];
+    const deleted = await deps.store.deletedReplyTurns({ sessionId, turnIds });
+    // Outside an internal channel a step tells no more than its thread was.
+    const posted = internal
+      ? null
+      : await deps.store.postedReplies({
+          turn,
+          sessionId,
+          turnIds: turnIds.filter((id) => !deleted.includes(id)),
+        });
+    const steps = items.flatMap((item) => {
       // Said on to a channel, whose readers may not all see the budget.
       const step = stepOf(withoutBudgetAmounts(item));
-      return step === null ? [] : [step];
+      if (step === null) return [];
+      const words = step.text ?? step.message;
+      const told =
+        typeof words !== "string" ||
+        (!deleted.includes(item.data.turn_id ?? "") &&
+          (posted === null || posted.some((reply) => reply.includes(words))));
+      return [told ? step : { at: step.at, kind: step.kind, withheld: true }];
     });
     const text = fittedReadResult(
       {
@@ -498,15 +563,17 @@ export function createConversationReadTools(deps: {
       steps,
       dropFirst,
     );
-    await sourcesRead(turn, task.titleSources);
+    if (internal) await internalRead(turn);
+    await sourcesRead(turn, task.titleSources, []);
     return { outcome: "read", text };
   }
 
   async function listTasks(
     turn: ConversationToolTurn,
-    member: ChannelMembership | null,
+    member: "member" | null,
   ): Promise<ConversationReadToolOutcome> {
-    const tasks = await openTasks(turn, member);
+    const internal = await isInternal(turn);
+    const tasks = await openTasks(turn, member, internal);
     const text = fittedReadResult(
       { read: "open_tasks" },
       "tasks",
@@ -519,9 +586,11 @@ export function createConversationReadTools(deps: {
       dropLast,
     );
     const kept = (JSON.parse(text) as { tasks: unknown[] }).tasks.length;
+    if (internal) await internalRead(turn);
     await sourcesRead(
       turn,
       tasks.slice(0, kept).flatMap((task) => task.titleSources),
+      [],
     );
     return { outcome: "read", text };
   }
@@ -530,10 +599,20 @@ export function createConversationReadTools(deps: {
   // cannot be confirmed keeps it shut. Null when no door is asked.
   async function door(
     turn: ConversationToolTurn,
-  ): Promise<ChannelMembership | null | "shut"> {
-    if (turn.place.kind !== "channel" || !turn.place.private) return null;
-    const member = await memberNow(turn, turn.place.channelId);
-    return member !== null && member !== "member" ? "shut" : member;
+  ): Promise<"member" | null | "shut"> {
+    const person = personOf(turn);
+    // No person: the turn reads in its own channel only. A DM's conversation
+    // is its person's already.
+    if (person === null || turn.place.kind === "dm") return null;
+    const { workspaceId, agentId, place } = turn;
+    const answer = await personInPlace(deps.door, {
+      workspaceId,
+      agentId,
+      place,
+      person,
+    });
+    if (answer === "open") return null;
+    return answer === "member" ? "member" : "shut";
   }
 
   return {
@@ -575,18 +654,24 @@ export function createConversationReadTools(deps: {
       // tool of the requester's kind, whatever its runtime was handed: one it
       // was not handed it cannot call.
       // An introduction's turn introduces or stays quiet, and no other turn
-      // introduces.
+      // introduces; a channel report's reports or stays quiet, likewise.
       const allowed: readonly ConversationTurnDecision[] = turn.introduction
         ? CHANNEL_INTRODUCTION_DECISIONS
-        : turn.requester.kind === "user" && turn.installationId === null
-          ? WEB_INPUT_TURN_DECISIONS
-          : conversationDecisionTools(
-              turn.requester.kind,
-              turn.place.kind,
-              CONVERSATION_TURN_DECISION_VALUES,
-            );
+        : turn.channelReport
+          ? CHANNEL_REPORT_DECISIONS
+          : turn.requester.kind === "user" && turn.installationId === null
+            ? WEB_INPUT_TURN_DECISIONS
+            : conversationDecisionTools(
+                turn.requester.kind,
+                turn.place.kind,
+                CONVERSATION_TURN_DECISION_VALUES,
+              );
       if (!allowed.includes(decision.tool)) {
         return { outcome: "refused", reason: "tool_not_allowed" };
+      }
+      // The model's reason may tell of the channel, and is kept with the turn.
+      if (turn.channelReport) {
+        decision = { ...decision, reason: CHANNEL_REPORT_REASON };
       }
       // A draft is written with the repository's id, so no [Start] is posted
       // for one the agent cannot use. An agent with no list is not judged.
@@ -615,18 +700,20 @@ export function createConversationReadTools(deps: {
         );
         if (
           evidence.length > 0 &&
-          !(await deps.store.addDirectSources(turn.turnId, evidence))
+          // Named by the model, not read here.
+          !(await deps.store.addDirectSources(turn.turnId, evidence, []))
         ) {
           return { outcome: "not_holder" };
         }
       }
       if (decision.tool === "route_to_task") {
+        const { task_id: taskId } = decision;
         const member = await door(turn);
         if (member === "shut") {
           return { outcome: "refused", reason: "not_channel_member" };
         }
-        const tasks = await openTasks(turn, member);
-        if (!tasks.some((task) => task.sessionId === decision.task_id)) {
+        const tasks = await openTasks(turn, member, await isInternal(turn));
+        if (!tasks.some((task) => task.sessionId === taskId)) {
           return { outcome: "refused", reason: "unknown_task" };
         }
       }
@@ -665,6 +752,25 @@ export function createConversationReadTools(deps: {
           sources = found;
         }
       }
+      if (
+        decision.tool === "reply" &&
+        decision.reason === SEARCH_COPIED_REASON &&
+        deps.channels !== undefined
+      ) {
+        const body = await deps.channels.searchCopied(turn.turnId);
+        decision = { ...decision, body };
+      }
+      // What the turn read of other channels is judged again before any of its
+      // words are kept, for an answer, a task or a proposal alike.
+      const withheld = await deps.channels?.recheck(turn.turnId);
+      if (withheld) {
+        const reason = CHANNEL_READ_WITHHELD_REASON;
+        decision =
+          decision.tool === "no_reply" || decision.tool === "report_channel"
+            ? { tool: "no_reply", reason }
+            : { tool: "reply", reason, body: withheld.text };
+        sources = undefined;
+      }
       const recorded = await deps.store.recordDecision({
         turnId: turn.turnId,
         leaseId: lease.leaseId,
@@ -686,7 +792,11 @@ export function createConversationReadTools(deps: {
         turnId: ConversationTurnId;
         leaseId: ConversationTurnLeaseId;
       } & ConversationRuntimeTokenCaller &
-        ({ tool: ConversationReadTool } | ConversationRepositoryRead),
+        (
+          | { tool: ConversationReadTool }
+          | ConversationRepositoryRead
+          | ConversationChannelRead
+        ),
     ): Promise<ConversationReadToolOutcome> {
       const { runtimeId, turnId, leaseId, token, ...read } = request;
       const admitted = await deps.store.admit({
@@ -707,6 +817,15 @@ export function createConversationReadTools(deps: {
           return admitted;
       }
       const { turn } = admitted;
+      if (turn.channelReport && read.tool !== "read_channel") {
+        return { outcome: "refused", reason: "tool_not_allowed" };
+      }
+      // Judged on its own, the turn's own channel with the rest.
+      if (read.tool === "read_channel" || read.tool === "search_channels") {
+        return deps.channels === undefined
+          ? { outcome: "refused", reason: "tool_not_allowed" }
+          : deps.channels.call(turn, read);
+      }
       // A repository read is judged on its own: whose turn it is, where it
       // is, and what the agent may read. A person's turn is given none.
       if ("args" in read) {

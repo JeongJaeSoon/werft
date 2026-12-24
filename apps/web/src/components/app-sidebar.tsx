@@ -5,7 +5,6 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { waitingSessionsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   AppNav,
@@ -18,7 +17,6 @@ import {
   AppNavSwitch,
   AppNavSwitchItem,
   AppNavTitle,
-  Avatar,
   cn,
   MenuItem,
   Text,
@@ -68,7 +66,7 @@ import {
   useState,
 } from "react";
 import { myTeamsQuery, teamsQuery } from "../api/queries.ts";
-import { useCan, useHasPermission, useMe, useRole } from "../auth/guard.tsx";
+import { useHasPermission, useMe, useRole } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import {
   isMessageKey,
@@ -78,12 +76,17 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
-import { personInitials } from "./agent-avatar.tsx";
+import { MyAvatar } from "./agent-avatar.tsx";
+import { useOwnerlessAttention } from "./agent-ownerless.tsx";
 import { useEgressRequestAttention } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { MenuSearch } from "./menu-search.tsx";
 import { useSidebarFold } from "./sidebar-fold.ts";
-import { type Attention, useSkillAttention } from "./skill-pending-marker.tsx";
+import {
+  type Attention,
+  attentionOf,
+  useSkillAttention,
+} from "./skill-pending-marker.tsx";
 import { SLACK_APPROVALS_PATH, useSlackApprovals } from "./slack-approvals.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
 import { isWorkPath, WorkNavList } from "./work-nav.tsx";
@@ -98,7 +101,7 @@ type NavPath =
   | typeof SLACK_APPROVALS_PATH
   | "/dm"
   | "/teams"
-  | "/operations"
+  | "/operations/usage"
   | "/achievements"
   | "/achievements/rules"
   | "/members"
@@ -225,7 +228,12 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   admin.push(
     { to: "/agents", label: "nav.agents", icon: Bot },
     { to: "/sessions", label: "nav.sessions", icon: ListIcon },
-    { to: "/operations", label: "nav.operations", icon: Gauge },
+    {
+      to: "/operations/usage",
+      label: "nav.operations",
+      icon: Gauge,
+      match: "/operations",
+    },
     { to: "/achievements", label: "nav.achievements", icon: Trophy },
   );
   // Members, the audit log and settings are the workspace managers'. A
@@ -469,19 +477,6 @@ export function navItemFor(
   return found && { group: found.group, item: found.item };
 }
 
-function useWaitingSessions() {
-  const { client } = useWerft();
-  const canRead = useCan("sessions:read");
-  return useQuery({
-    ...waitingSessionsQuery(client),
-    select: (page) => ({
-      count: page.items.length,
-      more: page.next_cursor !== null,
-    }),
-    enabled: canRead,
-  });
-}
-
 export function AppSidebar({
   id,
   openBelowMd,
@@ -570,11 +565,7 @@ export function AppSidebar({
             {settings.map((group) => (
               <AppNavGroup key={group.label} label={t(group.label)}>
                 {group.items.map((item) => (
-                  <SettingsRow
-                    key={item.to}
-                    item={item}
-                    onNavigate={onNavigate}
-                  />
+                  <MenuRow key={item.to} item={item} onNavigate={onNavigate} />
                 ))}
               </AppNavGroup>
             ))}
@@ -583,17 +574,9 @@ export function AppSidebar({
           <WorkNavList label={t("nav.label")} onNavigate={onNavigate} />
         ) : (
           <AppNavList aria-label={t("nav.label")}>
-            {side.items.map((item) =>
-              item.to === "/sessions" ? (
-                <SessionsRow
-                  key={item.to}
-                  item={item}
-                  onNavigate={onNavigate}
-                />
-              ) : (
-                <NavRow key={item.to} item={item} onNavigate={onNavigate} />
-              ),
-            )}
+            {side.items.map((item) => (
+              <MenuRow key={item.to} item={item} onNavigate={onNavigate} />
+            ))}
           </AppNavList>
         )}
         {/* Below md the account menu takes the foot's width, the screen's
@@ -660,22 +643,6 @@ function NavRow({
   );
 }
 
-/** The sessions row counts the sessions waiting on the reader. */
-function SessionsRow(props: NavRowProps) {
-  const { t } = useI18n();
-  const waiting = useWaitingSessions().data;
-  if (!waiting || waiting.count === 0) return <NavRow {...props} />;
-  const { count, more } = waiting;
-  return (
-    <NavRow
-      {...props}
-      count={more ? `${count}+` : count}
-      countLabel={t(more ? "shell.waitingMore" : "shell.waiting", { count })}
-      countTone="attention"
-    />
-  );
-}
-
 // The decided rule for large counts: exact up to 1,000, "1,000+" past it, and
 // on the folded icon's corner, where about three figures fit, "1k" and "1k+".
 const COUNT_EXACT_UP_TO = 1000;
@@ -712,8 +679,32 @@ function NetworkAccessRow(props: NavRowProps) {
   return <CountedRow {...props} attention={useEgressRequestAttention()} />;
 }
 
+function AgentsRow(props: NavRowProps) {
+  const { t } = useI18n();
+  const count = useSlackApprovals().left;
+  const attention = attentionOf([
+    useOwnerlessAttention(),
+    { count, label: t("slackApprovals.todo", { count }) },
+  ]);
+  return <CountedRow {...props} attention={attention} />;
+}
+
+/** The one row for every settings page adds up what waits on them. */
 function SettingsRow(props: NavRowProps) {
+  const attention = attentionOf([
+    useSkillAttention(),
+    useEgressRequestAttention(),
+  ]);
+  return <CountedRow {...props} attention={attention} />;
+}
+
+/** A row with its badge, if it counts anything. */
+function MenuRow(props: NavRowProps) {
+  // The settings' own first page shares the address of the row they sit behind.
+  if (props.item === WORKSPACE_SETTINGS_ITEM) return <SettingsRow {...props} />;
   switch (props.item.to) {
+    case "/agents":
+      return <AgentsRow {...props} />;
     case "/settings/workspace/skills":
       return <SkillsRow {...props} />;
     case "/settings/workspace/network-access":
@@ -1169,14 +1160,7 @@ function UserMenu({
           event.preventDefault();
           setOpen(true);
         }}
-        icon={
-          <Avatar
-            tone={2}
-            initials={personInitials(
-              me?.user?.display_name ?? me?.workspace?.name ?? "",
-            )}
-          />
-        }
+        icon={<MyAvatar />}
         end={
           roleLabel ? (
             <span className="text-subtle-foreground">

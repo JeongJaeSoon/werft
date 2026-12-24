@@ -26,6 +26,41 @@ function latin1(text: string): Uint8Array {
   return Uint8Array.from(text, (char) => char.charCodeAt(0));
 }
 
+describe("an answer to a request that carried a key", () => {
+  const key = `not-a-real-key-${crypto.randomUUID()}`;
+  const push = (head: string, secrets: string[] = [key]) => {
+    const result = createResponseRewriter(MAX, {
+      headOnly: false,
+      secrets,
+    }).push(latin1(`HTTP/1.1 200 OK\r\n${head}\r\n\r\n`));
+    return "error" in result ? result.error : text(result.bytes);
+  };
+
+  test("[보안] a coded body is refused, since it cannot be read", () => {
+    for (const coding of [
+      "content-encoding: gzip",
+      "transfer-encoding: gzip, chunked",
+    ]) {
+      expect(push(coding)).toContain("compressed");
+    }
+    for (const coding of [
+      "content-encoding: identity",
+      "transfer-encoding: chunked",
+    ]) {
+      expect(push(coding)).toStartWith("HTTP/1.1 200 OK\r\n");
+    }
+    expect(push("content-encoding: gzip", [])).toStartWith(
+      "HTTP/1.1 200 OK\r\n",
+    );
+  });
+
+  test("[보안] only the header line that echoes the key is dropped", () => {
+    expect(push(`x-kept: 1\r\nx-echo: ${key}\r\ncontent-length: 0`)).toBe(
+      "HTTP/1.1 200 OK\r\nx-kept: 1\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+    );
+  });
+});
+
 describe("response head rewriter", () => {
   test.each([
     ["HTTP/1.1", "Connection: keep-alive\r\n", true],

@@ -24,12 +24,15 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
+  deletedSources,
   events,
   sessionEventArchives,
   sessionLinks,
   sessionShares,
   sessions,
+  slackApps,
   slackInstallations,
+  slackOutbox,
   surfaceBindings,
   users,
   workspaces,
@@ -355,6 +358,84 @@ describe("the thread's task a By The Way turn reads", () => {
     expect((await taskIn(turnIn(ts), viewer))?.sessionId).toBe(id);
   });
 
+  test("the replies of a task's turns are the ones Slack took in the turn's own thread, of the turns asked for", async () => {
+    const appRowId = randomUUID();
+    await db.insert(slackApps).values({
+      id: appRowId,
+      workspaceId: ws,
+      kind: "agent",
+      agentId,
+      state: "created",
+      appId: "A0BTW",
+      clientId: "1.btw",
+      redirectUrl: "https://example.invalid/slack/callback",
+      eventsState: "verified",
+    });
+    const ts = newThread();
+    const id = await session();
+    const here = await link(id, ts);
+    const elsewhere = await link(id, newThread(), { closed: true });
+    const reply = (
+      linkId: string,
+      turn: number,
+      text: string,
+      status: "sent" | "pending" = "sent",
+      kind: "reply" | "failure_notice" | "channel_notice" = "reply",
+    ) =>
+      db.insert(slackOutbox).values({
+        id: randomUUID(),
+        workspaceId: ws,
+        agentId,
+        slackAppId: appRowId,
+        installationId,
+        kind,
+        channelId: CHANNEL,
+        threadTs: ts,
+        sessionId: id,
+        sessionLinkId: linkId,
+        body: { text },
+        dedupeKey: `${kind}:${linkId}:${turn}`,
+        sourcesTurn: turn,
+        status,
+        slackTs: status === "sent" ? `1700000001.00000${turn}` : null,
+      });
+    await reply(here, 1, "posted here");
+    await reply(here, 2, "not posted yet", "pending");
+    await reply(here, 3, "of a turn not asked for");
+    await reply(elsewhere, 1, "posted elsewhere");
+    const posted = (turnIds: string[], channelId = CHANNEL) =>
+      store().postedReplies({
+        turn: turnIn(ts, { thread: { teamId: TEAM, channelId, ts } }),
+        sessionId: id,
+        turnIds,
+      });
+    expect(await posted(["1", "2"])).toEqual(["posted here"]);
+    expect(await posted([])).toEqual([]);
+    // The same time in another channel is another thread.
+    expect(await posted(["1"], "C0OTHER")).toEqual([]);
+
+    // Which of its turns' answers and failures Slack deleted from a thread.
+    await reply(here, 4, "it failed", "sent", "failure_notice");
+    await reply(here, 5, "about the turn", "sent", "channel_notice");
+    await reply(here, 6, "left up");
+    const deletedOf = (turnIds: string[], sessionId = id) =>
+      store().deletedReplyTurns({ sessionId, turnIds });
+    expect(await deletedOf(["3", "4", "5", "6"])).toEqual([]);
+    for (const turn of [3, 4, 5]) {
+      await db.insert(deletedSources).values({
+        workspaceId: ws,
+        teamId: TEAM,
+        channelId: CHANNEL,
+        ts: `1700000001.00000${turn}`,
+        deletedAt: new Date(),
+      });
+    }
+    expect((await deletedOf(["3", "4", "5", "6"])).sort()).toEqual(["3", "4"]);
+    expect(await deletedOf(["4", "6"])).toEqual(["4"]);
+    expect(await deletedOf([])).toEqual([]);
+    expect(await deletedOf(["3"], await session())).toEqual([]);
+  });
+
   test("a By The Way turn reads its thread's task and last steps through the session reader", async () => {
     const ts = newThread();
     const id = await session();
@@ -380,10 +461,11 @@ describe("the thread's task a By The Way turn reads", () => {
         ...real,
         admit: async () => ({ outcome: "admitted", turn }),
         addDirectSources: async () => true,
+        markInternalRead: async () => true,
       },
       threads: {} as never,
       door: {} as never,
-      contexts: {} as never,
+      contexts: { sharing: async () => "internal" } as never,
       events: createPostgresSessionReader(db),
       sharingOf: {} as never,
     });

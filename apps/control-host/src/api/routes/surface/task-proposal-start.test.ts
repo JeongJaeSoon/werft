@@ -180,6 +180,7 @@ describe("POST /v1/task-proposals/{proposal_id}/skip", () => {
 describe("POST /v1/agents/{id}/task-proposals/{proposal_id}/start", () => {
   test.each<StartTaskProposalResponse>([
     { result: "started", reason: null },
+    { result: "started", reason: null, session_id: randomUUID() },
     { result: "already_started", reason: null },
     { result: "expired", reason: null },
     { result: "refused", reason: "unlinked" },

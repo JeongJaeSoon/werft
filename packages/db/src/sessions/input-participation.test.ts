@@ -32,6 +32,7 @@ import type {
   OriginRead,
   SessionInputParticipation,
   StartFrom,
+  TurnGiven,
   TurnSources,
 } from "./input-participation.ts";
 
@@ -91,6 +92,12 @@ const sourcesOf = async (sessionId: string) =>
       SELECT sources FROM turns WHERE session_id = ${sessionId}::uuid
       ORDER BY sequence`),
   ).map((turn) => turn.sources);
+const authorsOf = async (sessionId: string) =>
+  rowsOf<{ text_authors: unknown }>(
+    await db.execute(sql`
+      SELECT text_authors FROM turns WHERE session_id = ${sessionId}::uuid
+      ORDER BY sequence`),
+  ).map((turn) => turn.text_authors);
 
 describe("the acceptance with no surface taking part", () => {
   const alone = () => createPostgresSessionUnitOfWork(db);
@@ -105,6 +112,7 @@ describe("the acceptance with no surface taking part", () => {
     const more = await alone().appendInputAtomic(plainReply(s, sessionId));
     expect(more.outcome).toBe("accepted");
     expect(await sourcesOf(sessionId)).toEqual([null, null]);
+    expect(await authorsOf(sessionId)).toEqual([[], []]);
   });
 
   test("does not accept a new session that brings anything from a surface, and writes nothing", async () => {
@@ -121,6 +129,12 @@ describe("the acceptance with no surface taking part", () => {
         ORIGIN_REFUSED,
       ],
       [{ task: slackTask() }, "was not taken as an input"],
+      [
+        {
+          readBefore: { sources: { direct: [], inherited: [] }, standings: [] },
+        },
+        NEEDS,
+      ],
     ] satisfies [Partial<AcceptSessionInput>, string][]) {
       await expect(
         alone().acceptInputAtomic(plainStart(s, brought)),
@@ -141,6 +155,7 @@ describe("the acceptance with no surface taking part", () => {
           channel: "slack",
           origin: slackOriginAt(SECOND_TS, {
             sources: { direct: [slackPlaceAt(FIRST_TS)], inherited: [] },
+            standings: [],
           }),
         },
         ORIGIN_REFUSED,
@@ -162,6 +177,10 @@ describe("the acceptance and the part a surface has in it", () => {
   const SOURCES: TurnSources = {
     direct: [slackPlaceAt(FIRST_TS)],
     inherited: [],
+  };
+  const GIVEN: TurnGiven = {
+    sources: SOURCES,
+    textAuthors: [{ kind: "user", id: "00000000-0000-4000-8000-0000000000d1" }],
   };
   const INPUT = "00000000-0000-4000-8000-0000000000b1";
 
@@ -196,7 +215,7 @@ describe("the acceptance and the part a surface has in it", () => {
       async startSources(_tx, input) {
         calls.push("startSources");
         handed.sources = input.from;
-        return SOURCES;
+        return GIVEN;
       },
       async handedOnEnded(tx, from) {
         calls.push("handedOnEnded");
@@ -223,9 +242,13 @@ describe("the acceptance and the part a surface has in it", () => {
         return (
           (await answers.inputSources?.(tx, input)) ?? {
             deleted: false,
-            sources: SOURCES,
+            given: GIVEN,
           }
         );
+      },
+      async directSourceEditedSince() {
+        calls.push("directSourceEditedSince");
+        return false;
       },
       async takeInput(_tx, input) {
         calls.push("takeInput");
@@ -356,6 +379,7 @@ describe("the acceptance and the part a surface has in it", () => {
       origin: slackOriginAt(SECOND_TS, {
         topic: { topicId: s.topicId, engagement: "bound" },
         sources,
+        standings: [],
       }),
     });
     const { calls, handed, uow } = part();
@@ -372,6 +396,10 @@ describe("the acceptance and the part a surface has in it", () => {
     expect(handed.read?.part.sources).toBe(sources);
     expect(handed.taken).toBe(handed.read ?? undefined);
     expect(await sourcesOf(sessionId)).toEqual([SOURCES, SOURCES]);
+    expect(await authorsOf(sessionId)).toEqual([
+      GIVEN.textAuthors,
+      GIVEN.textAuthors,
+    ]);
   });
 
   test("a new session a part refuses is refused in the part's word, at once, and nothing is written", async () => {

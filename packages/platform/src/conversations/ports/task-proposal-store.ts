@@ -2,6 +2,7 @@ import type {
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
+  LookAroundUnpostedReason,
   LookAroundWithdrawnReason,
   ReadConversationTurnResponse,
   SessionId,
@@ -95,6 +96,11 @@ export interface TaskProposalStore {
     proposalId: TaskProposalId;
     agentId: string;
   }): Promise<void>;
+  /** Whether the agent has no such proposal, as after a delete of its records. */
+  gone(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+  }): Promise<boolean>;
   /**
    * Moves an open proposal to `expired` on a press of its [Start] where the
    * channel listens to nothing; true when this press moved it.
@@ -162,18 +168,22 @@ export interface TaskProposalStore {
   openAgentIds(input: {
     workspaceId: string;
     userId: string;
+    unposted?: boolean;
   }): Promise<string[]>;
   /**
    * The workspace's proposals open and not yet past their expiry, of the
    * agents `userId` is inside and the conversations the viewer may see, not
    * skipped by them, the oldest opened first; a look-around one only once its
    * card is in Slack. `cursor` is a page's `nextCursor`; `agentId` and
-   * `routineId` keep theirs alone.
+   * `routineId` keep theirs alone. `unposted` gives in their place the
+   * look-around ones that never went up in Slack, none of them to be started,
+   * until their time is up or a later run proposed the same thing.
    */
   openPage(input: {
     workspaceId: string;
     userId: string;
     viewer: ConversationViewer;
+    unposted?: boolean;
     agentId?: string;
     routineId?: string;
     cursor?: string;
@@ -196,6 +206,10 @@ export type OpenTaskProposal = {
   /** The proposing turn's answer and its one-line reason. */
   words: string | null;
   reason: string | null;
+  /** The Slack channels its look-around run read. */
+  lookedAt: { id: string; name: string | null }[];
+  /** Why it never went up in Slack; null for one that is open. */
+  unpostedReason: LookAroundUnpostedReason | null;
   repositoryReads: NonNullable<
     ReadConversationTurnResponse["repository_reads"]
   >;
@@ -212,15 +226,22 @@ export type StartableTaskProposal = Omit<
   /**
    * A look-around run's proposal: its card's post, the post its task works
    * under once a press on a card in a run's list put one up, whether its
-   * time is up, and what it was withdrawn for. Null for a conversation's.
+   * time is up, what it was withdrawn for, and whether its run watched a
+   * channel other than its routine's. Null for a conversation's.
    */
   lookAround: {
     cardTs: string;
     startPostTs: string | null;
     pastExpiry: boolean;
     withdrawnReason: LookAroundWithdrawnReason | null;
+    /** No guest may start it, nor see the task it opens. */
+    closedToGuests: boolean;
+    /** What the turns that read its run's channels read; null for nothing. */
+    read: StoredSourceSet | null;
   } | null;
   agentId: string;
+  /** What its card told the thread, which its task is named from. */
+  offered: string;
   state: TaskProposalState;
   /** Set once started; the session stays null until it is opened. */
   startedByUserId: string | null;

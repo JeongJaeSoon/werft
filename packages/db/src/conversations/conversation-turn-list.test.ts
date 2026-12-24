@@ -33,6 +33,7 @@ import { memberTeams } from "../schema.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
+import { issueTurnPermit } from "../testing/turn-permit.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import { createPostgresConversationTurnListStore } from "./conversation-turn-list.ts";
 
@@ -241,16 +242,14 @@ describe("an agent's conversation turns, for its admins", () => {
     const token = [CONVERSATION_TURN_PERMIT_TOKEN_PREFIX, randomUUID()].join(
       "",
     );
-    const issued = await calls.issueTurnPermitAtomic({
+    const issued = await issueTurnPermit(db, {
       turnId,
       tokenHash: hashConversationCallToken(token),
       workspaceId: WORKSPACE,
       agentId: AGENT,
       conversationId,
       topicId: place.id,
-      requester: { kind: "operator", id: "ops@host" },
       releaseId: null,
-      root: { kind: "key", keyKind: "operator", createdByUserId: null },
       connectionId: "conn-messages",
       path: "/v1/messages",
       ...LIMITS,
@@ -383,6 +382,7 @@ describe("an agent's conversation turns, for its admins", () => {
       conversationId,
       topicId: place.id,
       requesterUserId: USER,
+      written: [],
       installationId: randomUUID(),
       message: { teamId: TEAM, channelId: PUBLIC, ts: place.ts ?? "" },
       releaseId: null,
@@ -478,6 +478,7 @@ describe("an agent's conversation turns, for its admins", () => {
       conversationId,
       topicId: place.id,
       requesterUserId: USER,
+      written: [],
       installationId: randomUUID(),
       message: { teamId: TEAM, channelId: PUBLIC, ts: place.ts ?? "" },
       releaseId: null,
@@ -527,6 +528,7 @@ describe("an agent's conversation turns, for its admins", () => {
         conversationId,
         topicId: place.id,
         requesterUserId: USER,
+        written: [],
         installationId: randomUUID(),
         message: { teamId: TEAM, channelId, ts: place.ts ?? "" },
         releaseId: null,
@@ -574,6 +576,7 @@ describe("an agent's conversation turns, for its admins", () => {
         conversationId,
         topicId: place.id,
         requesterUserId: USER,
+        written: [],
         installationId: randomUUID(),
         message: { teamId: TEAM, channelId: "D0DM", ts: place.ts ?? "" },
         releaseId: null,
@@ -632,6 +635,7 @@ describe("an agent's conversation turns, for its admins", () => {
         conversationId,
         topicId: place.id,
         requesterUserId: USER,
+        written: [],
         installationId: randomUUID(),
         message: { teamId: TEAM, channelId: PUBLIC, ts: place.ts ?? "" },
         releaseId: null,
@@ -1860,16 +1864,14 @@ describe("a turn call whose upstream is refused before it is made", () => {
       "",
     );
     const tokenHash = hashConversationCallToken(token);
-    const issued = await calls.issueTurnPermitAtomic({
+    const issued = await issueTurnPermit(db, {
       turnId,
       tokenHash,
       workspaceId: WORKSPACE,
       agentId: AGENT,
       conversationId,
       topicId: place.id,
-      requester: { kind: "operator", id: "ops@host" },
       releaseId: null,
-      root: { kind: "key", keyKind: "operator", createdByUserId: null },
       connectionId: "conn-messages",
       path: "/v1/messages",
       ...LIMITS,

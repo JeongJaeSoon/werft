@@ -21,11 +21,13 @@ import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   completeSlackInstallResponseSchema,
+  scopesForRole,
   startSlackInstallResponseSchema,
 } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentAuthority,
+  callerFor,
   createAuthorizationPolicy,
 } from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
@@ -260,8 +262,19 @@ const setup = (async () => {
     principal: { actor: { userId: OWNER } } as never,
     receiptId: crypto.randomUUID(),
   });
+  const ownerCaller = callerFor(
+    {
+      kind: "user",
+      id: OWNER,
+      workspace_id: WORKSPACE,
+      role: "admin",
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
   const service = createSlackAppService({
-    authorization: createAuthorizationPolicy({}),
+    authorization: createAuthorizationPolicy({ agents: agentAuthority }),
     apps: apps.store,
     tokens: createSlackConfigTokens({
       store: tokenStore.store,
@@ -271,7 +284,7 @@ const setup = (async () => {
     consoleOrigin: ORIGIN,
   });
   for (const agentId of [AGENT, SECOND_AGENT, REJECTED_AGENT, CONFLICT_AGENT]) {
-    await service.createAgentAppAsOperator(WORKSPACE, agentId, {
+    await service.createAgentApp(ownerCaller, agentId, {
       replace_uncertain: false,
     });
   }

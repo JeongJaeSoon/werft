@@ -263,45 +263,25 @@ describe("supply-chain-verdict.sh", () => {
     expect(run.out).toContain("::error::worker-arm64: no result");
   });
 
-  test("the daily and manual verdicts judge the pinned dind image on each arch, a release's does not wait on it", async () => {
-    const slot: Record<string, string> = {
-      "docker-slot-amd64": "clean",
-      "docker-slot-arm64": "clean",
-    };
-    for (const event of ["schedule", "workflow_dispatch"]) {
-      const env = { GITHUB_EVENT_NAME: event };
-      expect(
-        (await verdict({ ...all("clean"), ...slot }, "fail", "[]", env)).code,
-      ).toBe(0);
-      for (const arch of ["amd64", "arm64"]) {
-        const { [`docker-slot-${arch}`]: _, ...rest } = slot;
-        const run = await verdict(
-          { ...all("clean"), ...rest },
-          "warn",
-          "[]",
-          env,
-        );
+  test("the pinned dind image is judged arch by arch on its own, and no other scope waits on it", async () => {
+    for (const arch of ["amd64", "arm64"]) {
+      const scan = `docker-slot-${arch}`;
+      const judge = (results: Record<string, string>) =>
+        verdict(results, "fail", "[]", {}, scan);
+      expect((await judge({ [scan]: "clean" })).code).toBe(0);
+      for (const results of [{ [scan]: "found 1" }, { [scan]: "error" }, {}]) {
+        const run = await judge(results);
         expect(run.code).toBe(1);
-        expect(run.out).toContain(`::error::docker-slot-${arch}: no result`);
+        expect(run.out).toContain(`::error::${scan}: `);
       }
-      const found = {
-        ...all("clean"),
-        ...slot,
-        "docker-slot-arm64": "found 1",
-      };
-      expect((await verdict(found, "fail", "[]", env)).code).toBe(1);
     }
-    for (const [event, scope] of [
-      ["push", "all"],
-      ["pull_request", "amd64"],
-      ["schedule", "dependencies"],
-    ]) {
+    // A release retry is a manual run, and its image verdict has scope `all`.
+    for (const event of ["push", "schedule", "workflow_dispatch"]) {
       const run = await verdict(
         { ...all("clean"), "docker-slot-arm64": "found 1" },
         "fail",
         "[]",
-        { GITHUB_EVENT_NAME: event ?? "" },
-        scope,
+        { GITHUB_EVENT_NAME: event },
       );
       expect(run.code).toBe(0);
       expect(run.out).not.toContain("docker-slot");
@@ -531,7 +511,12 @@ describe("images.yml supply-chain", () => {
   type Job = {
     needs?: string | string[];
     if?: string;
-    steps?: { name?: string; run?: string; env?: Record<string, string> }[];
+    steps?: {
+      name?: string;
+      run?: string;
+      env?: Record<string, string>;
+      with?: { name?: string; pattern?: string };
+    }[];
   };
   const workflow = Bun.YAML.parse(
     readFileSync(join(root, ".github/workflows/images.yml"), "utf8"),
@@ -541,7 +526,7 @@ describe("images.yml supply-chain", () => {
   test("is one job, on pull requests, judging every build", () => {
     // Branch protection requires it by this name.
     expect(Object.keys(workflow.on)).toContain("pull_request");
-    expect(job?.needs).toEqual(["plan", "build", "docker-slot-scan"]);
+    expect(job?.needs).toEqual(["plan", "build"]);
     // Skipped would count as passed.
     expect(job?.if).toBe("always()");
     expect(job?.steps?.some((step) => step.run?.includes("npm-audit.ts"))).toBe(
@@ -597,6 +582,48 @@ describe("images.yml supply-chain", () => {
     expect(runIn("no pin").code).toBe(1);
     expect(runIn(`${chartHelpers}\n"${pinned?.[0]}"`).code).toBe(1);
     rmSync(dir, { force: true, recursive: true });
+    // The job judges what it scanned; a finding fails it.
+    const verdict = scan.steps?.at(-1);
+    expect(verdict?.env).toEqual({ ARCH: "${{ matrix.arch }}" });
+    expect(verdict?.run).toBe(
+      '.github/scripts/supply-chain-verdict.sh vulnerabilities fail "docker-slot-${ARCH}"',
+    );
+  });
+
+  test("the daily issue reports the dind scans beside the image verdict", () => {
+    const report = workflow.jobs["vulnerability-report"]?.steps ?? [];
+    const scan = workflow.jobs["docker-slot-scan"]?.steps ?? [];
+    const upload = scan.find((step) => step.with?.name)?.with?.name;
+    const patterns = report.flatMap((step) => step.with?.pattern ?? []);
+    expect(
+      patterns.some((pattern) =>
+        new Bun.Glob(pattern).match(
+          (upload ?? "").replace("${{ matrix.arch }}", "arm64"),
+        ),
+      ),
+    ).toBe(true);
+    // The step as written, with the issue script replaced by one that prints.
+    const dir = mkdtempSync(join(tmpdir(), "vulnerability-report-"));
+    mkdirSync(join(dir, ".github/scripts"), { recursive: true });
+    mkdirSync(join(dir, "vulnerabilities"));
+    writeFileSync(
+      join(dir, ".github/scripts/upsert-ci-issue.sh"),
+      'cat "$3"\n',
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      join(dir, "vulnerabilities/docker-slot-arm64.txt"),
+      "found 18\n",
+    );
+    const run = Bun.spawnSync(
+      ["bash", "-e", "-c", report.at(-1)?.run ?? "exit 1"],
+      { cwd: dir, env: { PATH: process.env.PATH ?? "" } },
+    );
+    rmSync(dir, { force: true, recursive: true });
+    expect(run.stdout.toString()).toContain("| docker-slot-arm64 | found 18 |");
+    expect(run.stdout.toString()).toContain(
+      "| docker-slot-amd64 | no result |",
+    );
   });
 
   test("the build runs by the plan and the verdict reads plan and result", () => {

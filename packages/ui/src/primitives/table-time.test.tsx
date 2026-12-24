@@ -88,6 +88,29 @@ describe("TableTime", () => {
     ).toBe("Yesterday 5:31 PM");
   });
 
+  test.each([
+    ["ko", "오늘 09:42", "11월 9일", "11월 9일 09:42"],
+    ["en", "Today 9:42 AM", "Nov 9", "Nov 9, 9:42 AM"],
+    ["ja", "今日 9:42", "11月9日", "11月9日 9:42"],
+  ] as const)(
+    "dateAlone drops the clock from an older day and keeps it in the hover (%s)",
+    (locale, today, older, hover) => {
+      const cell = (value: string) => {
+        const { container } = render(
+          <TableTime value={value} locale={locale} now={NOW} dateAlone />,
+        );
+        const time = container.querySelector("time");
+        return [
+          time?.textContent,
+          document.getElementById(time?.getAttribute("aria-describedby") ?? "")
+            ?.textContent,
+        ];
+      };
+      expect(cell(AT)[0]).toBe(today);
+      expect(cell(OLDER)).toEqual([older, hover]);
+    },
+  );
+
   test("열어 둔 화면은 서울 자정에 오늘을 어제로 바꾸고, 칸이 여럿이어도 timer는 하나다", async () => {
     // 2026-12-17 23:59:00 in Seoul.
     setSystemTime(new Date("2026-12-17T14:59:00.000Z"));

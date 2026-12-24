@@ -1,18 +1,28 @@
 import {
+  CHANNEL_HISTORY_MAX_DAYS,
   CHANNEL_INTRODUCTION_PROPOSALS_MAX,
   CHANNEL_INTRODUCTION_TITLE_MAX,
+  CHANNEL_REPORT_FINDINGS_MAX,
+  CHANNEL_REPORT_POSTS_MAX,
+  CHANNEL_REPORT_TEXT_MAX,
+  CHANNEL_SEARCH_QUERY_MAX,
+  type ChannelReadTool,
   CONVERSATION_PROPOSAL_EVIDENCE_MAX,
   CONVERSATION_PROPOSAL_TEXT_MAX,
   CONVERSATION_READ_TOOL_VALUES,
   CONVERSATION_TOOL_SERVER,
   CONVERSATION_TURN_REASON_MAX,
   CONVERSATION_TURN_TEXT_MAX,
+  COPIED_TEXT_RUN,
   type ConversationDecision,
   type ConversationDecisionToolRefusal,
   type ConversationReadTool,
   type ConversationRuntimeTurn,
   type ConversationTurnDecision,
+  conversationChannelReadSchema,
   conversationDecisionSchema,
+  copiesMessage,
+  SEARCH_COPIED_REASON,
   SESSION_TITLE_MAX_GRAPHEMES,
   SLACK_TS_PATTERN,
   TASK_INTERPRETATION_TEXT_MAX,
@@ -66,6 +76,40 @@ export const REPOSITORY_READ_TOOL_DESCRIPTIONS: Record<
 export const REPOSITORY_READ_INSTRUCTIONS =
   "Before you propose, read only what the plan needs, narrowest first: the CI status, then the file a failure names. Leave wide reading to the task. If the turn runs short, propose with what you read and say what you did not see.";
 
+/** What each channel read tool tells the model it is for. */
+export const CHANNEL_READ_TOOL_DESCRIPTIONS: Record<ChannelReadTool, string> = {
+  read_channel:
+    "Reads the posts of a channel of this workspace, this one or another, oldest first: only when the question needs what was said there. `channel` is its name, its id, or its link as a message carries it (<#C...>). `days` is how many days back to look; leave it out unless the person named a period. The answer says the period, and, when there are older posts in it, `earlier_before`: call again with it as `before` to read on. Replies inside threads are not in it. Where you read is added under your answer for you: write no such line yourself.",
+  search_channels:
+    "Searches the posts of this workspace's public channels, those you are not in too, the nearest first: for a question whose channel no one named, or one you are not in. `query` is what to look for, in the words a post would use. `channel` keeps to one channel, by its name, its id or its link. Read a channel you are in with read_channel first when you know which one it is, and search again only with a query that says something new. In all you write, your answer and a task's text alike, tell what you found in your own words: copy no part of a post, and give no link to one and no time of day of one. Where it was found is added under your answer for you: write no such line yourself.",
+};
+
+/** What the model does about a channel read refused. */
+const CHANNEL_READ_REFUSALS: Partial<Record<string, string>> = {
+  not_found:
+    "Refused (not_found). Tell the person that the channel cannot be found, and nothing more of it: not that it may be private, nor why.",
+  private_elsewhere:
+    "Refused (private_elsewhere). No public channel of that name can be read here. Tell the person that what is in other private channels is not dealt with in this place, and nothing more of it: not whether there is such a channel.",
+  not_in_channel:
+    "Refused (not_in_channel). You are not in that channel, so it was not read. Say so, and ask the person to invite you to it.",
+  outsiders_here:
+    "Refused (outsiders_here). A guest or someone of another organization is in this channel, or whether one is could not be told, so other channels are not read here. Say so.",
+  channel_off:
+    "Refused (channel_off). You are turned off in that channel, so it was not read. Say so.",
+  external_shared_channel:
+    "Refused (external_shared_channel). Another organization shares that channel, so it is not read. Say so.",
+  sharing_unconfirmed:
+    "Refused (sharing_unconfirmed). Whether another organization shares that channel could not be checked just now, so it was not read. Say so, and that they can ask again in a moment.",
+  unavailable:
+    "Refused (unavailable). The channel could not be read now. Say so if the answer needed it; do not try it again in this turn.",
+  search_off:
+    "Refused (search_off). Searching public channels is not open to this turn. Answer from the channels you are in; of one you are not in, ask the person to invite you to it.",
+  search_call_again:
+    "Refused (search_call_again). Slack lets you search only just after a person calls you, and not in this turn. Answer from the channels you are in, and say that you may not have found everything, and that they can call you again to have it searched. Do not search again in this turn.",
+  search_rate_limited:
+    "Refused (search_rate_limited). Slack's limit on searches was reached. Answer from what you found and from the channels you are in, and say that the limit kept you from finding everything. Do not search again in this turn.",
+};
+
 const ENDS_TURN =
   "It is this turn's one decision: call one decision tool once, then end the turn.";
 /** What each decision tool tells the model it is for. */
@@ -80,6 +124,7 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
   propose_routine: `Drafts the routine the person asked for: a task the agent does again on a schedule. Use it only when they asked for something to happen at set times. \`name\` is a short title, \`instructions\` what each run does, written so a run with no one watching can do it, \`schedule\` when it runs (\`kind\` is once, daily, weekdays, weekly, monthly or every_hours; \`time\` is HH:MM on the 24-hour clock; once and every_hours take \`date\` YYYY-MM-DD, weekly takes \`days\` 0 for Sunday to 6, monthly takes \`day\`, every_hours takes \`hours\`, at least 1), \`time_zone\` the IANA name (such as Asia/Seoul) their times are in, and \`run_token_max\` only when they named a most tokens each run may use. Never guess the time zone: if the thread does not say it, reply to ask instead. Give \`sources\` only when they asked you to look around or keep an eye on places and propose what is worth doing, not to do a set task: the places each run reads, \`code\`, \`issues\` (pull requests too) or \`ci\` with a \`repository\` by its owner/name, \`past_tasks\` for your own past work, \`connector\` with a workspace MCP \`server\` by its name. Such a routine only reads and proposes in the channel, and its \`instructions\` say what is worth proposing. If they did not say which places, reply to ask. \`body\` is what the thread is told above the draft. It starts nothing: the routine runs only once someone presses Start on the draft. Refused with bad_schedule, the zone is not known or the schedule never runs from now: reply to ask the person again. Says why in \`reason\`. ${ENDS_TURN}`,
   propose_task: `Proposes a task nobody asked for, in this thread. Read first, then propose once: the thread, the channel summary, earlier turns and open tasks. \`body\` is what the thread is told: what you suggest and why, in one or two sentences, said politely to a person who may start it (in Korean, 합니다체). \`goal\` and \`done_when\` draft the task, which alone gets them: instructions, how it ends and what it will not do go there, never in \`body\`. \`changes\` is whether the task would change files, GitHub or another service, false when it only reads and answers: the post adds a line saying which, and that it goes on in this thread, so say neither in \`body\`. When it is not the agent's usual one, \`repository\` is where it would work: its \`id\` as list_repositories gives it, never a guess. \`grounds\` says what you read that the task rests on, and \`plan\` the steps it would take. Slack shows the post as plain text, so write each one's heading as a line of its own words in the thread's language, and use no **, ## or code fence. Both are posted below \`body\`, in the same one message of at most ${CONVERSATION_PROPOSAL_TEXT_MAX} characters, and only when this turn read something: with nothing read, the proposal is posted alone, with no plan. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
   introduce: `Introduces you, once, in the channel a person just brought you into. \`body\` is what the channel is told, in its own language and fitted to what it is about, and \`proposals\` are 1 to ${CHANNEL_INTRODUCTION_PROPOSALS_MAX} tasks you could take on there, each with a short \`title\` line the channel sees, its \`goal\` and \`done_when\`, and, when it is not the agent's usual one, the \`repository\` it would work in. Offer only what fits your role, your instructions and the tools you have; when nothing does, call no_reply instead. Slack shows the post as plain text: use no **, ## or code fence. It starts nothing: a task starts only if a person starts it. Says why in \`reason\`. ${ENDS_TURN}`,
+  report_channel: `Reports what you read of the channel this turn was given. \`findings\` are up to ${CHANNEL_REPORT_FINDINGS_MAX} things that may be worth a task, each with \`text\`, a sentence or two in your own words that copies no part of a post, and \`posts\`, the \`ts\` of the 1 to ${CHANNEL_REPORT_POSTS_MAX} posts it rests on, as read_channel gave them. When there is none, call no_reply instead. Says why in \`reason\`. ${ENDS_TURN}`,
 };
 
 /** What the model does about a refusal it can mend. */
@@ -267,6 +312,27 @@ export const DECISION_INPUT_SCHEMAS: Record<
       maxItems: CHANNEL_INTRODUCTION_PROPOSALS_MAX,
     },
   }),
+  report_channel: takes({
+    findings: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          text: text(CHANNEL_REPORT_TEXT_MAX),
+          posts: {
+            type: "array",
+            items: { type: "string", pattern: SLACK_TS_PATTERN.source },
+            minItems: 1,
+            maxItems: CHANNEL_REPORT_POSTS_MAX,
+          },
+        },
+        required: ["text", "posts"],
+        additionalProperties: false,
+      },
+      minItems: 1,
+      maxItems: CHANNEL_REPORT_FINDINGS_MAX,
+    },
+  }),
 };
 
 const repositoryArgs = (
@@ -320,8 +386,51 @@ export const REPOSITORY_READ_INPUT_SCHEMAS: Record<
   ),
 };
 
+/**
+ * What each channel read tool takes, as the engine is told; the contract's
+ * conversationChannelReadSchema judges it.
+ */
+export const CHANNEL_READ_INPUT_SCHEMAS: Record<
+  ChannelReadTool,
+  Record<string, unknown>
+> = {
+  read_channel: {
+    type: "object",
+    properties: {
+      channel: text(255),
+      days: { type: "integer", minimum: 1, maximum: CHANNEL_HISTORY_MAX_DAYS },
+      before: { type: "string", pattern: SLACK_TS_PATTERN.source },
+    },
+    required: ["channel"],
+    additionalProperties: false,
+  },
+  search_channels: {
+    type: "object",
+    properties: { query: text(CHANNEL_SEARCH_QUERY_MAX), channel: text(255) },
+    required: ["query"],
+    additionalProperties: false,
+  },
+};
+
 type HeldTurn = Pick<ConversationRuntimeTurn, "turn_id" | "lease_id">;
 type Answer = { text: string; isError: boolean };
+
+// How often a turn is asked to say in its own words what a search found.
+const COPY_REWRITES = 2;
+
+/** Every string of a JSON value, a line each; a text not JSON, as it is. */
+function wordsOf(json: string): string {
+  const words: string[] = [];
+  try {
+    JSON.parse(json, (_key, value) => {
+      if (typeof value === "string") words.push(value);
+      return value;
+    });
+  } catch {
+    return json;
+  }
+  return words.join("\n");
+}
 
 /**
  * The tools of a topic session's engine: the read tools, and the decision
@@ -338,6 +447,16 @@ export class ConversationTools {
   private readonly deciding = new Set<string>();
   // The held turns a read answered with data.
   private readonly readFor = new Set<string>();
+  // The sessions whose running turn asked to read a channel's posts.
+  private readonly channelAsked = new Set<string>();
+  // The sessions that report of a channel: no post they read may be copied.
+  private readonly reporting = new Set<string>();
+  // By session, while a turn holds it: the posts it may copy no part of, all
+  // else its engine was told, and how many decisions copied one of those posts.
+  private readonly told = new Map<
+    string,
+    { found: string[]; said: string[]; copies: number }
+  >();
 
   constructor(
     private readonly source: Pick<
@@ -346,8 +465,13 @@ export class ConversationTools {
     >,
   ) {}
 
-  hold(key: string, turn: HeldTurn): void {
+  /**
+   * `said`: what the session's engine was told so far, by this turn and those
+   * before it. What the turn reads joins it, but for what a search finds.
+   */
+  hold(key: string, turn: HeldTurn, said: string[] = []): void {
     this.held.set(key, { turn_id: turn.turn_id, lease_id: turn.lease_id });
+    this.told.set(key, { found: [], said, copies: 0 });
     this.decided.delete(key);
     this.readFor.delete(turn.turn_id);
   }
@@ -356,7 +480,18 @@ export class ConversationTools {
     const turn = this.held.get(key);
     if (turn !== undefined) this.readFor.delete(turn.turn_id);
     this.held.delete(key);
+    this.told.delete(key);
     this.decided.delete(key);
+    this.channelAsked.delete(key);
+    this.reporting.delete(key);
+  }
+
+  /**
+   * Whether the running turn on `key` asked for a channel's posts, answered
+   * or not: an answer still on its way may yet reach the engine.
+   */
+  askedOfChannel(key: string): boolean {
+    return this.channelAsked.has(key);
   }
 
   /** The decision the running turn on `key` made; undefined for none. */
@@ -366,13 +501,14 @@ export class ConversationTools {
 
   /**
    * The tool server a session started on `key` gives its engine: the read
-   * tools, the repository read tools it was started with, then its decision
-   * tools.
+   * tools, the repository and channel read tools it was started with, then its
+   * decision tools.
    */
   server(
     key: string,
     decisions: readonly ConversationTurnDecision[],
     repositoryReads: readonly ConversationRepositoryReadToolName[] = [],
+    channelReads: readonly ChannelReadTool[] = [],
   ): LocalToolServer {
     const reads: LocalTool[] = CONVERSATION_READ_TOOL_VALUES.map((tool) => ({
       name: tool,
@@ -385,7 +521,30 @@ export class ConversationTools {
       ...(tool === "list_repositories"
         ? {}
         : { inputSchema: REPOSITORY_READ_INPUT_SCHEMAS[tool] }),
-      call: (signal, input) => this.readRepository(key, tool, input, signal),
+      call: (signal, input) =>
+        this.readWith(
+          key,
+          conversationRepositoryReadSchema,
+          tool,
+          input,
+          signal,
+        ),
+    }));
+    const channels: LocalTool[] = channelReads.map((tool) => ({
+      name: tool,
+      description: CHANNEL_READ_TOOL_DESCRIPTIONS[tool],
+      inputSchema: CHANNEL_READ_INPUT_SCHEMAS[tool],
+      call: (signal, input) => {
+        this.channelAsked.add(key);
+        if (decisions.includes("report_channel")) this.reporting.add(key);
+        return this.readWith(
+          key,
+          conversationChannelReadSchema,
+          tool,
+          input,
+          signal,
+        );
+      },
     }));
     const decides: LocalTool[] = decisions.map((tool) => ({
       name: tool,
@@ -395,8 +554,8 @@ export class ConversationTools {
     }));
     return {
       name: CONVERSATION_TOOL_SERVER,
-      binding: `${CONVERSATION_TOOL_SERVER}-tools-6:${decisions.join(",")};${repositoryReads.join(",")}`,
-      tools: [...reads, ...repositories, ...decides],
+      binding: `${CONVERSATION_TOOL_SERVER}-tools-7:${decisions.join(",")};${repositoryReads.join(",")};${channelReads.join(",")}`,
+      tools: [...reads, ...repositories, ...channels, ...decides],
     };
   }
 
@@ -427,19 +586,19 @@ export class ConversationTools {
   }
 
   /**
-   * A repository read, sent only in the contract's shape: else the control
+   * A read with arguments, sent only in the contract's shape: else the control
    * host refuses the request whole, and the model would not learn why.
    */
-  private readRepository(
+  private readWith(
     key: string,
-    tool: ConversationRepositoryReadToolName,
+    schema:
+      | typeof conversationRepositoryReadSchema
+      | typeof conversationChannelReadSchema,
+    tool: ConversationRepositoryReadToolName | ChannelReadTool,
     input: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<Answer> {
-    const parsed = conversationRepositoryReadSchema.safeParse({
-      tool,
-      args: input,
-    });
+    const parsed = schema.safeParse({ tool, args: input });
     if (!parsed.success) {
       // The fields at fault, never what was in them.
       const fields = [
@@ -474,14 +633,29 @@ export class ConversationTools {
     if (answer.outcome === "read") {
       // Kept only while the turn is held: a read that lands after it ended
       // grounds no later turn.
-      if ([...this.held.values()].some((each) => each.turn_id === turn.turn_id))
+      for (const [key, each] of this.held) {
+        if (each.turn_id !== turn.turn_id) continue;
         this.readFor.add(turn.turn_id);
+        const told = this.told.get(key);
+        if (
+          call.tool === "search_channels" ||
+          (call.tool === "read_channel" && this.reporting.has(key))
+        ) {
+          const { posts } = JSON.parse(answer.text) as {
+            posts: { text: string }[];
+          };
+          told?.found.push(...posts.map((post) => post.text));
+        } else told?.said.push(wordsOf(answer.text));
+      }
       return { text: answer.text, isError: false };
     }
     const reason =
       answer.outcome === "refused" ? answer.reason : "turn_not_held";
     return {
-      text: `Refused (${reason}); go on with what else this turn has.`,
+      text:
+        (call.tool === "read_channel" || call.tool === "search_channels"
+          ? CHANNEL_READ_REFUSALS[reason]
+          : null) ?? `Refused (${reason}); go on with what else this turn has.`,
       isError: true,
     };
   }
@@ -529,10 +703,37 @@ export class ConversationTools {
         ].join(", "),
       );
     }
+    let decision = parsed.data;
+    const told = this.told.get(key);
+    const copies = (said: string) =>
+      told !== undefined && copiesMessage(said, told.found, told.said);
+    if (told !== undefined && copies(wordsOf(JSON.stringify(decision)))) {
+      told.copies += 1;
+      if (told.copies <= COPY_REWRITES) {
+        return {
+          text: `Not sent: it copies ${COPIED_TEXT_RUN} characters or more in a row of a post ${this.reporting.has(key) ? "read_channel gave" : "search_channels found"}. Say what you found in your own words, with no part of a post as it was written, and call ${tool} again.`,
+          isError: true,
+        };
+      }
+      const reason = SEARCH_COPIED_REASON;
+      if (decision.tool === "report_channel") {
+        // Those that copy nothing are still worth the run's while.
+        const findings = decision.findings.filter(({ text }) => !copies(text));
+        decision =
+          findings.length > 0
+            ? { ...decision, findings, reason }
+            : { tool: "no_reply", reason };
+      } else {
+        decision =
+          tool === "no_reply"
+            ? { tool, reason }
+            : { tool: "reply", reason, body: reason };
+      }
+    }
     let answer: Awaited<ReturnType<ConversationTurnSource["decisionTool"]>>;
     this.deciding.add(key);
     try {
-      answer = await this.source.decisionTool(turn, parsed.data, signal);
+      answer = await this.source.decisionTool(turn, decision, signal);
     } catch {
       return {
         text: "The decision did not arrive; call it again.",
@@ -544,7 +745,7 @@ export class ConversationTools {
     if (answer.outcome === "accepted") {
       // Held only while the turn still is.
       if (this.held.get(key)?.turn_id === turn.turn_id) {
-        this.decided.set(key, parsed.data);
+        this.decided.set(key, decision);
       }
       return {
         text: "Taken as this turn's decision. End the turn now, with no more tool calls.",

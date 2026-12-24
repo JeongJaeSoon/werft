@@ -32,13 +32,13 @@ import {
   sessionForks,
   sessions,
 } from "../schema.ts";
+import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { earlierConfigs } from "./legacy-configs.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import { actionableOfSession } from "./pending-status.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
-import { readCheckpointPointer } from "./worker-unit-of-work.ts";
 
 const WAITING_ON_COPY: SessionForkStatus[] = ["requested", "copying"];
 // As a finalize writes them: one statement for a manifest's whole list would
@@ -360,7 +360,7 @@ export async function lockCopiedFork(
 /**
  * Makes the session the acceptance just wrote the one the fork was copied
  * for, in the acceptance's transaction: its first checkpoint row, the pointer
- * to it, where it came from, and the fork's end.
+ * to it, where it came from, whether guests may see it, and the fork's end.
  *
  * The checkpoint row is the copied manifest's, held like a locked finalize's,
  * with no parent below it. From the source session come only what the copied
@@ -417,6 +417,7 @@ export async function openFork(
     .select({
       attachedRepositoryIds: sessions.attachedRepositoryIds,
       branch: sessions.branch,
+      closedToGuests: sessions.closedToGuests,
       repoUrl: sessions.repoUrl,
       repositoryId: sessions.repositoryId,
       repositoryMode: sessions.repositoryMode,

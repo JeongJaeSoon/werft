@@ -1,9 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  SLACK_INBOUND_EVENT_STATUS_VALUES,
-  type SlackInboundEventStatus,
-} from "@werft-ai/contracts";
-import {
   CarriedInboundChanged,
   InboundPostTaken,
   type SurfaceInboundClaim,
@@ -50,12 +46,29 @@ const installationStatusOf = sql<SurfaceInboundClaim["installationStatus"]>`(
     AND i.team_id = slack_inbound_events.team_id
 )`;
 
-// Channel order, the claim's ORDER BY and its head-of-lane test alike;
-// event_time is Slack's, in whole seconds.
+// A Slack message's own time, to the microsecond.
+const MESSAGE_TS = /^[0-9]+[.][0-9]+$/;
+
+// Channel order, the claim's ORDER BY and its head-of-lane test alike.
+// event_time is Slack's, in whole seconds: within one, messages go as they
+// were written, whichever Slack delivered first; an event with no message
+// goes by when it arrived.
 const order = (alias: string) =>
   sql.raw(
-    `(COALESCE(${alias}.event_time, ${alias}.received_at), ${alias}.received_at, ${alias}.id)`,
+    `(COALESCE(${alias}.event_time, ${alias}.received_at),
+      COALESCE(CASE WHEN ${alias}.payload->'event'->>'ts' ~ '${MESSAGE_TS.source}'
+        THEN (${alias}.payload->'event'->>'ts')::numeric END,
+        EXTRACT(EPOCH FROM ${alias}.received_at)),
+      ${alias}.received_at, ${alias}.id)`,
   );
+
+/** `order`'s second key, for the rows a claim hands out. */
+function writtenAt(row: { payload: unknown; receivedAt: Date }): number {
+  const ts = (row.payload as { event?: { ts?: unknown } } | null)?.event?.ts;
+  return typeof ts === "string" && MESSAGE_TS.test(ts)
+    ? Number(ts)
+    : row.receivedAt.getTime() / 1000;
+}
 
 /**
  * The channel an event's row takes its turn in, `<slack_app_id>:<channel>`:
@@ -242,6 +255,7 @@ export function createPostgresSlackInboundEventStore(
             (a, b) =>
               (a.eventTime ?? a.receivedAt).getTime() -
                 (b.eventTime ?? b.receivedAt).getTime() ||
+              writtenAt(a) - writtenAt(b) ||
               a.receivedAt.getTime() - b.receivedAt.getTime() ||
               a.id.localeCompare(b.id),
           )
@@ -536,93 +550,58 @@ export async function purgeFailedSlackInboundPayloads(
   return rowsOf<{ id: string }>(result).length;
 }
 
-type PayloadCountRow = {
-  last: string | null;
-  status: SlackInboundEventStatus | null;
-  with_payload: number;
-};
-type PurgeBatchRow = { last: string | null; cleared: number };
-
-/** Rows that still hold a payload, by status, every status present. */
-export type SlackInboundPayloadCounts = Record<SlackInboundEventStatus, number>;
-
 /**
- * Counts rows that hold a payload by status, walking the table in primary
- * key order `pageSize` rows per statement so no statement scans it whole.
+ * Clears the payload of processed rows that still hold one: rows a slack role
+ * completed before it cleared payloads itself. Received and failed rows are
+ * left alone. No index finds such rows, so it walks the table in primary key
+ * order, `pageSize` rows a statement, each its own transaction: a page locks
+ * at most that many settled rows. One call takes pages for `budgetMs` and the
+ * next goes on after its last; at the end it rests for `restMs`, then walks
+ * again, for a row an older release still running completed meanwhile. Each
+ * call returns how many it cleared.
  */
-export async function countSlackInboundPayloads(
-  db: Database,
-  options: { pageSize: number },
-): Promise<SlackInboundPayloadCounts> {
-  const counts = Object.fromEntries(
-    SLACK_INBOUND_EVENT_STATUS_VALUES.map((status) => [status, 0]),
-  ) as SlackInboundPayloadCounts;
+export function processedSlackInboundPayloadPurge(options: {
+  pageSize: number;
+  budgetMs: number;
+  restMs: number;
+  now?: () => number;
+}): (db: Database) => Promise<number> {
+  const now = options.now ?? Date.now;
   let after: string | null = null;
-  for (;;) {
-    const rows: PayloadCountRow[] = rowsOf<PayloadCountRow>(
-      await db.execute(sql`
-        WITH page AS (
-          SELECT id, status, payload IS NOT NULL AS held
-          FROM slack_inbound_events
-          WHERE ${after}::uuid IS NULL OR id > ${after}::uuid
-          ORDER BY id
-          LIMIT ${options.pageSize}
-        )
-        SELECT
-          (SELECT id FROM page ORDER BY id DESC LIMIT 1)::text AS last,
-          status,
-          (count(*) FILTER (WHERE held))::int AS with_payload
-        FROM page GROUP BY status`),
-    );
-    for (const row of rows) {
-      if (row.status !== null) counts[row.status] += row.with_payload;
-    }
-    const last: string | null = rows[0]?.last ?? null;
-    if (last === null) return counts;
-    after = last;
-  }
-}
-
-/**
- * Clears the payload of processed rows that still hold one: rows the slack
- * role completed before it cleared payloads itself. Walks the table in
- * primary key order, `batchSize` rows per statement, each its own
- * transaction, so a batch locks at most that many settled rows, for as long
- * as its one UPDATE takes. Received and failed rows are left alone; a
- * second run finds nothing.
- */
-export async function purgeProcessedSlackInboundPayloads(
-  db: Database,
-  options: { batchSize: number },
-): Promise<{ cleared: number; batches: number }> {
-  let after: string | null = null;
-  let cleared = 0;
-  let batches = 0;
-  for (;;) {
-    const [row]: PurgeBatchRow[] = rowsOf<PurgeBatchRow>(
-      await db.execute(sql`
-        WITH batch AS (
-          SELECT id FROM slack_inbound_events
-          WHERE ${after}::uuid IS NULL OR id > ${after}::uuid
-          ORDER BY id
-          LIMIT ${options.batchSize}
-        ), done AS (
-          UPDATE slack_inbound_events e SET payload = NULL
-          FROM batch
-          WHERE e.id = batch.id
-            AND e.status = 'processed'
-            AND e.payload IS NOT NULL
-          RETURNING e.id
-        )
-        SELECT
-          (SELECT id FROM batch ORDER BY id DESC LIMIT 1)::text AS last,
-          (SELECT count(*) FROM done)::int AS cleared`),
-    );
-    if (row === undefined || row.last === null) return { cleared, batches };
-    batches += 1;
-    cleared += row.cleared;
-    after = row.last;
-  }
+  let restsUntil = 0;
+  return async (db) => {
+    const started = now();
+    let cleared = 0;
+    if (started < restsUntil) return cleared;
+    do {
+      const [page]: { last: string | null; cleared: number }[] = rowsOf(
+        await db.execute(sql`
+          WITH page AS (
+            SELECT id FROM slack_inbound_events
+            WHERE ${after}::uuid IS NULL OR id > ${after}::uuid
+            ORDER BY id
+            LIMIT ${options.pageSize}
+          ), done AS (
+            UPDATE slack_inbound_events e SET payload = NULL
+            FROM page
+            WHERE e.id = page.id
+              AND e.status = 'processed'
+              AND e.payload IS NOT NULL
+            RETURNING e.id
+          )
+          SELECT
+            (SELECT id FROM page ORDER BY id DESC LIMIT 1)::text AS last,
+            (SELECT count(*) FROM done)::int AS cleared`),
+      );
+      cleared += page?.cleared ?? 0;
+      after = page?.last ?? null;
+      if (after === null) {
+        restsUntil = started + options.restMs;
+        return cleared;
+      }
+    } while (now() - started < options.budgetMs);
+    return cleared;
+  };
 }
 
 /**

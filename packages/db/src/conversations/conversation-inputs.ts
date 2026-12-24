@@ -24,6 +24,7 @@ import {
   agentInstalledIn,
   closeHeldOfFailedMirror,
   noticeLocale,
+  requeueInputMirror,
   slackAppCanSql,
   slackDmTurnedOff,
 } from "../surface/index.ts";
@@ -549,30 +550,9 @@ export function createPostgresConversationInputStore(
       if (input.slack_mirror !== "unconfirmed" || input.slack_ts !== null) {
         return "not_unconfirmed";
       }
-      const live = rowsOf(
-        await tx.execute(sql`
-          SELECT 1 FROM slack_outbox
-          WHERE input_id = ${request.inputId}::uuid
-            AND status IN ('pending', 'sending')`),
-      );
-      if (live.length > 0) return "not_unconfirmed";
-      // The same post as the last one, under a new correlation id. With no
-      // mirror row yet the outbox enqueues the input's first once pending.
-      const correlationId = randomUUID();
-      await tx.execute(sql`
-        INSERT INTO slack_outbox (
-          id, workspace_id, agent_id, slack_app_id, installation_id, kind,
-          channel_id, thread_ts, body, dedupe_key, sources, input_id,
-          correlation_id
-        )
-        SELECT ${randomUUID()}::uuid, so.workspace_id, so.agent_id,
-          so.slack_app_id, so.installation_id, so.kind, so.channel_id,
-          so.thread_ts, so.body,
-          'input_mirror:' || so.input_id::text || ':' || ${correlationId},
-          so.sources, so.input_id, ${correlationId}::uuid
-        FROM slack_outbox so
-        WHERE so.input_id = ${request.inputId}::uuid
-        ORDER BY so.seq DESC LIMIT 1`);
+      if (!(await requeueInputMirror(tx, request.inputId))) {
+        return "not_unconfirmed";
+      }
       await tx.execute(sql`
         UPDATE conversation_inputs SET slack_mirror = 'pending'
         WHERE id = ${request.inputId}::uuid`);

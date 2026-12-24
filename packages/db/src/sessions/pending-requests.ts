@@ -44,6 +44,7 @@ import {
 } from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 import {
+  callerKindOf,
   lockApprover,
   lockPreviewFeed,
   lockRequester,
@@ -68,6 +69,7 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import { answerRefusal } from "./answer-refusal.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
@@ -98,6 +100,7 @@ import {
   inputWaitBefore,
   recordInputWaitStage,
 } from "./session-events.ts";
+import { sessionIsPrivate } from "./session-projections.ts";
 import {
   refuseWithoutSources,
   type SessionSourceParticipation,
@@ -1156,7 +1159,8 @@ export function createPostgresPendingRequests(
         ) {
           return { outcome: "role" };
         }
-        // The place and the person of the turn that asked do not change.
+        // Under the session row, which a share change takes first: who may
+        // answer goes by how the session is shared now.
         const asked = await requestPlace(
           tx,
           async () => [],
@@ -1168,7 +1172,25 @@ export function createPostgresPendingRequests(
         if (
           (await lockApprover(tx, input.principal, requester, asked)) !== "ok"
         ) {
-          return { outcome: "role" };
+          // To anyone else a private session's request does not exist.
+          return asked.place === "private_session"
+            ? { outcome: "not_found" }
+            : { outcome: "role" };
+        }
+        // An answer to a question is a message, held to the same rule. The
+        // surface of a decision made in a DM names no channel, so the pressed
+        // one is read, and an unknown one counts as a DM.
+        if (
+          input.answer.kind === "question" &&
+          input.approval.surface === "slack" &&
+          input.channelId?.startsWith("D") !== false &&
+          !(await sessionIsPrivate(tx, sessionId))
+        ) {
+          return {
+            outcome: "invalid",
+            reason: "Others see this session; answer it on the web",
+            reasonCode: "session_shared",
+          };
         }
         const [pending] = await tx
           .select()
@@ -1182,6 +1204,21 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!pending) return { outcome: "not_found" };
+        const answererKind = await callerKindOf(tx, input.principal);
+        const refusal = await answerRefusal(
+          tx,
+          { kind: answererKind, userId: input.principal.actor?.userId ?? null },
+          {
+            ownerId: scope.principal,
+            sessionId,
+            requestId: pending.requestId,
+            kind: pending.kind,
+            lasting:
+              input.answer.kind === "permission" &&
+              input.answer.remember !== undefined,
+          },
+        );
+        if (refusal !== null) return { outcome: refusal };
         if (isRequestStopReason(pending.settledReason)) {
           return {
             outcome: "emergency_stopped",
@@ -1362,6 +1399,7 @@ export function createPostgresPendingRequests(
             // turn carrying it on reports.
             ...(held ? { settledAt: null, settledOutcome: null } : {}),
             answeredBy: scope.actor,
+            answeredByKind: answererKind,
             answerSurface: input.approval.surface,
             answerDecisionId: input.approval.decisionId,
             sessionAllowSubject:

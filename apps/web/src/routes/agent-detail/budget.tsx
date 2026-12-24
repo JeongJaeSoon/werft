@@ -27,6 +27,7 @@ import {
 import { type FormEvent, useRef, useState } from "react";
 import { agentSummariesQuery, queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
+import { AgentBudgetLink } from "../../components/budget-zero.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { type Locale, useI18n } from "../../i18n/i18n.tsx";
@@ -58,7 +59,7 @@ export function budgetPercentOf(spent: number, limit: number): number | null {
   return of === 0n ? null : Number((micros(spent) * 100n) / of);
 }
 
-const STATE = {
+export const BUDGET_STATE = {
   ok: { key: "agentBudget.state.ok", status: "idle" },
   own: { key: "agentBudget.state.own", status: "wait" },
   stop: { key: "agentBudget.state.stop", status: "failed" },
@@ -73,7 +74,7 @@ const STATE = {
 export function budgetStateOf(
   limit: AgentBudgetLimit,
   usage: AgentBudgetUsage,
-): keyof typeof STATE {
+): keyof typeof BUDGET_STATE {
   const { spent, reserved } = usage.cost_usd;
   const percent = budgetPercentOf(spent + reserved, limit.cost_usd);
   if (percent === null) return "zero";
@@ -150,12 +151,20 @@ function Spent({
   );
 }
 
-/** What billed and unbilled calls took apart; null while nothing was converted. */
+/**
+ * Whether the workspace has converted cost this month, this agent's or
+ * another's. An API older than the field tells only this agent's.
+ */
+export const splitsSpend = ({
+  cost_usd: { converted = 0, converted_in_workspace },
+}: AgentBudgetUsage) => converted_in_workspace ?? converted > 0;
+
+/** What billed and unbilled calls took apart, $0 included. */
 function SpendSplit({ usage }: { readonly usage: AgentBudgetUsage }) {
   const { t, locale } = useI18n();
   const { usd } = OPERATIONS_MESSAGES[locale].format;
   const { spent, billed, converted = 0 } = usage.cost_usd;
-  if (converted === 0) return null;
+  if (!splitsSpend(usage)) return null;
   return (
     <Text as="span" variant="meta" className="tabular-nums">
       {`${t("budgetSpend.billed")} ${usd(billed ?? spent - converted)} · ${t("budgetSpend.converted")} ${usd(converted)}`}
@@ -208,6 +217,29 @@ function ToZeroDialog({
       tone="danger"
       onConfirm={onConfirm}
     />
+  );
+}
+
+/**
+ * What to do about work the budget stopped. Whoever sets budgets sees what is
+ * spent of it and the way there; anyone else no amount, and whom to ask.
+ */
+export function BudgetStopHelp({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  return useHasPermission("agent.budget.manage") ? (
+    <BudgetToRaise agentId={agentId} />
+  ) : (
+    <Text variant="sub">{t("agentBudget.stop.ask")}</Text>
+  );
+}
+
+function BudgetToRaise({ agentId }: { readonly agentId: string }) {
+  const { data } = useAgentBudget(agentId);
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {data ? <Spent usage={data.usage} limit={data.limit.cost_usd} /> : null}
+      <AgentBudgetLink agentId={agentId} />
+    </div>
   );
 }
 
@@ -321,8 +353,8 @@ export function AgentBudget({
   // Text left as it stood is no change, whatever its decimals.
   const next = typed === budgetTextOf(saved) ? saved : budgetUsdOf(typed);
   const changed = next !== saved;
-  const state = STATE[budgetStateOf(limit, usage)];
-  const { reserved, converted = 0 } = usage.cost_usd;
+  const state = BUDGET_STATE[budgetStateOf(limit, usage)];
+  const { reserved } = usage.cost_usd;
   const figures = <Spent usage={usage} limit={saved} />;
 
   const store = (cost_usd: number) =>
@@ -459,11 +491,11 @@ export function AgentBudget({
       <Text as="p" variant="meta">
         {t("agentBudget.note", { percent: usage.agent_stop_percent })}
       </Text>
-      {converted === 0 ? null : (
+      {splitsSpend(usage) ? (
         <Text as="p" variant="meta">
           {t("budgetSpend.convertedNote")}
         </Text>
-      )}
+      ) : null}
       <ToZeroDialog
         agent={agent}
         open={toZero}

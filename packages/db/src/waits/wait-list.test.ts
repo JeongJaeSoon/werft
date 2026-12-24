@@ -1,0 +1,421 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { AgentId, UserId, WaitId, WorkspaceId } from "@werft-ai/contracts";
+import {
+  type Caller,
+  InvalidCursorError,
+  type WaitListScope,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { dbNow } from "../db-clock.ts";
+import { createPostgresInboundEventStore } from "../inbound/index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  agentWaits,
+  catalogRepositories,
+  channelContexts,
+  conversations,
+  providerRefusals,
+  receipts,
+  sessionShares,
+  sessions,
+} from "../schema.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import { idOf, person } from "../testing/people.ts";
+import { TEST_CONNECTION_ID } from "../testing/spec-pins.ts";
+import {
+  armedWait,
+  type WaitWorld,
+  waitSession,
+  waitWorld,
+} from "../testing/waits.ts";
+import { createPostgresWaitListStore } from "./wait-list.ts";
+
+/** The console's list of the waits armed in sessions, and [Turn off]. */
+
+let client: PGlite;
+let db: Database;
+let world: WaitWorld;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  world = await waitWorld(db);
+}, 60_000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+const store = () => createPostgresWaitListStore(db);
+const scope = (overrides: Partial<WaitListScope> = {}): WaitListScope => ({
+  workspaceId: world.workspaceId,
+  agentId: world.agentId,
+  askedBy: null,
+  sessionId: null,
+  viewer: viewerOf(world.asker),
+  ...overrides,
+});
+const viewerOf = (who: Caller, privateChannels: string[] = []) => ({
+  userId: idOf(who),
+  apiKeyId: null,
+  agentIds: [world.agentId],
+  privateChannels,
+});
+const page = (
+  overrides: Partial<Parameters<ReturnType<typeof store>["page"]>[0]> = {},
+) =>
+  store().page({
+    ...scope(),
+    state: "open",
+    cursor: undefined,
+    limit: 50,
+    ...overrides,
+  });
+const ids = (rows: Awaited<ReturnType<typeof page>>) =>
+  rows.map(({ row }) => row.id);
+
+const target = (pullRequestNumber: number) => ({
+  kind: "pr_checks" as const,
+  repositoryId: "acme/api",
+  pullRequestNumber,
+});
+
+/** Three waits, each armed a minute after the last. */
+async function three(): Promise<[WaitId, WaitId, WaitId]> {
+  const armed: WaitId[] = [];
+  for (const minutes of [3, 2, 1]) {
+    const id = await armedWait(db, world, { target: target(minutes) });
+    await db.execute(sql`
+      UPDATE agent_waits SET created_at = now() - ${minutes} * interval '1 minute'
+      WHERE id = ${id}::uuid`);
+    armed.push(id);
+  }
+  return armed as [WaitId, WaitId, WaitId];
+}
+
+const recordEvent = async (id: WaitId, dedupeKey: string) => {
+  const event = await createPostgresInboundEventStore(db).record({
+    id: randomUUID(),
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    source: "github_read",
+    kind: "pr_checks",
+    dedupeKey,
+    target: { kind: "wait", id },
+    originRef: null,
+    facts: { failed_count: 1, failed: ["unit"] },
+    now: await dbNow(db),
+  });
+  if (event === null) throw new Error("the event was not recorded");
+  return event;
+};
+
+const cancel = (id: WaitId, workspaceId = world.workspaceId) =>
+  store().cancelAudited(
+    { workspaceId, id },
+    { principal: world.asker, receiptId: randomUUID() },
+  );
+const cancelReceipts = () =>
+  db.select().from(receipts).where(eq(receipts.operation, "cancel_wait"));
+
+describe("the waits a scope lists", () => {
+  test("come newest first, a page after another, the ended apart from the open", async () => {
+    const [oldest, middle, newest] = await three();
+    await cancel(middle);
+    expect(ids(await page())).toEqual([newest, oldest]);
+    expect(ids(await page({ state: "ended" }))).toEqual([middle]);
+    const [first] = await page({ limit: 1 });
+    expect(ids(await page({ cursor: first?.cursor }))).toEqual([oldest]);
+    expect(Number(first?.at)).toBeGreaterThan(
+      Number((await page()).at(-1)?.at),
+    );
+    expect(await store().counts(scope())).toEqual({ open: 2, ended: 1 });
+    await expect(page({ cursor: "x" })).rejects.toBeInstanceOf(
+      InvalidCursorError,
+    );
+  });
+
+  test("are the workspace's, the agent's and the person's it names, and no other's", async () => {
+    const id = await armedWait(db, world);
+    const asker = world.asker.actor?.userId as UserId;
+    const other = randomUUID() as WorkspaceId;
+    const mine = { agentId: null, askedBy: asker };
+    expect(ids(await page(mine))).toEqual([id]);
+    const one = { open: 1, ended: 0 };
+    expect(await store().counts(scope(mine))).toEqual(one);
+    const elsewhere = await waitSession(db, world);
+    const theirs = await armedWait(db, { ...world, sessionId: elsewhere });
+    const ofSession = { sessionId: elsewhere };
+    expect(ids(await page(ofSession))).toEqual([theirs]);
+    expect(await store().counts(scope(ofSession))).toEqual(one);
+    const agentOf = (workspaceId: WorkspaceId) =>
+      store().agentOfSession(workspaceId, elsewhere);
+    expect(await agentOf(world.workspaceId)).toBe(world.agentId);
+    expect(await agentOf(other)).toBeNull();
+    for (const none of [
+      { workspaceId: other },
+      { agentId: randomUUID() as AgentId },
+      { askedBy: randomUUID() as UserId },
+    ]) {
+      expect(await page(none)).toEqual([]);
+      expect((await store().counts(scope(none))).open).toBe(0);
+    }
+    expect(await store().find(other, id)).toBeNull();
+  });
+
+  describe("in a conversation that is not everyone's", () => {
+    /** An open and an ended wait in the session, shared as a DM or channel is. */
+    async function twoIn(scopeOf: "private" | "private_channel") {
+      const { sessionId, workspaceId } = world;
+      const ended = await armedWait(db, world, { target: target(1) });
+      await cancel(ended);
+      const open = await armedWait(db, world, { target: target(2) });
+      await db
+        .insert(sessionShares)
+        .values({
+          sessionId,
+          ownerId: workspaceId,
+          workspaceId,
+          scope: scopeOf,
+        })
+        .onConflictDoUpdate({
+          target: sessionShares.sessionId,
+          set: { scope: scopeOf },
+        });
+      return { open, ended };
+    }
+
+    /** What the viewer is told: rows of each state, the counts of both. */
+    const told = async (viewer: WaitListScope["viewer"]) => ({
+      open: ids(await page({ viewer })),
+      ended: ids(await page({ viewer, state: "ended" })),
+      counts: await store().counts(scope({ viewer })),
+    });
+    const NOTHING = { open: [], ended: [], counts: { open: 0, ended: 0 } };
+
+    /** Everyone whose role could open the door: none does. */
+    async function others() {
+      const inTeam = await person(db, world.workspaceId, "member");
+      await joinFixtureTeam(db, world.workspaceId, idOf(inTeam));
+      const admin = await person(db, world.workspaceId, "admin");
+      const member = await person(db, world.workspaceId, "member");
+      return { inTeam, admin, member };
+    }
+
+    test("[보안] those of a session closed to guests are told to no guest, and to a member as before", async () => {
+      const open = await armedWait(db, world);
+      const member = viewerOf(world.asker);
+      const guest = { ...member, guest: { publicIn: [], dms: true } };
+      const seen = { open: [open], ended: [], counts: { open: 1, ended: 0 } };
+      expect(await told(guest)).toEqual(seen);
+      await db.update(sessions).set({ closedToGuests: true });
+      expect(await told(guest)).toEqual(NOTHING);
+      expect(await told(member)).toEqual(seen);
+    });
+
+    test("a DM's are told to its person alone: no row or count to the agent's team, an admin or a member", async () => {
+      const { open, ended } = await twoIn("private");
+      expect(await told(viewerOf(world.asker))).toEqual({
+        open: [open],
+        ended: [ended],
+        counts: { open: 1, ended: 1 },
+      });
+      for (const who of Object.values(await others())) {
+        expect(await told(viewerOf(who))).toEqual(NOTHING);
+      }
+    });
+
+    test("a private channel's are told to its members of now alone: not to one who asked and left, nor to the agent's team or an admin", async () => {
+      const { open, ended } = await twoIn("private_channel");
+      const channel = randomUUID();
+      const { workspaceId, agentId } = world;
+      const place = { workspaceId, teamId: "T0WAIT", channelId: "C0WAIT" };
+      await db.insert(channelContexts).values({ id: randomUUID(), ...place });
+      await db
+        .insert(conversations)
+        .values({ id: channel, agentId, kind: "channel", ...place });
+      await db
+        .update(sessions)
+        .set({ parentConversationId: channel })
+        .where(eq(sessions.id, world.sessionId));
+      const { member, ...outside } = await others();
+      expect(await told(viewerOf(member, [channel]))).toEqual({
+        open: [open],
+        ended: [ended],
+        counts: { open: 1, ended: 1 },
+      });
+      for (const who of [world.asker, ...Object.values(outside)]) {
+        expect(await told(viewerOf(who))).toEqual(NOTHING);
+        expect(await told(viewerOf(who, [randomUUID()]))).toEqual(NOTHING);
+      }
+    });
+
+    test("what one who may not see them is told is the same with and without them: rows, cursors and counts", async () => {
+      await armedWait(db, {
+        ...world,
+        sessionId: await waitSession(db, world),
+      });
+      const viewer = viewerOf((await others()).admin);
+      const read = async () => ({
+        page: await page({ viewer, limit: 2 }),
+        counts: await store().counts(scope({ viewer })),
+      });
+      const without = await read();
+      expect(without.page).toHaveLength(1);
+      await twoIn("private");
+      expect(await read()).toStrictEqual(without);
+    });
+  });
+
+  test("a row holds the pull request, who asked, and what came in for it, oldest first", async () => {
+    const id = await armedWait(db, world);
+    const first = await recordEvent(id, "a");
+    await createPostgresInboundEventStore(db).settle(
+      world.workspaceId,
+      first.id,
+      { state: "dropped", reason: "superseded", now: await dbNow(db) },
+    );
+    const second = await recordEvent(id, "b");
+    // Another wait's event stays with that wait.
+    const other = await waitSession(db, world);
+    const theirs = await armedWait(db, { ...world, sessionId: other });
+    await recordEvent(theirs, "c");
+    const [listed] = await page({ sessionId: world.sessionId });
+    const events = (await page()).map(({ row }) => [row.id, row.events.length]);
+    expect(new Map(events as [WaitId, number][])).toEqual(
+      new Map([
+        [id, 2],
+        [theirs, 1],
+      ]),
+    );
+    expect(listed?.row).toMatchObject({
+      id,
+      sessionId: world.sessionId,
+      state: "waiting",
+      // The catalog has no such repository, so its id stands in.
+      target: {
+        kind: "pr_checks",
+        repository: "acme/api",
+        pullRequestNumber: 412,
+        url: null,
+      },
+      askedBy: { kind: "user", id: world.asker.actor?.userId },
+      thread: null,
+    });
+    expect(listed?.row.events.map((event) => event.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+  });
+});
+
+test("a refused connection shows only on a wait whose thing happened and is still to be carried on", async () => {
+  const id = await armedWait(db, world);
+  const shown = async () => (await page())[0]?.row.connectionRefused;
+  const now = await dbNow(db);
+  await db.insert(providerRefusals).values({
+    connectionId: TEST_CONNECTION_ID,
+    model: "",
+    status: 401,
+    firstRefusedAt: now,
+    lastRefusedAt: now,
+  });
+  expect(await shown()).toBe(false);
+  // What a read that saw it happen leaves: nothing more to check.
+  await db.update(agentWaits).set({ nextCheckAt: null });
+  expect(await shown()).toBe(true);
+  await db.delete(providerRefusals);
+  expect(await shown()).toBe(false);
+
+  await db.insert(providerRefusals).values({
+    connectionId: TEST_CONNECTION_ID,
+    model: "",
+    status: 401,
+    firstRefusedAt: now,
+    lastRefusedAt: now,
+  });
+  await store().cancelAudited(
+    { workspaceId: world.workspaceId, id },
+    { principal: world.asker, receiptId: randomUUID() },
+  );
+  const [ended] = await page({ state: "ended" });
+  expect(ended?.row.connectionRefused).toBe(false);
+});
+
+test("a pull request not opened yet is shown by its branch, with no number and no link", async () => {
+  await db.insert(catalogRepositories).values({
+    id: "acme/api",
+    owner: "Acme",
+    name: "api",
+    branch: "main",
+    url: "https://github.com/acme/api.git",
+    source: "seed",
+  });
+  const push = { intentId: randomUUID(), branch: "agent/x" };
+  const { kind, repositoryId } = target(1);
+  const shown = async () => (await page())[0]?.row.target;
+  const id = await armedWait(db, world, {
+    target: { kind, repositoryId, pullRequestNumber: null, push },
+  });
+  const repository = { kind, repository: "Acme/api", branch: "agent/x" };
+  expect(await shown()).toEqual({
+    ...repository,
+    pullRequestNumber: null,
+    url: null,
+  });
+  await db
+    .update(agentWaits)
+    .set({ pullRequestNumber: 7 })
+    .where(eq(agentWaits.id, id));
+  expect(await shown()).toEqual({
+    ...repository,
+    pullRequestNumber: 7,
+    url: "https://github.com/acme/api/pull/7",
+  });
+});
+
+describe("turning a wait off", () => {
+  test("ends it with a receipt, clears its note and drops what had not woken it; a second time changes nothing", async () => {
+    const id = await armedWait(db, world);
+    await recordEvent(id, "a");
+    const off = await cancel(id);
+    expect(off).toMatchObject({
+      receiptId: expect.any(String),
+      wait: {
+        state: "ended",
+        endReason: "cancelled_by_person",
+        note: null,
+        events: [{ state: "dropped", reason: "target_ended" }],
+      },
+    });
+    const again = await cancel(id);
+    expect(again).toEqual({ wait: off?.wait, receiptId: null } as never);
+    expect(await cancelReceipts()).toMatchObject([
+      {
+        id: off?.receiptId,
+        result: {
+          wait_id: id,
+          session_id: world.sessionId,
+          state_before: "waiting",
+        },
+      },
+    ]);
+  });
+
+  test("another workspace's stays as it is, with no receipt", async () => {
+    const id = await armedWait(db, world);
+    expect(await cancel(id, randomUUID() as WorkspaceId)).toBeNull();
+    expect(
+      await db
+        .select({ state: agentWaits.state })
+        .from(agentWaits)
+        .where(eq(agentWaits.id, id)),
+    ).toEqual([{ state: "waiting" }]);
+    expect(await cancelReceipts()).toEqual([]);
+  });
+});

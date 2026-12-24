@@ -241,6 +241,12 @@ export const RECEIPT_OPERATION_VALUES = [
   // on or off; the result holds the value before and after.
   "set_public_web_read",
   "set_agent_public_web_read",
+  // How a workspace's agents read Slack channels, changed; the result holds
+  // the values before and after.
+  "set_channel_reading",
+  // One agent's search of public channels turned off or back on; the result
+  // holds the value before and after.
+  "set_agent_channel_search",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
   "set_workspace_permissions",
@@ -309,6 +315,8 @@ export const RECEIPT_OPERATION_VALUES = [
   // the subject or an address.
   "link_login_method",
   "unlink_login_method",
+  // A person changing their own display name; the name before and after.
+  "rename_self",
   // Who may sign in with a password, and the emergency admin. User ids and
   // counts only.
   "set_password_login",
@@ -333,6 +341,10 @@ export const RECEIPT_OPERATION_VALUES = [
   "revoke_conversation_runtime_token",
   // A token taken back and now forgotten: its id and seat.
   "delete_conversation_runtime_token",
+  // A runtime enrolled, and a Kubernetes one removed after a day without
+  // asking: the token's id and seat. No person acted.
+  "enroll_conversation_runtime_token",
+  "expire_conversation_runtime_token",
   // A workspace's remote MCP servers. The server's id and name and the
   // connection's generation; of a static token the last four characters.
   "create_workspace_mcp_server",
@@ -341,6 +353,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "create_api_connection",
   "set_api_connection_key",
   "set_agent_api_connection",
+  "delete_api_connection",
   "connect_workspace_mcp_server",
   "disconnect_workspace_mcp_server",
   // A workspace MCP server's tool default and an admin's word by tool, before
@@ -369,9 +382,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // ids) or returned (with the reason) a request; `all_open` when returned
   // with every other open request at once.
   "decide_egress_request",
-  // An attempt's egress token asked about or bound from a second source
-  // address and revoked: its allowed addresses are closed for the rest of the
-  // attempt. The attempt, why (`source_address_changed`) and where (`via`:
+  // No longer written; kept to read the receipts of older releases. An
+  // attempt's egress token asked about or bound from a second source address
+  // and revoked for the rest of the attempt. The attempt, why (`source_address_changed`) and where (`via`:
   // `forward` with the host:port asked, or the worker's `start_bind`).
   "revoke_egress_token",
   // The installation's certificate authority for inspected HTTPS was made,
@@ -447,10 +460,17 @@ export const RECEIPT_OPERATION_VALUES = [
   "create_routine",
   "pause_routine",
   "resume_routine",
+  "save_routine_instructions",
   "delete_routine",
+  // The public channels a look-around routine watches, changed by a person:
+  // their ids before and after.
+  "set_routine_channels",
   // A follow-up an agent set, cancelled by a person from the console: which
   // one and its conversation; never its note.
   "cancel_follow_up",
+  // A wait a session armed, turned off by a person from the console: which one
+  // and its session; never its note.
+  "cancel_wait",
   // A turn of a person, a Slack bot or an API key started in a look-around
   // run's session, so the session no longer only reads: the routine, the turn
   // and who asked for it by kind.

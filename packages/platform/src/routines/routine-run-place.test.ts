@@ -21,6 +21,7 @@ const budget = (costUsd: number, agentStopped: boolean): Budget => ({
     costUsd: {
       spent: 0,
       converted: 0,
+      convertedInWorkspace: false,
       reserved: 0,
       agentStopped,
       stopped: costUsd === 0,
@@ -62,6 +63,7 @@ const PRIVATE = { channelKind: "private_channel" } as const;
 
 /** What each store answers; a good place unless told. */
 type World = {
+  hold: Awaited<ReturnType<Deps["holdOf"]>>;
   agent: { status: string; ownerless: boolean } | null;
   release: {
     id: string;
@@ -91,6 +93,7 @@ type World = {
 
 function placesOf(change: Partial<World> = {}) {
   const world: World = {
+    hold: null,
     agent: { status: "active", ownerless: false },
     release: {
       id: ids.releaseId,
@@ -115,6 +118,7 @@ function placesOf(change: Partial<World> = {}) {
   };
   const asked: string[] = [];
   const read = routineRunPlaces({
+    holdOf: async (routineId) => (routineId === routine.id ? world.hold : null),
     agents: {
       get: async (workspaceId, agentId) => {
         asked.push(`agent ${workspaceId} ${agentId}`);
@@ -389,6 +393,14 @@ describe("routineRunPlaces", () => {
           }),
         ).toBeNull();
       }
+    }
+  });
+
+  test("a held routine opens no run anywhere, and nothing else is read for it", async () => {
+    for (const hold of ["guest_instructions", "writer_unconfirmed"] as const) {
+      const { read, asked } = placesOf({ hold });
+      expect(await read()).toEqual({ block: hold });
+      expect(asked).toEqual([]);
     }
   });
 

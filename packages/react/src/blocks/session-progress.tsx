@@ -14,6 +14,10 @@ import {
 } from "@werft-ai/ui";
 import { Clock, ListChecks, Wrench } from "lucide-react";
 import { type ReactNode, useId } from "react";
+import {
+  type SessionStateName,
+  statusDot,
+} from "../components/status/vocabulary.ts";
 import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
@@ -26,33 +30,29 @@ import {
 } from "./session-steps.ts";
 import { type BlockText, useBlockText } from "./text.ts";
 
-const STATE_LABEL: Record<SessionStepState, ModuleMessageKey> = {
-  queued: "session.steps.state.queued",
-  running: "session.steps.state.running",
-  approval: "session.steps.state.approval",
-  answer: "session.steps.state.answer",
-  done: "session.steps.state.done",
-  failed: "session.steps.state.failed",
-  cut_off: "session.steps.state.cut_off",
-  stopped: "session.steps.state.stopped",
-  went_on: "session.steps.state.went_on",
-  moved_on: "session.steps.state.moved_on",
-  unknown: "session.steps.state.unknown",
-};
+const inSession = (
+  state: SessionStateName,
+): readonly [StatusDotStatus, ModuleMessageKey] => [
+  statusDot("session", state),
+  `sessions.status.${state}`,
+];
 
-/** A step's state as the dot beside its name. */
-const STATE_DOT: Record<SessionStepState, StatusDotStatus> = {
-  queued: "idle",
-  running: "run",
-  approval: "wait",
-  answer: "wait",
-  done: "done",
-  failed: "failed",
-  cut_off: "failed",
-  stopped: "idle",
-  went_on: "idle",
-  moved_on: "idle",
-  unknown: "idle",
+/** A step's dot and words: a session's own where the two mean the same. */
+const STEP_STATE: Record<
+  SessionStepState,
+  readonly [StatusDotStatus, ModuleMessageKey]
+> = {
+  queued: inSession("queued"),
+  running: inSession("running"),
+  approval: inSession("needs_approval"),
+  answer: inSession("needs_input"),
+  done: inSession("finished"),
+  failed: inSession("failed"),
+  cut_off: inSession("cut_off"),
+  stopped: inSession("stopped"),
+  went_on: ["idle", "session.steps.state.went_on"],
+  moved_on: ["idle", "session.steps.state.moved_on"],
+  unknown: ["idle", "session.steps.state.unknown"],
 };
 
 /** The step whose tool calls the line counts: the focused one, else the last. */
@@ -377,6 +377,7 @@ function StepRow({
 }) {
   const { t, locale } = useBlockText();
   const { turn, state } = step;
+  const [dot, label] = STEP_STATE[state];
   const message =
     turn.source_deleted_at || turn.message === ""
       ? t("session.sourceDeleted")
@@ -385,6 +386,9 @@ function StepRow({
   const at = turn.ended_at ?? turn.started_at;
   const workerGone = turn.terminal_reason === TURN_WORKER_GONE_REASON;
   const under = state === "cut_off" || blocked !== null;
+  // Going on asks for these words again: all of them, and whose they were,
+  // stand above the button.
+  const goOn = state === "cut_off" ? cutOffAction?.(step) : null;
   return (
     <li
       aria-current={current ? "step" : undefined}
@@ -396,13 +400,17 @@ function StepRow({
           {t("session.steps.step", { number: step.number })}:{" "}
         </span>
         <span
-          className={cn("min-w-0 flex-1 truncate", current && "font-medium")}
+          className={cn(
+            "min-w-0 flex-1",
+            goOn ? "whitespace-pre-wrap [overflow-wrap:anywhere]" : "truncate",
+            current && "font-medium",
+          )}
           title={message}
         >
           {message}
         </span>
-        <StatusText status={STATE_DOT[state]} className="text-caption">
-          {t(STATE_LABEL[state])}
+        <StatusText status={dot} className="text-caption">
+          {t(label)}
         </StatusText>
         {at ? (
           <time
@@ -417,13 +425,18 @@ function StepRow({
         <div className="flex min-w-0 flex-col gap-1 pt-1">
           {state === "cut_off" ? (
             <div className="flex min-w-0 flex-col items-start gap-1">
+              {goOn ? (
+                <Text variant="meta" className="m-0 [overflow-wrap:anywhere]">
+                  {turn.created_by?.display_name}
+                </Text>
+              ) : null}
               <Text variant="meta" className="m-0 text-destructive">
                 {t(
                   cutOffReasonWords(turn.terminal_reason) ??
                     "session.steps.cutOff",
                 )}
               </Text>
-              {cutOffAction?.(step)}
+              {goOn}
               {workerGone ? (
                 <Text variant="meta" className="m-0">
                   {t("session.event.workerGoneNote")}

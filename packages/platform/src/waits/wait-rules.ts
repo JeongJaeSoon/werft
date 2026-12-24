@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type {
+  InboundKind,
   InboundState,
   SessionId,
   WaitEndReason,
@@ -7,6 +8,7 @@ import type {
   WaitState,
   WaitTargetKind,
 } from "@werft-ai/contracts";
+import type { SessionPush } from "../action/ports/push-intents.ts";
 import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../repeat-run.ts";
 
 /**
@@ -78,20 +80,75 @@ export function ciFailureShape(failedChecks: readonly string[]): string {
   return shapeHash(["checks", ...[...new Set(failedChecks)].sort()]);
 }
 
-/** The shape of a woken turn that itself ended in failure: its reason. */
-export function turnFailureShape(terminalReason: string): string {
-  return shapeHash(["turn", terminalReason]);
+/** The shape of a push that did not go through: why, as its code. */
+export function pushFailureShape(code: string): string {
+  return shapeHash(["push", code]);
+}
+
+/**
+ * The shape of a woken turn that did none of its work, whatever the reason:
+ * three of those stop the wait even when each failed in its own way.
+ */
+export const WOKEN_TURN_FAILED_SHAPE = shapeHash(["turn"]);
+
+const wokenTurnFailed = (shape: string) => shape === WOKEN_TURN_FAILED_SHAPE;
+
+/** How often a push a wait hangs on is looked at: in the database, not GitHub. */
+export const WAIT_PUSH_LOOK_EVERY_MS = 15_000;
+
+/**
+ * What a wait does while it hangs on a push of its session: `later`, it is on
+ * its way or its pull request is; `read`, GitHub can be read; `failed`, the
+ * agent hears why; `end`, its turn was stopped or broke off, and no turn may
+ * start by itself after that. `number` is the wait's own, null while it has
+ * none.
+ */
+export function pushStands(
+  number: number | null,
+  push: SessionPush,
+):
+  | { next: "later" }
+  | { next: "read"; pullRequestNumber: number }
+  | { next: "failed"; code: string }
+  | { next: "end" } {
+  if (push.turnCut) return { next: "end" };
+  const known = number ?? push.pullRequestNumber;
+  const code =
+    push.failure ?? (known === null ? push.pullRequestFailure : null);
+  if (code !== null) return { next: "failed", code };
+  return known !== null && push.pushed
+    ? { next: "read", pullRequestNumber: known }
+    : { next: "later" };
 }
 
 /** What came of what the wait waited for, as far as failures go. */
 export type WaitOutcomeSeen =
   | { kind: "failed"; shape: string }
-  // The checks passed: the failures start over.
+  // The checks passed: their failures start over, the woken turns' do not.
   | { kind: "passed" }
+  // A woken turn failed, or a budget refused it.
+  | { kind: "turn_failed" }
+  // A woken turn did its work.
+  | { kind: "turn_done" }
   // A person wrote in the session or thread: so do they.
   | { kind: "person_wrote" }
   // A review, a merge or a reply: no failure, and nothing starts over.
   | { kind: "happened" };
+
+/**
+ * What an inbound event of `kind` says as far as failures go, from its facts:
+ * failed checks, and a push that did not go through, carry their shape there
+ * (`failure_shape`).
+ */
+export function outcomeSeenIn(
+  kind: InboundKind,
+  facts: Readonly<Record<string, unknown>>,
+): WaitOutcomeSeen {
+  if (typeof facts.failure_shape === "string") {
+    return { kind: "failed", shape: facts.failure_shape };
+  }
+  return { kind: kind === "pr_checks" ? "passed" : "happened" };
+}
 
 export function nextFailureShapes(
   shapes: readonly string[],
@@ -100,7 +157,14 @@ export function nextFailureShapes(
   switch (seen.kind) {
     case "failed":
       return [...shapes, seen.shape].slice(-WAIT_FAILURE_SHAPES_KEPT);
+    case "turn_failed":
+      return [...shapes, WOKEN_TURN_FAILED_SHAPE].slice(
+        -WAIT_FAILURE_SHAPES_KEPT,
+      );
     case "passed":
+      return shapes.filter(wokenTurnFailed);
+    case "turn_done":
+      return shapes.filter((shape) => !wokenTurnFailed(shape));
     case "person_wrote":
       return [];
     case "happened":
@@ -108,12 +172,22 @@ export function nextFailureShapes(
   }
 }
 
+/** How many woken turns in the kept shapes did none of their work. */
+export const wokenTurnsFailed = (shapes: readonly string[]) =>
+  shapes.filter(wokenTurnFailed).length;
+
 /**
  * Whether the session a wait carries on in can take its turn now: `open`,
- * `work_stopped` (it waits on a person, stopped, or has a turn cut off) or
- * `gone` (closed, or the person who asked can no longer reach it).
+ * `work_stopped` (it waits on a person, stopped, or has a turn cut off),
+ * `closed`, `asker_gone` (the person who asked can no longer have it carry
+ * on), or `needs_person` (the agent may not carry on there by itself).
  */
-export type WaitPlace = "open" | "work_stopped" | "gone";
+export type WaitPlaceStands =
+  | "open"
+  | "work_stopped"
+  | "closed"
+  | "asker_gone"
+  | "needs_person";
 
 export type WaitVerdict =
   | { outcome: "wake" }
@@ -124,24 +198,32 @@ export type WaitVerdict =
  * What to do with a waiting wait whose thing happened, judged in this order:
  * its end date, its place, the agent's budget for its own work, then the
  * same failure three times (`failureShapes` already holds the one just
- * seen). Only `wake` queues a turn.
+ * seen) or `turnsFailed` woken turns that did nothing. Only `wake` queues a
+ * turn.
  */
 export function wakeVerdict(facts: {
   now: Date;
   expiresAt: Date;
-  place: WaitPlace;
+  place: WaitPlaceStands;
   budgetTakesAgentWork: boolean;
   failureShapes: readonly string[];
+  turnsFailed: number;
 }): WaitVerdict {
   if (waitExpired(facts.now, facts.expiresAt)) {
     return { outcome: "end", reason: "expired" };
   }
-  if (facts.place === "gone") return { outcome: "end", reason: "place_gone" };
+  if (facts.place === "closed") return { outcome: "end", reason: "place_gone" };
+  if (facts.place === "asker_gone" || facts.place === "needs_person") {
+    return { outcome: "end", reason: facts.place };
+  }
   if (facts.place === "work_stopped") {
     return { outcome: "hold", reason: "work_stopped" };
   }
   if (!facts.budgetTakesAgentWork) return { outcome: "hold", reason: "budget" };
-  if (repeatRunTimes(facts.failureShapes) >= WAIT_SAME_FAILURE_TIMES) {
+  if (
+    facts.turnsFailed >= WAIT_SAME_FAILURE_TIMES ||
+    repeatRunTimes(facts.failureShapes) >= WAIT_SAME_FAILURE_TIMES
+  ) {
     return { outcome: "hold", reason: "same_failure" };
   }
   return { outcome: "wake" };
@@ -256,13 +338,18 @@ export function inboundMoveAllowed(
 export type InboundSeen =
   | {
       source: "github_read";
-      /** The wait's arming it was seen for: one delivery each at most. */
+      /**
+       * Which of the wait's events this is, by how many ended before it: the
+       * same thing seen again while it is open is the same event.
+       */
       armNumber: number;
       seen:
         | { kind: "pr_checks"; headSha: string }
         | { kind: "pr_review"; reviewId: string }
         | { kind: "pr_merged"; pullRequestNumber: number };
     }
+  /** The push the wait waits on first did not go through. */
+  | { source: "werft_push"; armNumber: number; pushIntentId: string }
   | { source: "slack"; appId: string; eventId: string };
 
 /**
@@ -275,6 +362,9 @@ export type InboundSeen =
 export function inboundDedupeKey(event: InboundSeen): string {
   if (event.source === "slack") {
     return JSON.stringify(["slack", event.appId, event.eventId]);
+  }
+  if (event.source === "werft_push") {
+    return JSON.stringify(["werft_push", event.armNumber, event.pushIntentId]);
   }
   const { seen } = event;
   const what =

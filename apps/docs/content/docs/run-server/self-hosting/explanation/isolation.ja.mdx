@@ -192,7 +192,7 @@ credential route で枠を待つ要求は、エンジンが `60` 秒以内に再
 ### ログとイベントのマスキング
 
 - **イベントと承認リクエスト**: worker は tool event と承認リクエストの `input` にある `authorization`・`cookie`・`secret`・`password`・`api_key` 等の値と `Bearer …`・`sk-ant-…` パターンを `[REDACTED]` に置換します（`api_key=値` は終端が明確なら値のみ、そうでなければ文字列全体。承認判断のためファイルパスは維持）。worker が保持する秘密（launch nonce・session credential・egress token）もそのまま検索して `<redacted>` に置換します（base64 再エンコード等は対象外）。
-- **プロセスログ**: API・worker・egress proxy の stdout ログは `authorization`・`token`・`secret`・`password`・`credential`・`api_key` の値、`Bearer …`・`sk-…`・`gh?_…`・`AKIA…`、`token=` を含む文字列を `[REDACTED]` に、URL ログイン（`https://user:pass@host`）は資格部分のみを行単位で隠します（連続マスク行は結合。ログ専用で保存イベントには非適用）。
+- **プロセスログ**: API・worker・egress proxy の stdout ログは `authorization`・`token`・`secret`・`password`・`credential`・`api_key` の値、`Bearer …`・`sk-…`・`gh?_…`・`AKIA…`・`ASIA…`・`AIza…`・`npm_…`、`token=` を含む文字列を `[REDACTED]` に、URL ログイン（`https://user:pass@host`）は資格部分のみを行単位で隠します（連続マスク行は結合。ログ専用で保存イベントには非適用）。
 
 <a id="github-packages사설-npmgem" />
 ### GitHub Packages（プライベート npm・gem）

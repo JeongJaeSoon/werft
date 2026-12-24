@@ -445,6 +445,27 @@ export const slackSettingsSchema = z
   })
   .strict();
 
+/**
+ * Removed Slack installs whose delete is past its deadline and not finished:
+ * where and since when, never what was in them.
+ */
+export const slackOverduePurgesSchema = z
+  .object({
+    items: z.array(
+      z
+        .object({
+          installation_id: z.uuid(),
+          team_id: z.string(),
+          /** Null for an install no agent of the workspace can be named for. */
+          agent_name: z.string().nullable(),
+          due_at: z.iso.datetime(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type SlackOverduePurges = z.infer<typeof slackOverduePurgesSchema>;
+
 /** The longest events address kept. */
 export const SLACK_EVENTS_PUBLIC_URL_MAX = 2048;
 

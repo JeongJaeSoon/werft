@@ -9,9 +9,9 @@ outcome: "OIDC プロバイダーでログインできるようにし、参加�
 
 ## 作業内容 [#무엇을-하게-되나]
 
-プロバイダーの追加・変更・オン・オフ・削除、パスワードログインを閉じる操作と開く操作、緊急管理者の変更は [Primary Owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) だけが行えます。ほかの管理者は参照のみで、画面のボタンはロックされます。
+プロバイダーの追加・変更・オン・オフ・削除、パスワードログインを閉じる操作と開く操作、緊急管理者の変更は [プライマリーオーナー](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) だけが行えます。ほかの管理者は参照のみで、画面のボタンはロックされます。
 
-Primary Owner が自社の OpenID Connect（OIDC）プロバイダー（Google Workspace、OneLogin、Microsoft Entra ID、Okta、Keycloak など）をコンソールへ登録し、テストログインで検証して有効化したうえで、参加ルールとパスワードログイン方針を構成します。
+プライマリーオーナー が自社の OpenID Connect（OIDC）プロバイダー（Google Workspace、OneLogin、Microsoft Entra ID、Okta、Keycloak など）をコンソールへ登録し、テストログインで検証して有効化したうえで、参加ルールとパスワードログイン方針を構成します。
 
 werft は **パスワード**（最初のワークスペースの管理者作成に必須、設置全体で閉じても非常時管理者一名は維持）と **OIDC プロバイダー**（コンソールで issuer ごとに一つずつ複数登録可能）の二種類のログイン手段を備えます。
 
@@ -30,6 +30,7 @@ werft は **パスワード**（最初のワークスペースの管理者作成
 | `PLATFORM_SECRET_KEY` | client secret を封緘するキー（設置に既存） |
 | `https` IdP | issuer と全 endpoint が `https`（ローカルの `localhost`・`127.0.0.1` 試験のみ `http` 許可） |
 | API→IdP ネットワーク | API サーバーから discovery・token・JWKS・UserInfo へ到達可能（プライベート可、link-local `169.254.0.0/16` 拒否） |
+| API→Google の写真（任意） | Google でログインした人の写真を使うには、API サーバーから `lh3` から `lh6` までの `.googleusercontent.com:443` へ到達可能。塞がれていてもログインはそのまま動き、写真だけが空になります |
 | IdP 管理者権限 | IdP アプリ（client）作成と redirect URI 登録の権限 |
 
 `CONSOLE_ORIGIN` は redirect URI 計算に必須で、未設定ではプロバイダーを作成できません（単一サーバーは [env ファイル](/run-server/self-hosting/single-server#2-비밀과-설정-문서)、Kubernetes は values の `api.extraEnv`）。ログインフローは `__Host-` cookie を使うため、必ず `CONSOLE_ORIGIN` と同じ host でコンソールを開きます。`PLATFORM_SECRET_KEY` を変更・紛失すると保存済みの client secret を読めなくなります。

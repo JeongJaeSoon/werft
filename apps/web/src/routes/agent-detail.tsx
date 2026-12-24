@@ -30,7 +30,10 @@ import {
   useAgentAdmin,
 } from "../components/agent-access.tsx";
 import { AgentAvatar } from "../components/agent-avatar.tsx";
-import { OwnerlessAlert } from "../components/agent-ownerless.tsx";
+import {
+  DepartedRequesterSessions,
+  OwnerlessAlert,
+} from "../components/agent-ownerless.tsx";
 import {
   PreviewDialog,
   PublishDialog,
@@ -237,7 +240,10 @@ function AgentView({
       {/* overflow-y-hidden: the active underline overhangs the row by 1px, and
           overflow-x alone makes y `auto` (a vertical scrollbar where scrollbars
           take space). */}
-      <div ref={tabRow} className="overflow-x-auto overflow-y-hidden border-b">
+      <div
+        ref={tabRow}
+        className="overflow-x-auto overflow-y-hidden border-b [scrollbar-width:none]"
+      >
         <TabsList variant="line" aria-label={t("agent.tabs.label")}>
           {AGENT_TABS.map((name) => (
             <TabsTrigger key={name} value={name}>
@@ -359,6 +365,7 @@ function AgentView({
       />
       <BudgetZeroBanner agent={agent} here={tab === "settings"} />
       <OwnerlessAlert agent={agent} onAdmins={() => open("permissions")} />
+      {manages ? <DepartedRequesterSessions agentId={agent.id} /> : null}
       {manages && agent.status !== "archived" ? (
         <MissingConnections agentId={agent.id} onSlack={() => open("slack")} />
       ) : null}

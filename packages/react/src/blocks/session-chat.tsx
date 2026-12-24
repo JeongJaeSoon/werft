@@ -39,6 +39,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@werft-ai/ui";
+import { ChevronRight } from "lucide-react";
 import {
   type JSX,
   type ReactNode,
@@ -64,11 +65,6 @@ const TAKEN_BACK: Partial<Record<string, TurnEventMessageKey>> = {
   [TURN_AGENT_DELETED_REASON]: "session.event.agentDeleted",
   [TURN_PERMISSION_REVOKED_REASON]: "session.event.permissionRevoked",
 };
-
-/** Closed without failing: the person or a rule ended it after its work. */
-export function sessionFinished(session: SessionDetail): boolean {
-  return session.admission_state === "closed" && session.status !== "failed";
-}
 
 /** When the stream last said the session stopped or failed, else its last event. */
 export function sessionEndedAt(
@@ -102,6 +98,8 @@ export type ChatItem =
       /** Markdown as the model wrote it, or the error's words. */
       readonly text: string;
       readonly error: boolean;
+      /** The error is that the agent's monthly budget is 0. */
+      readonly budgetZero?: true;
       /** The turn's instruction was deleted in Slack: its replies are held back. */
       readonly withheld?: true;
       /** The run stopped the turn for outgrowing its workspace; no event says so. */
@@ -310,6 +308,14 @@ export function chatItems(
           at: frame.occurredAt,
           text,
           error: true,
+          ...(presentation.summary.some(
+            (part) =>
+              typeof part === "object" &&
+              "key" in part &&
+              part.key === "session.event.error.agentBudgetZero",
+          )
+            ? { budgetZero: true as const }
+            : {}),
         });
       }
       continue;
@@ -374,6 +380,8 @@ export function chatItems(
           ),
         });
       } else if (inputWaitNoticeStage(payload.data) !== null) {
+        // The open request says it itself, with the time to answer by.
+        if (inputWaitNoticeStage(payload.data) === "parked") continue;
         items.push({
           kind: "notice",
           id: frame.id,
@@ -620,13 +628,11 @@ export interface SessionChatProps {
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
-  /** Whose words sit on the right; any other person's sit left, with their channel. */
-  readonly viewerUserId?: string | undefined;
   /** When a finished session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
   /**
    * The routine that opened the session, its name null when withheld: the
-   * opening instruction is then a centred line naming it, not its words.
+   * opening instruction is then a centred line naming it, opening to its words.
    */
   readonly routine?:
     | { readonly name: string | null; readonly deleted?: boolean }
@@ -635,6 +641,11 @@ export interface SessionChatProps {
   readonly ended?: boolean;
   /** Turns off the wakeups of an attempt; without it no line offers to. */
   readonly onTurnOff?: (attemptId: string | null) => void;
+  /**
+   * The page already says that the agent's monthly budget is 0: a turn that
+   * failed on it says only that it failed.
+   */
+  readonly budgetZeroSaid?: boolean;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -768,7 +779,142 @@ function ReminderLine({
   );
 }
 
-/** The session's conversation, the person on the right and the agent left. */
+type Asker =
+  | "person"
+  | "api_key"
+  | "slack_bot"
+  | "routine"
+  | "platform"
+  | "unrecorded";
+
+/**
+ * Who put an instruction in the session, by what is recorded and never by
+ * its words. A turn that carries another on keeps that turn's sender, so
+ * `carried` is read before the person: they did not write this one.
+ */
+export function askerOf(
+  turn: Pick<TurnSummary, "created_by" | "requester" | "routine">,
+  opensForRoutine = false,
+): Asker {
+  const kind = turn.requester?.kind;
+  if (turn.requester?.carried || kind === "agent") return "platform";
+  if (turn.routine || kind === "routine") return "routine";
+  if (turn.created_by || kind === "user") return "person";
+  // A server from before a turn's own routine: the session's opened it.
+  if (opensForRoutine) return "routine";
+  return kind === "api_key" || kind === "slack_bot" ? kind : "unrecorded";
+}
+
+const ROUTINE_STARTED = {
+  named: "session.chat.routineStarted",
+  withheld: "session.chat.routineStartedWithheld",
+  deleted: "session.chat.routineStartedDeleted",
+} as const;
+const ROUTINE_SENT = {
+  named: "session.chat.routineSent",
+  withheld: "session.chat.routineSentWithheld",
+  deleted: "session.chat.routineSentDeleted",
+} as const;
+
+/**
+ * One instruction. Who asked is on the right in blue under their name,
+ * whoever reads it; the left is the agent at work. What a routine or the
+ * platform put in is a centred line that opens to its words.
+ */
+function Instruction({
+  turn,
+  opening,
+  routine,
+  time,
+}: {
+  readonly turn: TurnSummary;
+  /** It opened the session. */
+  readonly opening: boolean;
+  /** The routine that opened the session. */
+  readonly routine: SessionChatProps["routine"];
+  readonly time: ReactNode;
+}) {
+  const { t } = useBlockText();
+  const opensFor = opening ? routine : undefined;
+  const asker = askerOf(turn, opensFor !== undefined);
+  // The bubble's own colour: muted text on it fails contrast.
+  const words = turn.source_deleted_at ? (
+    <span className="italic">{t("session.sourceDeleted")}</span>
+  ) : (
+    turn.message
+  );
+  if (asker === "routine" || asker === "platform") {
+    const name =
+      turn.routine && "name" in turn.routine
+        ? turn.routine.name
+        : opensFor?.name;
+    const deleted =
+      (turn.routine && "deleted" in turn.routine) || opensFor?.deleted;
+    const said = opening ? ROUTINE_STARTED : ROUTINE_SENT;
+    return (
+      <details
+        data-slot="session-inserted"
+        className="group/inserted min-w-0 text-caption text-muted-foreground"
+      >
+        <summary className="mx-auto w-fit max-w-full cursor-pointer list-none rounded-control text-center [overflow-wrap:anywhere] hover:text-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">
+          {asker === "platform"
+            ? t("session.chat.platformSent")
+            : deleted
+              ? t(said.deleted)
+              : name
+                ? t(said.named, { name })
+                : t(said.withheld)}{" "}
+          · {time}
+          <ChevronRight
+            className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
+        </summary>
+        <div className="mx-auto mt-2 w-fit max-w-full whitespace-pre-wrap rounded-card border px-3 py-2 text-control text-foreground [overflow-wrap:anywhere]">
+          {words}
+        </div>
+      </details>
+    );
+  }
+  const bot = asker === "slack_bot" ? turn.requester?.name : undefined;
+  return (
+    <ChatMessage
+      side={asker === "unrecorded" ? "other" : "self"}
+      author={
+        asker === "api_key" ? (
+          t("session.chat.apiKey")
+        ) : bot ? (
+          // A bot may carry a person's name, so the mark is words, read too.
+          <span className="inline-flex flex-wrap items-center gap-x-1.5">
+            {bot} <Badge variant="gray">{t("session.chat.bot")}</Badge>
+          </span>
+        ) : asker === "slack_bot" ? (
+          t("session.chat.slackBot")
+        ) : (
+          turn.created_by?.display_name || t("session.events.prompt")
+        )
+      }
+      time={time}
+      source={
+        turn.channel === "slack" ? (
+          <SlackSource
+            channel={turn.slack_channel}
+            permalink={turn.slack_permalink}
+          />
+        ) : turn.channel ? (
+          <span className="text-muted-foreground">
+            {t(`session.channel.${turn.channel}`)}
+          </span>
+        ) : null
+      }
+    >
+      {words}
+    </ChatMessage>
+  );
+}
+
+/** The session's conversation: who asks on the right, the agent on the left. */
 export function SessionChat({
   events,
   state,
@@ -782,16 +928,13 @@ export function SessionChat({
   onWake,
   lostTurnAction,
   noApproverAction,
-  viewerUserId,
   finishedAt,
   routine,
   ended = false,
   onTurnOff,
+  budgetZeroSaid = false,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
-  // Without a known viewer or a recorded sender, no one's words are claimed as the viewer's.
-  const mine = (turn: TurnSummary) =>
-    viewerUserId !== undefined && turn.created_by?.user_id === viewerUserId;
   const root = useRef<HTMLDivElement>(null);
   // A hidden tab wakes once it comes into view. One already in view wakes
   // only when the person turns to it (its window gains focus, they type or
@@ -958,57 +1101,15 @@ export function SessionChat({
                   {time(item.at)} · {item.text}
                   {item.noApprover ? noApproverAction?.() : null}
                 </Text>
-              ) : item.kind === "user" &&
-                routine &&
-                item.turn.turn_id === opening?.turn_id &&
-                !item.turn.created_by ? (
-                <Text
-                  variant="meta"
-                  data-slot="session-routine-started"
-                  className="text-center [overflow-wrap:anywhere]"
-                >
-                  {routine.deleted
-                    ? t("session.chat.routineStartedDeleted")
-                    : routine.name === null
-                      ? t("session.chat.routineStartedWithheld")
-                      : t("session.chat.routineStarted", {
-                          name: routine.name,
-                        })}{" "}
-                  · {time(item.at)}
-                </Text>
               ) : item.kind === "reminder" ? (
                 <ReminderLine item={item} onTurnOff={onTurnOff} />
               ) : item.kind === "user" ? (
-                <ChatMessage
-                  side={mine(item.turn) ? "self" : "other"}
-                  author={
-                    item.turn.created_by?.display_name ||
-                    t("session.events.prompt")
-                  }
+                <Instruction
+                  turn={item.turn}
+                  opening={item.turn.turn_id === opening?.turn_id}
+                  routine={routine}
                   time={time(item.at)}
-                  source={
-                    // The viewer's own turn names no channel, only the
-                    // way back to its Slack message.
-                    item.turn.channel === "slack" &&
-                    (!mine(item.turn) || item.turn.slack_permalink) ? (
-                      <SlackSource
-                        channel={item.turn.slack_channel}
-                        permalink={item.turn.slack_permalink}
-                      />
-                    ) : !mine(item.turn) && item.turn.channel ? (
-                      <span className="text-muted-foreground">
-                        {t(`session.channel.${item.turn.channel}`)}
-                      </span>
-                    ) : null
-                  }
-                >
-                  {item.turn.source_deleted_at ? (
-                    // The bubble's own colour: muted text on it fails contrast.
-                    <span className="italic">{t("session.sourceDeleted")}</span>
-                  ) : (
-                    item.turn.message
-                  )}
-                </ChatMessage>
+                />
               ) : item.error &&
                 !item.withheld &&
                 !item.workspaceQuotaExceeded &&
@@ -1025,8 +1126,9 @@ export function SessionChat({
                     className="me-1.5 inline-block align-middle"
                   />
                   <span className="whitespace-pre-wrap">
-                    {t("session.chat.turnFailed")} · {item.text} (
-                    {when(item.at)})
+                    {t("session.chat.turnFailed")}
+                    {item.budgetZero && budgetZeroSaid ? "" : ` · ${item.text}`}{" "}
+                    ({when(item.at)})
                   </span>
                 </Text>
               ) : (

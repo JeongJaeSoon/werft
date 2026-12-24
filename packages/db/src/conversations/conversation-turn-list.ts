@@ -30,6 +30,7 @@ import {
 } from "../surface/ports/mentions-waiting.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { turnProposal } from "./task-proposals.ts";
+import { turnChannelReads } from "./turn-channel-reads.ts";
 import { turnRepositoryReads } from "./turn-repository-reads.ts";
 
 // A turn's Slack channel: its topic's, or a channel conversation's for a
@@ -477,17 +478,15 @@ export function createPostgresConversationTurnListStore(
       return turnRepositoryReads(db, turnId);
     },
 
+    channelReads(turnId, viewer) {
+      return turnChannelReads(db, turnId, viewer);
+    },
+
     async texts(input) {
       const inputs = await inputTexts(db, input.inputIds);
-      const answers =
-        input.turnId === null
-          ? new Map()
-          : await turnAnswerTexts(db, [input.turnId]);
-      return {
-        inputs,
-        answer:
-          input.turnId === null ? null : (answers.get(input.turnId) ?? null),
-      };
+      if (input.turnId === null) return { inputs, answer: null };
+      const answers = await turnAnswerTexts(db, [input.turnId]);
+      return { inputs, answer: answers.get(input.turnId)?.text ?? null };
     },
   };
 }

@@ -37,7 +37,11 @@ export {
   requestReplyJudgment,
   takeJudgmentForTurn,
 } from "./m1-judgments.ts";
-export { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
+export {
+  conversationTurnLocale,
+  noticeLocale,
+  sessionNoticeLocale,
+} from "./notice-locale.ts";
 export { threadLinkSession } from "./session-links.ts";
 export { slackAppCanSql } from "./slack-app-features.ts";
 export { destroyAgentSlackAppSecrets } from "./slack-apps.ts";
@@ -46,5 +50,12 @@ export { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 export {
   agentAppInstallJoin,
   agentInstalledIn,
+  requeueInputMirror,
   slackDmTurnedOff,
 } from "./slack-input-mirrors.ts";
+export { renameOutboxSources } from "./slack-outbox-entry.ts";
+export {
+  dropSlackPostAuthors,
+  recordSlackPostAuthors,
+  touchSlackPostAuthors,
+} from "./slack-post-authors.ts";

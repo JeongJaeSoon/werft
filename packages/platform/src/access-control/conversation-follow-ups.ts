@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { slackMessageUrl, type UserId } from "@werft-ai/contracts";
+import {
+  type AgentId,
+  type SessionId,
+  slackMessageUrl,
+  type UserId,
+} from "@werft-ai/contracts";
 import type {
   CancelFollowUpResponse,
   FollowUpItem,
@@ -9,6 +14,7 @@ import type {
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type {
   FollowUpListed,
+  FollowUpPageInput,
   FollowUpStore,
 } from "../conversations/ports/follow-up-store.ts";
 import {
@@ -16,14 +22,34 @@ import {
   type Caller,
   conversationViewerFor,
 } from "./policy.ts";
-import { requirePermitted } from "./require-permitted.ts";
+import { requirePermitted, wouldAllow } from "./require-permitted.ts";
 import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
+
+/** One agent's follow-ups, or with null those the caller asked for. */
+type FollowUpScope = {
+  agentId: string | null;
+  sessionId?: SessionId | undefined;
+};
 
 /** The person behind a signed-in caller; null for a key or anyone else. */
 const personOf = (caller: Caller): string | null =>
   caller.subject.principal?.kind === "user"
     ? (caller.actor?.userId ?? null)
     : null;
+
+/** The signed-in person who calls; a key or anyone else is refused. */
+export function watchReaderOf(caller: Caller): UserId {
+  const person = personOf(caller);
+  if (person === null) {
+    throw new SessionServiceError(
+      "FORBIDDEN",
+      "Only a signed-in person reads or cancels what agents watch",
+      undefined,
+      { reason_code: "role" },
+    );
+  }
+  return person as UserId;
+}
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -65,7 +91,10 @@ function itemOf(row: FollowUpListed): FollowUpItem {
 export function createConversationFollowUpService(deps: {
   authorization: AuthorizationPolicy;
   agents: Pick<AgentStore, "get">;
-  store: Pick<FollowUpStore, "find" | "page" | "openCount" | "cancelAudited">;
+  store: Pick<
+    FollowUpStore,
+    "find" | "page" | "counts" | "agentIdsAskedBy" | "cancelAudited"
+  >;
 }) {
   const { authorization, agents, store } = deps;
 
@@ -75,14 +104,7 @@ export function createConversationFollowUpService(deps: {
    * empty list: it never reaches a conversation.
    */
   async function seenAgent(caller: Caller, agentId: string) {
-    if (personOf(caller) === null) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "Only a signed-in person reads or cancels follow-ups",
-        undefined,
-        { reason_code: "role" },
-      );
-    }
+    watchReaderOf(caller);
     await requirePermitted(authorization, caller, "agent.read", {
       kind: "agent",
       id: agentId,
@@ -97,29 +119,92 @@ export function createConversationFollowUpService(deps: {
     }
   }
 
+  const isInside = (caller: Caller, agentId: string) =>
+    wouldAllow(authorization, caller, "conversation_turn.read", {
+      kind: "agent",
+      id: agentId,
+    });
+
+  /** The agents the caller asked for a follow-up of and may read. */
+  async function askedAgents(caller: Caller): Promise<string[]> {
+    const read: string[] = [];
+    for (const id of await store.agentIdsAskedBy(
+      caller.ownerId,
+      watchReaderOf(caller),
+    )) {
+      const agent = { kind: "agent", id } as const;
+      if (await wouldAllow(authorization, caller, "agent.read", agent)) {
+        read.push(id);
+      }
+    }
+    return read;
+  }
+
+  type Page = Pick<FollowUpPageInput, "state" | "cursor" | "limit">;
+
+  /**
+   * An agent's follow-ups the caller may see, of one session when named; or
+   * with no agent, those the caller asked for of the agents they read. Each
+   * comes with where it stands in the list.
+   */
+  async function rowsFor(
+    caller: Caller,
+    { agentId, sessionId }: FollowUpScope,
+    page: Page,
+  ) {
+    const askedBy = agentId === null ? watchReaderOf(caller) : undefined;
+    if (agentId !== null) await seenAgent(caller, agentId);
+    const agentIds = agentId === null ? await askedAgents(caller) : [agentId];
+    const seen = {
+      workspaceId: caller.ownerId,
+      agentIds,
+      viewer: await conversationViewerFor(authorization, caller, agentIds),
+      askedBy,
+      sessionId,
+    };
+    return {
+      rows: await store.page({ ...page, ...seen }),
+      ...(await store.counts(seen)),
+    };
+  }
+
   return {
+    isInside,
+
+    /** The same lines, for a list that holds more than one kind. */
+    async rows(caller: Caller, scope: FollowUpScope, page: Page) {
+      const { rows, ...counts } = await rowsFor(caller, scope, page);
+      return {
+        ...counts,
+        rows: rows.map(({ row, ...at }) => {
+          const { withheld: _, ...follow_up } = itemOf(row);
+          return {
+            ...at,
+            row: {
+              agent_id: row.agentId as AgentId,
+              session_id: row.sessionId,
+              follow_up,
+            },
+          };
+        }),
+      };
+    },
+
     async list(
       caller: Caller,
       rawAgentId: string,
-      query: ListFollowUpsQuery,
+      { state, cursor, limit }: ListFollowUpsQuery,
     ): Promise<ListFollowUpsResponse> {
-      const agentId = rawAgentId.toLowerCase();
-      await seenAgent(caller, agentId);
-      const seen = {
-        workspaceId: caller.ownerId,
-        agentId,
-        viewer: await conversationViewerFor(authorization, caller, [agentId]),
-      };
-      const page = await store.page({
-        ...seen,
-        state: query.state ?? null,
-        cursor: query.cursor,
-        limit: query.limit,
-      });
+      const { rows, open } = await rowsFor(
+        caller,
+        { agentId: rawAgentId.toLowerCase() },
+        { state: state ?? null, cursor, limit: limit + 1 },
+      );
+      const page = rows.slice(0, limit);
       return {
-        items: page.items.map(itemOf),
-        next_cursor: page.nextCursor,
-        pending_count: await store.openCount(seen),
+        items: page.map(({ row }) => itemOf(row)),
+        next_cursor: rows.length > limit ? (page.at(-1)?.cursor ?? null) : null,
+        pending_count: open,
       };
     },
 

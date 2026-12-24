@@ -1227,83 +1227,45 @@ integration("members, identity and takeover on PostgreSQL", () => {
       });
     });
 
-    test("is listed for its workspace and taken over by an admin, who becomes its requester", async () => {
-      const { ws, owner, leaver, sessionId } = await awaiting();
+    test("is listed for its workspace alone, with its open pull requests", async () => {
+      const { ws, leaver, sessionId } = await awaiting();
+      const { ownerId } = await sessionRow(sessionId);
+      for (const [number, state] of [
+        [7, "open"],
+        [8, "closed"],
+      ] as const) {
+        await db.insert(schema.sessionOutcomes).values({
+          id: randomUUID(),
+          ownerId,
+          sessionId,
+          type: "github_pull_request",
+          url: `https://github.com/acme/app/pull/${number}`,
+          externalId: String(number),
+          state,
+          stateChangedAt: new Date(),
+          ...(state === "closed" ? { closedAt: new Date() } : {}),
+        });
+      }
       const store = createPostgresMemberStore(db);
-      const listed = await store.listAwaitingTakeover(ws, 200);
+      const listed = await store.listFrozenSessions(ws, 200);
       expect(
-        listed.items.map((row) => [row.sessionId, row.departedUserId]),
-      ).toEqual([[sessionId, leaver]]);
+        listed.items.map((row) => [
+          row.sessionId,
+          row.departedUserId,
+          row.openPullRequests,
+        ]),
+      ).toEqual([
+        [
+          sessionId,
+          leaver,
+          [{ number: 7, url: "https://github.com/acme/app/pull/7" }],
+        ],
+      ]);
       expect(listed.total).toBe(1);
-      expect(await store.listAwaitingTakeover(await workspace(), 200)).toEqual({
+      expect(await store.listFrozenSessions(await workspace(), 200)).toEqual({
         items: [],
         total: 0,
       });
-
-      const taken = await store.takeOver({
-        principal: asUser(ws, owner),
-        workspaceId: ws,
-        sessionId,
-        newRequesterId: owner,
-      });
-      if (taken.outcome !== "taken_over") throw new Error(taken.outcome);
-      const row = await sessionRow(sessionId);
-      expect(row.createdByUserId).toBe(owner);
-      expect(row.takeoverRequiredAt).toBeNull();
-      const receipt = await receiptRow(taken.receiptId);
-      expect(receipt).toMatchObject({
-        operation: "takeover",
-        status: "succeeded",
-        ownerId: ws,
-        actor: {
-          principal: { kind: "user", id: owner },
-          actor_user_id: owner,
-          agent_id: null,
-        },
-      });
-
-      expect((await append(asUser(ws, owner), sessionId)).outcome).toBe(
-        "accepted",
-      );
-      expect(
-        await store.takeOver({
-          principal: asUser(ws, owner),
-          workspaceId: ws,
-          sessionId,
-          newRequesterId: owner,
-        }),
-      ).toEqual({ outcome: "not_awaiting" });
-    });
-
-    test("an admin offboarded while taking over does not become the requester", async () => {
-      const { ws, owner, leaver, sessionId } = await awaiting();
-      const commit = await offboardingInFlight(ws, owner);
-      const taking = createPostgresMemberStore(db).takeOver({
-        principal: asUser(ws, owner),
-        workspaceId: ws,
-        sessionId,
-        newRequesterId: owner,
-      });
-      await lockWaiter();
-      await commit();
-      expect(await taking).toEqual({ outcome: "actor_inactive" });
-      const row = await sessionRow(sessionId);
-      expect(row.createdByUserId).toBe(leaver);
-      expect(row.takeoverRequiredAt).not.toBeNull();
-    });
-
-    test("another workspace cannot see or take it", async () => {
-      const { sessionId } = await awaiting();
-      const other = await workspace();
-      const intruder = await member(other, "admin");
-      expect(
-        await createPostgresMemberStore(db).takeOver({
-          principal: asUser(other, intruder),
-          workspaceId: other,
-          sessionId,
-          newRequesterId: intruder,
-        }),
-      ).toEqual({ outcome: "not_found" });
     });
   });
 });

@@ -133,6 +133,33 @@ describe("the candidates' pages", () => {
   });
 });
 
+test("a request in a session kept private waits for whoever took it over, not for who asked for the turn", async () => {
+  const w = await world(1);
+  // Members the pages name for no other reason.
+  const [holder = "", asker = ""] = await members(w.workspaceId, 2);
+  const waits = async (holderUserId: string | null) => {
+    const verdict = await turnNoApprover(
+      {
+        sessions: {
+          ...createPostgresSessionShareStore(db),
+          turnPlace: async () => ({
+            workspaceId: w.workspaceId,
+            agentId: w.agentId,
+            place: "private_session",
+            requesterUserId: asker,
+            holderUserId,
+            channels: [],
+          }),
+        },
+      },
+      { sessionId: randomUUID(), attemptId: "attempt-1", turnId: "1" },
+    );
+    return verdict === null;
+  };
+  expect(await waits(holder)).toBe(true);
+  expect(await waits(null)).toBe(false);
+});
+
 describe("a request in a private channel, with no requester", () => {
   test("a managing team of 501 where only the last by user id is in the channel: someone may answer, so it is not refused", async () => {
     const w = await world(501);

@@ -15,8 +15,6 @@ export type SessionScopeRow = {
   workspaceId: string | null;
   scope: SessionShareScope;
   parentConversationId: string | null;
-  /** Turns an API key asked for: a poller of the session loses it. */
-  keyTurns: number;
 };
 
 /**
@@ -80,13 +78,10 @@ export async function sessionScopes(
     workspace_id: string | null;
     scope: SessionShareScope;
     parent_conversation_id: string | null;
-    key_turns: string | number;
   }>(
     await db.execute(sql`
       SELECT s.id AS session_id, s.owner_id, s.workspace_id,
-        coalesce(sh.scope, 'workspace') AS scope, s.parent_conversation_id,
-        (SELECT count(*) FROM turns t WHERE t.session_id = s.id
-          AND t.requester_kind = 'api_key') AS key_turns
+        coalesce(sh.scope, 'workspace') AS scope, s.parent_conversation_id
       FROM sessions s
       LEFT JOIN session_shares sh ON sh.session_id = s.id
       WHERE ${held(guard)}
@@ -98,7 +93,6 @@ export async function sessionScopes(
     workspaceId: row.workspace_id,
     scope: row.scope,
     parentConversationId: row.parent_conversation_id,
-    keyTurns: Number(row.key_turns),
   }));
 }
 

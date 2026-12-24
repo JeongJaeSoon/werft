@@ -3,6 +3,7 @@ import {
   type ConversationInputId,
   type ConversationJudgmentId,
   type ConversationTopicId,
+  copiesMessage,
   EGRESS_EXCHANGES_AT_ONCE,
   type JudgmentGrade,
   type JudgmentVoidedReason,
@@ -23,7 +24,6 @@ import {
   OVERHEARD_FRESH_MS,
 } from "./judgment-batches.ts";
 import {
-  copiesMessage,
   M1_RECHECK_MS,
   type M1Judge,
   type M1Post,

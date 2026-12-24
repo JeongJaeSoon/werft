@@ -295,8 +295,8 @@ describe("the api's heartbeat connections", () => {
       serverFailures(
         swapped(
           server,
-          "createPostgresWorkerUnitOfWork(db, { logger, beats })",
-          "createPostgresWorkerUnitOfWork(db, { logger, beats: heartbeatLane(db, {}) })",
+          "createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey })",
+          "createPostgresWorkerUnitOfWork(db, { logger, beats: heartbeatLane(db, {}), secretKey })",
         ),
       ),
     ).toEqual(["unit of work not given beats"]);

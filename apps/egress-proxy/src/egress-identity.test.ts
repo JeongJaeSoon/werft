@@ -657,7 +657,7 @@ describe("an unnamed line's source, by a peer address it never carries", () => {
     const workers = createWorkerAddresses(() => clock);
     expect((await sourceFor(workers, peer))?.source).toBe("unknown");
 
-    for (const bound of ["refused", "revoked", "unread"] as const) {
+    for (const bound of ["refused", "elsewhere", "unread"] as const) {
       const reply = await binding(workers, bound)(
         () => basic(reportToken()),
         peer,

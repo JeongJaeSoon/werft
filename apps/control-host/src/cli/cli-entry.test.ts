@@ -11,7 +11,6 @@ const ROOT = join(import.meta.dir, "../../../..");
 type Case = {
   command: string;
   argv: readonly string[];
-  env?: Record<string, string>;
   exit: number;
   stdout: string;
   stderr: string;
@@ -22,25 +21,11 @@ const required = (name: string) => `${name}: DATABASE_URL is required\n`;
 
 const CASES: readonly Case[] = [
   {
-    command: "agents-without-budget",
-    argv: [],
-    exit: 2,
-    stdout: "",
-    stderr: required("agents-without-budget"),
-  },
-  {
     command: "budget-unknown",
     argv: ["list"],
     exit: 2,
     stdout: "",
     stderr: required("budget-unknown"),
-  },
-  {
-    command: "conversation-records",
-    argv: ["delete", "--conversation", uuid(), "--by", "admin@example.com"],
-    exit: 2,
-    stdout: "",
-    stderr: required("conversation-records"),
   },
   {
     command: "login-recovery",
@@ -50,44 +35,15 @@ const CASES: readonly Case[] = [
     stderr: required("login-recovery"),
   },
   {
-    command: "slack-notice",
-    argv: ["show", "--agent", uuid()],
-    exit: 2,
-    stdout: "",
-    stderr: required("slack-notice"),
-  },
-  {
-    command: "slack-inbound-payloads",
-    argv: [],
-    exit: 2,
-    stdout: "",
-    stderr: required("slack-inbound-payloads"),
-  },
-  {
-    command: "slack-install",
-    argv: ["register", "--workspace", uuid(), "--app-id", "A0TEST"],
-    env: { SLACK_BOT_TOKEN: "not-a-token" },
-    exit: 2,
-    stdout: "",
-    stderr: required("slack-install"),
-  },
-  {
-    command: "private-channel-sessions",
-    argv: ["plan"],
-    exit: 2,
-    stdout: "",
-    stderr: required("private-channel-sessions"),
-  },
-  {
     command: "slack-app",
-    argv: ["list-bots", "--agent", uuid()],
+    argv: ["create", "--kind", "link", "--workspace", uuid()],
     exit: 2,
     stdout: "",
     stderr: required("slack-app"),
   },
   {
     command: "grants",
-    argv: ["revoke", uuid(), "--reason", "test"],
+    argv: ["restore", uuid(), "--reason", "test"],
     exit: 1,
     stdout: "",
     stderr: "DATABASE_URL is required\n",
@@ -116,7 +72,7 @@ const CASES: readonly Case[] = [
   },
 ];
 
-async function run({ command, argv, env }: Case) {
+async function run({ command, argv }: Case) {
   const child = Bun.spawn(
     [
       process.execPath,
@@ -130,7 +86,6 @@ async function run({ command, argv, env }: Case) {
         PATH: process.env.PATH ?? "",
         HOME: process.env.HOME ?? "",
         DATABASE_URL: "",
-        ...env,
       },
       stdin: "ignore",
       stdout: "pipe",

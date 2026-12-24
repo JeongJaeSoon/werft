@@ -16,6 +16,7 @@ import {
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
+import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
@@ -31,6 +32,7 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { attemptRequestersOf } from "./attempt-requesters.ts";
 import {
   BOUNDARY_STOP_CONTINUATION_MESSAGE,
   DRAIN_CONTINUATION_MESSAGE,
@@ -86,6 +88,25 @@ afterEach(async () => {
   await client.close();
 });
 
+/** A turn of `kind` the session ran before its first, on a worker long gone. */
+const ranBefore = (sessionId: string, kind: "guest" | "member") =>
+  db.insert(turns).values({
+    sessionId,
+    sequence: 0,
+    message: "earlier",
+    status: "completed",
+    attemptId: crypto.randomUUID(),
+    requesterKind: "user",
+    requesterId: crypto.randomUUID(),
+    requesterAuth: {
+      method: "slack_link",
+      installation_id: crypto.randomUUID(),
+      linked_account_id: crypto.randomUUID(),
+      linked_account_revision: 1,
+      slack_user_kind: kind,
+    },
+  });
+
 /** A claimed session whose first turn runs. */
 async function runningTurn() {
   const worker = await claimedSession(db, gateway, OWNER);
@@ -116,6 +137,24 @@ async function runningTurn() {
 }
 
 type Running = Awaited<ReturnType<typeof runningTurn>>;
+
+/** The worker that takes the session once `worker` is gone. */
+async function nextWorker(worker: Running) {
+  await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+    executionId: worker.executionId,
+    now: new Date(),
+  });
+  const next = await launchSession(db, { sessionId: worker.sessionId });
+  const claimed = await gateway.bootstrapClaim(
+    { kind: "bootstrap" },
+    {
+      execution_id: next.executionId,
+      execution_generation: next.generation,
+      credential: { kind: "launch_nonce", nonce: next.nonce },
+    },
+  );
+  return workerOf(claimed, next.executionId);
+}
 
 const poll = (
   worker: Running,
@@ -394,6 +433,41 @@ describe("a turn stopped at a boundary", () => {
     });
     expect(await attemptState(worker)).toBe("draining");
   });
+
+  const BY_ITSELF = [
+    [TURN_SLOT_YIELDED_REASON, "user"],
+    ["worker_drained", "user"],
+    [TURN_SLOT_YIELDED_REASON, "routine"],
+  ] as const;
+  for (const [reason, asker] of BY_ITSELF) {
+    test(`${asker}, ${reason}: on the next worker the turn that carries on counts who asked for the session's earlier turns`, async () => {
+      for (const [kind, expected] of [
+        ["guest", "session_outside"],
+        ["member", "inside"],
+      ] as const) {
+        const worker = await runningTurn();
+        await db
+          .update(turns)
+          .set({ requesterKind: asker, sentByPerson: asker === "user" })
+          .where(eq(turns.id, worker.turnRowId));
+        await ranBefore(worker.sessionId, kind);
+        const requesters = async (attemptId: string) =>
+          (
+            await attemptRequestersOf(db as unknown as Database, {
+              sessionId: worker.sessionId,
+              attemptId,
+            })
+          ).attemptRequesters;
+        expect(await requesters(worker.scope.attempt_id)).toBe("inside");
+        if (reason === TURN_SLOT_YIELDED_REASON) await worker.ask();
+        await finalizeStopped(worker, true, reason);
+        const second = await nextWorker(worker);
+        const next = await gateway.nextInput(second.principal, second.scope);
+        expect(next.input?.turn_id).toBe("2");
+        expect(await requesters(second.scope.attempt_id)).toBe(expected);
+      }
+    });
+  }
 
   test("a person's turn that yields comes back as no person's turn", async () => {
     const worker = await runningTurn();

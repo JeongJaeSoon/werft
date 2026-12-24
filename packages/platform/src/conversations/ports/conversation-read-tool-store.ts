@@ -1,4 +1,5 @@
 import type {
+  ChannelReadTool,
   ConversationDecision,
   ConversationId,
   ConversationReadTool,
@@ -18,6 +19,7 @@ import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-tu
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { SourceKey, SourcePlace } from "../index.ts";
 import type { RoutineDraftSource } from "../routine-proposal-rules.ts";
+import type { WrittenPost } from "../text-authors.ts";
 
 /** Where a turn's conversation is, as its read tools see it. */
 export type ConversationToolPlace =
@@ -45,7 +47,23 @@ export type ConversationToolTurn = {
   thread: SourcePlace | null;
   /** A channel introduction's turn: it may introduce or stay quiet, no more. */
   introduction?: true;
+  /**
+   * A look-around run's turn that reads one channel, from `since` on: it may
+   * read that channel and report of it, no more.
+   */
+  channelReport?: { channelId: string; since: Date };
 };
+
+/** Where a turn is and whose it is, all that a channel read is judged by. */
+export type ChannelReader = Pick<
+  ConversationToolTurn,
+  | "workspaceId"
+  | "agentId"
+  | "conversationId"
+  | "requester"
+  | "installationId"
+  | "place"
+>;
 
 export type ConversationToolAdmission =
   | { outcome: "admitted"; turn: ConversationToolTurn }
@@ -78,6 +96,8 @@ export type ConversationTurnRecord = {
   reason: string | null;
   /** The agent's answer, read again where its pointer points; null for none. */
   answer: string | null;
+  /** Slack took the answer: its thread shows it. */
+  posted: boolean;
   /** What the turn came from, direct and inherited. */
   sources: SourceKey[];
 };
@@ -128,13 +148,14 @@ export interface ConversationReadToolStore {
       leaseId: ConversationTurnLeaseId;
       runtimeId: ConversationRuntimeId;
       /**
-       * A read tool, a repository read tool, a decision tool or the
-       * follow-up tool: each counts the same. Only a read tool's name is
+       * A read tool, a repository or channel read tool, a decision tool or
+       * the follow-up tool: each counts the same. Only a read tool's name is
        * kept as what the turn read.
        */
       tool:
         | ConversationReadTool
         | ConversationRepositoryReadTool
+        | ChannelReadTool
         | ConversationTurnDecision
         | typeof FOLLOW_UP_TOOL;
       now: Date;
@@ -148,7 +169,7 @@ export interface ConversationReadToolStore {
    * verified now.
    */
   channelBinding(
-    turn: ConversationToolTurn,
+    turn: ChannelReader,
   ): Promise<ConversationChannelBinding | null>;
   /**
    * Keeps a place a running turn read in a repository, before what was read
@@ -189,12 +210,15 @@ export interface ConversationReadToolStore {
   /** Whether closeRepositoryReads was called for the turn. */
   repositoryReadsClosed(turnId: ConversationTurnId): Promise<boolean>;
   /**
-   * Adds what a tool read to the turn's direct sources; false when the turn is
-   * no longer running, and keeps none.
+   * Adds what a tool read to the turn's direct sources, with who wrote each
+   * post it read in Slack; false when the turn is no longer running, and
+   * keeps none. `written` is empty for what Werft kept already, whose
+   * authors were kept with it.
    */
   addDirectSources(
     turnId: ConversationTurnId,
     keys: readonly SourceKey[],
+    written: readonly WrittenPost[],
   ): Promise<boolean>;
   /**
    * Keeps that a tool read what only an internal channel's turn is given,
@@ -241,6 +265,23 @@ export interface ConversationReadToolStore {
     events: number;
   }): Promise<ConversationThreadTask | null>;
   /**
+   * What the turn's own thread was told as the answers of these turns of its
+   * task: the text of each reply Slack took.
+   */
+  postedReplies(input: {
+    turn: ConversationToolTurn;
+    sessionId: string;
+    turnIds: readonly string[];
+  }): Promise<string[]>;
+  /**
+   * Those of the session's turns whose answer, or word that it failed, Slack
+   * deleted from a thread.
+   */
+  deletedReplyTurns(input: {
+    sessionId: string;
+    turnIds: readonly string[];
+  }): Promise<string[]>;
+  /**
    * The topic's newest turn but `turnId`: the one its live session last
    * ran, whichever API process served that turn's tools.
    */
@@ -260,7 +301,14 @@ export interface ConversationReadToolStore {
 /** One message of a thread, its author judged where it may be heard. */
 export type ConversationThreadMessage = {
   ts: string;
-  author: { kind: "person"; slackUserId: string } | { kind: "bot" };
+  author:
+    | { kind: "person"; slackUserId: string }
+    /** Its Slack bot id and its own user, as far as Slack gave them. */
+    | {
+        kind: "bot";
+        botId: string | null;
+        slackUserId?: string | undefined;
+      };
   text: string;
 };
 

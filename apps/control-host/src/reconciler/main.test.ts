@@ -434,6 +434,43 @@ describe("sessionCleanupStep", () => {
     ]);
   });
 
+  test("a pass clears the payload a processed Slack event still holds, a dry run does not, and a clearing that fails leaves the pass", async () => {
+    await client.exec(`
+      SET session_replication_role = replica;
+      INSERT INTO slack_inbound_events (id, workspace_id, agent_id, slack_app_id, team_id, app_id, event_id, event_type, status, payload)
+      SELECT gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'T0', 'A0', 'Ev1', 'app_mention', 'processed', '{"event":{"text":"hi"}}';
+      RESET session_replication_role`);
+    const held = async () =>
+      (
+        await client.query(
+          "SELECT 1 FROM slack_inbound_events WHERE payload IS NOT NULL",
+        )
+      ).rows.length;
+    const log = logger();
+    const purge = schema.processedSlackInboundPayloadPurge({
+      pageSize: 10,
+      budgetMs: 1_000,
+      restMs: 60_000,
+    });
+    const pass = (dryRun: boolean, purgeProcessed: typeof purge) =>
+      reconcilerPass(
+        db() as unknown as NodePgDatabase<typeof schema>,
+        {},
+        log,
+        dryRun,
+        purgeProcessed,
+      );
+    await pass(true, purge);
+    await pass(false, () => Promise.reject(new Error("lost")));
+    expect(await held()).toBe(1);
+    expect(log.lines).toContainEqual({
+      message: "Payloads of processed Slack events were not cleared",
+      fields: { error: "Error: lost" },
+    });
+    await pass(false, purge);
+    expect(await held()).toBe(0);
+  });
+
   test("a readable session_cleanup_after_days ends the pass without failing it", async () => {
     await saved(30);
     await expect(

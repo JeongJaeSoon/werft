@@ -76,12 +76,14 @@ import {
 import { tellChannelNowPublic } from "./slack-channel-notices.ts";
 import {
   ACTIVE_OR_LEFT,
+  agentAccountWrite,
   channelOf,
   clearOtherHomes,
   bindingColumns as columns,
   isLiveConflict,
   type LockedBinding,
   recordOf,
+  savedOver,
   webListenChange,
   writeReceipt,
 } from "./surface-binding-record.ts";
@@ -154,17 +156,7 @@ async function set(
       );
 
       const [current] = await tx
-        .select({
-          id: surfaceBindings.id,
-          agentId: surfaceBindings.agentId,
-          status: surfaceBindings.status,
-          surfaceKind: surfaceBindings.surfaceKind,
-          listen: surfaceBindings.listen,
-          home: surfaceBindings.home,
-          emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
-          emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
-          emergencyStopReason: surfaceBindings.emergencyStopReason,
-        })
+        .select(savedOver)
         .from(surfaceBindings)
         .where(channelOf(installationId, input.channelId))
         .limit(1)
@@ -174,6 +166,8 @@ async function set(
       if (current && current.agentId !== agentId) {
         return { outcome: "conflict" };
       }
+      const account = agentAccountWrite(input.agentAccount, current);
+      if (account === "external_shared") return { outcome: account };
       const isLeft = current?.status === "left";
       // A channel Slack deleted stays inactive through any save: only a join
       // of the bot shows it is there after all.
@@ -210,6 +204,7 @@ async function set(
         ...(input.reportMode === undefined
           ? {}
           : { reportMode: input.reportMode }),
+        ...account,
         home: input.home,
         ceilingActions: [...input.ceiling.actions],
         ceilingDisclosure: input.ceiling.disclosure,
@@ -1277,12 +1272,6 @@ async function channelKindChanged(
     // A conversation made below needs the agent too (its foreign key).
     const held = await lockChannelSessions(tx, place);
     await lockPlaceAgent(tx, place);
-    // Who loses each session, read before the binding or a share is written:
-    // the visibility the plan read.
-    const losing =
-      kind === "private_channel" && held.size > 0
-        ? ((await change?.peopleLosing?.(tx, [...held])) ?? null)
-        : null;
     let binding: ChannelKindChanged["binding"] = "unchanged";
     const current = UUID.test(place.installationId)
       ? await lockBinding(
@@ -1333,14 +1322,7 @@ async function channelKindChanged(
       }
     }
     await moveRevokedBindings(tx, place, kind);
-    const plan = await moveChannelSessionScope(
-      tx,
-      place,
-      kind,
-      held,
-      change,
-      losing,
-    );
+    const plan = await moveChannelSessionScope(tx, place, kind, held, change);
     const told = await tellChannelNowPublic(tx, place, current, plan, change);
     return { binding, told, ...plan };
   });

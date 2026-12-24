@@ -126,7 +126,6 @@ describe("newList", () => {
       expect(picked.some((file) => file.startsWith(prefix))).toBe(true);
     }
     expect(picked).toEqual([
-      "apps/control-host/src/api/conversation-runtime.test.ts",
       "apps/control-host/src/api/master-key-loader.test.ts",
       "apps/control-host/src/api/openapi-parity.test.ts",
       "apps/control-host/src/api/openapi-schema-binding.test.ts",
@@ -140,6 +139,7 @@ describe("newList", () => {
       "packages/client/src/boundary.test.ts",
       "packages/core/src/boundary.test.ts",
       "packages/core/src/schemas/schemas.test.ts",
+      "packages/db/src/sessions/closed-session.test.ts",
       "packages/platform/src/catalog/small-call.test.ts",
       "packages/platform/src/checkpoints/hold-release-paths.test.ts",
       "packages/platform/src/extensions/builtin/parts/docs.test.ts",

@@ -1,7 +1,11 @@
 import {
   BUDGET_ROOT_KIND_VALUES,
   type BudgetRootKind,
+  CHANNEL_READ_METHOD_VALUES,
+  CHANNEL_READ_REFUSAL_VALUES,
   CHANNEL_SUMMARY_LINE_TEXT_MAX,
+  type ChannelReadMethod,
+  type ChannelReadRefusal,
   CONVERSATION_CALL_REFUSED_BY_VALUES,
   CONVERSATION_CHANNEL_STATE_VALUES,
   CONVERSATION_INPUT_SLACK_MIRROR_VALUES,
@@ -727,6 +731,10 @@ export const conversationTurnQueue = pgTable(
     requesterId: text("requester_id"),
     turnNonce: bytea("turn_nonce"),
     turnCiphertext: bytea("turn_ciphertext"),
+    // What a person's Slack call lets the turn search with, sealed under a
+    // key of its own (`searchPasses`); never part of the turn a runtime is
+    // handed, and cleared as the turn ends.
+    searchPass: text("search_pass"),
     // Its sealed input, and only that, kept while a task's effect or a next
     // try may need it, until this passes; a try given up unanswered keeps it
     // days, from input_unanswered_at.
@@ -1222,6 +1230,59 @@ export const conversationTurnRepositoryReads = pgTable(
         WHEN 'ci_status' THEN ${table.path} IS NULL AND num_nonnulls(${table.number}, ${table.commitSha}) = 1
         ELSE ${table.path} IS NULL AND ${table.number} IS NOT NULL AND ${table.commitSha} IS NULL
       END`,
+    ),
+  ],
+);
+
+/**
+ * What a turn read of its chat's other channels: which, how, from when to
+ * when and how many posts, or why not. Never what a post said, who wrote it
+ * or where it is. A channel is null when the refusal may not say which.
+ * Goes with its turn.
+ */
+export const conversationTurnChannelReads = pgTable(
+  "conversation_turn_channel_reads",
+  {
+    turnId: uuid("turn_id").$type<ConversationTurnId>().notNull(),
+    teamId: text("team_id"),
+    channelId: text("channel_id"),
+    /** As Slack named it when it was read. */
+    channelName: text("channel_name"),
+    method: text().$type<ChannelReadMethod>().notNull(),
+    since: timestamp({ withTimezone: true }),
+    until: timestamp({ withTimezone: true }),
+    posts: integer().notNull(),
+    refused: text().$type<ChannelReadRefusal>(),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "conversation_turn_channel_reads_turn_fk",
+      columns: [table.turnId],
+      foreignColumns: [conversationTurns.id],
+    }).onDelete("cascade"),
+    unique("conversation_turn_channel_reads_channel_key")
+      .on(table.turnId, table.channelId, table.method, table.refused)
+      .nullsNotDistinct(),
+    check(
+      "conversation_turn_channel_reads_method_check",
+      sql`${table.method} IN (${sql.raw(sqlList(CHANNEL_READ_METHOD_VALUES))})`,
+    ),
+    check(
+      "conversation_turn_channel_reads_refused_check",
+      sql`${table.refused} IN (${sql.raw(sqlList(CHANNEL_READ_REFUSAL_VALUES))})`,
+    ),
+    // One read names its channel; one refused without saying which has none.
+    check(
+      "conversation_turn_channel_reads_channel_check",
+      sql`(${table.teamId} IS NULL) = (${table.channelId} IS NULL)
+        AND (${table.channelId} IS NOT NULL OR (${table.refused} IS NOT NULL AND ${table.channelName} IS NULL))
+        AND (${table.channelId} IS NULL OR ${table.refused} IS NULL OR ${table.refused} NOT IN ('not_found', 'private_elsewhere'))
+        AND (${table.channelName} IS NULL OR char_length(${table.channelName}) BETWEEN 1 AND ${sql.raw(String(SLACK_CHANNEL_NAME_MAX))})`,
+    ),
+    check(
+      "conversation_turn_channel_reads_period_check",
+      sql`(${table.since} IS NULL) = (${table.until} IS NULL) AND ${table.posts} >= 0`,
     ),
   ],
 );

@@ -1,5 +1,40 @@
+import { randomUUID } from "node:crypto";
+import type { ConversationInputId } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import { dmModeOf } from "../agents/index.ts";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+export async function requeueInputMirror(
+  tx: Database,
+  inputId: ConversationInputId,
+): Promise<boolean> {
+  const live = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM slack_outbox
+      WHERE input_id = ${inputId}::uuid
+        AND status IN ('pending', 'sending')`),
+  );
+  if (live.length > 0) return false;
+  // The same post as the last one, under a new correlation id. With no
+  // mirror row yet the outbox enqueues the input's first once pending.
+  const correlationId = randomUUID();
+  await tx.execute(sql`
+    INSERT INTO slack_outbox (
+      id, workspace_id, agent_id, slack_app_id, installation_id, kind,
+      channel_id, thread_ts, body, dedupe_key, sources, input_id,
+      correlation_id
+    )
+    SELECT ${randomUUID()}::uuid, so.workspace_id, so.agent_id,
+      so.slack_app_id, so.installation_id, so.kind, so.channel_id,
+      so.thread_ts, so.body,
+      'input_mirror:' || so.input_id::text || ':' || ${correlationId},
+      so.sources, so.input_id, ${correlationId}::uuid
+    FROM slack_outbox so
+    WHERE so.input_id = ${inputId}::uuid
+    ORDER BY so.seq DESC LIMIT 1`);
+  return true;
+}
 
 /**
  * Joins the agent's own Slack app as `a` and its install in the team

@@ -15,7 +15,7 @@ export const commonKo = {
   "pagination.previous": "이전 페이지",
   "pagination.next": "다음 페이지",
   "pagination.page": "{page}페이지",
-  "pagination.range": "{start}–{end} / {total}",
+  "pagination.range": "{total}개 가운데 {start}–{end}",
   "pagination.rangeOpen": "{start}–{end}",
   "filters.trigger": "필터",
   "filters.applied": "{count}개 적용",
@@ -39,18 +39,10 @@ export const commonKo = {
   "nav.agents": "에이전트 관리",
   "nav.operations": "사용량",
   "operations.recent": "최근 {days}일",
-  "operations.findings": "살펴볼 것",
-  "operations.findings.description": "도구 호출 기록에서 찾았습니다",
-  "operations.findings.more": "도구 활동",
-  "operations.tools": "도구와 명령",
-  "operations.usageMore": "사용량 자세히",
-  "operations.topAgents": "비용이 큰 에이전트",
-  "operations.topAgentsNote": "최근 {days}일 추정 비용 순",
-  "operations.agent": "에이전트",
   "operations.usageEmpty": "이 기간에 시작한 세션이 없습니다.",
 
   "role.admin": "어드민",
-  "role.member": "멤버",
+  "role.member": "구성원",
 
   "status.loading.title": "불러오는 중입니다",
   "status.checkingLogin.title": "로그인 상태를 확인하는 중입니다",
@@ -99,6 +91,7 @@ export const commonKo = {
   "permission.installation.settings.manage": "설치 설정 관리",
   "permission.achievement_rule.manage": "성과 규칙 관리",
   "permission.session.control": "세션 제어",
+  "permission.session.admin_close_pull_requests": "얼린 세션의 PR 닫기",
   "permission.account.link": "계정 연동",
 };
 
@@ -119,7 +112,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "pagination.previous": "Previous page",
   "pagination.next": "Next page",
   "pagination.page": "Page {page}",
-  "pagination.range": "{start}–{end} / {total}",
+  "pagination.range": "{start}–{end} of {total}",
   "pagination.rangeOpen": "{start}–{end}",
   "filters.trigger": "Filters",
   "filters.applied": "{count} applied",
@@ -143,14 +136,6 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "nav.agents": "Manage agents",
   "nav.operations": "Usage",
   "operations.recent": "Last {days} days",
-  "operations.findings": "Worth a look",
-  "operations.findings.description": "Found in the tool call records",
-  "operations.findings.more": "Tool activity",
-  "operations.tools": "Tools and commands",
-  "operations.usageMore": "Usage details",
-  "operations.topAgents": "Agents that cost the most",
-  "operations.topAgentsNote": "Estimated cost, last {days} days",
-  "operations.agent": "Agent",
   "operations.usageEmpty": "No sessions started in this period.",
 
   "role.admin": "Admin",
@@ -203,6 +188,8 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "permission.installation.settings.manage": "installation settings",
   "permission.achievement_rule.manage": "achievement rules",
   "permission.session.control": "session control",
+  "permission.session.admin_close_pull_requests":
+    "closing a frozen session's pull requests",
   "permission.account.link": "account linking",
 };
 
@@ -224,7 +211,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "pagination.previous": "前のページ",
   "pagination.next": "次のページ",
   "pagination.page": "{page}ページ",
-  "pagination.range": "{start}–{end} / {total}",
+  "pagination.range": "{total}件中 {start}–{end}",
   "pagination.rangeOpen": "{start}–{end}",
   "filters.trigger": "フィルター",
   "filters.applied": "{count}件を適用中",
@@ -248,14 +235,6 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "nav.agents": "エージェント管理",
   "nav.operations": "利用状況",
   "operations.recent": "直近{days}日",
-  "operations.findings": "確認すること",
-  "operations.findings.description": "ツール呼び出しの記録から見つけました",
-  "operations.findings.more": "ツールの活動",
-  "operations.tools": "ツールとコマンド",
-  "operations.usageMore": "使用量の詳細",
-  "operations.topAgents": "コストが大きいエージェント",
-  "operations.topAgentsNote": "直近{days}日の推定コスト順",
-  "operations.agent": "エージェント",
   "operations.usageEmpty": "この期間に開始したセッションはありません。",
 
   "role.admin": "管理者",
@@ -309,5 +288,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "permission.installation.settings.manage": "インストール設定の管理",
   "permission.achievement_rule.manage": "成果ルールの管理",
   "permission.session.control": "セッション操作",
+  "permission.session.admin_close_pull_requests":
+    "凍結セッションの PR を閉じる",
   "permission.account.link": "アカウント連携",
 };

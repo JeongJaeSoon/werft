@@ -61,9 +61,10 @@ export const slackIdentitiesQuery = (client: ApiClient, agentId: string) => ({
   retry: false,
 });
 
-export function useSlackBindings(agentId: string) {
+export function useSlackBindings(agentId: string, enabled = true) {
   const { client } = useWerft();
   return useQuery({
+    enabled,
     queryKey: [...slackKey(client, agentId), "bindings"],
     queryFn: () =>
       unwrap(

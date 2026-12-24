@@ -11,6 +11,8 @@ import { sessions, turns } from "../schema.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { fixtureUnansweredInput } from "../testing/unanswered-input.ts";
+import { armedWait, waitPastEnd, waitWorld } from "../testing/waits.ts";
+import { cancelWait } from "../waits/wait-store.ts";
 import { lastUsedAt } from "./cleanup-clock.ts";
 import { cleanupKeepOf } from "./cleanup-keep.ts";
 import { type CleanupFacts, cleanupVerdict } from "./cleanup-verdict.ts";
@@ -189,6 +191,27 @@ describe("what keeps a session from the cleanup", () => {
         .where(eq(sessions.id, sessionId));
       expect(await keepOf(sessionId)).toBe("none");
     }
+  });
+
+  test("a wait it has open keeps its session until its end date; one that ended does not", async () => {
+    const world = await waitWorld(db);
+    const { sessionId } = world;
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.sessionId, sessionId));
+    expect(await keepOf(sessionId)).toBe("none");
+    const id = await armedWait(db, world);
+    expect(await keepOf(sessionId)).toBe("open_wait");
+    expect(await cleanupKeepOf(db, sessionId, closeWithoutSurface)).toBe(
+      "none",
+    );
+    await waitPastEnd(db, id);
+    expect(await keepOf(sessionId)).toBe("none");
+    const next = await armedWait(db, world);
+    expect(await keepOf(sessionId)).toBe("open_wait");
+    await cancelWait(db, world.workspaceId, next, "person", new Date());
+    expect(await keepOf(sessionId)).toBe("none");
   });
 
   test("a session waiting on a recovery decision is kept", async () => {

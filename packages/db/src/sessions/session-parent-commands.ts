@@ -24,6 +24,7 @@ import {
   type Order,
   type SessionAlias,
 } from "./session-fragments.ts";
+import { privateSession } from "./session-projections.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
 
 const notEnded = (session: SQL) =>
@@ -53,8 +54,8 @@ export const turnSince = (session: Expression, since: Expression) =>
 
 /**
  * Whether `session` (a sessions row) is the person's own standalone session:
- * made by them (never by a key) with no parent conversation, not a preview
- * and not ended.
+ * made by them (never by a key) with no parent conversation, shown to them
+ * alone, not a preview and not ended.
  */
 export const standaloneSession = (
   session: SessionAlias,
@@ -65,6 +66,7 @@ export const standaloneSession = (
   AND ${session}.created_by_user_id = ${input.personUserId}::uuid
   AND ${session}.created_by_api_key_id IS NULL
   AND NOT ${session}.preview
+  AND ${privateSession(session)}
   AND ${notEnded(session)}`);
 
 /**

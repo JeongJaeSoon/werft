@@ -25,10 +25,8 @@ import {
   insertEgressBundleEntries,
   placedBundle,
 } from "./egress-destinations.ts";
-import {
-  createPostgresEgressForwardBinding,
-  createPostgresEgressForwardRead,
-} from "./egress-forward.ts";
+import { createPostgresEgressForwardRead } from "./egress-forward.ts";
+import { createPostgresEgressForwardBinding } from "./egress-token-address.ts";
 import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 const OWNER = testCaller(crypto.randomUUID());
@@ -266,7 +264,7 @@ describe("the proxy's question while public web read is on", () => {
       recordAccess: async (access) => {
         recorded.push(access);
       },
-      revoked: () => {},
+      shownElsewhere: () => {},
       credentialRoute: async () => options.credentialRoute === true,
       modelEndpoint: async () => false,
       credentialHosts: async () => [],
@@ -276,6 +274,7 @@ describe("the proxy's question while public web read is on", () => {
     });
     const client = egressClientAddressOf("10.0.3.2");
     if (client === null) throw new Error("no peer");
+    await service.start({ tokenHash: asked.tokenHash, client });
     const answer = async (host: string) => {
       const outcome = await service.answer({
         tokenHash: asked.tokenHash,

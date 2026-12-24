@@ -12,7 +12,7 @@
  */
 export const TOTAL_BYTES: Record<string, number> = {
   ".": 4608,
-  "./schemas": 108 * 1024 + 768,
+  "./schemas": 113 * 1024,
   "./forms": 105 * 1024 + 512,
 };
 

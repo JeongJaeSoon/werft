@@ -36,6 +36,7 @@ import {
   type AuditLogSearch,
   auditLogSearch,
 } from "./routes/audit-log.tsx";
+import { AuditViewScreen } from "./routes/audit-view.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import { ConversationRuntimesScreen } from "./routes/conversation-runtimes.tsx";
 import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
@@ -60,10 +61,16 @@ import {
   LoginProviderScreen,
   LoginProvidersScreen,
 } from "./routes/login-providers.tsx";
+import { MemberFrozenScreen } from "./routes/member-frozen.tsx";
 import { MemberKeysScreen } from "./routes/member-keys.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
 import { MoreScreen } from "./routes/more.tsx";
 import { MoreSettingsScreen } from "./routes/more-settings.tsx";
+import {
+  MySessionsScreen,
+  type MySessionsSearch,
+  mySessionsSearch,
+} from "./routes/my-sessions.tsx";
 import { NetworkAccessScreen } from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
@@ -178,8 +185,22 @@ const providerCallback = createRoute({
 // Public: whoever opens an invite link may not have an account yet.
 const invite = createRoute({
   getParentRoute: () => root,
-  path: "/invite/$token",
+  path: "/invite",
   component: InviteScreen,
+});
+
+// An invite link sent before the token moved to the fragment. Such a link
+// lives seven days at most: remove this in v0.7.0.
+const inviteByPath = createRoute({
+  getParentRoute: () => root,
+  path: "/invite/$token",
+  beforeLoad: ({ params }) => {
+    throw redirect({
+      to: "/invite",
+      hash: `token=${encodeURIComponent(params.token)}`,
+      replace: true,
+    });
+  },
 });
 
 const authed = createRoute({
@@ -238,6 +259,12 @@ const memberKeys = createRoute({
   component: MemberKeysScreen,
 });
 
+const memberFrozen = createRoute({
+  getParentRoute: () => members,
+  path: "$userId/frozen",
+  component: MemberFrozenScreen,
+});
+
 const teams = createRoute({
   getParentRoute: () => members,
   path: "teams",
@@ -283,18 +310,12 @@ const session = createRoute({
   component: SessionDetailScreen,
 });
 
-// The work side's own list of the sessions the person started has no screen
-// yet; until it has, its address shows that list here.
 const mySessions = createRoute({
   getParentRoute: () => authed,
   path: "/my-sessions",
-  beforeLoad: () => {
-    throw redirect({
-      to: "/sessions",
-      search: { relation: "started" },
-      replace: true,
-    });
-  },
+  validateSearch: (search: Record<string, unknown>): MySessionsSearch =>
+    mySessionsSearch(search),
+  component: MySessionsScreen,
 });
 
 const dm = createRoute({
@@ -512,6 +533,12 @@ const auditLog = createRoute({
   component: AuditLogScreen,
 });
 
+const auditView = createRoute({
+  getParentRoute: () => authed,
+  path: "/audit-log/view",
+  component: AuditViewScreen,
+});
+
 const workspacePermissions = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/permissions",
@@ -589,10 +616,13 @@ const operations = createRoute({
   component: lazyRouteComponent(loadOperations, "OperationsLayout"),
 });
 
-const operationsOverview = createRoute({
+const operationsNow = createRoute({
   getParentRoute: () => operations,
   path: "/",
-  component: lazyRouteComponent(loadOperations, "OperationsOverviewScreen"),
+  component: lazyRouteComponent(
+    () => import("./routes/operations-now.tsx"),
+    "OperationsNowScreen",
+  ),
 });
 
 const operationsUsage = createRoute({
@@ -614,7 +644,10 @@ const operationsTools = createRoute({
 const operationsLimits = createRoute({
   getParentRoute: () => operations,
   path: "limits",
-  component: lazyRouteComponent(loadOperations, "OperationsLimitsScreen"),
+  component: lazyRouteComponent(
+    () => import("./routes/agent-budgets.tsx"),
+    "AgentBudgetsScreen",
+  ),
 });
 
 const achievements = createRoute({
@@ -671,10 +704,18 @@ const routeTree = root.addChildren([
   providerCallback,
   workspaceMcpCallback,
   invite,
+  inviteByPath,
   authed.addChildren([
     home,
     inbox,
-    members.addChildren([memberList, memberKeys, teams, team, invites]),
+    members.addChildren([
+      memberList,
+      memberKeys,
+      memberFrozen,
+      teams,
+      team,
+      invites,
+    ]),
     teamDirectory,
     agents,
     newAgent,
@@ -712,13 +753,14 @@ const routeTree = root.addChildren([
     conversationRuntimes,
     runtimePackages,
     auditLog,
+    auditView,
     ownerlessAgents,
     slackAppApprovals,
     workspacePermissions,
     sessionCleanups,
     operations.addChildren([
-      operationsOverview,
       operationsUsage,
+      operationsNow,
       operationsTools,
       operationsLimits,
     ]),

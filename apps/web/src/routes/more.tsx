@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useMinute } from "@werft-ai/react/components";
 import {
-  Avatar,
   Badge,
   Button,
   ItemCount,
@@ -14,7 +13,7 @@ import {
 import { LogOut, Search, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useMe, useRole } from "../auth/guard.tsx";
-import { personInitials } from "../components/agent-avatar.tsx";
+import { MyAvatar } from "../components/agent-avatar.tsx";
 import {
   ACCOUNT_ITEM,
   type NavItem,
@@ -37,7 +36,7 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
   "/": "shell.more.note.home",
   "/agents": "shell.more.note.agents",
   "/sessions": "shell.more.note.sessions",
-  "/operations": "shell.more.note.operations",
+  "/operations/usage": "shell.more.note.operations",
   "/achievements": "shell.more.note.achievements",
   "/members": "shell.more.note.members",
   "/audit-log": "shell.more.note.auditLog",
@@ -161,7 +160,7 @@ function Person() {
   const name = me?.user?.display_name ?? me?.workspace?.name ?? "";
   return (
     <PhoneMenuRow
-      lead={<Avatar tone={2} initials={personInitials(name)} />}
+      lead={<MyAvatar />}
       title={name}
       description={me?.user?.email}
       end={

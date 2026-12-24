@@ -1,12 +1,19 @@
 import {
+  AUDIT_TOOL_CALLS_MAX_CHARS,
   type AuditReadResponse,
+  type AuditToolCallsRequest,
+  type AuditToolCallsResponse,
   type AuthorizationSubject,
   type CountSessionsQuery,
   type CountSessionsResponse,
+  eventToolCall,
+  eventToolResult,
+  INT4_MAX,
   type ListSessionsQuery,
   type ListSessionsResponse,
   type ListTurnsQuery,
   type ListTurnsResponse,
+  PAGE_LIMIT_MAX,
   permissionModeOf,
   type ReceiptRead,
   type SessionDetail,
@@ -88,11 +95,19 @@ async function routineShown(
 async function sessionRoutine(
   startingRoutine: StartingRoutine | null | undefined,
   canReadAgent: (id: string) => Promise<boolean>,
-): Promise<Pick<SessionSummary, "routine_source" | "routine_deleted">> {
+): Promise<
+  Pick<
+    SessionSummary,
+    "routine_source" | "routine_schedule" | "routine_deleted"
+  >
+> {
   const shown = await routineShown(startingRoutine, canReadAgent);
   if (shown !== null && "id" in shown) {
-    const { id, name, scheduleText } = shown;
-    return { routine_source: { id, name, schedule_text: scheduleText } };
+    const { id, name, scheduleText, schedule, timeZone } = shown;
+    return {
+      routine_source: { id, name, schedule_text: scheduleText },
+      routine_schedule: { schedule, time_zone: timeZone },
+    };
   }
   if (shown === null || shown.withheld) return { routine_source: shown };
   // An older web reads no third shape in `routine_source`.
@@ -345,7 +360,7 @@ export function sessionReads(
   { detailOf, runtimeFor }: ReturnType<typeof sessionDetails>,
 ) {
   const { authorization, reader, catalog } = deps;
-  const { startChannelsOf, startChannelOf, turnsPageOf } = startChannelReads(
+  const { startChannelsOf, shownTurnsOf } = startChannelReads(
     deps.slackChannels,
   );
   async function shownTurns(
@@ -356,7 +371,7 @@ export function sessionReads(
     const items = await Promise.all(
       page.items.map((item) => withRoutine(item, canReadAgent)),
     );
-    return turnsPageOf(actor, { ...page, items });
+    return { ...page, items: await shownTurnsOf(actor, items) };
   }
   return {
     async listSessions(
@@ -434,6 +449,67 @@ export function sessionReads(
       return detailOf(actor, sessionId);
     },
 
+    // Read through the events the session screen is sent, so an audit read
+    // shows no more of a call than that screen does.
+    async auditReadToolCalls(
+      actor: Caller,
+      sessionId: string,
+      turnId: string,
+      reason: AuditToolCallsRequest,
+    ): Promise<AuditToolCallsResponse> {
+      const sequence = Number(turnId);
+      // A decision that cannot name the turn would not be recorded.
+      if (!/^[1-9]\d*$/.test(turnId) || sequence > INT4_MAX) throw NOT_FOUND();
+      await requirePermitted(
+        authorization,
+        { ...actor, subject: { ...actor.subject, ...reason } },
+        "session.audit_read",
+        { kind: "session", id: sessionId, turn_id: sequence },
+      );
+      const calls = new Map<string, AuditToolCallsResponse["calls"][number]>();
+      let chars = 0;
+      let withheld = false;
+      let truncated = false;
+      let after: string | undefined;
+      for (;;) {
+        const page = await reader.readEvents(actor.ownerId, sessionId, {
+          ...(after === undefined ? {} : { after }),
+          limit: PAGE_LIMIT_MAX,
+          maxBytes: AUDIT_TOOL_CALLS_MAX_CHARS,
+          turnId,
+        });
+        if (page === null) throw NOT_FOUND();
+        for (const frame of page.items) {
+          const deleted = frame.data.source_deleted_at !== undefined;
+          if (frame.event === "assistant" || frame.event === "tool_use") {
+            const call = eventToolCall(frame.data.data);
+            if (call === null || calls.has(call.id)) continue;
+            truncated = chars > AUDIT_TOOL_CALLS_MAX_CHARS;
+            if (truncated) break;
+            withheld ||= deleted;
+            chars += deleted ? 0 : (JSON.stringify(call.input)?.length ?? 0);
+            calls.set(call.id, {
+              tool_call_id: call.id,
+              name: call.name,
+              ...(deleted ? {} : { input: call.input }),
+              result: null,
+            });
+          } else if (frame.event === "tool_result" && !deleted) {
+            const result = eventToolResult(frame.data.data);
+            const call = result && calls.get(result.tool_call_id);
+            if (!result || !call) continue;
+            const { tool_call_id: _, ...shown } = result;
+            chars += shown.text.length;
+            call.result = shown;
+          }
+        }
+        const last = page.items.at(-1);
+        if (truncated || !page.more || last === undefined) break;
+        after = last.id;
+      }
+      return { calls: [...calls.values()], withheld, truncated };
+    },
+
     // Read-only by construction: it reads through the same reader as
     // getSession and listTurns and allows nothing else on the session.
     async auditRead(
@@ -468,12 +544,15 @@ export function sessionReads(
         ),
       ]);
       // What Slack deleted stays on record, and an audit read shows it.
-      const deleted = await reader.auditDeletedTexts(
+      const stored = await reader.auditStoredTexts(
         actor.ownerId,
         sessionId,
-        page.items.flatMap((turn) =>
-          turn.source_deleted_at === null ? [] : [turn.turn_id],
-        ),
+        page.items.map((turn) => turn.turn_id),
+      );
+      const tools = await reader.auditToolCalls(
+        actor.ownerId,
+        sessionId,
+        page.items.map((turn) => turn.turn_id),
       );
       // A turn that carries answers on holds what was typed where they were
       // given, whatever channel its request came from.
@@ -518,13 +597,17 @@ export function sessionReads(
               hiddenTitles !== null,
               fromSlack ? "slack_instruction" : "web_text",
             );
-            const kept = deleted.get(turn.turn_id);
+            const kept = stored.get(turn.turn_id);
             return {
               ...turn,
-              ...kept,
-              // The setting wins over what was deleted.
+              terminal_reason: kept?.terminal_reason ?? turn.terminal_reason,
+              // The setting wins over what was deleted. The answer is the
+              // agent's own words, which the setting does not cover.
               message: hidden ? "" : (kept?.message ?? turn.message),
               message_hidden: hidden,
+              answer: kept?.answer ?? null,
+              answer_archived: kept?.answer_archived ?? false,
+              tools: tools.get(turn.turn_id) ?? [],
             };
           }),
         },
@@ -561,14 +644,11 @@ export function sessionReads(
       if (!turn) {
         throw NOT_FOUND();
       }
-      const { slackPlace, ...detail } = await withRoutine(
-        turn,
-        routineAgentReader(authorization, actor),
-      );
-      return {
-        ...detail,
-        slack_channel: await startChannelOf(actor, slackPlace),
-      };
+      const [shown] = await shownTurnsOf(actor, [
+        await withRoutine(turn, routineAgentReader(authorization, actor)),
+      ]);
+      if (!shown) throw NOT_FOUND();
+      return shown;
     },
 
     async readEvents(

@@ -39,6 +39,7 @@ import {
   slackApprovalsTodo,
   useSlackApprovals,
 } from "../components/slack-approvals.tsx";
+import { useSlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useInboxCount } from "../components/work-nav.tsx";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
 import { objectParticle, subjectParticle } from "../i18n/korean-particle.ts";
@@ -48,6 +49,7 @@ import {
   useOpenEgressRequestCount,
 } from "./egress-allow-requests-data.ts";
 import { useInstallationLimits } from "./execution-now.tsx";
+import { settingsConnectionsQuery } from "./settings-entries.tsx";
 import { skillsQuery, usePendingSkillCount } from "./skills-data.ts";
 import { usagePeriod } from "./usage.tsx";
 
@@ -195,6 +197,13 @@ export function useHomeTodos(now: number, live = true) {
   const skills = useQuery(skillsQuery(client, manages));
   const egressRead = useQuery(openEgressRequestsQuery(client, manages));
   const limits = useInstallationLimits(operator);
+  const overdue = useSlackOverduePurges();
+  const connections = useQuery(
+    settingsConnectionsQuery(
+      client,
+      useHasPermission("installation.settings.manage"),
+    ),
+  );
   const waits = useWaits(now, live);
   const keys = useQuery(apiKeysQuery(client));
   // A key an admin gave an expiry shows from then, not only in its last week.
@@ -254,6 +263,47 @@ export function useHomeTodos(now: number, live = true) {
   });
 
   const todos: Todo[] = [];
+
+  // A legal deadline already passed leads the list.
+  for (const line of overdue.lines)
+    todos.push({
+      id: `slack-overdue:${line.id}`,
+      title: line.title,
+      note: line.note,
+      link: (
+        <Link to="/settings/workspace/integrations/slack">
+          {t("workspace.slackOverdue.open")}
+        </Link>
+      ),
+    });
+
+  for (const { id, state, refusals = [] } of connections.isError
+    ? []
+    : (connections.data?.items ?? [])) {
+    // A refused key refuses every model.
+    const key = refusals.find((refusal) => refusal.model === null);
+    const said = key === undefined ? refusals : [key];
+    const since = said.map((refusal) => refusal.since).sort()[0];
+    if (since === undefined || state === "disabled") continue;
+    todos.push({
+      id: `connection:${id}`,
+      title:
+        key === undefined
+          ? t("home.todo.modelsRefused", {
+              id,
+              models: said.map((refusal) => refusal.model).join(", "),
+            })
+          : t("home.todo.keyRefused", { id }),
+      note: t("settings.connections.refused.since", {
+        since: formatRelativeTime(since, locale, now, { inSentence: true }),
+      }),
+      link: (
+        <Link to="/settings/workspace/model-connections">
+          {t("home.todo.toConnections")}
+        </Link>
+      ),
+    });
+  }
 
   if (waits.known && waits.stale > 0 && waits.oldest)
     todos.push({
@@ -495,6 +545,8 @@ export function useHomeTodos(now: number, live = true) {
     egressRead,
     limits,
     keys,
+    overdue.read,
+    connections,
     costs,
     alerts,
     ...budgets,

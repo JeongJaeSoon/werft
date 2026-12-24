@@ -42,11 +42,13 @@ The first upgrade from a bundle to a checkout (or a LocalStack definition change
 
 When protocol or [pre-upgrade gate](#실행-전-게이트) fields change, apply `scripts/test-ops.sh upgrade` across three release inputs sharing the same `source_commit` and settings digest.
 
-1. Update only `control_host` while keeping current `egress_proxy` and `worker` digests (stop `conversation-runtime` first if enabled). Wait until every API instance reports ready on the new version via `/readyz`.
+1. Update only `control_host` while keeping current `egress_proxy` and `worker` digests. Do not stop `conversation-runtime`. Wait until every API instance reports ready on the new version via `/readyz`.
 2. Update `egress_proxy` while keeping the current `worker` digest.
-3. Update `worker` to the final target digest, then restart `conversation-runtime` on the new worker image.
+3. Update `worker` to the final target digest. `upgrade` moves `conversation-runtime` to the new worker image last, one container at a time. With two or more, another runtime answers during the replacement; with one, answers to mentions and DMs are late until the new container is up.
 
 Upgrading `control-host` first ensures API routes expected by the new `egress-proxy` exist (avoiding `503` gaps), and upgrading `worker` last prevents older APIs from rejecting new worker fields. Upgraded all at once with `compose up`, the `egress-proxy` can come back up before the api, and outgoing requests can get `503` for a short while in between. Upgrading in the order above avoids this.
+
+Compose runs a single `egress-proxy`, and worker heartbeats go through it. A stopping proxy therefore waits only 3 seconds for the calls under way: a longer pause would cost a worker its lease and fail its turn. Calls still open after 3 seconds are cut, and the log records how many. The engine retries a cut model call, but a git command that was running can fail. A cut model call has no actual usage recorded and its reserved amount stays, so its cost can differ from what was billed (see [budget reservations of unknown end](/run-server/self-hosting/reference/storage)). This applies from when the proxy being stopped is v0.6.17 or later.
 
 ### 3. Upgrade and affected sessions [#3-upgrade와-영향-세션]
 
@@ -133,15 +135,56 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0617-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.17`
+
+<a id="사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스" />
+#### Release to check for "Only me" sessions no person started
+
+From this release, only the person who started an "Only me" session answers its requests. A session an agent key or a routine started has no such person, so nobody can answer. Connect to the database to find these sessions. The query only reads, and you can run it before or after the upgrade.
+
+```sql
+SELECT s.id, s.admission_state, s.revision, s.created_at
+FROM sessions s
+JOIN session_shares sh ON sh.session_id = s.id
+WHERE sh.scope = 'private' AND s.created_by_user_id IS NULL
+ORDER BY s.created_at DESC;
+```
+
+- New requests are refused at once, and requests that were already open expire when their time is up. The session stays paused after that, without holding an execution slot.
+- "Only me" cannot be widened. To carry on the work, create a new session with `share_scope` set to `workspace`. The conversation and the workspace files do not move over.
+- To end a session that is left, a workspace admin uses the admin stop in [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션), with a reason and the `revision` found above as `expected_revision`.
+
+<a id="작업에-전해진-글의-글쓴이를-남기는-릴리스" />
+#### Release that keeps the writers of messages work is given
+
+From this release, the writer of each Slack message a turn is given is kept. Running the command in [Write the cut-off turn retry time](#4-끊긴-턴-재시도-시각-적기) after the upgrade also writes the time from which every writer is kept (`post_authors_since`). A message from after it with no writer kept counts as an unconfirmed person's ([Identity boundary](/agents/permissions#신원-경계와-외부-slack-차단)). Running the command again leaves the time first written. Add `--after-older-release` to write it anew only when you went back to a release that kept no writers and upgraded again.
+
+<a id="세션-인수가-없어지는-릴리스" />
+#### Release that removes session takeover
+
+- Session takeover (`POST /v1/sessions/{id}/takeover`) is gone. Nobody carries on the frozen session of a person who left; an admin ends it and closes its open pull requests without opening its content. Change any script that calls takeover.
+- `GET /v1/takeovers` is now `GET /v1/admin/frozen-sessions`.
+- A new message to a frozen session gets `403 FORBIDDEN` (`details.reason_code: requester_inactive`).
+- In a console tab opened before the upgrade, the takeover dialog fails. Reload the tab.
+- This change has no database migration and deletes nothing from the database.
+
 <a id="v0616-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.16`
+
+<a id="게스트가-에이전트를-쓸-수-없는-릴리스" />
+#### The release where guests cannot use agents
+
+From this release, Slack guests cannot call or answer agents. Tell teams that work with guests before you upgrade ([guest use](/integrations/slack#guest-use)).
+
+Upgrade the api before the web. If the web changes first, the "costliest sessions" and seat-time cards on the usage page report that they could not load until the api is upgraded.
 
 <a id="예산을-정하지-않은-에이전트가-멈추는-릴리스" />
 #### The release that stops agents with no budget
 
 From this release every agent has a monthly budget in US dollars, and it is $0 until someone sets it. **An agent with no monthly cost budget does not run for anyone after the upgrade.** Monthly token budgets are gone, so an agent that has only a token budget stops too ([Agent monthly budget](/usage-and-limits)).
 
-1. Before you upgrade, check which agents will stop. The command below uses the target release's control-host image, only reads the current database, and can run while the previous release is serving. It shows each agent's name, admins, and cost over the last 30 days, highest cost first.
+1. Before you upgrade, check which agents will stop. The command below exists only in the `v0.6.17` control-host image, so keep this tag even when you upgrade straight to a newer release. It only reads the current database and can run while the previous release is serving. It shows each agent's name, admins, and cost over the last 30 days, highest cost first.
 2. For each agent you want to keep, enter an amount in **Settings** › **Monthly cost budget (USD)**. Amounts set in the previous release carry over.
 3. Upgrade. If you missed an agent, find it with the **Budget** filter in the agent list and set its budget. It runs right away.
 
@@ -150,7 +193,7 @@ For a Compose installation:
 ```bash
 export DATABASE_URL="$(docker exec "$API_CONTAINER" printenv DATABASE_URL)"
 docker run --rm --network "container:$API_CONTAINER" -e DATABASE_URL \
-  "$TARGET_CONTROL_HOST_IMAGE" \
+  ghcr.io/jeongjaesoon/werft-control-host:v0.6.17 \
   bun run apps/control-host/src/cli/agents-without-budget.ts
 unset DATABASE_URL
 ```
@@ -177,7 +220,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: agents-without-budget
-          image: <target-control-host-image>
+          image: ghcr.io/jeongjaesoon/werft-control-host:v0.6.17
           args: ["bun", "run", "apps/control-host/src/cli/agents-without-budget.ts"]
           env:
             - name: DATABASE_URL
@@ -224,6 +267,8 @@ From this release nothing reads `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`
 #### The release that deletes user variable values
 
 This release's migration deletes the rows of the registered user variables and their grants. It cannot be undone, and the values cannot be read after the upgrade. Copy any value you have not saved elsewhere before you upgrade. Copies inside a database backup are not deleted by this release, so let them age out with your backup retention if you do not want them. The APIs under `/v1/workspace/variables` and `/v1/agents/{id}/variables` are gone too and return 404.
+
+The variable values copied into older sessions are deleted by the migration of the release after `v0.6.17`, from open and closed sessions alike, also when you skip the releases before it. Variable names and version numbers stay. It cannot be undone, and from that release the upgrade check (`upgrade-check`) no longer says how many variables are left.
 
 <a id="litellm-단가-스냅샷을-지우는-릴리스" />
 #### The release that removes the LiteLLM price snapshot
@@ -385,7 +430,7 @@ From this release a session already started also settles its skill list again fr
 From this release authorization decisions (`authz_decisions`), tool call audits (`tool_call_audits`) and refused addresses (`egress_denials`) are not deleted from the database when the workspace's audit retention (`audit_retention_days`) passes. The retention only sets the period the audit screens show. Migration `0582_audit_rows_kept` turns the cleanup functions `authz_decisions_expire` and `tool_call_audits_expire` into functions that delete no row, and the apps' role step of migrate takes back the role's `DELETE` on `egress_denials`. The two functions stay by name and are dropped in the next release.
 
 - **Bring control-host up right after migrate finishes.** In between, the reconciler of the previous release gets a permission error (`42501`) deleting refused addresses and ends that pass as failed. While a pass has failed the reconciler's healthcheck is unhealthy, and when three in a row fail the role restarts and repeats it. A new control-host ends it.
-- **Cleanup that waits meanwhile.** The previous reconciler does not reach the steps after that delete: deleting expired web session rows, clearing copied session variable values, cleaning up long-unused sessions, settling ended-attempt, judgment and provider exchanges and budgets (including reporting unknown budgets), conversation call cleanup, expiring task proposals and copying session forks. Nothing is lost; the new reconciler picks it up on its next pass.
+- **Cleanup that waits meanwhile.** The previous reconciler does not reach the steps after that delete: deleting expired web session rows, cleaning up long-unused sessions, settling ended-attempt, judgment and provider exchanges and budgets (including reporting unknown budgets), conversation call cleanup, expiring task proposals and copying session forks. Nothing is lost; the new reconciler picks it up on its next pass.
 - **The audit tables keep growing.** The database and its backups grow by the audit rows, so watch disk and backup size.
 
 <a id="v0614로-올릴-때" />

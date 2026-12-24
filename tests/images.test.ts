@@ -16,9 +16,11 @@ import {
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   IMAGE_PACKAGES_FILE,
   imagePackagesSchema,
+  WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
 import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
+  DEFAULT_LEASE_TTL_MS,
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
   uninstalledImageEngines,
 } from "@werft-ai/platform";
@@ -170,6 +172,20 @@ describe("app Dockerfiles", () => {
     expect(smoke).toContain('assert_published_tree "$image"');
     expect(smoke).toContain("image-prune.sh --list /app");
     expect(smoke).toContain("Module not found");
+  });
+
+  test("the control-host image holds the listed server commands and no other", () => {
+    const listed = read("scripts/server-commands.txt")
+      .split("\n")
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    // What scripts/image-prune.sh leaves: the smoke compares the image itself.
+    const shipped = readdirSync(join(root, "apps/control-host/src/cli")).filter(
+      (name) => !/^test-support$|^demo-|\.test\.ts$/.test(name),
+    );
+    expect(shipped.sort()).toEqual(listed.sort());
+    expect(read(".github/scripts/image-smoke.sh")).toContain(
+      "scripts/server-commands.txt",
+    );
   });
 
   test("all of them share one base digest", () => {
@@ -637,6 +653,21 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     );
     expect(graceSeconds * 1000).toBeGreaterThan(
       SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS,
+    );
+  });
+
+  test("compose's only egress proxy waits less than a worker's lease allows, inside its grace", () => {
+    const proxy = localStack()["egress-proxy"];
+    const command = proxy?.command ?? [];
+    const drain = Number(command[command.indexOf("--drain-seconds") + 1]);
+    const graceSeconds = Number(
+      proxy?.stop_grace_period?.match(/^(\d+)s$/)?.[1],
+    );
+    expect(graceSeconds).toBeGreaterThan(drain);
+    // Nothing else takes its calls: the worker lets go this long after its
+    // last heartbeat.
+    expect(drain * 1000).toBeLessThan(
+      DEFAULT_LEASE_TTL_MS - WORKER_LEASE_SAFETY_MARGIN_MS,
     );
   });
 

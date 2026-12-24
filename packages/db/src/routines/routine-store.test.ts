@@ -1450,6 +1450,46 @@ describe("routine store", () => {
     ]);
   });
 
+  test("the channels a look-around watches are set whole beside its other places, with a receipt of those before and after; the same again writes none", async () => {
+    const past = { id: crypto.randomUUID(), kind: "past_tasks" as const };
+    const watching = await created({ kind: "look_around", sources: [past] });
+    const task = await created();
+    const setTo = (id: string, ...channelIds: string[]) =>
+      store.setChannelsAudited(world.workspaceId, id, channelIds, audit());
+    const first = await setTo(watching.id, "C2", "C3", "C2");
+    const kept = first?.routine.sources?.[1];
+    expect(first?.routine.sources).toEqual([
+      past,
+      { id: expect.any(String), kind: "channel", channelId: "C2" },
+      { id: expect.any(String), kind: "channel", channelId: "C3" },
+    ]);
+    const same = await setTo(watching.id, "C3", "C2");
+    const second = await setTo(watching.id, "C4", "C2");
+    expect(second?.routine.sources).toEqual([
+      past,
+      { id: expect.any(String), kind: "channel", channelId: "C4" },
+      kept as NonNullable<typeof kept>,
+    ]);
+    const none = await setTo(watching.id);
+    expect(none?.routine.sources).toEqual([past]);
+    expect(
+      [first, same, second, none].map((set) => set?.receiptId === null),
+    ).toEqual([false, true, false, false]);
+    expect((await receiptsOf(watching.id)).map((one) => one.operation)).toEqual(
+      Array(3).fill("set_routine_channels"),
+    );
+    const results = (await receiptsOf(watching.id)).map((one) => one.result);
+    expect(results).toContainEqual({
+      channel_ids_before: ["C2", "C3"],
+      channel_ids_after: ["C4", "C2"],
+    });
+    await store.remove(watching.id);
+    expect([
+      await setTo(watching.id, "C2"),
+      await setTo(task.id, "C2"),
+    ]).toEqual([null, null]);
+  });
+
   test("a console move finds no routine of another workspace, and a deleted one does not come back", async () => {
     const routine = await created();
     expect(

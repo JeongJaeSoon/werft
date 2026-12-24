@@ -36,6 +36,8 @@ import {
   lockTurnTopic,
 } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
+import { leftForLaterTurns } from "./input-texts.ts";
+import { followUpClosedToAsker } from "./turn-asker.ts";
 import { conversationTurnHoldsPlace } from "./turn-sources.ts";
 
 // How a due follow-up wakes: the one place its conditions are judged, and
@@ -235,6 +237,8 @@ type Seen = {
   conversation_id: ConversationId;
   topic_id: ConversationTopicId;
   armed_turn_id: string;
+  asked_by_kind: string;
+  asked_by_id: string;
   source_ts: string;
   kind: string;
   channel_state: string;
@@ -264,7 +268,7 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     const [seen] = rowsOf<Seen>(
       await tx.execute(sql`
         SELECT f.agent_id, f.conversation_id, f.topic_id, f.armed_turn_id,
-          f.source_ts, c.kind, c.channel_state, c.team_id, c.channel_id,
+          f.asked_by_kind, f.asked_by_id, f.source_ts, c.kind, c.channel_state, c.team_id, c.channel_id,
           tp.slack_thread_ts AS thread_ts
         FROM conversation_follow_ups f
         JOIN conversations c ON c.id = f.conversation_id
@@ -402,6 +406,10 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
         ? drop("channel_unreachable")
         : waitOr("asker", "channel_unreachable");
     }
+    // Nor for a guest once guests are let in no more.
+    if (await followUpClosedToAsker(tx, input.workspaceId, seen)) {
+      return drop("channel_unreachable");
+    }
     if (agent.rollout !== "on") return drop("conversation_off");
     if (input.block === "budget_refused") return drop("budget_refused");
     // Said on the console's list alone: its people cannot mend a connection.
@@ -510,6 +518,7 @@ export function followUpWakes<Row>(
               ${after.id}::uuid)`;
       const rows = rowsOf<
         Row & {
+          note_handed: string | null;
           channel_id: string | null;
           binding_installation_id: string | null;
           binding_private: boolean | null;
@@ -518,12 +527,13 @@ export function followUpWakes<Row>(
         }
       >(
         await db.execute(sql`
-          SELECT f.*, c.channel_id,
-            b.installation_id AS binding_installation_id,
+          SELECT f.*, ${leftForLaterTurns(sql`f.note`)} AS note_handed,
+            c.channel_id, b.installation_id AS binding_installation_id,
             b.private AS binding_private,
             b.external_shared, b.external_shared_at
           FROM conversation_follow_ups f
           JOIN conversations c ON c.id = f.conversation_id
+          JOIN conversation_turns ct ON ct.id = f.armed_turn_id
           LEFT JOIN LATERAL (
             SELECT b.installation_id, b.external_shared, b.external_shared_at,
               b.surface_kind = 'private_channel' AS private
@@ -540,7 +550,8 @@ export function followUpWakes<Row>(
       );
       return rows.map(
         (row): DueFollowUp => ({
-          followUp: recordOf(row),
+          // Read for the turn it wakes: the note as that one may have it.
+          followUp: { ...recordOf(row), note: row.note_handed },
           channelId: row.channel_id,
           binding:
             row.binding_installation_id === null

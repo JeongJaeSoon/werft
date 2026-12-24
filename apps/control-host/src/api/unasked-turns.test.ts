@@ -34,8 +34,8 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createUnsolicitedConversationTurns,
-  OPERATOR_TURN_MAX_TOKENS,
-  OPERATOR_TURN_TAKE_MS,
+  TURN_MAX_TOKENS,
+  TURN_TAKE_MS,
 } from "./conversation-runtime.ts";
 
 const WORKSPACE = crypto.randomUUID();
@@ -140,7 +140,7 @@ function harness(
   return { turns, request, issued, enqueued, ended, released };
 }
 
-describe("an unasked turn's start (v1-b/U1)", () => {
+describe("an unasked turn's start", () => {
   test("gets no permit on an active release a removed runtime made, though a current connection took its id", async () => {
     const on = (kind: string) =>
       harness({
@@ -184,7 +184,7 @@ describe("an unasked turn's start (v1-b/U1)", () => {
       turn_id: h.issued[0]?.turnId,
       scope: { topic_id: h.request.topicId },
       provider: { auth: { kind: "egress_token", token: PERMIT } },
-      call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
+      call: { max_tokens: TURN_MAX_TOKENS },
       input: { id: h.request.target.inputId, text: h.request.text },
       decision_tools: ["reply", "no_reply", "propose_task"],
     });
@@ -237,6 +237,16 @@ describe("an unasked turn's start (v1-b/U1)", () => {
     expect(dm.enqueued[0]?.[0]).not.toHaveProperty("repository_read_tools");
   });
 
+  test("a reply in a thread the agent is in gets the channel read tools; a post it only overheard gets none", async () => {
+    const given = async (priorityClass: "overheard" | "engaged") => {
+      const h = harness();
+      await h.turns.start({ ...h.request, priorityClass });
+      return h.enqueued[0]?.[0].channel_read_tools;
+    };
+    expect(await given("engaged")).toEqual(["read_channel", "search_channels"]);
+    expect(await given("overheard")).toBeUndefined();
+  });
+
   test("an overheard post's turn is to be handed out within three minutes of the post, however long it waited; a reply's turn in an engaged thread has no such time and waits on", async () => {
     const posted = Date.now() - 100_000;
     const ts = `${Math.floor(posted / 1000)}.000200`;
@@ -280,11 +290,8 @@ describe("an unasked turn's start (v1-b/U1)", () => {
     };
 
     expect(await waitOf("engaged")).toBe(UNTOLD_TURN_TAKE_MS);
-    expect(await waitOf("overheard")).toBe(OPERATOR_TURN_TAKE_MS);
-    expect([UNTOLD_TURN_TAKE_MS, OPERATOR_TURN_TAKE_MS]).toEqual([
-      30 * 60_000,
-      30_000,
-    ]);
+    expect(await waitOf("overheard")).toBe(TURN_TAKE_MS);
+    expect([UNTOLD_TURN_TAKE_MS, TURN_TAKE_MS]).toEqual([30 * 60_000, 30_000]);
   });
 
   test("a post queued before: the permit is ended unused, and it is a duplicate", async () => {

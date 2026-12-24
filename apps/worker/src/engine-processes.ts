@@ -13,6 +13,14 @@ export type EngineExitWatch = {
   /** Processes still descended from a live engine at a turn boundary. */
   descendants?(): Promise<number[]>;
   /**
+   * Which of `pids` neither write the output of one of the engine's background
+   * tasks nor descend from a process that does.
+   */
+  outsideTasks?(
+    pids: readonly number[],
+    tasks: readonly string[],
+  ): Promise<number[]>;
+  /**
    * The command name of each of `pids` still there, once each: the kernel's
    * `comm`, so never an argument or an environment value.
    */
@@ -21,6 +29,8 @@ export type EngineExitWatch = {
   usage?(pids: readonly number[]): Promise<Map<number, ProcessUsage>>;
   /** Signals what `descendants` named; one already gone is passed over. */
   signal?(pids: readonly number[], signal: "SIGTERM" | "SIGKILL"): void;
+  /** Whether nothing but this process and its ancestors is left running. */
+  alone?(): Promise<boolean>;
   /** Resolves true once every spawned engine has exited, false on timeout. */
   exited(timeoutMs: number): Promise<boolean>;
   /** Engines that have not exited yet. */
@@ -61,10 +71,13 @@ export class EngineProcesses
     this.waiters.clear();
   }
 
-  async descendants(): Promise<number[]> {
+  /** Every process below `roots`, adding what it reads to `seen`. */
+  private async below(
+    roots: readonly number[],
+    seen: Set<number>,
+  ): Promise<number[]> {
     const descendants: number[] = [];
-    const seen = new Set(this.live);
-    const pending = [...this.live];
+    const pending = [...roots];
     while (pending.length > 0) {
       const parent = pending.shift() as number;
       const taskRoot = join(this.procRoot, String(parent), "task");
@@ -94,6 +107,38 @@ export class EngineProcesses
         pending.push(child);
       }
     }
+    return descendants;
+  }
+
+  async outsideTasks(
+    pids: readonly number[],
+    tasks: readonly string[],
+  ): Promise<number[]> {
+    // The engine gives a background shell its task's output file as stdout
+    // and stderr, which its children inherit.
+    const outputs = tasks.map((task) => `/tasks/${task}.output`);
+    const writers: number[] = [];
+    for (const pid of pids) {
+      for (const fd of ["1", "2"]) {
+        const target = await readlink(
+          join(this.procRoot, String(pid), "fd", fd),
+        ).catch(() => "");
+        if (outputs.some((output) => target.endsWith(output))) {
+          writers.push(pid);
+          break;
+        }
+      }
+    }
+    const theirs = new Set(writers);
+    for (const pid of await this.below(writers, new Set(writers))) {
+      theirs.add(pid);
+    }
+    return pids.filter((pid) => !theirs.has(pid));
+  }
+
+  async descendants(): Promise<number[]> {
+    const seen = new Set(this.live);
+    const descendants = await this.below([...this.live], seen);
     if (this.workspaceRoot !== undefined) {
       const processes = await readdir(this.procRoot).catch(
         (error: NodeJS.ErrnoException) => {
@@ -124,6 +169,32 @@ export class EngineProcesses
       }
     }
     return descendants.sort((left, right) => left - right);
+  }
+
+  /**
+   * Whether the worker and its ancestors are the only processes left. Wider
+   * than `descendants`, which misses one that left both the engine's tree
+   * and the workspace. False whenever that cannot be read.
+   */
+  async alone(self = process.pid): Promise<boolean> {
+    const own = new Set<number>();
+    try {
+      for (let pid = self; pid > 0 && !own.has(pid); ) {
+        own.add(pid);
+        const stat = await readFile(
+          join(this.procRoot, String(pid), "stat"),
+          "utf8",
+        );
+        // Counted from after comm, which may hold spaces and parentheses.
+        pid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+        if (!Number.isInteger(pid)) return false;
+      }
+      return (await readdir(this.procRoot)).every(
+        (entry) => !/^\d+$/.test(entry) || own.has(Number(entry)),
+      );
+    } catch {
+      return false;
+    }
   }
 
   async commands(pids: readonly number[]): Promise<string[]> {

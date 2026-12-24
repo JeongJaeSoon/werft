@@ -263,7 +263,6 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   "agent.ownerless.manage",
   "agent.budget_read",
   "agent.budget.manage",
-  "credential.bind",
   "binding.manage",
   "achievement_rule.manage",
   "achievement.review",
@@ -281,7 +280,6 @@ export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
       "login_method.manage",
       "session_cleanup.manage",
       "audit_log.read",
-      "agent.restore",
       "installation.settings.manage",
     ],
   };
@@ -342,6 +340,9 @@ export function me(
         web_search_domains: null,
         public_web_read: false,
         personal_mcp_review_all: false,
+        channel_history_days: 7,
+        channel_history_posts: 50,
+        channel_search: true,
         achievement_judge: {
           connection_id: null,
           threshold: 0.9,

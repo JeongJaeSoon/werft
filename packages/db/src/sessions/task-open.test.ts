@@ -42,6 +42,7 @@ const taskAt = (s: SlackAcceptanceStage, n: number, inConversation = true) => {
     origin: slackOriginAt(ts, {
       topic: { topicId: s.topicId, engagement: "mention" },
       sources: { direct: [slackPlaceAt(ts)], inherited: [] },
+      standings: [],
     }),
     task: slackTask(),
   });

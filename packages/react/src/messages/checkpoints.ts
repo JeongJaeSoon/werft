@@ -1,14 +1,14 @@
 /** The session's checkpoint timeline on the activity tab. */
 export const checkpointsKo = {
-  "session.checkpoints.title": "체크포인트",
+  "session.checkpoints.title": "저장 지점",
   "session.checkpoints.hint":
-    "에이전트가 작업 공간을 저장한 곳입니다. 다시 시작하면 '지금'에서 이어 갑니다. 마우스를 올리거나 누르면 상세가 보입니다.",
+    "에이전트가 작업 공간을 저장한 지점입니다. 다시 시작하면 '지금'에서 이어 갑니다. 마우스를 올리거나 누르면 상세가 보입니다.",
   "session.checkpoints.noRepo": "저장소 없는 세션은 바뀐 파일을 세지 않습니다.",
-  "session.checkpoints.empty": "아직 체크포인트가 없습니다.",
-  "session.checkpoints.more": "이전 체크포인트 더 보기",
+  "session.checkpoints.empty": "아직 저장 지점이 없습니다.",
+  "session.checkpoints.more": "이전 저장 지점 더 보기",
   "session.checkpoints.current": "지금",
   "session.checkpoints.retired": "새로 시작하며 버림",
-  "session.checkpoints.turn": "턴 {turn}",
+  "session.checkpoints.turn": "{turn}번째 메시지 뒤",
   "session.checkpoints.files": "파일 {count}개",
   "session.checkpoints.noChanges": "바뀐 파일 없음",
   "session.checkpoints.uncounted": "바뀐 파일을 세지 못했습니다",
@@ -31,7 +31,7 @@ export const checkpointsEn: Record<keyof typeof checkpointsKo, string> = {
   "session.checkpoints.more": "Show earlier checkpoints",
   "session.checkpoints.current": "Now",
   "session.checkpoints.retired": "Dropped by a fresh start",
-  "session.checkpoints.turn": "Turn {turn}",
+  "session.checkpoints.turn": "After message {turn}",
   "session.checkpoints.files": "{count} files",
   "session.checkpoints.noChanges": "No changed files",
   "session.checkpoints.uncounted": "Changed files could not be counted",
@@ -45,16 +45,16 @@ export const checkpointsEn: Record<keyof typeof checkpointsKo, string> = {
 };
 
 export const checkpointsJa: Record<keyof typeof checkpointsKo, string> = {
-  "session.checkpoints.title": "チェックポイント",
+  "session.checkpoints.title": "保存ポイント",
   "session.checkpoints.hint":
-    "エージェントがワークスペースを保存した場所です。再開すると「現在」から続けます。マウスを重ねるか押すと詳細が見えます。",
+    "エージェントがワークスペースを保存した地点です。再開すると「現在」から続けます。マウスを重ねるか押すと詳細が見えます。",
   "session.checkpoints.noRepo":
     "リポジトリのないセッションは変更ファイルを数えません。",
-  "session.checkpoints.empty": "チェックポイントはまだありません。",
-  "session.checkpoints.more": "以前のチェックポイントをもっと見る",
+  "session.checkpoints.empty": "保存ポイントはまだありません。",
+  "session.checkpoints.more": "以前の保存ポイントをもっと見る",
   "session.checkpoints.current": "現在",
   "session.checkpoints.retired": "新規開始で破棄",
-  "session.checkpoints.turn": "ターン {turn}",
+  "session.checkpoints.turn": "{turn}件目のメッセージの後",
   "session.checkpoints.files": "ファイル {count} 件",
   "session.checkpoints.noChanges": "変更ファイルなし",
   "session.checkpoints.uncounted": "変更ファイルを数えられませんでした",
