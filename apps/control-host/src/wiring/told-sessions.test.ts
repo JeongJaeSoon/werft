@@ -446,6 +446,18 @@ describe("[보안] a session told of another channel, in its thread", () => {
     }
   });
 
+  test("a thread closed before its last report went is told too", async () => {
+    const at = await work(["C0PUB"]);
+    await membersNow(HERE, ["U0PERSON", "U0GUEST"]);
+    await line(at, `reply:${at.link}:1`);
+    await client.query(
+      `UPDATE session_links SET closed_at = now(), closed_reason = 'completed'
+       WHERE id = $1`,
+      [at.link],
+    );
+    expect(await pass()).toEqual([ON_WEB]);
+  });
+
   test("a thread that is no longer the session's is not told either", async () => {
     const at = await work(["C0PUB"]);
     await membersNow(HERE, ["U0PERSON", "U0GUEST"]);
