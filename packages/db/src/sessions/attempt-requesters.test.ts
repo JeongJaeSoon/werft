@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import {
+  REQUESTER_KIND_VALUES,
+  type RequesterKind,
+  ROOTED_REQUESTER_METHODS,
+} from "@werft-ai/contracts";
 import { guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -27,6 +32,7 @@ import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import {
   attemptRequestersOf,
+  carryingOnNeedsPerson,
   routineTurnClosed,
   turnAskedFromOutside,
 } from "./attempt-requesters.ts";
@@ -333,6 +339,32 @@ describe("a turn asked for on the console or with a personal key", () => {
     }
   });
 
+  test("an admin's counts the same once the agent goes on by itself, and for whether it may", async () => {
+    for (const [told, outsider] of [
+      ["guest", true],
+      ["external", true],
+      ["untold", false],
+      ["member", false],
+    ] as const) {
+      const { web } = await asker(told, "admin");
+      const needs = (root: Root) =>
+        carryingOnNeedsPerson(db, {
+          sessionId: world.sessionId,
+          root: rootOf(root),
+        });
+      await turn(1, { ...queued, status: "cancelled", ...web });
+      await turn(2, person("member"));
+      expect(await needs(web), told).toBe(outsider);
+      expect(await needs(person("member")), told).toBe(false);
+      await turn(1, { attemptId: randomUUID(), status: "completed", ...web });
+      expect(await needs(person("member")), told).toBe(outsider);
+      await turn(2, { status: "running", ...woken(person("member")) });
+      expect((await read()).attemptRequesters, told).toBe(
+        outsider ? "session_outside" : "inside",
+      );
+    }
+  });
+
   test("a wait they armed wakes a turn of theirs", async () => {
     for (const [told, together] of [
       ["guest", "outside"],
@@ -415,6 +447,52 @@ describe("a turn asked off Slack", () => {
         }
       }
     });
+
+    test(`counts with members who asked the same way: ${told}`, async () => {
+      // Enough that some are read after them, in whatever order ids come.
+      const id = await linked(told);
+      const members = await Promise.all(
+        Array.from({ length: 12 }, () => linked("unlinked")),
+      );
+      const [asked] = await ways(id);
+      let sequence = 1;
+      await turn(sequence, { attemptId: randomUUID(), ...asked });
+      for (const member of members) {
+        const [theirs] = await ways(member);
+        await turn(++sequence, { attemptId: randomUUID(), ...theirs });
+      }
+      await turn(++sequence, { status: "running", ...agentsOwn() });
+      expect((await read()).attemptRequesters).toBe(
+        expected === "outside" ? "session_outside" : expected,
+      );
+    });
+
+    test(`counts for a turn no person started, on a later attempt: ${told}`, async () => {
+      for (const asked of await ways(await linked(told))) {
+        await turn(1, { attemptId: randomUUID(), ...asked });
+        await turn(2, { attemptId: randomUUID(), ...person("member") });
+        for (const started of [agentsOwn(), woken(person("member"))]) {
+          await turn(3, { status: "running", ...started });
+          expect((await read()).attemptRequesters).toBe(
+            expected === "outside" ? "session_outside" : expected,
+          );
+        }
+      }
+    });
+
+    test(`counts for whether the agent carrying on by itself needs a person first: ${told}`, async () => {
+      const needs = (root: Root) =>
+        carryingOnNeedsPerson(db, {
+          sessionId: world.sessionId,
+          root: rootOf(root),
+        });
+      for (const asked of await ways(await linked(told))) {
+        await turn(1, person("member"));
+        expect(await needs(asked)).toBe(expected === "outside");
+        await turn(1, { attemptId: randomUUID(), ...asked });
+        expect(await needs(person("member"))).toBe(expected === "outside");
+      }
+    });
   }
 });
 
@@ -446,13 +524,16 @@ describe("the agent's own turn", () => {
     await turn(1, { attemptId: randomUUID(), ...person("guest") });
     await turn(2, { attemptId: randomUUID(), ...person("member") });
     await turn(3, agentsOwn());
+    await turn(4, { status: "running", ...person("member") });
     expect((await read()).attemptRequesters).toBe("inside");
   });
 
   test("woken by a wait, it is asked for by whoever armed the wait, not by the input before it", async () => {
     await turn(1, { attemptId: randomUUID(), ...person("guest") });
     await turn(2, woken(person("member")));
+    await turn(3, { status: "running", ...person("member") });
     expect((await read()).attemptRequesters).toBe("inside");
+    await turn(3, { ...queued, ...person("member") });
     await turn(1, { attemptId: randomUUID(), ...person("member") });
     await turn(2, woken(person("guest")));
     expect((await read()).attemptRequesters).toBe("outside");
@@ -492,6 +573,131 @@ describe("the agent's own turn", () => {
       }
     });
   }
+});
+
+describe("a turn no person started, on a new attempt", () => {
+  /** Every way the platform starts one: a new method has to be judged here. */
+  const STARTED = {
+    "the agent's own": agentsOwn,
+    push_decision: () => pushDecided(person("member")),
+    wait: () => woken(person("member")),
+  };
+
+  test("no method that carries a request on is left out here", () => {
+    const methods = Object.keys(STARTED).slice(1).sort();
+    expect([...ROOTED_REQUESTER_METHODS].sort()).toEqual(methods);
+  });
+
+  for (const [name, started] of Object.entries(STARTED)) {
+    test(`${name}: counts every turn the session ran before, in it and between turns after it`, async () => {
+      for (const [kind, expected] of [
+        ["guest", "session_outside"],
+        ["external", "session_outside"],
+        [undefined, "session_outside"],
+        ["member", "inside"],
+      ] as const) {
+        await turn(1, { attemptId: randomUUID(), ...person(kind) });
+        await turn(2, { attemptId: randomUUID(), ...person("member") });
+        await turn(3, { status: "running", ...started() });
+        expect((await read()).attemptRequesters).toBe(expected);
+        await turn(3, started());
+        expect((await read()).attemptRequesters).toBe(expected);
+      }
+    });
+  }
+
+  test("a turn is judged so for its requester's kind alone when that is no person's", async () => {
+    const counts: Record<RequesterKind, boolean> = {
+      user: false,
+      api_key: false,
+      slack_bot: false,
+      routine: false,
+      agent: true,
+    };
+    await turn(1, { attemptId: randomUUID(), ...person("guest") });
+    await turn(2, { attemptId: randomUUID(), ...person("member") });
+    for (const requesterKind of REQUESTER_KIND_VALUES) {
+      await turn(3, {
+        status: "running",
+        requesterKind,
+        requesterId: randomUUID(),
+        requesterAuth: null,
+      });
+      expect([requesterKind, (await read()).attemptRequesters]).toEqual([
+        requesterKind,
+        counts[requesterKind] ? "session_outside" : "inside",
+      ]);
+    }
+  });
+
+  test("a member's turn after it, on the same attempt or the next, is judged on its attempt alone", async () => {
+    await turn(1, { attemptId: randomUUID(), ...person("guest") });
+    await turn(2, { attemptId: randomUUID(), ...person("member") });
+    await turn(3, woken(person("member")));
+    expect((await read()).attemptRequesters).toBe("session_outside");
+    await turn(4, { status: "running", ...person("member") });
+    expect((await read()).attemptRequesters).toBe("inside");
+    const next = randomUUID();
+    await turn(4, person("member"));
+    await turn(5, { attemptId: next, ...person("member") });
+    expect((await read(next)).attemptRequesters).toBe("inside");
+  });
+
+  test("a guest on its own attempt keeps the attempt's word, which a member writing does not lift", async () => {
+    await turn(1, person("guest"));
+    await turn(2, { status: "running", ...woken(person("member")) });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+
+  test("a guest's turn that never ran, came after it or is another session's does not count", async () => {
+    await turn(1, { ...queued, status: "cancelled", ...person("guest") });
+    await turn(2, { status: "running", ...woken(person("member")) });
+    await turn(3, { attemptId: randomUUID(), ...person("guest") });
+    expect((await read()).attemptRequesters).toBe("inside");
+    const [session] = await db.select().from(sessions);
+    if (session === undefined) throw new Error("no session");
+    const other = { ...session, id: randomUUID() };
+    await db.insert(sessions).values(other);
+    await db.insert(turns).values({
+      sessionId: other.id,
+      sequence: 1,
+      message: "a guest's",
+      status: "completed",
+      attemptId: randomUUID(),
+      ...person("guest"),
+    });
+    expect((await read()).attemptRequesters).toBe("inside");
+  });
+});
+
+describe("the agent carrying on by itself needs a person first", () => {
+  const needs = (root: Root) =>
+    carryingOnNeedsPerson(db, {
+      sessionId: world.sessionId,
+      root: rootOf(root),
+    });
+
+  test("once anyone not known to be a member asked for a turn the session ran", async () => {
+    for (const [kind, expected] of [
+      ["member", false],
+      ["guest", true],
+      ["external", true],
+      [undefined, true],
+    ] as const) {
+      await turn(1, { attemptId: randomUUID(), ...person(kind) });
+      await turn(2, person("member"));
+      expect(await needs(person("member"))).toBe(expected);
+    }
+    await turn(1, { ...queued, status: "cancelled", ...person("guest") });
+    expect(await needs(person("member"))).toBe(false);
+  });
+
+  test("and when whom it carries on for is not known to be one now", async () => {
+    await turn(1, person("member"));
+    expect(await needs(person("guest"))).toBe(true);
+    expect(await needs(person())).toBe(true);
+    expect(await needs(routines())).toBe(false);
+  });
 });
 
 describe("a routine's run", () => {
@@ -704,7 +910,112 @@ describe("a turn that goes on from another", () => {
     });
   }
 
-  test("of another session, or later than itself, counts its own requester alone", async () => {
+  // As its message and its requester's record leave it: an answer to what it
+  // waited for is stored as sent by a person, anything else is not.
+  const WENT_ON = [
+    ["a member's", () => person("member")],
+    ["a routine's", () => ({ ...routines(), requesterAuth: {} })],
+    ["a turn a wait woke", () => woken(person("member"))],
+  ] as const;
+  for (const [name, asked] of WENT_ON) {
+    test(`${name} that went on by itself counts every turn the session ran before`, async () => {
+      const before = async (kind?: string) => {
+        await turn(1, { attemptId: randomUUID(), ...person(kind) });
+        await turn(2, { attemptId: earlier, ...asked() });
+        await turn(3, {
+          status: "running",
+          ...from(asked(), 2, "boundary_stop"),
+        });
+        const running = (await read()).attemptRequesters;
+        await turn(3, from(asked(), 2, "boundary_stop"));
+        expect((await read()).attemptRequesters).toBe(running);
+        return running;
+      };
+      expect(await before("guest")).toBe("session_outside");
+      expect(await before("external")).toBe("session_outside");
+      expect(await before()).toBe("session_outside");
+      expect(await before("member")).toBe("inside");
+    });
+  }
+
+  describe("on the attempt that ran the other", () => {
+    const goesOn = async (sequence: number, asked: Asked) => {
+      await turn(sequence, {
+        ...from(asked, sequence - 1, "boundary_stop"),
+        sentByPerson: false,
+      });
+      return (await read()).attemptRequesters;
+    };
+    beforeEach(() => turn(1, { attemptId: randomUUID(), ...person("guest") }));
+
+    test("what a person wrote there goes on as it was judged, one step on and two", async () => {
+      // Written to this session, or handed on to it from their own message.
+      for (const by of [
+        { sentByPerson: true, fromPersonMessage: false },
+        { sentByPerson: false, fromPersonMessage: true },
+      ]) {
+        await turn(2, { ...person("member"), ...by });
+        expect(await goesOn(3, person("member"))).toBe("inside");
+        expect(await goesOn(4, person("member"))).toBe("inside");
+      }
+    });
+
+    test("what a person wrote on an earlier one counts every turn before, one step on and two", async () => {
+      await turn(2, {
+        attemptId: earlier,
+        ...person("member"),
+        sentByPerson: true,
+      });
+      expect(await goesOn(3, person("member"))).toBe("session_outside");
+      expect(await goesOn(4, person("member"))).toBe("session_outside");
+    });
+
+    test("what comes from an earlier one counts every turn before, whatever a person wrote there meanwhile", async () => {
+      await turn(2, { attemptId: earlier, ...person("member") });
+      await turn(3, { ...person("member"), sentByPerson: true });
+      await turn(4, from(person("member"), 2, "continuation"));
+      expect((await read()).attemptRequesters).toBe("session_outside");
+    });
+
+    test("what no person wrote counts every turn before", async () => {
+      const wokenTurn = woken(person("member"));
+      for (const asked of [{ ...routines(), requesterAuth: {} }, wokenTurn]) {
+        await turn(2, { ...asked, sentByPerson: false });
+        expect(await goesOn(3, asked)).toBe("session_outside");
+      }
+    });
+  });
+
+  test("a turn of another session at the place it names is not the one it goes on from", async () => {
+    await turn(1, { attemptId: randomUUID(), ...person("guest") });
+    await turn(2, { ...person("member"), sentByPerson: true });
+    const wentOn = (session_id: string) =>
+      from(person("member"), 2, "boundary_stop", { session_id });
+    await turn(3, { status: "running", ...wentOn(randomUUID()) });
+    expect((await read()).attemptRequesters).toBe("session_outside");
+    await turn(3, { status: "running", ...wentOn(world.sessionId) });
+    expect((await read()).attemptRequesters).toBe("inside");
+  });
+
+  test("one that names itself goes on from none", async () => {
+    await turn(1, { attemptId: randomUUID(), ...person("guest") });
+    await turn(2, from(person("member"), 2, "boundary_stop"));
+    expect((await read()).attemptRequesters).toBe("session_outside");
+  });
+
+  test("a person's answer that let it go on, or their next turn, is judged on its attempt alone", async () => {
+    await turn(1, { attemptId: randomUUID(), ...person("guest") });
+    await turn(2, { attemptId: earlier, ...person("member") });
+    const wentOn = from(person("member"), 2, "continuation");
+    await turn(3, { status: "running", ...wentOn, sentByPerson: true });
+    expect((await read()).attemptRequesters).toBe("inside");
+    await turn(3, { ...wentOn, sentByPerson: false });
+    expect((await read()).attemptRequesters).toBe("session_outside");
+    await turn(4, { status: "running", ...person("member") });
+    expect((await read()).attemptRequesters).toBe("inside");
+  });
+
+  test("of another session, or later than itself, does not count as given that one's input", async () => {
     await turn(1, { attemptId: earlier, ...person("guest") });
     await turn(3, { attemptId: earlier, ...person("guest") });
     const elsewhere = { session_id: randomUUID() };
@@ -713,7 +1024,8 @@ describe("a turn that goes on from another", () => {
       from(person("member"), 3, "continuation"),
     ]) {
       await turn(2, { status: "running", ...set });
-      expect((await read()).attemptRequesters).toBe("inside");
+      // The session's first turn counts as an earlier one, no more.
+      expect((await read()).attemptRequesters).toBe("session_outside");
     }
     const here = { session_id: world.sessionId };
     await turn(2, {
@@ -952,6 +1264,30 @@ describe("whoever answers what a turn asked", () => {
     await answered(1, "guest");
     await turn(2, { status: "running", ...person("member") });
     expect((await read()).attemptRequesters).toBe("inside");
+  });
+
+  test("an answer to any earlier turn counts for one no person started, kept or not", async () => {
+    const root = person("member");
+    const goesOnByItself = () =>
+      carryingOnNeedsPerson(db, {
+        sessionId: world.sessionId,
+        root: rootOf(root),
+      });
+    for (const [kind, needsPerson] of [
+      ["member", false],
+      ["guest", true],
+      // Neither the kind nor the person was kept.
+      [null, true],
+    ] as const) {
+      await db.delete(pendingRequests);
+      await turn(1, { attemptId: earlier, ...person("member") });
+      await answered(1, kind);
+      await turn(2, { status: "running", ...woken(root) });
+      expect((await read()).attemptRequesters).toBe(
+        needsPerson ? "session_outside" : "inside",
+      );
+      expect(await goesOnByItself()).toBe(needsPerson);
+    }
   });
 });
 

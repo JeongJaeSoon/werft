@@ -15,6 +15,7 @@ import type {
   TaskProposalId,
   TaskProposalState,
   UserLocale,
+  WaitId,
 } from "@werft-ai/contracts";
 import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
 import type { StoredSourceSet } from "../conversations/index.ts";
@@ -410,6 +411,8 @@ export type SurfaceOutboxBody = {
   routine_id?: string;
   /** On a `listen_change`: the binding its [Undo] names. */
   binding_id?: string;
+  /** On the `failure_notice` line of a wait just armed: the wait its [Turn off] names. */
+  wait_id?: WaitId;
   /**
    * On an `agent_admin_dm` that a repository file turned Docker on: the agent
    * its [Block] names and its link opens.
@@ -581,6 +584,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
   state: "completed" | "failed";
   /** The Slack account linked to whoever asked for the turn, if any. */
   requesterSlackUserId: string | null;
+  /**
+   * A wait woke the turn and it armed none after it: its reply is the result
+   * the person who asked waited for, and calls them.
+   */
+  endsWait?: boolean;
   /** Why a failed turn ended (`no_capacity`); null or absent when unsaid. */
   terminalReason?: string | null;
   /** The session is paused: a resume that found no room went back to it. */
@@ -648,7 +656,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * asked for it: `shared_channel`, its place is shared with another organization;
    * `requester`, a Slack guest or a person of another organization asked
    * for it; `unconfirmed`, Slack could not tell either; `earlier_requester`,
-   * such a person asked for another turn of the same work. Null or absent
+   * such a person asked for another turn of the same work; `agent_turn`, the
+   * same, where the agent carried on by itself. Null or absent
    * when none of its exchanges was refused so.
    */
   workspaceToolsSkipped?:
@@ -656,6 +665,7 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     | "requester"
     | "unconfirmed"
     | "earlier_requester"
+    | "agent_turn"
     | null;
   /**
    * A GitHub tool was refused in the turn because a guest, or someone who

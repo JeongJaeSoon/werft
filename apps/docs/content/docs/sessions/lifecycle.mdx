@@ -245,13 +245,17 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Co
 
 ## 지켜보는 일 [#follow-ups]
 
-에이전트가 Slack 스레드에서 나중에 다시 보기로 걸어 둔 리마인드는 에이전트 상세 **대화** 탭의 **지켜보는 일** 구역에 모인다(스레드마다 열린 리마인드는 최대 하나). 본인이 볼 수 있는 대화의 일만 표시된다. 현재 깨우는 단계는 판단 결과만 서버 로그에 남기고 에이전트를 실제로 깨우지는 않는다.
+에이전트 상세 **대화** 탭의 **지켜보는 일** 구역에는 두 가지가 모인다. 본인이 볼 수 있는 대화의 일만 표시된다.
 
-1. 에이전트 상세 **대화** 탭을 열어 **지켜보는 일** 구역으로 이동한다.
-2. **열린 것**과 **끝난 것**을 전환해 상태를 본다. **열린 것**에는 줄마다 **메모**(상태 **지켜보는 중**), **다음 리마인드**, **청한 사람**, **스레드**(**Slack 스레드** 링크)가 나오고, **끝난 것**에는 **어떻게 끝났나**(`woken`·`cancelled`·`replaced`·`dropped`와 사유), **끝난 때**, **청한 사람**, **스레드**가 나온다.
-3. 열린 리마인드를 멈추려면 해당 줄의 **끄기**를 누른다. **끄기**는 해당 에이전트 관리자(`routine.manage`)와 처음 청한 Werft 사용자만 할 수 있다.
+- **기다리기**: 세션이 pull request의 CI, 리뷰, 머지를 기다리는 일이다. 그 일이 일어나면 서버가 세션을 이어 가게 한다. 거는 법과 멈추는 때는 [pull request를 기다렸다가 이어 하기](/sessions/waiting-and-resume#waits)에 있다.
+- **리마인드**: 에이전트가 Slack 스레드에서 나중에 다시 보기로 걸어 둔 일이다. 스레드마다 최대 하나가 열려 있다. 현재 깨우는 단계는 판단 결과만 서버 로그에 남기고 에이전트를 실제로 깨우지는 않는다.
 
-이 화면이 부르는 경로는 웹 로그인 세션만 받고 API 키는 거절된다. `GET /v1/agents/{id}/follow-ups`는 `state=pending` 또는 `state=ended`로 거르고 `cursor`·`next_cursor`로 다음 쪽을 읽으며 `pending_count`를 함께 돌려준다. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel`은 리마인드를 `cancelled`(`end_reason: "cancelled_by_person"`)로 끝내고 메모를 비운다(이미 끝난 리마인드는 그대로 반환하며 `receipt_id`는 `null`).
+1. 에이전트 상세 **대화** 탭을 열어 **지켜보는 일** 구역으로 이동한다. 열린 일마다 **무엇을 지켜보나**, **상태**, **언제**, **요청한 사람**, **스레드**가 나온다.
+2. 기다리기 줄을 펼치면 pull request, 에이전트가 남긴 메모, 그동안 들어온 것이 보인다.
+3. **끝난 것**을 펼치면 끝난 일이 어떻게, 언제 끝났는지 나온다.
+4. 열린 일을 멈추려면 해당 줄의 **끄기**를 누른다. **끄기**는 해당 에이전트 관리자(`routine.manage`)와 처음 요청한 Werft 사용자만 할 수 있다.
+
+이 화면이 부르는 경로는 웹 로그인 세션만 받고 API 키는 거절된다. `GET /v1/watches`는 `agent_id`와 `state=open` 또는 `state=ended`로 거르고 `cursor`·`next_cursor`로 다음 쪽을 읽으며 `open_count`와 `ended_count`를 함께 돌려준다. `POST /v1/waits/{wait_id}/cancel`은 기다리기를 끝낸다. `GET /v1/agents/{id}/follow-ups`는 리마인드만 돌려준다. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel`은 리마인드를 `cancelled`(`end_reason: "cancelled_by_person"`)로 끝내고 메모를 비운다(이미 끝난 리마인드는 그대로 반환하며 `receipt_id`는 `null`).
 
 ## 막은 주소
 

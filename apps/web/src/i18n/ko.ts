@@ -65,6 +65,7 @@ import { skillReviewKo } from "./skill-review.ts";
 import { slackChannelKindCheckKo } from "./slack-channel-kind-check.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
+import { watchedWaitsKo } from "./watched-waits.ts";
 import { workspaceKo } from "./workspace.ts";
 import { workspaceMcpKo } from "./workspace-mcp.ts";
 
@@ -545,6 +546,7 @@ export const ko = {
   ...agentAccessKo,
   ...agentConversationsKo,
   ...agentFollowUpsKo,
+  ...watchedWaitsKo,
   ...agentProposalsKo,
   ...agentRoutinesKo,
   ...agentMemoryKo,

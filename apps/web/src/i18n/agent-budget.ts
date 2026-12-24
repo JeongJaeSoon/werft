@@ -11,6 +11,8 @@ export const agentBudgetKo = {
   "agentBudget.state.stop": "멈춤",
   "agentBudget.spent": "이번 달 쓴 예산",
   "agentBudget.spent.period": "{month} · {next} 00:00 ({zone})에 다시 시작",
+  "agentBudget.stop.ask":
+    "워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
   "agentBudget.spent.of": "{spent} / {limit}",
   "agentBudget.spent.meter": "이번 달 예산 사용률",
   "agentBudget.spent.reserved": "진행 중인 호출이 잡아 둔 금액 {amount}",
@@ -47,6 +49,7 @@ export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.state.stop": "Stopped",
   "agentBudget.spent": "Budget used this month",
   "agentBudget.spent.period": "{month} · starts again {next}, 00:00 ({zone})",
+  "agentBudget.stop.ask": "Ask a workspace admin to raise its monthly budget.",
   "agentBudget.spent.of": "{spent} / {limit}",
   "agentBudget.spent.meter": "Share of this month's budget used",
   "agentBudget.spent.reserved": "{amount} held by running calls",
@@ -84,6 +87,8 @@ export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.state.stop": "停止",
   "agentBudget.spent": "今月使った予算",
   "agentBudget.spent.period": "{month} · {next} 00:00 ({zone}) に再開",
+  "agentBudget.stop.ask":
+    "ワークスペースの管理者に月間予算を上げてもらってください。",
   "agentBudget.spent.of": "{spent} / {limit}",
   "agentBudget.spent.meter": "今月の予算使用率",
   "agentBudget.spent.reserved": "実行中の呼び出しが確保した金額 {amount}",

@@ -113,6 +113,7 @@ import {
   type RoutinePress,
 } from "./slack-routine-notice.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
+import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
 
 /** Redraws the card; `via` is "slack" when this press settled it. */
 type SettleCard = () => Promise<void>;
@@ -149,6 +150,8 @@ export type SlackInteractionDeps = {
   routines?: RoutinePauser;
   docker?: DockerBlocker;
   routineProposals?: TaskProposalStarter<RoutineProposalStartResult>;
+  /** Ends a wait for whoever pressed [Turn off] on its line. */
+  waits?: WaitTurner;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
   /** The MCP account questions a turn's requester alone is asked. */
@@ -288,6 +291,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     ...pressHost,
     blocker: deps.docker,
   });
+  const pressWait = createWaitPress(pressHost, deps);
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -704,6 +708,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.routineResume) {
       return pressRoutine(agentId, app, payload, action.value, "resume");
+    }
+    if (action?.action_id === SLACK_INTERACTION_ACTIONS.waitTurnOff) {
+      return pressWait(agentId, app, payload, action.value);
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.dockerBlock) {
       return pressDockerBlock(agentId, app, payload, action.value);
@@ -1159,15 +1166,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       .then(
         () => "continued" as const,
         (error: unknown) => {
-          if (
-            error instanceof SessionServiceError &&
-            error.code === "CONTROL_SUPERSEDED"
-          ) {
-            return "superseded" as const;
-          }
-          const changed = continueRefusedFor(error);
-          if (changed === null) throw error;
-          return changed;
+          const why = continueRefusedFor(error);
+          if (why === null) throw error;
+          return why;
         },
       );
     if (went === "continueEdited" || went === "continueDeleted") {

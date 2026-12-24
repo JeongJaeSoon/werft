@@ -175,6 +175,8 @@ const FORGE: Record<keyof GitHubApi, "read" | "write"> = {
   findPullRequestsForBranch: "read",
   isAncestor: "read",
   getPullRequest: "read",
+  listPullRequestReviews: "read",
+  getRepositoryPermission: "read",
   itemState: "read",
   listPullRequestFileStatuses: "read",
   listPullRequestFiles: "read",
@@ -462,6 +464,8 @@ describe("what a caller writes to GitHub", () => {
       `${ACTION}/github/github-work-service.ts`,
       // Reads what became of a pull request, and clones.
       "packages/platform/src/sessions/outcome-refresher.ts",
+      // Reads what a wait on a pull request waits for.
+      "packages/platform/src/waits/wait-github-read.ts",
       "packages/platform/src/workers/worker-gateway.ts",
     ]);
   }, 30_000);

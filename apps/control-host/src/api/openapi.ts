@@ -615,6 +615,12 @@ import {
   listTaskProposalsResponseSchema,
   skipTaskProposalParamsSchema,
 } from "@werft-ai/contracts/task-proposals-api";
+import {
+  cancelWaitResponseSchema,
+  listWatchesQuerySchema,
+  listWatchesResponseSchema,
+  waitParamsSchema,
+} from "@werft-ai/contracts/watches-api";
 import { z } from "zod";
 import {
   API_INFO_DESCRIPTION,
@@ -646,6 +652,7 @@ const requestComponents = {
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListFollowUpsQuery: listFollowUpsQuerySchema,
+  ListWatchesQuery: listWatchesQuerySchema,
   ListTaskProposalsQuery: listTaskProposalsQuerySchema,
   ListEgressAccessesQuery: listEgressAccessesQuerySchema,
   ListLaunchRecordsQuery: listLaunchRecordsQuerySchema,
@@ -1152,6 +1159,8 @@ const responseComponents = {
   ConversationAuditReadResponse: conversationAuditReadResponseSchema,
   ListFollowUpsResponse: listFollowUpsResponseSchema,
   CancelFollowUpResponse: cancelFollowUpResponseSchema,
+  ListWatchesResponse: listWatchesResponseSchema,
+  CancelWaitResponse: cancelWaitResponseSchema,
   StartTaskProposalResponse: startTaskProposalResponseSchema,
   ListTaskProposalsResponse: listTaskProposalsResponseSchema,
   ListDmTopicsResponse: listDmTopicsResponseSchema,
@@ -6104,7 +6113,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Open requests you may answer",
     description:
-      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.",
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer give the agent work) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. The field is absent from a server older than it. The call changes nothing.",
     scope: "read",
     auth: "session",
     success: {
@@ -9594,6 +9603,138 @@ export const API_ROUTE_DECLARATIONS = [
       description: "What the press came to.",
       example: { result: "started", reason: null },
     },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/watches",
+    operationId: "listWatches",
+    tag: "Agents",
+    summary: "What agents are watching, newest first",
+    description:
+      "Two kinds of row in one list, told apart by `type`. A `follow_up` is a time an agent set to look at a Slack thread again, with the fields of GET /v1/agents/{id}/follow-ups except `withheld`. A `wait` is something on GitHub a session waits for (`target`): the checks of a pull request, a review of it, or its merge. When it happens, the server starts the session's next turn. A wait can be on a push of the session that is still on its way: `target.branch` names its branch, and `target.pull_request_number` is null until the pull request it opens has a number. A wait in `state` `held` stopped for its `held_reason`. It goes on once someone writes in the session (`same_failure`), once the agent has monthly budget again (`budget`), or once the session itself runs again after it was stopped or waited for a person's answer (`work_stopped`). For `same_failure`, `held_cause` is there when its turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). An `ended` one has its `end_reason`: `done` (the turn it started did not wait again), `expired`, `cancelled_by_person`, `cancelled_by_agent`, `push_cancelled` (the turn that asked for the push did not complete), `place_gone` (its session closed), `asker_gone` (the person who asked may no longer give the agent work) or `needs_person`. Take any other reason or cause as unknown. A wait that ended with `needs_person` told the person who asked that its thing happened: someone not known to be a member took part in the session, so the agent goes on only once a member writes. `connection_refused` is true on a `waiting` one whose thing happened while the model provider refuses the connection the session would call: it goes on by itself once the connection works again. Newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100); pass `next_cursor` back as `cursor`, null on the last page, and a cursor that does not decode answers 400. `state` is `open` (the default) or `ended`. With `agent_id`, the list is that agent's: the workspace's admins, the agent's admins and its managing team's members see what anyone asked for, and anyone else who may see the agent sees the follow-ups of the conversations they may view and the waits they asked for. Rows set in a direct message are listed only to its person, and rows set in a private channel only to its current members, whatever the caller's role. Any other row the caller may not see is left out the same way: it is not in the page, in the counts or behind a cursor. A channel's members are confirmed with Slack in the background, so a member's first read may leave its rows out and one a few seconds later list them. An agent the caller may not see answers 404. With `session_id`, it is that session's by the same rule: the waits armed in it, and the follow-ups of the Slack thread it is the newest session of. A session the caller may not read is refused as GET /v1/sessions/{id} refuses it, and one of an agent they may not see answers 404. `agent_id` and `session_id` together answer 400. With neither, the list is what the caller asked for, whichever the agent; follow-ups of an agent or a conversation they may no longer see, and waits of a session they may no longer read, are left out. Cancel a follow-up with POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel and a wait with POST /v1/waits/{wait_id}/cancel. A wait ends at `expires_at` if nothing happens. Its `note` is what the agent wrote it does next, kept only while open. Its `events` are the last 50 things that came in for it, oldest first, and what became of each: `delivered` started the turn `turn_id` of the session, `dropped` woke no one for its `drop_reason`, and `received` is kept until the wait goes on. A `drop_reason` is `not_repository_writer` (a review by someone who may not write to the repository), `not_a_person` (a bot's review), `superseded` (the agent set the same wait again before going on from it), `target_ended` or `expired` (the wait ended first), `asker_gone` (the person who asked lost their access), or `needs_person` (the person who asked was told instead); take any other value as unknown. An event carries `checks` (how many failed, and the names of the first 20), `review` (its author and its state as GitHub names it) or `merged` (false when the pull request was closed unmerged), by its `kind`, or `push_failure` when the push the wait was on did not go through. `open_count` and `ended_count` count the rows the caller sees in each state, whatever the page holds. Signed in; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListWatchesQuery",
+    success: {
+      status: 200,
+      schema: "ListWatchesResponse",
+      description: "A page of the follow-ups and waits the caller may see.",
+      example: {
+        items: [
+          {
+            type: "wait",
+            wait: {
+              id: "019a0000-0000-7000-8000-0000000000e1",
+              agent_id: "019a0000-0000-7000-8000-0000000000b1",
+              session_id: "019a0000-0000-7000-8000-000000000001",
+              state: "waiting",
+              held_reason: null,
+              connection_refused: false,
+              end_reason: null,
+              target: {
+                kind: "pr_checks",
+                repository: "acme/api",
+                pull_request_number: 491,
+                branch: null,
+                url: "https://github.com/acme/api/pull/491",
+              },
+              asked_by: {
+                kind: "user",
+                user_id: "019a0000-0000-7000-8000-0000000000a1",
+              },
+              created_at: "2026-12-14T05:02:00.000Z",
+              expires_at: "2026-12-21T05:02:00.000Z",
+              held_at: null,
+              ended_at: null,
+              slack_thread: {
+                team_id: "T0123456",
+                channel_id: "C0123456",
+                thread_ts: "1763942400.000100",
+                url: "https://slack.com/archives/C0123456/p1763942400000100",
+              },
+              note: "Fix the failing test and push again",
+              events: [
+                {
+                  id: "019a0000-0000-7000-8000-0000000000e2",
+                  kind: "pr_checks",
+                  received_at: "2026-12-14T05:20:00.000Z",
+                  state: "delivered",
+                  drop_reason: null,
+                  turn_id: "2",
+                  checks: { failed_count: 1, failed: ["unit"] },
+                  review: null,
+                  merged: null,
+                  push_failure: null,
+                },
+              ],
+            },
+          },
+        ],
+        next_cursor: null,
+        open_count: 1,
+        ended_count: 0,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/waits/{wait_id}/cancel",
+    operationId: "cancelWait",
+    tag: "Agents",
+    summary: "Turn off a wait",
+    description:
+      "Ends the wait with `end_reason` `cancelled_by_person` and clears its note, so nothing starts a turn for it any more. A turn it already started runs on. Those with `routine.manage` on the agent may turn off any of its waits, and the person who asked (`asked_by.user_id`) their own. A wait the caller would not see in GET /v1/watches, or none, answers 404. Writes a `cancel_wait` receipt on the agent. A wait that had ended already is returned as it is with `receipt_id` null and nothing written, so two calls at once end it once. Signed in; API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "CancelWaitResponse",
+      description: "Ended; the receipt, or null when it had ended already.",
+      example: {
+        wait: {
+          id: "019a0000-0000-7000-8000-0000000000e1",
+          agent_id: "019a0000-0000-7000-8000-0000000000b1",
+          session_id: "019a0000-0000-7000-8000-000000000001",
+          state: "ended",
+          held_reason: null,
+          connection_refused: false,
+          end_reason: "cancelled_by_person",
+          target: {
+            kind: "pr_checks",
+            repository: "acme/api",
+            pull_request_number: 491,
+            branch: null,
+            url: "https://github.com/acme/api/pull/491",
+          },
+          asked_by: {
+            kind: "user",
+            user_id: "019a0000-0000-7000-8000-0000000000a1",
+          },
+          created_at: "2026-12-14T05:02:00.000Z",
+          expires_at: "2026-12-21T05:02:00.000Z",
+          held_at: null,
+          ended_at: "2026-12-14T06:00:00.000Z",
+          slack_thread: null,
+          note: null,
+          events: [],
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/waits/{wait_id}/seen",
+    operationId: "markWaitSeen",
+    tag: "Agents",
+    summary: "Mark a stopped wait as seen",
+    description:
+      "Takes the wait out of `stopped_waits` in GET /v1/pending-requests. It is listed there again if it stops again later. The wait itself does not change. Only the person who asked for the wait may call this; for anyone else it answers 404. Signed in; API keys are refused.",
+    auth: "session",
+    success: { status: 204, description: "Marked as seen." },
     errors: [401, 403, 404, 503],
     idempotent: false,
   },
@@ -14241,6 +14382,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/agents/{id}/follow-ups/{follow_up_id}/cancel") {
     return followUpParamsSchema;
   }
+  if (path.startsWith("/v1/waits/{wait_id}/")) return waitParamsSchema;
   if (path === "/v1/task-proposals/{proposal_id}/skip") {
     return skipTaskProposalParamsSchema;
   }
