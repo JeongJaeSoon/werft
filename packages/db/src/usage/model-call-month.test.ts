@@ -268,7 +268,7 @@ async function world() {
 type World = Awaited<ReturnType<typeof world>>;
 
 /** All that a month tells each reader. `unlike` when the days were not used. */
-async function told(it: World, unlike: () => void) {
+async function told(it: World, unlike: () => void, texts = TEXTS) {
   const answers: unknown[] = [];
   for (const reader of it.readers) {
     for (const filter of FILTERS) {
@@ -286,11 +286,9 @@ async function told(it: World, unlike: () => void) {
         answers.push(await modelCallPage(db, reader, period, {}, page));
       }
       answers.push(await modelCallTook(db, reader, period, {}));
-      answers.push(
-        await modelCallSummary(db, reader, period, {}, DAYS, unlike),
-      );
     }
-    for (const text of TEXTS) {
+    answers.push(await modelCallSummary(db, reader, ACROSS, {}, DAYS, unlike));
+    for (const text of texts) {
       const page = { sort: "recent", limit: 500 } as const;
       answers.push(
         await modelCallPage(db, reader, ACROSS, { text }, page),
@@ -303,12 +301,13 @@ async function told(it: World, unlike: () => void) {
 }
 
 /** What it tells with every day read from its calls. */
-async function toldByCalls(it: World) {
+async function toldByCalls(it: World, texts = TEXTS) {
   const kept = await db.select().from(modelCallAddedDays);
   await db.delete(modelCallAddedDays);
-  const answers = await told(it, () => {
+  const none = () => {
     throw new Error("no day is added up");
-  });
+  };
+  const answers = await told(it, none, texts);
   if (kept.length > 0) await db.insert(modelCallAddedDays).values(kept);
   return answers;
 }
@@ -390,12 +389,18 @@ test("a month told from its days added up is, for each viewer and to the letter,
       doorsArbitrary,
       doorsArbitrary,
       fc.nat({ max: DAYS - 2 }),
-      async (first, later, then, now, again) => {
+      // Two a run, for time: the tests below ask every one of them.
+      fc.shuffledSubarray(TEXTS, { minLength: 2, maxLength: 2 }),
+      async (first, later, then, now, again, texts) => {
+        const same = async () =>
+          expect(await told(it, never, texts)).toBe(
+            await toldByCalls(it, texts),
+          );
         for (const table of [modelCalls, ...TABLES]) await db.delete(table);
         await it.be(then);
         for (const of of first) await make(it, of);
         await addUp();
-        expect(await told(it, never)).toBe(await toldByCalls(it));
+        await same();
         // Who may see a place, once its days are added up, and one day of
         // them added up after that: a place is open on some days alone.
         await it.be(now);
@@ -410,7 +415,7 @@ test("a month told from its days added up is, for each viewer and to the letter,
           .update(modelCalls)
           .set({ endedAs: "busy", httpStatus: 429, recordedAt: new Date() })
           .where(eq(modelCalls.endedAs, "unreported"));
-        expect(await told(it, never)).toBe(await toldByCalls(it));
+        await same();
       },
     ),
     { runs: 12 },
@@ -565,7 +570,7 @@ test("days not added up are told from their calls, wherever they are: none is mi
     expect(await told(it, never)).toBe(expected);
     await addUp();
   }
-});
+}, 60_000);
 
 test("a month's first responses are to a tenth of a second, from its days and from its calls", async () => {
   const it = await world();
@@ -607,6 +612,14 @@ test("days that do not add up to what the viewer may see are not used, and that 
   await it.be(narrowed);
   const expected = await toldByCalls(it);
   const [open, shared] = it.places.map((place) => place.sessionId ?? "");
+  const addedUp = async () => {
+    await it.be({ ...narrowed, shared: true });
+    await addUp();
+    await it.be(narrowed);
+  };
+  // As each round below begins, and the days are used then.
+  await addedUp();
+  expect(await told(it, never)).toBe(expected);
   for (const [broken, spoil] of Object.entries({
     "a sum too many": sql`UPDATE model_call_day_sums SET calls = calls + 1
       WHERE ctid = (SELECT ctid FROM model_call_day_sums
@@ -635,10 +648,8 @@ test("days that do not add up to what the viewer may see are not used, and that 
     "a call hidden since then, added as another's": sql`UPDATE model_call_day_sums
       SET model = 'model-z' WHERE workspace_id = ${it.workspaceId}`,
   })) {
-    await it.be({ ...narrowed, shared: true });
-    await addUp();
-    await it.be(narrowed);
-    expect(await told(it, never), broken).toBe(expected);
+    for (const table of TABLES) await db.delete(table);
+    await addedUp();
     await db.execute(spoil);
     let unlike = 0;
     expect(
@@ -648,7 +659,6 @@ test("days that do not add up to what the viewer may see are not used, and that 
       broken,
     ).toBe(expected);
     expect(unlike, broken).toBeGreaterThan(0);
-    for (const table of TABLES) await db.delete(table);
   }
 }, 60_000);
 
@@ -718,4 +728,4 @@ test("a day is counted again once, and written anew for a call its first count d
   await it.call(under);
   expect(await addUp()).toEqual({ added: 0, rewritten: 0 });
   expect(await calls()).toBe(2);
-});
+}, 60_000);

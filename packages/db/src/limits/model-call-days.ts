@@ -54,14 +54,11 @@ const write = (db: Database, day: string, { anew }: { anew: boolean }) =>
     async (tx) => {
       const calls = addedOf(day);
       if (anew) {
-        for (const table of [
-          modelCallAddedDays,
-          modelCallDayPlaces,
-          modelCallDaySums,
-          modelCallDayHours,
-        ]) {
-          await tx.execute(sql`DELETE FROM ${table} WHERE day = ${day}::date`);
-        }
+        const ofDay = sql`day = ${day}::date`;
+        await tx.delete(modelCallAddedDays).where(ofDay);
+        await tx.delete(modelCallDayPlaces).where(ofDay);
+        await tx.delete(modelCallDaySums).where(ofDay);
+        await tx.delete(modelCallDayHours).where(ofDay);
       }
       await tx.execute(sql`INSERT INTO ${modelCallAddedDays} (day, calls)
         SELECT ${day}::date, count(*) FROM ${calls}`);
