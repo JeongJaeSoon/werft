@@ -12,7 +12,7 @@ export const personalMcpKo = {
   "personalMcp.by.bearer": "토큰으로 연결",
   "personalMcp.lastFour": "끝 네 글자 {last4}",
   "personalMcp.toolsUnread":
-    "도구 목록을 아직 읽지 못해 내 계정을 쓰지 않습니다. 도구 다시 읽기를 누르세요.",
+    "도구 목록을 아직 읽지 못해 DM과 나만 보기 세션에 이 서버의 도구가 나오지 않습니다. 도구 다시 읽기를 누르세요.",
   "personalMcp.reauth":
     "저장한 로그인을 더 쓸 수 없습니다. 다시 로그인하기 전에는 에이전트나 워크스페이스의 계정을 씁니다.",
   "personalMcp.unusable.layer_off":
@@ -53,7 +53,7 @@ export const personalMcpKo = {
     "저장한 내 토큰을 지웁니다. 그 서비스에서는 토큰이 계속 유효하니, 더 쓰지 않으면 거기에서 폐기하세요.",
   "personalMcp.disconnected": "{name}에서 내 계정 연결을 해제했습니다.",
   "personalMcp.disconnectedNotRevoked":
-    "{name}에서 내 계정 연결을 해제했습니다.그 서비스가 철회를 받아들이지 않았으니, 그 서비스의 연결된 앱 설정에서 권한을 직접 지우세요.",
+    "{name}에서 내 계정 연결을 해제했습니다. 그 서비스가 철회를 받아들이지 않았으니, 그 서비스의 연결된 앱 설정에서 권한을 직접 지우세요.",
   "personalMcp.error.no_agent":
     "내가 쓸 수 있는 에이전트 가운데 이 서버를 쓰는 에이전트가 없어 연결할 수 없습니다.",
   "personalMcp.error.layer_off": "이 서버는 개인 계정을 받지 않습니다.",
@@ -73,7 +73,7 @@ export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.by.bearer": "Connected with a token",
   "personalMcp.lastFour": "ends in {last4}",
   "personalMcp.toolsUnread":
-    "The tools have not been read yet, so your account is not used. Press Read tools again.",
+    "The tools have not been read yet, so your DMs and sessions only you see have none from this server. Press Read tools again.",
   "personalMcp.reauth":
     "The stored sign-in no longer works. Until you sign in again, the agent's or the workspace's account is used.",
   "personalMcp.unusable.layer_off":
@@ -135,7 +135,7 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.by.bearer": "トークンで接続",
   "personalMcp.lastFour": "末尾 4 文字 {last4}",
   "personalMcp.toolsUnread":
-    "ツールの一覧をまだ読み込めていないため、自分のアカウントは使われません。「ツールを再読み込み」を押してください。",
+    "ツールの一覧をまだ読み込めていないため、DM と「自分だけ」のセッションにこのサーバーのツールが出ません。「ツールを再読み込み」を押してください。",
   "personalMcp.reauth":
     "保存したログインはもう使えません。再ログインするまでは、エージェントかワークスペースのアカウントを使います。",
   "personalMcp.unusable.layer_off":
@@ -183,5 +183,5 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
     "自分が使えるエージェントの中にこのサーバーを使うものがないため、接続できません。",
   "personalMcp.error.layer_off":
     "このサーバーは個人のアカウントを受け付けません。",
-  "personalMcp.callbackBack": "マイアカウントに戻る",
+  "personalMcp.callbackBack": "「アカウント」に戻る",
 };

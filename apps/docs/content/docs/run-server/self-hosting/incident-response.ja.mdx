@@ -57,7 +57,7 @@ curl -sS -X POST "$API/v1/admin/sessions/$SESSION/execution-revocation" \
 | 切るもの | コンソール | 画面が呼ぶ経路（参考） | 効果 |
 | --- | --- | --- | --- |
 | 許可アドレス | システム設定 › **外部サイトへのアクセス** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 次の新しい接続から拒否（長くても 5 秒後）。すでに開いている接続は 30 秒ごとに問い直されて切れる |
-| ワークスペース MCP サーバーの資格 | 連携・ツール › **MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したトークンを消し、認可サーバーに取り消しを依頼。エージェントの次の呼び出しから拒否 |
+| ワークスペース MCP サーバーの資格 | 連携・ツール › **MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したワークスペースのトークンを消し、認可サーバーに取り消しを依頼。そのトークンを使っていた次の呼び出しから拒否。エージェントと個人のアカウントの接続は残るため、すべて切るにはサーバーを削除する |
 | MCP ツール 1 つ | 同じ画面 | `PUT /v1/workspace/mcp-servers/{id}/tools` | ブロックしたツールは動いているセッションでも次の `tools/call` から拒否（`tool_not_allowed`） |
 | API key | アカウントの **個人 API キー** または **組織 API キー** 画面の **取り消し** | `DELETE /v1/api-keys/{id}` | そのキーの次のリクエストから拒否。動いていたセッションは止まらないので手順 1・2 が先 |
 | 人 | **メンバー** 画面 | `POST /v1/members/{user_id}/disable` | その人のログイン、個人キー、Slack 連携を一度に取り上げる。その人の実行中のターンには中断を要求してその attempt の資格を回収するが、セッションは止めない |
