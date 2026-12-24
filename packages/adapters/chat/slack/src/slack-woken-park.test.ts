@@ -220,7 +220,7 @@ describe("a person's mention in the thread of work parked for an answer", () => 
   });
 });
 
-describe("a person's mention in the thread of work paused for heavy token use (T14)", () => {
+describe("a person's mention in the thread of work paused for heavy token use", () => {
   const tokenPaused = () => {
     parked = { ...PARKED, pauseReason: "heavy_token_use" };
   };

@@ -1694,7 +1694,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     expect((await sessionsOf(fixture)).length).toBe(1);
   });
 
-  test("C3/C7: a try held back at the front of its thread's line ends untaken by the line's own clock at 30 s, not a millisecond before; the run then queues again at the back as attempt 2 and opens its one session", async () => {
+  test("a try held back at the front of its thread's line ends untaken by the line's own clock at 30 s, not a millisecond before; the run then queues again at the back as attempt 2 and opens its one session", async () => {
     const fixture = await agentInSlack();
     const routine = await routineOf(fixture);
     await pass();

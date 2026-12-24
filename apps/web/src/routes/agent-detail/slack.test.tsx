@@ -3871,7 +3871,7 @@ describe("Slack private channel states", () => {
   });
 });
 
-describe("M1 shadow records on the Slack tab (a1/S3)", () => {
+describe("M1 shadow records on the Slack tab", () => {
   const JUDGMENTS: components["schemas"]["GetSlackJudgmentsResponse"] = {
     window_days: 7,
     since: "2026-10-17T00:00:00.000Z",

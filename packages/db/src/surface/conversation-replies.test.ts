@@ -32,7 +32,7 @@ import { createPostgresConversationRoutineProposals } from "./routine-proposals.
 import { mirrorPosted } from "./slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// v1-b/E1: a turn's "reply" decision posts its answer in its topic's thread,
+// A turn's "reply" decision posts its answer in its topic's thread,
 // as a row of no session, everything on it read from the server's records.
 
 let client: PGlite;
@@ -239,7 +239,7 @@ describe("a conversation turn's reply decision", () => {
     expect(read).toEqual(["en", "ja", "ko", undefined]);
   });
 
-  test("goes to the turn's thread whatever channel the answer names (G3)", async () => {
+  test("goes to the turn's thread whatever channel the answer names", async () => {
     const threadTs = nextTs();
     const turnId = await turnOf({
       threadTs,
@@ -250,7 +250,7 @@ describe("a conversation turn's reply decision", () => {
       { channel_id: ROOM, thread_ts: threadTs },
     ]);
     // The claim reads the turn's conversation as the row's scope, so the
-    // send's guard keeps no other channel (A3).
+    // send's guard keeps no other channel.
     const [claimed] = (
       await outbox().claim({ limit: 10, leaseMs: 60_000 })
     ).filter((row) => row.conversationTurnId === turnId);
