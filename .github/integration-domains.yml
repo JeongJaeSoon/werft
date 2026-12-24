@@ -271,6 +271,7 @@ domains:
       - packages/adapters/runtimes/claude-codec/
       - packages/adapters/runtimes/codec-kit/
       - packages/adapters/runtimes/codecs/
+      - packages/storage/
     # Sized by .github/scripts/shard-weights.ts --target 480 from median file
     # times of four full CI runs, so each shard's tests take about eight
     # minutes at most: ~910s of tests over two shards, the slowest ~470s. The

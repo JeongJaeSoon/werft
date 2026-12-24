@@ -8,7 +8,7 @@ export const permissionsKo = {
   "permissions.effective": "구성원별 권한",
   "permissions.base": "기본 권한",
   "permissions.hint":
-    "세션 공유 범위와 에이전트 관계는 요청마다 확인합니다. 고정된 동작은 역할에 추가할 수 없습니다.",
+    "세션 공유 범위와 에이전트 관계는 요청마다 확인합니다. 고정된 동작은 역할에 추가할 수 없습니다. 승인 권한을 주어도 게스트는 구성원의 작업을 승인할 수 없습니다.",
   "permissions.scope": "범위 내",
   "permissions.reason": "프라이머리 오너 · 사유 필요",
   "permissions.agentAdmin": "에이전트 관리자",
@@ -118,7 +118,7 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.effective": "Access by member",
   "permissions.base": "Default access",
   "permissions.hint":
-    "Werft checks session sharing and agent relationships on each request. You can only grant actions marked assignable.",
+    "Werft checks session sharing and agent relationships on each request. You can only grant actions marked assignable. A guest can't approve a member's work, even with the right to approve.",
   "permissions.scope": "Within scope",
   "permissions.reason": "Primary owner · reason required",
   "permissions.agentAdmin": "Agent admin",
@@ -228,7 +228,7 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.effective": "メンバー別の権限",
   "permissions.base": "基本権限",
   "permissions.hint":
-    "セッションの共有範囲とエージェントとの関係はリクエストごとに確認します。固定の操作は追加できません。",
+    "セッションの共有範囲とエージェントとの関係はリクエストごとに確認します。固定の操作は追加できません。承認の権限があっても、ゲストはメンバーの作業を承認できません。",
   "permissions.scope": "範囲内",
   "permissions.reason": "プライマリオーナー・理由が必要",
   "permissions.agentAdmin": "エージェント管理者",

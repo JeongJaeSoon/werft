@@ -25,6 +25,8 @@ An assignment does not change the base role. An action with no assignment follow
 
 An agent admin is not a role but a relation to one agent. It covers the people named as the agent's admins, the members of its admin teams, and the members of its responsible team. See [Agent administrators](/agents/permissions#agent-administrators) for the rules.
 
+A workspace admin who linked another organization's Slack account can use agents, but in their turns the agent does not use GitHub or connected tools. Linking again with their own organization's Slack account lets it use them.
+
 ## Primary owner [#primary-owner]
 
 The primary owner is always an active admin. They differ from other admins as follows.
@@ -160,7 +162,7 @@ Who can allow a tool or answer a question depends on where the request came up. 
 | DM | Yes | — | — | — |
 | Routine | — | Yes | — | — |
 
-Only the person who started an "Only me" session sees and answers its requests, wherever they came up. Changing a session to "Only me" applies to requests that are already open. A session no person started, such as one from an agent key or a routine, cannot be created as or changed to "Only me". One that is already "Only me" stays so, and no one answers its requests. Only people who are in the private channel now answer its requests. An API key cannot answer.
+Only the person who started an "Only me" session sees and answers its requests, wherever they came up. Changing a session to "Only me" applies to requests that are already open. A session no person started, such as one from an agent key or a routine, cannot be created as or changed to "Only me". One that is already "Only me" stays so, and no one answers its requests. Only people who are in the private channel now answer its requests. An API key cannot answer. A guest can't approve a member's work, even with the right to approve ([details](/agents/permissions#approval-only-a-person-answers)).
 
 ## All actions [#all-actions]
 

@@ -17,23 +17,38 @@ import {
   TEST_CONNECTION_ID,
   TEST_MODEL,
 } from "@werft-ai/db/testing/spec-pins";
+import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
+  conversationCallGates,
   createConversationCalls,
+  createWorkerGateway,
   endMentionTurns,
   MENTION_TURN_ATTEMPTS,
   PERSON_TURN_TAKE_MS,
   SecretKey,
   type WebInputTurnRequest,
 } from "@werft-ai/platform";
+import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createWebInputConversationTurns,
   OPERATOR_TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
+import {
+  createEgressAuthorizer,
+  EGRESS_AUTHORIZER_PATH,
+  EGRESS_EXCHANGE_ID_HEADER,
+  EGRESS_USAGE_PATH,
+} from "../api/egress/egress-authorizer.ts";
+import { testCatalog } from "../testing/catalog.ts";
 import { slackMentionTurnEndings, taskProposalOpenForMs } from "./main.ts";
 
-const MODEL = "claude-haiku-5";
+// Built here so no literal reads as a credential.
+const AUTHORIZER_BEARER = ["web", "turn", "authorizer"].join("-");
+
+// A priced model: the egress authorizer reserves the turn's call at its price.
+const MODEL = TEST_MODEL;
 const release = {
   id: "release-1",
   connection_id: "anthropic",
@@ -459,6 +474,155 @@ test("a web input's engine failures are tried again 10 s, 30 s, 1 min and 2 min 
     { end_reason: "gave_up_after_retries", marked: true },
   ]);
   expect(slack).toEqual([]);
+});
+
+/** The authorizer as the egress proxy asks it, over the same database. */
+function egressAuthorizer() {
+  const base = testCatalog();
+  const authorize = createEgressAuthorizer({
+    gateway: createWorkerGateway({
+      work: schema.createPostgresWorkerUnitOfWork(db as never),
+      catalog: {
+        ...base,
+        connections: {
+          anthropic: {
+            ...base.connections[TEST_CONNECTION_ID],
+            models: [MODEL],
+          },
+        },
+      } as never,
+      checkpoints: acceptAllCheckpoints,
+      meteredCalls: conversationCallGates(
+        schema.createPostgresConversationCalls(db),
+      ),
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 60_000,
+      },
+    }),
+    logger: createLogger({ sinks: [new MemoryLogSink()] }),
+    token: AUTHORIZER_BEARER,
+  });
+  return async (
+    path: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ) => {
+    const response = await authorize(
+      new Request(`http://authorizer.invalid${path}`, {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+          authorization: `Bearer ${AUTHORIZER_BEARER}`,
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+    if (response.status !== 200) throw new Error(await response.text());
+    return response.json() as Promise<{ conversation_call_id: string }>;
+  };
+}
+
+test("a web input's try whose model call was never sent is tried again 10 s after it failed once the proxy says so, its reservation settled at nothing; a call nobody reported holds it until it is given up", async () => {
+  const outcomes: unknown[] = [];
+  for (const reported of [true, false]) {
+    const asked = await world(true);
+    const start = new Date();
+    let clock = start;
+    const { queue, webTurns, pass } = harness(() => clock);
+    const post = egressAuthorizer();
+    const take = async () => {
+      const leased = await queue.lease({
+        runtimeId,
+        now: clock,
+        leaseMs: CONVERSATION_TURN_LEASE_MS,
+      });
+      if (leased === null) throw new Error("not leased");
+      return leased;
+    };
+    await webTurns.start(asked);
+    const first = await take();
+    const exchange = randomUUID();
+    const call = await post(
+      EGRESS_AUTHORIZER_PATH,
+      { token: first.provider.auth.token, purpose: "provider" },
+      { [EGRESS_EXCHANGE_ID_HEADER]: exchange },
+    );
+    if (reported) {
+      await post(
+        EGRESS_USAGE_PATH,
+        {
+          exchange_id: exchange,
+          conversation_call_id: call.conversation_call_id,
+          usage: {
+            model: MODEL,
+            input_tokens: 0,
+            output_tokens: 0,
+            cache_creation_input_tokens: 0,
+            cache_creation_1h_input_tokens: 0,
+            cache_read_input_tokens: 0,
+            estimated: false,
+          },
+        },
+        { "x-werft-provider-status": "unsent" },
+      );
+    }
+    clock = new Date(start.getTime() + 1_000);
+    await queue.report({
+      turnId: first.turn_id,
+      leaseId: first.lease_id,
+      runtimeId,
+      result: { outcome: "failed", reason: "engine_failed" },
+      now: clock,
+    });
+    for (const ms of [11_001, 31_001]) {
+      clock = new Date(start.getTime() + ms);
+      await pass();
+    }
+    const tries = (await triesOf(asked.agentId)).length;
+    if (reported) {
+      const second = await take();
+      await client.query(
+        `UPDATE conversation_turns SET state = 'decided',
+           decision = 'no_reply', ended_at = now() WHERE id = $1`,
+        [second.turn_id],
+      );
+      await queue.report({
+        turnId: second.turn_id,
+        leaseId: second.lease_id,
+        runtimeId,
+        result: { outcome: "completed", text: "" },
+        now: clock,
+      });
+      clock = new Date(start.getTime() + 120_000);
+      await pass();
+    }
+    const { rows } = await client.query(
+      `SELECT c.state, c.cost_usd, r.state AS reservation
+       FROM conversation_calls c
+       JOIN budget_reservations r ON r.call_id = c.id::text
+       WHERE c.id = $1`,
+      [call.conversation_call_id],
+    );
+    outcomes.push({
+      tries,
+      after: (await triesOf(asked.agentId)).length,
+      call: rows[0],
+    });
+  }
+  expect(outcomes).toEqual([
+    {
+      tries: 2,
+      after: 2,
+      call: { state: "settled", cost_usd: "0.000000", reservation: "settled" },
+    },
+    {
+      tries: 1,
+      after: 1,
+      call: { state: "in_flight", cost_usd: null, reservation: "reserved" },
+    },
+  ]);
 });
 
 test("a web input's try whose next comes after its agent's one-to-one conversations were turned off is let go: no next try, given up on with nothing said", async () => {
