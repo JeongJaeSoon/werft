@@ -503,6 +503,16 @@ describe("a turn's memory is judged by who reads its session", () => {
       (_s, sessionId) => shownTo(sessionId, "private"),
       "read_only",
     ],
+    [
+      "one shown to chosen people",
+      (_s, sessionId) => shownTo(sessionId, "people"),
+      "read_only",
+    ],
+    [
+      "one shown to chosen teams",
+      (_s, sessionId) => shownTo(sessionId, "team"),
+      "read_only",
+    ],
   ])("%s", async (_what, change, memory) => {
     const s = await stage();
     const at = await started(slackStart(s));
@@ -547,6 +557,29 @@ describe("a turn's memory is judged by who reads its session", () => {
     expect((await judged(fork)).memory).toBe(memory);
     expect((await judged(further)).memory).toBe(memory);
   });
+
+  // Keeps a fork judged by who read its source when the source's turn was
+  // handed out, not by a share narrowed since.
+  test.each([
+    ["workspace", "read_write"],
+    ["people", "read_only"],
+    ["team", "read_only"],
+  ] as const)(
+    "a fork of a turn shown to %s, narrowed to its starter since",
+    async (scope, memory) => {
+      const source = await started(slackStart(await stage()));
+      await shownTo(source.sessionId, scope);
+      const handed = (await judged(source)).memory;
+      await db
+        .update(turns)
+        .set({ startedAt: new Date(), memoryAccess: handed })
+        .where(eq(turns.id, (await rowOf(source)).id));
+      const fork = await readWriteSession();
+      await forked(fork, source, 0);
+      await shownTo(source.sessionId, "private");
+      expect((await judged(fork)).memory).toBe(memory);
+    },
+  );
 });
 
 /** A session whose one turn was handed out read-write. */
