@@ -544,10 +544,10 @@ test("a fork's memory is no wider than its source's turns up to the copied check
     .values({ ...later, sequence: 2, memoryAccess: "read_only" });
   const second = await rowOf({ ...source, sequence: 2 });
   await db.insert(schema.checkpoints).values(
-    [first, second].map((turn, revision) => ({
+    [first.id, second.id, null].map((turnId, revision) => ({
       sessionId: source.sessionId,
       revision,
-      turnId: turn.id,
+      turnId,
       manifestRef: "m",
       manifestSha256: "0",
     })),
@@ -561,6 +561,16 @@ test("a fork's memory is no wider than its source's turns up to the copied check
   const further = await session();
   await forked(further, fork, 0);
   expect(await memory(further)).toBe("read_only");
+  // A checkpoint that names no turn counts every turn.
+  await forked(fork, source, 2);
+  expect(await memory(fork)).toBe("read_only");
+  // A turn whose judgment was not kept is not taken for read-write.
+  await db
+    .update(turns)
+    .set({ memoryAccess: null })
+    .where(eq(turns.id, first.id));
+  await forked(fork, source, 0);
+  expect(await memory(fork)).toBe("read_only");
 });
 
 for (const [who, { outside, memory, ...author }] of Object.entries(AUTHORS)) {
