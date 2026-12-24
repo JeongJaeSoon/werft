@@ -281,7 +281,8 @@
         "cost_usd": "486.200000",
         "cost_complete": true,
         "token_count": 27362400,
-        "unknown_price": {"call_count":0,"token_count":0},
+        "unknown_price": {"call_count":12,"token_count":31200},
+        "admin_zeroed": {"call_count":340,"token_count":184000,"models":[{"model":"local-qwen3-coder","call_count":298,"token_count":160000},{"model":"local-gemma-4","call_count":42,"token_count":24000}]},
         "session_by_requester": {"person_usd":"374.370000","agent_usd":"111.830000"},
         "run_seconds": 148260,
         "basis": {
