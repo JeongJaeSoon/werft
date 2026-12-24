@@ -605,7 +605,7 @@ describe("chatItems for a turn's wait on an answer", () => {
   });
 });
 
-describe("chatItems for a pause for heavy token use (T14)", () => {
+describe("chatItems for a pause for heavy token use", () => {
   const status = (id: string, data: Record<string, unknown>) =>
     frame(id, "1", "2", {
       event: "status",

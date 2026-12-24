@@ -12,7 +12,7 @@ import {
   deletionRecordKey,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { asc, eq, type SQL, sql } from "drizzle-orm";
+import { asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { Database } from "./queries.ts";
 import { appliedDeletionRecords, pendingDeletionRecords } from "./schema.ts";
 
@@ -27,6 +27,20 @@ export async function claimDeletionRecord(
     .onConflictDoNothing()
     .returning({ recordId: appliedDeletionRecords.recordId });
   return taken.length > 0;
+}
+
+/** Those of `records` not applied yet, in the order given. */
+export async function unappliedOf<R extends DeletionRecord>(
+  db: Database,
+  records: R[],
+): Promise<R[]> {
+  if (records.length === 0) return [];
+  const rows = await db
+    .select({ recordId: appliedDeletionRecords.recordId })
+    .from(appliedDeletionRecords)
+    .where(inArray(appliedDeletionRecords.recordId, records.map(recordIdOf)));
+  const applied = new Set(rows.map((row) => row.recordId));
+  return records.filter((record) => !applied.has(recordIdOf(record)));
 }
 
 const recordIdOf = (record: DeletionRecord) =>

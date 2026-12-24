@@ -188,7 +188,7 @@ is_publish_path() {
     .github/workflows/images.yml | .github/scripts/chart-* | .github/scripts/image-*.sh | \
       .github/scripts/release-auto.sh | \
       scripts/k8s-api.sh | scripts/lib/* | scripts/image-prune.sh | scripts/fetch-pinned.ts | \
-      package.json | */package.json | bunfig.toml | tsconfig.base.json | \
+      scripts/server-commands.txt | package.json | */package.json | bunfig.toml | tsconfig.base.json | \
       packages/adapters/runtimes/registry/* | packages/runtime-core/src/image-runtime.ts | \
       apps/worker/src/image-runtime.ts | apps/worker/git-hooks/* | \
       apps/worker/managed-settings.json | \

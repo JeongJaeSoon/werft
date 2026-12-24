@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { newAdmin } from "@werft-ai/db/testing/people";
 import {
   makeFixtureRelease,
   TEST_CONNECTION_ID,
@@ -33,7 +34,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createWebInputConversationTurns,
-  OPERATOR_TURN_TAKE_MS,
+  TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
 import {
   createEgressAuthorizer,
@@ -253,7 +254,7 @@ function harness(
       requeueWeb: (turnId) => webTurns.requeue(turnId),
       retryUnasked: noSlack("retryUnasked"),
       setStatus: noSlack("setStatus"),
-      takeMs: OPERATOR_TURN_TAKE_MS,
+      takeMs: TURN_TAKE_MS,
       claimMs: 60_000,
       limit: 50,
       deadline: Date.now() + 60_000,
@@ -718,7 +719,7 @@ test("a web try its writer never queued, ended by the rollout going to shadow an
       await schema.setConversationRollout(db, {
         ...place,
         rollout,
-        by: "operator_cli",
+        by: await newAdmin(db, asked.workspaceId),
       }),
     ).toMatchObject({ outcome: "changed" });
   }

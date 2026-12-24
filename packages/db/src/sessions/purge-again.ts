@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { SessionPurgeRecord } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
-import { claimDeletionRecord } from "../deletion-records.ts";
+import { claimDeletionRecord, madeBy } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { lockSessionForControl } from "./control-locks.ts";
+import { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 import { closeSessionRow } from "./recovery-control.ts";
 
 // Apart from cleanup-purge.ts: the folder's index gives these out, and the
@@ -30,6 +32,52 @@ export async function leaveToPurge(
       purge_after = now(), purge_claimed_at = 'epoch',
       deferred_at = NULL, deferred_reason = NULL
     WHERE session_cleanups.state NOT IN ('purging', 'purged')`);
+}
+
+/**
+ * A session the install joined keeps its web messages and agent replies.
+ * A queued or running turn still needs its Slack message, so a later pass
+ * clears it and releases its bytes.
+ */
+export async function emptyJoinedSlackTurns(
+  tx: Database,
+  install: { workspace_id: string; team_id: string; installation_id: string },
+  upTo?: string,
+) {
+  const [row] = rowsOf<{ emptied: number; unrun: number }>(
+    await tx.execute(sql`
+      WITH held AS (
+        SELECT t.id, t.status, octet_length(t.message) AS bytes FROM turns t
+        WHERE t.channel = 'slack' AND t.message <> ''
+          AND t.slack_message ->> 'team_id' = ${install.team_id}
+          ${madeBy("t.created_at", upTo)}
+          AND t.session_id IN (
+            SELECT l.session_id FROM session_links l
+            JOIN sessions s ON s.id = l.session_id
+            WHERE l.installation_id = ${install.installation_id}::uuid
+              AND s.workspace_id = ${install.workspace_id}::uuid
+              AND NOT (s.channel IS NOT DISTINCT FROM 'slack'
+                AND l.installation_id = (SELECT f.installation_id
+                  FROM session_links f WHERE f.session_id = s.id
+                  ORDER BY f.created_at, f.id LIMIT 1)))
+        FOR UPDATE OF t),
+      emptied AS (
+        UPDATE turns SET message = '' FROM held
+        WHERE turns.id = held.id AND held.status NOT IN ('queued', 'running')
+        RETURNING held.bytes),
+      freed AS (
+        UPDATE storage_usage
+        SET bytes = greatest(storage_usage.bytes
+          - (SELECT coalesce(sum(bytes), 0) FROM emptied), 0),
+          updated_at = now()
+        WHERE scope = ${INSTALLATION_STORAGE_SCOPE}
+          AND (SELECT coalesce(sum(bytes), 0) FROM emptied) > 0
+        RETURNING 1)
+      SELECT (SELECT count(*) FROM emptied)::int AS emptied,
+        (SELECT count(*) FROM held
+          WHERE status IN ('queued', 'running'))::int AS unrun`),
+  );
+  return { emptied: row?.emptied ?? 0, waiting: (row?.unrun ?? 0) > 0 };
 }
 
 /**

@@ -1181,7 +1181,8 @@ export async function startEgressProxy(
         enqueue(client, client.data.toClient, rest);
       }
       tellStatus();
-      client.data.exchange?.end(broken ? "upstream_failed" : "done");
+      const cut = broken || answer?.cutShort === true;
+      client.data.exchange?.end(cut ? "upstream_failed" : "done");
       endClient();
     };
     const onError = (error: Error): void => {

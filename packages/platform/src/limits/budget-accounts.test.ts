@@ -442,8 +442,6 @@ describe("admitsBudgetReserve", () => {
       );
     }
   });
-  // Decision 31 at 80% and 100%. Before, every root kind ran to 100%; now
-  // root kind none stops at 80%, and slack_bot runs to 100% as a key does.
   describe("the 80% and 100% marks", () => {
     const roots = ["user", "key", "slack_bot", "none"] as const;
 

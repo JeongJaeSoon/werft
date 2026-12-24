@@ -28,7 +28,7 @@ import {
 import type { DecisionLog } from "./ports/decision-log.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
-// Design 4.6 and A.3 step 2: a session outside its share does not exist,
+// A session outside its share does not exist,
 // save for what a manager does with a reason.
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
@@ -352,7 +352,7 @@ describe("a manager outside the share", () => {
   });
 });
 
-describe("audit read (D22)", () => {
+describe("audit read", () => {
   test("audit read is the primary owner's alone", async () => {
     const with_ = { justification: "security review" };
     for (const id of [PERSONS, OPEN]) {
@@ -407,7 +407,7 @@ describe("audit read (D22)", () => {
   });
 });
 
-describe("session.share (D21)", () => {
+describe("session.share", () => {
   // o allowed, x refused. Columns: other admin, admin, creator, member,
   // agent admin, service key, the creator's personal key.
   const WHO: Who[] = [

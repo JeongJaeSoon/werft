@@ -844,7 +844,6 @@ function column<K extends RequiredColumn>(
   ) as { [N in GitHubMcpTool]: GitHubMcpTools[N][K] };
 }
 
-/** Each tool's arguments (a column of `GITHUB_MCP_TOOLS`). */
 export const GITHUB_MCP_TOOL_ARGUMENTS = column("arguments");
 
 /** The release feature a tool needs; null for the default work. */

@@ -1,5 +1,6 @@
 import type { EgressRequestLine } from "@werft-ai/contracts";
 import type { EgressAccessReadStore } from "@werft-ai/platform";
+import { maskedQuery } from "@werft-ai/system/redaction";
 import { and, asc, count, desc, eq, isNull, like, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { sessionVisibleTo } from "../access-control/index.ts";
@@ -23,6 +24,14 @@ import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { sessionAgentOf } from "./egress-denials.ts";
 
 const iso = (value: Date) => value.toISOString();
+
+/** Masked again on the way out, whatever the row holds. */
+function maskedRecordedPath(path: string): string {
+  const at = path.indexOf("?");
+  return at < 0
+    ? path
+    : `${path.slice(0, at)}?${maskedQuery(path.slice(at + 1))}`;
+}
 
 export function createPostgresEgressAccessRead(
   db: Database,
@@ -108,6 +117,10 @@ export function createPostgresEgressAccessRead(
                   sql<number>`count(*) FILTER (WHERE ${egressRequests.status} >= 400 OR ${egressRequests.endReason} IN ('echo_cut', 'upstream_failed'))`.mapWith(
                     Number,
                   ),
+                unknown_end:
+                  sql<number>`count(*) FILTER (WHERE ${egressRequests.endedAt} IS NULL)`.mapWith(
+                    Number,
+                  ),
                 last_used_on: sql<string>`to_char(max(${egressRequests.allowedAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
               })
               .from(egressRequests)
@@ -148,7 +161,7 @@ export function createPostgresEgressAccessRead(
           method: row.method,
           host: row.host,
           port: row.port,
-          path: row.path,
+          path: maskedRecordedPath(row.path),
           path_truncated: row.pathTruncated,
           allowed_at: iso(row.allowedAt),
           ended_at: row.endedAt === null ? null : iso(row.endedAt),

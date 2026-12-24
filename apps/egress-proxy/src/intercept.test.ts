@@ -474,7 +474,7 @@ describe("a tunnel to an API connection's address", () => {
         methods: ["GET"],
         path: "/v1/items",
         raw_path: "/v1/items",
-        recorded_path: "/v1/items?q=***&flag",
+        recorded_path: "/v1/items?q=***&***",
         headers: { authorization: "Bearer werft_fake_stand_in" },
       },
     ]);
@@ -744,6 +744,89 @@ describe("a tunnel to an API connection's address", () => {
       turned.stop();
       headless.stop(true);
       closeEnded.stop(true);
+      await ends.stop();
+    }
+  });
+
+  test("[보안] an answer closed before all the body its head promised is not told as done", async () => {
+    let row = 0;
+    authority.swap = () => ({
+      status: 200,
+      body: {
+        decision: "allow",
+        request_id: `row-${++row}`,
+        headers: { authorization: `Bearer ${realKey}` },
+      },
+    });
+    const ends = startRequestEnds({
+      authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+      token: crypto.randomUUID(),
+      logger: silent,
+      intervalMs: 20,
+    });
+    const chunked = "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n";
+    const answers = [
+      // Cut short: of a length, inside a chunk, and before the last chunk.
+      ["GET", "HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nfour"],
+      ["GET", `${chunked}64\r\nfour`],
+      ["GET", `${chunked}4\r\nfour\r\n`],
+      // Whole: framed to the end, ended by the close, or with no body.
+      ["GET", "HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\nfour"],
+      ["GET", `${chunked}4\r\nfour\r\n0\r\n\r\n`],
+      ["GET", "HTTP/1.1 200 OK\r\n\r\nfour"],
+      ["HEAD", "HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n"],
+      ["GET", "HTTP/1.1 204 No Content\r\n\r\n"],
+      ["GET", "HTTP/1.1 304 Not Modified\r\ncontent-length: 100\r\n\r\n"],
+    ] as const;
+    try {
+      for (const [index, [method, reply]] of answers.entries()) {
+        const closing = Bun.listen({
+          hostname: "127.0.0.1",
+          port: 0,
+          tls: { key: site.key, cert: site.cert },
+          socket: {
+            data(socket) {
+              socket.end(reply);
+            },
+          },
+        });
+        const through = await startProxy({
+          ends,
+          connect: (options) =>
+            Bun.connect({
+              hostname: "127.0.0.1",
+              port: closing.port,
+              socket: options.socket,
+              ...(options.tls === undefined
+                ? {}
+                : { tls: { ...options.tls, ca: roots.pem } }),
+            }),
+        });
+        try {
+          const { raw } = await tunnel("api.example.com:443", through);
+          const socket = await secured(raw, "api.example.com");
+          socket.write(withStandIn("/v1/items").replace(/^GET /, `${method} `));
+          await until(() => authority.ends.length > index);
+          socket.destroy();
+        } finally {
+          through.stop();
+          closing.stop(true);
+        }
+      }
+      expect(
+        authority.ends.map((end) => `${end.status} ${end.end_reason}`),
+      ).toEqual([
+        "200 upstream_failed",
+        "200 upstream_failed",
+        "200 upstream_failed",
+        "200 done",
+        "200 done",
+        "200 done",
+        "200 done",
+        "204 done",
+        "304 done",
+      ]);
+    } finally {
       await ends.stop();
     }
   });

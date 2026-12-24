@@ -1,4 +1,11 @@
-import { afterEach, describe, expect, jest, test } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  jest,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type {
   AgentListItem,
   MemberView,
@@ -1126,26 +1133,35 @@ describe("현황", () => {
     absent(within(todo).queryByRole("link", { name: "예산 보기" }));
   });
 
+  // The words name the day once it is another one: midday, so it never is.
+  const midday = new Date(2026, 11, 19, 12);
+  const beforeMidday = (hours: number) =>
+    new Date(midday.getTime() - hours * 3_600_000).toISOString();
+  afterEach(() => {
+    setSystemTime();
+  });
+
   test.each([
     [
       "its key",
       [
-        { model: "claude-sonnet-5", since: ago(300) },
-        { model: null, since: ago(180) },
+        { model: "claude-sonnet-5", since: beforeMidday(5) },
+        { model: null, since: beforeMidday(3) },
       ],
       "anthropic-main 연결의 키가 거절되고 있습니다",
     ],
     [
       "two models",
       [
-        { model: "claude-sonnet-5", since: ago(120) },
-        { model: "claude-opus-5", since: ago(180) },
+        { model: "claude-sonnet-5", since: beforeMidday(2) },
+        { model: "claude-opus-5", since: beforeMidday(3) },
       ],
       "anthropic-main 연결에서 이 모델이 거절되고 있습니다: claude-sonnet-5, claude-opus-5",
     ],
   ])(
     "a connection refused %s is one to-do, since when, that opens the connections",
     async (_what, refusals, title) => {
+      setSystemTime(midday);
       renderAt("/", {
         ...routes(),
         ...settingsReads([

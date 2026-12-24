@@ -5,7 +5,6 @@ import { AGENT_NAME_MAX_LENGTH } from "@werft-ai/contracts";
 import {
   type BudgetAmount,
   type BudgetChoice,
-  type Caller,
   InvalidCursorError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -22,7 +21,6 @@ import {
   budgetLimits,
   installationConfig,
   memberTeams,
-  users,
   workspaces,
 } from "../schema.ts";
 import { createBudgetLedger } from "../testing/budget-ledger.ts";
@@ -82,15 +80,6 @@ const chargedTo = (agentId: string): BudgetChoice => ({
   rootKind: "key",
   owner: { kind: "agent", agentId },
 });
-
-async function emailOf(caller: Caller) {
-  const [row] = await db
-    .select({ email: users.email })
-    .from(users)
-    .where(sql`${users.id} = ${idOf(caller)}`);
-  if (!row) throw new Error("no user");
-  return row.email;
-}
 
 async function readAll(workspaceId: string, limit = 50) {
   const store = createPostgresAgentBudgetStore(db);
@@ -178,13 +167,12 @@ describe("every agent's budget this month, with what its account was charged eac
       expect(
         await resolveUnknownBudget(db, {
           callIds: [callId],
-          by: await emailOf(admin),
           resolution: "spent",
           reason: null,
           dryRun: false,
           runId: randomUUID(),
         }),
-      ).toMatchObject({ outcome: "resolved" });
+      ).toMatchObject([{ outcome: "resolved" }]);
       expect(
         await createBudgetLedger(db).settle({ callId, actual: reported }),
       ).toBe("adjusted");
