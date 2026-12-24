@@ -465,7 +465,7 @@ describe("scripts/typecheck.ts as a command", () => {
     try {
       const passed = typecheck(dir);
       expect(passed.stdout.toString()).toContain(
-        "5 typecheck targets, 3 at a time",
+        "5 typecheck targets, 1 at a time",
       );
       expect(passed.exitCode).toBe(0);
       // CI runs one per CPU.
@@ -482,7 +482,7 @@ describe("scripts/typecheck.ts as a command", () => {
         env: { ...process.env, CI: "false" },
       });
       expect(notCi.stdout.toString()).toContain(
-        "5 typecheck targets, 3 at a time",
+        "5 typecheck targets, 1 at a time",
       );
       writeFileSync(
         join(dir, "packages/db/package.json"),
