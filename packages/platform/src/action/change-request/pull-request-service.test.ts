@@ -3292,13 +3292,8 @@ describe("merging the pull request", () => {
       expect(code).toBe("PULL_REQUEST_MERGE_BLOCKED");
       expect(details).toMatchObject({
         refusal: "merge_blocked",
-        reason: expect.stringContaining(
-          `\`${file.previousFilename ?? file.filename}\``,
-        ),
+        reason: `The pull request changes the settings of the secret check (\`${file.previousFilename ?? file.filename}\`). Only a person merges such a change, on GitHub.`,
       });
-      expect((details as { reason: string }).reason).toContain(
-        "Only a person merges such a change, on GitHub.",
-      );
       expect(h.merges).toEqual([]);
       h.setFiles(others);
       expect(await merge(h)).toMatchObject({ merged: true, changed: true });

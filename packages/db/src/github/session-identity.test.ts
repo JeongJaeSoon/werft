@@ -435,7 +435,7 @@ describe("[보안] the App's name on a session's own requests", () => {
         ownerId: world.ownerId,
         sessionId,
         repositoryId: "app",
-        targetBranch: `agent/${id}`,
+        targetBranch: `agent/${sessionId}-${inTurn ? "turn" : "api"}`,
       };
       // The receipt and catalog rows these name are not under test.
       await client.exec("SET session_replication_role = replica");
