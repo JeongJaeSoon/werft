@@ -243,6 +243,7 @@
 | `slack_outbox_rate_blocks` | `surface` | Wache |
 | `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다. 설치를 폐기하면 지우고, 연결된 계정의 guest 줄만 남긴다 |
 | `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
+| `slack_post_authors` | `surface` | Wache. Werft가 읽은 Slack 글마다 글쓴이의 종류와 id. 이름과 본문은 두지 않는다. 글을 읽을 때 근거와 같은 트랜잭션에서 쓰고, 글을 가리키는 것이 없으면 지운다 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_uninstall_purges` | `surface` | Wache. 앱을 지운 설치의 Slack 유래 내용 삭제 예약이자 무엇을 언제 지웠는지의 기록. 지우지 않는다 |

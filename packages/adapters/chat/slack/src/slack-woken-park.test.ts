@@ -43,11 +43,21 @@ afterEach(() => {
   parked = PARKED;
 });
 
+/** What of the thread and of who writes in it a test says otherwise. */
+type Thread = {
+  audience?: Record<string, unknown>;
+  boundReplies?: Record<string, unknown>;
+  slack?: Record<string, unknown>;
+};
+
 /** A linked person's mention in the bound thread of parked work. */
-async function mention(appended: {
-  resumed?: true;
-  held_by?: "session_limit";
-}) {
+async function mention(
+  appended: {
+    resumed?: true;
+    held_by?: "session_limit";
+  },
+  thread: Thread = {},
+) {
   const memory = createMemorySlackNoticeSink();
   const sent: unknown[] = [];
   const handler = createSlackSessionHandler({
@@ -143,6 +153,7 @@ async function mention(appended: {
     audience: {
       unheardReason: async () => null,
       channelSharing: async () => null,
+      ...thread.audience,
     },
     botToken: async () => "bot-token",
     stops: { stoppedBefore: async () => false, stop: async () => null },
@@ -152,6 +163,7 @@ async function mention(appended: {
       userInfo: async () => ({ id: "U1", teamId: "T1" }),
       threadReplies: async () => ({ messages: [], nextCursor: null }),
       permalink: async () => "https://slack.example/p",
+      ...thread.slack,
     },
     boundReplies: {
       stoppedWork: async () => parked,
@@ -166,6 +178,7 @@ async function mention(appended: {
       heldWorkSession: async () => null,
       closedWork: async () => null,
       work: async () => "open",
+      ...thread.boundReplies,
     },
     notices: memory.sink,
     logger: { info: () => {}, warn: () => {} },
@@ -218,6 +231,65 @@ describe("a person's mention in the thread of work parked for an answer", () => 
     expect(sent).toHaveLength(1);
     expect(kept).toEqual([]);
   });
+});
+
+describe("a person's mention that carries the replies a stop left unheard", () => {
+  test("says who wrote each post, and what each reply's writer is now", () =>
+    mention(
+      { resumed: true },
+      {
+        // An answer from before would leave the replies out.
+        audience: {
+          unheardReason: ({ fresh }: { fresh?: boolean }) =>
+            Promise.resolve(fresh === true ? null : "external_user"),
+        },
+        boundReplies: {
+          heldSince: () =>
+            Promise.resolve({ ts: "1.1", hidden: false, bots: false }),
+        },
+        slack: {
+          threadReplies: () =>
+            Promise.resolve({
+              messages: [
+                { ts: "1.2", user: "U2", text: "from a guest" },
+                { ts: "1.3", user: "U3", text: "from a member" },
+              ],
+              nextCursor: null,
+            }),
+          userInfo: (_token: unknown, id: string) =>
+            Promise.resolve({
+              id,
+              team_id: "T1",
+              is_restricted: id === "U2",
+            }),
+        },
+      },
+    ).then(({ sent }) => {
+      const wrote = (ts: string, id: string) => ({
+        place: { teamId: "T1", channelId: "C1", ts },
+        writer: { kind: "slack_user", id },
+      });
+      const is = (id: string, standing: string) => ({
+        kind: "slack_user",
+        teamId: "T1",
+        id,
+        standing,
+      });
+      expect(sent).toMatchObject([
+        {
+          origin: {
+            intake: {
+              written: [
+                wrote("2.0", "U1"),
+                wrote("1.2", "U2"),
+                wrote("1.3", "U3"),
+              ],
+              standings: [is("U2", "guest"), is("U3", "member")],
+            },
+          },
+        },
+      ]);
+    }));
 });
 
 describe("a person's mention in the thread of work paused for heavy token use (T14)", () => {

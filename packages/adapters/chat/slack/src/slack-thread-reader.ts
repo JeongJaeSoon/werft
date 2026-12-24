@@ -7,6 +7,7 @@ import type {
 import type { SlackAudience } from "./slack-audience.ts";
 import {
   SlackApiError,
+  type SlackBotUserApi,
   SlackRateLimitedError,
   type SlackThreadApi,
 } from "./slack-config-api.ts";
@@ -114,9 +115,11 @@ export function createSlackRoutineThreadFinder(deps: {
  * not tell, unless Werft's rows hold it to be a one-to-one DM; then the
  * thread's posts by a guest or a stranger, or by someone the
  * audience could not judge, are left out before anything goes to the model.
+ * A post through an app is the app's bot's when its user is that bot's own or
+ * it names none; any other is its user's, judged as a person's is.
  */
 export function createSlackThreadReader(deps: {
-  slack: SlackThreadApi;
+  slack: SlackThreadApi & SlackBotUserApi;
   audience: Pick<SlackAudience, "channelSharing" | "authorUnheardReason">;
   botToken(workspaceId: string, agentId: string): Promise<string | null>;
   logger: Pick<SlackInboxLogger, "warn">;
@@ -198,21 +201,52 @@ export function createSlackThreadReader(deps: {
       });
       return unavailable(error);
     }
+    const botUsers = new Map<string, string | null | undefined>();
+    /** The bot's own user, asked once a page; undefined when Slack did not say. */
+    const botUserOf = async (botId: string) => {
+      if (!botUsers.has(botId)) {
+        botUsers.set(
+          botId,
+          await deps.slack.botUserOf(botToken, botId).catch((error) => {
+            if (error instanceof SlackRateLimitedError) throw error;
+            deps.logger.warn("Slack bot unconfirmed", {
+              event: "slack.author.unconfirmed",
+              agent_id: agentId,
+              ...(error instanceof SlackApiError
+                ? { slack_error: error.code }
+                : {}),
+            });
+            return undefined;
+          }),
+        );
+      }
+      return botUsers.get(botId);
+    };
     const messages: ConversationThreadMessage[] = [];
     let withheld = 0;
     for (const post of page.messages) {
       if (post.subtype !== undefined && NOT_WRITTEN.has(post.subtype)) {
         continue;
       }
-      if (post.botId !== undefined || post.subtype === "bot_message") {
+      const byApp = post.botId !== undefined || post.subtype === "bot_message";
+      const botUser =
+        post.botId === undefined || post.user === undefined
+          ? null
+          : await botUserOf(post.botId);
+      if (byApp && (post.user === undefined || post.user === botUser)) {
         messages.push({
           ts: post.ts,
-          author: { kind: "bot" },
+          author: {
+            kind: "bot",
+            botId: post.botId ?? null,
+            slackUserId: post.user,
+          },
           text: unescapeSlackText(post.text),
         });
         continue;
       }
-      if (post.user === undefined) {
+      // Whether the user is the bot's own could not be told.
+      if (post.user === undefined || botUser === undefined) {
         withheld += 1;
         continue;
       }

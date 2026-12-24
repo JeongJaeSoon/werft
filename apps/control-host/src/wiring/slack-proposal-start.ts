@@ -35,6 +35,7 @@ import {
   type SurfaceBindingStore,
   startTaskProposal,
 } from "@werft-ai/platform";
+import { type SlackAuthorApi, slackCarriedAuthors } from "./carried-authors.ts";
 import {
   authorizeSlackInput,
   budgetZeroNoticeTo,
@@ -59,8 +60,9 @@ export type SlackProposalStartDeps = {
   secrets: () => SecretStore;
   botApi: Pick<
     ReturnType<typeof createSlackBotApi>,
-    "userInfo" | "postEphemeral" | "threadReplies" | "postMessage"
-  >;
+    "postEphemeral" | "threadReplies" | "postMessage"
+  > &
+    SlackAuthorApi;
   authorization: InteractionDeps["authorization"] & AuthorizationPolicy;
   agents: AgentIdentityStore;
   links: InteractionDeps["links"];
@@ -150,6 +152,12 @@ export function slackTaskProposalStarter(
         },
         authorization: deps.authorization,
         repositoriesOf: agentRepositoriesOn(db, deps.catalog),
+        carriedAuthors: slackCarriedAuthors({
+          db,
+          slack: deps.botApi,
+          botToken: () => token(pressed),
+          logger: deps.logger,
+        }),
         messages: createPostgresTaskProposalMessages(db),
         connectUrl,
         logger: deps.logger,

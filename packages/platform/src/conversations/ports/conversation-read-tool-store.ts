@@ -18,6 +18,7 @@ import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-tu
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { SourceKey, SourcePlace } from "../index.ts";
 import type { RoutineDraftSource } from "../routine-proposal-rules.ts";
+import type { WrittenPost } from "../text-authors.ts";
 
 /** Where a turn's conversation is, as its read tools see it. */
 export type ConversationToolPlace =
@@ -191,12 +192,15 @@ export interface ConversationReadToolStore {
   /** Whether closeRepositoryReads was called for the turn. */
   repositoryReadsClosed(turnId: ConversationTurnId): Promise<boolean>;
   /**
-   * Adds what a tool read to the turn's direct sources; false when the turn is
-   * no longer running, and keeps none.
+   * Adds what a tool read to the turn's direct sources, with who wrote each
+   * post it read in Slack; false when the turn is no longer running, and
+   * keeps none. `written` is empty for what Werft kept already, whose
+   * authors were kept with it.
    */
   addDirectSources(
     turnId: ConversationTurnId,
     keys: readonly SourceKey[],
+    written: readonly WrittenPost[],
   ): Promise<boolean>;
   /**
    * Keeps that a tool read what only an internal channel's turn is given,
@@ -271,7 +275,14 @@ export interface ConversationReadToolStore {
 /** One message of a thread, its author judged where it may be heard. */
 export type ConversationThreadMessage = {
   ts: string;
-  author: { kind: "person"; slackUserId: string } | { kind: "bot" };
+  author:
+    | { kind: "person"; slackUserId: string }
+    /** Its Slack bot id and its own user, as far as Slack gave them. */
+    | {
+        kind: "bot";
+        botId: string | null;
+        slackUserId?: string | undefined;
+      };
   text: string;
 };
 
