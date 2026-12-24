@@ -17,7 +17,7 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, inArray, not, type SQL, sql } from "drizzle-orm";
 import {
-  agentNamedInSession,
+  agentsHiddenFrom,
   sessionCostSeenBy,
   sessionVisibleTo,
 } from "../access-control/index.ts";
@@ -57,6 +57,7 @@ import {
   sessionCleanedUp,
   toolCallDays,
   toolCallFindings,
+  toolCallHours,
   toolCallPage,
   toolCallTotals,
   toolDescriptionsOf,
@@ -827,18 +828,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       return row !== undefined;
     },
 
-    async agentsHiddenFrom(ownerId, viewer) {
-      const rows = await db
-        .select({ id: agents.id })
-        .from(agents)
-        .where(
-          and(
-            eq(agents.workspaceId, ownerId),
-            not(agentNamedInSession(db, ownerId, viewer, agents.id)),
-          ),
-        );
-      return rows.map((row) => row.id);
-    },
+    agentsHiddenFrom: (ownerId, viewer) =>
+      agentsHiddenFrom(db, ownerId, viewer),
 
     agentCosts: (ownerId, agentIds, since) =>
       agentCostsOf(db, ownerId, agentIds, since),
@@ -1454,6 +1445,10 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           : { until: tools.period.until }),
         ...(tools.agentId === undefined ? {} : { agentId: tools.agentId }),
       });
+    },
+
+    usageToolHours(filter, { period, ...tools }) {
+      return toolCallHours(db, filter, { ...tools, ...period });
     },
   };
 }
