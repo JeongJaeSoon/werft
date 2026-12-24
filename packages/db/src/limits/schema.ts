@@ -284,13 +284,50 @@ export const modelCalls = pgTable(
         table.requesterUserId,
       )
       .where(sql`${table.workspaceId} IS NOT NULL`),
-    // One session's calls, and through it an attempt's or a turn's.
+    // One session's calls, and through it an attempt's or a turn's. As above,
+    // the calls of many sessions are counted from the index alone.
     index("model_calls_session_idx")
-      .on(table.sessionId, table.endedAt)
+      .on(
+        table.sessionId,
+        table.endedAt,
+        table.workspaceId,
+        table.agentId,
+        table.connectionId,
+        table.model,
+        table.kind,
+        table.endedAs,
+        table.httpStatus,
+        table.firstHeaderMs,
+        table.durationMs,
+        table.inputTokens,
+        table.outputTokens,
+        table.cacheCreationInputTokens,
+        table.cacheReadInputTokens,
+      )
       .where(sql`${table.sessionId} IS NOT NULL`),
     index("model_calls_conversation_idx")
-      .on(table.conversationId, table.endedAt)
+      .on(
+        table.conversationId,
+        table.endedAt,
+        table.workspaceId,
+        table.agentId,
+        table.connectionId,
+        table.model,
+        table.kind,
+        table.endedAs,
+        table.httpStatus,
+        table.firstHeaderMs,
+        table.durationMs,
+        table.inputTokens,
+        table.outputTokens,
+        table.cacheCreationInputTokens,
+        table.cacheReadInputTokens,
+      )
       .where(sql`${table.conversationId} IS NOT NULL`),
+    // A person's own, of conversations; a session's are found through it.
+    index("model_calls_requester_idx")
+      .on(table.requesterUserId, table.endedAt)
+      .where(sql`${table.requesterUserId} IS NOT NULL`),
     index("model_calls_provider_request_idx")
       .on(table.providerRequestId)
       .where(sql`${table.providerRequestId} IS NOT NULL`),
