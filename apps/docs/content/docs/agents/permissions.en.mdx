@@ -270,7 +270,7 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 | --- | --- |
 | Slack channel shared with another organization or with a pending invitation to one, or turn requested by a Slack guest | `mcp_place_external` |
 | Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
-| Work that includes a turn requested by a guest or an unconfirmed person, until the run doing that work ends | `attempt_outside_requester` |
+| Work a guest or an unconfirmed person took part in, until the run doing that work ends | `attempt_outside_requester` |
 | Tool call before the first turn starts (connecting and listing tools still work) | `attempt_no_turn` |
 
 Whoever asked, whoever answered the agent's question, and whoever wrote a message the work was given all count as having taken part. The messages work is given are the thread replies that came with a request and those a conversation read before handing the request on.
