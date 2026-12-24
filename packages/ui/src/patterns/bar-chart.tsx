@@ -67,7 +67,7 @@ export interface BarChartProps {
   readonly data: readonly BarChartDatum[];
   /** Names the chart: what is counted and over which period. */
   readonly label: string;
-  /** The x labels under the plot: first, middle and last. */
+  /** The x labels under their bars, as many as fit, and the last. */
   readonly formatX: (x: string) => string;
   /** The y ticks, one a grid line; full chart only. */
   readonly formatY?: ((y: number) => string) | undefined;
@@ -77,8 +77,8 @@ export interface BarChartProps {
    */
   readonly yIntervals?: number | undefined;
   /**
-   * A small card's chart as the mockup draws it: 140px with its labels, 11px
-   * axis text, and x labels under their bars, as many as fit.
+   * A small card's chart as the mockup draws it: 140px with its labels and
+   * 11px axis text.
    */
   readonly small?: boolean | undefined;
   /**
@@ -199,7 +199,7 @@ export function fittedLabelIndexes(
 }
 
 /**
- * A small chart's x labels, as many as fit the plot's measured width. It
+ * A chart's x labels, as many as fit the plot's measured width. It
  * sits in the plot's grid column, so its width is the plot's.
  */
 export function ChartXAxis({
@@ -287,7 +287,6 @@ export function BarChart({
   const height = (y: number) =>
     `${Math.min(100, Math.max(0, (y / top) * 100)).toFixed(1)}%`;
   const first = data[0];
-  const middle = data[Math.floor(data.length / 2)];
   const last = data.at(-1);
 
   if (compact) {
@@ -337,26 +336,10 @@ export function BarChart({
         formatY((top * (yIntervals - step)) / yIntervals),
       )}
       xAxis={
-        small ? (
-          <ChartXAxis
-            labels={data.map((datum) => formatX(datum.x))}
-            place="band"
-          />
-        ) : (
-          <div
-            aria-hidden="true"
-            data-axis="x"
-            className="col-start-2 flex justify-between pt-1 text-caption text-subtle-foreground leading-4 tabular-nums"
-          >
-            {/* One or two bars have no middle of their own to label again. */}
-            {[...new Set([first, middle, last])].map((datum, index) =>
-              datum ? (
-                // biome-ignore lint/suspicious/noArrayIndexKey: two periods can format alike
-                <span key={index}>{formatX(datum.x)}</span>
-              ) : null,
-            )}
-          </div>
-        )
+        <ChartXAxis
+          labels={data.map((datum) => formatX(datum.x))}
+          place="band"
+        />
       }
       small={small}
       height={height}

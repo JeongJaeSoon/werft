@@ -305,6 +305,7 @@ test("asking for an agent one may not use answers as asking for one that is not 
     series: { ...series, refreshed_at: null },
     achievements: { ...achievements, refreshed_at: null },
     outcomes: { ...rest.outcomes, refreshed_at: null },
+    tools: { ...rest.tools, refreshed_at: null },
   });
   const none = at(await reads(outsider, service(), randomUUID()));
   expect(none.summary.session_count).toBe(0);
