@@ -434,8 +434,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Let Slack guests call agents, or stop them (admin)
-         * @description Off by default. While off, a Slack guest (`is_restricted`) who calls an agent is refused with `guest_disabled`; while on, a guest still has to link their Slack account. The same holds on the console and for a personal key, by the Slack account the person linked: while off, a guest uses no agent and sees no conversation or session that came from Slack; while on, only those of the channels they are in now. A linked account Slack cannot tell of is held to this setting until it can, save an admin's; `slack_account` in GET /v1/auth/me says so. Slack Connect users from other organizations are refused either way. An app with Slack's agent features on is closed to guests by Slack itself. The current value is `workspace.settings.slack_guest_enabled` in GET /v1/auth/me.
+         * Stop Slack guests from calling agents (admin)
+         * @description Slack guests cannot use agents in this version, so the setting reads as off and `true` is refused with 422. A Slack guest (`is_restricted`) who calls an agent is refused with `guest_disabled`. The same holds on the console and for a personal key, by the Slack account the person linked: a guest uses no agent and sees no conversation or session that came from Slack. A linked account Slack cannot tell of is held to this until it can, save an admin's; `slack_account` in GET /v1/auth/me says so. Slack Connect users from other organizations are refused as well. The current value is `workspace.settings.slack_guest_enabled` in GET /v1/auth/me.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -24436,6 +24436,21 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNSUPPORTED_CAPABILITY`: This installation or the session's runtime cannot serve the request. */
+            422: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNSUPPORTED_CAPABILITY";
                         };
                     };
                 };

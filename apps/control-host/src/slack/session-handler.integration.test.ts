@@ -104,6 +104,7 @@ import {
   confirmExecutionGone,
   launchSession,
 } from "@werft-ai/db/testing/launches";
+import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -3888,7 +3889,7 @@ describe.each(ENGINES)(
       const { log, notHeld } = logged();
       await deliver(fixture, message("100.000100", { user: GUEST }));
       await deliver(fixture, message("100.000200"));
-      await drain(handler(undefined, log).handle);
+      await withGuestUseOpen(() => drain(handler(undefined, log).handle));
       expect(await heldTs(fixture)).toEqual(["100.000200"]);
       expect(notHeld()).toEqual([
         expect.objectContaining({ reason: "guest_author" }),
@@ -4128,16 +4129,37 @@ describe.each(ENGINES)(
       expect(await sharedColumn(fixture)).toEqual([true]);
     });
 
-    test("a guest's mention follows the guest setting as before", async () => {
-      const fixture = await agentInSlack("main", { rollout: "on" });
+    test("a guest's mention, in a channel, a member's thread or a DM, is refused to them alone whatever the workspace stored; a member asking in the same channel is served", async () => {
+      const fixture = await agentInSlack();
+      await db
+        .update(workspaces)
+        .set({ settings: { slack_guest_enabled: true } })
+        .where(eq(workspaces.id, fixture.workspaceId));
       slack.users.set(GUEST, { isRestricted: true });
       const { handle, notices } = handler();
-      await deliver(fixture, mention("100.000100", { user: GUEST }));
+      await deliver(fixture, mention("100.000100"));
       await drain(handle);
-      expect(await sessionsOf(fixture)).toEqual([]);
-      expect(notices.map((notice) => notice.reason)).toEqual([
-        "guest_disabled",
-      ]);
+      expect(notices).toEqual([]);
+      const served = await sessionsOf(fixture);
+      expect(served).toHaveLength(1);
+
+      const user = GUEST;
+      await deliver(fixture, mention("100.000200", { user }));
+      await deliver(
+        fixture,
+        mention("100.000300", { user, thread_ts: "100.000100" }),
+      );
+      await deliver(
+        fixture,
+        message("100.000400", { user, channel: "D0GUEST", channel_type: "im" }),
+      );
+      await drain(handle);
+      expect(await sessionsOf(fixture)).toEqual(served);
+      expect(
+        notices.map(({ reason, slackUserId }) => ({ reason, slackUserId })),
+      ).toEqual(
+        Array(3).fill({ reason: "guest_disabled", slackUserId: GUEST }),
+      );
     });
 
     test("an older answer about sharing does not undo a newer one; at the same instant a share wins", async () => {
@@ -19040,6 +19062,62 @@ describe.each(ENGINES)("`!mute` and `!unmute` on %s", (engine) => {
     expect(alone(at.view)).toEqual([
       { slackUserId: "U0STRANGER", reason: "command_mute", message: "connect" },
     ]);
+  });
+
+  test("a guest's command, in work's thread, one with no work or a DM, is answered as their mention is and does nothing; with guest use open it runs", async () => {
+    const GUEST = "U0GUEST";
+    slack.users.set(GUEST, { isRestricted: true });
+    try {
+      const fixture = await agentInSlack();
+      const at = { fixture, view: handler() };
+      await post(at, mention(ROOT));
+      const served = await sessionsOf(fixture);
+      const refused = {
+        slackUserId: GUEST,
+        reason: "guest_disabled",
+        message: "guestDisabled",
+      };
+      const commands = ["!mute", "!unmute", "!status", "!help", "!nothing"];
+      for (const [n, command] of commands.entries()) {
+        const text = `<@${BOT_USER}> ${command}`;
+        const from = at.view.notices.length;
+        await post(
+          at,
+          mention(`100.00020${n}`, say(command, { user: GUEST })),
+          mention(`100.00030${n}`, { text, user: GUEST }),
+          message(`100.00040${n}`, {
+            text: command,
+            user: GUEST,
+            channel: "D0GUEST",
+            channel_type: "im",
+          }),
+        );
+        // Told once in a thread, as for their mentions.
+        expect(alone(at.view).slice(from), command).toEqual(
+          Array(n === 0 ? 3 : 2).fill(refused),
+        );
+      }
+      expect(at.view.threadNotices).toEqual([]);
+      expect(await linkState()).toEqual({ muted: false, revision: 1 });
+      expect(await sessionsOf(fixture)).toEqual(served);
+
+      await db
+        .update(workspaces)
+        .set({ settings: { slack_guest_enabled: true } })
+        .where(eq(workspaces.id, fixture.workspaceId));
+      // A guest who linked their account.
+      slack.users.set(PERSON, { isRestricted: true });
+      await withGuestUseOpen(() =>
+        post(at, mention("100.000500", say("!mute"))),
+      );
+      expect(inThread(at.view)).toEqual([MUTED_LINE]);
+      expect(await linkState()).toEqual({ muted: true, revision: 2 });
+      const [session] = served;
+      expect(await turnsOf(session?.id)).toHaveLength(1);
+    } finally {
+      slack.users.delete(GUEST);
+      slack.users.delete(PERSON);
+    }
   });
 
   test("`!mute` in a channel thread with no work makes its topic, muted: its status says so, and a person's mention there unmutes it", async () => {

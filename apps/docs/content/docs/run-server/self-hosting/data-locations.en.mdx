@@ -33,6 +33,8 @@ Werft aims to keep no credential values and no values of files covered by `.giti
 | D18 | Traces | External collector, when export is on | Bodies are included by default (`full` of `trace_content_mode`). Only known secret shapes are masked | Collector settings. Export is off by default |
 | D19 | Google profile photo (PNG, JPEG, or WebP, one per person, up to `256` KiB) | PostgreSQL `user_photos` | The photo as is | When that Google account is unlinked, or at the next sign-in after the photo is removed at Google. Disabling the member or turning the provider off does not delete it |
 
+After a Slack app is deleted or a Slack account is disconnected, an account confirmed as a guest's, or as belonging to another company, keeps its Slack account ID and that classification in PostgreSQL. Without it the person would be treated as a member, not as a [guest](/integrations/slack#guest-use). Once an account linked again is confirmed as a member's, deleting the app removes it too.
+
 Backups of the database and the bucket contain all of the above; how long backups are kept and who reads them is decided outside Werft.
 
 ## Who can read it [#readers]

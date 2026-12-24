@@ -47,6 +47,12 @@ import {
   followUpTurn,
   followUpWorld,
 } from "../testing/follow-ups.ts";
+import {
+  allowGuests,
+  linkSlackAccount,
+  withGuestUseOpen,
+} from "../testing/linked-slack.ts";
+import { idOf, person } from "../testing/people.ts";
 import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import {
   endUnstartedAgentTurns,
@@ -519,6 +525,59 @@ describe("waking a due follow-up", () => {
     });
     expect((await wake(open, { asker: null })).outcome).toBe("issued");
   });
+
+  test("one a guest set, or asked for first, is dropped, its row kept; a member's in the same channel wakes, and with guest use open so does a guest's", async () => {
+    await allowGuests(db, world.workspaceId, true);
+    let threads = 0;
+    const askedBy = async (
+      kind: "guest" | "member",
+      by: "arming turn" | "first asker" | "first asker, not linked",
+    ) => {
+      threads += 1;
+      const followUp = await due({
+        topic: await followUpThread(db, world, `1700000001.00000${threads}`),
+      });
+      if (by === "arming turn") {
+        await client.query(
+          `UPDATE conversation_turns SET slack_subject = $2::jsonb
+           WHERE id = (SELECT armed_turn_id FROM conversation_follow_ups
+             WHERE id = $1)`,
+          [
+            followUp.id,
+            JSON.stringify({ subject: { surface: { slack_user_kind: kind } } }),
+          ],
+        );
+      } else {
+        const userId = idOf(await person(db, world.workspaceId, "member"));
+        await linkSlackAccount(db, { ...world, userId, kind });
+        await client.query(
+          by === "first asker"
+            ? `UPDATE conversation_follow_ups
+               SET asked_by_kind = 'user', asked_by_id = $2 WHERE id = $1`
+            : `UPDATE conversation_follow_ups
+               SET asked_by_kind = 'slack_user', asked_by_id = la.external_user_id
+               FROM linked_accounts la
+               WHERE conversation_follow_ups.id = $1 AND la.user_id = $2::uuid`,
+          [followUp.id, userId],
+        );
+      }
+      return followUp;
+    };
+    for (const by of [
+      "arming turn",
+      "first asker",
+      "first asker, not linked",
+    ] as const) {
+      const guests = await askedBy("guest", by);
+      expect(await wake(guests), by).toEqual(dropped("channel_unreachable"));
+      expect(await rowOf(guests.id)).toEqual(droppedRow("channel_unreachable"));
+      expect((await wake(await askedBy("member", by))).outcome).toBe("issued");
+      const letIn = await askedBy("guest", by);
+      expect((await withGuestUseOpen(() => wake(letIn))).outcome).toBe(
+        "issued",
+      );
+    }
+  }, 60_000);
 
   test.each(["shadow", "off"])(
     "a conversation rollout of %s drops it: conversation_off",
