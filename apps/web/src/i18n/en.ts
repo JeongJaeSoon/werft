@@ -261,7 +261,7 @@ export const slackEn = {
   "slack.report.notify_only": "Notifications only",
   "slack.report.progress": "One progress message",
   "slack.report.per_step": "A new post per step",
-  "slack.report.default": "Default (now: {mode})",
+  "slack.report.default": "Default: {mode}",
   "slack.report.defaultPlain": "Default",
   "slack.reportOf": "Reports in {channel}",
   "slack.reportSaved":
@@ -280,6 +280,8 @@ export const slackEn = {
     "The agent's account can't be turned on in a channel with a guest or someone from another organization in it.",
   "slack.agentAccount.guestUnknown":
     "Slack didn't say whether a guest or someone from another organization is in this channel, so it wasn't turned on. Try again shortly.",
+  "slack.agentAccount.pausedShort": "Paused",
+  "slack.agentAccount.pausedOf": "Paused: see why in {channel}",
   "slack.agentAccount.paused":
     "Paused: a guest or someone from another organization joined",
   "slack.agentAccount.pausedAt":

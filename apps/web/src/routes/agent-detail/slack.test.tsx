@@ -843,6 +843,28 @@ describe("Slack management", () => {
       api.calls
         .filter((call) => call.method === "PUT")
         .map((call) => call.body as Record<string, unknown>);
+    const PAUSE = { name: "멈춤: 채널 ID: C123에서 멈춘 까닭 보기" };
+    // The row says it in a word; the reason, the time and what ends it open.
+    const readsPause = async (
+      user: Awaited<ReturnType<typeof setupUser>>,
+      list: HTMLElement,
+    ) => {
+      const pause = await within(list).findByRole("button", PAUSE);
+      expect(pause.textContent).toBe("멈춤");
+      expect(document.body.textContent).not.toContain("다른 조직 사람이 모두");
+      await user.click(pause);
+      const note = await screen.findByRole("dialog");
+      expect(
+        within(note).getByText("멈춤: 게스트나 다른 조직 사람이 들어왔습니다"),
+      ).toBeDefined();
+      expect(
+        within(note).getByText(
+          /^.+부터 멈춤\. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다$/,
+        ),
+      ).toBeDefined();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
 
     test("an admin turns it on and off per channel, and each save names it", async () => {
       let row: typeof BINDING = {
@@ -867,9 +889,7 @@ describe("Slack management", () => {
         name: "채널 ID: C123에서 에이전트 계정 사용",
       });
       expect(account.getAttribute("aria-checked")).toBe("false");
-      expect(list.textContent).not.toContain(
-        "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
-      );
+      expect(within(list).queryByRole("button", PAUSE)).toBeNull();
       await user.click(account);
       await waitFor(() =>
         expect(account.getAttribute("aria-checked")).toBe("true"),
@@ -914,14 +934,7 @@ describe("Slack management", () => {
       });
       const user = await setupUser();
       const list = await screen.findByRole("table", { name: "채널" });
-      await within(list).findByText(
-        "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
-      );
-      expect(
-        within(list).getByText(
-          /^.+부터 멈춤\. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다$/,
-        ),
-      ).toBeDefined();
+      await readsPause(user, list);
       // The stored switch stays on: the pause is the channel's state.
       expect(
         within(list)
@@ -934,9 +947,7 @@ describe("Slack management", () => {
         }),
       );
       await waitFor(() =>
-        expect(list.textContent).not.toContain(
-          "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
-        ),
+        expect(within(list).queryByRole("button", PAUSE)).toBeNull(),
       );
       expect(
         within(list).queryByRole("button", {
@@ -994,9 +1005,7 @@ describe("Slack management", () => {
           .getAttribute("aria-invalid"),
       ).toBe("false");
       expect(
-        within(list).getAllByText(
-          "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
-        ),
+        within(list).getAllByRole("button", { name: /에서 멈춘 까닭 보기$/ }),
       ).toHaveLength(2);
       expect(document.body.textContent).not.toContain("internal message");
 
@@ -1032,14 +1041,7 @@ describe("Slack management", () => {
         [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [PAUSED] }),
       });
       const list = await screen.findByRole("table", { name: "채널" });
-      await within(list).findByText(
-        "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
-      );
-      expect(
-        within(list).getByText(
-          /^.+부터 멈춤\. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다$/,
-        ),
-      ).toBeDefined();
+      await readsPause(await setupUser(), list);
       // In use, and the agent's account.
       expect(within(list).getAllByText("켜짐")).toHaveLength(2);
       expect(within(list).queryAllByRole("switch")).toHaveLength(0);

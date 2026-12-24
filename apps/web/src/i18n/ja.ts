@@ -279,6 +279,8 @@ export const slackJa = {
     "ゲストや他の組織の人がいるチャンネルでは、エージェントのアカウントをオンにできません。",
   "slack.agentAccount.guestUnknown":
     "Slack でこのチャンネルにゲストや他の組織の人がいるか確認できなかったため、オンにしませんでした。しばらくしてからもう一度お試しください。",
+  "slack.agentAccount.pausedShort": "停止中",
+  "slack.agentAccount.pausedOf": "停止中: {channel} で停止した理由を見る",
   "slack.agentAccount.paused": "停止中: ゲストか他の組織の人が参加しました",
   "slack.agentAccount.pausedAt":
     "{at} から停止中。ゲストと他の組織の人が全員いなくなると再びオンにできます",
