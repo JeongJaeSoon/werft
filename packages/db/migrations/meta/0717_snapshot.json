@@ -1,5 +1,5 @@
 {
-  "id": "a5bc7af2-54ae-4b66-baac-061f19e0e48f",
+  "id": "d79e2066-caf0-42ed-a1b6-90084ad25e76",
   "prevId": "c532096f-c871-40a9-98e0-c7f969be5abe",
   "version": "7",
   "dialect": "postgresql",
@@ -10650,15 +10650,15 @@
           "primaryKey": false,
           "notNull": false
         },
-        "hidden_at": {
-          "name": "hidden_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
         "hider_saw": {
           "name": "hider_saw",
           "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "hidden_at": {
+          "name": "hidden_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },

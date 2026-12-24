@@ -92,6 +92,8 @@ import {
   completeWorkspaceMcpOAuthRequestSchema,
   consoleEventSchema,
   conversationAuditReadResponseSchema,
+  conversationHidingQuerySchema,
+  conversationHidingResponseSchema,
   conversationRuntimeTokenParamsSchema,
   conversationRuntimeTokensSchema,
   conversationTurnParamsSchema,
@@ -193,6 +195,9 @@ import {
   githubWebhookSettingsSchema,
   githubWorkflowRunSchema,
   healthResponseSchema,
+  hiddenConversationParamsSchema,
+  hiddenConversationSchema,
+  hideConversationRequestSchema,
   INSTALLATION_CONFIG,
   INSTALLATION_CONFIG_KEYS,
   imagePackageListSchema,
@@ -235,6 +240,7 @@ import {
   listAuditEventsResponseSchema,
   listAuditTargetsResponseSchema,
   listConnectionOptionsResponseSchema,
+  listConversationHideRequestsResponseSchema,
   listConversationTurnsQuerySchema,
   listConversationTurnsResponseSchema,
   listDepartedRequesterSessionsResponseSchema,
@@ -251,6 +257,8 @@ import {
   listFrozenSessionsResponseSchema,
   listGitHubAppsResponseSchema,
   listGitHubRepositoriesResponseSchema,
+  listHiddenConversationsQuerySchema,
+  listHiddenConversationsResponseSchema,
   listInvitesResponseSchema,
   listLaunchRecordsQuerySchema,
   listLaunchRecordsResponseSchema,
@@ -345,6 +353,8 @@ import {
   postSessionAnswerResponseSchema,
   postSessionMessageRequestSchema,
   postSessionMessageResponseSchema,
+  previewConversationHidingQuerySchema,
+  previewConversationHidingResponseSchema,
   previewRoutineRequestSchema,
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
@@ -429,6 +439,8 @@ import {
   rejudgeSessionResponseSchema,
   removeSkillRepositoryResponseSchema,
   requestBodyInvalidDetailsSchema,
+  requestConversationHidingRequestSchema,
+  requestConversationHidingResponseSchema,
   rerunWorkflowRequestSchema,
   rerunWorkflowResponseSchema,
   resendDmMirrorResponseSchema,
@@ -685,6 +697,9 @@ const requestComponents = {
   ListMembersQuery: listMembersQuerySchema,
   MemberPhotoQuery: memberPhotoQuerySchema,
   ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
+  PreviewConversationHidingQuery: previewConversationHidingQuerySchema,
+  ListHiddenConversationsQuery: listHiddenConversationsQuerySchema,
+  ConversationHidingQuery: conversationHidingQuerySchema,
   AuditTargetsQuery: auditTargetsQuerySchema,
   CountSessionsQuery: countSessionsQuerySchema,
   TimelineQuery: timelineQuerySchema,
@@ -863,6 +878,15 @@ const responseComponents = {
   ListAuditTargetsResponse: listAuditTargetsResponseSchema,
   ListSessionCleanupsResponse: listSessionCleanupsResponseSchema,
   RestoreSessionCleanupResponse: restoreSessionCleanupResponseSchema,
+  PreviewConversationHidingResponse: previewConversationHidingResponseSchema,
+  HideConversationRequest: hideConversationRequestSchema,
+  HiddenConversation: hiddenConversationSchema,
+  ListHiddenConversationsResponse: listHiddenConversationsResponseSchema,
+  ListConversationHideRequestsResponse:
+    listConversationHideRequestsResponseSchema,
+  ConversationHidingResponse: conversationHidingResponseSchema,
+  RequestConversationHidingRequest: requestConversationHidingRequestSchema,
+  RequestConversationHidingResponse: requestConversationHidingResponseSchema,
   AdminRevokeSessionExecutionResponse:
     adminRevokeSessionExecutionResponseSchema,
   AdminRestoreSessionExecutionResponse:
@@ -1547,6 +1571,19 @@ const EXAMPLE_GITHUB_CONNECTION = {
 };
 const EXAMPLE_USER_ID = "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35";
 const EXAMPLE_AGENT_ID = "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d";
+const EXAMPLE_HIDDEN_CONVERSATION = {
+  id: "a2c4e6f8-0b1d-4f3a-9c5e-7d8b9a0c1e2f",
+  state: "hidden",
+  reason: "sensitive",
+  hidden_at: "2026-12-24T10:00:00Z",
+  hidden_by_user_id: EXAMPLE_USER_ID,
+  delete_reason: null,
+  delete_after: null,
+  deleted_at: null,
+  name_id: EXAMPLE_SESSION_ID,
+  restorable: false,
+  conversation: null,
+};
 const EXAMPLE_ROUTINE = {
   id: "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
   agent_id: EXAMPLE_AGENT_ID,
@@ -5627,6 +5664,196 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [401, 403, 404, 409, 503],
     errorCodes: { 409: ["REQUEST_STALE"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/admin/conversation-hiding-preview",
+    operationId: "previewConversationHiding",
+    tag: "Admin",
+    summary: "What hiding a conversation would take with it",
+    description:
+      "Admins, signed in. `conversation` names one: the id of a session of it or of its topic, the console address of the session, a link to a Slack message in it, or the first eight characters of a session's id. A conversation the caller may see answers with its place, its sessions and the copies made from them, and what stays elsewhere; the primary owner gets this for every conversation, without the titles they may not see. One the caller may not see answers `conversation: null` to a whole id or link, and `404` to eight characters, as one that is not there does. `state: hidden` is a conversation already in the caller's list. It changes nothing.",
+    auth: "session",
+    query: "PreviewConversationHidingQuery",
+    success: {
+      status: 200,
+      schema: "PreviewConversationHidingResponse",
+      description: "The conversation as the caller may know it.",
+      example: { state: "shown", conversation: null },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/admin/hidden-conversations",
+    operationId: "hideConversation",
+    tag: "Admin",
+    summary: "Hide a conversation with its sessions",
+    description:
+      "Admins, signed in. Takes `conversation`, named as in `GET /v1/admin/conversation-hiding-preview`, with a `reason`, or `hide_request_id` for one a person asked to hide. The conversation is one Slack thread, one DM topic or one session no thread holds, with every agent's part in it and every session opened from it. What runs in them stops, and what waits for an answer is cancelled. From then on no list, page, search, API or agent shows it; its data stays on the server. Copies of its sessions are hidden too, but for those in `keep_session_ids`; one there that the caller may not see is hidden all the same, and the answer does not say so. Writes a `hide_conversation` receipt with ids, times and the reason. `409 REQUEST_STALE` (`already_hidden`) for one in the caller's list already; `404` for one that is not there, or that another admin hid and the caller may not see.",
+    auth: "session",
+    body: "HideConversationRequest",
+    requestExample: {
+      conversation: EXAMPLE_SESSION_ID,
+      reason: "sensitive",
+      keep_session_ids: [],
+    },
+    success: {
+      status: 201,
+      schema: "HiddenConversation",
+      description: "The hidden conversation, as the caller's list shows it.",
+      example: EXAMPLE_HIDDEN_CONVERSATION,
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REQUEST_STALE"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/admin/hidden-conversations",
+    operationId: "listHiddenConversations",
+    tag: "Admin",
+    summary: "The hidden conversations, last hidden first",
+    description:
+      "Admins, signed in. The primary owner gets every one. Another admin gets those they may see, and those they hid without seeing: the latter with `conversation: null`, by id and time alone. A hidden conversation the caller may not know of is not in the list and nothing says so. `restorable` is true where the caller may bring it back.",
+    auth: "session",
+    query: "ListHiddenConversationsQuery",
+    success: {
+      status: 200,
+      schema: "ListHiddenConversationsResponse",
+      description: "One page of the list.",
+      example: { items: [EXAMPLE_HIDDEN_CONVERSATION], next_cursor: null },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/admin/hidden-conversations/{id}",
+    operationId: "getHiddenConversation",
+    tag: "Admin",
+    summary: "One hidden conversation",
+    description:
+      "Admins, signed in. As one row of `GET /v1/admin/hidden-conversations`; `404` for one not in the caller's list.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "HiddenConversation",
+      description: "The hidden conversation.",
+      example: EXAMPLE_HIDDEN_CONVERSATION,
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/admin/hidden-conversations/{id}/restore",
+    operationId: "restoreHiddenConversation",
+    tag: "Admin",
+    summary: "Bring a hidden conversation back",
+    description:
+      "Admins, signed in: the primary owner for any conversation, another admin for one they may see now (`403` with `details.reason_code` `primary_owner_only` for one they hid without seeing). It shows again to whoever may see it now, with the share it had, and its agents read it again. A session hidden with another conversation as well stays hidden, and nothing that was stopped starts by itself. Writes a `restore_conversation` receipt. `409 REQUEST_STALE` (`wrong_state`) for one to be deleted.",
+    auth: "session",
+    success: { status: 204, description: "The conversation is back." },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REQUEST_STALE"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/admin/conversation-hide-requests",
+    operationId: "listConversationHideRequests",
+    tag: "Admin",
+    summary: "The people who asked to have a conversation of theirs hidden",
+    description:
+      "Admins, signed in. The requests that wait, oldest first: who asked, when and the reason they chose. Which conversation it is, its kind and its place are not in it.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListConversationHideRequestsResponse",
+      description: "The requests that wait.",
+      example: {
+        items: [
+          {
+            id: "b7d0c2f4-1e3a-4c5b-8d6e-9f0a1b2c3d4e",
+            requested_by_user_id: EXAMPLE_USER_ID,
+            requested_at: "2026-12-24T09:00:00Z",
+            reason: "sensitive",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/admin/conversation-hide-requests/{id}/refuse",
+    operationId: "refuseConversationHideRequest",
+    tag: "Admin",
+    summary: "Turn down a request to hide a conversation",
+    description:
+      "Admins, signed in. The conversation stays as it is and its person may ask again. Writes a `refuse_hide_request` receipt. `404` when the request no longer waits.",
+    auth: "session",
+    success: { status: 204, description: "The request no longer waits." },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/conversation-hiding",
+    operationId: "getConversationHiding",
+    tag: "Sessions",
+    summary: "Whether a conversation of the caller's is hidden, or asked to be",
+    description:
+      "Every member, signed in. `conversation_id` is the id of a session or of a DM topic. `may_request` is true for the person who started the conversation while it is not hidden. `hidden` answers those who could see it: when it was hidden, when they asked for it if they did, and whom to ask to bring it back. For any other id, one that does not exist included, all three are false or null.",
+    auth: "session",
+    query: "ConversationHidingQuery",
+    success: {
+      status: 200,
+      schema: "ConversationHidingResponse",
+      description: "What the caller may know of its hiding.",
+      example: { may_request: true, request: null, hidden: null },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/conversation-hide-requests",
+    operationId: "requestConversationHiding",
+    tag: "Sessions",
+    summary: "Ask the admins to hide a conversation of the caller's",
+    description:
+      "The person who started the conversation, signed in, with a reason if they choose one. It goes on as it is until an admin hides it. One request waits for a conversation at a time: asking again answers with the one that waits. `404` for a conversation the caller did not start, or one hidden already.",
+    auth: "session",
+    body: "RequestConversationHidingRequest",
+    requestExample: {
+      conversation_id: EXAMPLE_SESSION_ID,
+      reason: "sensitive",
+    },
+    success: {
+      status: 201,
+      schema: "RequestConversationHidingResponse",
+      description: "The request that waits.",
+      example: {
+        request: {
+          id: "b7d0c2f4-1e3a-4c5b-8d6e-9f0a1b2c3d4e",
+          requested_at: "2026-12-24T09:00:00Z",
+        },
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/conversation-hide-requests/{id}",
+    operationId: "withdrawConversationHideRequest",
+    tag: "Sessions",
+    summary: "Take back a request to hide a conversation",
+    description:
+      "The person who asked, signed in. `404` when it no longer waits, or is another's.",
+    auth: "session",
+    success: { status: 204, description: "The request no longer waits." },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -14785,6 +15012,10 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/receipts/{id}") return receiptIdParamsSchema;
   if (path.startsWith("/v1/admin/session-cleanups/"))
     return restoreSessionCleanupParamsSchema;
+  if (path.includes("/hidden-conversations/{id}"))
+    return hiddenConversationParamsSchema;
+  if (path.includes("/conversation-hide-requests/{id}"))
+    return hiddenConversationParamsSchema;
   if (path.startsWith("/v1/agents/{id}/admins/")) return agentAdminParamsSchema;
   if (path.includes("{binding_id}")) return slackBindingParamsSchema;
   if (

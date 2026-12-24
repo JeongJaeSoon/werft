@@ -1,4 +1,9 @@
 import { createHash } from "node:crypto";
+import {
+  CONVERSATION_DELETE_REASON_VALUES,
+  HIDDEN_CONVERSATION_REASON_VALUES,
+  HIDDEN_SESSION_RELATION_VALUES,
+} from "@werft-ai/contracts";
 import { z } from "zod";
 
 /**
@@ -96,6 +101,45 @@ const installPurge = z.strictObject({
 export type SurfaceInstallPurgeRecord = z.infer<typeof installPurge>;
 
 /**
+ * An admin hid a conversation at `at`, or its deletion for good began then:
+ * where it is, and the sessions that went with it.
+ */
+const conversationWithdrawal = z.strictObject({
+  ...dated,
+  kind: z.enum(["conversation_hidden", "conversation_deleted"]),
+  hidden_id: z.guid(),
+  reason: z.enum(HIDDEN_CONVERSATION_REASON_VALUES),
+  /** Why it is deleted; null while it is hidden alone. */
+  delete_reason: z.enum(CONVERSATION_DELETE_REASON_VALUES).nullable(),
+  session_id: z.guid().nullable(),
+  topic_id: z.guid().nullable(),
+  thread: z
+    .strictObject({
+      team_id: z.string().min(1),
+      channel_id: z.string().min(1),
+      thread_ts: z.string().min(1),
+    })
+    .nullable(),
+  sessions: z.array(
+    z.strictObject({
+      session_id: z.guid(),
+      relation: z.enum(HIDDEN_SESSION_RELATION_VALUES),
+    }),
+  ),
+});
+export type ConversationWithdrawalRecord = z.infer<
+  typeof conversationWithdrawal
+>;
+
+/** A hidden conversation was brought back at `at`. */
+const conversationReturn = z.strictObject({
+  ...dated,
+  kind: z.literal("conversation_restored"),
+  hidden_id: z.guid(),
+});
+export type ConversationReturnRecord = z.infer<typeof conversationReturn>;
+
+/**
  * One transaction's deletions. It names ids and times alone, no title, path,
  * text, hash of a text or person: it outlives what was deleted.
  */
@@ -106,6 +150,8 @@ const deletionRecordSchema = z.discriminatedUnion("kind", [
   conversationRecordsDeletion,
   installRemoval,
   installPurge,
+  conversationWithdrawal,
+  conversationReturn,
 ]);
 export type DeletionRecord = z.infer<typeof deletionRecordSchema>;
 
@@ -123,6 +169,10 @@ const KEY_FOLDERS = {
   conversation_records_deleted: "conversation",
   slack_install_removed: "slack-install",
   slack_install_purged: "slack-install",
+  // One folder, so the three are applied in the order they were made.
+  conversation_hidden: "hidden-conversation",
+  conversation_restored: "hidden-conversation",
+  conversation_deleted: "hidden-conversation",
 } as const satisfies Record<DeletionRecord["kind"], string>;
 
 /**

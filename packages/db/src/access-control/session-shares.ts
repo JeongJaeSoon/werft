@@ -833,6 +833,22 @@ export function createPostgresSessionShareStore(
       return sessionCleanedUpAt(db, ownerId, sessionId.toLowerCase());
     },
 
+    async hiddenByAdmin(ownerId, sessionId) {
+      if (!UUID.test(sessionId)) return false;
+      const [row] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.id, sessionId.toLowerCase()),
+            eq(sessions.ownerId, ownerId),
+            sessionHiddenByAdmin(sessions.id),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
+    },
+
     async frozen(ownerId, sessionId) {
       if (!UUID.test(sessionId)) return false;
       const [row] = await db

@@ -4,6 +4,7 @@ export { createPostgresWaitListStore } from "./wait-list.ts";
 export {
   armWait,
   cancelWait,
+  cancelWaitsOf,
   getWait,
   listOpenWaitsOfPlace,
   moveWait,

@@ -195,7 +195,7 @@ export async function stopChannelWork(
  * so each turn it cut is answered in its threads as any turn a stop of one
  * session ends, on the same way and in the same words.
  */
-const agentSessionStopParts: SessionStopParticipation = {
+export const agentSessionStopParts: SessionStopParticipation = {
   turnsCut: async () => {},
   queuedInputCancelled: touchSlackThreadStatus,
   // Read on use: the notices module reaches this one through the sessions
@@ -284,18 +284,23 @@ export async function cancelWorkspacePosts(
   return cancelPostsOf(tx, sql`workspace_id = ${workspaceId}::uuid`);
 }
 
-async function cancelPostsOf(tx: Database, covered: SQL): Promise<number> {
+/** Each post `covered` (over `slack_outbox`) names, for `why` if not a stop. */
+export async function cancelPostsOf(
+  tx: Database,
+  covered: SQL,
+  why: string = EMERGENCY_STOPPED,
+): Promise<number> {
   const cancelled = rowsOf<{ input_id: string | null }>(
     await tx.execute(sql`
       UPDATE slack_outbox
-      SET status = 'failed', error_code = ${EMERGENCY_STOPPED},
+      SET status = 'failed', error_code = ${why},
         claim_token = NULL, lease_expires_at = NULL
       WHERE ${covered}
         AND status = 'pending'
       RETURNING input_id::text AS input_id`),
   );
   await tx.execute(sql`
-    UPDATE slack_outbox SET error_code = ${EMERGENCY_STOPPED}
+    UPDATE slack_outbox SET error_code = ${why}
     WHERE ${covered} AND status = 'sending'`);
   for (const inputId of [
     ...new Set(

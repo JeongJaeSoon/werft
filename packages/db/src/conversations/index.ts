@@ -14,6 +14,7 @@ export {
   endWaitingDmTries,
   stopAgentConversationTurns,
   stopChannelConversationTurns,
+  stopTopicConversationTurns,
   stopWorkspaceConversationTurns,
 } from "./channel-turn-stops.ts";
 export {
@@ -91,16 +92,24 @@ export {
   postEngaged,
 } from "./engagements.ts";
 export {
+  cancelFollowUpsOfTopics,
   dropFollowUpsOfAgent,
   dropFollowUpsOfSource,
   followUpSourceOfTurn,
 } from "./follow-up-wake.ts";
 export { createPostgresFollowUpStore } from "./follow-ups.ts";
 export {
+  deleteHiddenConversation,
+  insertHiddenConversation,
+  insertHideRequest,
+  settleHideRequests,
+} from "./hidden-conversation-rows.ts";
+export {
   hiddenExchanges,
   judgmentHidden,
   lockedThreadHiding,
   lockedTopicHidden,
+  lockThreadHiding,
   threadHidden,
   threadHidingOf,
 } from "./hidden-conversations.ts";

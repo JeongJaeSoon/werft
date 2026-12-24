@@ -492,6 +492,7 @@ describe("role table", () => {
       "audit_slack_text.manage",
       "login_method.manage",
       "session_cleanup.manage",
+      "conversation.delete",
       "primary_owner.transfer",
     ] as const) {
       const decide = async (primaryOwner: boolean) =>

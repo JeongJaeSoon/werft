@@ -32,6 +32,7 @@ import {
   sessionForks,
   sessions,
 } from "../schema.ts";
+import { sessionHidingOf } from "./admin-hidden.ts";
 import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { earlierConfigs } from "./legacy-configs.ts";
@@ -44,6 +45,17 @@ const WAITING_ON_COPY: SessionForkStatus[] = ["requested", "copying"];
 // As a finalize writes them: one statement for a manifest's whole list would
 // pass PostgreSQL's 65,535 bind parameters.
 const OUTPUT_ROWS_PER_INSERT = 5_000;
+
+/** What a fork that opens no session is left with. */
+const FAILED = {
+  status: "failed" as const,
+  // The copies are found by the fork's prefix, not by this.
+  copied: null,
+  settledAt: DB_NOW,
+  updatedAt: DB_NOW,
+  firstInput: null,
+  origin: null,
+};
 
 type ForkRow = typeof sessionForks.$inferSelect;
 
@@ -121,7 +133,12 @@ export function createPostgresSessionForks(
           )
           .limit(1)
           .for("share");
-        if (source === undefined) return { outcome: "not_found" };
+        if (
+          source === undefined ||
+          (await sessionHidingOf(tx, source.id)) !== null
+        ) {
+          return { outcome: "not_found" };
+        }
         const refused = await writer.refusal(source);
         if (refused !== null) return { outcome: refused };
         if (await agentIsDeleted(tx, source.agentReleaseId)) {
@@ -176,16 +193,7 @@ export function createPostgresSessionForks(
     async refuseOpen(asker, forkId, reason) {
       await db
         .update(sessionForks)
-        .set({
-          status: "failed",
-          failureReason: reason,
-          // The copies are found by the fork's prefix, not by this.
-          copied: null,
-          settledAt: DB_NOW,
-          updatedAt: DB_NOW,
-          firstInput: null,
-          origin: null,
-        })
+        .set({ ...FAILED, failureReason: reason })
         .where(and(forkOf(asker, forkId), eq(sessionForks.status, "copied")));
     },
 
@@ -280,6 +288,25 @@ export function createPostgresSessionForks(
         );
     },
   };
+}
+
+/**
+ * Ends the forks of the sessions that no session was opened from yet: an
+ * admin hid the sessions, whose rows the caller holds.
+ */
+export async function failForksOf(
+  tx: Database,
+  sessionIds: readonly string[],
+): Promise<void> {
+  await tx
+    .update(sessionForks)
+    .set({ ...FAILED, failureReason: "open_refused" })
+    .where(
+      and(
+        inArray(sessionForks.sourceSessionId, [...sessionIds]),
+        inArray(sessionForks.status, [...WAITING_ON_COPY, "copied"]),
+      ),
+    );
 }
 
 /** A fork an acceptance may open: copied, and locked until it commits. */

@@ -389,6 +389,30 @@ export async function dropOpenEvent(
   await events.settle(workspaceId, open.id, { state: "dropped", reason, now });
 }
 
+/**
+ * Takes back every open wait of the sessions and topics, as a person does:
+ * an admin hid them, and bringing them back starts none again.
+ */
+export async function cancelWaitsOf(
+  tx: Database,
+  workspaceId: WorkspaceId,
+  of: { sessionIds: readonly string[]; topicIds: readonly string[] },
+  now: Date,
+): Promise<void> {
+  const open = rowsOf<{ id: WaitId }>(
+    await tx.execute(sql`
+      SELECT id FROM agent_waits
+      WHERE workspace_id = ${workspaceId}::uuid AND state <> 'ended'
+        AND (session_id = ANY(${`{${of.sessionIds.join(",")}}`}::uuid[])
+          OR topic_id = ANY(${`{${of.topicIds.join(",")}}`}::uuid[]))
+      ORDER BY created_at, id`),
+  );
+  for (const { id } of open) {
+    await dropOpenEvent(tx, workspaceId, id, "target_ended", now);
+    await cancelWait(tx, workspaceId, id, "person", now);
+  }
+}
+
 /** Takes a wait back: the agent that armed it, or a person, ends it. */
 export const cancelWait = (
   db: Database,

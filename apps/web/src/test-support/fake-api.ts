@@ -248,6 +248,7 @@ const MEMBER_PERMISSIONS: AuthMeResponse["permissions"] = [
   "api_key.manage_own",
   "account.link",
   "agent.create",
+  "conversation.hide_request",
 ];
 const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   ...MEMBER_PERMISSIONS,

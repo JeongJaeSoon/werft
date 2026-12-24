@@ -838,6 +838,7 @@ const conversationConsole = conversationConsoleRoutes({
   catalog,
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
   stoppedWaits,
+  deletionRecords,
 });
 const agentSettings = agentSettingRoutes({
   db,

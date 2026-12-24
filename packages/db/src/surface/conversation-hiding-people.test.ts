@@ -1,0 +1,183 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import {
+  type Caller,
+  createAuthorizationPolicy,
+  createConversationHidingService,
+  requirePermitted,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
+import { createPostgresDecisionLog } from "../access-control/authz-decisions.ts";
+import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
+import { createPostgresSessionShareStore } from "../access-control/session-shares.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import {
+  type HidingWorld,
+  hidingDm,
+  hidingThread,
+  hidingWorld,
+} from "../testing/hiding.ts";
+import { idOf, person } from "../testing/people.ts";
+import { createPostgresConversationHiding } from "./conversation-hiding.ts";
+
+// Who may do what to a hidden conversation, asked of the service over the
+// policy as the control host composes it.
+
+let db: Database;
+let world: HidingWorld;
+let authorization: ReturnType<typeof createAuthorizationPolicy>;
+let service: ReturnType<typeof createConversationHidingService>;
+let threads = 0;
+
+beforeAll(async () => {
+  db = drizzle({ client: await migratedPGlite(), schema }) as Database;
+  world = await hidingWorld(db);
+  authorization = createAuthorizationPolicy({
+    identity: createDatabaseIdentityReader(db),
+    agents: createDatabaseAgentAuthority(db),
+    sessions: createPostgresSessionShareStore(db),
+    decisions: createPostgresDecisionLog(db),
+  });
+  service = createConversationHidingService({
+    authorization,
+    store: createPostgresConversationHiding(db, "disabled"),
+  });
+});
+
+/** "ok", or the refusal's reason, else its code. */
+const answer = (work: Promise<unknown>) =>
+  work.then(
+    () => "ok",
+    (error: unknown) => {
+      if (!(error instanceof SessionServiceError)) throw error;
+      const details = error.details as { reason_code?: string } | null;
+      return details?.reason_code ?? error.code;
+    },
+  );
+
+const newThread = () => hidingThread(db, world, `${1700010000 + ++threads}.0`);
+
+/**
+ * What the person may do to a conversation: ask to hide it, hide it, find it
+ * in the list once hidden, and bring it back.
+ */
+async function may(who: Caller, sessionId: string) {
+  const asks = await answer(
+    service.request(who, { conversation_id: sessionId, reason: null }),
+  );
+  const hide = (caller: Caller) =>
+    service.hide(caller, {
+      conversation: sessionId,
+      reason: "sensitive",
+      keep_session_ids: [],
+    });
+  const hides = await answer(hide(who));
+  if (hides !== "ok") await hide(world.primaryOwner);
+  const { items } = await service.list(world.primaryOwner, { limit: 1 });
+  const hiddenId = items[0]?.id ?? "";
+  const listed = await service.list(who, { limit: 1 }).then(
+    ({ items: [row] }) =>
+      row?.id !== hiddenId
+        ? "not there"
+        : row.conversation === null
+          ? "id alone"
+          : "whole",
+    () => "refused",
+  );
+  return [asks, hides, listed, await answer(service.restore(who, hiddenId))];
+}
+
+describe("the permission table", () => {
+  const PEOPLE = {
+    "the primary owner": async () => world.primaryOwner,
+    "an admin": async () => world.admin,
+    "the agent's admin": async () => {
+      const lead = await person(db, world.workspaceId, "member");
+      await joinFixtureTeam(db, world.workspaceId, idOf(lead));
+      return lead;
+    },
+    "who started it": async () => world.member,
+    "another member": () => person(db, world.workspaceId, "member"),
+  };
+
+  test.each([
+    ["the primary owner", ["NOT_FOUND", "ok", "whole", "ok"]],
+    ["an admin", ["NOT_FOUND", "ok", "whole", "ok"]],
+    ["the agent's admin", ["NOT_FOUND", "role", "refused", "role"]],
+    ["who started it", ["ok", "role", "refused", "role"]],
+    ["another member", ["NOT_FOUND", "role", "refused", "role"]],
+  ] as const)("a thread everyone sees, %s", async (who, expected) => {
+    const { sessionId } = await newThread();
+    expect(await may(await PEOPLE[who](), sessionId)).toEqual([...expected]);
+  });
+
+  test.each([
+    ["the primary owner", ["NOT_FOUND", "ok", "whole", "ok"]],
+    ["an admin", ["NOT_FOUND", "ok", "id alone", "primary_owner_only"]],
+    ["the agent's admin", ["NOT_FOUND", "role", "refused", "role"]],
+    ["who started it", ["ok", "role", "refused", "role"]],
+    ["another member", ["NOT_FOUND", "role", "refused", "role"]],
+  ] as const)("another's DM, %s", async (who, expected) => {
+    const { sessionId } = await hidingDm(db, world);
+    expect(await may(await PEOPLE[who](), sessionId)).toEqual([...expected]);
+  });
+});
+
+describe("a session of a hidden conversation", () => {
+  const read = (caller: Caller, sessionId: string) =>
+    answer(
+      requirePermitted(authorization, caller, "session.read", {
+        kind: "session",
+        id: sessionId,
+      }),
+    );
+  const audit = (caller: Caller, sessionId: string) =>
+    answer(
+      requirePermitted(
+        authorization,
+        {
+          ...caller,
+          subject: {
+            ...caller.subject,
+            justification_category: "security_incident",
+            justification_reference: "SEC-1",
+          },
+        },
+        "session.audit_read",
+        { kind: "session", id: sessionId },
+        "looking into it",
+      ),
+    );
+
+  test("is read by nobody but the primary owner with a reason, and only who saw it is told why", async () => {
+    const [seen, dm] = [await newThread(), await hidingDm(db, world)];
+    for (const { sessionId } of [seen, dm]) {
+      await service.hide(world.primaryOwner, {
+        conversation: sessionId,
+        reason: "other",
+        keep_session_ids: [],
+      });
+    }
+    expect([
+      await read(world.member, seen.sessionId),
+      await read(world.admin, seen.sessionId),
+      await read(world.member, dm.sessionId),
+      await read(world.admin, dm.sessionId),
+      await read(world.admin, randomUUID()),
+    ]).toEqual([
+      "conversation_hidden",
+      "conversation_hidden",
+      "conversation_hidden",
+      "NOT_FOUND",
+      "NOT_FOUND",
+    ]);
+    expect(await audit(world.primaryOwner, dm.sessionId)).toBe("ok");
+    expect(await audit(world.primaryOwner, seen.sessionId)).toBe("ok");
+    expect(await audit(world.admin, seen.sessionId)).toBe("role");
+  });
+});

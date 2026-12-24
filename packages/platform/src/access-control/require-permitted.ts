@@ -197,6 +197,14 @@ function refuse(
   ) {
     throw new SessionServiceError("NOT_FOUND", "Resource not found");
   }
+  if (decision?.reason_code === "conversation_hidden") {
+    throw new SessionServiceError(
+      "NOT_FOUND",
+      "An admin hid this conversation",
+      undefined,
+      { reason_code: "conversation_hidden" },
+    );
+  }
   if (decision?.reason_code === "cleaned_up") {
     const at = decision.cleaned_up_at;
     throw at === undefined

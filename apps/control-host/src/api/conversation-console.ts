@@ -1,6 +1,7 @@
 import {
   createDatabaseAgentAuthority,
   createPostgresConversationCalls,
+  createPostgresConversationHiding,
   createPostgresConversationInputStore,
   createPostgresConversationStore,
   createPostgresConversationTurnListStore,
@@ -15,10 +16,12 @@ import {
   type AuthorizationPolicy,
   createConversationCalls,
   createConversationFollowUpService,
+  createConversationHidingService,
   createConversationTurnListService,
   createDirectMessageReadService,
   createDirectMessageWriteService,
   createWatchService,
+  type DeletionRecords,
   type SessionCatalog,
   type StoppedWaitService,
   type ThreadPostTexts,
@@ -27,6 +30,7 @@ import type { ApiRouter } from "./app.ts";
 import { installedRuntimeKinds } from "./catalog-config.ts";
 import { createWebInputConversationTurns } from "./conversation-runtime.ts";
 import { registerConversationFollowUpRoutes } from "./routes/surface/conversation-follow-ups.ts";
+import { registerConversationHidingRoutes } from "./routes/surface/conversation-hiding.ts";
 import { registerConversationTurnRoutes } from "./routes/surface/conversation-turns.ts";
 import { registerDirectMessageWriteRoutes } from "./routes/surface/direct-message-writes.ts";
 import { registerDirectMessageRoutes } from "./routes/surface/direct-messages.ts";
@@ -42,6 +46,7 @@ export function conversationConsoleRoutes(deps: {
   catalog: Pick<SessionCatalog, "connections">;
   postTexts: ThreadPostTexts;
   stoppedWaits: StoppedWaitService;
+  deletionRecords: DeletionRecords;
 }): (router: ApiRouter) => void {
   const { db, authorization, agents, catalog, postTexts, stoppedWaits } = deps;
   const turnList = createConversationTurnListService({
@@ -54,6 +59,10 @@ export function conversationConsoleRoutes(deps: {
     authorization,
     agents,
     store: createPostgresFollowUpStore(db),
+  });
+  const hiding = createConversationHidingService({
+    authorization,
+    store: createPostgresConversationHiding(db, deps.deletionRecords),
   });
   const watches = createWatchService({
     authorization,
@@ -95,6 +104,7 @@ export function conversationConsoleRoutes(deps: {
   return (router) => {
     registerConversationTurnRoutes(router, turnList);
     registerConversationFollowUpRoutes(router, followUps);
+    registerConversationHidingRoutes(router, hiding);
     registerWatchRoutes(router, watches, stoppedWaits);
     registerDirectMessageRoutes(router, directMessages);
     registerDirectMessageWriteRoutes(router, directMessageWrites);

@@ -211,6 +211,7 @@ export type {
   ArchivedEventCache,
 } from "./session-event-archives.ts";
 export { recordEvent, recordStatus } from "./session-events.ts";
+export { failForksOf } from "./session-forks.ts";
 export {
   type Columns,
   type Condition,

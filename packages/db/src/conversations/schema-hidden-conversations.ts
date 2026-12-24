@@ -51,9 +51,12 @@ export const hiddenConversations = pgTable(
     reason: text().$type<HiddenConversationReason>().notNull(),
     /** Null once hidden again after a restore, whose record names no one. */
     hiddenByUserId: uuid("hidden_by_user_id"),
-    hiddenAt: timestamp("hidden_at", { withTimezone: true }).notNull(),
-    /** Whether who hid it could see it: if not, the primary owner restores it. */
+    /**
+     * They could see it then, so its people ask an admin to bring it back;
+     * else, and once hidden again, the primary owner.
+     */
     hiderSaw: boolean("hider_saw").notNull(),
+    hiddenAt: timestamp("hidden_at", { withTimezone: true }).notNull(),
     deleteReason: text("delete_reason").$type<ConversationDeleteReason>(),
     deleteByUserId: uuid("delete_by_user_id"),
     deleteAfter: timestamp("delete_after", { withTimezone: true }),

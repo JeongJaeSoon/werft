@@ -63,8 +63,12 @@ export const followUpSourceOfTurn = (turnId: SQL) => sql<string | null>`(
   SELECT woke.source_ts FROM conversation_follow_ups woke
   WHERE woke.woken_turn_id = ${turnId})`;
 
-const dropped = (reason: FollowUpDropReason) =>
-  sql`state = 'dropped', note = NULL, ended_at = now(), held_at = NULL, end_reason = ${reason}`;
+const ended = (
+  state: "dropped" | "cancelled",
+  reason: FollowUpDropReason | "cancelled_by_person",
+) =>
+  sql`state = ${state}, note = NULL, ended_at = now(), held_at = NULL, end_reason = ${reason}`;
+const dropped = (reason: FollowUpDropReason) => ended("dropped", reason);
 
 /** What a follow-up's end does to its try that has not started. */
 export const CANCELLED_TRY = "interrupted";
@@ -135,17 +139,13 @@ export async function stopUnstartedTry(
 type Opened = { id: string; topic_id: string; woken_turn_id: string | null };
 
 /**
- * Drops the open follow-ups, pending or held, that `which` (SQL over `f`)
- * names, and with each its try that has not started, as a cancel ends one.
- * All their rows in id order before any try's locks: one open per thread,
- * so two drops that meet on a topic meet on its row first and wait there.
- * Answers how many it dropped.
+ * Ends the open follow-ups, pending or held, that `which` (SQL over `f`)
+ * names, as `end` sets them, and with each its try that has not started, as
+ * a cancel ends one. All their rows in id order before any try's locks: one
+ * open per thread, so two that meet on a topic meet on its row first and
+ * wait there. Answers how many it ended.
  */
-async function dropOpen(
-  tx: Database,
-  which: SQL,
-  reason: FollowUpDropReason,
-): Promise<number> {
+async function endOpen(tx: Database, which: SQL, end: SQL): Promise<number> {
   const open = rowsOf<Opened>(
     await tx.execute(sql`
       SELECT f.id::text AS id, f.topic_id::text AS topic_id,
@@ -162,10 +162,21 @@ async function dropOpen(
   }
   const ids = `{${open.map((followUp) => followUp.id).join(",")}}`;
   await tx.execute(sql`
-    UPDATE conversation_follow_ups SET ${dropped(reason)}
+    UPDATE conversation_follow_ups SET ${end}
     WHERE id = ANY(${ids}::uuid[])`);
   return open.length;
 }
+
+/** Cancels the open follow-ups of the topics an admin hides. */
+export const cancelFollowUpsOfTopics = (
+  tx: Database,
+  topicIds: SQL,
+): Promise<number> =>
+  endOpen(
+    tx,
+    sql`f.topic_id IN (${topicIds})`,
+    ended("cancelled", "cancelled_by_person"),
+  );
 
 /**
  * Drops the open follow-ups, pending or held, that rest on a post Slack
@@ -177,7 +188,7 @@ export async function dropFollowUpsOfSource(
   tx: Database,
   mark: { workspaceId: string; teamId: string; channelId: string; ts: string },
 ): Promise<void> {
-  await dropOpen(
+  await endOpen(
     tx,
     sql`f.workspace_id = ${mark.workspaceId}::uuid
       AND EXISTS (SELECT 1 FROM conversations c
@@ -187,7 +198,7 @@ export async function dropFollowUpsOfSource(
         SELECT 1 FROM conversation_turns ct
         WHERE ct.id = f.armed_turn_id AND ct.sources IS NOT NULL
           AND ${conversationTurnHoldsPlace(mark)}))`,
-    "source_deleted",
+    dropped("source_deleted"),
   );
 }
 
@@ -201,11 +212,11 @@ export async function dropFollowUpsOfAgent(
   tx: Database,
   agent: { workspaceId: string; agentId: string },
 ): Promise<number> {
-  return dropOpen(
+  return endOpen(
     tx,
     sql`f.workspace_id = ${agent.workspaceId}::uuid
       AND f.agent_id = ${agent.agentId}::uuid`,
-    "channel_unreachable",
+    dropped("channel_unreachable"),
   );
 }
 
