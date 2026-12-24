@@ -91,6 +91,14 @@ async function writeReceipt(
   });
 }
 
+/** Where the server is, as its receipts say it: a query may carry a key, so none is kept. */
+function addressInReceipt(url: string) {
+  const at = new URL(url);
+  at.search = "";
+  const port = at.port || (at.protocol === "https:" ? "443" : "80");
+  return { url: at.href, host_port: `${at.hostname}:${port}` };
+}
+
 /** The server row of the workspace, locked, or null. */
 async function heldServer(tx: Database, workspaceId: string, serverId: string) {
   const [row] = await tx
@@ -471,7 +479,7 @@ export function createPostgresWorkspaceMcpStore(
           {
             server_id: id,
             name: input.name,
-            url: input.url,
+            ...addressInReceipt(input.url),
             auth_kind: input.authKind,
             ...(accepted === null ? {} : { accepted_auth_kinds: accepted }),
             ...(layers === null ? {} : { connection_layers: layers }),
@@ -542,6 +550,7 @@ export function createPostgresWorkspaceMcpStore(
           {
             server_id: server.id,
             name: server.name,
+            ...addressInReceipt(server.url),
           },
         );
         return { outcome: "deleted" as const, revocation };
@@ -1204,7 +1213,7 @@ export function createPostgresWorkspaceMcpStore(
           result: {
             server_id: row.id,
             name: row.name,
-            url: row.url,
+            ...addressInReceipt(row.url),
             auth_kind: row.authKind,
             network: "private",
             by: "env_import",
