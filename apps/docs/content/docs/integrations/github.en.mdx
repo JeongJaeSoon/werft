@@ -83,20 +83,6 @@ An agent admin turns on allowed repositories in the agent's **GitHub** tab. Turn
 2. Create a [push request](/approvals/request). When policy is `allow`, the request is approved immediately and pushed to `agent/<session-id>`.
 3. Once the request reaches `pushed`, open a pull request (requires `sessions:approve` or `sessions:write`).
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const opened = await werft.sessions.pushRequests.openPullRequest(sessionId, push.id, {
-  title: "Add release notes",
-  body: "Written by the agent, approved by me.",
-});
-console.log(opened.pull_request.number, opened.pull_request.url, opened.created);
-```
-
-</Tab>
-<Tab>
-
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
   -H "Authorization: Bearer $KEY" \
@@ -107,24 +93,9 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
 
 Reference: [`POST …/push-requests/{push_request_id}/pull-request`](/reference/http-api/push-requests/openPullRequest)
 
-</Tab>
-</Tabs>
-
-This call has no `Idempotency-Key`, so the SDK does not resend it automatically ([Retries and Idempotency-Key](/sdk#retries-and-idempotency-key)). If a PR is already open for that branch, the existing PR is returned (`created: false`).
+This call takes no `Idempotency-Key`. If a PR is already open for that branch, the existing PR is returned (`created: false`).
 
 4. Add a comment when needed. If a comment with the same `marker` (default `status`) already exists, it is edited in place.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-await werft.sessions.pushRequests.commentPullRequest(sessionId, push.id, {
-  body: "Tests pass on the agent branch.",
-});
-```
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
@@ -134,9 +105,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 ```
 
 Reference: [`POST …/pull-request/comments`](/reference/http-api/push-requests/commentPullRequest)
-
-</Tab>
-</Tabs>
 
 Titles, bodies, and comments redact secret-looking lines and neutralize `@mentions` and auto-close keywords such as `Closes #N`. The platform appends a footer containing the session id, commit, agent, and `Requested by`.
 
@@ -258,33 +226,6 @@ Configure a push webhook to detect updates in App-installed skill repositories w
 
 `sample-app` on the local stack is registered against the stack's Git server, so pushes and PRs work locally. Calling open PR on an unpushed request returns `409 PUSH_NOT_PUSHED`.
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { isApiError } from "@werft-ai/sdk";
-
-const requests = await werft.sessions.pushRequests.list(sessionId);
-const unpushed = requests.find((request) => request.state !== "pushed");
-if (unpushed) {
-  try {
-    await werft.sessions.pushRequests.openPullRequest(sessionId, unpushed.id, {
-      title: "Add release notes",
-    });
-  } catch (error) {
-    if (!isApiError(error)) throw error;
-    console.log(error.status, error.code);
-  }
-}
-```
-
-```text
-409 PUSH_NOT_PUSHED
-```
-
-</Tab>
-<Tab>
-
 ```bash
 UNPUSHED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
   | jq -r '[.items[] | select(.state != "pushed")][0].id')
@@ -301,9 +242,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
 ```
 
 Reference: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/listPushRequests), [`POST …/pull-request`](/reference/http-api/push-requests/openPullRequest)
-
-</Tab>
-</Tabs>
 
 | Response | Meaning |
 | --- | --- |

@@ -83,20 +83,6 @@ API と egress プロキシから `<ghes-host>:443` への経路を開く。プ�
 2. 成果を [push リクエスト](/approvals/request)する。ポリシーが `allow` なら即座に承認され `agent/<session-id>` ブランチへ push される。
 3. 状態が `pushed` になったら PR を開く（`sessions:approve` または `sessions:write` が必要）。
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const opened = await werft.sessions.pushRequests.openPullRequest(sessionId, push.id, {
-  title: "Add release notes",
-  body: "Written by the agent, approved by me.",
-});
-console.log(opened.pull_request.number, opened.pull_request.url, opened.created);
-```
-
-</Tab>
-<Tab>
-
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
   -H "Authorization: Bearer $KEY" \
@@ -107,24 +93,9 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
 
 リファレンス: [`POST …/push-requests/{push_request_id}/pull-request`](/reference/http-api/push-requests/openPullRequest)
 
-</Tab>
-</Tabs>
-
-この呼び出しには `Idempotency-Key` がないため SDK は自動再送しない（[リトライと Idempotency-Key](/sdk#retries-and-idempotency-key)）。同じブランチの PR がすでに開いていれば既存の PR を返す（`created: false`）。
+この呼び出しでは `Idempotency-Key` を使わない。同じブランチの PR がすでに開いていれば既存の PR を返す（`created: false`）。
 
 4. 必要に応じて PR にコメントする。同じ `marker`（既定 `status`）のコメントがあれば新規追加せず編集する。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-await werft.sessions.pushRequests.commentPullRequest(sessionId, push.id, {
-  body: "Tests pass on the agent branch.",
-});
-```
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
@@ -134,9 +105,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 ```
 
 リファレンス: [`POST …/pull-request/comments`](/reference/http-api/push-requests/commentPullRequest)
-
-</Tab>
-</Tabs>
 
 タイトル・本文・コメントでは秘密値らしい行をマスクし、`@メンション` や `Closes #N` のような自動クローズ語を無害化する。PR 本文の末尾にはセッション id・commit・エージェント・`Requested by` のフッターが自動で付く。
 
@@ -258,33 +226,6 @@ App インストールで読むスキルリポジトリの更新を数秒以内�
 
 ローカルスタックの `sample-app` は内部 Git サーバーに GitHub App として登録されており、push と PR 作成をローカルで試せる。まだ `pushed` でないリクエストに PR を開くと `409 PUSH_NOT_PUSHED` が返る。
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { isApiError } from "@werft-ai/sdk";
-
-const requests = await werft.sessions.pushRequests.list(sessionId);
-const unpushed = requests.find((request) => request.state !== "pushed");
-if (unpushed) {
-  try {
-    await werft.sessions.pushRequests.openPullRequest(sessionId, unpushed.id, {
-      title: "Add release notes",
-    });
-  } catch (error) {
-    if (!isApiError(error)) throw error;
-    console.log(error.status, error.code);
-  }
-}
-```
-
-```text
-409 PUSH_NOT_PUSHED
-```
-
-</Tab>
-<Tab>
-
 ```bash
 UNPUSHED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
   | jq -r '[.items[] | select(.state != "pushed")][0].id')
@@ -301,9 +242,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
 ```
 
 リファレンス: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/listPushRequests)、[`POST …/pull-request`](/reference/http-api/push-requests/openPullRequest)
-
-</Tab>
-</Tabs>
 
 | 応答 | 意味 |
 | --- | --- |
