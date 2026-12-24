@@ -361,6 +361,7 @@ function TransferRow({
         pendingLabel={t(
           held ? "loginMethods.starting" : "workspace.transfer.pending",
         )}
+        destructive
         blocked={proof === null || to === null || typed !== to.display_name}
         onSubmit={(form) =>
           proof === "sign-in"

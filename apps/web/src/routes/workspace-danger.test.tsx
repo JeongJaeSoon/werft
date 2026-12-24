@@ -176,6 +176,7 @@ describe("프라이머리 오너 넘기기", () => {
     await user.clear(name);
     await user.type(name, "Bora");
     expect(send.getAttribute("aria-disabled") === null).toBe(true);
+    expect(send.className.split(" ")).toContain("bg-destructive-solid");
     return { secret, send };
   };
 
