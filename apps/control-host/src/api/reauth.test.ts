@@ -401,7 +401,9 @@ describe("starting to sign in again", () => {
     }
     await setProvider({ authorizationEndpoint: "http://idp.example.com/a" });
     try {
-      expect((await start(sam.session, pat.id)).status).toBe(503);
+      const unavailable = await start(sam.session, pat.id);
+      expect(unavailable.status).toBe(503);
+      expect((await unavailable.json()).error.retryable).toBe(true);
     } finally {
       await setProvider({ authorizationEndpoint: `${a.idp.issuer}/authorize` });
     }

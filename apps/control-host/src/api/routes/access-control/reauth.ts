@@ -1,0 +1,178 @@
+import { randomUUID } from "node:crypto";
+import {
+  REAUTH_REASONS,
+  type ReauthAction,
+  startProviderLoginResponseSchema,
+  startReauthRequestSchema,
+} from "@werft-ai/contracts";
+import type { StructuredLogger } from "@werft-ai/observability";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  type IdentityStore,
+  type LoginMethodStore,
+  type ReauthProof,
+  type ReauthRefusal,
+  type ResolvedWebSession,
+  requirePermitted,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import type { Context } from "hono";
+import {
+  type ApiRouter,
+  apiRoute,
+  jsonWithSchema,
+  parseJsonBody,
+} from "../../app.ts";
+import type { ProviderLogin } from "../../provider-login.ts";
+import { storageMapped } from "../errors.ts";
+import {
+  providerOff,
+  providerStep,
+  setLoginFlowCookie,
+} from "./provider-flow.ts";
+
+interface ReauthDeps {
+  identity: Pick<IdentityStore, "transferPrimaryOwner">;
+  authorization?: AuthorizationPolicy;
+  loginMethods?: Pick<LoginMethodStore, "reauthMethod">;
+  providers?: Pick<ProviderLogin, "startReauth">;
+  logger?: StructuredLogger;
+}
+
+/** Whether the policy lets this person do what they prove themselves for. */
+export async function requireReauthActionPermitted(
+  authorization: AuthorizationPolicy | undefined,
+  caller: Caller,
+  workspaceId: string,
+  action: ReauthAction,
+): Promise<void> {
+  switch (action.kind) {
+    case "transfer_primary_owner":
+      if (!authorization) {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "The primary owner role is transferred from its holder's session",
+        );
+      }
+      await requirePermitted(authorization, caller, "primary_owner.transfer", {
+        kind: "workspace",
+        id: workspaceId,
+      });
+  }
+}
+
+/** Does what the person proved themselves for; throws when it is not done. */
+export async function runReauthAction(
+  deps: Pick<ReauthDeps, "identity" | "logger">,
+  input: {
+    who: { userId: string; workspaceId: string };
+    action: ReauthAction;
+    proof: ReauthProof;
+    requestId: string;
+  },
+): Promise<void> {
+  const { who, action, proof, requestId } = input;
+  switch (action.kind) {
+    case "transfer_primary_owner": {
+      const { outcome } = await storageMapped(() =>
+        deps.identity.transferPrimaryOwner({
+          workspaceId: who.workspaceId,
+          fromUserId: who.userId,
+          toUserId: action.user_id,
+          proof,
+          receiptId: randomUUID(),
+          requestId,
+        }),
+      );
+      switch (outcome) {
+        case "transferred":
+          break;
+        case "not_primary_owner":
+          // Another transfer, or the operator, moved the name since the check.
+          throw new SessionServiceError(
+            "FORBIDDEN",
+            "Only the primary owner can transfer the role",
+          );
+        case "sender_changed":
+        case "other_account":
+          throw reauthRefused(outcome);
+        case "not_live_admin":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "Only an active admin of this workspace can become the primary owner",
+            undefined,
+            { reason_code: "not_eligible" },
+          );
+      }
+      deps.logger?.info("Primary owner transferred", {
+        workspace_id: who.workspaceId,
+        user_id: action.user_id,
+        previous_user_id: who.userId,
+      });
+    }
+  }
+}
+
+function reauthRefused(refusal: ReauthRefusal): SessionServiceError {
+  return refusal === "sender_changed"
+    ? new SessionServiceError("UNAUTHORIZED", "Session is no longer valid")
+    : new SessionServiceError(
+        "FORBIDDEN",
+        "Sign in again with the account this session was signed in with",
+        undefined,
+        { reason_code: REAUTH_REASONS.otherAccount },
+      );
+}
+
+/**
+ * Starts proving oneself with the provider. The callback ends it and does the
+ * action. Mounted inside the auth middleware.
+ */
+export function registerReauthRoute(
+  router: ApiRouter,
+  deps: ReauthDeps,
+  ownSession: (context: Context) => ResolvedWebSession,
+) {
+  apiRoute(router, "startReauth", async (context) => {
+    const session = ownSession(context);
+    const { action } = await parseJsonBody(context, startReauthRequestSchema);
+    await requireReauthActionPermitted(
+      deps.authorization,
+      context.get("caller"),
+      session.workspaceId,
+      action,
+    );
+    const { providers, loginMethods: methods } = deps;
+    if (!providers || !methods) throw providerOff();
+    const method = await storageMapped(() =>
+      methods.reauthMethod({
+        sessionId: session.sessionId,
+        userId: session.userId,
+      }),
+    );
+    if (method?.kind === "password") {
+      throw new SessionServiceError(
+        "REVISION_CONFLICT",
+        "This account has a password; enter it instead of signing in again",
+        undefined,
+        { reason_code: REAUTH_REASONS.passwordRequired },
+      );
+    }
+    if (!method) throw providerOff();
+    const { providerId } = method;
+    const flow = await providerStep(deps.logger, providerId, () =>
+      providers.startReauth({
+        providerId,
+        userId: session.userId,
+        sessionId: session.sessionId,
+        action,
+      }),
+    );
+    setLoginFlowCookie(context, flow.cookieValue);
+    context.header("Cache-Control", "no-store");
+    return jsonWithSchema(context, startProviderLoginResponseSchema, {
+      authorization_url: flow.authorizationUrl,
+    });
+  });
+}

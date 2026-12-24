@@ -8,7 +8,6 @@ import {
   issuePasswordResetRequestSchema,
   issuePasswordResetResponseSchema,
   LOGIN_FLOW_COOKIE_NAME,
-  LOGIN_FLOW_TTL_MINUTES,
   LOGIN_LINK_SESSION_MAX_AGE_MINUTES,
   linkMyLoginMethodParamsSchema,
   listMyLoginMethodsResponseSchema,
@@ -21,18 +20,15 @@ import {
   normalizeEmail,
   PASSWORD_RESET_TTL_MINUTES,
   type PermissionSource,
-  PROVIDER_FLOW_ELSEWHERE,
   passwordResetRequestSchema,
   passwordResetResponseSchema,
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
-  REAUTH_REASONS,
   type ReauthAction,
   scopesForRole,
   setupLinkCheckRequestSchema,
   startProviderInviteRequestSchema,
   startProviderLoginResponseSchema,
-  startReauthRequestSchema,
   storedWorkspaceSettingsSchema,
   transferPrimaryOwnerRequestSchema,
   unlinkMyLoginMethodResponseSchema,
@@ -46,7 +42,6 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   ASSIGNABLE_ACTIONS,
   type AuthorizationPolicy,
-  type Caller,
   callerFor,
   passwordClosedTo as closedToPassword,
   currentPasswordAccepted,
@@ -67,17 +62,14 @@ import {
   passwordResetIssueDenial,
   permissionEffect,
   photoUrlOf,
-  type ReauthProof,
-  type ReauthRefusal,
   type ResolvedWebSession,
   requirePermitted,
   SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { getCookie } from "hono/cookie";
 import { z } from "zod";
 import {
-  ApiHttpError,
   type ApiRouter,
   apiRoute,
   ingestThenStopClock,
@@ -101,29 +93,23 @@ import type { ClientNetwork } from "../../client-address.ts";
 import type { createGooglePhotoSync } from "../../google-photo.ts";
 import { GOOGLE_ISSUER, type OidcIdentity } from "../../oidc/index.ts";
 import type { PasswordChecks } from "../../password-checks.ts";
-import {
-  type ProviderLogin,
-  ProviderLoginError,
-} from "../../provider-login.ts";
+import type { ProviderLogin } from "../../provider-login.ts";
 import { rateLimited, requireParams, storageMapped } from "../errors.ts";
 import { registerLoginSessionRoutes } from "./login-sessions.ts";
 import { registerMemberPhotoRoute } from "./member-photo.ts";
+import {
+  clearLoginFlowCookie,
+  PROVIDER_REJECTED,
+  providerOff,
+  providerStep,
+  setLoginFlowCookie,
+} from "./provider-flow.ts";
+import {
+  registerReauthRoute,
+  requireReauthActionPermitted,
+  runReauthAction,
+} from "./reauth.ts";
 import { registerViewMarkRoutes } from "./view-marks.ts";
-
-const flowCookie = {
-  httpOnly: true,
-  secure: true,
-  sameSite: "Lax",
-  path: "/",
-} as const;
-
-/** Binds the browser to the flow it just started, for as long as a flow lives. */
-export function setLoginFlowCookie(context: Context, value: string): void {
-  setCookie(context, LOGIN_FLOW_COOKIE_NAME, value, {
-    ...flowCookie,
-    maxAge: LOGIN_FLOW_TTL_MINUTES * 60,
-  });
-}
 
 export interface AuthRouteDeps {
   permissionReader?: PermissionReader;
@@ -290,91 +276,6 @@ async function reauthenticate(
   }
   await reservation.succeeded();
   return passwordHash;
-}
-
-/** Whether the policy lets this person do what they prove themselves for. */
-async function requireReauthActionPermitted(
-  authorization: AuthorizationPolicy | undefined,
-  caller: Caller,
-  workspaceId: string,
-  action: ReauthAction,
-): Promise<void> {
-  switch (action.kind) {
-    case "transfer_primary_owner":
-      if (!authorization) {
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "The primary owner role is transferred from its holder's session",
-        );
-      }
-      await requirePermitted(authorization, caller, "primary_owner.transfer", {
-        kind: "workspace",
-        id: workspaceId,
-      });
-  }
-}
-
-/** Does what the person proved themselves for; throws when it is not done. */
-async function runReauthAction(
-  deps: Pick<AuthRouteDeps, "identity" | "logger">,
-  input: {
-    who: { userId: string; workspaceId: string };
-    action: ReauthAction;
-    proof: ReauthProof;
-    requestId: string;
-  },
-): Promise<void> {
-  const { who, action, proof, requestId } = input;
-  switch (action.kind) {
-    case "transfer_primary_owner": {
-      const { outcome } = await storageMapped(() =>
-        deps.identity.transferPrimaryOwner({
-          workspaceId: who.workspaceId,
-          fromUserId: who.userId,
-          toUserId: action.user_id,
-          proof,
-          receiptId: randomUUID(),
-          requestId,
-        }),
-      );
-      switch (outcome) {
-        case "transferred":
-          break;
-        case "not_primary_owner":
-          // Another transfer, or the operator, moved the name since the check.
-          throw new SessionServiceError(
-            "FORBIDDEN",
-            "Only the primary owner can transfer the role",
-          );
-        case "sender_changed":
-        case "other_account":
-          throw reauthRefused(outcome);
-        case "not_live_admin":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "Only an active admin of this workspace can become the primary owner",
-            undefined,
-            { reason_code: "not_eligible" },
-          );
-      }
-      deps.logger?.info("Primary owner transferred", {
-        workspace_id: who.workspaceId,
-        user_id: action.user_id,
-        previous_user_id: who.userId,
-      });
-    }
-  }
-}
-
-function reauthRefused(refusal: ReauthRefusal): SessionServiceError {
-  return refusal === "sender_changed"
-    ? new SessionServiceError("UNAUTHORIZED", "Session is no longer valid")
-    : new SessionServiceError(
-        "FORBIDDEN",
-        "Sign in again with the account this session was signed in with",
-        undefined,
-        { reason_code: REAUTH_REASONS.otherAccount },
-      );
 }
 
 /** Mounted outside the auth middleware (public allowlist). */
@@ -643,7 +544,7 @@ export function registerPublicAuthRoutes(
     // One try per flow, whatever it ends in: the provider takes a code
     // once. Ahead of the body, so a refusal of the body clears it too.
     (context, next) => {
-      deleteCookie(context, LOGIN_FLOW_COOKIE_NAME, flowCookie);
+      clearLoginFlowCookie(context);
       return ingestThenStopClock(context, next);
     },
     async (context) => {
@@ -1049,71 +950,6 @@ export function registerPublicAuthRoutes(
   };
 }
 
-const PROVIDER_REJECTED = "Sign-in was not accepted";
-
-const providerOff = () =>
-  new SessionServiceError("NOT_FOUND", "No such sign-in provider");
-
-// A flow the browser did not bring back: no flow cookie that opens, or not
-// the session a test was started from. Both are what a flow started on
-// another origin than the redirect URI's ends in.
-const FLOW_ELSEWHERE_REASONS = new Set(["flow_missing", "test_session"]);
-
-/**
- * Runs a step of a provider flow. Why it was refused goes to the log only:
- * every other 401 reads the same, so a caller cannot tell which check failed.
- * Signing in again is told apart: the person is signed in already, and what
- * to do next depends on it. A flow this browser did not bring back is said apart, so the console can
- * send the person to the address the flow belongs to.
- */
-async function providerStep<T>(
-  logger: StructuredLogger | undefined,
-  providerId: string,
-  work: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await storageMapped(work);
-  } catch (error) {
-    if (!(error instanceof ProviderLoginError)) throw error;
-    logger?.warn("Provider sign-in refused", {
-      provider_id: providerId,
-      kind: error.kind,
-      reason: error.reason,
-    });
-    if (error.kind === "not_found") throw providerOff();
-    if (error.kind === "forbidden") {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "This account's domain is not allowed here",
-      );
-    }
-    if (error.kind === "unavailable") {
-      throw new ApiHttpError(
-        503,
-        "BACKEND_UNAVAILABLE",
-        "Sign-in with this provider is unavailable, try again later",
-        true,
-      );
-    }
-    if (error.kind === "unproven") {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "The provider does not show that you signed in again just now",
-        undefined,
-        { reason_code: error.reason },
-      );
-    }
-    throw new SessionServiceError(
-      "UNAUTHORIZED",
-      PROVIDER_REJECTED,
-      undefined,
-      FLOW_ELSEWHERE_REASONS.has(error.reason)
-        ? { reason_code: PROVIDER_FLOW_ELSEWHERE }
-        : null,
-    );
-  }
-}
-
 function displayNameFor(identity: {
   name: string | null;
   email: string | null;
@@ -1383,48 +1219,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     return context.body(null, 204);
   });
 
-  apiRoute(router, "startReauth", async (context) => {
-    const session = ownSession(context);
-    const { action } = await parseJsonBody(context, startReauthRequestSchema);
-    await requireReauthActionPermitted(
-      deps.authorization,
-      context.get("caller"),
-      session.workspaceId,
-      action,
-    );
-    const providers = deps.providers;
-    const methods = deps.loginMethods;
-    if (!providers || !methods) throw providerOff();
-    const method = await storageMapped(() =>
-      methods.reauthMethod({
-        sessionId: session.sessionId,
-        userId: session.userId,
-      }),
-    );
-    if (method?.kind === "password") {
-      throw new SessionServiceError(
-        "REVISION_CONFLICT",
-        "This account has a password; enter it instead of signing in again",
-        undefined,
-        { reason_code: REAUTH_REASONS.passwordRequired },
-      );
-    }
-    if (!method) throw providerOff();
-    const { providerId } = method;
-    const flow = await providerStep(deps.logger, providerId, () =>
-      providers.startReauth({
-        providerId,
-        userId: session.userId,
-        sessionId: session.sessionId,
-        action,
-      }),
-    );
-    setLoginFlowCookie(context, flow.cookieValue);
-    context.header("Cache-Control", "no-store");
-    return jsonWithSchema(context, startProviderLoginResponseSchema, {
-      authorization_url: flow.authorizationUrl,
-    });
-  });
+  registerReauthRoute(router, deps, ownSession);
 
   apiRoute(router, "issuePasswordReset", async (context) => {
     const principal = context.get("principal");

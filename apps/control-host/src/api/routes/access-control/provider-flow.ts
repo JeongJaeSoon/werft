@@ -1,0 +1,95 @@
+import {
+  LOGIN_FLOW_COOKIE_NAME,
+  LOGIN_FLOW_TTL_MINUTES,
+  PROVIDER_FLOW_ELSEWHERE,
+} from "@werft-ai/contracts";
+import type { StructuredLogger } from "@werft-ai/observability";
+import { SessionServiceError } from "@werft-ai/platform";
+import type { Context } from "hono";
+import { deleteCookie, setCookie } from "hono/cookie";
+import { ProviderLoginError } from "../../provider-login.ts";
+import { storageMapped } from "../errors.ts";
+
+const flowCookie = {
+  httpOnly: true,
+  secure: true,
+  sameSite: "Lax",
+  path: "/",
+} as const;
+
+/** Binds the browser to the flow it just started, for as long as a flow lives. */
+export function setLoginFlowCookie(context: Context, value: string): void {
+  setCookie(context, LOGIN_FLOW_COOKIE_NAME, value, {
+    ...flowCookie,
+    maxAge: LOGIN_FLOW_TTL_MINUTES * 60,
+  });
+}
+
+export function clearLoginFlowCookie(context: Context): void {
+  deleteCookie(context, LOGIN_FLOW_COOKIE_NAME, flowCookie);
+}
+
+export const PROVIDER_REJECTED = "Sign-in was not accepted";
+
+export const providerOff = () =>
+  new SessionServiceError("NOT_FOUND", "No such sign-in provider");
+
+// A flow the browser did not bring back: no flow cookie that opens, or not
+// the session a test was started from. Both are what a flow started on
+// another origin than the redirect URI's ends in.
+const FLOW_ELSEWHERE_REASONS = new Set(["flow_missing", "test_session"]);
+
+/**
+ * Runs a step of a provider flow. Why it was refused goes to the log only:
+ * every other 401 reads the same, so a caller cannot tell which check failed.
+ * Two are told apart. A flow this browser did not bring back, so the console
+ * can send the person to the address the flow belongs to. And signing in
+ * again that proved nothing: the person is signed in already, and what to do
+ * next depends on it.
+ */
+export async function providerStep<T>(
+  logger: StructuredLogger | undefined,
+  providerId: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await storageMapped(work);
+  } catch (error) {
+    if (!(error instanceof ProviderLoginError)) throw error;
+    logger?.warn("Provider sign-in refused", {
+      provider_id: providerId,
+      kind: error.kind,
+      reason: error.reason,
+    });
+    if (error.kind === "not_found") throw providerOff();
+    if (error.kind === "forbidden") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "This account's domain is not allowed here",
+      );
+    }
+    if (error.kind === "unavailable") {
+      throw new SessionServiceError(
+        "BACKEND_UNAVAILABLE",
+        "Sign-in with this provider is unavailable, try again later",
+        { afterSeconds: 1 },
+      );
+    }
+    if (error.kind === "unproven") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "The provider does not show that you signed in again just now",
+        undefined,
+        { reason_code: error.reason },
+      );
+    }
+    throw new SessionServiceError(
+      "UNAUTHORIZED",
+      PROVIDER_REJECTED,
+      undefined,
+      FLOW_ELSEWHERE_REASONS.has(error.reason)
+        ? { reason_code: PROVIDER_FLOW_ELSEWHERE }
+        : null,
+    );
+  }
+}
