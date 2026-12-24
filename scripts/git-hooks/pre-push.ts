@@ -39,13 +39,12 @@ export function pushedFiles(
     let changed = diff(`origin/main...${sha}`).filter(
       (file) => !NOT_CODE.test(file),
     );
-    if (changed.length > 0 && !/^0+$/.test(remote)) {
-      try {
-        const sinceLastPush = new Set(diff(remote, sha));
-        changed = changed.filter((file) => sinceLastPush.has(file));
-      } catch {
-        // The remote commit was never fetched: check the whole branch.
-      }
+    try {
+      const sinceLastPush = new Set(diff(remote, sha));
+      changed = changed.filter((file) => sinceLastPush.has(file));
+    } catch {
+      // A new branch, or a remote commit that was never fetched: check the
+      // whole branch.
     }
     if (changed.length === 0) continue;
     if (sha === head) for (const file of changed) files.add(file);
@@ -54,8 +53,10 @@ export function pushedFiles(
   return { files: [...files], unchecked };
 }
 
+// Not spawnSync: bun's --no-orphans (see pre-push) misses that an interrupted
+// push is gone while a synchronous child runs.
 const run = (...argv: string[]) =>
-  Bun.spawnSync(argv, { stdio: ["ignore", "inherit", "inherit"] }).exitCode;
+  Bun.spawn(argv, { stdio: ["ignore", "inherit", "inherit"] }).exited;
 
 async function main() {
   const lines = (await Bun.stdin.text()).split("\n").filter(Boolean);
@@ -93,15 +94,16 @@ async function main() {
   const before = setting.stdout.toString().trim();
   if (before) {
     console.log("pre-push: waiting for your hooks.beforeHeavyChecks command");
-    if (run("sh", "-c", before) !== 0) {
+    if ((await run("sh", "-c", before)) !== 0) {
       console.error("pre-push: not pushed, that command failed. Push again.");
       return 1;
     }
   }
 
-  const failed = checks.filter((check) => {
+  const failed: string[] = [];
+  for (const check of checks) {
     console.log(`\npre-push: bun run ${check}`);
-    const code = run(
+    const code = await run(
       "bun",
       "--no-env-file",
       "run",
@@ -110,8 +112,8 @@ async function main() {
       "--files",
       ...pushed.files,
     );
-    return code !== 0 && code !== DEFERRED;
-  });
+    if (code !== 0 && code !== DEFERRED) failed.push(check);
+  }
   if (failed.length === 0) return 0;
   console.error(
     `\npre-push: not pushed, these failed. Fix them, commit and push again. To run them yourself:\n${failed.map((check) => `  bun run ${check}`).join("\n")}`,

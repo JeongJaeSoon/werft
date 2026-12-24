@@ -319,6 +319,26 @@ describe("the pre-push hook", () => {
     expect(ran()).toBe("wait\ncheck\n");
   });
 
+  test("an interrupted push leaves nothing running", async () => {
+    const { dir, git, commit } = workspace();
+    git(
+      "config",
+      "hooks.beforeHeavyChecks",
+      "echo start >>ran; sleep 3; echo end >>ran",
+    );
+    commit({ "packages/db/b.ts": "export {};\n" });
+    const push = Bun.spawn(["git", "push", "origin", "topic"], {
+      cwd: dir,
+      env,
+      stdio: ["ignore", "ignore", "ignore"],
+    });
+    const ran = () => run(dir, ["cat", "ran"]).stdout;
+    while (ran() === "" && push.exitCode === null) await Bun.sleep(50);
+    push.kill();
+    await Bun.sleep(4_000);
+    expect(ran()).toBe("start\n");
+  });
+
   test("a test that uses git does not reach this repository", () => {
     const { git, commit } = workspace();
     commit({
