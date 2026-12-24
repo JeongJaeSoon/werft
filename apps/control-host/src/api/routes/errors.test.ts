@@ -147,7 +147,6 @@ const STATUS_TODAY: Record<ApiErrorCode, number> = {
   SLACK_NOT_INSTALLED: 409,
   SOURCE_DELETED: 409,
   STORAGE_LIMIT_EXCEEDED: 413,
-  TAKEOVER_REQUIRED: 409,
   TEAM_MANAGES_AGENTS: 409,
   TURN_NOT_STARTED: 409,
   UNSUPPORTED_CAPABILITY: 422,
@@ -224,7 +223,7 @@ const bodyOf = (
 
 describe("the answer to each service error code, pinned byte for byte", () => {
   test("the table names every code once", () => {
-    expect(Object.keys(STATUS_TODAY)).toHaveLength(95);
+    expect(Object.keys(STATUS_TODAY)).toHaveLength(94);
   });
 
   test.each(Object.entries(STATUS_TODAY))(

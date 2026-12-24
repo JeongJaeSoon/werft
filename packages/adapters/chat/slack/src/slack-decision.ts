@@ -134,13 +134,15 @@ export function approvalRefusedFor(
 }
 
 /**
- * What to say of a refused [Continue] whose message Slack edited or deleted
- * since; null for any other error.
+ * Why a [Continue] started no turn: a later one already went on from it, or
+ * what to say where Slack edited or deleted its message since; null for any
+ * other error.
  */
 export function continueRefusedFor(
   error: unknown,
-): "continueEdited" | "continueDeleted" | null {
+): "superseded" | "continueEdited" | "continueDeleted" | null {
   if (!(error instanceof SessionServiceError)) return null;
+  if (error.code === "CONTROL_SUPERSEDED") return "superseded";
   if (error.code === "SOURCE_DELETED") return "continueDeleted";
   return reasonCodeOf(error.details) === "source_edited"
     ? "continueEdited"

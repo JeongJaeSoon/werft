@@ -290,6 +290,7 @@ const LINES = [
   ["reply", (at: Work) => `after_turn:${at.link}:1:1`],
   ["failure_notice", (at: Work) => `failure:${at.link}:2`],
   ["failure_notice", () => "session_cleanup_notice:notice-1"],
+  ["failure_notice", () => "wait-told:wait-1:ended"],
   ["input_notice", (at: Work) => `prompt:${at.link}:req-1`],
   ["action_notice", () => "action:push-1:succeeded"],
   ["model_notice", () => "model_cut:notice-1"],

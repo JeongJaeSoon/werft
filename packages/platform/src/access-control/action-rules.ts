@@ -38,6 +38,8 @@ type ActionRule = {
   agentInside?: true;
   /** Of those `roles` names, only the workspace's primary owner. */
   primaryOwner?: true;
+  /** Of the sessions, only a frozen one, so a role alone does not settle it. */
+  frozenOnly?: true;
   /** Recorded when allowed, besides every action with roles or a conversation's. */
   recordAllowed?: true;
   /**
@@ -57,7 +59,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "workspace.emergency_stop": { roles: MANAGERS },
   "audit_retention.manage": { roles: MANAGERS, primaryOwner: true },
   "audit_log.read": { roles: MANAGERS },
-  "member.manage": { roles: MANAGERS, outOfShare: true },
+  "member.manage": { roles: MANAGERS },
   "team.manage": { roles: MANAGERS },
   "api_key.manage": { roles: MANAGERS, agentAdmin: true },
   "api_key.manage_own": { roles: EVERY_ROLE },
@@ -102,6 +104,11 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "audit_slack_text.manage": { roles: MANAGERS, primaryOwner: true },
   "session.cleanup_restore": { roles: MANAGERS },
   "session.execution_revoke": { roles: MANAGERS },
+  "session.admin_close_pull_requests": {
+    roles: MANAGERS,
+    outOfShare: true,
+    frozenOnly: true,
+  },
   // Each judged on its own, so seeing a conversation never lets anyone write
   // to it. No role or scope grants them, so they stay out of the console's
   // permission list.
@@ -173,6 +180,9 @@ export const AGENT_INSIDE_ACTIONS = actionsWhere(
 );
 export const PRIMARY_OWNER_ACTIONS = actionsWhere(
   (rule) => rule.primaryOwner === true,
+);
+export const FROZEN_ONLY_ACTIONS = actionsWhere(
+  (rule) => rule.frozenOnly === true,
 );
 export const AGENT_READ_ACTIONS = actionsWhere(
   (rule) => rule.judged === "agent_read",

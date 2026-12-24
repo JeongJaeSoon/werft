@@ -54,6 +54,7 @@ import {
   turns,
   users,
 } from "./schema.ts";
+import { attemptRequestersOf } from "./sessions/attempt-requesters.ts";
 import { closeParkedGroup } from "./sessions/parked-group.ts";
 import { parkTurnRequests } from "./sessions/pending-requests.ts";
 import { markPostAuthorsSince } from "./sessions/post-authors-since.ts";
@@ -569,6 +570,30 @@ describe("the turn that carries a parked turn on, in line", () => {
     });
     expect(closed).toMatchObject({ resumed: true });
     expect(await sentByPerson(asking.sessionId, 2)).toBe(false);
+    // On its worker it counts who asked for the session's earlier turns.
+    const attemptId = crypto.randomUUID();
+    await db
+      .update(turns)
+      .set({ attemptId, status: "running" })
+      .where(and(eq(turns.sessionId, asking.sessionId), eq(turns.sequence, 2)));
+    const requesters = async () =>
+      (
+        await attemptRequestersOf(db as unknown as Database, {
+          sessionId: asking.sessionId,
+          attemptId,
+        })
+      ).attemptRequesters;
+    expect(await requesters()).toBe("inside");
+    await db.insert(turns).values({
+      sessionId: asking.sessionId,
+      sequence: 0,
+      message: "earlier",
+      status: "completed",
+      attemptId: crypto.randomUUID(),
+      requesterKind: "user",
+      requesterAuth: { method: "slack_link" },
+    });
+    expect(await requesters()).toBe("session_outside");
   });
 });
 

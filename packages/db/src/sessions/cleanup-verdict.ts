@@ -5,15 +5,16 @@ export type CleanupState = "none" | (typeof SESSION_CLEANUP_STATES)[number];
 
 /**
  * What keeps a session that is due: a person's answer it waits on, work
- * running for it, a recovery decision, or an input of its thread kept
- * unanswered.
+ * running for it, a recovery decision, an input of its thread kept
+ * unanswered, or a wait it has open.
  */
 export type CleanupKeep =
   | "none"
   | "person"
   | "running"
   | "recovery"
-  | "unanswered_input";
+  | "unanswered_input"
+  | "open_wait";
 
 /**
  * What the cleanup reads of a session, under its lock. The times are judged

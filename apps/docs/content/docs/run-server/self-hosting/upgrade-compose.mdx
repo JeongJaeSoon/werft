@@ -156,6 +156,14 @@ ORDER BY s.created_at DESC;
 
 이 릴리스부터 턴에 전해진 Slack 글의 글쓴이를 남긴다. 올린 뒤 [끊긴 턴 재시도 시각 적기](#4-끊긴-턴-재시도-시각-적기)의 명령을 부르면 글쓴이를 빠짐없이 남기기 시작한 시각(`post_authors_since`)도 함께 적힌다. 이 시각 뒤의 글에 글쓴이 기록이 없으면 확인되지 않은 사람의 글로 본다([신원 경계](/agents/permissions#신원-경계와-외부-slack-차단)). 다시 불러도 처음 적은 시각이 남는다. 글쓴이를 남기지 않는 옛 release로 되돌렸다가 다시 올렸을 때만 `--after-older-release`를 붙여 새로 적는다.
 
+#### 세션 인수가 없어지는 릴리스
+
+- 세션 인수(`POST /v1/sessions/{id}/takeover`)가 없어진다. 나간 사람의 얼린 세션은 이어받지 않고, 어드민이 내용을 열지 않은 채 끝내고 열린 PR을 닫는다. 인수를 부르던 스크립트는 고친다.
+- `GET /v1/takeovers`는 `GET /v1/admin/frozen-sessions`가 된다.
+- 얼린 세션에 새 글을 보내면 `403 FORBIDDEN`(`details.reason_code: requester_inactive`)을 받는다.
+- 올리기 전에 열어 둔 콘솔 탭에서는 인수 창이 실패한다. 새로 고치면 된다.
+- 이 변경에는 DB migration이 없고, DB에서 지우는 것도 없다.
+
 ### `v0.6.16` 다음 판으로 올릴 때
 
 #### 게스트가 에이전트를 쓸 수 없는 릴리스

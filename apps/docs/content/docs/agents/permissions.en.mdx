@@ -217,7 +217,7 @@ An active ownerless agent continues starting and running sessions across web, AP
 
 1. Open **Agents › Needs an admin** (earliest `ownerless_since` first, up to 100 items plus the total, web admin only).
 2. Click **Name admin** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
-3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning, then run **Take over session** (unshared sessions require a reason).
+3. Naming an admin does not release sessions frozen because their requester was disabled, and nobody else can continue them. If needed, end the [frozen sessions](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) or close their open pull requests.
 
 | Status / code (naming an admin) | Cause |
 | --- | --- |
@@ -272,6 +272,7 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 | Slack channel shared with another organization or with a pending invitation to one, or turn requested by a Slack guest | `mcp_place_external` |
 | Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
 | Work a guest or an unconfirmed person took part in, until the run doing that work ends | `attempt_outside_requester` |
+| Turn the agent carried on by itself, with no member writing, in work a guest or an unconfirmed person took part in | `session_outside_requester` |
 | Tool call before the first turn starts (connecting and listing tools still work) | `attempt_no_turn` |
 
 Whoever asked, whoever answered the agent's question, and whoever wrote a message the work was given all count as having taken part. The messages work is given are the thread replies that came with a request and those a conversation read before handing the request on.
@@ -328,7 +329,7 @@ It is a console screen only and cannot be changed with API keys or scripts. Ever
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
 
-Every tool of this server only reads, with one exception: `propose_task`. It appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
+Every tool of this server only reads, except `wait_for` and `propose_task`. `wait_for` writes or removes one record inside Werft, a wait for a pull request's CI, review or merge ([Wait for a pull request and carry on](/sessions/waiting-and-resume#waits)). It writes nothing to GitHub. `propose_task` appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
 
 ## Blocking a tool in a hurry
 

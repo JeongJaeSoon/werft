@@ -6,6 +6,7 @@ import * as contracts from "@werft-ai/contracts";
 import * as executionQueue from "@werft-ai/contracts/execution-queue";
 import * as followUpsApi from "@werft-ai/contracts/follow-ups-api";
 import * as taskProposalsApi from "@werft-ai/contracts/task-proposals-api";
+import * as watchesApi from "@werft-ai/contracts/watches-api";
 import { READ_ONLY_REFERENCE_ATTRIBUTES } from "../src/api/api-reference.ts";
 import {
   buildOpenApiDocument,
@@ -94,6 +95,7 @@ const CONTRACT_ENTRIES = [
   ["@werft-ai/contracts/execution-queue", executionQueue],
   ["@werft-ai/contracts/follow-ups-api", followUpsApi],
   ["@werft-ai/contracts/task-proposals-api", taskProposalsApi],
+  ["@werft-ai/contracts/watches-api", watchesApi],
 ] as const;
 
 type DocumentPaths = Record<

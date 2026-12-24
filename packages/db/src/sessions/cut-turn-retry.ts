@@ -31,6 +31,7 @@ import { textAuthorsAgain } from "./post-authors-since.ts";
 import { APPEND_MESSAGE } from "./postgres-unit-of-work.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { insertAcceptance, systemReceipt } from "./receipt-writes.ts";
+import { standingRequesterOf } from "./request-places.ts";
 import type { RoutineRunTokensParticipation } from "./token-pause.ts";
 
 type TurnRow = typeof turns.$inferSelect;
@@ -311,7 +312,9 @@ async function turnBehind(
  * session's agent is active, and the person (their user and membership),
  * the key, the routine or the Slack bot the turn names is still there and
  * may use the agent; and no turn goes on from a routine's run the guest
- * setting now keeps from running. Read, not locked: the session row is held, and these
+ * setting now keeps from running. A turn that carries a request on, a push
+ * follow-up or one a wait woke, is judged by who asked first. Read, not
+ * locked: the session row is held, and these
  * rows come before it in the lock order a revocation takes them in. A turn
  * with no requester of its own (the platform's, or a session with no
  * workspace) asks for nothing beyond the agent.
@@ -319,12 +322,10 @@ async function turnBehind(
 export async function requesterStands(
   tx: Database,
   session: Pick<SessionRow, "id" | "workspaceId" | "agentReleaseId">,
-  cut: Pick<
-    TurnRow,
-    "actorId" | "requesterKind" | "requesterId" | "requesterAuth"
-  >,
+  turn: SubmittedTurn,
   requesters: CutTurnRequesterParticipation,
 ): Promise<boolean> {
+  const cut = standingRequesterOf(turn);
   const [agent] =
     session.agentReleaseId === null
       ? []
@@ -350,6 +351,18 @@ export async function requesterStands(
   ) {
     return submitterStands(tx, session, agent?.id ?? null, cut);
   }
+  // A turn that kept only how its request came in, and not who made it, is
+  // held to the guest setting by that; submitterStands holds those it names.
+  if (
+    workspaceId !== null &&
+    (await guestTurnClosed(
+      tx,
+      workspaceId,
+      await turnRequesterKindOf(tx, workspaceId, turn),
+    ))
+  ) {
+    return false;
+  }
   if (kind === null || id === null) return kind === null;
   if (workspaceId === null || agent === undefined) return false;
   if (kind === "routine") {
@@ -368,16 +381,9 @@ export async function requesterStands(
       .limit(1);
     return allows !== undefined;
   }
-  // The agent's own turn. One that carries on a person's request, a push's
-  // follow-up say, is held to the guest setting as that person is.
-  return (
-    kind === "agent" &&
-    !(await guestTurnClosed(
-      tx,
-      workspaceId,
-      await turnRequesterKindOf(tx, workspaceId, cut),
-    ))
-  );
+  // The agent's own turn, with no one's request behind it: the agent is all
+  // it needs.
+  return kind === "agent";
 }
 
 /**
@@ -423,13 +429,17 @@ export function submitterKey(workspaceId: string | null, turn: SubmittedTurn) {
   ]);
 }
 
-/** Which of one submitter's sessions they stand in, each fact read once. */
+/**
+ * Which of one submitter's sessions they stand in, each fact read once: of a
+ * turn that carries a request on, whoever asked first.
+ */
 export async function submitterStandsIn(
   tx: Database,
   workspaceId: string | null,
-  turn: SubmittedTurn,
+  submitted: SubmittedTurn,
   asked: ReadonlyArray<{ sessionId: string; agentId: string | null }>,
 ): Promise<Set<string>> {
+  const turn = standingRequesterOf(submitted);
   const byKey = turn.requesterKind === "api_key";
   const who = await turnSubmitter(
     tx,

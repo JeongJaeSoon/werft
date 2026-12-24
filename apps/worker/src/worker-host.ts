@@ -1092,7 +1092,7 @@ export class WorkerHost {
         const { timeouts } = this.options;
         const idleFor = performance.now() - lastInputAt;
         const asked = this.owedCapture.stopAskedBy(next);
-        if (asked !== null || this.wakeups.idledOut(run, idleFor, timeouts)) {
+        if (this.wakeups.idledOut(run, idleFor, timeouts, next)) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
             asked ?? idleFor - timeouts.idleTimeoutMs,

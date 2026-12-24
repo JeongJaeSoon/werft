@@ -1,4 +1,5 @@
 import {
+  type PushRoot,
   ROOTED_REQUESTER_METHODS,
   requesterAuthSchema,
   type SlackUserKind,
@@ -10,7 +11,7 @@ import {
   UNKNOWN_AUTHOR,
   UNRECORDED_AUTHOR,
 } from "@werft-ai/platform";
-import { and, asc, eq, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, lt, type SQL, sql } from "drizzle-orm";
 import {
   createPostgresSlackGuestSetting,
   heldRequesterKind,
@@ -45,15 +46,18 @@ export function requesterSlackKindOf(value: unknown): TurnRequesterKind {
     return method === "slack_link" || method === "routine" ? "unknown" : null;
   }
   if (parsed.data.method === "push_decision" || parsed.data.method === "wait") {
-    const root = parsed.data.root;
-    if (root?.requester_auth != null) {
-      return requesterSlackKindOf(root.requester_auth);
-    }
-    return root?.requester_kind === "routine" ? null : "unknown";
+    return rootSlackKindOf(parsed.data.root);
   }
   return parsed.data.method === "slack_link" || parsed.data.method === "routine"
     ? (parsed.data.slack_user_kind ?? "unknown")
     : null;
+}
+
+function rootSlackKindOf(root: PushRoot | undefined): TurnRequesterKind {
+  if (root?.requester_auth != null) {
+    return requesterSlackKindOf(root.requester_auth);
+  }
+  return root?.requester_kind === "routine" ? null : "unknown";
 }
 
 type AskedTurn = Pick<
@@ -61,12 +65,14 @@ type AskedTurn = Pick<
   "requesterKind" | "requesterId" | "requesterAuth"
 >;
 
+type Asker = { kind: string | null; id: string | null };
+
 /**
  * Whose request a turn is: its own requester, or its `root`'s. A push asked
  * for in a turn a wait woke has that turn as its root, so roots are followed
  * to the last.
  */
-function askerOf(turn: AskedTurn): { kind: string | null; id: string | null } {
+function askerOf(turn: AskedTurn): Asker {
   const { data } = requesterAuthSchema.safeParse(turn.requesterAuth);
   const root =
     data?.method === "push_decision" || data?.method === "wait"
@@ -93,9 +99,22 @@ export async function turnRequesterKindOf(
   workspaceId: string | null,
   turn: AskedTurn,
 ): Promise<TurnRequesterKind> {
-  const kept = requesterSlackKindOf(turn.requesterAuth);
-  if (kept !== null || workspaceId === null) return kept;
-  const asker = askerOf(turn);
+  return (
+    requesterSlackKindOf(turn.requesterAuth) ??
+    (await unlinkedKindOf(db, workspaceId, askerOf(turn)))
+  );
+}
+
+/**
+ * The kind of one whose turn kept none: by their linked accounts, or for a
+ * routine by its maker.
+ */
+async function unlinkedKindOf(
+  db: Database,
+  workspaceId: string | null,
+  asker: Asker,
+): Promise<TurnRequesterKind> {
+  if (workspaceId === null) return null;
   if (asker.kind === "routine") {
     return unkeptRoutineTurnKind(db, workspaceId, asker.id);
   }
@@ -150,22 +169,35 @@ export async function routineTurnClosed(
 }
 
 /**
- * The same as `turnRequesterKindOf`, for what a turn's calls may carry: the
- * one place that says it, and every credential path follows. An admin whose linked account is another
- * organization's may use an agent, and is lent none of the workspace's
- * credentials.
+ * turnRequesterKindOf for what the turn's calls may carry: the one place that
+ * says it, and every credential path follows.
  */
 export async function creditedRequesterKindOf(
   db: Database,
   workspaceId: string | null,
   turn: AskedTurn,
 ): Promise<TurnRequesterKind> {
-  const asked = requesterSlackKindOf(turn.requesterAuth);
-  if (asked !== null || workspaceId === null) return asked;
-  const stored = await storedRequester(db, workspaceId, askerOf(turn));
+  return (
+    requesterSlackKindOf(turn.requesterAuth) ??
+    (await creditedUnlinkedKindOf(db, workspaceId, askerOf(turn)))
+  );
+}
+
+/**
+ * unlinkedKindOf for the same. An admin whose linked account is another
+ * organization's may use an agent, and is lent none of the workspace's
+ * credentials.
+ */
+async function creditedUnlinkedKindOf(
+  db: Database,
+  workspaceId: string | null,
+  asker: Asker,
+): Promise<TurnRequesterKind> {
+  if (workspaceId === null) return null;
+  const stored = await storedRequester(db, workspaceId, asker);
   return stored?.kind === "external"
     ? "external"
-    : turnRequesterKindOf(db, workspaceId, turn);
+    : unlinkedKindOf(db, workspaceId, asker);
 }
 
 /** One whose words the turns take in, and how those reached them. */
@@ -410,10 +442,103 @@ async function allInsideAgent(
 const outside = (kind: TurnRequesterKind) =>
   kind === "guest" || kind === "external" || kind === "unknown";
 
+type RanTurn = Pick<
+  typeof turns.$inferSelect,
+  | "sequence"
+  | "sessionId"
+  | "requesterKind"
+  | "requesterAuth"
+  | "sentByPerson"
+  | "fromPersonMessage"
+>;
+
+/**
+ * Whether a turn runs with nobody there who chose to go on: the agent's own,
+ * or one that carries another on whoever asked for that one. A person's answer
+ * to what the other waited for is such a choice, and is stored as theirs. So
+ * is what a person wrote and this attempt began, `own` being its turns: what
+ * goes on from it here is that same request still running. The turn just
+ * before being of this attempt is not enough: it may have come here by itself.
+ */
+function wentOnByItself(turn: RanTurn, own: readonly RanTurn[]): boolean {
+  for (let at = turn; ; ) {
+    if (at.requesterKind === "agent") return true;
+    if (at.sentByPerson) return false;
+    const from = (
+      at.requesterAuth as {
+        carried_from?: { turn?: unknown; session_id?: unknown } | null;
+      } | null
+    )?.carried_from;
+    if (from == null) return at !== turn && !at.fromPersonMessage;
+    const { sequence, sessionId } = at;
+    const here = String(from.session_id ?? sessionId).toLowerCase();
+    const source = own.find(
+      (earlier) =>
+        here === sessionId &&
+        earlier.sequence < sequence &&
+        String(earlier.sequence) === from.turn,
+    );
+    if (source === undefined) return true;
+    at = source;
+  }
+}
+
 const ROOTED = sql.join(
   [...ROOTED_REQUESTER_METHODS].map((method) => sql`${method}`),
   sql`, `,
 );
+
+// An old session names no workspace: its agent's is where its tools are.
+const sessionWorkspaceId = sql<
+  string | null
+>`coalesce(${agents.workspaceId}, ${sessions.workspaceId})`;
+
+/**
+ * Whether anyone whose words a turn the session ran before `sequence` took in
+ * is outside (`anyOutside`).
+ */
+const outsiderBefore = async (
+  db: Database,
+  sessionId: string,
+  sequence: number | null,
+): Promise<boolean> =>
+  anyOutside(
+    db,
+    await askedTurns(
+      db,
+      sessionId,
+      and(
+        isNotNull(turns.attemptId),
+        sequence === null ? undefined : lt(turns.sequence, sequence),
+      ),
+    ),
+  );
+
+/**
+ * Whether the agent may not carry on by itself for `root`: they, or anyone
+ * whose words a turn the session has run took in, are not known to be a
+ * member. A person has to write first.
+ */
+export async function carryingOnNeedsPerson(
+  db: Database,
+  { sessionId, root }: { sessionId: string; root: PushRoot },
+): Promise<boolean> {
+  const asked = rootSlackKindOf(root);
+  if (outside(asked)) return true;
+  if (asked === null) {
+    const [session] = await db
+      .select({ workspaceId: sessionWorkspaceId })
+      .from(sessions)
+      .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+      .leftJoin(agents, eq(agents.id, agentReleases.agentId))
+      .where(eq(sessions.id, sessionId));
+    const asker = { kind: root.requester_kind, id: root.requester_id };
+    const workspaceId = session?.workspaceId ?? null;
+    const kind = await creditedUnlinkedKindOf(db, workspaceId, asker);
+    if (outside(kind)) return true;
+  }
+  return outsiderBefore(db, sessionId, null);
+}
 
 /**
  * The turns of the session `named` picks out, as rows of `own`, and the turns
@@ -536,6 +661,10 @@ export async function requestAskedOnlyBy(
  * turns whose input they carry (`countedSequences`), of an earlier attempt too.
  * Whoever answered a counted turn's question is counted with its requester: the
  * answer is input to it, or to the turn that goes on from it.
+ *
+ * While the attempt is on a turn that came to it by itself, or between turns
+ * after one, every turn the session ran before it counts as well
+ * (`session_outside`). The next person's turn is judged on its attempt alone again.
  */
 export async function attemptRequestersOf(
   db: Database,
@@ -557,63 +686,82 @@ export async function attemptRequestersOf(
   return {
     turnId: running === undefined ? null : String(running.sequence),
     requesterSlackKind: running?.kind ?? null,
-    attemptRequesters:
-      own.length === 0
-        ? "none"
-        : (await anyOutside(db, counted))
-          ? "outside"
-          : "inside",
+    attemptRequesters: await requestersOf(db, own, counted),
   };
 }
 
+type CountedTurn = Awaited<ReturnType<typeof countedTurns>>[number];
+
+/** Who asked for `own`, an attempt's turns in order, and what they carry. */
+async function requestersOf(
+  db: Database,
+  own: readonly CountedTurn[],
+  counted: readonly CountedTurn[],
+): Promise<AttemptRequesters> {
+  const latest = own.at(-1);
+  if (latest === undefined) return "none";
+  if (await anyOutside(db, counted)) return "outside";
+  return wentOnByItself(latest, own) &&
+    (await outsiderBefore(db, latest.sessionId, latest.sequence))
+    ? "session_outside"
+    : "inside";
+}
+
 /**
- * Whether a turn, run or not yet, has the input of someone whose attempt is
- * lent no credential: `attemptRequestersOf`'s "outside", said of it alone.
+ * Whether a turn, run or not yet, would be lent no credential for who asked on
+ * an attempt of its own, which one that goes on by itself is for the session's
+ * earlier turns too:`attemptRequestersOf`'s "outside", said of it alone.
  */
 export async function turnAskedFromOutside(
   db: Database,
   turn: { id: number; sessionId: string },
 ): Promise<boolean> {
-  return anyOutside(
+  const counted = await countedTurns(
     db,
-    await countedTurns(db, turn.sessionId, sql`own.id = ${turn.id}`),
+    turn.sessionId,
+    sql`own.id = ${turn.id}`,
   );
+  const own = counted.filter(({ id }) => id === turn.id);
+  return (await requestersOf(db, own, counted)) !== "inside";
 }
 
 /** The turns `countedSequences` picks out by `named`, with who asked for each. */
-async function countedTurns(db: Database, sessionId: string, named: SQL) {
+const countedTurns = (db: Database, sessionId: string, named: SQL) =>
+  askedTurns(db, sessionId, countedSequences(sessionId, named, true));
+
+/** The session's turns `which` holds for, in order, with who asked for each. */
+async function askedTurns(
+  db: Database,
+  sessionId: string,
+  which: SQL | undefined,
+) {
   const rows = await db
     .select({
       id: turns.id,
       sequence: turns.sequence,
+      sessionId: turns.sessionId,
       status: turns.status,
       attemptId: turns.attemptId,
       requesterKind: turns.requesterKind,
       requesterId: turns.requesterId,
       requesterAuth: turns.requesterAuth,
-      // An old session names no workspace: its agent's is where its tools are.
-      workspaceId: sql<
-        string | null
-      >`coalesce(${agents.workspaceId}, ${sessions.workspaceId})`,
+      sentByPerson: turns.sentByPerson,
+      fromPersonMessage: turns.fromPersonMessage,
+      workspaceId: sessionWorkspaceId,
     })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
     .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
     .leftJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(
-      and(
-        eq(turns.sessionId, sessionId),
-        countedSequences(sessionId, named, true),
-      ),
-    )
+    .where(and(eq(turns.sessionId, sessionId), which))
     .orderBy(asc(turns.sequence));
-  // One person usually asked for most of the turns: each is read once.
+  // One person usually asked for most of the turns: each is read once. What a
+  // turn kept of its requester is read for free.
   const kinds = new Map<string, Promise<TurnRequesterKind>>();
   const kindOf = (turn: (typeof rows)[number]) => {
     const key = JSON.stringify([
-      turn.requesterKind,
-      turn.requesterId,
-      turn.requesterAuth,
+      askerOf(turn),
+      requesterSlackKindOf(turn.requesterAuth),
     ]);
     const kind =
       kinds.get(key) ?? creditedRequesterKindOf(db, turn.workspaceId, turn);
@@ -648,7 +796,7 @@ export const turnRequestersOf = (
  */
 async function anyOutside(
   db: Database,
-  counted: Awaited<ReturnType<typeof countedTurns>>,
+  counted: readonly CountedTurn[],
 ): Promise<boolean> {
   const workspaceId = counted[0]?.workspaceId ?? null;
   // Whoever is known by what was kept goes first: the rest are read for.

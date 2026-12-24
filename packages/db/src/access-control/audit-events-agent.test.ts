@@ -624,4 +624,50 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       receipt: 0,
     });
   });
+
+  test("an audit read of one turn's tool calls lists the turn it opened", async () => {
+    const ownerId = await workspace();
+    const sessionId = randomUUID();
+    const decisionId = randomUUID();
+    const record = (
+      action: "session.audit_read" | "session.read",
+      id: string,
+    ) =>
+      createPostgresDecisionLog(db).record({
+        request: {
+          subject: {
+            principal: null,
+            surface: { kind: "web" },
+            justification: "incident",
+          },
+          action,
+          resource: {
+            kind: "session",
+            id: sessionId,
+            owner_scope: ownerId,
+            turn_id: 3,
+          },
+          request_id: randomUUID(),
+        },
+        decision: {
+          outcome: "allow",
+          reason_code: "ok",
+          effective_scopes: [],
+          policy_version: "m17",
+          decision_id: id,
+        },
+      });
+    const otherId = randomUUID();
+    await record("session.audit_read", decisionId);
+    await record("session.read", otherId);
+
+    const page = await reader().page(ownerId, {}, undefined, 10);
+    const listed = (id: string) => page.items.find((item) => item.id === id);
+    expect(listed(decisionId)).toMatchObject({
+      target: { kind: "session", id: sessionId },
+      turn_id: 3,
+    });
+    expect(listed(otherId)).toBeDefined();
+    expect(listed(otherId)).not.toHaveProperty("turn_id");
+  });
 });

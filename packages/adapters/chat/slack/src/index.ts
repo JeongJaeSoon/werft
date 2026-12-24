@@ -69,5 +69,6 @@ export {
 export * from "./slack-thread-reader.ts";
 export * from "./slack-thread-shadow.ts";
 export * from "./slack-token-gone.ts";
+export type { WaitPress, WaitTurner } from "./slack-wait-notice.ts";
 export * from "./slack-welcome.ts";
 export * from "./slack-welcome-sweep.ts";

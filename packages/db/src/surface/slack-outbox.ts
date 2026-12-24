@@ -172,7 +172,10 @@ import {
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { outsideRoutinesOf } from "./outside-routine-runs.ts";
-import { slackTurnNoteColumns } from "./session-slack-place.ts";
+import {
+  slackTurnNoteColumns,
+  turnRequesterId,
+} from "./session-slack-place.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft, channelNotWaiting } from "./slack-channel-left.ts";
 import {
@@ -1298,10 +1301,7 @@ export function createPostgresSlackOutboxStore(
           linkedAccounts,
           and(
             eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
-            eq(
-              linkedAccounts.userId,
-              sql`coalesce(${joinedTurns.actorId}, ${sessionLinks.createdBy})`,
-            ),
+            eq(linkedAccounts.userId, turnRequesterId),
             eq(linkedAccounts.provider, "slack"),
             eq(linkedAccounts.externalTenant, slackInstallations.teamId),
             eq(linkedAccounts.status, "active"),

@@ -130,6 +130,8 @@ export async function makeFixtureRelease(
   db: Database,
   options: {
     workspaceId?: string;
+    /** An agent the workspace has already, in place of a new one. */
+    agentId?: string;
     model?: string;
     status?: "active" | "paused" | "archived";
     /** Spec fields other than the model, e.g. a permission mode. */
@@ -149,15 +151,17 @@ export async function makeFixtureRelease(
   await db.execute(
     sql`INSERT INTO workspaces (id, slug, name) VALUES (${workspaceId}, ${`fixture-${workspaceId}`}, 'fixture') ON CONFLICT DO NOTHING`,
   );
-  const agentId = randomUUID();
-  await fixtureAgent(db, {
-    id: agentId,
-    workspaceId,
-    slug: `fixture-${agentId.slice(0, 8)}`,
-    name: "fixture agent",
-    status: options.status ?? "active",
-    managingTeamId: await fixtureTeam(db, workspaceId),
-  });
+  const agentId = options.agentId ?? randomUUID();
+  if (options.agentId === undefined) {
+    await fixtureAgent(db, {
+      id: agentId,
+      workspaceId,
+      slug: `fixture-${agentId.slice(0, 8)}`,
+      name: "fixture agent",
+      status: options.status ?? "active",
+      managingTeamId: await fixtureTeam(db, workspaceId),
+    });
+  }
   const versionId = randomUUID();
   const model = options.model ?? TEST_MODEL;
   await db.insert(agentVersions).values({

@@ -10,9 +10,11 @@ export { settleTurnPushIntents } from "./push-intents.ts";
 export {
   pushDeciderKind,
   pushIntentActorOf,
+  pushOnItsWayTo,
   pushRequesterOf,
   pushRequestUndecided,
   pushRequestWaiting,
+  sessionPushOf,
 } from "./push-request-reads.ts";
 export {
   createPostgresPushRequests,

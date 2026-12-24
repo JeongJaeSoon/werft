@@ -5,6 +5,7 @@ import type {
   PermissionPreviewRequest,
   WorkspacePermissions,
 } from "@werft-ai/contracts";
+import { FROZEN_ONLY_ACTIONS } from "./action-rules.ts";
 import { consoleSessionRequired, consoleUserOf } from "./console-session.ts";
 import {
   exportPermissionPolicy,
@@ -149,7 +150,10 @@ export function createPermissionService({
               };
             return {
               ...row,
-              result: primary_owner ? "conditional" : "allow",
+              result:
+                primary_owner || FROZEN_ONLY_ACTIONS.has(action)
+                  ? "conditional"
+                  : "allow",
             };
           },
         ),

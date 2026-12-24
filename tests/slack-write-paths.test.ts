@@ -96,7 +96,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/action-notices.ts`]: 3,
     [`${db}/approval-wait-notices.ts`]: 2,
     [`${db}/channel-stop.ts`]: 2,
-    [`${db}/detached-threads.ts`]: 1,
+    [`${db}/detached-threads.ts`]: 2,
     [`${db}/isolation-lowered-notices.ts`]: 1,
     [`${db}/model-cut-notices.ts`]: 1,
     [`${db}/muted-lines.ts`]: 2,
@@ -106,6 +106,8 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/shared-channel-notices.ts`]: 1,
     [`${db}/slack-channel-notices.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
+    // Names its session and link.
+    [`${db}/wait-notices.ts`]: 1,
   });
 });
 

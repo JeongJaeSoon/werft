@@ -86,6 +86,10 @@ export const auditEventSchema = z
         description:
           "What the row is about: a decision's resource, or what a receipt's `target_ref` names (`session`, a resource kind, or `user`).",
       }),
+    turn_id: z.number().int().positive().optional().meta({
+      description:
+        "Only on a `session.audit_read` row that opened one turn's tool calls: that turn's position in the session in `target`.",
+    }),
     outcome: z.string().meta({
       description: "A decision's outcome, or a receipt's status.",
     }),

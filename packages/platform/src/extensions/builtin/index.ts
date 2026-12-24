@@ -31,6 +31,7 @@ export {
   type WerftStatusFacts,
   type WerftStatusStore,
 } from "./parts/status.ts";
+export { WERFT_WAIT_TOOL, waitPart } from "./parts/wait.ts";
 export {
   createWerftMcpServer,
   WERFT_MCP_METHODS,
