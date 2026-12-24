@@ -25,6 +25,7 @@ function api(...statuses: number[]) {
     authorizerUrl: `http://127.0.0.1:${server.port}`,
     token: crypto.randomUUID(),
     logger: {
+      debug: () => undefined,
       info: () => undefined,
       warn: (message) => warned.push(message),
       error: () => undefined,
