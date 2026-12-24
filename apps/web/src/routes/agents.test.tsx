@@ -2043,7 +2043,7 @@ describe("새 에이전트", () => {
     ).toBe(false);
     expect(
       screen.getByText(
-        "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 관리자만 이 에이전트를 봅니다.",
+        "아직 게시하지 않았습니다. 이 에이전트의 관리자와 워크스페이스 어드민만 이 에이전트를 봅니다.",
       ),
     ).toBeDefined();
     // Channels open once the agent is published.

@@ -10,7 +10,7 @@ export const agentUsageKo = {
   "agentUsage.teamsRequired": "팀을 하나 이상 고르세요.",
   "agentUsage.teamsNone": "고를 수 있는 팀이 없습니다.",
   "agentUsage.note":
-    "담당 팀과 관리자는 늘 쓸 수 있습니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
+    "담당 팀과 에이전트 관리자는 늘 쓸 수 있습니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "agentUsage.save": "저장",
   "agentUsage.confirmTitle": "쓸 수 있는 사람을 바꿀까요?",
   "agentUsage.confirm":

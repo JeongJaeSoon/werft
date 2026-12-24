@@ -12,7 +12,7 @@ export const agentDockerKo = {
   "agent.docker.unknown": "저장소 설정을 확인할 수 없음",
   "agent.docker.none": "꺼짐 (Docker가 필요한 저장소 없음)",
   "agent.docker.on": "켜짐 ({names} 저장소의 설정 파일)",
-  "agent.docker.off": "꺼짐 (관리자가 막음)",
+  "agent.docker.off": "꺼짐 (어드민이 막음)",
   "agent.docker.notInstalled": "꺼짐",
   "agent.docker.requested": "Docker가 필요한 저장소 · {names}",
   "agent.docker.list": "저장소별 설정",

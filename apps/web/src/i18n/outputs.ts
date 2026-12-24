@@ -3,7 +3,7 @@ export const outputsKo = {
   "session.outputs.binary": "바이너리",
   "session.outputs.untracked": "새 파일 · 줄 수 안 셈",
   "session.outputs.changedFilesPartial":
-    "바뀐 파일이 많아 일부만 보입니다. 체크포인트마다 바뀐 파일은 활동 탭에서 봅니다.",
+    "바뀐 파일이 많아 일부만 보입니다. 저장 지점마다 바뀐 파일은 활동 탭에서 봅니다.",
   "session.outputs.download": "{name} 내려받기",
   "session.outputs.tooLarge": "너무 커서 보관하지 않음",
   "session.outputs.lines": "{count}줄",
@@ -67,7 +67,7 @@ export const outputsKo = {
   "session.outputs.stale":
     "아래는 앞서 받은 목록입니다. 지금과 다를 수 있습니다.",
   "session.outputs.noRecord":
-    "이 세션은 마지막 체크포인트의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
+    "이 세션은 마지막 저장 지점의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
   "session.outcomes.checkError.not_found":
     "마지막 확인에서 GitHub가 이 PR을 찾지 못했습니다. 상태는 그 전에 확인한 값입니다.",
   "session.outcomes.checkError.forge_failed":
@@ -125,9 +125,9 @@ export const outputsKo = {
     "저장된 PR 요청 내용을 읽을 수 없습니다.",
   "session.github.prNumber": "PR #{number}",
   "session.github.reason.turn_ended_without_checkpoint":
-    "턴이 체크포인트 없이 끝났습니다.",
+    "턴이 저장 지점 없이 끝났습니다.",
   "session.github.reason.turn_finalized_without_pin":
-    "턴이 끝났지만 push할 체크포인트를 고정하지 못했습니다.",
+    "턴이 끝났지만 push할 저장 지점을 고정하지 못했습니다.",
   "session.github.reason.superseded_by_turn":
     "답변을 기다리는 사이 다른 턴이 실행됐거나 실행을 기다리고 있어 push를 취소했습니다. 그 턴의 변경이 섞이지 않게 하려는 것입니다. push가 필요하면 다시 요청하세요.",
   "session.github.reason.session_closed": "세션이 닫혔습니다.",
@@ -142,14 +142,14 @@ export const outputsKo = {
   "session.github.reason.repository_not_allowed":
     "이 저장소는 에이전트 설정이 허용하지 않습니다.",
   "session.github.reason.checkpoint_unavailable":
-    "고정한 체크포인트를 읽을 수 없습니다.",
+    "고정한 저장 지점을 읽을 수 없습니다.",
   "session.github.reason.source_missing": "push할 소스가 없습니다.",
   "session.github.reason.attribution_mismatch":
     "commit 작성자 표기가 세션과 맞지 않습니다.",
   "session.github.reason.uncommitted_changes":
     "commit되지 않은 변경이 남아 있습니다.",
   "session.github.reason.pinned_source_invalid":
-    "고정한 체크포인트를 더는 확인할 수 없습니다.",
+    "고정한 저장 지점을 더는 확인할 수 없습니다.",
   "session.attribution.coAuthor": "commit 공동 작성자: {login}",
   "session.attribution.appOnly":
     "마지막 요청에 사람이 없어 commit은 App 이름으로만 남습니다.",
