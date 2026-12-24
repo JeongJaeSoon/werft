@@ -326,6 +326,25 @@ describe("how an exported agent app manifest differs from this build's", () => {
     );
   });
 
+  test("correcting an app that lacks a basic scope takes away no event it already receives", () => {
+    for (const lacking of ["groups:write", "im:write", "channels:history"]) {
+      const manifest = loose();
+      const { scopes } = manifest.oauth_config;
+      scopes.bot = scopes.bot.filter((scope) => scope !== lacking);
+      manifest.settings.event_subscriptions.bot_events.push("reaction_added");
+      const drift = agentManifestDrift(manifest);
+      expect(
+        drift.state === "events" && {
+          botScopes: drift.send.botScopes,
+          botEvents: [...drift.send.botEvents].sort(),
+        },
+      ).toEqual({
+        botScopes: scopes.bot,
+        botEvents: [...SLACK_AGENT_BOT_EVENTS].sort(),
+      });
+    }
+  });
+
   test("user scopes an admin added are a scope change, events changed or not", () => {
     const withUser = loose() as ReturnType<typeof loose> & {
       oauth_config: { scopes: { user?: string[] } };

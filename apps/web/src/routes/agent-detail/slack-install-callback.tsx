@@ -11,9 +11,13 @@ import { Button, Page } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { SLACK_INSTALL_CALLBACK } from "../../auth/limits.ts";
-import { SLACK_APPROVALS_PATH } from "../../components/slack-approvals.tsx";
+import {
+  SLACK_APPROVALS_PATH,
+  slackApprovalsQuery,
+} from "../../components/slack-approvals.tsx";
 import { useToast } from "../../components/toast.tsx";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
+import { reasonCodeOf } from "../workspace-slack.tsx";
 import { slackFailure } from "./slack/shared.ts";
 import type { slackInstallSearch } from "./slack-install-search.ts";
 
@@ -36,6 +40,19 @@ declare module "@tanstack/react-router" {
     readonly slackInstalled?: boolean;
   }
 }
+
+/** How long the page says it is working. An answer that comes later still counts. */
+export const SLACK_ANSWER_WAIT_MS = 15_000;
+
+/**
+ * Whether the request ended without the server saying what became of it: the
+ * connection was cut, or a deadline or a gateway answered with no reason. The
+ * install may have finished all the same.
+ */
+const unanswered = (error: unknown): boolean =>
+  isApiError(error, "NETWORK_ERROR") ||
+  (isApiError(error, "BACKEND_UNAVAILABLE") &&
+    reasonCodeOf(error) === undefined);
 
 /** A redirect the server would take: exactly one of code and error. */
 export function slackCallbackValid({
@@ -62,6 +79,12 @@ export function SlackInstallCallback() {
   const cache = useQueryClient();
   const navigate = useNavigate();
   const started = useRef(false);
+  const here = useRef(true);
+  const [waited, setWaited] = useState(false);
+  const failed = (error: unknown) =>
+    unanswered(error)
+      ? t("slackApprovals.unconfirmed")
+      : slackFailure(error, t);
   const { notify: show, toast } = useToast();
   // The page's own output already reads the outcome out.
   const notify = (text: string) => show(text, { silent: true });
@@ -88,19 +111,26 @@ export function SlackInstallCallback() {
           },
         }),
       ),
-    onSuccess: async (result) => {
-      // The agent's Slack tab and the approvals both read what changed.
-      await cache.invalidateQueries({ queryKey: queryKeysOf(client).agents });
+    onSuccess: (result) => {
+      // The Slack tab and the approvals read what changed, without the outcome
+      // waiting for either. The approvals are read from nothing: the old list
+      // would still offer the app just approved.
+      void cache.resetQueries({
+        queryKey: slackApprovalsQuery(client, "").queryKey,
+      });
+      void cache.invalidateQueries({ queryKey: queryKeysOf(client).agents });
+      // A late answer does not pull back a reader who went on.
+      if (!here.current) return;
       const left = unfinished(result);
       if (left) notify(left);
       else if (result.return_to === "approvals")
-        await navigate({
+        void navigate({
           to: SLACK_APPROVALS_PATH,
           state: (previous) => ({ ...previous, slackApproved: id }),
           replace: true,
         });
       else
-        await navigate({
+        void navigate({
           to: "/agents/$id",
           params: { id },
           search: { tab: "slack" },
@@ -108,7 +138,9 @@ export function SlackInstallCallback() {
           replace: true,
         });
     },
-    onError: (failure) => notify(slackFailure(failure, t)),
+    onError: (failure) => {
+      if (here.current) notify(failed(failure));
+    },
   });
   // A cut or hand-edited redirect is spent before any request: start again.
   const valid = slackCallbackValid(search);
@@ -118,6 +150,24 @@ export function SlackInstallCallback() {
       ? (complete.error.details as { return_to?: unknown } | undefined)
           ?.return_to
       : undefined);
+  const late = complete.isPending && waited;
+  // Nothing here says which screen the reader came from, so both are offered.
+  const placeUnknown =
+    !valid ||
+    late ||
+    unanswered(complete.error) ||
+    isApiError(complete.error, "SLACK_INSTALL_STATE_INVALID");
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!complete.isPending) return;
+    const timer = setTimeout(() => setWaited(true), SLACK_ANSWER_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [complete.isPending]);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
@@ -134,14 +184,19 @@ export function SlackInstallCallback() {
         {!valid
           ? t("slack.error.expired")
           : complete.error
-            ? slackFailure(complete.error, t)
-            : ((complete.data && unfinished(complete.data)) ??
-              t("slack.working"))}
+            ? failed(complete.error)
+            : late
+              ? t("slackApprovals.unconfirmed")
+              : ((complete.data && unfinished(complete.data)) ??
+                t("slack.working"))}
       </output>
-      {!valid || complete.error || complete.data ? (
+      {!valid || late || complete.error || complete.data ? (
         <div className="flex flex-wrap gap-2">
-          {returnTo === "approvals" ? (
-            <Button asChild>
+          {returnTo === "approvals" || placeUnknown ? (
+            <Button
+              asChild
+              variant={returnTo === "approvals" ? "default" : "outline"}
+            >
               <Link to={SLACK_APPROVALS_PATH}>{t("slackApprovals.nav")}</Link>
             </Button>
           ) : null}

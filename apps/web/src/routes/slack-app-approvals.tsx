@@ -182,6 +182,7 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
     left > 0 && !blocked && (long || justApproved !== undefined)
       ? all.next
       : null;
+  const next = t("slackApprovals.next", { agent: bar?.agent.name ?? "" });
   const progress = t("slackApprovals.progress", {
     total,
     done: all.counts.approved,
@@ -260,7 +261,7 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
             ) : (
               <span className="flex items-center gap-1.5">
                 <StatusDot status="done" />
-                <Text as="span" variant="sub">
+                <Text as="span" variant="sub" className="min-w-0 wrap-anywhere">
                   {t("slackApprovals.back", { agent: finished, count: left })}
                 </Text>
               </span>
@@ -275,9 +276,11 @@ function Approvals({ all }: { readonly all: ListSlackAppApprovalsResponse }) {
             type="button"
             once={true}
             disabled={held}
+            className="max-w-full md:max-w-90"
+            title={next}
             onClick={() => start.mutate(bar.agent.id)}
           >
-            {t("slackApprovals.next", { agent: bar.agent.name })}
+            <span className="min-w-0 truncate">{next}</span>
             <ExternalLink aria-hidden="true" />
           </Button>
         </section>
@@ -617,7 +620,8 @@ function AppTable({
             <TableHead scope="col" ratio={1}>
               {t("slackApprovals.column.app")}
             </TableHead>
-            <TableHead scope="col" variant="nowrap" ratio={1}>
+            {/* Never gives way: a cut status does not say what to do. */}
+            <TableHead scope="col" variant="nowrap" ratio={0}>
               {t("slackApprovals.column.status")}
             </TableHead>
             <TableHead scope="col" ratio={3}>
@@ -647,9 +651,11 @@ function AppTable({
                   summary={
                     <span className="flex flex-col items-start gap-1">
                       {status(app)}
-                      {app.state === "needs_approval"
-                        ? off(app, true)
-                        : last(app)}
+                      {app.state === "needs_approval" ? (
+                        off(app, true)
+                      ) : (
+                        <span className="max-w-full truncate">{last(app)}</span>
+                      )}
                     </span>
                   }
                 >

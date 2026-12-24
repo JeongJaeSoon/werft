@@ -12,6 +12,7 @@ import {
   slackApprovals,
 } from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
+import { SLACK_ANSWER_WAIT_MS } from "./agent-detail/slack-install-callback.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -422,6 +423,140 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     expect(count("heading", "새로 필요한 권한")).toBe(0);
     expect(document.body.textContent).not.toContain(SLACK_ADMIN);
   });
+
+  /** The page's own links; the side menu has one of the same name. */
+  const waysOut = () =>
+    within(document.querySelector("main") as HTMLElement)
+      .queryAllByRole("link")
+      .map((link) => link.getAttribute("href"));
+  const UNCONFIRMED = /^Slack에서 승인한 일이 끝났는지 확인하지 못했습니다/;
+  /** Approvals that answer once, for the side menu, and never again. */
+  function stalledList(routes: Routes): Routes {
+    let asked = 0;
+    const list = `GET ${SLACK_APPROVALS}` as const;
+    return {
+      ...routes,
+      [list]: (request, ...rest) =>
+        asked++ === 0
+          ? (routes[list] as NonNullable<Routes[typeof list]>)(request, ...rest)
+          : new Promise<Response>(() => {}),
+    };
+  }
+
+  test("a finished approval comes back here though the list never answers again", async () => {
+    const [first, second] = [app("배포 봇"), app("분류 봇")];
+    const { history } = renderAt(
+      backFromSlack(first),
+      stalledList(server([first, second])),
+    );
+    await waitFor(() => expect(history.location.pathname).toBe(PAGE));
+    // Nor is the app just approved offered again from the old list.
+    await screen.findByRole("heading", { name: "에이전트 관리" });
+    expect(count("button", /배포 봇/)).toBe(0);
+  });
+
+  test("what a finished approval left to do is said though the list never answers again", async () => {
+    const one = app("배포 봇");
+    renderAt(backFromSlack(one), {
+      ...stalledList(server([one])),
+      [COMPLETE]: () =>
+        json(200, {
+          ...completed(one.agent.id),
+          warnings: [{ code: "reinstall_required" }],
+        }),
+    });
+    await waitFor(() =>
+      expect(document.querySelector("output")?.textContent).toBe("재설치 필요"),
+    );
+    expect(waysOut()).toContain(PAGE);
+  });
+
+  test("an approval nothing is heard of is called unconfirmed, not failed, and its late answer still counts", async () => {
+    const one = app("배포 봇");
+    const routes = server([one]);
+    const answer = Promise.withResolvers<void>();
+    // The page's own wait ends at once; every other timer is as it was. Not a
+    // spy: Testing Library takes a mocked setTimeout for a fake clock.
+    const real = globalThis.setTimeout;
+    globalThis.setTimeout = ((
+      run: () => void,
+      ms?: number,
+      ...rest: unknown[]
+    ) =>
+      real(
+        run,
+        ms === SLACK_ANSWER_WAIT_MS ? 0 : ms,
+        ...rest,
+      )) as typeof setTimeout;
+    try {
+      const { history } = renderAt(backFromSlack(one), {
+        ...routes,
+        [COMPLETE]: async (request, ...rest) => {
+          await answer.promise;
+          return (routes[COMPLETE] as NonNullable<Routes[string]>)(
+            request,
+            ...rest,
+          );
+        },
+      });
+      await screen.findByText(UNCONFIRMED);
+      expect(waysOut()).toEqual([PAGE, `/agents/${one.agent.id}?tab=slack`]);
+      answer.resolve();
+      await waitFor(() => expect(history.location.pathname).toBe(PAGE));
+    } finally {
+      globalThis.setTimeout = real;
+    }
+  });
+
+  test("a late answer does not pull back someone who went on to another screen", async () => {
+    const [first, second] = [app("배포 봇"), app("분류 봇")];
+    const routes = server([first, second]);
+    const answer = Promise.withResolvers<void>();
+    let answered = false;
+    const { history, api } = renderAt(backFromSlack(first), {
+      ...routes,
+      [COMPLETE]: async () => {
+        await answer.promise;
+        answered = true;
+        return json(200, completed(first.agent.id));
+      },
+    });
+    await screen.findByText("준비 중…");
+    const lists = () =>
+      api.calls.filter((call) => call.path === SLACK_APPROVALS).length;
+    history.push("/agents");
+    await waitFor(() =>
+      expect(document.querySelector("output") === null).toBe(true),
+    );
+    const before = lists();
+    answer.resolve();
+    await waitFor(() => expect(answered && lists() > before).toBe(true));
+    expect(history.location.pathname).toBe("/agents");
+  });
+
+  for (const [what, answer, says] of [
+    [
+      "a cut connection",
+      () => Promise.reject(new TypeError("fetch failed")),
+      UNCONFIRMED,
+    ],
+    [
+      "a server that ran out of time",
+      () => apiError(503, "BACKEND_UNAVAILABLE", "timed out", true),
+      UNCONFIRMED,
+    ],
+    [
+      "a spent link",
+      () => apiError(409, "SLACK_INSTALL_STATE_INVALID", "spent"),
+      /^설치 링크가 만료됐거나 이미 사용됐습니다/,
+    ],
+  ] as const)
+    test(`${what} leads to the approvals and to the agent`, async () => {
+      const one = app("배포 봇");
+      renderAt(backFromSlack(one), { ...server([one]), [COMPLETE]: answer });
+      await screen.findByText(says);
+      expect(waysOut()).toEqual([PAGE, `/agents/${one.agent.id}?tab=slack`]);
+    });
 
   test("an approval Slack refused leads back here and to the agent, and says why", async () => {
     const one = app("배포 봇");

@@ -87,6 +87,8 @@ export const slackApprovalsKo = {
   "slackApprovals.agentNote":
     "승인하기 전에는 이 기능만 꺼져 있습니다: {features}.",
   "slackApprovals.seeAll": "모든 앱 보기",
+  "slackApprovals.unconfirmed":
+    "Slack에서 승인한 일이 끝났는지 확인하지 못했습니다. 이미 끝났을 수 있으니 아래 화면에서 상태를 확인하세요.",
 } as const satisfies Record<string, string> &
   Record<
     `slackApprovals.${"feature" | "featureHint"}.${SlackFeatureId}`,
@@ -176,6 +178,8 @@ export const slackApprovalsEn: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.go": "Go to approvals",
   "slackApprovals.agentNote": "Until approved, only this is off: {features}.",
   "slackApprovals.seeAll": "See all apps",
+  "slackApprovals.unconfirmed":
+    "Could not confirm whether the approval in Slack finished. It may have, so check the status on a screen below.",
 };
 
 export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
@@ -264,4 +268,6 @@ export const slackApprovalsJa: Record<keyof typeof slackApprovalsKo, string> = {
   "slackApprovals.agentNote":
     "承認するまで、この機能だけがオフです: {features}。",
   "slackApprovals.seeAll": "すべてのアプリを見る",
+  "slackApprovals.unconfirmed":
+    "Slack での承認が完了したかを確認できませんでした。すでに完了している場合があるため、下の画面で状態を確認してください。",
 };
