@@ -1,7 +1,10 @@
 import type {
   EgressAccessSummary,
+  EgressRequestLine,
   ListEgressAccessesQuery,
   ListEgressAccessSummariesResponse,
+  ListEgressRequestsQuery,
+  ListEgressRequestsResponse,
   ListSessionEgressAccessesResponse,
   SessionEgressAccess,
 } from "@werft-ai/contracts";
@@ -38,6 +41,17 @@ export interface EgressAccessReadStore {
     cursor?: string;
     limit: number;
   }): Promise<Page<EgressAccessSummary> | null>;
+  /**
+   * The workspace's requests to API connections' addresses, the latest first.
+   * With `agentId`, that agent's alone, and null when it is no live agent of
+   * the workspace.
+   */
+  requests(
+    input: {
+      workspaceId: string;
+      agentId?: string;
+    } & ListEgressRequestsQuery,
+  ): Promise<Page<EgressRequestLine> | null>;
 }
 
 /**
@@ -61,7 +75,47 @@ export function createEgressAccessReadService(deps: {
     if (page === null) throw NOT_FOUND();
     return { items: page.items, next_cursor: page.nextCursor };
   };
+  const requestPage = (
+    page: Page<EgressRequestLine> | null,
+  ): ListEgressRequestsResponse => {
+    if (page === null) throw NOT_FOUND();
+    return { items: page.items, next_cursor: page.nextCursor };
+  };
   return {
+    /** Every agent's requests: the workspace's admins only. */
+    async listWorkspaceEgressRequests(
+      caller: Caller,
+      query: ListEgressRequestsQuery,
+    ): Promise<ListEgressRequestsResponse> {
+      await requirePermitted(authorization, caller, "egress_access.read", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
+      return requestPage(
+        await store.requests({ ...query, workspaceId: caller.ownerId }),
+      );
+    },
+
+    /** One agent's requests: the workspace's admins and the agent's admins. */
+    async listAgentEgressRequests(
+      caller: Caller,
+      rawAgentId: string,
+      query: ListEgressRequestsQuery,
+    ): Promise<ListEgressRequestsResponse> {
+      const agentId = rawAgentId.toLowerCase();
+      await requirePermitted(authorization, caller, "egress_access.read", {
+        kind: "agent",
+        id: agentId,
+      });
+      return requestPage(
+        await store.requests({
+          ...query,
+          workspaceId: caller.ownerId,
+          agentId,
+        }),
+      );
+    },
+
     async listSessionEgressAccesses(
       caller: Caller,
       sessionId: string,

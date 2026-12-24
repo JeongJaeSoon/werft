@@ -4072,6 +4072,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/egress-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Network access: the requests sent to API connections' addresses
+         * @description One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (`key_level`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and `end_reason`. No line holds a key, a header or a body. Filter by `connection_id`, `key_level` or `requester_id`. Owners and admins (`egress_access.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listWorkspaceEgressRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/egress-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Network access: the agent's requests to API connections' addresses
+         * @description The agent's requests, as GET /v1/workspace/egress-requests lists them. Owners, admins and the agent's admins (`egress_access.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listAgentEgressRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/egress-denials": {
         parameters: {
             query?: never;
@@ -8226,6 +8270,16 @@ export interface components {
             /** @enum {string} */
             route?: "forward" | "repository" | "packages";
         };
+        ListEgressRequestsQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+            /** Format: uuid */
+            connection_id?: string;
+            /** @enum {string} */
+            key_level?: "workspace" | "agent" | "none";
+            requester_id?: string;
+        };
         ListLaunchRecordsQuery: {
             cursor?: string;
             /** @default 50 */
@@ -12347,6 +12401,38 @@ export interface components {
                 bytes_received: number;
                 agent_id: string | null;
                 turns: number;
+            }[];
+            next_cursor: string | null;
+        };
+        ListEgressRequestsResponse: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                agent_id: string;
+                /** Format: uuid */
+                session_id: string;
+                turn_id: string | null;
+                requester_kind: string | null;
+                requester_id: string | null;
+                /** Format: uuid */
+                connection_id: string;
+                connection_name: string | null;
+                /** @enum {string} */
+                key_level: "workspace" | "agent" | "none";
+                key_version: number | null;
+                method: string;
+                host: string;
+                port: number;
+                path: string;
+                path_truncated: boolean;
+                /** Format: date-time */
+                allowed_at: string;
+                ended_at: string | null;
+                status: number | null;
+                bytes_sent: number | null;
+                bytes_received: number | null;
+                end_reason: ("done" | "echo_cut" | "upstream_failed" | "client_closed") | null;
             }[];
             next_cursor: string | null;
         };
@@ -49796,6 +49882,266 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ListEgressAccessSummariesResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listWorkspaceEgressRequests: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                connection_id?: string;
+                key_level?: "workspace" | "agent" | "none";
+                requester_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the workspace's requests. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0b8a2f4e-6c1d-4f9a-9d3b-5e7a1c2b4d6f",
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "session_id": "6f1d9c3a-2b7e-4a85-8c40-1e9d5f7a3b21",
+                     *           "turn_id": "3",
+                     *           "requester_kind": "user",
+                     *           "requester_id": "9a4c7e21-5b3d-4f68-a1c9-2d8e6f0b7a53",
+                     *           "connection_id": "c2e5a8b1-7d4f-4c36-9a20-8f1b3d6e9c47",
+                     *           "connection_name": "Metrics",
+                     *           "key_level": "workspace",
+                     *           "key_version": 1,
+                     *           "method": "GET",
+                     *           "host": "metrics.example.com",
+                     *           "port": 443,
+                     *           "path": "/v1/query?range=***",
+                     *           "path_truncated": false,
+                     *           "allowed_at": "2026-12-11T02:40:05.000Z",
+                     *           "ended_at": "2026-12-11T02:40:05.400Z",
+                     *           "status": 200,
+                     *           "bytes_sent": 420,
+                     *           "bytes_received": 1830,
+                     *           "end_reason": "done"
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListEgressRequestsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAgentEgressRequests: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                connection_id?: string;
+                key_level?: "workspace" | "agent" | "none";
+                requester_id?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the agent's requests. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0b8a2f4e-6c1d-4f9a-9d3b-5e7a1c2b4d6f",
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "session_id": "6f1d9c3a-2b7e-4a85-8c40-1e9d5f7a3b21",
+                     *           "turn_id": "3",
+                     *           "requester_kind": "user",
+                     *           "requester_id": "9a4c7e21-5b3d-4f68-a1c9-2d8e6f0b7a53",
+                     *           "connection_id": "c2e5a8b1-7d4f-4c36-9a20-8f1b3d6e9c47",
+                     *           "connection_name": "Metrics",
+                     *           "key_level": "workspace",
+                     *           "key_version": 1,
+                     *           "method": "GET",
+                     *           "host": "metrics.example.com",
+                     *           "port": 443,
+                     *           "path": "/v1/query?range=***",
+                     *           "path_truncated": false,
+                     *           "allowed_at": "2026-12-11T02:40:05.000Z",
+                     *           "ended_at": "2026-12-11T02:40:05.400Z",
+                     *           "status": 200,
+                     *           "bytes_sent": 420,
+                     *           "bytes_received": 1830,
+                     *           "end_reason": "done"
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListEgressRequestsResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */

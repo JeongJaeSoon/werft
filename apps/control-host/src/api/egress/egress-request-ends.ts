@@ -1,5 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
-import type { ApiErrorCode } from "@werft-ai/contracts";
+import {
+  type ApiErrorCode,
+  EGRESS_REQUEST_END_REASONS,
+} from "@werft-ai/contracts";
 import type { EgressRequestEnd } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import { hashToken } from "@werft-ai/platform";
@@ -28,12 +31,7 @@ const batchSchema = z.strictObject({
         status: z.number().int().min(100).max(599).nullable(),
         bytes_sent: count,
         bytes_received: count,
-        end_reason: z.enum([
-          "done",
-          "echo_cut",
-          "upstream_failed",
-          "client_closed",
-        ]),
+        end_reason: z.enum(EGRESS_REQUEST_END_REASONS),
         age_ms: count,
       }),
     )

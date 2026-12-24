@@ -1,0 +1,69 @@
+import { z } from "zod";
+import {
+  pageSchema,
+  paginationQuerySchema,
+  timestampSchema,
+  turnIdSchema,
+} from "../shared/ids.ts";
+
+// One request to an API connection's address: who asked, whose key went out,
+// where to and how it ended. Never a key, a stand-in, a query value, a header
+// or a body.
+
+export const EGRESS_REQUEST_END_REASONS = [
+  "done",
+  "echo_cut",
+  "upstream_failed",
+  "client_closed",
+] as const;
+
+/** Whose key went out; `none` when the request left without one. */
+export const EGRESS_REQUEST_KEY_LEVELS = [
+  "workspace",
+  "agent",
+  "none",
+] as const;
+
+export const egressRequestSchema = z.object({
+  id: z.uuid(),
+  agent_id: z.uuid(),
+  session_id: z.uuid(),
+  /** Null for a request made between turns. */
+  turn_id: turnIdSchema.nullable(),
+  requester_kind: z.string().nullable(),
+  requester_id: z.string().nullable(),
+  connection_id: z.uuid(),
+  /** Null once the connection is deleted. */
+  connection_name: z.string().nullable(),
+  key_level: z.enum(EGRESS_REQUEST_KEY_LEVELS),
+  key_version: z.number().int().nullable(),
+  method: z.string(),
+  host: z.string(),
+  port: z.number().int().min(1).max(65535),
+  /** As sent, with every query value masked. */
+  path: z.string(),
+  path_truncated: z.boolean(),
+  allowed_at: timestampSchema,
+  /** Null, as are the four below, until the proxy tells how it ended. */
+  ended_at: timestampSchema.nullable(),
+  status: z.number().int().nullable(),
+  bytes_sent: z.number().int().nonnegative().nullable(),
+  bytes_received: z.number().int().nonnegative().nullable(),
+  end_reason: z.enum(EGRESS_REQUEST_END_REASONS).nullable(),
+});
+
+export const listEgressRequestsQuerySchema = paginationQuerySchema.extend({
+  connection_id: z.uuid().optional(),
+  key_level: z.enum(EGRESS_REQUEST_KEY_LEVELS).optional(),
+  requester_id: z.string().min(1).max(256).optional(),
+});
+
+export const listEgressRequestsResponseSchema = pageSchema(egressRequestSchema);
+
+export type EgressRequestLine = z.infer<typeof egressRequestSchema>;
+export type ListEgressRequestsQuery = z.infer<
+  typeof listEgressRequestsQuerySchema
+>;
+export type ListEgressRequestsResponse = z.infer<
+  typeof listEgressRequestsResponseSchema
+>;

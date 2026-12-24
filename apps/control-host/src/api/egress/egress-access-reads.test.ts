@@ -286,6 +286,125 @@ afterEach(async () => {
   await pool.close();
 });
 
+/** One request to a connection's address, from a session made above. */
+async function requested(
+  sessionId: string,
+  workspaceId: string,
+  agentId: string,
+  of: {
+    minute: number;
+    connectionId: string;
+    keySubject: string | null;
+    requester: string;
+  },
+) {
+  await pool.query(
+    `INSERT INTO egress_requests (id, workspace_id, agent_id, session_id, attempt_id, requester_kind, requester_id, connection_id, key_subject, key_version, method, host, port, path, allowed_at)
+     SELECT $1, $2, $3, $4, id, 'user', $5, $6, $7, $8, 'GET', 'api.example.com', 443, '/v1?q=***', $9 FROM attempts WHERE session_id = $4`,
+    [
+      crypto.randomUUID(),
+      workspaceId,
+      agentId,
+      sessionId,
+      of.requester,
+      of.connectionId,
+      of.keySubject,
+      of.keySubject === null ? null : 1,
+      at(of.minute),
+    ],
+  );
+}
+
+describe("the requests to API connections' addresses", () => {
+  const connection = crypto.randomUUID();
+  const other = crypto.randomUUID();
+
+  beforeEach(async () => {
+    await requested(sessionsOf.a1First, ws.a, agentsOf.a1, {
+      minute: 1,
+      connectionId: connection,
+      keySubject: "workspace",
+      requester: "person-1",
+    });
+    await requested(sessionsOf.a1Second, ws.a, agentsOf.a1, {
+      minute: 2,
+      connectionId: other,
+      keySubject: `agent:${agentsOf.a1}`,
+      requester: "person-2",
+    });
+    await requested(sessionsOf.a2, ws.a, agentsOf.a2, {
+      minute: 3,
+      connectionId: connection,
+      keySubject: null,
+      requester: "person-1",
+    });
+  });
+
+  test("[보안] an admin reads every agent's, an agent's admin its own agent's alone, and no one another workspace's", async () => {
+    const all = await accesses.listWorkspaceEgressRequests(admin(), {
+      limit: 2,
+    });
+    const rest = await accesses.listWorkspaceEgressRequests(admin(), {
+      limit: 2,
+      cursor: all.next_cursor ?? "",
+    });
+    expect(
+      [...all.items, ...rest.items].map((item) => [
+        item.agent_id,
+        item.key_level,
+      ]),
+    ).toEqual([
+      [agentsOf.a2, "none"],
+      [agentsOf.a1, "agent"],
+      [agentsOf.a1, "workspace"],
+    ]);
+    expect(rest.next_cursor).toBeNull();
+    const own = await accesses.listAgentEgressRequests(
+      agentAdmin(),
+      agentsOf.a1,
+      { limit: 50 },
+    );
+    expect(own.items.map((item) => item.agent_id)).toEqual([
+      agentsOf.a1,
+      agentsOf.a1,
+    ]);
+    for (const denied of [
+      accesses.listWorkspaceEgressRequests(agentAdmin(), { limit: 50 }),
+      accesses.listWorkspaceEgressRequests(member(), { limit: 50 }),
+      accesses.listWorkspaceEgressRequests(adminKey(), { limit: 50 }),
+      accesses.listAgentEgressRequests(agentAdmin(), agentsOf.a2, {
+        limit: 50,
+      }),
+    ]) {
+      expect(await refusal(denied)).toBe("FORBIDDEN");
+    }
+    expect(
+      await refusal(
+        accesses.listAgentEgressRequests(adminB(), agentsOf.a1, { limit: 50 }),
+      ),
+    ).toBe("NOT_FOUND");
+    expect(
+      (await accesses.listWorkspaceEgressRequests(adminB(), { limit: 50 }))
+        .items,
+    ).toEqual([]);
+  });
+
+  test("the filters name a connection, whose key went out and who asked", async () => {
+    const found = async (query: object) =>
+      (
+        await accesses.listWorkspaceEgressRequests(admin(), {
+          limit: 50,
+          ...query,
+        })
+      ).items.map((item) => item.allowed_at);
+    expect(await found({ connection_id: connection })).toEqual([at(3), at(1)]);
+    expect(await found({ key_level: "workspace" })).toEqual([at(1)]);
+    expect(await found({ key_level: "agent" })).toEqual([at(2)]);
+    expect(await found({ key_level: "none" })).toEqual([at(3)]);
+    expect(await found({ requester_id: "person-2" })).toEqual([at(2)]);
+  });
+});
+
 describe("the workspace's reached addresses", () => {
   test("an admin reads one line per agent, route, address and network, summed, the latest first, none of another workspace", async () => {
     const page = await accesses.listWorkspaceEgressAccesses(admin(), {
