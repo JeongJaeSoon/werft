@@ -153,8 +153,11 @@ rm -rf "${work:?}"
 mkdir -p "$work"
 printf 'worker:\n  namespace:\n    name: %s\n' "$NAMESPACE" >"$work/legacy-values.yaml"
 if [ -n "$FROM_RELEASE" ]; then
-  # A release with one runtime alone reads no replicas.
-  printf 'conversationRuntime:\n  replicas: %s\n' "$RUNTIME_REPLICAS" >>"$work/legacy-values.yaml"
+  # A release with one runtime alone reads no replicas. Two runtimes and two
+  # workers do not fit a runner-sized node at the runtime's default request;
+  # its limit, which sets how many turns it runs, stays.
+  printf 'conversationRuntime:\n  replicas: %s\n  resources:\n    requests:\n      memory: 1Gi\n' \
+    "$RUNTIME_REPLICAS" >>"$work/legacy-values.yaml"
   helm pull oci://ghcr.io/jeongjaesoon/werft --version "${FROM_RELEASE#v}" --destination "$work"
   export CHART_PACKAGE="$work/werft-${FROM_RELEASE#v}.tgz"
 fi
