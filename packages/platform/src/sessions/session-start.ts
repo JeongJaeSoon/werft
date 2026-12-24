@@ -396,7 +396,11 @@ export function sessionStart(
         ...(notRunnableReason === null ? {} : { notRunnableReason }),
         ...(preview
           ? { preview: true as const, shareScope: "private" as const }
-          : startShareOf(input, signedInPerson(actor))),
+          : startShareOf(
+              input,
+              signedInPerson(actor),
+              actor.actor?.userId ?? null,
+            )),
         ...(input.parentConversationId === undefined
           ? {}
           : { parentConversationId: input.parentConversationId }),

@@ -119,6 +119,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   delete_routine: "루틴 삭제",
   set_routine_channels: "둘러보기가 볼 채널 변경",
   cancel_follow_up: "다시 확인 끄기",
+  cancel_wait: "기다리기 끄기",
   interject_look_around: "둘러보기 세션에 요청이 들어옴",
   set_memory_ceiling: "워크스페이스 기억 상한 변경",
   set_audit_retention: "감사 기록 보존 기간 변경",

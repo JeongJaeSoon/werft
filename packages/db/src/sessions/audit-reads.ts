@@ -5,6 +5,7 @@ import { workspaces } from "../schema.ts";
 import {
   events,
   pendingRequests,
+  sessionEventArchives,
   sessions,
   toolCallAudits,
   turnContinuations,
@@ -82,6 +83,12 @@ async function auditStoredTexts(
       sequence: turns.sequence,
       message: turns.message,
       terminalReason: turns.terminalReason,
+      // Archiving moves a session's events up to a point in time, so a turn
+      // that ran before it has events there.
+      answerArchived: sql<boolean>`${turns.startedAt} IS NOT NULL AND EXISTS (
+        SELECT 1 FROM ${sessionEventArchives}
+        WHERE ${sessionEventArchives.sessionId} = ${turns.sessionId}
+          AND ${sessionEventArchives.lastCreatedAt} >= ${turns.createdAt})`,
     })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
@@ -114,12 +121,13 @@ async function auditStoredTexts(
     .groupBy(turns.sequence);
   const answers = new Map(written.map((row) => [row.sequence, row.answer]));
   return new Map(
-    rows.map(({ sequence, message, terminalReason }) => [
+    rows.map(({ sequence, message, terminalReason, answerArchived }) => [
       String(sequence),
       {
         message,
         terminal_reason: terminalReason,
         answer: answers.get(sequence) ?? null,
+        answer_archived: answerArchived,
       },
     ]),
   );

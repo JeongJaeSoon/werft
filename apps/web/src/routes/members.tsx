@@ -690,6 +690,19 @@ function MemberTable({
                       >
                         {t("members.edit.title")}
                       </RowMenuItem>
+                      {disabled ? (
+                        <RowMenuItem
+                          onSelect={() => {
+                            close();
+                            void navigate({
+                              to: "/members/$userId/frozen",
+                              params: { userId: member.user_id },
+                            });
+                          }}
+                        >
+                          {t("members.frozen.title")}
+                        </RowMenuItem>
+                      ) : null}
                       {/* A disabled member's keys were revoked with them. */}
                       {disabled ? null : (
                         <RowMenuItem
@@ -877,7 +890,18 @@ function MemberTable({
         title={t("members.disableTitle", {
           name: confirming?.display_name ?? "",
         })}
-        consequence={t("members.disableConsequence")}
+        consequence={(
+          [
+            "members.disableStops",
+            "members.disableFreezes",
+            "members.disableShared",
+            "members.disableUndo",
+          ] as const
+        ).map((key) => (
+          <span key={key} className="block">
+            {t(key)}
+          </span>
+        ))}
         confirmLabel={t("members.disable")}
         cancelLabel={t("common.cancel")}
         tone="danger"

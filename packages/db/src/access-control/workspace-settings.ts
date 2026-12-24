@@ -17,6 +17,7 @@ import { workspaces } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockedRole, lockPrimaryOwner } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 // Holds the actor's membership under a share lock: the same lock offboarding
 // takes, so a manager disabled mid-request cannot still write a setting.
@@ -81,6 +82,7 @@ export function createPostgresSlackGuestSetting(
           })
           .where(eq(workspaces.id, workspaceId))
           .returning({ id: workspaces.id });
+        if (rows.length > 0) await notifyPermissionChange(tx, workspaceId);
         return rows.length > 0;
       });
     },

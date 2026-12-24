@@ -97,6 +97,50 @@ test("what a team member may do inside their agent is conditional in the table, 
   ]);
 });
 
+test("each member's agent usage reads as the table does, whatever their place by an agent", async () => {
+  const user = await setupUser();
+  const users = ["Agent admin", "Team member", "Bystander"].map((name) => ({
+    id: crypto.randomUUID(),
+    name,
+    role: "member" as const,
+  }));
+  renderAt(page, {
+    ...routes,
+    [`GET ${endpoint}`]: () => json(200, { ...current, users }),
+    ...Object.fromEntries(
+      users.map(({ id }) => [
+        `GET /v1/members/${id}/permissions`,
+        () =>
+          json(200, {
+            user_id: id,
+            role: "member",
+            revision: current.revision,
+            permissions: [
+              {
+                action: "usage.agent_read",
+                result: "conditional",
+                sources: [],
+              },
+              { action: "usage.people_read", result: "unset", sources: [] },
+            ],
+          }),
+      ]),
+    ),
+  });
+  await user.click(await screen.findByRole("tab", { name: "구성원별 권한" }));
+  for (const { id } of users) {
+    await user.selectOptions(
+      await screen.findByRole("combobox", { name: "구성원" }),
+      id,
+    );
+    const shown = async (title: string) =>
+      (await screen.findByText(title)).closest('[data-slot="setting-row"]')
+        ?.textContent;
+    expect(await shown("에이전트 사용량 보기")).toContain("대상 확인");
+    expect(await shown("사용자별 사용량 보기")).toContain("미지정");
+  }
+});
+
 test("an administrator reviews a personal denial before saving only the reviewed document and revision", async () => {
   const user = await setupUser();
   let saved: PermissionPolicySnapshot | null = null;

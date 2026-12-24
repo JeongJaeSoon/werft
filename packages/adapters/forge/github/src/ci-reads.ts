@@ -6,14 +6,18 @@ import {
   type GitHubCallError,
   type GitHubWorkflowRun,
 } from "@werft-ai/platform";
+import { statusOf } from "./once-failure.ts";
 
-// A repository's CI and a pull request's files, as one grant reads them.
+// A repository's CI, and a pull request's files and reviews, as one grant
+// reads them.
 
 type CiReads = Pick<
   GitHubApi,
   | "getWorkflowRun"
   | "getCommitCi"
   | "listPullRequestFiles"
+  | "listPullRequestReviews"
+  | "getRepositoryPermission"
   | "listWorkflowRunJobs"
   | "readJobLog"
 >;
@@ -141,6 +145,61 @@ export function ciReadsOf(deps: {
         };
       } catch (error) {
         throw failed("pull request files read", error);
+      }
+    },
+    async listPullRequestReviews(number, page) {
+      try {
+        const { data } = await once.request(
+          "GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
+          {
+            ...target,
+            pull_number: number,
+            per_page: GITHUB_PAGE_ITEMS,
+            page,
+            headers,
+          },
+        );
+        return {
+          reviews: data.flatMap((review) =>
+            review.submitted_at === undefined
+              ? []
+              : [
+                  {
+                    id: Number(review.id),
+                    author:
+                      review.user === null
+                        ? null
+                        : {
+                            login: review.user.login,
+                            isBot: review.user.type !== "User",
+                          },
+                    state: review.state,
+                    submittedAt: new Date(review.submitted_at),
+                  },
+                ],
+          ),
+          more: data.length === GITHUB_PAGE_ITEMS,
+        };
+      } catch (error) {
+        throw failed("pull request reviews read", error);
+      }
+    },
+    async getRepositoryPermission(login) {
+      try {
+        const { data } = await once.request(
+          "GET /repos/{owner}/{repo}/collaborators/{username}/permission",
+          { ...target, username: login, headers },
+        );
+        const { permission } = data;
+        return permission === "admin" ||
+          permission === "write" ||
+          permission === "read"
+          ? permission
+          : "none";
+      } catch (error) {
+        // No such account any more.
+        if (statusOf(error) === 404) return "none";
+        throw failed("repository permission read", error);
       }
     },
     async listWorkflowRunJobs(runId, page) {

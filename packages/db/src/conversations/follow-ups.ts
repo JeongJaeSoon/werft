@@ -2,6 +2,7 @@ import {
   type ConversationId,
   type ConversationTopicId,
   type ConversationTurnId,
+  type SessionId,
   SLACK_USER_KIND_VALUES,
   type SlackUserKind,
   type UserId,
@@ -22,7 +23,7 @@ import type {
   FollowUpsSeen,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { conversationSeenBy } from "../access-control/index.ts";
+import { conversationSeenBy, uuidIn } from "../access-control/index.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -39,6 +40,7 @@ import {
   stopUnstartedTry,
 } from "./follow-up-wake.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
+import { threadWorkSession } from "./session-work.ts";
 
 type FollowUpRow = {
   id: string;
@@ -178,19 +180,38 @@ async function heldNow(
 }
 
 type ListedRow = FollowUpRow & {
+  session_id: SessionId | null;
+  at: string;
   cursor_at: string;
   team_id: string | null;
   channel_id: string | null;
   thread_ts: string | null;
 };
 
-const seenRows = (input: FollowUpsSeen) => sql`
-  f.workspace_id = ${input.workspaceId}::uuid
-  AND f.agent_id = ${input.agentId}::uuid
-  AND ${conversationSeenBy(input.viewer, sql`c`)}`;
+const sessionOfThread = () =>
+  threadWorkSession(sql`f.agent_id`, sql`f.topic_id`);
+
+/** The conditions on `f` and its conversation `c` of what the viewer may see. */
+function seenRows(input: FollowUpsSeen): SQL[] {
+  const where = [
+    sql`f.workspace_id = ${input.workspaceId}::uuid`,
+    uuidIn(sql`f.agent_id`, input.agentIds),
+    conversationSeenBy(input.viewer, sql`c`),
+  ];
+  if (input.askedBy !== undefined) {
+    where.push(
+      sql`f.asked_by_kind = 'user' AND f.asked_by_id = ${input.askedBy}`,
+    );
+  }
+  if (input.sessionId !== undefined) {
+    where.push(sql`${sessionOfThread()} = ${input.sessionId}::uuid`);
+  }
+  return where;
+}
 
 const listedRows = (where: SQL, tail: SQL = sql``) => sql`
-  SELECT f.*, f.created_at::text AS cursor_at,
+  SELECT f.*, ${sessionOfThread()} AS session_id, f.created_at::text AS cursor_at,
+    extract(epoch FROM f.created_at)::text AS at,
     tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
     tp.slack_thread_ts AS thread_ts
   FROM conversation_follow_ups f
@@ -202,6 +223,7 @@ const listedRows = (where: SQL, tail: SQL = sql``) => sql`
 function listedOf(row: ListedRow): FollowUpListed {
   return {
     ...recordOf(row),
+    sessionId: row.session_id,
     thread:
       row.team_id === null || row.channel_id === null || row.thread_ts === null
         ? null
@@ -415,19 +437,29 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         return { followUp, receiptId };
       }),
     find: (workspaceId, id) => findListed(db, workspaceId, id),
-    async openCount(input) {
-      const [row] = rowsOf<{ open: string | number }>(
+    async agentIdsAskedBy(workspaceId, userId) {
+      const rows = rowsOf<{ agent_id: string }>(
         await db.execute(sql`
-          SELECT count(*) AS open
+          SELECT DISTINCT f.agent_id FROM conversation_follow_ups f
+          WHERE f.workspace_id = ${workspaceId}::uuid
+            AND f.asked_by_kind = 'user' AND f.asked_by_id = ${userId}`),
+      );
+      return rows.map((row) => row.agent_id);
+    },
+    async counts(input) {
+      const [row] = rowsOf<{ open: string | number; ended: string | number }>(
+        await db.execute(sql`
+          SELECT count(*) FILTER (WHERE f.state IN ${OPEN}) AS open,
+            count(*) FILTER (WHERE f.state NOT IN ${OPEN}) AS ended
           FROM conversation_follow_ups f
           JOIN conversations c ON c.id = f.conversation_id
-          WHERE ${seenRows(input)} AND f.state IN ${OPEN}`),
+          WHERE ${sql.join(seenRows(input), sql` AND `)}`),
       );
-      return Number(row?.open ?? 0);
+      return { open: Number(row?.open ?? 0), ended: Number(row?.ended ?? 0) };
     },
     async page(input) {
       const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
-      const where = [seenRows(input)];
+      const where = seenRows(input);
       if (input.state === "pending") where.push(sql`f.state IN ${OPEN}`);
       if (input.state === "ended") where.push(sql`f.state NOT IN ${OPEN}`);
       if (cursor !== null) {
@@ -440,21 +472,19 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
           .execute(
             listedRows(
               sql.join(where, sql` AND `),
-              sql`ORDER BY f.created_at DESC, f.id DESC
-              LIMIT ${input.limit + 1}`,
+              sql`ORDER BY f.created_at DESC, f.id DESC LIMIT ${input.limit}`,
             ),
           )
           .catch(rethrowCursorCastError),
       );
-      const page = rows.slice(0, input.limit);
-      const last = page[page.length - 1];
-      return {
-        items: page.map(listedOf),
-        nextCursor:
-          rows.length > input.limit && last !== undefined
-            ? encodeCreatedAtCursor({ created_at: last.cursor_at, id: last.id })
-            : null,
-      };
+      return rows.map((row) => ({
+        at: row.at,
+        cursor: encodeCreatedAtCursor({
+          created_at: row.cursor_at,
+          id: row.id,
+        }),
+        row: listedOf(row),
+      }));
     },
   };
 }

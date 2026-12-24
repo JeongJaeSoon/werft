@@ -803,6 +803,7 @@ export async function enqueueSlackTurnAnswers(deps: {
                 requester: "workspaceToolsRequester",
                 unconfirmed: "workspaceToolsUnconfirmed",
                 earlier_requester: "workspaceToolsEarlierRequester",
+                agent_turn: "workspaceToolsAgentTurn",
               } as const
             )[turn.workspaceToolsSkipped]
           ];
@@ -833,6 +834,12 @@ export async function enqueueSlackTurnAnswers(deps: {
     const below = [...(direct ? unused : []), denied].filter(
       (line) => line !== null,
     );
+    const called =
+      turn.state === "completed" &&
+      turn.endsWait === true &&
+      turn.requesterSlackUserId !== null
+        ? `${mention(turn.requesterSlackUserId)} `
+        : "";
     const place = {
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
@@ -853,7 +860,7 @@ export async function enqueueSlackTurnAnswers(deps: {
             : "notice",
       surfaceUserId: alone,
       body: {
-        text: [text, ...below].join("\n\n"),
+        text: `${called}${[text, ...below].join("\n\n")}`,
         ...(below.length === 0 ? {} : { tail: below.join("\n\n") }),
         // In a channel the addresses are the only line below an answer.
         ...(direct || addresses === null ? {} : { for_members: addresses }),

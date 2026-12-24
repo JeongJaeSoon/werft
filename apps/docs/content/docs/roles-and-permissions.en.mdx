@@ -44,7 +44,7 @@ The primary owner is always an active admin. They differ from other admins as fo
 
 The last row is the exception to denials. No denial applies to the primary owner, whether it comes from an individual, a team, a role or a group. A stored denial is not deleted, so it applies again to the previous primary owner after a transfer. The exception covers assigned denials only. Sessions not shared with them and private channels they are not in stay hidden from the primary owner too.
 
-Other admins cannot disable the primary owner or change them to a member. See [Offboarding and takeover](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) for how to transfer the role.
+Other admins cannot disable the primary owner or change them to a member. See [Offboarding members](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) for how to transfer the role.
 
 ## Assignable actions [#assignable]
 
@@ -89,7 +89,7 @@ If you leave the screen with unsaved changes, the console asks you to confirm.
 | Target | When it takes effect |
 | --- | --- |
 | New requests | From the next request after you save. |
-| Running turns | A turn requested by someone who lost the right usually stops within one or two seconds. If the notification is missed, a check that runs every 10 seconds stops it. |
+| Running turns | A turn requested by someone who lost the right usually stops within one or two seconds. If the notification is missed, a check that runs every 10 seconds stops it. An API key that expires sends no notification. The check runs every 10 seconds, so its turns usually stop within 11 seconds. |
 | Queued input | Checked again right before it runs, and cancelled if the right is gone. |
 | Open consoles | Reloaded right away, or within 60 seconds if the notification is missed. |
 
@@ -154,6 +154,7 @@ Who can allow a tool or answer a question depends on where the request came up. 
 
 | Where the request came up | Requester | Agent admin or responsible team member | Workspace admin | Other members |
 | --- | --- | --- | --- | --- |
+| "Only me" session | Yes | — | — | — |
 | Web console | Yes | Yes | Yes | — |
 | API | Yes | Yes | Yes | — |
 | Slack public channel | Yes | Yes | Yes | — |
@@ -161,7 +162,7 @@ Who can allow a tool or answer a question depends on where the request came up. 
 | DM | Yes | — | — | — |
 | Routine | — | Yes | — | — |
 
-Only people who are in the private channel now answer its requests. An API key cannot answer. A guest can't approve a member's work, even with the right to approve ([details](/agents/permissions#approval-only-a-person-answers)).
+Only the person who started an "Only me" session sees and answers its requests, wherever they came up. Changing a session to "Only me" applies to requests that are already open. A session no person started, such as one from an agent key or a routine, cannot be created as or changed to "Only me". One that is already "Only me" stays so, and no one answers its requests. Only people who are in the private channel now answer its requests. An API key cannot answer. A guest can't approve a member's work, even with the right to approve ([details](/agents/permissions#approval-only-a-person-answers)).
 
 ## All actions [#all-actions]
 
@@ -182,7 +183,6 @@ Action names match the console's **Matrix**. The workspace admin and agent admin
 | sign-in methods | Primary owner only | — | — | — | |
 | primary owner transfer | Primary owner only | — | — | — | |
 | installation settings | Yes | — | — | — | |
-| Manage workspace variables | Yes | — | — | — | |
 | Manage API connections | Yes | — | — | — | |
 | achievement rules | Yes | — | — | — | |
 
@@ -204,15 +204,12 @@ Action names match the console's **Matrix**. The workspace admin and agent admin
 | View agent settings | Yes | Yes | — | — | Decided by the [relation to the agent](#agent-relations). |
 | agent management | Yes | Yes | — | — | |
 | Stop an agent in an emergency | Yes | Yes | — | — | |
-| Restore agents | Yes | — | — | — | |
 | agent admin assignment | Yes | Yes | — | — | |
 | naming admins of agents without one | Yes | — | — | — | |
 | Manage who can use an agent | Yes | Yes | — | — | |
 | View agent budgets | Yes | Yes | — | — | |
 | setting agent budgets | Yes | — | — | — | |
 | agent key | Yes | Yes | — | — | |
-| Bind credentials | Yes | Yes | — | — | |
-| Manage agent variables | Yes | Yes | — | — | |
 | Manage channel bindings | Yes | Yes | — | — | |
 | Approve a binding | Conditional | Yes | — | — | A workspace admin only if they are also an admin of that agent. |
 | Re-enable a channel binding | Conditional | Conditional | Conditional | — | Anyone who is in the stopped private channel. |
@@ -237,6 +234,7 @@ Action names match the console's **Matrix**. The workspace admin and agent admin
 | List sessions for administration | Yes | — | — | — | Titles and messages are not shown. |
 | Restore a cleaned-up session | Yes | — | — | — | |
 | Revoke session execution | Yes | — | — | — | |
+| closing a frozen session's pull requests | Conditional | — | — | — | Only for a session frozen because its requester was disabled. |
 | View conversations | Conditional | Conditional | Conditional | — | A public channel is visible to those who can use the agent, a private channel to those of them who are in it, and a DM to its person. |
 | Post to a conversation | Conditional | Conditional | Conditional | — | You must see the conversation, and a channel needs a linked Slack account. |
 | Start a task from a conversation | Conditional | Conditional | — | — | From a conversation you can post to. |

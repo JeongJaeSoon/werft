@@ -170,7 +170,10 @@ import {
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { outsideRoutinesOf } from "./outside-routine-runs.ts";
-import { slackTurnNoteColumns } from "./session-slack-place.ts";
+import {
+  slackTurnNoteColumns,
+  turnRequesterId,
+} from "./session-slack-place.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft, channelNotWaiting } from "./slack-channel-left.ts";
 import {
@@ -1300,10 +1303,7 @@ export function createPostgresSlackOutboxStore(
           linkedAccounts,
           and(
             eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
-            eq(
-              linkedAccounts.userId,
-              sql`coalesce(${joinedTurns.actorId}, ${sessionLinks.createdBy})`,
-            ),
+            eq(linkedAccounts.userId, turnRequesterId),
             eq(linkedAccounts.provider, "slack"),
             eq(linkedAccounts.externalTenant, slackInstallations.teamId),
             eq(linkedAccounts.status, "active"),
@@ -2640,8 +2640,8 @@ export function createPostgresSlackOutboxStore(
               status: "sent" as const,
               slackTs: outcome.slackTs,
               errorCode: null,
-              // A posted card shows its buttons until its request moves on.
-              settleRendered: sql`CASE WHEN ${t.kind} = 'input_notice' THEN 'open' ELSE ${t.settleRendered} END`,
+              // Its buttons show; one parked first is still due: old words.
+              settleRendered: sql`CASE WHEN ${t.kind} = 'input_notice' AND ${t.settleState} IS DISTINCT FROM 'due' THEN 'open' ELSE ${t.settleRendered} END`,
               // A push card is drawn once more at once: its requester may
               // have left the channel before it was posted.
               settleState: sql`CASE WHEN ${t.kind} = 'input_notice' AND ${t.dedupeKey} LIKE 'push:%' THEN 'due' ELSE ${t.settleState} END`,

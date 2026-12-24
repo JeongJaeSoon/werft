@@ -86,7 +86,7 @@ For what is kept of the messages, see [Data handling and storage](/integrations/
 
 ## Approvals and answers
 
-When a session started from a Slack thread waits on tool permission or a question, Werft posts a card in that thread mentioning the requester with a web link and expiry time.
+When a session started from a Slack thread waits on tool permission or a question, Werft posts a card in that thread mentioning the requester with a web link and expiry time. If the session pauses while it waits and the deadline moves later, the card's expiry time changes to the new one.
 
 | Request type | Actions on the card |
 | --- | --- |

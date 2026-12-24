@@ -140,6 +140,7 @@ function gatewayAt(
             ...readers,
             place: async () => place,
             routineOn: async () => false,
+            askerKind: async () => "unknown",
             notices: slackSessionThreadNotices,
             routineRunTokensDue: async () => () => false,
           }),
@@ -1617,7 +1618,10 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     for (const [what, ask] of Object.entries(asks)) {
       for (const [who, maker] of Object.entries(makers)) {
         const worker = await memberSession(gateway, "read_write");
-        await askedBy(worker.sessionId, await ask(worker, await maker(worker)));
+        const by = await maker(worker);
+        // A woken turn runs only for one who may still ask in the session.
+        if (by !== null) await madeBy(worker.sessionId, by);
+        await askedBy(worker.sessionId, await ask(worker, by));
         expect({ what, who, ...(await reached(gateway, worker)) }).toEqual({
           what,
           who,

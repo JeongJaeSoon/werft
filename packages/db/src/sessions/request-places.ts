@@ -1,4 +1,8 @@
-import { ROOTED_REQUESTER_METHODS } from "@werft-ai/contracts";
+import {
+  type PushRoot,
+  ROOTED_REQUESTER_METHODS,
+  type SessionShareScope,
+} from "@werft-ai/contracts";
 import type { ApprovalPlace, RequestPlace } from "@werft-ai/platform";
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>
@@ -17,6 +21,50 @@ export function rootOf(turnAuth: unknown) {
     : null;
 }
 
+/**
+ * What a turn the platform queues keeps as its root: the requester of the
+ * turn it carries on, or that turn's own root when it has one, so roots
+ * never nest and later work traces back to the person who asked.
+ */
+export function requesterRootOf(turn: {
+  requesterKind: string | null;
+  requesterId: string | null;
+  requesterAuth: unknown;
+}): PushRoot {
+  const inherited = rootOf(turn.requesterAuth);
+  if (inherited !== null) return inherited as PushRoot;
+  const auth = objectOf(turn.requesterAuth);
+  const { carried_from: _carried, via, ...credential } = auth ?? {};
+  return {
+    requester_kind: turn.requesterKind,
+    requester_id: turn.requesterId,
+    requester_auth: auth === null ? null : credential,
+    via: Array.isArray(via) ? via : [],
+  };
+}
+
+/**
+ * Whose standing a turn runs on: its root's where it carries someone's
+ * request on, as the agent it names as its requester answers for no one.
+ */
+export function standingRequesterOf<
+  T extends {
+    actorId: string | null;
+    requesterKind: string | null;
+    requesterId: string | null;
+    requesterAuth: unknown;
+  },
+>(turn: T) {
+  if (rootOf(turn.requesterAuth) === null) return turn;
+  const root = requesterRootOf(turn);
+  return {
+    actorId: null,
+    requesterKind: root.requester_kind,
+    requesterId: root.requester_id,
+    requesterAuth: root.requester_auth as T["requesterAuth"],
+  };
+}
+
 /** The kind of the turn that asked: a push follow-up's or a woken turn's root's. */
 function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
   const root = rootOf(row.turnAuth);
@@ -29,9 +77,12 @@ function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
  * that carries a routine's run on (`carriesRoutine`). The agent's own turn
  * after a person's word is asked as that person's turn is. A DM is its
  * person's alone; a channel no binding calls public is private. A Slack
- * session with no conversation is held to its requester, like a DM.
+ * session with no conversation is held to its requester, like a DM. A
+ * session kept private is its starter's before any of these, as it is shared
+ * now and not when the turn asked.
  */
 export function approvalPlaceOf(row: {
+  shareScope: SessionShareScope | null;
   conversationKind: string | null;
   behind: boolean;
   channel: string | null;
@@ -44,6 +95,7 @@ export function approvalPlaceOf(row: {
    */
   carriesRoutine?: boolean;
 }): ApprovalPlace {
+  if (row.shareScope === "private") return "private_session";
   const asking = askingKind(row);
   if (asking === "routine" || (asking === "agent" && row.carriesRoutine)) {
     return "scheduled";

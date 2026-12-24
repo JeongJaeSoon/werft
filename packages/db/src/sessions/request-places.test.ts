@@ -1,15 +1,59 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import {
+  SESSION_SHARE_SCOPE_VALUES,
+  type SessionShareScope,
+} from "@werft-ai/contracts";
 import { approverRule, type RequestPlace } from "@werft-ai/platform";
 import {
   approvalPlaceOf,
   requesterOfPlace,
+  requesterRootOf,
   sessionAllowCovers,
 } from "./request-places.ts";
 
 const KEY_MAKER = "019a0000-0000-7000-8000-0000000000b1";
 const STARTER = "019a0000-0000-7000-8000-0000000000b2";
 const OTHER = "019a0000-0000-7000-8000-0000000000b3";
+
+describe("requesterRootOf", () => {
+  const asked = { requesterKind: "user", requesterId: STARTER };
+
+  test("a person's turn is the root itself, with how they asked but not what it carried on", () => {
+    expect(
+      requesterRootOf({
+        ...asked,
+        requesterAuth: {
+          method: "slack_link",
+          carried_from: { turn: "1" },
+          via: ["slack"],
+        },
+      }),
+    ).toEqual({
+      requester_kind: "user",
+      requester_id: STARTER,
+      requester_auth: { method: "slack_link" },
+      via: ["slack"],
+    } as never);
+    expect(requesterRootOf({ ...asked, requesterAuth: null })).toEqual({
+      requester_kind: "user",
+      requester_id: STARTER,
+      requester_auth: null,
+      via: [],
+    });
+  });
+
+  test("a turn with a root of its own passes that on, so roots never nest", () => {
+    const root = { requester_kind: "user", requester_id: OTHER };
+    expect(
+      requesterRootOf({
+        requesterKind: "agent",
+        requesterId: randomUUID(),
+        requesterAuth: { method: "wait", wait_id: randomUUID(), root },
+      }),
+    ).toEqual(root as never);
+  });
+});
 
 describe("requesterOfPlace", () => {
   const followUp = (rootKeyCreator: string | null) =>
@@ -126,7 +170,34 @@ describe("approvalPlaceOf", () => {
     turnKind: string | null,
     turnAuth: unknown = null,
   ) =>
-    approvalPlaceOf({ ...session, creatorApiKeyId: null, turnKind, turnAuth });
+    approvalPlaceOf({
+      ...session,
+      shareScope: "workspace",
+      creatorApiKeyId: null,
+      turnKind,
+      turnAuth,
+    });
+
+  test("a session kept private is its starter's place wherever and by whomever its turn was asked, and no other share is", () => {
+    const places = (shareScope: SessionShareScope) =>
+      SESSIONS.flatMap((session) =>
+        ["user", "api_key", "routine", "agent"].map((turnKind) =>
+          approvalPlaceOf({
+            ...session,
+            shareScope,
+            creatorApiKeyId: null,
+            turnKind,
+            turnAuth: null,
+          }),
+        ),
+      );
+    expect(new Set(places("private"))).toEqual(new Set(["private_session"]));
+    for (const scope of SESSION_SHARE_SCOPE_VALUES) {
+      if (scope === "private") continue;
+      expect(places(scope)).toEqual(places("workspace"));
+      expect(places(scope)).not.toContain("private_session");
+    }
+  });
 
   test("a routine's run, and a push follow-up of one, is asked where only the agent's admins answer, wherever it runs", () => {
     const followUp = {
@@ -180,6 +251,7 @@ describe("approvalPlaceOf", () => {
     for (const session of SESSIONS) {
       const place = approvalPlaceOf({
         ...session,
+        shareScope: "workspace",
         creatorApiKeyId: null,
         turnKind: "agent",
         turnAuth: null,
@@ -199,6 +271,7 @@ describe("approvalPlaceOf", () => {
   test("a person's turn is not a routine's even in a routine's run", () => {
     expect(
       approvalPlaceOf({
+        shareScope: "workspace",
         conversationKind: null,
         behind: false,
         channel: "web",

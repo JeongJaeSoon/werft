@@ -74,11 +74,13 @@ import type {
   ShadowDayResultService,
   SkillRepositoryService,
   SkillService,
+  StoppedWaitService,
   SurfaceBindingService,
   TaskProposalListService,
   TeamService,
   TimelineService,
   UsageService,
+  WatchService,
   WorkspaceEmergencyStopService,
   WorkspaceMcpService,
 } from "@werft-ai/platform";
@@ -203,6 +205,7 @@ import {
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
 import { registerTaskProposalStartRoutes } from "./routes/surface/task-proposal-start.ts";
+import { registerWatchRoutes } from "./routes/surface/watches.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerEgressAllowRequestRoutes } from "./routes/workers/egress-allow-requests.ts";
 import { registerEgressCaRoutes } from "./routes/workers/egress-ca.ts";
@@ -290,6 +293,7 @@ function apiApp() {
         router,
         {} as ConversationFollowUpService,
       );
+      registerWatchRoutes(router, {} as WatchService, {} as StoppedWaitService);
       registerTaskProposalStartRoutes(
         router,
         {} as ConsoleTaskProposalStart,

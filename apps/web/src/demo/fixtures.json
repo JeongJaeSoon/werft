@@ -41,7 +41,6 @@
           "agent.emergency_stop",
           "agent.admin.manage",
           "agent.ownerless.manage",
-          "credential.bind",
           "binding.manage",
           "achievement_rule.manage",
           "achievement.review",
@@ -50,7 +49,6 @@
           "audit_retention.manage",
           "audit_log.read",
           "session.admin_list",
-          "agent.restore",
           "installation.settings.manage",
           "session.admin_list"
         ]
@@ -944,7 +942,8 @@
           {"session_id":"3e2f5724-0000-4000-8000-000000000000","session_title":"온보딩 문서 정리","agent_name":"문서 지기","request":{"request_id":"req-4","turn_id":"3e2f5724-turn","attempt_id":"3e2f5724-attempt","created_at":"2026-12-16T03:05:30.000Z","expires_at":"2026-12-17T03:06:00.000Z","state":"waiting","kind":"question","questions":[{"question_id":"q1","prompt":"옛 설치 안내(2025년 판)는 지울까요, 보관 폴더로 옮길까요?","options":[{"option_id":"o1","label":"보관"},{"option_id":"o2","label":"지우기"}],"multi_select":false,"allow_free_text":true}]}}
         ],
         "more": false,
-        "session_count": 4
+        "session_count": 4,
+        "stopped_waits": []
       }
     },
     "/v1/sessions/3bb67940-0000-4000-8000-000000000000": {
@@ -1934,7 +1933,12 @@
     "/v1/agents/00000000-0000-4000-8000-000200000002/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000002","limit":{"cost_usd":164},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":132.75,"billed":132.75,"converted":0,"reserved":0,"agent_stopped":true,"stopped":false},"tokens":{"spent":2410000,"reserved":0}},"unpriced_model":null}},
     "/v1/agents/00000000-0000-4000-8000-000200000003/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000003","limit":{"cost_usd":120},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":71.3,"billed":71.3,"converted":0,"reserved":0,"agent_stopped":false,"stopped":false},"tokens":{"spent":1320000,"reserved":0}},"unpriced_model":null}},
     "/v1/agents/00000000-0000-4000-8000-000200000004/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000004","limit":{"cost_usd":250},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":185.75,"billed":185.75,"converted":0,"reserved":0,"agent_stopped":false,"stopped":false},"tokens":{"spent":3905000,"reserved":0}},"unpriced_model":null}},
-    "/v1/agents/00000000-0000-4000-8000-000200000005/budget-limit": {"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000005","limit":{"cost_usd":50},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":0,"billed":0,"converted":0,"reserved":0,"agent_stopped":false,"stopped":false},"tokens":{"spent":0,"reserved":0}},"unpriced_model":null}},
+    "/v1/agents/00000000-0000-4000-8000-000200000001/departed-requester-sessions": {"status":200,"json":{"items":[],"total":0}},
+    "/v1/agents/00000000-0000-4000-8000-000200000002/departed-requester-sessions": {"status":200,"json":{"items":[],"total":0}},
+    "/v1/agents/00000000-0000-4000-8000-000200000003/departed-requester-sessions": {"status":200,"json":{"items":[],"total":0}},
+    "/v1/agents/00000000-0000-4000-8000-000200000004/departed-requester-sessions": {"status":200,"json":{"items":[],"total":0}},
+    "/v1/agents/00000000-0000-4000-8000-000200000005/departed-requester-sessions": {"status":200,"json":{"items":[],"total":0}},
+    "/v1/agents/00000000-0000-4000-8000-000200000005/budget-limit":{"status":200,"json":{"agent_id":"00000000-0000-4000-8000-000200000005","limit":{"cost_usd":50},"revision":"1","usage":{"period_start":"2026-12-01","time_zone":"Asia/Seoul","agent_stop_percent":80,"estimated_call_count":0,"cost_usd":{"spent":0,"billed":0,"converted":0,"reserved":0,"agent_stopped":false,"stopped":false},"tokens":{"spent":0,"reserved":0}},"unpriced_model":null}},
     "/v1/agents/counts": {
       "status": 200,
       "json": {"counts":{"all":5,"administered":5,"active":4,"draft":1,"inactive":0,"ownerless":0,"slack_installed":4}}
@@ -2192,10 +2196,94 @@
     "/v1/agents/00000000-0000-4000-8000-000200000001/memory/refusals": {"status":200,"json":{"items":[],"next_cursor":null}},
     "/v1/agents/00000000-0000-4000-8000-000200000001/routines": {"status":200,"json":{"on_count":1,"runs_within_day":1,"items":[{"id":"00000000-0000-4000-8000-001300000001","agent_id":"00000000-0000-4000-8000-000200000001","name":"아침 PR 모아 보기","instructions":"리뷰를 기다리는 PR을 모아 채널에 알려 주세요.","schedule":{"kind":"weekdays","time":"09:00"},"time_zone":"Asia/Seoul","channel_id":"C0TEAMOPS","thread_ts":null,"run_token_max":null,"kind":"task","sources":null,"state":"on","paused_reason":null,"next_run_at":"2026-12-17T00:00:00.000Z","consecutive_misses":0,"created_by_user_id":"00000000-0000-4000-8000-000100000003","created_at":"2026-11-02T01:00:00.000Z","allowed":{"pause":true,"resume":false,"delete":true}}]}},
     "/v1/agents/00000000-0000-4000-8000-000200000001/conversation-turns": {"status":200,"json":{"items":[{"id":"00000000-0000-4000-8000-001400000002","started_at":"2026-12-16T04:40:00.000Z","ended_at":"2026-12-16T04:40:12.000Z","state":"decided","limit":null,"refusal":null,"end_reason":null,"end_detail":null,"requester":{"kind":"user","user_id":"00000000-0000-4000-8000-000100000002"},"decision":"reply","models":["claude-sonnet-5-5"],"input_tokens":4200,"output_tokens":310,"cost_usd":"0.0172","unpriced_calls":0,"slack_thread":{"team_id":"T0HANBIT","channel_id":"C0TEAMOPS","thread_ts":"1797395990.000100","url":"https://hanbit.slack.com/archives/C0TEAMOPS/p1797395990000100"},"thread_task_session_id":null,"place":"channel","decision_reason":"배포 일정을 물어 바로 답했습니다.","read_tools":[],"withheld":false},{"id":"00000000-0000-4000-8000-001400000001","started_at":"2026-12-15T02:12:00.000Z","ended_at":"2026-12-15T02:12:05.000Z","state":"decided","limit":null,"refusal":null,"end_reason":null,"end_detail":null,"requester":{"kind":"slack_user"},"decision":"no_reply","models":["claude-haiku-5-5"],"input_tokens":900,"output_tokens":40,"cost_usd":"0.0011","unpriced_calls":0,"slack_thread":{"team_id":"T0HANBIT","channel_id":"C0PAYMENTS","thread_ts":"1797300720.000200","url":"https://hanbit.slack.com/archives/C0PAYMENTS/p1797300720000200"},"thread_task_session_id":null,"place":"channel","decision_reason":"사람끼리 나눈 말이라 답하지 않았습니다.","read_tools":[],"withheld":false}],"next_cursor":null}},
-    "/v1/agents/00000000-0000-4000-8000-000200000001/follow-ups": {"status":200,"json":{"items":[{"id":"00000000-0000-4000-8000-001500000001","state":"pending","end_reason":null,"due_at":"2026-12-16T08:00:00.000Z","created_at":"2026-12-16T04:40:12.000Z","ended_at":null,"held_at":null,"asked_by":{"kind":"user","user_id":"00000000-0000-4000-8000-000100000002"},"ended_by_user_id":null,"armed_turn_id":"00000000-0000-4000-8000-001400000002","woken_turn_id":null,"slack_thread":{"team_id":"T0HANBIT","channel_id":"C0TEAMOPS","thread_ts":"1797395990.000100","url":"https://hanbit.slack.com/archives/C0TEAMOPS/p1797395990000100"},"note":"오후에 배포 결과를 확인합니다.","withheld":false}],"next_cursor":null,"pending_count":1}},
+    "/v1/watches?agent_id=00000000-0000-4000-8000-000200000001&limit=50&state=open": {
+      "status": 200,
+      "json": {
+        "items": [
+          {
+            "type": "follow_up",
+            "agent_id": "00000000-0000-4000-8000-000200000001",
+            "session_id": null,
+            "follow_up": {
+              "id": "00000000-0000-4000-8000-001500000001",
+              "state": "pending",
+              "end_reason": null,
+              "due_at": "2026-12-16T08:00:00.000Z",
+              "created_at": "2026-12-16T04:40:12.000Z",
+              "ended_at": null,
+              "held_at": null,
+              "asked_by": {
+                "kind": "user",
+                "user_id": "00000000-0000-4000-8000-000100000002"
+              },
+              "ended_by_user_id": null,
+              "armed_turn_id": "00000000-0000-4000-8000-001400000002",
+              "woken_turn_id": null,
+              "slack_thread": {
+                "team_id": "T0HANBIT",
+                "channel_id": "C0TEAMOPS",
+                "thread_ts": "1797395990.000100",
+                "url": "https://hanbit.slack.com/archives/C0TEAMOPS/p1797395990000100"
+              },
+              "note": "오후에 배포 결과를 확인합니다."
+            }
+          },
+          {
+            "type": "wait",
+            "wait": {
+              "id": "00000000-0000-4000-8000-001600000001",
+              "agent_id": "00000000-0000-4000-8000-000200000001",
+              "session_id": "3ecd8e9d-0000-4000-8000-000000000000",
+              "state": "waiting",
+              "held_reason": null,
+              "connection_refused": false,
+              "end_reason": null,
+              "target": {
+                "kind": "pr_checks",
+                "repository": "hanbit/build",
+                "pull_request_number": 318,
+                "branch": null,
+                "url": "https://github.com/hanbit/build/pull/318"
+              },
+              "asked_by": {
+                "kind": "user",
+                "user_id": "00000000-0000-4000-8000-000100000002"
+              },
+              "created_at": "2026-12-16T04:12:30.000Z",
+              "expires_at": "2026-12-23T04:12:30.000Z",
+              "held_at": null,
+              "ended_at": null,
+              "slack_thread": null,
+              "note": "CI가 통과하면 머지할 준비가 되었다고 알립니다.",
+              "events": []
+            }
+          }
+        ],
+        "next_cursor": null,
+        "open_count": 2,
+        "ended_count": 0
+      }
+    },
+    "/v1/watches?agent_id=00000000-0000-4000-8000-000200000002&limit=50&state=open": {
+      "status": 200,
+      "json": {
+        "items": [],
+        "next_cursor": null,
+        "open_count": 0,
+        "ended_count": 0
+      }
+    },
+    "/v1/watches?agent_id=00000000-0000-4000-8000-000200000001&limit=50&state=ended": {
+      "status": 200,
+      "json": {
+        "items": [],
+        "next_cursor": null,
+        "open_count": 2,
+        "ended_count": 0
+      }
+    },
     "/v1/workspace/mcp-servers": {"status":200,"json":{"items":[{"id":"00000000-0000-4000-8000-001200000001","name":"helpdesk","url":"https://helpdesk.example.com/mcp","auth_kind":"oauth","accepted_auth_kinds":["oauth"],"connection_layers":["workspace"],"redirect_uri":null,"oauth":{"issuer":"https://helpdesk.example.com","scope":"tickets:read","client_registration":"dcr","client_id":"werft","has_client_secret":false,"dcr_supported":true},"bearer":null,"connection":{"state":"active","reauth_reason":null,"connected_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"connected_at":"2026-10-03T01:00:00.000Z","granted_scope":"tickets:read","access_expires_at":null},"tool_default":"read_only","tools":[{"name":"list_tickets","description":"문의 목록을 읽습니다.","read_only":true,"choice":null,"allowed":true},{"name":"get_ticket","description":"문의 하나를 읽습니다.","read_only":true,"choice":null,"allowed":true}],"tools_skipped":0,"tools_read_at":"2026-12-16T01:00:00.000Z","default_install":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"created_at":"2026-10-03T00:00:00.000Z"}]}},
     "/v1/connections": {"status":200,"json":{"items":[{"id":"anthropic","kind":"anthropic","billing":"metered","models":["claude-opus-5-5","claude-sonnet-5-5","claude-haiku-5-5"],"model_successors":{}}]}},
-    "/v1/takeovers": {"status":200,"json":{"items":[],"total":0}},
     "/v1/teams/00000000-0000-4000-8000-000300000001": {"status":200,"json":{"id":"00000000-0000-4000-8000-000300000001","workspace_id":"00000000-0000-4000-8000-000000000002","name":"플랫폼 팀","member_count":3,"created_by":"00000000-0000-4000-8000-000000000001","created_at":"2026-10-01T00:00:00.000Z","revision":1,"members":[{"user_id":"00000000-0000-4000-8000-000100000003","email":"harin@hanbit.example","display_name":"박하린","role":"lead","added_by":"00000000-0000-4000-8000-000000000001","added_at":"2026-10-01T00:00:00.000Z","disabled_at":null},{"user_id":"00000000-0000-4000-8000-000100000002","email":"dohyun@hanbit.example","display_name":"김도현","role":"member","added_by":"00000000-0000-4000-8000-000000000001","added_at":"2026-10-01T00:00:00.000Z","disabled_at":null},{"user_id":"00000000-0000-4000-8000-000100000004","email":"junwoo@hanbit.example","display_name":"이준우","role":"member","added_by":"00000000-0000-4000-8000-000000000001","added_at":"2026-10-01T00:00:00.000Z","disabled_at":null}]}},
     "/v1/agents/00000000-0000-4000-8000-000200000001/slack/app": {"status":200,"json":{"slack_app":{"id":"00000000-0000-4000-8000-000e00000001","kind":"agent","agent_id":"00000000-0000-4000-8000-000200000001","state":"created","app_id":"A0REVIEW","client_id":"1234.5678","redirect_url":"https://console.example/agents/00000000-0000-4000-8000-000200000001/slack/callback","created_by_token_user":null,"created_at":"2026-10-02T00:00:00.000Z","updated_at":"2026-10-02T00:00:00.000Z","secrets":{"slack_signing_secret":{"configured":true,"last4":null,"updated_at":"2026-10-02T00:00:00.000Z","updated_by":null},"slack_client_secret":{"configured":true,"last4":null,"updated_at":"2026-10-02T00:00:00.000Z","updated_by":null},"slack_bot_token":{"configured":true,"last4":null,"updated_at":"2026-10-02T00:10:00.000Z","updated_by":null}}},"event_url":"https://events.example/v1/slack/events/00000000-0000-4000-8000-000200000001","events":{"state":"verified","checked_at":"2026-10-02T00:05:00.000Z","url":"https://events.example/v1/slack/events/00000000-0000-4000-8000-000200000001"},"manifest_sync":null,"reauthorization":null,"warnings":[],"config_token":"active"}},
     "/v1/agents/00000000-0000-4000-8000-000200000001/identities": {"status":200,"json":{"items":[{"id":"00000000-0000-4000-8000-000e00000011","agent_id":"00000000-0000-4000-8000-000200000001","provider":"slack_bot","app_id":"A0REVIEW","team_id":"T0DEMO","bot_user_id":"U0REVIEW","credential_ref":"slack/bot","status":"active","revision":0,"created_by":null,"created_at":"2026-10-02T00:10:00.000Z","revoked_at":null}]}},

@@ -9,8 +9,13 @@ import {
   surfaceBindings,
   turns,
 } from "../schema.ts";
-import { turnAskedByOutsider, turnNoteColumns } from "../sessions/index.ts";
+import {
+  turnAskedByOutsider,
+  turnNoteColumns,
+  turnsJoined,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { turnEndsWait, wokenTurnAsker } from "../waits/index.ts";
 import { channelReadByMembersNow } from "./slack-channel-left.ts";
 
 // Whether the outer statement's `session_links` thread answering its `turns`
@@ -66,12 +71,20 @@ export async function nameableThread(
 
 /**
  * `turnNoteColumns` of a Slack thread: `egressWithheld` when the refused
- * addresses are never to be named there.
+ * addresses are never to be named there, `endsWait` when the turn is the
+ * result of a wait.
  */
 export const slackTurnNoteColumns = {
+  endsWait: turnEndsWait,
   ...turnNoteColumns,
   egressWithheld: sql<true | null>`CASE WHEN ${readOutside} THEN true END`,
 };
+
+/**
+ * Whom a turn's reply calls: who sent it, or whose wait woke it, or else who
+ * opened the thread.
+ */
+export const turnRequesterId = sql`coalesce(${turnsJoined().actorId}, ${wokenTurnAsker}, ${sessionLinks.createdBy})`;
 
 /**
  * Where a session's answers land in Slack, as its channels' bindings last

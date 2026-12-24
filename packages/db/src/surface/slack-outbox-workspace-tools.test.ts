@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { REQUESTER_REFUSALS_TOLD } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -79,6 +80,10 @@ const SCENES: Record<string, Scene> = {
     requesterAuth: member,
     refused: "attempt_outside_requester",
   },
+  "a turn the agent carried on in work another person took part in": {
+    requesterAuth: member,
+    refused: "session_outside_requester",
+  },
   "a guest's own turn in work another person took part in": {
     requesterAuth: { method: "slack_link", slack_user_kind: "guest" },
     refused: "mcp_place_external",
@@ -116,6 +121,11 @@ const SCENES: Record<string, Scene> = {
     refused: "attempt_outside_requester",
     server: "github",
     alsoRefused: "attempt_outside_requester",
+  },
+  "a turn the agent carried on, refused a GitHub tool": {
+    requesterAuth: member,
+    refused: "session_outside_requester",
+    server: "github",
   },
   "another turn's refused GitHub tool": {
     requesterAuth: member,
@@ -249,8 +259,30 @@ test("the turns told of a GitHub tool they were refused", async () => {
   ).toEqual([
     "a guest's turn refused a GitHub tool",
     "a member's turn refused one for an earlier turn, and a connected tool",
+    "a turn the agent carried on, refused a GitHub tool",
     "a turn whose requester was not confirmed, refused a GitHub tool",
   ]);
+});
+
+test("every reason an answer tells of is told of, for a connected tool and for a GitHub one", async () => {
+  const rows = await createPostgresSlackOutboxStore(db).unansweredTurns(100);
+  // Read from the scenes: a reason that is added needs one of each here.
+  const told = (server: string | undefined) =>
+    new Set(
+      Object.entries(SCENES).flatMap(([name, scene]) => {
+        const row = rows.find((one) => one.sessionId === sessionOf.get(name));
+        const said =
+          server === "github"
+            ? row?.githubRefused === true
+            : row?.workspaceToolsSkipped != null;
+        return scene.refused !== undefined && scene.server === server && said
+          ? [scene.refused]
+          : [];
+      }),
+    );
+  const reasons = [...REQUESTER_REFUSALS_TOLD].sort();
+  expect([...told(undefined)].sort()).toEqual(reasons);
+  expect([...told("github")].sort()).toEqual(reasons);
 });
 
 const reader = () => createPostgresSessionReader(db);
@@ -296,6 +328,9 @@ test.each(Object.keys(READS))(
       "a member's turn in work another person took part in": [
         "earlier_requester",
       ],
+      "a turn the agent carried on in work another person took part in": [
+        "agent_turn",
+      ],
       "a guest's own turn in work another person took part in": ["requester"],
       "another attempt's refusal naming no turn": [null],
       "a refusal naming no turn after the turn ended": [null],
@@ -305,6 +340,7 @@ test.each(Object.keys(READS))(
       "a member's turn refused one for an earlier turn, and a connected tool": [
         "earlier_requester",
       ],
+      "a turn the agent carried on, refused a GitHub tool": [null],
       "another turn's refused GitHub tool": [null],
       "a GitHub tool refused before a turn": [null],
       "a turn whose requester was not confirmed, refused a GitHub tool": [null],

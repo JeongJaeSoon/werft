@@ -108,6 +108,7 @@ async function workspace() {
   if (rule.outcome !== "created") throw new Error(rule.outcome);
   return {
     workspaceId,
+    viewer: { userId, apiKeyId: null },
     release: await makeFixtureRelease(db, { workspaceId }),
   };
 }
@@ -309,7 +310,7 @@ describe("the release an achievement is counted for", () => {
 
 describe("the session's judging cost", () => {
   test("lists the finished judgments' cost and those of their calls settled from an estimate", async () => {
-    const { workspaceId, release } = await workspace();
+    const { workspaceId, viewer, release } = await workspace();
     const sessionId = await session(workspaceId, release);
     await turn(sessionId, 1, release, "ended");
     await pullRequest(workspaceId, sessionId);
@@ -320,7 +321,11 @@ describe("the session's judging cost", () => {
       .where(eq(schema.achievementJudgments.sessionId, sessionId));
 
     expect(
-      await createPostgresAchievementJudgments(db).list(workspaceId, sessionId),
+      await createPostgresAchievementJudgments(db).list(
+        workspaceId,
+        sessionId,
+        viewer,
+      ),
     ).toMatchObject({
       judgment_count: 1,
       judge_cost_usd: 0.000_25,

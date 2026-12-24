@@ -6,7 +6,7 @@ export const auditViewKo = {
   // The screen's name, in the tab and the title.
   "auditView.name": "감사 보기",
   "auditView.tabs": "감사 화면",
-  "auditView.tab.log": "감사 로그",
+  "auditView.tab.log": "기록",
   "auditView.description":
     "사유를 남기고 다른 사람의 개인·비공개 대화와 비공개 세션을 읽습니다. 읽기만 하고, 읽은 일은 감사 기록에 남습니다. 프라이머리 오너에게만 보이는 화면입니다.",
   "auditView.onlyPrimary": "프라이머리 오너만 볼 수 있습니다.",
@@ -47,7 +47,7 @@ export const auditViewKo = {
   "auditView.category.subject_request": "당사자 요청",
   "auditView.category.incident_support": "장애 지원",
   "auditView.category.other": "기타",
-  "auditView.reading": "감사 열람 중",
+  "auditView.reading": "감사 보기 중",
   "auditView.readingHint": "읽기만 합니다. 이 열람은 감사 기록에 남았습니다.",
   "auditView.end": "열람 끝내기",
   "auditView.empty": "남은 글이 없습니다.",
@@ -55,6 +55,10 @@ export const auditViewKo = {
   "auditView.untitled": "제목 없음",
   "auditView.instruction": "지시",
   "auditView.answer": "에이전트 답",
+  "auditView.answerNote":
+    "답에는 실패한 시도와 턴이 끝난 뒤에 쓴 글도 들어 있어, 사용자에게 나간 답과 다를 수 있습니다.",
+  "auditView.answerArchived": "보관소로 옮겨져 여기서는 볼 수 없습니다.",
+  "auditView.noAnswer": "이 턴에서 쓴 답이 없습니다.",
   "auditView.deletedNote":
     "Slack에서는 지워졌습니다. 세션 기록에 남은 글이고, 감사 보기에서만 보입니다.",
   "auditView.hidden": "설정으로 가려짐",
@@ -65,7 +69,15 @@ export const auditViewKo = {
   "auditView.newTab": "새 탭에서 열림",
   "auditView.tools": "도구 호출",
   "auditView.toolCount": "{name} {count}번",
-  "auditView.toolBodies": "도구 호출의 내용은 아직 보이지 않습니다.",
+  "auditView.toolOpen": "도구 호출 내용 보기",
+  "auditView.toolRecorded": "내용을 열면 감사 기록에 남습니다.",
+  "auditView.toolInput": "입력",
+  "auditView.toolResult": "결과",
+  "auditView.toolFailed": "결과 (오류)",
+  "auditView.toolNotRun": "실행하지 않음",
+  "auditView.toolWithheld":
+    "Slack에서 지운 지시의 턴이라 도구 이름만 보입니다.",
+  "auditView.toolTruncated": "내용이 많아 뒤의 호출은 보이지 않습니다.",
   "auditView.opened": "이 대화에서 열린 세션",
   "auditView.settings": "감사 설정",
   "auditView.slack": "열람할 때 Slack 원문 보이기",
@@ -86,7 +98,7 @@ export const auditViewKo = {
 export const auditViewEn = {
   "auditView.name": "Audit view",
   "auditView.tabs": "Audit screens",
-  "auditView.tab.log": "Audit log",
+  "auditView.tab.log": "Log",
   "auditView.description":
     "Read another person's direct and private conversations and private sessions after giving a reason. Read-only, and each read is kept in the audit log. Only the primary owner sees this screen.",
   "auditView.onlyPrimary": "Only the primary owner can see this.",
@@ -128,7 +140,7 @@ export const auditViewEn = {
   "auditView.category.subject_request": "Request from the person",
   "auditView.category.incident_support": "Incident support",
   "auditView.category.other": "Other",
-  "auditView.reading": "Audit read in progress",
+  "auditView.reading": "Audit view in progress",
   "auditView.readingHint": "Read-only. This read is in the audit log.",
   "auditView.end": "End read",
   "auditView.empty": "Nothing is left to show.",
@@ -136,6 +148,10 @@ export const auditViewEn = {
   "auditView.untitled": "Untitled",
   "auditView.instruction": "Instruction",
   "auditView.answer": "Agent answer",
+  "auditView.answerNote":
+    "Answers include text from failed attempts and text written after a turn ended, so they can differ from the reply people received.",
+  "auditView.answerArchived": "Moved to the archive. It cannot be read here.",
+  "auditView.noAnswer": "The agent wrote no answer in this turn.",
   "auditView.deletedNote":
     "Deleted in Slack. This is the copy kept in the session record, shown in Audit view only.",
   "auditView.hidden": "Hidden by a setting",
@@ -146,7 +162,16 @@ export const auditViewEn = {
   "auditView.newTab": "opens in a new tab",
   "auditView.tools": "Tool calls",
   "auditView.toolCount": "{name} × {count}",
-  "auditView.toolBodies": "What the tool calls hold is not shown yet.",
+  "auditView.toolOpen": "Show what the tool calls hold",
+  "auditView.toolRecorded": "Opening them is recorded in the audit log.",
+  "auditView.toolInput": "Input",
+  "auditView.toolResult": "Result",
+  "auditView.toolFailed": "Result (error)",
+  "auditView.toolNotRun": "Did not run",
+  "auditView.toolWithheld":
+    "The instruction of this turn was deleted in Slack, so only tool names show.",
+  "auditView.toolTruncated":
+    "There is too much to show. Later calls are left out.",
   "auditView.opened": "Sessions opened from this conversation",
   "auditView.settings": "Audit settings",
   "auditView.slack": "Show Slack originals during a review",
@@ -167,7 +192,7 @@ export const auditViewEn = {
 export const auditViewJa = {
   "auditView.name": "監査閲覧",
   "auditView.tabs": "監査の画面",
-  "auditView.tab.log": "監査ログ",
+  "auditView.tab.log": "記録",
   "auditView.description":
     "理由を残して、ほかの人の個人・非公開の会話と非公開セッションを読みます。読み取りのみで、読んだことは監査ログに残ります。プライマリーオーナーにのみ表示される画面です。",
   "auditView.onlyPrimary": "プライマリーオーナーのみ表示できます。",
@@ -217,6 +242,11 @@ export const auditViewJa = {
   "auditView.untitled": "無題",
   "auditView.instruction": "指示",
   "auditView.answer": "エージェントの回答",
+  "auditView.answerNote":
+    "回答には失敗した試行の文章やターン終了後に書かれた文章も含まれるため、利用者に届いた回答と異なることがあります。",
+  "auditView.answerArchived":
+    "アーカイブに移されたため、ここでは表示できません。",
+  "auditView.noAnswer": "このターンで書かれた回答はありません。",
   "auditView.deletedNote":
     "Slack では削除されています。セッション記録に残った文面で、監査閲覧でのみ表示されます。",
   "auditView.hidden": "設定により非表示",
@@ -227,7 +257,15 @@ export const auditViewJa = {
   "auditView.newTab": "新しいタブで開きます",
   "auditView.tools": "ツール呼び出し",
   "auditView.toolCount": "{name} {count} 回",
-  "auditView.toolBodies": "ツール呼び出しの内容はまだ表示されません。",
+  "auditView.toolOpen": "ツール呼び出しの内容を表示",
+  "auditView.toolRecorded": "開くと監査ログに記録されます。",
+  "auditView.toolInput": "入力",
+  "auditView.toolResult": "結果",
+  "auditView.toolFailed": "結果（エラー）",
+  "auditView.toolNotRun": "実行されていません",
+  "auditView.toolWithheld":
+    "Slack で指示が削除されたターンのため、ツール名だけを表示します。",
+  "auditView.toolTruncated": "内容が多いため、後の呼び出しは表示されません。",
   "auditView.opened": "この会話から開かれたセッション",
   "auditView.settings": "監査の設定",
   "auditView.slack": "閲覧時に Slack の原文を表示",

@@ -274,6 +274,36 @@ esac`,
     );
   });
 
+  // ci-image-mirror.yml carries one name twice while two pins are in use.
+  test("a name mirrored under two digests passes either and fails a third", () => {
+    const twice = `${matrix(digest("b"))}          - name: bun
+            source: docker.io/oven/bun
+            tag: "1.5.0"
+            digest: ${digest("e")}
+`;
+    const both = repo(
+      { ...uses(digest("b")), "k8s.yml": uses(digest("e"))["compose.yml"] },
+      twice,
+    );
+    const passed = run(
+      [script("assert-mirror-digests.sh")],
+      { GH_REPO: "owner/repo" },
+      both,
+    );
+    expect(passed.out.match(/^mirror ok: /gm)).toHaveLength(3);
+    expect(passed.code).toBe(0);
+    rmSync(directory, { recursive: true, force: true });
+    const third = run(
+      [script("assert-mirror-digests.sh")],
+      { GH_REPO: "owner/repo" },
+      repo(uses(digest("c")), twice),
+    );
+    expect(third.code).toBe(1);
+    expect(third.out).toContain(
+      `::error::ghcr.io/owner/werft-ci/bun@${digest("c")}: the mirror run of ${MIRROR_SHA} copied bun@${digest("b")}, ${digest("e")}\n`,
+    );
+  });
+
   test("a reference to an image the mirror never copied fails", () => {
     const tree = repo(
       {

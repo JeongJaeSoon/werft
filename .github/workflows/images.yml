@@ -352,10 +352,12 @@ jobs:
           if-no-files-found: error
 
   # The docker slot runs the official dind image the chart pins by digest
-  # (ap.dockerImage), never built here. Scanned as pinned in the daily and
-  # manual runs, whose verdict opens the daily issue on a finding; a release
+  # (ap.dockerImage), never built here. Scanned as pinned and judged in the
+  # daily and manual runs, where a finding opens the daily issue; a release
   # does not wait on it. A fix is a new tag and its digest, changed together
   # on that one line.
+  # Only vulnerability-report may need this job: a push or a tag skips it, and
+  # a skipped job skips every job after it (actions/runner#491).
   docker-slot-scan:
     needs: plan
     if: needs.plan.outputs.images == 'build' && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name)
@@ -384,6 +386,10 @@ jobs:
           name: vulnerabilities-docker-slot-${{ matrix.arch }}
           path: vulnerabilities/docker-slot-${{ matrix.arch }}.*
           if-no-files-found: ignore
+      - name: Verdict (fails on a fixable high or critical)
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: .github/scripts/supply-chain-verdict.sh vulnerabilities fail "docker-slot-${ARCH}"
 
   # The required check. One job name whatever the event, so branch protection
   # can hold on to it. `always()`, not `!cancelled()`: a skipped required check
@@ -394,7 +400,7 @@ jobs:
   # main push only warns: an outage must not stop every merge, and the daily run
   # and a publish still need a verdict.
   supply-chain:
-    needs: [plan, build, docker-slot-scan]
+    needs: [plan, build]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1513,8 +1519,8 @@ jobs:
   # run, and a PR's findings are already in its own checks. A manual run
   # reports too, so the path can be exercised on demand.
   vulnerability-report:
-    needs: [build, supply-chain]
-    if: always() && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && needs.supply-chain.result != 'success'
+    needs: [build, supply-chain, docker-slot-scan]
+    if: always() && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && (needs.supply-chain.result != 'success' || needs.docker-slot-scan.result != 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1526,6 +1532,12 @@ jobs:
         with:
           name: supply-chain-results
           path: vulnerabilities
+        continue-on-error: true
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: vulnerabilities-docker-slot-*
+          path: vulnerabilities
+          merge-multiple: true
         continue-on-error: true
       - env:
           GH_REPO: ${{ github.repository }}
@@ -1542,7 +1554,7 @@ jobs:
               echo "| ${scan} | $(cat "vulnerabilities/${scan}.txt" 2>/dev/null || echo "no result") |"
             done
             echo
-            echo "Each finding is in the run summary and the \`supply-chain-results\` artifact. Update the package or base image, or record an exception with its reason and expiry in \`.github/vulnerability-exceptions.json\` (site page run-server/self-hosting/operate/images-and-supply-chain § 공급망 취약점 정책). Until then every pull request's \`supply-chain\` check fails too. Close this issue once handled; the next finding opens a new one."
+            echo "Each finding is in the run summary and the \`supply-chain-results\` artifact (the dind image's in \`vulnerabilities-docker-slot-*\`). Update the package or base image, or record an exception with its reason and expiry in \`.github/vulnerability-exceptions.json\` (site page run-server/self-hosting/operate/images-and-supply-chain § 공급망 취약점 정책). Until then a finding other than \`docker-slot\` fails every pull request's \`supply-chain\` check too. Close this issue once handled; the next finding opens a new one."
           } >body.md
           .github/scripts/upsert-ci-issue.sh ci-supply-chain \
             "Supply chain: fixable high or critical vulnerabilities" body.md

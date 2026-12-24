@@ -49,9 +49,11 @@ import {
   UNAUTHORIZED_IDLE_SECONDS,
 } from "./credential-constants.ts";
 import {
+  askedAtConnection,
   createDialing,
   type Dialable,
-  type PrivateVerdict,
+  RefusedAtConnection,
+  UnrenewedAtConnection,
 } from "./credential-dial.ts";
 import {
   AUTHORIZER_ADDRESS_MEMORY_MS,
@@ -61,6 +63,8 @@ import {
   type EgressGrant,
   type ExchangeSince,
   grantedFor,
+  isModelCall,
+  type LedgerCall,
   ledgered,
   MAX_AUTHORIZER_ADDRESSES,
   parseGrant,
@@ -100,6 +104,7 @@ import { waitTurn } from "./exchange-wait.ts";
 import { hostKey } from "./host-key.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
+import { type ModelCall, modelCallRecord } from "./model-call-report.ts";
 import { connectionsFor, openFileLimitAtStart } from "./open-files.ts";
 import {
   createOwnAddressesHandler,
@@ -326,6 +331,8 @@ export type CredentialProxyOptions = {
   policy: EgressPolicy;
   /** Where a download refused for its release's age is reported; nowhere when absent. */
   reportPackageHold?: (hold: PackageHold) => void;
+  /** Where the end of each model call that went out is reported; nowhere when absent. */
+  reportModelCall?: (grant: EgressGrant, call: ModelCall) => void;
   /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
   reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
   /** Where a model call refused for its web search tool is reported; nowhere when absent. */
@@ -862,6 +869,8 @@ export function startCredentialProxy(
     let sent: Uint8Array | null = null;
     // When the request began to go: the answer's head is timed from it.
     let sentAt = performance.now();
+    const modelCall = isModelCall(route);
+    let record: ReturnType<typeof modelCallRecord> | undefined;
     try {
       const body =
         typeof route.lfs === "object"
@@ -897,6 +906,13 @@ export function startCredentialProxy(
       };
       let at = first;
       sentAt = performance.now();
+      if (modelCall) {
+        const { model } = unbilledUsage(sent);
+        record = modelCallRecord(
+          { exchangeId, grant, model, sentAt },
+          options.reportModelCall,
+        );
+      }
       for (let tried = 0; ; tried++) {
         // Nothing is awaited between this and the connection starting: the
         // body and the ledger were waited for since the upstream was judged.
@@ -925,23 +941,6 @@ export function startCredentialProxy(
           });
           return undecidedReply(route.purpose);
         }
-        // A registered private upstream is asked about once more when the
-        // connection stands, of an authorizer that says it answers: an
-        // address a component took since the last grant is on no list this
-        // exchange holds, a connection waiting on an address no one held
-        // goes through the moment one takes it, and nothing has been
-        // written yet. No answer, nothing is written.
-        const refusal = at.refusal;
-        const again = since?.again;
-        const atConnection =
-          refusal === undefined || again === undefined || grant.recheck !== true
-            ? undefined
-            : async () => {
-                const renewed = await again();
-                const verdict = refusal();
-                if (verdict !== null) throw new RefusedAtConnection(verdict);
-                if (!renewed) throw new UnrenewedAtConnection();
-              };
         try {
           since?.sending?.(true);
           response = await send(
@@ -954,7 +953,7 @@ export function startCredentialProxy(
                   Math.min(BUILTIN_CONNECT_TIMEOUT_MS, deadline - Date.now()),
                 )
               : undefined,
-            atConnection,
+            askedAtConnection(at, since?.again, grant.recheck === true),
           );
           dialled = at;
           break;
@@ -983,6 +982,13 @@ export function startCredentialProxy(
         }
       }
     } catch (error) {
+      record?.unanswered({
+        ended: signal.aborted,
+        held:
+          error instanceof RefusedAtConnection ||
+          error instanceof UnrenewedAtConnection,
+        sent: !wroteNothing(error),
+      });
       if (wroteNothing(error)) since?.sending?.(false);
       await (wroteNothing(error) ? ledger?.release() : ledger?.cut());
       const refused = bodyRefused(error, route.purpose);
@@ -1005,10 +1011,11 @@ export function startCredentialProxy(
       return upstreamFailed(error, route.purpose, fields);
     }
     const firstHeaderMs = Math.round(performance.now() - sentAt);
+    response = await withErrorType(response, route.purpose);
+    record?.headed(response, firstHeaderMs);
     if (grant.providerLine !== undefined) {
       response = await tooLargeIfMinuteFree(response);
     }
-    response = await withErrorType(response, route.purpose);
     const caught = response.ok ? 0 : (since?.caught?.(response) ?? 0);
     // A provider bills no call it answered with an error.
     if (!response.ok) ledger?.release(response, caught);
@@ -1117,6 +1124,7 @@ export function startCredentialProxy(
     }
     const encoding = response.headers.get("content-encoding");
     if (encoding !== null && encoding.toLowerCase() !== "identity") {
+      record?.ended("cut");
       // Asked for identity; a body it cannot read is one it cannot vouch for.
       await response.body?.cancel();
       return reply(
@@ -1236,19 +1244,16 @@ export function startCredentialProxy(
           }),
         ),
       ) ?? null;
-    // count_tokens is free; only a Messages answer and a judgment are metered.
-    if (
-      route.purpose !== "judgment" &&
-      (route.purpose !== "provider" || route.path !== "/v1/messages")
-    ) {
+    if (!modelCall) {
       return new Response(guarded, { status: response.status, headers });
     }
     const meter = usageMeter(response.headers.get("content-type"), {
       requestModel: route.purpose === "judgment",
     });
     return new Response(
-      metered(guarded, meter, signal, () => {
+      metered(guarded, meter, signal, (read) => {
         const usage = meter.result(sent);
+        record?.answered(meter, read, usage);
         if (usage.estimated) {
           logger.warn("Provider usage estimated", {
             ...fields,
@@ -1930,26 +1935,3 @@ export function startCredentialProxy(
     },
   };
 }
-
-/**
- * A registered private upstream that the lists as they are once the
- * connection stands hold off: nothing was written to it.
- */
-class RefusedAtConnection extends Error {
-  constructor(readonly verdict: PrivateVerdict) {
-    super(verdict.reason);
-  }
-}
-
-/** The authorizer could not tell its hosts when asked at the connection. */
-class UnrenewedAtConnection extends Error {}
-
-/** A billed provider call's entry in the exchange ledger. */
-type LedgerCall = {
-  /** Null lets the call go upstream; a response answers it instead. */
-  open(body: Uint8Array | null, signal: AbortSignal): Promise<Response | null>;
-  /** Says the provider never billed an opened call; `provider`: its error answer. */
-  release(provider?: Response, kept?: number): void;
-  /** Says an opened call was sent and no answer came: the API settles it now. */
-  cut(): Promise<unknown>;
-};

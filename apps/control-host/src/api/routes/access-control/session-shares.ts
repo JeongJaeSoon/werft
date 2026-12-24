@@ -3,6 +3,8 @@ import {
   auditReadRequestSchema,
   auditReadResponseSchema,
   auditTargetsQuerySchema,
+  auditToolCallsRequestSchema,
+  auditToolCallsResponseSchema,
   listAdminSessionsResponseSchema,
   listAuditTargetsResponseSchema,
   recoveryDecisionRequestSchema,
@@ -12,6 +14,7 @@ import {
   setSessionShareRequestSchema,
   setSessionShareResponseSchema,
   terminateSessionResponseSchema,
+  turnIdParamsSchema,
 } from "@werft-ai/contracts";
 import type { SessionService, SessionShareService } from "@werft-ai/platform";
 import {
@@ -31,7 +34,7 @@ export function registerSessionShareRoutes(
   shares: SessionShareService,
   sessions: Pick<
     SessionService,
-    "auditRead" | "terminateSession" | "decideRecovery"
+    "auditRead" | "auditReadToolCalls" | "terminateSession" | "decideRecovery"
   >,
 ) {
   apiRoute(router, "getSessionShare", async (context) => {
@@ -60,6 +63,18 @@ export function registerSessionShareRoutes(
       body,
     );
     return jsonWithSchema(context, auditReadResponseSchema, read);
+  });
+
+  apiRoute(router, "auditReadSessionToolCalls", async (context) => {
+    const params = requireParams(context, turnIdParamsSchema);
+    const body = await parseJsonBody(context, auditToolCallsRequestSchema);
+    const read = await sessions.auditReadToolCalls(
+      context.get("caller"),
+      params.id,
+      params.turn_id,
+      body,
+    );
+    return jsonWithSchema(context, auditToolCallsResponseSchema, read);
   });
 
   apiRoute(router, "listAdminSessions", async (context) => {
