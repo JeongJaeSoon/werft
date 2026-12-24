@@ -822,8 +822,9 @@ export function slackRoutineRuns(deps: {
   const { authorization, controls, sessions, channelMembers } =
     slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
+  const links = createPostgresSessionLinkStore(db);
   const threads = createThreadSessionRouter({
-    links: createPostgresSessionLinkStore(db),
+    links,
     sessions,
     conversations: createPostgresConversationStore(db),
   });
@@ -908,6 +909,13 @@ export function slackRoutineRuns(deps: {
     sessions,
     endSourceDeletedSession: (sessionId) =>
       endSourceDeletedSession(db, controls, sessionId),
+    freeThread: async (installationId, surfaceRef) => {
+      const route = await threads.route(installationId, surfaceRef);
+      if (route === "revoked" || route.link === null) return;
+      const { link, sessionId } = route;
+      if (sessionId === null) return;
+      await links.closeUnlessPrivate({ id: link.id, sessionId });
+    },
     logger,
   };
   return (options: { limit: number; deadline: number }) =>

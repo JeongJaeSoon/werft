@@ -369,6 +369,8 @@ export type RoutinePassDeps = {
   sessions: Pick<SessionService, "createSession">;
   /** Ends the session of a run closed on a deleted source, as the system. */
   endSourceDeletedSession(sessionId: string): Promise<void>;
+  /** Frees a thread of the session it holds, for work to open another there. */
+  freeThread(installationId: string, surfaceRef: string): Promise<void>;
   /**
    * What look-around runs that are over proposed and is not posted yet, up
    * to `limit` proposals: each written once however often it is asked for.
@@ -577,7 +579,10 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
-    await closeNotice(run.id, routineRunOutcome("failed"));
+    await closeNotice(
+      run.id,
+      reason === "source_deleted" ? "stopped" : routineRunOutcome("failed"),
+    );
     // The ended row: where the pause line goes reads the run's reason.
     await paused(finished.stopped, finished.run);
   };
@@ -897,7 +902,14 @@ export async function runRoutinePass(
       });
     if (next.do === "run") {
       if (!(await deps.turns.atFront(next.turnId))) return;
-      const found = await target();
+      let found = await target();
+      if (typeof found === "object" && found.kind === "route") {
+        const held = await deps.store.joinedSession(found.sessionId);
+        if (held?.sourceDeleted) {
+          await deps.freeThread(routine.installationId, surfaceRef);
+          found = await target();
+        }
+      }
       if (found === "revoked") return failOpen("thread_revoked");
       // Another's link with no session yet: its message is opening it.
       if (found === "wait") return;
@@ -982,7 +994,11 @@ export async function runRoutinePass(
       return fail(
         run,
         done.code,
-        done.code === "BUDGET_EXCEEDED" ? "budget_refused" : "failed",
+        done.code === "BUDGET_EXCEEDED"
+          ? "budget_refused"
+          : done.code === "SOURCE_DELETED"
+            ? "source_deleted"
+            : "failed",
       );
     }
     // A session the run opened: nothing spent before it, its first turn.
@@ -1037,21 +1053,25 @@ export async function runRoutinePass(
           continue;
         }
         const end = routineRunEnd(open.turns);
-        if (end === "open") {
-          if (open.routine.kind !== "look_around") continue;
+        if (end !== "ended") {
+          const lookAround = open.routine.kind === "look_around";
           const session = await deps.store.joinedSession(run.sessionId);
-          // Its session takes no more turns, and would hold the next run back.
-          // The run first: ended second, a session that could not be is only
-          // left stopped, as it is.
           if (session?.stoppedOnDeletedSource) {
+            // The session first: one that could not be ended leaves the run
+            // open, and the next pass tries both again. A task's may be
+            // someone's own; it stays, stopped.
+            if (lookAround) await deps.endSourceDeletedSession(run.sessionId);
             await fail(run, "source_deleted", "source_deleted");
-            await deps.endSourceDeletedSession(run.sessionId);
-          } else if (session?.awaitsInput) {
+            continue;
+          }
+          if (end === "open") {
             // A look-around run asks no one: one that waits on a person is
             // closed, its session left as it is for whoever answers.
-            await fail(run, "awaited_input", "awaited_input");
+            if (lookAround && session?.awaitsInput && !session.sourceDeleted) {
+              await fail(run, "awaited_input", "awaited_input");
+            }
+            continue;
           }
-          continue;
         }
         const { stopped } =
           end === "ended"

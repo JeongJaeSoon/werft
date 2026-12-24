@@ -36,7 +36,13 @@ const SESSION = crypto.randomUUID();
 type World = {
   hidden: boolean;
   route: Awaited<ReturnType<Deps["threads"]["route"]>>;
-  session: Omit<RoutineJoinedSession, "stoppedOnDeletedSource"> | null;
+  session:
+    | (Pick<
+        RoutineJoinedSession,
+        "lastTurn" | "awaitsInput" | "providerTokens"
+      > &
+        Partial<RoutineJoinedSession>)
+    | null;
   allowed: boolean;
   stopped: boolean;
 };
@@ -73,7 +79,11 @@ function threadOf(change: Partial<World> = {}) {
       joinedSession: async (sessionId) => {
         asked.push(`session ${sessionId}`);
         return (
-          world.session && { ...world.session, stoppedOnDeletedSource: false }
+          world.session && {
+            sourceDeleted: false,
+            stoppedOnDeletedSource: false,
+            ...world.session,
+          }
         );
       },
     },
@@ -202,6 +212,19 @@ describe("routineRunThreads", () => {
         }).read(),
       ).toBeNull();
     }
+  });
+
+  test("a session stopped on a deleted message stops nothing: the run opens another in its thread", async () => {
+    const session = {
+      lastTurn: "interrupted",
+      awaitsInput: false,
+      sourceDeleted: true,
+      providerTokens: 1,
+    } as const;
+    expect(await threadOf({ session, stopped: true }).read()).toBeNull();
+    expect(await threadOf({ session, allowed: false }).read()).toBe(
+      "place_unreachable",
+    );
   });
 
   test("a thread that cannot be reached is told before work that is stopped, and a session the run does not reach is not read for its work", async () => {

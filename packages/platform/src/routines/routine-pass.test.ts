@@ -695,6 +695,7 @@ function stage(
           : {
               lastTurn: "completed",
               awaitsInput: world.awaitsInput,
+              sourceDeleted: world.sourceDeleted,
               stoppedOnDeletedSource:
                 world.sourceDeleted &&
                 !world.turns.some((turn) =>
@@ -799,6 +800,9 @@ function stage(
     endSourceDeletedSession: async (sessionId) => {
       if (world.endFails) throw new Error("the database is down");
       world.sessionsEnded.push(sessionId);
+    },
+    freeThread: async (_installationId, surfaceRef) => {
+      world.links = world.links.filter((l) => l.surfaceRef !== surfaceRef);
     },
     postLookAroundProposals: async (limit) => {
       world.postsAsked.push(limit);
@@ -2368,6 +2372,46 @@ describe("runRoutinePass for a routine made in a thread", () => {
     expect(world.appended.map(([id]) => id)).toEqual([sessionId]);
   });
 
+  test("a thread whose session was stopped on a deleted message: the run opens another there", async () => {
+    const { world, pass } = inThread();
+    const stopped = held(world);
+    world.sourceDeleted = true;
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.appended).toEqual([]);
+    expect(world.opened.map(({ link }) => link.threadId)).toEqual([THREAD]);
+    expect(world.runs[0]?.sessionId).not.toBe(stopped);
+  });
+
+  test.each(["interrupted", "cancelled"] as const)(
+    "a run whose turn is %s since a message it rests on was deleted is closed for that: it counts no miss, its line says stopped, and its session is left",
+    async (turn) => {
+      const { world, pass } = inThread({ routine: { consecutiveMisses: 2 } });
+      held(world);
+      await pass();
+      world.turns = [turn];
+      world.sourceDeleted = true;
+      expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+      expect(world.finishedFor).toEqual(["source_deleted"]);
+      expect(world.closed.at(-1)).toEqual([world.runs[0]?.id ?? "", "stopped"]);
+      expect(world.sessionsEnded).toEqual([]);
+      expect(world.routine).toMatchObject({
+        state: "on",
+        consecutiveMisses: 2,
+      });
+    },
+  );
+
+  test("a turn refused because a message its session rests on was deleted meanwhile counts no miss", async () => {
+    const { world, deps, pass } = inThread();
+    held(world);
+    deps.threads.append = async () => {
+      throw new SessionServiceError("SOURCE_DELETED", "gone");
+    };
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(world.finishedFor).toEqual(["source_deleted"]);
+    expect(world.routine.consecutiveMisses).toBe(0);
+  });
+
   test("a session that is gone when the run would join it fails the run", async () => {
     const { world, pass } = inThread();
     world.sessionTokens.delete(held(world));
@@ -2857,41 +2901,48 @@ describe("runRoutinePass, a look-around routine", () => {
     },
   );
 
-  test("a run whose turn is running when a message it rests on is deleted is waited for, and ends as its turn does", async () => {
+  test.each([["running"], ["needs_input"]] as const)(
+    "a run whose turn is %s when a message it rests on is deleted is closed for that once the turn is over, and counts no miss",
+    async (turn) => {
+      const { world, pass } = lookAround();
+      world.watched = marked("abc");
+      await pass();
+      world.turns = [turn];
+      world.awaitsInput = turn === "needs_input";
+      world.sourceDeleted = true;
+      expect(await pass()).toEqual(NOTHING);
+      expect(world.runs).toMatchObject([{ state: "open" }]);
+      world.turns = ["interrupted"];
+      world.awaitsInput = false;
+      expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+      expect(world.finishedFor).toEqual(["source_deleted"]);
+      expect(world.sessionsEnded).toEqual([world.runs[0]?.sessionId ?? ""]);
+      expect(world.routine.consecutiveMisses).toBe(0);
+    },
+  );
+
+  test("a run whose turn came through before a message it rests on was deleted ended, as any run", async () => {
     const { world, pass } = lookAround();
     world.watched = marked("abc");
     await pass();
-    world.turns = ["running"];
-    world.sourceDeleted = true;
-    expect(await pass()).toEqual(NOTHING);
-    expect(world.runs).toMatchObject([{ state: "open" }]);
     world.turns = ["completed"];
+    world.sourceDeleted = true;
     expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
     expect(world.sessionsEnded).toEqual([]);
   });
 
-  test("a run whose turn waits on a person when a message it rests on is deleted is closed as awaited_input, its session left as it is", async () => {
-    const { world, pass } = lookAround();
-    world.watched = marked("abc");
-    await pass();
-    world.turns = ["needs_input"];
-    world.awaitsInput = true;
-    world.sourceDeleted = true;
-    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
-    expect(world.finishedFor).toEqual(["awaited_input"]);
-    expect(world.sessionsEnded).toEqual([]);
-  });
-
-  test("a run closed for a deleted message stays closed when its session could not be ended", async () => {
+  test("a run closed for a deleted message whose session could not be ended stays open, and the next pass does both", async () => {
     const { world, pass } = lookAround();
     world.watched = marked("abc");
     await pass();
     world.turns = ["queued"];
     world.sourceDeleted = true;
     world.endFails = true;
-    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
-    expect(world.runs).toMatchObject([{ state: "failed" }]);
     expect(await pass()).toEqual(NOTHING);
+    expect(world.runs).toMatchObject([{ state: "open" }]);
+    world.endFails = false;
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(world.sessionsEnded).toEqual([world.runs[0]?.sessionId ?? ""]);
   });
 
   test("a task routine's run reads no marks and its session waiting on a person stays open", async () => {

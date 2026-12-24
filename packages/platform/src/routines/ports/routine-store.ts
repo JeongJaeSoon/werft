@@ -236,10 +236,9 @@ export type RoutineJoinedSession = {
   lastTurn: TurnStatus | null;
   /** A turn of it waits on a person, the last or one before queued ones. */
   awaitsInput: boolean;
-  /**
-   * A message a turn of it came from was deleted, and no turn of it is under
-   * way: none runs or waits on a person's answer.
-   */
+  /** A message a turn of it came from was deleted: it takes no turn again. */
+  sourceDeleted: boolean;
+  /** `sourceDeleted`, and no turn of it runs or waits on a person's answer. */
   stoppedOnDeletedSource: boolean;
   /** What it has spent so far. */
   providerTokens: number;
