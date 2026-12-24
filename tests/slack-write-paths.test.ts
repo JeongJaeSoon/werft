@@ -86,6 +86,7 @@ test("each outbox row that names no session is one of these", () => {
     [`${db}/shared-channel-notices.ts`]: 1,
     [`${db}/slack-channel-notices.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
+    [`${db}/surface-guest-pause.ts`]: 2,
   });
 });
 
@@ -106,6 +107,7 @@ test("each writer of outbox rows past the store is one of these", () => {
     [`${db}/shared-channel-notices.ts`]: 1,
     [`${db}/slack-channel-notices.ts`]: 1,
     [`${db}/surface-binding-listen.ts`]: 1,
+    [`${db}/surface-guest-pause.ts`]: 2,
     // Names its session and link.
     [`${db}/wait-notices.ts`]: 1,
   });
