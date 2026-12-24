@@ -3,13 +3,12 @@ title: "Closing a session and recovery decisions"
 description: Close finished sessions cleanly, terminate runaway runs, and resolve recovery_required sessions.
 ---
 
-This page shows SDK and HTTP API developers how to close finished sessions with `close`, stop runaway executions with `terminate`, and submit recovery decisions for `outcome_unknown` turns.
+This page shows HTTP API developers how to close finished sessions with `close`, stop runaway executions with `terminate`, and submit recovery decisions for `outcome_unknown` turns.
 
-Examples reuse the session (`sessionId` / `SID`) from [Start a session](/sessions/start). The three ways to end a session differ as follows:
+Examples reuse the session (`SID`) from [Start a session](/sessions/start). The three ways to end a session differ as follows:
 
 | Aspect | `close` | `terminate` | Recovery `close` |
 | --- | --- | --- | --- |
-| SDK | `sessions.close` | `sessions.terminate` | `sessions.recoveryDecisions.create` |
 | HTTP API | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions` |
 | Scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | Running turn | Finishes and commits checkpoint | Killed immediately (`outcome_unknown` possible) | Session already stopped |
@@ -19,27 +18,6 @@ Examples reuse the session (`sessionId` / `SID`) from [Start a session](/session
 ## close
 
 `close` waits for the active turn to finish and commit a checkpoint, cancels queued turns (`cancelled_turn_count`), and moves the session to `closed`.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { closeResult, waitForReceipt, waitForTurn } from "@werft-ai/sdk";
-
-await waitForTurn(werft, sessionId, created.turn_id);
-const { revision } = await werft.sessions.get(sessionId);
-const accepted = await werft.sessions.close(sessionId, {
-  expected_revision: revision,
-  reason: "work is done",
-});
-const receipt = await waitForReceipt(werft, accepted.receipt_id);
-console.log(receipt.operation, receipt.status, closeResult(receipt));
-```
-
-In the SDK, read the typed result with `closeResult(receipt)` and check blocking with `closeBlocked(session)`.
-
-</Tab>
-<Tab>
 
 ```bash
 until [ "$(curl -sS "$API/v1/sessions/$SID/turns/1" -H "Authorization: Bearer $KEY" | jq -r .status)" = completed ]; do
@@ -60,9 +38,6 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 
 Reference: [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession)
 
-</Tab>
-</Tabs>
-
 While draining, `admission_state` is `closing`. Open permission requests or questions hold the close (answer or `interrupt` to unblock; draining over 60 seconds sets `attention: CLOSE_BLOCKED`). Once `closed`, messages and `pause`/`resume`/`close`/`terminate` return `409 SESSION_CLOSED`, while `interrupt` on a finished turn returns `no_op: true`. To list and download `out/` artifacts, see [API guide section 11](/reference/api-guide#11-list-and-download-session-outputs).
 
 ## terminate
@@ -72,35 +47,6 @@ While draining, `admission_state` is `closing`. Open permission requests or ques
 - An idle session becomes `stopped` and remains resumable.
 - If a turn was running, that turn becomes `outcome_unknown` and the session enters `status: stopped`, `admission_state: recovery_required` (unexpected worker loss without a stop request instead ends the turn as `failed`/`worker_gone` and leaves the session `idle`; worker loss during unresolved `interrupt` or `close` drain sets `status: failed`).
 - Calling `terminate` on a `recovery_required` session permanently closes it (`closed`) like recovery `close`, leaving the turn `outcome_unknown`.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const runaway = await werft.sessions.create({
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  repository_id: "sample-app",
-  message:
-    'GATE-SPEC {"id":"runaway","steps":[],"final":"never","finalDelayMs":300000}',
-});
-const id = runaway.session_id;
-while ((await werft.sessions.turns.get(id, runaway.turn_id)).status !== "running") {
-  await new Promise((resolve) => setTimeout(resolve, 1000));
-}
-const current = await werft.sessions.get(id);
-const terminated = await werft.sessions.terminate(id, {
-  expected_revision: current.revision,
-  reason: "runaway turn",
-});
-console.log(terminated.receipt_status, terminated.external_effects_reverted);
-while ((await werft.sessions.get(id)).admission_state !== "recovery_required") {
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-}
-console.log((await werft.sessions.turns.get(id, runaway.turn_id)).status);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 created=$(curl -sS "$API/v1/sessions" \
@@ -128,9 +74,6 @@ curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{
 
 Reference: [`POST /v1/sessions/{id}/terminate`](/reference/http-api/session-control/terminateSession)
 
-</Tab>
-</Tabs>
-
 ## Recovery decision
 
 `outcome_unknown` is neither success nor failure. After checking external effects, submit one of five decisions with `sessions:recover`.
@@ -142,23 +85,6 @@ Reference: [`POST /v1/sessions/{id}/terminate`](/reference/http-api/session-cont
 | `start_fresh` | Drops prior conversation and runs queued input in a new Claude Code session |
 | `retry_restore` | Retries restoring the same checkpoint after fixing the cause |
 | `close` | Closes the session permanently |
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const stopped = await werft.sessions.get(id);
-const decided = await werft.sessions.recoveryDecisions.create(id, {
-  decision: "close",
-  expected_revision: stopped.revision,
-  reason: "nothing to keep",
-});
-const decision = await waitForReceipt(werft, decided.receipt_id);
-console.log(decision.operation, decision.result);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 REV=$(curl -sS "$API/v1/sessions/$TID" -H "Authorization: Bearer $KEY" | jq .revision)
@@ -176,9 +102,6 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 
 Reference: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery)
 
-</Tab>
-</Tabs>
-
 `abandon` and `confirm_completed` require `target_turn_id`; other decisions reject it (`400`). If an `abandon` receipt returns `result.resumable: true`, call `resume`.
 
 For a Slack task session in `recovery_required` whose execution stop is confirmed, if 14 days pass without activity or decision (always 14 days, not 7, even when task thresholds were reached; a human `abandon` resets the 14-day clock) or a post-task PR merges or closes with no open PR left, Werft records a system `abandon` (`recovery_decision` event, actor `{kind: system}`) and closes the session (`closed`), leaving the turn `outcome_unknown`. Any remaining workspace is kept for 14 days (`workspace_retained_until`, console **Workspace kept until …**) before reclamation.
@@ -193,4 +116,3 @@ Task sessions (started in Slack or promoted from DM) with a checkpoint covering 
 
 - [Receipts](/approvals/request#receipts): track control command results
 - [Start a session](/sessions/start): open a session with or without a repository
-- [`close-drain.ts` sample](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-close/src/close-drain.ts): end-to-end SDK walkthrough from `CLOSE_BLOCKED` through close commit

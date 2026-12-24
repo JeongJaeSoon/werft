@@ -60,8 +60,8 @@ interface ErrorBody {
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
-/** Keep missing fields distinct from fallback values chosen by the client and SDK. */
-export function readApiError(response: Response, body: unknown) {
+/** Missing fields stay undefined; the caller picks the fallback. */
+function readApiError(response: Response, body: unknown) {
   const error = (body as ErrorBody | null | undefined)?.error;
   const code = text(error?.code);
   // Only the seconds form of Retry-After is supported, not HTTP dates.

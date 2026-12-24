@@ -3,36 +3,11 @@ title: "イベントストリーミングの受信"
 description: SSE でセッションイベントを購読し、テキストやツール結果を抽出し、切断時に Last-Event-ID で再接続します。
 ---
 
-このページでは、SDK・HTTP API 開発者が SSE（`GET /v1/sessions/{id}/events`、scope `sessions:read`）でセッションイベントを購読し、切断時に `Last-Event-ID` で途中から再開する手順を説明します。
+このページでは、HTTP API 開発者が SSE（`GET /v1/sessions/{id}/events`、scope `sessions:read`）でセッションイベントを購読し、切断時に `Last-Event-ID` で途中から再開する手順を説明します。
 
-ストリームは保存済みイベントを先頭から再生した後にライブイベントを配信し、15 秒ごとに keepalive を送るため正常時は閉じません。下の例は[メッセージを送る](/messages/send)のセッション（`sessionId`・`SID`）へ 5 秒間接続します（SDK は `signal`・`stream.close()`、curl は `--max-time` で終了）。
+ストリームは保存済みイベントを先頭から再生した後にライブイベントを配信し、15 秒ごとに keepalive を送るため正常時は閉じません。下の例は[メッセージを送る](/messages/send)のセッション（`SID`）へ 5 秒間接続します（`--max-time` で終了）。
 
 ## 1. イベントストリームを購読する
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { AbortedError, type SessionEvent } from "@werft-ai/sdk";
-
-const seen: SessionEvent[] = [];
-const stream = werft.sessions.events.stream(sessionId, {
-  signal: AbortSignal.timeout(5_000),
-});
-try {
-  for await (const event of stream) seen.push(event);
-} catch (error) {
-  if (!(error instanceof AbortedError)) throw error;
-}
-const counts = new Map<string, number>();
-for (const event of seen) counts.set(event.kind, (counts.get(event.kind) ?? 0) + 1);
-console.log(counts);
-```
-
-SDK のイベントオブジェクトは `id`・`turn_id`・`attempt_id`・`occurred_at`・`kind`（SSE の `event`）・`payload`（内側の `data`）を持ちます。
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" -H "Authorization: Bearer $KEY" \
@@ -41,9 +16,6 @@ grep '^event:' events.txt | sort | uniq -c
 ```
 
 リファレンス: [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents)
-
-</Tab>
-</Tabs>
 
 各フレームは `event:`、`data:`（JSON: `schema_version`・`session_id`・`turn_id`・`attempt_id`・`occurred_at`・内側の `data`）、`id:` の 3 行で構成されます。
 
@@ -62,24 +34,6 @@ grep '^event:' events.txt | sort | uniq -c
 
 ## 2. テキストとツール結果を抽出する
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-for (const event of seen) {
-  if (event.kind === "assistant")
-    console.log((event.payload as { text?: string }).text);
-  if (event.kind === "tool_result") {
-    const result = (event.payload as { tool_result?: { is_error?: boolean } })
-      .tool_result;
-    console.log({ is_error: result?.is_error });
-  }
-}
-```
-
-</Tab>
-<Tab>
-
 ```bash
 awk '/^event: assistant/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -r '.data.text // empty'
@@ -87,34 +41,11 @@ awk '/^event: tool_result/ { getline; sub(/^data: /, ""); print }' events.txt \
   | jq -c '.data.tool_result | {is_error}'
 ```
 
-</Tab>
-</Tabs>
-
 ターンの終了はイベントではなくターンの `status` で判定し（[メッセージを送る](/messages/send)）、依頼の達成は `assistant` と `tool_result` の内容で確認します。
 
 ## 3. 切断後に `Last-Event-ID` で再開する
 
-最後に受信したイベントの `id` を渡すと、その次から重複なく受信できます。SDK は切断時に `stream.lastEventId` を使って自動再接続します。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const more = werft.sessions.events.stream(sessionId, {
-  lastEventId: stream.lastEventId,
-  signal: AbortSignal.timeout(3_000),
-});
-let count = 0;
-try {
-  for await (const _event of more) count++;
-} catch (error) {
-  if (!(error instanceof AbortedError)) throw error;
-}
-console.log(count);
-```
-
-</Tab>
-<Tab>
+最後に受信したイベントの `id` を渡すと、その次から重複なく受信できます。
 
 ```bash
 LAST=$(awk '/^id: / { id = $2 } END { sub(/\r$/, "", id); print id }' events.txt)
@@ -122,9 +53,6 @@ curl -sSN --max-time 3 "$API/v1/sessions/$SID/events" \
   -H "Authorization: Bearer $KEY" -H "Last-Event-ID: $LAST" > more.txt || true
 grep -c '^event:' more.txt || true
 ```
-
-</Tab>
-</Tabs>
 
 | 応答 | 原因と対処 |
 | --- | --- |
