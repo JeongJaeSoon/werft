@@ -50986,9 +50986,6 @@
             "type": "string",
             "pattern": "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$"
           },
-          "url": {
-            "type": "string"
-          },
           "accepted_auth_kinds": {
             "type": "array",
             "items": {
@@ -51109,7 +51106,6 @@
         "required": [
           "server_id",
           "name",
-          "url",
           "accepted_auth_kinds",
           "connection",
           "bearer_last4"
@@ -137404,7 +137400,6 @@
                     {
                       "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
                       "name": "tracker",
-                      "url": "https://mcp.example.com/v1/mcp",
                       "accepted_auth_kinds": [
                         "oauth",
                         "bearer"
@@ -137567,7 +137562,6 @@
                 "example": {
                   "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
                   "name": "tracker",
-                  "url": "https://mcp.example.com/v1/mcp",
                   "accepted_auth_kinds": [
                     "oauth",
                     "bearer"
@@ -138184,7 +138178,6 @@
                 "example": {
                   "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
                   "name": "tracker",
-                  "url": "https://mcp.example.com/v1/mcp",
                   "accepted_auth_kinds": [
                     "oauth",
                     "bearer"
@@ -138511,7 +138504,6 @@
                   "connection": {
                     "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
                     "name": "tracker",
-                    "url": "https://mcp.example.com/v1/mcp",
                     "accepted_auth_kinds": [
                       "oauth",
                       "bearer"

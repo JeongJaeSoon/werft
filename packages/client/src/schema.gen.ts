@@ -18735,7 +18735,6 @@ export interface components {
             /** Format: uuid */
             server_id: string;
             name: string;
-            url: string;
             accepted_auth_kinds: (("oauth" | "bearer" | "none") | string)[];
             connection: {
                 /** @enum {string} */
@@ -53882,7 +53881,6 @@ export interface operations {
                      *         {
                      *           "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
                      *           "name": "tracker",
-                     *           "url": "https://mcp.example.com/v1/mcp",
                      *           "accepted_auth_kinds": [
                      *             "oauth",
                      *             "bearer"
@@ -53971,7 +53969,6 @@ export interface operations {
                      * @example {
                      *       "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
                      *       "name": "tracker",
-                     *       "url": "https://mcp.example.com/v1/mcp",
                      *       "accepted_auth_kinds": [
                      *         "oauth",
                      *         "bearer"
@@ -54260,7 +54257,6 @@ export interface operations {
                      * @example {
                      *       "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
                      *       "name": "tracker",
-                     *       "url": "https://mcp.example.com/v1/mcp",
                      *       "accepted_auth_kinds": [
                      *         "oauth",
                      *         "bearer"
@@ -54415,7 +54411,6 @@ export interface operations {
                      *       "connection": {
                      *         "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
                      *         "name": "tracker",
-                     *         "url": "https://mcp.example.com/v1/mcp",
                      *         "accepted_auth_kinds": [
                      *           "oauth",
                      *           "bearer"
