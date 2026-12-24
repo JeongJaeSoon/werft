@@ -67,6 +67,7 @@ import {
   MAX_RESTORE_CONFIGS,
   type RuntimeKind,
   sanitizeToolDecision,
+  WAITS_FOR_SESSION_REASON,
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
@@ -271,6 +272,8 @@ import {
   type EgressAccessWriter,
   type EgressGrant,
   egressAccessRecorder,
+  type PackagesSwitch,
+  packagesOffCause,
   webToolsConfigOf,
   withWebSearch,
 } from "./worker-gateway-egress-record.ts";
@@ -278,7 +281,6 @@ import {
   fenceOf,
   heartbeatCall,
   mcpRefused,
-  noSessionWaiting,
   rejected,
   tokenRefused,
   unanswerable,
@@ -291,31 +293,13 @@ import { workerReportCalls } from "./worker-report-calls.ts";
 // its repository route reaches only attached ones, each through the gate.
 const ATTACHED_ONLY_BINDING = "attached-only";
 
+export type { PackagesSwitch } from "./worker-gateway-egress-record.ts";
 export {
   HEARTBEAT_STATES,
   unanswerable,
   WorkerGatewayError,
   type WorkerGatewayStatus,
 } from "./worker-gateway-heartbeat.ts";
-
-/** The public registries switch of a session's agent, as it stands. */
-export type PackagesSwitch = {
-  enabled: boolean;
-  /** Null for a session with no agent. */
-  agentId: string | null;
-  agentStatus: string | null;
-};
-
-/**
- * Why a session has the public registries off, which the proxy words for
- * the worker: an admin can turn the switch on only for an active agent.
- */
-function packagesOffCause(packages: PackagesSwitch): string {
-  if (packages.agentId === null) return "no_agent";
-  if (packages.agentStatus === "archived") return "agent_deleted";
-  if (packages.agentStatus === "paused") return "agent_paused";
-  return "switched_off";
-}
 
 // The caller as the route layer established it from the bearer token.
 export type WorkerPrincipal = Exclude<ResolvedCredential, null>;
@@ -1795,7 +1779,17 @@ export function createWorkerGateway(
           );
         case "no_session":
         case "waits_for_session":
-          throw noSessionWaiting(result.outcome);
+          throw new WorkerGatewayError(
+            404,
+            "NOT_FOUND",
+            "No session is waiting in this partition",
+            true,
+            undefined,
+            // A worker started ahead is told to ask on.
+            result.outcome === "waits_for_session"
+              ? WAITS_FOR_SESSION_REASON
+              : undefined,
+          );
         case "connection_unavailable":
           throw new WorkerGatewayError(
             503,
