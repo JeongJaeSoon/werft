@@ -176,6 +176,7 @@ import {
   unbilledUsage,
   usageMeter,
 } from "./usage.ts";
+import { usageSender } from "./usage-report.ts";
 import { grantedCall } from "./web-search.ts";
 
 /**
@@ -456,7 +457,16 @@ export function startCredentialProxy(
       return sent;
     };
   }
-  const reportUsage = awaited(sendUsage);
+  const reportUsage = awaited(
+    usageSender({
+      url: usageUrl,
+      token: options.authorizer.token,
+      askMs,
+      backoffMs: usageBackoffMs,
+      stopped: stopped.signal,
+      logger,
+    }),
+  );
   const toLedger = awaited(sendLedger);
   const releaseTimes = new ReleaseTimes();
   const bodyRooms = {
@@ -603,59 +613,6 @@ export function startCredentialProxy(
       return deny === null || deny.length === 0 ? null : deny;
     } catch {
       return null;
-    }
-  }
-
-  // What one Messages call used goes to the API, which prices it and adds it
-  // to the session's cost. After the exchange, never in its way
-  // the worker already has its answer, and the ids come from the grant, so
-  // an attempt that has since lost its session is still charged for it.
-  async function sendUsage(
-    grant: EgressGrant,
-    exchangeId: string,
-    usage: MessagesUsage,
-    provider?: Response | "unsent",
-    askedAgain = 0,
-    firstHeaderMs?: number,
-  ): Promise<void> {
-    const fields = {
-      ...grant.logFields,
-      exchange_id: exchangeId,
-      model: usage.model,
-    };
-    const body = JSON.stringify({
-      exchange_id: exchangeId,
-      ...grant.charged,
-      usage,
-    });
-    for (let tried = 0; ; tried++) {
-      let status: number | null = null;
-      try {
-        const response = await fetch(usageUrl, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${options.authorizer.token}`,
-            "content-type": "application/json",
-            ...providerStatusHeaders(provider, askedAgain, firstHeaderMs),
-          },
-          body,
-          redirect: "error",
-          signal: AbortSignal.any([AbortSignal.timeout(askMs), stopped.signal]),
-        });
-        status = response.status;
-        await response.body?.cancel();
-      } catch {}
-      if (status !== null && status >= 200 && status < 300) return;
-      // A refusal is an answer about the report, and asking again would get
-      // the same one; only an authorizer that could not answer is retried.
-      const backoff = usageBackoffMs[tried];
-      if ((status !== null && status < 500) || backoff === undefined) {
-        // The call's ledger row stays and goes on counting its reserve, so
-        // the session's later calls are still judged against it.
-        logger.error("Provider usage went unreported", { ...fields, status });
-        return;
-      }
-      await untilEnded(Bun.sleep(backoff), stopped.signal).catch(() => {});
     }
   }
 
