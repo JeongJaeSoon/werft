@@ -241,12 +241,17 @@ expect_primary() {
   got=$(sql "select primary_owner_user_id from workspaces")
   [ "$got" = "$1" ] || fail "the primary owner is ${got:-nobody}, not $1"
 }
+TRANSFER='button[aria-label="프라이머리 오너 넘기기"]'
 # Fills the transfer form for the admin with this name and email.
 transfer_to() {
   B open "$CONSOLE_ORIGIN/settings/workspace" >/dev/null || fail "open the settings"
-  click "프라이머리 오너 넘기기"
-  type_in '[role=dialog] [role=combobox]' "$1"
   local picked=
+  for _ in $(seq 1 20); do
+    [ "$(value "!!document.querySelector('$TRANSFER')")" = true ] && break
+    sleep 0.5
+  done
+  click "$TRANSFER"
+  type_in '[role=dialog] [role=combobox]' "$1"
   for _ in $(seq 1 20); do
     picked=$(value "(() => { const one = [...document.querySelectorAll('[role=option]')].find((o) => o.textContent.includes('$2')); one?.click(); return one ? 'picked' : 'none'; })()")
     [ "$picked" = picked ] && break
@@ -267,7 +272,8 @@ transfer_to "$(name_of "$ana_id")" ana@acme.example
 B type-password '[role=dialog] [name=current_password]' owner >/dev/null || fail "no password field"
 shot
 click '[role=dialog] button[type=submit]'
-expect_text '[role=status], [role=alert]' "$(name_of "$ana_id")"
+# The owner is an admin at once, with no transfer row and no reload.
+expect_text '[aria-label="사용자 메뉴"]' "어드민"
 expect_primary "$ana_id"
 echo "  owner -> ana with the owner's password"
 
