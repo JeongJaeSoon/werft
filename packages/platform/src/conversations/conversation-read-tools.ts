@@ -35,10 +35,7 @@ import {
   personInPlace,
 } from "../surface/ports/person-in-place.ts";
 import { maskSecrets } from "../text-checks.ts";
-import {
-  CHANNEL_READ_WITHHELD_REASON,
-  type ChannelReadGate,
-} from "./channel-read-gate.ts";
+import type { ChannelReadGate } from "./channel-read-gate.ts";
 import type { ChannelReads } from "./channel-reads.ts";
 import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
 import type {
@@ -766,7 +763,7 @@ export function createConversationReadTools(deps: {
       // words are kept, for an answer, a task or a proposal alike.
       const withheld = await deps.channels?.recheck(turn.turnId);
       if (withheld) {
-        const reason = CHANNEL_READ_WITHHELD_REASON;
+        const { reason } = withheld;
         decision =
           decision.tool === "no_reply" || decision.tool === "report_channel"
             ? { tool: "no_reply", reason }

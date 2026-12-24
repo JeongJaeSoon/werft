@@ -136,6 +136,8 @@ export const agentConversationsKo = {
     "Slack이 잠시 기다리라고 해 더 찾지 못함",
   "agent.conversations.detail.channelRead.withheld":
     "답을 올리기 전 다시 확인하지 못해 쓰지 않음",
+  "agent.conversations.detail.channelRead.answer_late":
+    "찾은 지 10분 안에 답을 올리지 못해 쓰지 않음",
   "agent.conversations.detail.message": "받은 글",
   "agent.conversations.detail.noMessage": "글로 받은 요청이 아닙니다",
   "agent.conversations.detail.slackOnlyMessage":
@@ -331,6 +333,8 @@ export const agentConversationsEn: Record<
     "Search stopped: Slack asked to wait",
   "agent.conversations.detail.channelRead.withheld":
     "Not used: couldn't be confirmed again before posting",
+  "agent.conversations.detail.channelRead.answer_late":
+    "Not used: the answer could not go out within 10 minutes of the search",
   "agent.conversations.detail.message": "Message",
   "agent.conversations.detail.noMessage": "This request was not a message",
   "agent.conversations.detail.slackOnlyMessage":
@@ -527,6 +531,8 @@ export const agentConversationsJa: Record<
     "Slackから待つよう求められ、それ以上探せませんでした",
   "agent.conversations.detail.channelRead.withheld":
     "投稿前に再確認できなかったため使いませんでした",
+  "agent.conversations.detail.channelRead.answer_late":
+    "検索から10分以内に回答を投稿できなかったため使いませんでした",
   "agent.conversations.detail.message": "受け取ったメッセージ",
   "agent.conversations.detail.noMessage": "メッセージによる依頼ではありません",
   "agent.conversations.detail.slackOnlyMessage":

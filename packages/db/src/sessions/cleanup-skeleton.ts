@@ -180,6 +180,7 @@ export const SESSION_SKELETON = {
   preview: "keep",
   closed_to_guests: "keep",
   told_channel_ids: NULLED,
+  found_by_search: NULLED,
   runtime_spec: NULLED,
   spec_source: NULLED,
   spec_source_digest: NULLED,

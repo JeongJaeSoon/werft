@@ -16,17 +16,39 @@ import type { ChannelMembership } from "../surface/ports/channel-member-checkabl
 import type {
   AgentChannel,
   ChannelReadStore,
+  ChannelReadWithheld,
+  HeldChannelRead,
 } from "./ports/channel-read-store.ts";
 import type { ChannelReader } from "./ports/conversation-read-tool-store.ts";
 
 /** The reason kept of a decision whose words were withheld. */
 export const CHANNEL_READ_WITHHELD_REASON = "channel_read_withheld";
 
-/** Said in place of an answer whose other channels it may no longer tell of. */
-const CHANNEL_READ_WITHHELD: Record<UserLocale, string> = {
-  ko: "읽은 채널의 내용을 지금 이 자리에 보여도 되는지 확인하지 못해 답을 올리지 않았습니다. 다시 물어봐 주세요.",
-  en: "I did not post this answer: what I read in other channels could not be confirmed as fine to show here now. Please ask again.",
-  ja: "読んだチャンネルの内容を今ここで見せてよいか確認できなかったため、回答を投稿しませんでした。もう一度質問してください。",
+/** How soon after its first search an answer made from one may still go out. */
+export const SEARCH_ANSWER_WITHIN_MS = 10 * 60_000;
+
+/** What is kept and said in place of an answer that does not go out. */
+const NOT_POSTED: Record<
+  ChannelReadWithheld,
+  { reason: string; text: Record<UserLocale, string> }
+> = {
+  // The answer may no longer tell of the channels it was made from.
+  withheld: {
+    reason: CHANNEL_READ_WITHHELD_REASON,
+    text: {
+      ko: "읽은 채널의 내용을 지금 이 자리에 보여도 되는지 확인하지 못해 답을 올리지 않았습니다. 다시 물어봐 주세요.",
+      en: "I did not post this answer: what I read in other channels could not be confirmed as fine to show here now. Please ask again.",
+      ja: "読んだチャンネルの内容を今ここで見せてよいか確認できなかったため、回答を投稿しませんでした。もう一度質問してください。",
+    },
+  },
+  answer_late: {
+    reason: "channel_search_answer_late",
+    text: {
+      ko: "답이 늦어져 보내지 않았습니다. 다시 불러 주세요.",
+      en: "This answer was delayed, so I did not send it. Please ask again.",
+      ja: "回答が遅れたため、送信しませんでした。もう一度呼び出してください。",
+    },
+  },
 };
 
 /** Who reads a channel, and what Slack says of one the agent is not in. */
@@ -67,8 +89,11 @@ const CLOSED: ChannelReadStanding = {
   channels: null,
 };
 
-/** Why a read is not made; `withheld` is of one that was. */
-export type ChannelReadGateRefusal = Exclude<ChannelReadRefusal, "withheld">;
+/** Why a read is not made; the two left out are of one that was. */
+export type ChannelReadGateRefusal = Exclude<
+  ChannelReadRefusal,
+  ChannelReadWithheld
+>;
 
 export type ChannelReadJudgment =
   | { outcome: "open"; channel: AgentChannel }
@@ -284,9 +309,9 @@ export function createChannelReadGate(deps: {
   /** Judges again all the turn read, of its own channel and of others. */
   async function judgeAgain(
     turnId: ConversationTurnId,
+    read: HeldChannelRead[] | ChannelReadWithheld,
   ): Promise<ChannelReadStanding> {
-    const read = await deps.store.channelsRead(turnId);
-    if (read === "withheld") return CLOSED;
+    if (typeof read === "string") return CLOSED;
     if (read.length === 0) {
       return { elsewhere: false, open: true, channels: [] };
     }
@@ -369,22 +394,41 @@ export function createChannelReadGate(deps: {
      * nothing: the turn's words stand as they are. What cannot be told is
      * `CLOSED`, as is a turn whose reads cannot be read.
      */
-    standing(turnId: ConversationTurnId): Promise<ChannelReadStanding> {
-      return judgeAgain(turnId).catch(() => CLOSED);
+    async standing(turnId: ConversationTurnId): Promise<ChannelReadStanding> {
+      try {
+        return await judgeAgain(turnId, await deps.store.channelsRead(turnId));
+      } catch {
+        return CLOSED;
+      }
     },
     /**
-     * Judges again all the turn read of other channels. Null while it may go
-     * where the turn answers; else it is withheld, and this is what is said
-     * in the answer's place. Once withheld, always so.
+     * Judges again all the turn read of other channels, and how long ago it
+     * searched. Null while its words may go where the turn answers; else they
+     * are withheld, and this is what is said in their place, with the reason
+     * kept. Once withheld, always so, for the same reason.
      */
-    async recheck(
-      turnId: ConversationTurnId,
-    ): Promise<{ text: string; locale: UserLocale } | null> {
-      if ((await judgeAgain(turnId)).open) return null;
+    async recheck(turnId: ConversationTurnId): Promise<{
+      text: string;
+      locale: UserLocale;
+      reason: string;
+    } | null> {
+      const read = await deps.store.channelsRead(turnId);
+      let why: ChannelReadWithheld;
+      if (typeof read === "string") why = read;
+      else if (
+        read.some(
+          ({ method, ageMs }) =>
+            method === "search" && ageMs >= SEARCH_ANSWER_WITHIN_MS,
+        )
+      ) {
+        why = "answer_late";
+      } else if ((await judgeAgain(turnId, read)).open) return null;
+      else why = "withheld";
       const locale = await deps.store.localeOf(turnId);
-      const text = CHANNEL_READ_WITHHELD[locale];
-      await deps.store.withhold(turnId, text);
-      return { text, locale };
+      const { reason, text } = NOT_POSTED[why];
+      const said = { text: text[locale], reason };
+      await deps.store.withhold(turnId, why, said);
+      return { ...said, locale };
     },
   };
 }

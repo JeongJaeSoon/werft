@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   BOUNDARY_STOP_REASON_VALUES,
   type BoundaryStopReason,
   GITHUB_POLICY_SOURCE_VALUES,
@@ -278,6 +279,10 @@ export const sessions = pgTable(
     // The Slack channels whose posts it was told of, by id alone, on a session
     // closed to guests. Null there: which ones is not known.
     toldChannelIds: text("told_channel_ids").array(),
+    // `answerChannelsReadSchema`: the channels a search found posts in that
+    // the session was started with, and when. Never what a post said. Null on
+    // a session started without any.
+    foundBySearch: jsonb("found_by_search").$type<AnswerChannelsRead>(),
     // The spec this session runs: its release's `spec_source` with the
     // session's own model, and what it derives. The release stays immutable;
     // a model move rewrites these four with `model` in one statement. Same

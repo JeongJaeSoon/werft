@@ -9,10 +9,10 @@ import {
   channelHistoryDaysSchema,
   channelHistoryPostsSchema,
 } from "@werft-ai/contracts";
-import {
-  CHANNEL_READ_WITHHELD_REASON,
-  type ChannelReadStore,
-  type ConversationViewer,
+import type {
+  ChannelReadStore,
+  ChannelReadWithheld,
+  ConversationViewer,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { channelKindOf, conversationSeenBy } from "../access-control/index.ts";
@@ -293,32 +293,36 @@ export function createPostgresChannelReadStore(db: Database): ChannelReadStore {
       const rows = rowsOf<{
         channel_id: string;
         method: ChannelReadMethod;
-        refused: string | null;
+        refused: ChannelReadWithheld | null;
+        age_ms: number;
       }>(
         await db.execute(sql`
-          SELECT DISTINCT channel_id, method, refused
+          SELECT channel_id, method, refused,
+            (extract(epoch FROM now() - read_at) * 1000)::float8 AS age_ms
           FROM conversation_turn_channel_reads
           WHERE turn_id = ${turnId}::uuid
-            AND (refused IS NULL OR refused = 'withheld')`),
+            AND (refused IS NULL OR refused IN ('withheld', 'answer_late'))`),
       );
-      return rows.some((row) => row.refused !== null)
-        ? "withheld"
-        : rows.map((row) => ({
-            channelId: row.channel_id,
-            method: row.method,
-          }));
+      return (
+        rows.find((row) => row.refused !== null)?.refused ??
+        rows.map((row) => ({
+          channelId: row.channel_id,
+          method: row.method,
+          ageMs: row.age_ms,
+        }))
+      );
     },
 
-    withhold(turnId, said) {
+    withhold(turnId, why, said) {
       return db.transaction(async (tx) => {
         await tx.execute(sql`
-          UPDATE conversation_turn_channel_reads SET refused = 'withheld'
+          UPDATE conversation_turn_channel_reads SET refused = ${why}
           WHERE turn_id = ${turnId}::uuid AND refused IS NULL`);
         // Decided already, its words stand nowhere else either: not where
         // the console shows its answer, nor behind a [Start].
         await tx.execute(sql`
           UPDATE conversation_turns
-          SET answer_text = ${said}, decision_reason = ${CHANNEL_READ_WITHHELD_REASON}
+          SET answer_text = ${said.text}, decision_reason = ${said.reason}
           WHERE id = ${turnId}::uuid AND answer_text IS NOT NULL`);
         await tx.execute(sql`
           UPDATE task_proposals SET state = 'expired', ended_at = now()

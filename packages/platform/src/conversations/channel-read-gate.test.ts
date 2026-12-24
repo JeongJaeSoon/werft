@@ -10,8 +10,13 @@ import {
   type ChannelReadGateRefusal,
   type ChannelReadJudgment,
   createChannelReadGate,
+  SEARCH_ANSWER_WITHIN_MS,
 } from "./channel-read-gate.ts";
-import type { AgentChannel } from "./ports/channel-read-store.ts";
+import type {
+  AgentChannel,
+  ChannelReadStore,
+  ChannelReadWithheld,
+} from "./ports/channel-read-store.ts";
 import type { ConversationToolTurn } from "./ports/conversation-read-tool-store.ts";
 
 const IN_CHANNEL = {
@@ -60,14 +65,16 @@ function setup() {
     // A public channel the agent is not in, as Slack shows it.
     unjoined: null as { sharing: SlackChannelSharing } | null,
     team: "T1" as string | null,
-    read: [] as string[] | "withheld",
+    read: [] as string[] | ChannelReadWithheld,
     readable: true,
     // Channels a search found posts of.
     found: [] as string[],
+    // How long ago each was read, and found.
+    ageMs: 0,
   };
   const seen = {
     asked: [] as AuthorizationRequest[],
-    withheld: [] as string[],
+    withheld: [] as Parameters<ChannelReadStore["withhold"]>[1][],
   };
   const gate = createChannelReadGate({
     store: {
@@ -75,23 +82,27 @@ function setup() {
       teamOf: async () => state.team,
       channelsRead: async () => {
         if (!state.readable) throw new Error("the reads cannot be read");
-        return state.read === "withheld"
-          ? "withheld"
+        const { ageMs } = state;
+        return typeof state.read === "string"
+          ? state.read
           : [
               ...state.read.map((channelId) => ({
                 channelId,
                 method: "history" as const,
+                ageMs,
               })),
               ...state.found.map((channelId) => ({
                 channelId,
                 method: "search" as const,
+                ageMs,
               })),
             ];
       },
       turnOf: async () => state.turn,
       localeOf: async () => "ko",
-      async withhold(_turnId, said) {
-        seen.withheld.push(said);
+      async withhold(_turnId, why) {
+        seen.withheld.push(why);
+        state.read = why;
       },
     },
     authorization: {
@@ -407,9 +418,40 @@ describe("what a turn read, judged again before it goes out", () => {
     s.state.read = ["C2"];
     s.state.outsiders = "present";
     const said = await s.gate.recheck(s.turn.turnId);
-    expect(said).toEqual({ locale: "ko", text: expect.any(String) });
+    expect(said).toEqual({
+      locale: "ko",
+      text: expect.any(String),
+      reason: "channel_read_withheld",
+    });
     expect(said?.text).not.toContain("C2");
-    expect(s.seen.withheld).toEqual([said?.text as string]);
+    expect(s.seen.withheld).toEqual(["withheld"]);
+  });
+
+  test("ten minutes after a search found posts it is not said, for good, and Slack is not asked", async () => {
+    const s = setup();
+    s.state.found = ["C2"];
+    s.state.unjoined = { sharing: "internal" };
+    s.state.ageMs = SEARCH_ANSWER_WITHIN_MS - 1;
+    expect(await s.gate.recheck(s.turn.turnId)).toBeNull();
+    s.state.ageMs = SEARCH_ANSWER_WITHIN_MS;
+    // Were it judged again, this would be the reason instead.
+    s.state.outsiders = "present";
+    const late = {
+      locale: "ko",
+      text: "답이 늦어져 보내지 않았습니다. 다시 불러 주세요.",
+      reason: "channel_search_answer_late",
+    } as const;
+    expect(await s.gate.recheck(s.turn.turnId)).toEqual(late);
+    // A row of the same turn that comes after is told the same.
+    expect(await s.gate.recheck(s.turn.turnId)).toEqual(late);
+    expect(s.seen.withheld).toEqual(["answer_late", "answer_late"]);
+  });
+
+  test("a channel read by its history has no such time", async () => {
+    const s = setup();
+    s.state.read = ["C2"];
+    s.state.ageMs = SEARCH_ANSWER_WITHIN_MS * 2;
+    expect(await s.gate.recheck(s.turn.turnId)).toBeNull();
   });
 
   test("[보안] a private channel read in a DM is withheld once the person left it, or the agent did", async () => {

@@ -38,6 +38,8 @@ export const CHANNEL_READ_REFUSAL_VALUES = [
   "search_rate_limited",
   // Read, but no longer the answer's readers' to see as it was to go out.
   "withheld",
+  // Read, but a search found it too long before its answer could go out.
+  "answer_late",
 ] as const;
 export type ChannelReadRefusal = (typeof CHANNEL_READ_REFUSAL_VALUES)[number];
 
@@ -72,8 +74,8 @@ const channelReadFromSchema = z
 /**
  * The other channels an answer was made from, for the line under it: those
  * whose posts were read, each with how many days back, and those a search
- * found posts in. Made of what the turn's reads were kept as, never of what
- * the answer says of itself.
+ * found posts in, with when the first of those was found. Made of what the
+ * turn's reads were kept as, never of what the answer says of itself.
  */
 export const answerChannelsReadSchema = z
   .object({
@@ -81,6 +83,8 @@ export const answerChannelsReadSchema = z
       channelReadFromSchema.extend({ days: z.number().int().positive() }),
     ),
     search: z.array(channelReadFromSchema),
+    /** Absent when nothing was searched, and on a line kept before it was. */
+    found_at: timestampSchema.optional(),
   })
   .strict();
 export type AnswerChannelsRead = z.infer<typeof answerChannelsReadSchema>;

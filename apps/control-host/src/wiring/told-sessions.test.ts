@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  conversationTurnIdSchema,
   SLACK_NOTICE_MESSAGES,
   scopesForRole,
   type UserLocale,
@@ -12,13 +13,21 @@ import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresChannelMemberStore,
+  createPostgresChannelReadStore,
+  createPostgresConversationProposals,
+  createPostgresConversationReplies,
+  createPostgresConversationRoutineProposals,
   createPostgresPendingRequests,
   createPostgresSlackOutboxStore,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { StructuredLogger } from "@werft-ai/observability";
-import { callerFor, createPendingRequestService } from "@werft-ai/platform";
+import {
+  callerFor,
+  createPendingRequestService,
+  SURFACE_RATE_LIMITED_CODE,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { wireAuthorization } from "./authorization.ts";
@@ -48,6 +57,8 @@ let slack: {
   shows: Record<string, "public" | "private">;
   up: boolean;
   shared: boolean | null;
+  /** Whether it refuses each post for now, by its rate limit. */
+  limited: boolean;
 };
 let calls: string[];
 let edits: string[];
@@ -60,6 +71,7 @@ beforeEach(async () => {
     shows: {},
     up: true,
     shared: false,
+    limited: false,
   };
   calls = [];
   edits = [];
@@ -312,6 +324,10 @@ async function pass(beforeBegin?: () => Promise<void>) {
   const send = async ({ row, begin }: Parameters<RowDelivery["direct"]>[0]) => {
     await beforeBegin?.();
     if ((await begin()) === false) return { kind: "lease_lost" as const };
+    if (slack.limited) {
+      const code = SURFACE_RATE_LIMITED_CODE;
+      return { kind: "retry" as const, code, retryAfterMs: 60_000 };
+    }
     posted.push(row.body.text);
     sentAt += 1;
     return { kind: "sent" as const, ref: `950.${100_000 + sentAt}` };
@@ -660,6 +676,100 @@ describe("[보안] the card of a request, of a session told of another channel",
       expect(edits).toHaveLength(1);
       expect(edits[0]?.includes("read-elsewhere")).toBe(!guest);
     }
+  });
+});
+
+describe("an answer made from a search, kept waiting by Slack", () => {
+  /** A person's turn in a thread that found a post of another channel. */
+  async function answered() {
+    const [conversation, topic] = [crypto.randomUUID(), crypto.randomUUID()];
+    const turn = conversationTurnIdSchema.parse(crypto.randomUUID());
+    await client.query(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id,
+         channel_id) VALUES ($1, $2, $3, 'channel', 'T0TOLD', $4)`,
+      [conversation, WORKSPACE, AGENT, HERE],
+    );
+    await client.query(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id,
+         conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+         slack_thread_ts)
+       VALUES ($1, $2, $3, $4, 'channel', 'T0TOLD', $5, '700.000001')`,
+      [topic, WORKSPACE, AGENT, conversation, HERE],
+    );
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind,
+         requester_id, slack_installation_id)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'user', $6, $7)`,
+      [turn, WORKSPACE, AGENT, conversation, topic, PERSON, INSTALL],
+    );
+    await createPostgresChannelReadStore(db).record(turn, {
+      channel: { teamId: "T0TOLD", id: "C0PUB", name: "pub" },
+      method: "search",
+      since: null,
+      until: null,
+      posts: 1,
+      refused: null,
+    });
+    await client.query(
+      `UPDATE conversation_turns SET state = 'decided', decision = 'reply',
+         decision_reason = 'asked', answer_text = 'the answer',
+         ended_at = now() WHERE id = $1`,
+      [turn],
+    );
+    const openForMs = async () => 60_000;
+    expect(
+      await createPostgresConversationReplies(
+        db,
+        createPostgresSlackOutboxStore(db),
+        createPostgresConversationProposals(db, { openForMs }),
+        createPostgresConversationRoutineProposals(db, { openForMs }),
+      ).post(turn),
+    ).toBe("enqueued");
+    return turn;
+  }
+  /** `minutes` go by, and with them the wait Slack asked for. */
+  const wait = (minutes: number) =>
+    client.exec(
+      `UPDATE conversation_turn_channel_reads
+         SET read_at = read_at - interval '${minutes} minutes';
+       DELETE FROM slack_outbox_rate_blocks;
+       UPDATE slack_outbox SET next_attempt_at = NULL WHERE status = 'pending'`,
+    );
+
+  test("goes within ten minutes of the search, and after them the thread is told once that it did not", async () => {
+    slack.limited = true;
+    await answered();
+    expect(await pass()).toEqual([]);
+    await wait(9);
+    slack.limited = false;
+    expect(await pass()).toEqual(["the answer"]);
+
+    await client.exec(
+      "DELETE FROM slack_outbox; DELETE FROM conversation_turns; DELETE FROM conversation_topics; DELETE FROM conversations; DELETE FROM conversation_turn_channel_reads",
+    );
+    slack.limited = true;
+    const turn = await answered();
+    expect(await pass()).toEqual([]);
+    await wait(9);
+    expect(await pass()).toEqual([]);
+    await wait(1);
+    slack.limited = false;
+    expect(await pass()).toEqual([
+      "This answer was delayed, so I did not send it. Please ask again.",
+    ]);
+    expect(await later()).toEqual([]);
+    const { rows } = await client.query(
+      "SELECT answer_text, decision_reason FROM conversation_turns WHERE id = $1",
+      [turn],
+    );
+    expect(rows).toEqual([
+      {
+        answer_text:
+          "This answer was delayed, so I did not send it. Please ask again.",
+        decision_reason: "channel_search_answer_late",
+      },
+    ]);
   });
 });
 

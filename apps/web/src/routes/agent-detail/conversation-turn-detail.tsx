@@ -115,6 +115,7 @@ const CHANNEL_READ_REFUSED_LABEL = {
   search_rate_limited:
     "agent.conversations.detail.channelRead.search_rate_limited",
   withheld: "agent.conversations.detail.channelRead.withheld",
+  answer_late: "agent.conversations.detail.channelRead.answer_late",
 } as const satisfies Record<ChannelReadRefusal, MessageKey>;
 
 /** The turn's reads of other channels; nothing for a turn that read none. */
