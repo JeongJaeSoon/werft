@@ -473,7 +473,14 @@ export async function startTaskProposal(
     proposal.sourcesOverflow ||
     (proposal.sources != null && !isStoredSourceSet(proposal.sources))
   ) {
-    return heldBack({ message: "proposalTooMuchText" }, "not_startable");
+    return heldBack(
+      {
+        message: lookAround?.runPurged
+          ? "proposalRecordsGone"
+          : "proposalTooMuchText",
+      },
+      "not_startable",
+    );
   }
   // Its starter's press after a reply started it: the reply read again.
   let carried = words;

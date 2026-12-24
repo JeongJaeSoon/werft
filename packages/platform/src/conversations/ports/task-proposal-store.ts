@@ -227,7 +227,7 @@ export type StartableTaskProposal = Omit<
    * A look-around run's proposal: its card's post, the post its task works
    * under once a press on a card in a run's list put one up, whether its
    * time is up, what it was withdrawn for, and whether its run watched a
-   * channel other than its routine's. Null for a conversation's.
+   * channel other than its routine's or is purged. Null for a conversation's.
    */
   lookAround: {
     cardTs: string;
@@ -236,6 +236,8 @@ export type StartableTaskProposal = Omit<
     withdrawnReason: LookAroundWithdrawnReason | null;
     /** No guest may start it, nor see the task it opens. */
     closedToGuests: boolean;
+    /** Its run's records were cleaned up, what it was made from with them. */
+    runPurged: boolean;
     /** What the turns that read its run's channels read; null for nothing. */
     read: StoredSourceSet | null;
   } | null;
