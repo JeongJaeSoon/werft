@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { BOT_SCOPES, scopesForRole } from "@werft-ai/contracts";
 import { callerFor, createAuthorizationPolicy } from "@werft-ai/platform";
-import { createSlackAppService } from "./slack-app-service.ts";
+import {
+  createSlackAppService,
+  SLACK_MANIFEST_CHECK_STALE_MS,
+} from "./slack-app-service.ts";
 import {
   agentDigest,
   codeChannelTrial,
@@ -73,6 +76,7 @@ async function workspace() {
     receiptId: crypto.randomUUID(),
   });
   const authorization = createAuthorizationPolicy({});
+  let ahead = 0;
   const service = createSlackAppService({
     authorization,
     apps: apps.store,
@@ -80,6 +84,7 @@ async function workspace() {
     api: slack.api,
     consoleOrigin: "https://console.example.test",
     eventsPublicUrl: async () => "https://events.example.test",
+    now: () => new Date(Date.now() + ahead),
   });
   const installs = createMemorySlackInstallStore();
   const install = createSlackInstallService({
@@ -101,6 +106,11 @@ async function workspace() {
     service,
     caller,
     manifestOf,
+    /** The API's next start, once the app's last check is no longer recent. */
+    restart: () => {
+      ahead += SLACK_MANIFEST_CHECK_STALE_MS + 1_000;
+      return service.syncAgentAppManifests();
+    },
     updates: () =>
       slack.state.calls.filter(({ method }) => method.endsWith(".update"))
         .length,
@@ -191,9 +201,7 @@ describe("the app of the trial's agent", () => {
     const correct = async () => {
       const { settings } = await ctx.manifestOf(TRIAL);
       settings.event_subscriptions?.bot_events.push("reaction_added");
-      expect(await ctx.service.syncAgentAppManifests()).toMatchObject({
-        sent: 1,
-      });
+      expect((await ctx.restart()).sent).toBe(1);
       const { features, oauth_config } = await ctx.manifestOf(TRIAL);
       return [features.code_channels, oauth_config.scopes.bot];
     };
