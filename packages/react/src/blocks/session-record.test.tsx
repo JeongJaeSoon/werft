@@ -695,6 +695,40 @@ describe("a failed turn in the chat", () => {
 });
 
 describe("a step row", () => {
+  test("the platform's own turn says what it went on from, not the agent's text", () => {
+    const step = (id: string) => ({
+      turn: turn(id, "2026-12-19T01:05:00.000Z", {
+        message: "The checks finished on the pull request you waited for.",
+        requester: {
+          kind: "agent",
+          id: "agent-1",
+          auth_method: "wait",
+          carried: true,
+        },
+      }),
+      number: Number(id),
+      state: "done" as const,
+      requests: [],
+      toolCalls: 0,
+      toolCallsPartial: false,
+    });
+    const view = inProvider(
+      <SessionStepList
+        session={session()}
+        continued={new Map([["1", "PR #191의 CI가 끝나 이어서 함"]])}
+        steps={{ steps: [step("1"), step("2")], focus: null, current: false }}
+      />,
+    ).container;
+    expect(
+      [...view.querySelectorAll("li[data-state] [title]")].map(
+        (words) => words.textContent,
+      ),
+    ).toEqual([
+      "PR #191의 CI가 끝나 이어서 함",
+      "Werft가 작업을 이어 가려고 보냈습니다",
+    ]);
+  });
+
   test("a step with no time yet has no time element", () => {
     const view = inProvider(
       <SessionStepList

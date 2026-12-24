@@ -620,6 +620,7 @@ export function SessionDetail({
           <SessionStepList
             session={detail}
             steps={steps}
+            continued={watching?.continued}
             cutOffAction={(step) =>
               continueTurn(step.turn.turn_id, t("session.steps.continue"))
             }
