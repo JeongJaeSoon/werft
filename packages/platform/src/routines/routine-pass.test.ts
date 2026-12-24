@@ -472,6 +472,7 @@ describe("routineRunCaller", () => {
         apiKeyId: null,
         agentId: routine.agentId,
         routineId: routine.id,
+        routineInstructions: routine.instructions,
       },
       subject: {
         principal: {
@@ -974,6 +975,7 @@ describe("runRoutinePass", () => {
         conversationId: world.conversationId,
         topicId: "topic of 1792800000.000100",
         message: `${ROUTINE_RUN_FIRST_LINE}\n\n${world.routine.instructions}`,
+        instructions: world.routine.instructions,
         now: DUE,
         usableUntil: DUE + ROUTINE_RUN_GRACE_MS,
       } as RoutineRunQueueing,
@@ -1226,6 +1228,44 @@ describe("runRoutinePass", () => {
     down = false;
     expect(await pass()).toEqual({ ...NOTHING, started: 1 });
     expect(world.links.length).toBe(1);
+  });
+
+  test("instructions saved while a run starts: the next pass runs the new ones, said as such to every write", async () => {
+    const saved = "List what was merged.";
+    const { world, deps, pass } = stage({
+      open: (caller) => {
+        if (caller.actor?.routineInstructions !== world.routine.instructions) {
+          throw new SessionServiceError("BACKEND_UNAVAILABLE", "saved");
+        }
+        return crypto.randomUUID();
+      },
+    });
+    const { queue } = deps.turns;
+    // Each write reads the routine again, as its store does.
+    deps.turns.queue = async (input) => {
+      if (input.instructions === world.routine.instructions) {
+        await queue(input);
+      }
+    };
+    const { conversationOf } = deps.threads;
+    deps.threads.conversationOf = async (...asked) => {
+      Object.assign(world.routine, { instructions: saved });
+      return conversationOf(...asked);
+    };
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    expect(world.queued).toEqual([]);
+    expect(world.opened).toEqual([]);
+    expect(world.runs[0]?.state).toBe("open");
+
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    const message = `${ROUTINE_RUN_FIRST_LINE}\n\n${saved}`;
+    expect(world.queued).toMatchObject([{ message, instructions: saved }]);
+    expect(world.opened).toMatchObject([
+      {
+        caller: { actor: { routineInstructions: saved } },
+        opening: { message },
+      },
+    ]);
   });
 
   test("a line that never arrives fails the run, and queues no try", async () => {

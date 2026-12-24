@@ -81,11 +81,18 @@ const READS: Record<string, readonly Call[] | string> = {
   "/v1/agents/{id}/github/activity": [
     [`${DB}/github/agent-github.ts`, "sessionVisibleTo("],
   ],
+  "/v1/execution-queue": [
+    [`${DB}/sessions/execution-queue.ts`, "sessionVisibleTo("],
+  ],
   "/v1/usage/achievements": [
     [`${DB}/usage/usage-reader.ts`, "sessionVisibleTo("],
   ],
   "/v1/usage/tools/{name}/calls": [
     [`${DB}/sessions/tool-call-pages.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/usage/sessions": [
+    [`${DB}/usage/costliest-sessions.ts`, "sessionVisibleTo("],
+    [`${DB}/usage/costliest-sessions.ts`, "sessionCostSeenBy("],
   ],
   "/v1/receipts/{id}": [
     [`${PLATFORM}/sessions/session-reads.ts`, '"session.read"'],

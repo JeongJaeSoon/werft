@@ -60,11 +60,16 @@ import {
 import {
   admissionState,
   bytea,
+  type PersonKind,
   receiptStatus,
   sessionStatus,
   sqlList,
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import {
+  PREPEND_SKIP_REASONS,
+  type PrependSkipReason,
+} from "./prepend-skip-reasons.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 import { sessionWorkspaceColumns } from "./workspace-columns.ts";
@@ -556,26 +561,6 @@ export const storageUsage = pgTable(
   },
   (table) => [check("storage_usage_bytes_nonneg", sql`${table.bytes} >= 0`)],
 );
-
-/**
- * Why a cut-off turn's input was left out of the turn after it: the turn is
- * its continuation ([Continue]), whose input it already is; Slack or an admin
- * deleted its message; the web input it came from can no longer be read
- * where it is kept; or an emergency stop of its channel cut it off, so only
- * a person's [Continue] goes on from it. `retry`: the turn is the platform's
- * own run of the cut-off turn's input again, which it already is.
- * `left_trace`: the cut-off turn left a trace of having reached outside, so
- * its input is not run again unasked; only a person's [Continue] goes on.
- */
-export const PREPEND_SKIP_REASONS = [
-  "continuation",
-  "deleted_source",
-  "unreadable_web_input",
-  "emergency_stopped",
-  "retry",
-  "left_trace",
-] as const;
-export type PrependSkipReason = (typeof PREPEND_SKIP_REASONS)[number];
 
 export const turns = pgTable(
   "turns",
@@ -1300,6 +1285,9 @@ export const pendingRequests = pgTable(
     // named. No FK on the decision: audit retention prunes authz_decisions
     // and the approval row outlives it. Null on rows answered before 0137.
     answeredBy: jsonb("answered_by"),
+    // Who that person was to the workspace then. Null on an answer from
+    // before it was kept.
+    answeredByKind: text("answered_by_kind").$type<PersonKind>(),
     answerSurface: text("answer_surface"),
     answerDecisionId: uuid("answer_decision_id"),
     // The authorization subject of whoever allowed this request for the

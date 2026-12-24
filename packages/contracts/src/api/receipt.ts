@@ -449,6 +449,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "create_routine",
   "pause_routine",
   "resume_routine",
+  "save_routine_instructions",
   "delete_routine",
   // A follow-up an agent set, cancelled by a person from the console: which
   // one and its conversation; never its note.

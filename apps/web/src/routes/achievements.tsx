@@ -39,6 +39,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { ScreenTabs } from "../components/screen-tabs.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { OutcomeCosts } from "./achievement-outcomes.tsx";
 import {
   ACHIEVEMENT_STATE_STATUS,
   EstimatedCalls,
@@ -500,6 +501,15 @@ export function AchievementsScreen() {
           </div>
         )}
       </div>
+      {/* Its API takes no category, so a chosen one would not narrow it. */}
+      {categoryId === "" ? (
+        <OutcomeCosts
+          scope={scope}
+          since={since}
+          until={until}
+          agentId={agentId || undefined}
+        />
+      ) : null}
     </Page>
   );
 }

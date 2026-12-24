@@ -65,7 +65,9 @@ import {
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
+  approvalRefusedFor,
   authorizeSlackInput,
+  continueRefusedFor,
   reasonCodeOf,
   type SlackDecision,
   slackCallerOf,
@@ -586,7 +588,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     } catch (error) {
       if (!(error instanceof SessionServiceError)) throw error;
       if (error.code === "FORBIDDEN") {
-        await notice(pressed, "noApproveRight");
+        await notice(pressed, approvalRefusedFor(error));
         return "refused";
       }
       if (reasonCodeOf(error.details) === "session_shared") {
@@ -1159,20 +1161,20 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     );
     if ("refused" in admitted) return `refused:${admitted.refused}`;
     // A later turn already went on from it: no turn, and the button goes.
-    const superseded = await deps.sessions
+    const went = await deps.sessions
       .continueTurn(admitted.caller, value.s, { turnId })
       .then(
-        () => false,
+        () => "continued" as const,
         (error: unknown) => {
-          if (
-            error instanceof SessionServiceError &&
-            error.code === "CONTROL_SUPERSEDED"
-          ) {
-            return true;
-          }
-          throw error;
+          const why = continueRefusedFor(error);
+          if (why === null) throw error;
+          return why;
         },
       );
+    if (went === "continueEdited" || went === "continueDeleted") {
+      await notice(pressed, went);
+      return `refused:${went}`;
+    }
     try {
       // The console is where a person links their Slack account, too.
       const linkUrl = sessionUrl(new URL(deps.connectUrl).origin, value.s);
@@ -1202,7 +1204,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         error: messageOf(error),
       });
     }
-    return superseded ? "superseded" : "continued";
+    return went;
   }
 
   /**
