@@ -77,6 +77,8 @@ const HAND_WRITTEN = [
   "constraint workspaces.workspaces_primary_owner_is_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // An agent of the holding team keeps at least one admin row; checked at commit.
   "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 0d2806b4d4b8294bc58d89407d98b3c2",
+  // The workspace's own Slack app is no agent's identity.
+  "function agent_identities_refuse_system_app() trigger language plpgsql volatility=v parallel=u body md5 3e76c7b5c2e0737902a4253dbdaabb59",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are
   // insert-only; a release takes its first approval and its first spec.
   // 0415: a Codex release and the activation events naming one are
@@ -230,6 +232,7 @@ const HAND_WRITTEN = [
   "trigger CREATE CONSTRAINT TRIGGER users_keep_primary_owner AFTER UPDATE OF disabled_at ON public.users DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.disabled_at IS NULL) AND (new.disabled_at IS NOT NULL))) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER workspaces_primary_owner_is_admin AFTER INSERT OR UPDATE OF primary_owner_user_id ON public.workspaces DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.primary_owner_user_id IS NOT NULL)) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
   "trigger CREATE TRIGGER agent_activation_events_insert_only BEFORE DELETE OR UPDATE ON public.agent_activation_events FOR EACH ROW EXECUTE FUNCTION agents_reject_mutation() enabled=O",
+  "trigger CREATE TRIGGER agent_identities_refuse_system_app BEFORE INSERT OR UPDATE OF installation_id ON public.agent_identities FOR EACH ROW EXECUTE FUNCTION agent_identities_refuse_system_app() enabled=O",
   "trigger CREATE TRIGGER agent_releases_approve_once BEFORE DELETE OR UPDATE ON public.agent_releases FOR EACH ROW EXECUTE FUNCTION agent_releases_approve_once() enabled=O",
   "trigger CREATE TRIGGER agent_releases_catalog_mcp_retired BEFORE INSERT ON public.agent_releases FOR EACH ROW WHEN (version_names_catalog_mcp(new.version_id)) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
   "trigger CREATE TRIGGER agent_versions_catalog_mcp_retired BEFORE INSERT ON public.agent_versions FOR EACH ROW WHEN (card_names_catalog_mcp(new.card)) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",

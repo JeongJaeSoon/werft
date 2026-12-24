@@ -28,6 +28,7 @@ export {
   agentIdentityOfInstall,
   callerHoldsRight,
   installStillLive,
+  isSystemSlackApp,
   liveIdentityOfInstall,
   revokeAgentIdentities,
   revokeInstallationIdentities,

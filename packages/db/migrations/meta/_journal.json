@@ -3795,6 +3795,13 @@
       "when": 1798137440088,
       "tag": "0716_session_told_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 717,
+      "version": "7",
+      "when": 1798141669758,
+      "tag": "0717_slack_system_app",
+      "breakpoints": true
     }
   ]
 }
