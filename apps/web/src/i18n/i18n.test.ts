@@ -33,6 +33,11 @@ import { agentAccessEn, agentAccessJa, agentAccessKo } from "./agent-access.ts";
 import { agentAdminsEn, agentAdminsJa, agentAdminsKo } from "./agent-admins.ts";
 import { agentBudgetEn, agentBudgetJa, agentBudgetKo } from "./agent-budget.ts";
 import {
+  agentBudgetsEn,
+  agentBudgetsJa,
+  agentBudgetsKo,
+} from "./agent-budgets.ts";
+import {
   agentConversationsEn,
   agentConversationsJa,
   agentConversationsKo,
@@ -801,6 +806,7 @@ describe("i18n", () => {
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
+        agentBudgetsKo,
         budgetZeroKo,
         permissionsKo,
         agentUsageKo,
@@ -874,6 +880,7 @@ describe("i18n", () => {
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
+        agentBudgetsJa,
         budgetZeroJa,
         permissionsJa,
         agentUsageJa,
@@ -947,6 +954,7 @@ describe("i18n", () => {
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,
+        agentBudgetsEn,
         budgetZeroEn,
         permissionsEn,
         agentUsageEn,

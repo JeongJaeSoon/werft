@@ -4,10 +4,13 @@ import {
   type AuthorizationReason,
   type AuthorizationSubject,
   type AuthorizationSurface,
+  PENDING_REQUEST_KIND_VALUES,
+  type PendingRequestKind,
   SLACK_SURFACE_ACTION_VALUES,
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import { judgeGiver } from "../action/index.ts";
 import type {
   PrivateChannelPlace,
   RequestPlace,
@@ -62,6 +65,10 @@ const PUBLICS = [JOINED, ELSEWHERE, UNKNOWN];
 
 type World = {
   kind?: LinkedSurfaceKind;
+  /** One of their accounts is another organization's. */
+  external?: boolean;
+  /** SessionShareStore.requestAskedOnlyBy; a store without it for null. */
+  mine?: boolean | null;
   enabled?: boolean;
   role?: WorkspaceRole;
   /** The caller is a personal key of the person's, or one no person made. */
@@ -70,6 +77,10 @@ type World = {
   unshared?: boolean;
   /** The channels whose member list is still being read. */
   reading?: string[];
+  /** SessionShareStore.guestsAlone; a store without it for null. */
+  alone?: boolean | null;
+  /** What the request asks for; a store that cannot say for null. */
+  asks?: PendingRequestKind | null;
 };
 
 // What sessionVisibleTo does with the viewer; session-door.test.ts holds the
@@ -127,7 +138,10 @@ function world(options: World = {}) {
     linkedSlack: {
       async kindOf({ userId }) {
         asked.push(userId);
-        return options.kind ?? "guest";
+        return {
+          kind: options.kind ?? "guest",
+          external: options.external === true,
+        };
       },
     },
     sessions: {
@@ -144,6 +158,21 @@ function world(options: World = {}) {
           (at) => session === null || parentOf.get(session) === at,
         ).map(placeOf),
       requestPlace: async (_owner, session) => requestAt(session),
+      ...(options.alone === null
+        ? {}
+        : { guestsAlone: async () => options.alone ?? true }),
+      ...(options.mine === null
+        ? {}
+        : {
+            requestAskedOnlyBy: async (
+              _owner: string,
+              _session: string,
+              request: string,
+              user: string,
+            ) => request === REQUEST && user === ME && (options.mine ?? false),
+          }),
+      requestKind: async () =>
+        options.asks === undefined ? "permission" : options.asks,
     },
     channelMembers: {
       isMember: async ({ channelId }) => answer(channelId) === "member",
@@ -194,7 +223,7 @@ function world(options: World = {}) {
     action: AuthorizationAction,
     kind: "session" | "conversation",
     target: string,
-    extra: Record<string, string> = {},
+    extra: Record<string, string | true> = {},
     as = subject(),
   ): Promise<AuthorizationReason> =>
     (
@@ -393,6 +422,23 @@ describe("an account that cannot be told", () => {
   });
 });
 
+describe("an account of another organization", () => {
+  test("holds a member to the guest setting, in a guest's words, and never an admin", async () => {
+    const kind = "external";
+    for (const enabled of [false, true]) {
+      const member = world({ kind, enabled });
+      expect(await member.start()).toBe(enabled ? "ok" : "guest_disabled");
+      expect(await open({ kind, enabled })).toEqual(
+        enabled ? ["joined", "private", "dm"] : [],
+      );
+      expect(await member.policy.slackAccountOf?.(member.subject())).toBeNull();
+      const role = "admin";
+      expect(await world({ kind, enabled, role }).start()).toBe("ok");
+      expect(await open({ kind, enabled, role })).toEqual(EVERY);
+    }
+  });
+});
+
 describe("a guest's use of an agent", () => {
   test("starts, messages and answers nothing while the setting is off", async () => {
     const { reason, start, policy, subject } = world();
@@ -450,28 +496,254 @@ describe("a guest's use of an agent", () => {
   });
 });
 
+/** An event of now; one with no channel is a direct message. */
+const slack = (kind: "member" | "guest", channelId?: string) =>
+  ({
+    principal: {
+      kind: "installation",
+      id: id(),
+      owner_id: WORKSPACE,
+      workspace_id: WORKSPACE,
+      scopes: [...scopesForRole("member")],
+    },
+    actor_user_id: ME,
+    surface: {
+      kind: "slack",
+      slack_user_kind: kind,
+      agent_id: AGENT,
+      ...(channelId === undefined ? {} : { channel_id: channelId }),
+      ceiling: {
+        actions: [...SLACK_SURFACE_ACTION_VALUES],
+        disclosure: "full",
+      },
+    },
+  }) as AuthorizationSubject;
+
+describe("an approval, by whose work the session is", () => {
+  const session = sessionOf.get(JOINED) as string;
+  const card = { pending_request_id: REQUEST };
+  const press = (
+    options: World,
+    extra: Record<string, string | true> = card,
+    as?: AuthorizationSubject,
+  ) =>
+    world({ enabled: true, ...options }).reason(
+      "session.approve",
+      "session",
+      session,
+      extra,
+      as,
+    );
+
+  test("is refused ahead of the presser's rights, on the web and on Slack alike", async () => {
+    for (const role of ["member", "admin"] as const) {
+      const others = { role, alone: false };
+      expect(await press(others)).toBe("member_approval_only");
+      expect(await press(others, card, slack("guest", "C0JOINED"))).toBe(
+        "member_approval_only",
+      );
+      expect(await press({ role })).toBe("ok");
+      expect(await press({ role }, card, slack("guest", "C0JOINED"))).toBe(
+        "ok",
+      );
+      const member = { ...others, kind: "member" } as const;
+      expect(await press(member)).toBe("ok");
+      expect(await press(member, card, slack("member", "C0JOINED"))).toBe("ok");
+    }
+  });
+
+  test("is refused too where the presser's account cannot be told", async () => {
+    for (const kind of ["unconfirmed", "unreadable"] as const) {
+      expect(await press({ kind, alone: false })).toBe("member_approval_only");
+      expect(await press({ kind })).toBe("ok");
+    }
+  });
+
+  // Whatever else is told of them, `unconfirmed` leaves an admin free.
+  const outside = [
+    { external: true, kind: "member" },
+    { external: true, kind: "unconfirmed" },
+  ] as const;
+
+  test("is refused by what the presser's linked account says, whatever their role", async () => {
+    for (const told of outside) {
+      for (const role of ["member", "admin"] as const) {
+        const others = { ...told, role, alone: false };
+        expect(await press(others)).toBe("member_approval_only");
+        expect(await press(others, {})).toBe("member_approval_only");
+        expect(await press({ ...told, role })).toBe("ok");
+        expect(await press({ ...told, role }, { ...card, lasting: true })).toBe(
+          "member_approval_only",
+        );
+      }
+    }
+  });
+
+  test("given on Slack, is judged again later by the linked account as well", async () => {
+    for (const at of [JOINED, DM]) {
+      const again = (options: World, lasting: boolean) =>
+        judgeGiver(world({ enabled: true, ...options }).policy, {
+          sessionId: sessionOf.get(at) as string,
+          ownerScope: WORKSPACE,
+          allow: { requestId: REQUEST, subject: slack("member", CHANNELS[at]) },
+          lasting,
+          requestId: "r",
+        });
+      for (const role of ["member", "admin"] as const) {
+        for (const kind of ["member", "unconfirmed"] as const) {
+          expect(await again({ kind, role }, true)).toBe("allowed");
+        }
+        for (const now of [{ kind: "guest" }, outside[0]] as const) {
+          expect(await again({ ...now, role }, true)).toBe("refused");
+          const others = { ...now, role, alone: false };
+          expect(await again(others, false)).toBe("refused");
+        }
+      }
+    }
+  });
+
+  test("an event of now is judged alike in a channel and a direct message, by what it says", async () => {
+    for (const told of [{ kind: "guest" }, ...outside] as const) {
+      for (const role of ["member", "admin"] as const) {
+        for (const enabled of [false, true]) {
+          for (const at of [JOINED, DM]) {
+            const judged = async (
+              action: AuthorizationAction,
+              asks: PendingRequestKind,
+              extra: Record<string, string> = card,
+            ) => {
+              const w = world({ ...told, role, enabled, asks, alone: false });
+              const reason = await w.reason(
+                action,
+                "session",
+                sessionOf.get(at) as string,
+                extra,
+                slack("member", CHANNELS[at]),
+              );
+              return [reason, w.asked];
+            };
+            const place = NAMES[at];
+            expect({
+              place,
+              message: await judged("session.submit", "permission", {}),
+              approval: await judged("session.approve", "permission"),
+              answer: await judged("session.approve", "question"),
+            }).toEqual({
+              place,
+              message: ["ok", []],
+              approval: ["ok", []],
+              answer: ["ok", []],
+            });
+          }
+        }
+      }
+    }
+  });
+
+  test("the list offers no request it would refuse", async () => {
+    const { policy, subject } = world({ ...outside[0], role: "admin" });
+    // Asked one at a time, by the same decision a press gets.
+    expect(
+      await policy.answerableAmong?.(subject(), WORKSPACE, [
+        requestAt(session),
+      ]),
+    ).toBeNull();
+  });
+
+  test("a question is answered on the web by who asked for all of the work", async () => {
+    for (const told of outside) {
+      for (const role of ["member", "admin"] as const) {
+        const asked = { ...told, role, asks: "question" } as const;
+        expect(await press({ ...asked, mine: true })).toBe("ok");
+        expect(await press({ ...asked, mine: false })).toBe("role");
+        expect(await press({ ...asked, mine: null })).toBe("role");
+      }
+    }
+    // Nobody else is asked whose work it is.
+    for (const kind of ["guest", "member"] as const) {
+      expect(await press({ kind, asks: "question", mine: false })).toBe("ok");
+    }
+  });
+
+  test("no key gives one, a personal key's included", async () => {
+    for (const alone of [false, true]) {
+      expect(await press({ key: true, alone })).toBe("role");
+    }
+  });
+
+  test("a lasting one is judged apart from the one call", async () => {
+    const lasting = { ...card, lasting: true } as const;
+    expect(await press({}, lasting)).toBe("member_approval_only");
+    expect(await press({}, lasting, slack("guest", "C0JOINED"))).toBe(
+      "member_approval_only",
+    );
+    expect(await press({ kind: "member" }, lasting)).toBe("ok");
+  });
+
+  test("is judged so for every kind of request but a question", async () => {
+    for (const asks of [...PENDING_REQUEST_KIND_VALUES, null]) {
+      expect({ asks, reason: await press({ asks, alone: false }) }).toEqual({
+        asks,
+        reason: asks === "question" ? "ok" : "member_approval_only",
+      });
+    }
+  });
+
+  test("is refused where the store cannot say whose the work is", async () => {
+    expect(await press({ alone: null })).toBe("member_approval_only");
+  });
+
+  test("is judged so with no card too, as for a pull request", async () => {
+    expect(await press({ role: "admin", alone: false }, {})).toBe(
+      "member_approval_only",
+    );
+    expect(await press({ role: "admin" }, {})).toBe("ok");
+  });
+
+  test("what is written to GitHub is judged so too, by key and signed in alike", async () => {
+    const submit = (options: World, extra: Record<string, true> = {}) =>
+      world({ enabled: true, ...options }).reason(
+        "session.submit",
+        "session",
+        session,
+        extra,
+      );
+    const write = { github_write: true } as const;
+    for (const key of [true, false]) {
+      for (const role of ["member", "admin"] as const) {
+        for (const told of [{ kind: "guest" }, ...outside] as const) {
+          const others = { ...told, key, role, alone: false };
+          expect(await submit(others, write)).toBe("member_approval_only");
+          // No other message is judged so, nor a write of their own work.
+          expect(await submit(others)).toBe("ok");
+          expect(await submit({ ...others, alone: true }, write)).toBe("ok");
+        }
+        const member = { kind: "member", key, role, alone: false } as const;
+        expect(await submit(member, write)).toBe("ok");
+      }
+    }
+    for (const kind of ["unconfirmed", "unreadable"] as const) {
+      expect(await submit({ kind, key: true, alone: false }, write)).toBe(
+        "member_approval_only",
+      );
+    }
+    // A key no person made has no account to judge.
+    expect(await submit({ key: "personless", alone: false }, write)).toBe("ok");
+  });
+
+  test("leaves a session that cannot be seen hidden, and stopping the turn open", async () => {
+    expect(await press({ alone: false, unshared: true })).toBe("not_found");
+    expect(
+      await world({ enabled: true, alone: false }).reason(
+        "session.control",
+        "session",
+        session,
+      ),
+    ).toBe("ok");
+  });
+});
+
 describe("on Slack", () => {
-  const slack = (kind: "member" | "guest", channelId: string) =>
-    ({
-      principal: {
-        kind: "installation",
-        id: id(),
-        owner_id: WORKSPACE,
-        workspace_id: WORKSPACE,
-        scopes: [...scopesForRole("member")],
-      },
-      actor_user_id: ME,
-      surface: {
-        kind: "slack",
-        slack_user_kind: kind,
-        agent_id: AGENT,
-        channel_id: channelId,
-        ceiling: {
-          actions: [...SLACK_SURFACE_ACTION_VALUES],
-          disclosure: "full",
-        },
-      },
-    }) as AuthorizationSubject;
   const submit = (options: World, kind: "member" | "guest", at: string) => {
     const w = world(options);
     return w

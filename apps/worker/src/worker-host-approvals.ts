@@ -612,7 +612,10 @@ export class TurnApprovals {
         (grant) => grant.turn_id === turn.turnId && grant.refused_call === true,
       )
       .map((grant) => grant.input_hash);
-    const refused = turn.refusedCalls?.map((call) => call.input_hash);
+    const refused = turn.refusedCalls?.map((call) => ({
+      inputHash: call.input_hash,
+      outcome: call.outcome,
+    }));
     return {
       ...(allows.length === 0 ? {} : { refusedCallAllows: allows }),
       ...(refused === undefined ? {} : { refusedCalls: refused }),

@@ -1091,11 +1091,11 @@ export class WorkerHost {
         }
         const { timeouts } = this.options;
         const idleFor = performance.now() - lastInputAt;
-        const handover = next.stop_background === true;
-        if (handover || this.wakeups.idledOut(run, idleFor, timeouts)) {
+        const asked = this.owedCapture.stopAskedBy(next);
+        if (asked !== null || this.wakeups.idledOut(run, idleFor, timeouts)) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
-            handover ? null : idleFor - timeouts.idleTimeoutMs,
+            asked ?? idleFor - timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
           if (ready === "uncovered") {
@@ -1107,7 +1107,7 @@ export class WorkerHost {
           if (ready === "wait") continue;
           this.stop({
             kind: "idle",
-            reason: idleStopReason(handover, performance.now() - lastInputAt),
+            reason: idleStopReason(asked, performance.now() - lastInputAt),
           });
           return;
         }
@@ -1416,12 +1416,15 @@ export class WorkerHost {
       checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
       const unsaid = unsaidOf(this.startup.earlierDropped, this.turnDropped);
+      // A turn without memory is told nothing of its files, their names
+      // included: the lines wait for one that may read them.
+      const off = input.memory_access === "off";
       const lines = [
         this.startup.unrestoredLine,
-        this.unmergedLine,
+        off ? undefined : this.unmergedLine,
         this.wakeups.droppedLine(),
         this.owedCapture.restartLine(),
-        droppedInputLine(unsaid.paths, unsaid.more),
+        off ? undefined : droppedInputLine(unsaid.paths, unsaid.more),
         this.startup.memoryDirectory === undefined
           ? undefined
           : this.options.memory?.folderNotice(),
@@ -1438,17 +1441,14 @@ export class WorkerHost {
         this.options.memory?.noticeSent();
         this.owedCapture.restartLineSent();
         this.startup.unrestoredLine = undefined;
-        this.unmergedLine = undefined;
-        this.startup.earlierDropped = undefined;
-        this.earlierUnsent = false;
-        this.turnDropped = [];
-      } else if (unsaid.paths.length > 0 || unsaid.more > 0) {
-        // Unseen by the engine, and the finalize drops the server's copy: kept
-        // for the next turn, or for the release when this attempt ends first.
-        this.startup.earlierDropped = unsaid;
-        this.earlierUnsent = true;
-        this.turnDropped = [];
       }
+      const told = turn.sent && !off;
+      if (told) this.unmergedLine = undefined;
+      // Unseen by the engine, and the finalize drops the server's copy: kept
+      // for the next turn, or for the release when this attempt ends first.
+      this.startup.earlierDropped = told ? undefined : unsaid;
+      this.earlierUnsent = !told;
+      this.turnDropped = [];
       // The engine's terminal ends the turn; the deadline ends one it never
       // answers, which heartbeats alone would otherwise keep leased forever.
       const settlement = await Promise.race([

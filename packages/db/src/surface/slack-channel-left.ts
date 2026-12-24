@@ -1,3 +1,7 @@
+import {
+  SLACK_MEMBER_CACHE_TTL_MS,
+  SLACK_PEOPLE_KINDS_MAX_AGE_MS,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 
 /**
@@ -79,3 +83,22 @@ export const channelReadByMembersOnly = (
           ON k.installation_id = mc.installation_id
           AND k.slack_user_id = m.id
         WHERE k.kind IS DISTINCT FROM 'member'))))`;
+
+/**
+ * `channelReadByMembersOnly` of a channel that is no DM, on words Slack gave
+ * lately enough to go by: the list and the kinds it is read on are no older
+ * than the guest check takes them.
+ */
+export const channelReadByMembersNow = (
+  installationId: SQL,
+  channelId: SQL,
+) => sql<boolean>`(${channelReadByMembersOnly(installationId, channelId)}
+  AND EXISTS (
+    SELECT 1 FROM slack_channel_member_cache fresh
+    JOIN slack_people_reads pr ON pr.installation_id = fresh.installation_id
+    WHERE fresh.installation_id = ${installationId}
+      AND fresh.channel_id = ${channelId}
+      AND fresh.fetched_at > statement_timestamp()
+        - make_interval(secs => ${SLACK_MEMBER_CACHE_TTL_MS / 1000})
+      AND pr.read_at > statement_timestamp()
+        - make_interval(secs => ${SLACK_PEOPLE_KINDS_MAX_AGE_MS / 1000})))`;

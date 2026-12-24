@@ -643,8 +643,9 @@ export const closedReasonMark = (session: SessionAlias) =>
  * text and tool calls, not a subagent's, nor what the engine said after the
  * turn ended.
  */
-export function answersSaid(db: Database, turnRowIds: number[]) {
-  return db
+export async function answersSaid(db: Database, turnRowIds: number[]) {
+  if (turnRowIds.length === 0) return [];
+  return await db
     .select({
       turnId: events.turnId,
       type: events.type,

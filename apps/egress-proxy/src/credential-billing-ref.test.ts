@@ -55,10 +55,13 @@ type Report = {
 };
 
 /** The authorizer: `grant` for every ask; the reports and ledger requests. */
-function authorizer(grant: (port: number) => Record<string, unknown>) {
+function authorizer(
+  grant: (port: number) => Record<string, unknown> | Response,
+) {
   const features: Array<string | null> = [];
   const reports: Report[] = [];
   let upstreamPort = 0;
+  let away = 0;
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -72,12 +75,17 @@ function authorizer(grant: (port: number) => Record<string, unknown>) {
           errorType: request.headers.get("x-werft-provider-error-type"),
           body,
         });
+        if (path === "/usage" && away > 0) {
+          away -= 1;
+          return new Response("away", { status: 503 });
+        }
         return path === "/usage"
           ? Response.json({})
           : Response.json({ state: "open" }, { status: 201 });
       }
       features.push(request.headers.get("x-werft-egress-features"));
-      return Response.json(grant(upstreamPort));
+      const answer = grant(upstreamPort);
+      return answer instanceof Response ? answer : Response.json(answer);
     },
   });
   servers.push(server);
@@ -87,6 +95,10 @@ function authorizer(grant: (port: number) => Record<string, unknown>) {
     reports,
     towards: (port: number) => {
       upstreamPort = port;
+    },
+    /** The next `times` usage reports are answered 503. */
+    away: (times: number) => {
+      away = times;
     },
   };
 }
@@ -118,6 +130,7 @@ function proxy(
     logger: createProxyLogger("info", (line) => lines.push(line)),
     policy,
     port: 0,
+    usageReportBackoffMs: [1],
     resolve: async (host) => (host === "upstream.test" ? ["127.0.0.1"] : []),
   });
   servers.push(server);
@@ -441,6 +454,174 @@ describe("a proxy granted by a billing ref", () => {
     }
     expect(statuses).toEqual([200, 403]);
     expect(sent).toEqual([["/v1/messages?beta=true"], []]);
+  });
+
+  const reserved = (port: number) => ({
+    billing_ref: REF,
+    reserved_call: true,
+    purpose: "provider",
+    request_limits: ONE_REQUEST,
+    upstream: upstreamOf(port),
+  });
+  /** One usage report saying nothing went, with nothing charged. */
+  const UNSENT = {
+    path: "/usage",
+    status: "unsent",
+    body: {
+      billing_ref: REF,
+      usage: { input_tokens: 0, output_tokens: 0, estimated: false },
+    },
+  };
+
+  test("reserved_call: a connection the upstream refuses is reported once as unsent, before the caller hears", async () => {
+    const up = upstream(answered);
+    const auth = authorizer(reserved);
+    const server = proxy(auth, up);
+    servers[0]?.stop(true);
+    const response = await post(server.port, "/provider/v1/messages");
+    expect(response.status).toBe(502);
+    expect(said(auth.reports)).toEqual(["usage"]);
+    expect(auth.reports[0]).toMatchObject(UNSENT);
+    expect(auth.reports[0]?.body.usage).toMatchObject({ model: "m-call" });
+    await response.text();
+  });
+
+  test("reserved_call: a request past its limits, one on another route and an upstream that resolves to nothing are each reported once as unsent", async () => {
+    const outcomes: unknown[] = [];
+    for (const [marks, ask] of [
+      [
+        { request_limits: { ...ONE_REQUEST, model: "another" } },
+        (port: number) => post(port, "/provider/v1/messages"),
+      ],
+      [{}, decide],
+      [
+        { upstream: { url: "http://nowhere.test", headers: [] } },
+        (port: number) => post(port, "/provider/v1/messages"),
+      ],
+    ] as const) {
+      const up = upstream(answered);
+      const auth = authorizer((port) => ({ ...reserved(port), ...marks }));
+      const server = proxy(auth, up);
+      const response = await ask(server.port);
+      await response.text();
+      expect(auth.reports).toHaveLength(1);
+      expect(auth.reports[0]).toMatchObject(UNSENT);
+      outcomes.push([response.status, up.seen]);
+    }
+    expect(outcomes).toEqual([
+      [403, []],
+      [503, []],
+      [403, []],
+    ]);
+  });
+
+  test("reserved_call: a request the upstream took and did not answer is not reported", async () => {
+    let took = 0;
+    const raw = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        data(socket) {
+          took += 1;
+          socket.end();
+        },
+      },
+    });
+    const auth = authorizer(reserved);
+    const server = proxy(auth, { port: raw.port, seen: [] });
+    const response = await post(server.port, "/provider/v1/messages");
+    await response.text();
+    await Bun.sleep(30);
+    raw.stop(true);
+    expect(took).toBeGreaterThan(0);
+    expect(response.status).toBe(502);
+    expect(said(auth.reports)).toEqual([]);
+  });
+
+  test("reserved_call: an answer is reported once, with what it used", async () => {
+    const up = upstream(answered);
+    const auth = authorizer(reserved);
+    const server = proxy(auth, up);
+    const response = await post(server.port, "/provider/v1/messages");
+    await response.text();
+    await until(() => auth.reports.length === 1);
+    await Bun.sleep(30);
+    expect(said(auth.reports)).toEqual(["usage"]);
+    expect(auth.reports[0]).toMatchObject({
+      status: null,
+      body: { usage: { input_tokens: 9, output_tokens: 3 } },
+    });
+  });
+
+  test("reserved_call: an unsent report the API could not take is sent again, as the same exchange", async () => {
+    const up = upstream(answered);
+    const auth = authorizer(reserved);
+    auth.away(1);
+    const server = proxy(auth, up);
+    servers[0]?.stop(true);
+    await (await post(server.port, "/provider/v1/messages")).text();
+    expect(auth.reports.map((report) => report.status)).toEqual([
+      "unsent",
+      "unsent",
+    ]);
+    expect(auth.reports[1]?.body.exchange_id).toBe(
+      auth.reports[0]?.body.exchange_id as string,
+    );
+  });
+
+  // A busy answer is caught and the call asked again as a new exchange, which
+  // the API gives a call of its own.
+  for (const [name, second, statuses] of [
+    ["its connection is refused", "refused", ["429", "unsent"]],
+    ["its name resolves to nothing", "nowhere", ["429", "unsent"]],
+    ["the ask is refused", "no", ["429"]],
+  ] as const) {
+    test(`reserved_call: asked again after busy and then ${name}, each call that was made is reported once`, async () => {
+      const up = upstream(() =>
+        Response.json(
+          { error: { type: "rate_limit_error" } },
+          { status: 429, headers: { "retry-after": "0" } },
+        ),
+      );
+      let asked = 0;
+      const auth = authorizer((port) => {
+        asked += 1;
+        const grant = {
+          ...reserved(port),
+          billing_ref: `call-${asked}`,
+          provider_line: "second",
+        };
+        if (asked === 1) return grant;
+        if (second === "no") return new Response("no", { status: 403 });
+        if (second === "refused") servers[0]?.stop(true);
+        return second === "nowhere"
+          ? { ...grant, upstream: { url: "http://nowhere.test", headers: [] } }
+          : grant;
+      });
+      const server = proxy(auth, up);
+      await (await post(server.port, "/provider/v1/messages")).text();
+      expect(up.seen).toHaveLength(1);
+      expect(
+        auth.reports.map(({ status, body }) => [body.billing_ref, status]),
+      ).toEqual(statuses.map((status, index) => [`call-${index + 1}`, status]));
+      const exchanges = auth.reports.map((report) => report.body.exchange_id);
+      expect(new Set(exchanges).size).toBe(statuses.length);
+    });
+  }
+
+  test("ledger: a session's call that could not connect is released, with no usage report", async () => {
+    const up = upstream(answered);
+    const auth = authorizer((port) => ({
+      billing_ref: REF,
+      ledger: true,
+      upstream: upstreamOf(port),
+    }));
+    const server = proxy(auth, up);
+    servers[0]?.stop(true);
+    await (await post(server.port, "/provider/v1/messages")).text();
+    await until(() => auth.reports.length === 2);
+    await Bun.sleep(30);
+    expect(said(auth.reports)).toEqual(["open", "release"]);
   });
 
   test("purpose: a grant for another route is refused 503 and reaches nothing, on the provider route and on the judgment route", async () => {

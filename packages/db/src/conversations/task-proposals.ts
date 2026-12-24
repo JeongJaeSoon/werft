@@ -558,6 +558,16 @@ export function createPostgresTaskProposalStore(
           AND agent_id = ${input.agentId}::uuid AND state = 'open'`);
     },
 
+    async gone(input) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM task_proposals
+          WHERE id = ${input.proposalId}::uuid
+            AND agent_id = ${input.agentId}::uuid`),
+      );
+      return rows.length === 0;
+    },
+
     async expireOnPress(input) {
       const rows = rowsOf(
         await db.execute(sql`

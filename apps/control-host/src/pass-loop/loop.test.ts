@@ -3,7 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import {
+  MemoryLogSink,
+  REDACTED,
+  StructuredLogger,
+} from "@werft-ai/observability";
+import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import { checkHealth, judgeHealth, readStatus } from "./health.ts";
 import {
   PASS_DEGRADED_EXIT,
@@ -472,6 +477,25 @@ describe("pass loop: a serving child", () => {
     const pids = await spawns();
     expect(pids).toHaveLength(2);
     expect(pids.some(alive)).toBe(false);
+  }, 30_000);
+
+  test("a pass that throws exits 1 with the error on stderr as the log shows its text", async () => {
+    const [fake] = fakeSecrets();
+    const value = fake?.value ?? "";
+    const child = Bun.spawn(
+      serving(
+        `throw Object.assign(
+          new Error("refused " + ${JSON.stringify(value)} + " by the store"),
+          { detail: ${JSON.stringify(value)} },
+        );`,
+      ),
+      { stdout: "ignore", stderr: "pipe", ipc: () => {} },
+    );
+    child.send({ pass: true });
+    const said = await new Response(child.stderr).text();
+    expect(await child.exited).toBe(1);
+    expect(said).toContain(`refused ${REDACTED} by the store`);
+    expect(said).not.toContain(value);
   }, 30_000);
 
   test("a serving child that hangs is killed at the deadline and replaced", async () => {

@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { PARAMS_WITHHELD, setLogIdentity } from "@werft-ai/observability";
+import {
+  PARAMS_WITHHELD,
+  REDACTED,
+  setLogIdentity,
+} from "@werft-ai/observability";
+import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import { runReported, type withJobDatabase } from "../job-database.ts";
 import { runIoCommand, runParsedDatabaseCommand } from "./database-command.ts";
 import { exitWithJob } from "./one-shot-job.ts";
@@ -27,7 +32,7 @@ describe("a failed query no command caught", () => {
     expect(printed()).not.toContain(planted);
     // The stack goes with the values: it follows them in the text.
     expect(printed()).toBe(
-      `Error: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}`,
+      `Error: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}\ncode: 22P02`,
     );
   };
 
@@ -79,6 +84,53 @@ describe("a failed query no command caught", () => {
       throw failure;
     });
     expectWithheld(planted);
+  });
+
+  test("any other error is on stderr from runReported as the log shows its text", async () => {
+    const [fake] = fakeSecrets();
+    const value = fake?.value ?? "";
+    await runReported(async () => {
+      throw new Error(`refused ${value} by the store`);
+    });
+    expect(process.exitCode).toBe(1);
+    expect(printed()).toContain(`refused ${REDACTED} by the store`);
+    expect(printed()).toContain("database-command.test.ts");
+    expect(printed()).not.toContain("code:");
+    expect(printed()).not.toContain(value);
+    await runReported(() => Promise.reject(`thrown bare: ${value}`));
+    expect(stderr.mock.calls.at(-1)).toEqual([`thrown bare: ${REDACTED}`]);
+  });
+
+  test("the errors under one are on stderr from runReported by their text and code, a database's by its code alone", async () => {
+    const [fake] = fakeSecrets();
+    const value = fake?.value ?? "";
+    const planted = `planted-${crypto.randomUUID()}`;
+    const refused = (port: number) =>
+      Object.assign(new Error(`connect refused :${port} ${value}`), {
+        code: "ECONNREFUSED",
+      });
+    const looped = new Error("pass failed", {
+      cause: new AggregateError(
+        [refused(1), refused(2), await failedQuery(planted)],
+        "no address answered",
+      ),
+    });
+    (looped.cause as Error).cause = looped;
+    await runReported(async () => {
+      throw looped;
+    });
+    const [, under] = printed().split("\ncaused by AggregateError: ");
+    expect(under).toBe(
+      [
+        "no address answered",
+        `caused by Error: connect refused :1 ${REDACTED}`,
+        "code: ECONNREFUSED",
+        `caused by Error: connect refused :2 ${REDACTED}`,
+        `caused by DrizzleQueryError: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}`,
+        "code: 22P02",
+      ].join("\n"),
+    );
+    expect(printed()).toStartWith("Error: pass failed\n");
   });
 
   test.each([

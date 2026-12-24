@@ -5,24 +5,21 @@ import {
   setupUser,
   setViewport,
 } from "@werft-ai/ui/test-support/dom";
-import { type ReactNode, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 const { render, waitFor } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../../provider.tsx");
 const { Findings } = await import("./findings.tsx");
-const { SessionCounts } = await import("./session-counts.tsx");
 const { ToolCalls } = await import("./tool-calls.tsx");
 const { ToolTable } = await import("./tool-table.tsx");
 const { ToolDetail } = await import("./tool-detail.tsx");
 const { ToolsSummary } = await import("./tools-summary.tsx");
 const { findTools, sortTools, TOOL_SEARCH_DEBOUNCE_MS, ToolsFilter } =
   await import("./tools-filter.tsx");
-const { InstallationLimits } = await import("./installation-limits.tsx");
 const { OperationsHead } = await import("./operations-head.tsx");
 const { UsageFilters } = await import("./usage-filters.tsx");
-const { UsageKpis } = await import("./usage-kpis.tsx");
 const { UsageCostTable } = await import("./usage-cost-table.tsx");
 const { UsageInitiatorSplit } = await import("./usage-initiator-split.tsx");
 const { UsageOutcomes } = await import("./usage-outcomes.tsx");
@@ -78,448 +75,273 @@ function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   );
 }
 
+function table(
+  props: Partial<ComponentProps<typeof ToolTable>> &
+    Pick<ComponentProps<typeof ToolTable>, "tools">,
+) {
+  return (
+    <ToolTable
+      sort="calls"
+      onOpen={() => {}}
+      describe={() => undefined}
+      filter={null}
+      searched={false}
+      {...props}
+    />
+  );
+}
+
 describe("ToolTable", () => {
-  function Picker() {
-    const [selected, setSelected] = useState("Bash");
-    return (
-      <ToolTable
-        tools={TOOLS}
-        label="도구"
-        selected={selected}
-        onSelect={setSelected}
-      />
-    );
-  }
-
-  test("키보드만으로 행을 고르고, 고른 행의 opener만 aria-pressed=true다", async () => {
-    const user = await setupUser();
-    const { getByRole } = withPlatform(<Picker />);
-    const opener = (name: string) =>
-      getByRole("button", { name: `${name} 자세히 보기` });
-    expect(opener("Bash").getAttribute("aria-pressed")).toBe("true");
-    await user.tab();
-    await user.tab();
-    expect(document.activeElement === opener("Edit")).toBe(true);
-    await user.keyboard("{Enter}");
-    expect(opener("Edit").getAttribute("aria-pressed")).toBe("true");
-    expect(opener("Bash").getAttribute("aria-pressed")).toBe("false");
-    expect(document.querySelectorAll("[aria-selected]").length).toBe(0);
+  test("a duration under a second reads in milliseconds, and none as zero seconds", () => {
+    const { elapsed } = OPERATIONS_MESSAGES.ko.format;
+    expect([0, 12, 999, 1000].map(elapsed)).toEqual([
+      "0.0초",
+      "12ms",
+      "999ms",
+      "1.0초",
+    ]);
   });
 
-  test("opener는 여는 절을 aria-controls로 가리키고, 붙은 제목 위에서 멈추게 아래 여백을 둔다", () => {
-    const { getAllByRole } = withPlatform(
-      <ToolTable tools={TOOLS} label="도구" controls="picked-tool" />,
+  test("a row holds the tool's calls, failures and durations, and its name opens it from the keyboard", async () => {
+    const opened: string[] = [];
+    const { getAllByRole, getByRole, getByText } = withPlatform(
+      table({
+        tools: TOOLS,
+        onOpen: (name) => opened.push(name),
+        describe: (name) => (name === "Bash" ? "셸 명령" : undefined),
+      }),
     );
-    const openers = getAllByRole("button", { name: /자세히 보기$/ });
+    expect(getByText("도구별").textContent).toBe(`도구별${TOOLS.length}`);
     expect(
-      openers.map((opener) => opener.getAttribute("aria-controls")),
-    ).toEqual(TOOLS.map(() => "picked-tool"));
-    expect(openers[0]?.className).toContain("scroll-mb-18");
-  });
-
-  test("호출·총 시간·보통·실패를 locale 형식으로 쓴다", () => {
-    const { getAllByRole } = withPlatform(
-      <ToolTable tools={TOOLS} label="도구" />,
-    );
-    const cells = getAllByRole("row")[1]?.querySelectorAll("[role=cell]");
+      getAllByRole("columnheader").map((head) => head.textContent),
+    ).toEqual([
+      "도구",
+      "호출",
+      "실패",
+      "실패율",
+      "중앙값",
+      "최대",
+      "합친 시간",
+      "소개",
+    ]);
+    const cells = getAllByRole("row")[1]?.querySelectorAll("td");
     expect([...(cells ?? [])].slice(1).map((cell) => cell.textContent)).toEqual(
-      ["1,840", "3시간 42분", "3.1초", "21"],
+      ["1,840", "21", "1.1%", "3.1초", "4분", "3시간 42분", "셸 명령"],
     );
+    const user = await setupUser();
+    getByRole("button", { name: "Edit" }).focus();
+    await user.keyboard("{Enter}");
+    expect(opened).toEqual(["Edit"]);
   });
 
-  test("숫자 열은 머리글과 셀이 함께 끝에 붙고, 이름 열은 함께 시작에 붙는다", () => {
-    const { getAllByRole } = withPlatform(
-      <ToolTable tools={TOOLS} label="도구" />,
-    );
-    const ends = (element: Element) =>
-      element.className.includes("justify-end");
-    const heads = getAllByRole("columnheader");
-    expect(heads.map(ends)).toEqual([false, true, true, true, true]);
-    const cells = getAllByRole("row")[1]?.querySelectorAll("[role=cell]");
-    expect([...(cells ?? [])].map(ends)).toEqual(heads.map(ends));
+  test.each([
+    ["calls", "호출 1,840 · 실패율 1.1% · 중앙값 3.1초"],
+    ["failed", "실패율 1.1% · 실패 21 · 호출 1,840"],
+    ["time", "합친 시간 3시간 42분 · 호출 1,840 · 실패율 1.1%"],
+    ["slow", "중앙값 3.1초 · 호출 1,840 · 실패율 1.1%"],
+  ] as const)(
+    "sorted by %s, a phone's line under the name begins with that figure",
+    (sort, line) => {
+      const { container } = withPlatform(table({ tools: TOOLS, sort }));
+      expect(
+        container.querySelector("[data-slot=table-summary]")?.textContent,
+      ).toBe(line);
+    },
+  );
+
+  test("no match for a search is not said as no tool called in the period", () => {
+    const empty = "이 기간에 불린 도구가 없습니다.";
+    const searched = withPlatform(table({ tools: [], searched: true }));
+    expect(searched.getByText("조건에 맞는 도구가 없습니다.")).toBeTruthy();
+    expect(searched.queryByText(empty)).toBeNull();
+    searched.unmount();
+    expect(withPlatform(table({ tools: [] })).getByText(empty)).toBeTruthy();
   });
 
-  test("고른 행의 설명 줄은 muted 글자색이라 bg-active 위에서도 AA 대비를 지킨다", () => {
-    const { getAllByText } = withPlatform(
-      <ToolTable
-        tools={TOOLS.slice(0, 2)}
-        label="도구"
-        selected="Bash"
-        describe={() => "셸 명령"}
-      />,
+  test("while it is read the table is busy and claims nothing, and a failure takes the rows' place", () => {
+    const loading = withPlatform(table({ tools: undefined }));
+    expect(loading.getByRole("table").getAttribute("aria-busy")).toBe("true");
+    expect(loading.queryByText("이 기간에 불린 도구가 없습니다.")).toBeNull();
+    loading.unmount();
+    const failed = withPlatform(
+      table({ tools: undefined, error: <p>읽지 못했습니다</p> }),
     );
-    const [picked, other] = getAllByText("셸 명령");
-    expect(picked?.className).toContain("text-muted-foreground");
-    expect(other?.className).toContain("text-subtle-foreground");
+    expect(failed.getByText("읽지 못했습니다")).toBeTruthy();
+    expect(failed.queryByRole("table")).toBeNull();
   });
 });
 
 describe("Findings", () => {
-  test("도구 이름을 문장 끝에 두고 같은 이름의 tools 행에서 숫자를 읽는다", () => {
-    const { getAllByRole } = withPlatform(
-      <Findings
-        data={{
-          tools: TOOLS,
-          findings: [
-            { kind: "most_time", name: "Bash" },
-            { kind: "fails_often", name: "Edit" },
-            { kind: "slowest", name: "WebFetch" },
-          ],
-        }}
-      />,
+  const cards = (container: HTMLElement) =>
+    [...container.querySelectorAll("[data-slot=stat-card]")].map((card) =>
+      [...card.children].map((line) => line.textContent),
     );
-    expect(getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "가장 오래 걸리는 도구: Bash3시간 42분 · 전체 도구 시간의 70%",
-      "자주 실패하는 도구: Edit702번 중 12번 실패 (1.7%)",
-      "가장 느린 도구: WebFetch보통 12.4초 · 호출 214번",
-    ]);
-  });
-
-  test("숫자를 싣지 않은 옛 서버의 finding이 tools에 없는 이름이면 그리지 않는다", () => {
-    const { queryAllByRole } = withPlatform(
-      <Findings
-        data={{ tools: TOOLS, findings: [{ kind: "slowest", name: "Gone" }] }}
-      />,
-    );
-    expect(queryAllByRole("listitem")).toHaveLength(0);
-  });
-
-  test("tools 목록 밖 도구의 finding은 finding에 실린 숫자로 그린다", () => {
-    const listedMs = TOOLS.reduce((sum, tool) => sum + tool.total_ms, 0);
-    const { getAllByRole } = withPlatform(
-      <Findings
-        data={{
-          tools: TOOLS,
-          findings: [
-            {
-              kind: "most_time",
-              name: "mcp__rare__crawl",
-              figures: {
-                calls: 2,
-                failed: 2,
-                total_ms: listedMs,
-                median_ms: 13_100,
-                max_ms: 14_000,
-              },
-            },
-            {
-              kind: "fails_often",
-              name: "mcp__rare__crawl",
-              figures: {
-                calls: 2,
-                failed: 2,
-                total_ms: listedMs,
-                median_ms: 13_100,
-                max_ms: 14_000,
-              },
-            },
-          ],
-        }}
-      />,
-    );
-    // Its time joins the listed tools' in the whole: half of it, not all.
-    expect(getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "가장 오래 걸리는 도구: mcp__rare__crawl5시간 15분 · 전체 도구 시간의 50%",
-      "자주 실패하는 도구: mcp__rare__crawl2번 중 2번 실패 (100.0%)",
-    ]);
-  });
-
-  test("tools에 있는 이름이면 finding의 숫자보다 tools 행을 읽는다", () => {
-    const { getAllByRole } = withPlatform(
-      <Findings
-        data={{
-          tools: TOOLS,
-          findings: [
-            {
-              kind: "fails_often",
-              name: "Edit",
-              figures: {
-                calls: 1,
-                failed: 1,
-                total_ms: 0,
-                median_ms: 0,
-                max_ms: 0,
-              },
-            },
-          ],
-        }}
-      />,
-    );
-    expect(getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "자주 실패하는 도구: Edit702번 중 12번 실패 (1.7%)",
-    ]);
-  });
-});
-
-describe("1분 미만 도구 시간", () => {
-  const WRITE = {
-    name: "Write",
-    calls: 1,
-    failed: 0,
-    total_ms: 1700,
-    median_ms: 1700,
-    max_ms: 1700,
-    description: null,
+  const RARE = {
+    calls: 2,
+    failed: 2,
+    total_ms: 18_900_000,
+    median_ms: 13_100,
+    max_ms: 14_000,
   };
 
-  test("총 시간을 0분이 아니라 초로 쓴다", () => {
+  test("a card names the tool and the figure it stood out for, read from its listed row first", () => {
     const { container } = withPlatform(
-      <>
-        <Findings
-          data={{
-            tools: [WRITE],
-            findings: [{ kind: "most_time", name: "Write" }],
-          }}
-        />
-        <ToolTable tools={[WRITE]} label="도구" />
-        <ToolsSummary tools={[WRITE]} period="최근 30일" />
-        <ToolDetail
-          name="Write"
-          tool={WRITE}
-          perDay={[]}
-          calls={[]}
-          callSort="recent"
-          onCallSortChange={() => {}}
-        />
-      </>,
+      <Findings
+        data={{
+          tools: TOOLS,
+          findings: [
+            { kind: "slowest", name: "WebFetch" },
+            { kind: "most_time", name: "Bash" },
+            { kind: "fails_often", name: "Edit", figures: RARE },
+          ],
+        }}
+      />,
     );
-    const text = (selector: string) =>
-      container.querySelector(selector)?.textContent;
-    expect(text("[data-slot=findings] li")).toBe(
-      "가장 오래 걸리는 도구: Write1.7초 · 전체 도구 시간의 100%",
+    expect(cards(container)).toEqual([
+      ["시간을 가장 많이 쓴 도구", "Bash", "합친 시간 3시간 42분"],
+      ["자주 실패하는 도구", "Edit", "실패율 1.7%"],
+      ["가장 느린 도구", "WebFetch", "중앙값 12.4초"],
+    ]);
+  });
+
+  test("a tool past the listed ones reads its own figures; without them, or with no finding, the card says none", () => {
+    const { container } = withPlatform(
+      <Findings
+        data={{
+          tools: TOOLS,
+          findings: [
+            { kind: "most_time", name: "mcp__rare__crawl", figures: RARE },
+            { kind: "slowest", name: "Gone" },
+          ],
+        }}
+      />,
     );
+    expect(cards(container).map((card) => card.slice(0, 3))).toEqual([
+      ["시간을 가장 많이 쓴 도구", "mcp__rare__crawl", "합친 시간 5시간 15분"],
+      ["자주 실패하는 도구", "없음", ""],
+      ["가장 느린 도구", "없음", ""],
+    ]);
+    // Only a card with nothing to name is quiet.
     expect(
-      [
-        ...(container
-          .querySelectorAll("[role=row]")[1]
-          ?.querySelectorAll("[role=cell]") ?? []),
-      ]
-        .slice(2, 4)
-        .map((cell) => cell.textContent),
-    ).toEqual(["1.7초", "1.7초"]);
-    expect(text("[data-slot=tools-summary]")).toBe(
-      "최근 30일 동안 에이전트가 도구를 1번 불렀고 모두 1.7초 동안 실행했습니다. 0번 실패했습니다 (0.0%).",
-    );
-    expect(
-      [...container.querySelectorAll("[data-slot=tool-detail] dd")].map(
-        (dd) => dd.textContent,
+      [...container.querySelectorAll("[data-slot=stat-value]")].map((value) =>
+        value.classList.contains("text-subtle-foreground"),
       ),
-    ).toEqual(["1번", "1.7초", "1.7초", "0번 (0.0%)"]);
+    ).toEqual([false, true, true]);
+  });
+
+  test("while it is read no card says none", () => {
+    const { container } = withPlatform(<Findings data={undefined} />);
+    expect(cards(container)).toHaveLength(3);
+    expect(container.textContent).not.toContain("없음");
   });
 });
 
-describe("ToolDetail loading", () => {
-  test("도구 목록을 읽는 동안 절 제목이 비지 않고, 이름이 오면 읽는 중 안내가 빠진다", () => {
-    const detail = (name: string | undefined) => (
-      <ToolDetail
-        name={name}
-        tool={undefined}
-        perDay={undefined}
-        calls={undefined}
-        callSort="recent"
-        onCallSortChange={() => {}}
-      />
-    );
-    const view = withPlatform(detail(undefined), "en");
-    // The accessible name skips the aria-hidden skeleton.
-    expect(
-      view.getByRole("heading", {
-        level: 2,
-        name: "Selected tool Loading tools",
-      }),
-    ).toBeTruthy();
-    view.rerender(
-      <WerftProvider
-        client={{} as ApiClient}
-        locale="en"
-        renderLink={() => null}
-      >
-        {detail("Bash")}
-      </WerftProvider>,
-    );
-    expect(
-      view.getByRole("heading", { level: 2, name: "Selected tool Bash" }),
-    ).toBeTruthy();
-    expect(
-      view.container.querySelector("[data-slot=tool-detail-head] h2")
-        ?.textContent,
-    ).toBe("Selected tool Bash");
-  });
-
-  test("고른 때에만 제목 문구를 한 번 알리고, 열린 절을 가리킬 id를 받는다", () => {
-    const SECTION_ID = "picked-tool";
-    const detail = (announce: boolean) => (
-      <ToolDetail
-        id={SECTION_ID}
-        announce={announce}
-        name="Bash"
-        tool={undefined}
-        perDay={undefined}
-        calls={undefined}
-        callSort="recent"
-        onCallSortChange={() => {}}
-      />
-    );
-    const view = withPlatform(detail(false), "en");
-    const said = () => view.container.querySelector("output")?.textContent;
-    expect(said()).toBe("");
-    view.rerender(
-      <WerftProvider
-        client={{} as ApiClient}
-        locale="en"
-        renderLink={() => null}
-      >
-        {detail(true)}
-      </WerftProvider>,
-    );
-    expect(said()).toBe("Selected tool Bash");
-    const section = view.getByRole("region", { name: "Selected tool Bash" });
-    expect(section.id).toBe(SECTION_ID);
-    // The section never reaches up under the stuck heading.
-    expect(section.className).not.toMatch(/(^|\s)-m[ty]?-/);
-  });
-});
-
-describe("SessionCounts", () => {
-  const link = (
-    status: string,
-    props: { readonly className: string; readonly children: ReactNode },
-  ) => (
-    <a href={`/sessions?status=${status}`} className={props.className}>
-      {props.children}
-    </a>
+describe("ToolDetail", () => {
+  const [BASH] = TOOLS;
+  if (BASH === undefined) throw new Error("no tool");
+  const detail = (props: Partial<ComponentProps<typeof ToolDetail>> = {}) => (
+    <ToolDetail
+      tool={BASH}
+      perDay={undefined}
+      calls={undefined}
+      callPick="failed"
+      onCallPickChange={() => {}}
+      callSort="recent"
+      onCallSortChange={() => {}}
+      {...props}
+    />
   );
-
-  test("상태마다 세션 목록 링크이고, slots가 없으면 slot 줄이 없다", () => {
-    const counts = {
-      queued: 2,
-      running: 7,
-      needs_input: 3,
-      idle: 41,
-      failed: 1,
-      stopped: 12,
-      cut_off: 0,
-    };
-    const member = withPlatform(
-      <SessionCounts counts={counts} statusLink={link} />,
-    );
-    expect(
-      member.getAllByRole("link").map((a) => a.getAttribute("href")),
-    ).toEqual([
-      "/sessions?status=queued",
-      "/sessions?status=running",
-      "/sessions?status=needs_input",
-      "/sessions?status=idle",
-      "/sessions?status=failed",
-      "/sessions?status=stopped",
+  const figures = (container: HTMLElement) =>
+    [...container.querySelectorAll("dt")].map((term) => [
+      term.textContent,
+      term.nextElementSibling?.textContent,
     ]);
-    expect(member.queryByRole("meter")).toBeNull();
-    member.unmount();
-    const owner = withPlatform(
-      <SessionCounts
-        counts={counts}
-        slots={{ used: 7, limit: 10 }}
-        statusLink={link}
-      />,
+
+  test("shows the row's figures and the last 14 days of its calls", () => {
+    const { container, getByRole } = withPlatform(
+      detail({
+        perDay: Array.from({ length: 20 }, (_, i) => ({
+          date: `2026-10-${String(5 + i).padStart(2, "0")}`,
+          calls: i,
+        })),
+        calls: [],
+      }),
     );
-    expect(owner.getByRole("meter").getAttribute("aria-valuenow")).toBe("7");
-    expect(owner.getByRole("status").textContent).toBe("");
+    expect(figures(container)).toEqual([
+      ["호출", "1,840번"],
+      ["실패", "21번 (1.1%)"],
+      ["중앙값", "3.1초"],
+      ["최대", "4분"],
+      ["합친 시간", "3시간 42분"],
+    ]);
+    expect(getByRole("img").getAttribute("aria-label")).toBe(
+      "Bash 일자별 호출, 최근 14일, 합계 175번, 가장 많은 날 10/24 19번",
+    );
   });
 
-  test("처음 읽는 동안 slot 줄은 자리를 지키고, 상태 알림은 하나다", () => {
-    const { getAllByRole, queryByRole, getByText } = withPlatform(
-      <SessionCounts counts={undefined} slots={null} statusLink={link} />,
+  test("durations under a minute are seconds, never 0 minutes", () => {
+    const { container } = withPlatform(
+      detail({
+        tool: { ...BASH, total_ms: 1700, median_ms: 1700, max_ms: 1700 },
+      }),
     );
-    expect(getByText("동시 실행 슬롯 · 설치 전체")).toBeTruthy();
-    expect(queryByRole("meter")).toBeNull();
-    expect(getAllByRole("status").map((s) => s.textContent)).toEqual([
-      "세션 수를 읽는 중",
+    expect(figures(container).slice(2)).toEqual([
+      ["중앙값", "1.7초"],
+      ["최대", "1.7초"],
+      ["합친 시간", "1.7초"],
     ]);
   });
 
-  test("화면이 알림을 맡으면 loading을 비워 상태 알림을 내지 않는다", () => {
-    const { queryAllByRole } = withPlatform(
-      <SessionCounts
-        counts={undefined}
-        slots={null}
-        statusLink={link}
-        messages={{ loading: "" }}
-      />,
+  test("which calls and their order are asked for with the two switches", async () => {
+    const asked: string[] = [];
+    const { getByRole } = withPlatform(
+      detail({
+        calls: [],
+        onCallPickChange: (pick) => asked.push(pick),
+        onCallSortChange: (sort) => asked.push(sort),
+      }),
     );
-    expect(queryAllByRole("status")).toHaveLength(0);
-  });
-});
-
-describe("ToolTable loading", () => {
-  test("읽는 중 표는 상태 알림 없이 읽는 중이라는 말을 한 번만 둔다", () => {
-    const { queryAllByRole, getAllByText, getByRole } = withPlatform(
-      <ToolTable tools={undefined} label="도구와 명령" onSelect={() => {}} />,
-    );
-    expect(queryAllByRole("status")).toHaveLength(0);
-    expect(getAllByText("도구 목록을 읽는 중")).toHaveLength(1);
-    expect(getByRole("table").getAttribute("aria-busy")).toBe("true");
+    const user = await setupUser();
+    await user.click(getByRole("button", { name: "전체" }));
+    await user.click(getByRole("button", { name: "느린 순" }));
+    expect(asked).toEqual(["all", "slowest"]);
   });
 
-  test("읽는 중 행 수는 loadingRows이고, 도구가 오면 같은 표에 그 행이 들어온다", () => {
-    const table = (tools: typeof TOOLS | undefined) => (
-      <WerftProvider
-        client={{} as ApiClient}
-        locale="ko"
-        renderLink={() => null}
-      >
-        <ToolTable
-          tools={tools}
-          label="도구와 명령"
-          loadingRows={TOOLS.length + 1}
-          describe={() => "셸 명령"}
-        />
-      </WerftProvider>
-    );
-    const { getAllByRole, getByRole, queryByText, rerender } = render(
-      table(undefined),
-    );
-    const before = getByRole("table");
-    // One header row, then a placeholder per row.
-    expect(getAllByRole("row")).toHaveLength(TOOLS.length + 2);
-    rerender(table(TOOLS));
-    // toBe on DOM nodes can pass on any element in bun; compare identity.
-    expect(getByRole("table") === before).toBe(true);
-    expect(before.getAttribute("aria-busy")).toBeNull();
-    expect(getAllByRole("row")).toHaveLength(TOOLS.length + 1);
-    expect(queryByText("도구 목록을 읽는 중")).toBeNull();
-  });
-
-  test("describe가 없으면 읽는 중 행도 설명 줄이 없어 도구 행과 줄 수가 같다", () => {
-    const lines = (tools: typeof TOOLS | undefined) => {
-      const { container, unmount } = withPlatform(
-        <ToolTable tools={tools} label="도구와 명령" loadingRows={1} />,
-      );
-      const cell = container.querySelector(
-        "[role=row]:nth-child(2) [role=cell]",
-      );
-      const count = [...(cell?.children ?? [])].filter(
-        (child) =>
-          !child.matches("button, .sr-only") &&
-          !child.className.includes("sr-only"),
-      ).length;
-      unmount();
-      return count;
-    };
-    expect(lines(undefined)).toBe(2);
-    expect(lines(TOOLS)).toBe(2);
-  });
-
-  test("검색 결과가 없으면 '기간에 불린 도구 없음'이 아니라 '찾는 이름 없음'이다", () => {
-    const { getByText, unmount } = withPlatform(
-      <ToolTable tools={[]} label="도구와 명령" searched />,
-    );
-    expect(getByText("찾는 이름의 도구가 없습니다.")).toBeTruthy();
-    unmount();
+  test("none of the failed calls is not said as no call at all", () => {
+    const failed = withPlatform(detail({ calls: [] }));
     expect(
-      withPlatform(<ToolTable tools={[]} label="도구와 명령" />).getByText(
-        "이 기간에 불린 도구가 없습니다.",
+      failed.getByText("이 기간에 볼 수 있는 실패한 호출이 없습니다."),
+    ).toBeTruthy();
+    failed.unmount();
+    expect(
+      withPlatform(detail({ calls: [], callPick: "all" })).getByText(
+        "이 기간에 볼 수 있는 호출이 없습니다.",
       ),
     ).toBeTruthy();
+  });
+
+  test("a failed read takes the chart's and the calls' place and leaves the figures", () => {
+    const { container, getByText, queryByRole } = withPlatform(
+      detail({ error: <p>읽지 못했습니다</p> }),
+    );
+    expect(getByText("읽지 못했습니다")).toBeTruthy();
+    expect(queryByRole("heading")).toBeNull();
+    expect(figures(container)).toHaveLength(5);
+  });
+
+  test("a chart of days without a call draws bars of 0, not of no height", () => {
+    const { container } = withPlatform(
+      detail({
+        perDay: Array.from({ length: 14 }, (_, i) => ({
+          date: `2026-10-${String(10 + i).padStart(2, "0")}`,
+          calls: 0,
+        })),
+      }),
+    );
+    const heights = [
+      ...container.querySelectorAll<HTMLElement>("[role=img] > span > span"),
+    ].map((bar) => bar.style.height);
+    expect(heights).toEqual(Array(14).fill("0.0%"));
   });
 });
 
@@ -542,139 +364,6 @@ describe("ToolsSummary", () => {
   });
 });
 
-describe("tools tab loading", () => {
-  test("Findings와 ToolsSummary는 읽는 중에 숨긴 자리표시만 둔다", () => {
-    const { container, queryAllByRole } = withPlatform(
-      <>
-        <Findings data={undefined} loadingRows={3} />
-        <ToolsSummary tools={undefined} period="최근 30일" />
-      </>,
-    );
-    expect(container.querySelectorAll("li")).toHaveLength(3);
-    expect(queryAllByRole("listitem")).toHaveLength(0);
-    expect(queryAllByRole("status")).toHaveLength(0);
-    expect(container.querySelector("[data-slot=tools-summary]")).toBeNull();
-  });
-
-  test("ToolDetail은 이름도 모를 때 자리표시로 서고, 값이 오면 같은 자리에 그린다", () => {
-    const detail = (ready: boolean) => (
-      <WerftProvider
-        client={{} as ApiClient}
-        locale="ko"
-        renderLink={({ id, children }) => <a href={`/s/${id}`}>{children}</a>}
-      >
-        <ToolDetail
-          name={ready ? "Bash" : undefined}
-          tool={ready ? TOOLS[0] : undefined}
-          perDay={
-            ready
-              ? Array.from({ length: 20 }, (_, i) => ({
-                  date: `2026-10-${String(5 + i).padStart(2, "0")}`,
-                  calls: i,
-                }))
-              : undefined
-          }
-          calls={ready ? [] : undefined}
-          callSort="recent"
-          onCallSortChange={() => {}}
-        />
-      </WerftProvider>
-    );
-    const { getByRole, queryByRole, rerender, container } = render(
-      detail(false),
-    );
-    const section = getByRole("region", {
-      name: "선택한 도구 도구 목록을 읽는 중",
-    });
-    expect(queryByRole("img")).toBeNull();
-    expect(
-      [...container.querySelectorAll("dd")].map(
-        (dd) => dd.querySelector("[aria-hidden=true]") !== null,
-      ),
-    ).toEqual([true, true, true, true]);
-    rerender(detail(true));
-    expect(getByRole("region", { name: "선택한 도구 Bash" }) === section).toBe(
-      true,
-    );
-    expect(
-      getByRole("heading", { level: 2, name: "선택한 도구 Bash" }),
-    ).toBeTruthy();
-    expect(
-      [...container.querySelectorAll("dd")].map((dd) => dd.textContent),
-    ).toEqual(["1,840번", "3시간 42분", "3.1초", "21번 (1.1%)"]);
-    expect(getByRole("img").getAttribute("aria-label")).toBe(
-      "Bash 일자별 호출, 최근 14일, 합계 175번, 가장 많은 날 10/24 19번",
-    );
-  });
-
-  test("ToolDetail error는 차트 자리에 서고 최근 호출 칸은 두지 않는다", () => {
-    const { getByText, queryByRole } = withPlatform(
-      <ToolDetail
-        name="Bash"
-        tool={TOOLS[0]}
-        perDay={undefined}
-        calls={undefined}
-        callSort="recent"
-        onCallSortChange={() => {}}
-        error={<p>읽지 못했습니다</p>}
-      />,
-    );
-    expect(getByText("읽지 못했습니다")).toBeTruthy();
-    expect(queryByRole("heading", { name: "최근 호출" })).toBeNull();
-  });
-
-  test("ToolDetail은 14일 내내 호출이 없어도 막대 높이를 숫자로 쓴다", () => {
-    const { container } = withPlatform(
-      <ToolDetail
-        name="Bash"
-        tool={TOOLS[0]}
-        perDay={Array.from({ length: 14 }, (_, i) => ({
-          date: `2026-10-${String(10 + i).padStart(2, "0")}`,
-          calls: 0,
-        }))}
-        calls={[]}
-        callSort="recent"
-        onCallSortChange={() => {}}
-      />,
-    );
-    const heights = [
-      ...container.querySelectorAll<HTMLElement>("[role=img] > span > span"),
-    ].map((bar) => bar.style.height);
-    expect(heights).toEqual(Array(14).fill("0.0%"));
-  });
-
-  test("ToolDetail은 목록에 없는 도구의 수치 넷을 그리지 않고, 기간 낱말이 오면 부르지 않았다고 적어 절을 설명한다", () => {
-    const detail = (quietPeriod?: string) => (
-      <ToolDetail
-        name="Edit"
-        tool={undefined}
-        listed={false}
-        quietPeriod={quietPeriod}
-        perDay={[{ date: "2026-10-24", calls: 0 }]}
-        calls={[]}
-        callSort="recent"
-        onCallSortChange={() => {}}
-      />
-    );
-    const view = withPlatform(detail());
-    const section = view.getByRole("region", { name: "선택한 도구 Edit" });
-    expect(section.querySelectorAll("dt")).toHaveLength(0);
-    expect(section.hasAttribute("aria-describedby")).toBe(false);
-    expect(
-      view.container.querySelector("[data-slot=tool-detail-quiet]") === null,
-    ).toBe(true);
-    view.unmount();
-
-    const quiet = withPlatform(detail("7일"));
-    const line = quiet.getByText("최근 7일 동안 부르지 않았습니다.");
-    expect(
-      quiet
-        .getByRole("region", { name: "선택한 도구 Edit" })
-        .getAttribute("aria-describedby"),
-    ).toBe(line.id);
-  });
-});
-
 describe("tools sort and search", () => {
   test("정렬은 그 값이 큰 순이고 같으면 API 순서를 지킨다; 검색은 대소문자를 가리지 않는다", () => {
     const names = (tools: readonly { name: string }[]) =>
@@ -694,25 +383,12 @@ describe("tools sort and search", () => {
       "Bash",
       "Edit",
     ]);
-    expect(
-      names(
-        sortTools(
-          [
-            ...TOOLS,
-            {
-              name: "Z",
-              calls: 1,
-              failed: 21,
-              total_ms: 0,
-              median_ms: 0,
-              max_ms: 0,
-              description: null,
-            },
-          ],
-          "failed",
-        ),
-      ),
-    ).toEqual(["Bash", "Z", "Edit", "WebFetch"]);
+    // By rate: Edit fails less often than Bash in all, and more per call.
+    expect(names(sortTools(TOOLS, "failed"))).toEqual([
+      "Edit",
+      "Bash",
+      "WebFetch",
+    ]);
     expect(names(findTools(TOOLS, " web "))).toEqual(["WebFetch"]);
     expect(names(findTools(TOOLS, ""))).toEqual(names(TOOLS));
   });
@@ -727,7 +403,10 @@ describe("tools sort and search", () => {
       />,
     );
     const user = await setupUser();
-    await user.type(getByRole("searchbox", { name: "도구 찾기" }), "bash");
+    await user.type(
+      getByRole("searchbox", { name: "도구 이름으로 찾기" }),
+      "bash",
+    );
     expect(seen).toEqual([]);
     await new Promise((resolve) =>
       setTimeout(resolve, TOOL_SEARCH_DEBOUNCE_MS + 50),
@@ -751,7 +430,6 @@ describe("ToolCalls", () => {
   test("세션마다 링크가 있고, 결과 모름은 성공으로 그리지 않는다", () => {
     const { getAllByRole, queryAllByRole } = withPlatform(
       <ToolCalls
-        timeZone="Asia/Seoul"
         calls={[
           {
             occurred_at: "2026-10-24T12:39:10Z",
@@ -785,423 +463,13 @@ describe("ToolCalls", () => {
       "/session/ses_07",
       "/session/ses_06",
     ]);
-    const rows = getAllByRole("listitem").map((item) => item.textContent);
+    const rows = getAllByRole("listitem").map((item) =>
+      [...item.children].slice(1).map((part) => part.textContent),
+    );
     expect(rows).toEqual([
-      "PR #813 리뷰리뷰 봇 · 21:39—결과 모름",
-      "ses_07배포 도우미 · 21:3641.2초완료",
-      "릴리스 노트 초안21:313.4초실패",
-    ]);
-  });
-});
-
-const LIMITS = {
-  scope: "installation" as const,
-  refreshed_at: "2026-10-24T12:40:00Z",
-  limits: {
-    execution_slot_limit: 10,
-    storage_limit_bytes: 10737418240,
-    max_turn_seconds: 3600,
-    session_cost_limit_usd: "25.00",
-    session_token_limit: null,
-    provider_max_retries: 3,
-  },
-  usage: {
-    execution_slots_used: 7,
-    queued_input_count: 4,
-    storage: {
-      used_bytes: 2147483648,
-      accounted_content: ["input_messages" as const],
-      updated_at: "2026-10-24T12:31:00Z",
-    },
-    outputs: {
-      used_bytes: 536870912,
-      updated_at: "2026-10-24T12:35:00Z",
-      complete: true,
-    },
-    archived_events: { used_bytes: 0, updated_at: null },
-  },
-};
-
-describe("InstallationLimits", () => {
-  // null means no token limit: every gate skips the token check
-  // (budgetExceeded), and the settings screen saves it as 0, "no limit".
-  test("한도 행마다 현재·한도를 쓰고, 토큰 한도가 null이면 성과물 저장처럼 '한도 없음'이다", () => {
-    const { getByRole } = withPlatform(
-      <InstallationLimits limits={LIMITS} timeZone="Asia/Seoul" />,
-    );
-    const rows = [
-      ...getByRole("table", { name: "한도" }).querySelectorAll("tr"),
-    ]
-      .slice(1)
-      .map((row) =>
-        [...row.querySelectorAll("td")]
-          .slice(0, 3)
-          .map((cell) => cell.textContent),
-      );
-    expect(rows).toEqual([
-      ["동시 실행 슬롯", "7 / 10", "10"],
-      ["입력 보관", "2 GB", "10 GB"],
-      ["성과물 저장", "512 MB", "한도 없음"],
-      ["세션 비용", "세션마다 셉니다", "$25.00"],
-      ["세션 토큰", "세션마다 셉니다", "한도 없음"],
-      ["턴 시간", "세션마다 셉니다", "1시간 0분"],
-    ]);
-    expect(document.body.textContent).toContain(
-      "설치 전체에 적용됩니다 · 오후 9:40 기준",
-    );
-  });
-
-  test("성과물 행은 받은 그대로 설명하고, 빠진 checkpoint가 있으면 값을 하한으로 쓰고 적게 셀 수 있다고 쓴다", () => {
-    // Item, current and note of the storage and outputs rows.
-    const rows = (limits: typeof LIMITS) => {
-      const { getByRole, unmount } = withPlatform(
-        <InstallationLimits limits={limits} timeZone="Asia/Seoul" />,
-      );
-      const cells = [
-        ...getByRole("table", { name: "한도" }).querySelectorAll("tr"),
-      ]
-        .slice(2, 4)
-        .map((row) =>
-          [...row.querySelectorAll("td")]
-            .filter((_, i) => i !== 2)
-            .map((cell) => cell.textContent),
-        );
-      unmount();
-      return cells;
-    };
-    expect(rows(LIMITS)).toEqual([
-      [
-        "입력 보관",
-        "2 GB",
-        "세션에 보낸 입력 메시지만 셉니다. 성과물은 따로 셉니다",
-      ],
-      [
-        "성과물 저장",
-        "512 MB",
-        "세션 성과물이 차지한 용량. 보여 주기만 하고 막지 않습니다",
-      ],
-    ]);
-    // The current cell stays on narrow screens, where the note column hides.
-    expect(
-      rows({
-        ...LIMITS,
-        usage: {
-          ...LIMITS.usage,
-          outputs: { ...LIMITS.usage.outputs, complete: false },
-        },
-      })[1],
-    ).toEqual([
-      "성과물 저장",
-      "512 MB 이상",
-      "성과물을 세기 전 체크포인트가 남아 있어 실제보다 적을 수 있습니다",
-    ]);
-  });
-
-  test("읽는 동안 meter 없이 한 번만 알린다", () => {
-    const { queryAllByRole, getAllByRole } = withPlatform(
-      <InstallationLimits limits={undefined} />,
-    );
-    expect(queryAllByRole("meter")).toHaveLength(0);
-    expect(getAllByRole("status").map((s) => s.textContent)).toEqual([
-      "한도를 읽는 중",
-    ]);
-  });
-
-  const MEMBER_LIMITS = {
-    scope: "me" as const,
-    refreshed_at: "2026-10-24T12:40:00Z",
-    limits: {
-      max_turn_seconds: 3600,
-      session_cost_limit_usd: "25.00",
-      session_token_limit: 2_000_000,
-    },
-  };
-  const tableRows = (getByRole: (role: string, o: object) => HTMLElement) =>
-    [...getByRole("table", { name: "한도" }).querySelectorAll("tr")]
-      .slice(1)
-      .map((row) =>
-        [...row.querySelectorAll("td")].map((cell) => cell.textContent),
-      );
-  // The "—" is hidden from screen readers, which read the words after it.
-  const STATIC_MEMBER_ROWS = [
-    [
-      "구성원당 동시 실행 슬롯",
-      "—제공 안 됨",
-      "설정 안 됨",
-      "구성원별 상한은 없습니다. 설치 전체의 슬롯을 함께 씁니다",
-    ],
-    [
-      "구성원당 성과물 저장",
-      "미계측",
-      "한도 없음",
-      "구성원별 성과물 용량은 세지 않습니다",
-    ],
-  ];
-
-  test('scope="me": 세션 한도 4개와 값을 만들지 않는 정적 행만 보이고 설치 전체 용량은 없다', () => {
-    const { getByRole, queryAllByRole, queryByText } = withPlatform(
-      <InstallationLimits
-        scope="me"
-        limits={MEMBER_LIMITS}
-        timeZone="Asia/Seoul"
-      />,
-    );
-    expect(tableRows(getByRole).map((row) => row.slice(0, 3))).toEqual([
-      ...STATIC_MEMBER_ROWS.map((row) => row.slice(0, 3)),
-      ["세션 비용", "세션마다 셉니다", "$25.00"],
-      ["세션 토큰", "세션마다 셉니다", "2,000,000"],
-      ["턴 시간", "세션마다 셉니다", "1시간 0분"],
-    ]);
-    expect(tableRows(getByRole).slice(0, STATIC_MEMBER_ROWS.length)).toEqual(
-      STATIC_MEMBER_ROWS,
-    );
-    expect(
-      [
-        ...getByRole("table", { name: "한도" }).querySelectorAll(
-          '[aria-hidden="true"]',
-        ),
-      ]
-        .filter((el) => el.textContent === "—")
-        .map((el) => el.nextElementSibling?.className),
-    ).toEqual(["sr-only"]);
-    expect(queryByText("실행 용량") === null).toBe(true);
-    expect(queryAllByRole("meter")).toHaveLength(0);
-    expect(document.body.textContent).toContain(
-      "내 세션에 적용됩니다 · 오후 9:40 기준",
-    );
-    expect(document.body.textContent).not.toContain("/");
-  });
-
-  test('scope="me": 읽는 동안에도 정적 행은 보이고 받을 값 칸만 skeleton이다', () => {
-    const { getByRole, getAllByRole } = withPlatform(
-      <InstallationLimits scope="me" limits={undefined} />,
-    );
-    expect(tableRows(getByRole).slice(0, STATIC_MEMBER_ROWS.length)).toEqual(
-      STATIC_MEMBER_ROWS,
-    );
-    // The value cell holds a decorative skeleton and no value yet; the one
-    // status below is what a screen reader hears.
-    const pending = [
-      ...getByRole("table", { name: "한도" }).querySelectorAll("tr"),
-    ]
-      .slice(1 + STATIC_MEMBER_ROWS.length)
-      .map((row) => {
-        const cells = row.querySelectorAll("td");
-        return [
-          cells[1]?.textContent,
-          cells[2]?.querySelector(".werft-skeleton") !== null,
-          cells[2]?.textContent,
-        ];
-      });
-    expect(pending).toEqual([
-      ["세션마다 셉니다", true, ""],
-      ["세션마다 셉니다", true, ""],
-      ["세션마다 셉니다", true, ""],
-    ]);
-    expect(getAllByRole("status").map((s) => s.textContent)).toEqual([
-      "한도를 읽는 중",
-    ]);
-  });
-
-  test('scope="me": 읽기 실패는 받은 오류 하나만 한도 제목 아래에 보인다', () => {
-    const { queryByRole, getByText } = withPlatform(
-      <InstallationLimits
-        scope="me"
-        limits={undefined}
-        error={<p>읽지 못했습니다</p>}
-      />,
-    );
-    expect(getByText("읽지 못했습니다")).toBeTruthy();
-    expect(queryByRole("table") === null).toBe(true);
-    expect(queryByRole("heading", { name: "한도" }) === null).toBe(false);
-  });
-});
-
-describe("UsageKpis", () => {
-  const BUCKETS = [
-    {
-      date: "2026-10-22",
-      session_count: 150,
-      cost_usd: "400.00",
-      cost_complete: true,
-      token_count: 18160000,
-      run_seconds: 100000,
-      conversation_cost_usd: "0",
-      conversation_cost_complete: true,
-    },
-    {
-      date: "2026-10-23",
-      session_count: 250,
-      cost_usd: "645.48",
-      cost_complete: true,
-      token_count: 20000000,
-      run_seconds: 130580,
-      conversation_cost_usd: "0",
-      conversation_cost_complete: true,
-    },
-  ];
-
-  test("버킷 합을 locale 단위로 쓰고 카드마다 자기 필드의 스파크라인을 둔다", () => {
-    const { getAllByRole, queryByText } = withPlatform(
-      <UsageKpis buckets={BUCKETS} />,
-    );
-    const text = document.body.textContent ?? "";
-    for (const value of ["400", "64시간 3분", "$1,045.48", "3,816만"]) {
-      expect(text).toContain(value);
-    }
-    expect(
-      getAllByRole("img").map((img) => img.getAttribute("aria-label")),
-    ).toEqual([
-      "일자별 세션 수",
-      "일자별 실행 시간",
-      "일자별 비용",
-      "일자별 토큰",
-    ]);
-    // The design's stacked cards at 390 keep no empty lines under the cost.
-    expect(queryByText(/실제보다 적을 수 있음/)).toBeNull();
-  });
-
-  test("cost_complete=false인 날이 하나라도 있으면 비용 카드가 적을 수 있다고 말한다", () => {
-    const { getByText } = withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b, i) => ({ ...b, cost_complete: i === 0 }))}
-      />,
-    );
-    expect(
-      getByText(/실제보다 적을 수 있음/).closest("[aria-hidden=true]"),
-    ).toBeNull();
-  });
-
-  test("1센트에 못 미치는 비용은 $0.00이 아니라 <$0.01로 쓴다", () => {
-    withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b) => ({ ...b, cost_usd: "0.000063" }))}
-      />,
-    );
-    expect(document.body.textContent).toContain("<$0.01");
-    expect(document.body.textContent).not.toContain("$0.00");
-  });
-
-  test("대화 비용이 있으면 비용 카드가 둘을 더해 쓰고 세션·대화로 나눠 적는다", () => {
-    withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b, i) => ({
-          ...b,
-          conversation_cost_usd: i === 0 ? "4.52" : "0",
-        }))}
-      />,
-    );
-    const text = document.body.textContent ?? "";
-    expect(text).toContain("$1,050.00");
-    expect(text).toContain("세션 $1,045.48 · 대화 $4.52");
-    expect(text).not.toContain("실제보다 적을 수 있음");
-  });
-
-  test("단가 미상 호출이 있으면 금액은 그대로 두고, 건수·토큰과 금액을 알 수 없다는 말을 따로 적는다", () => {
-    withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b, i) => ({
-          ...b,
-          conversation_cost_usd: i === 0 ? "4.52" : "0",
-        }))}
-        unknownPrice={{ call_count: 12, token_count: 18160000 }}
-      />,
-    );
-    const text = document.body.textContent ?? "";
-    // The buckets' cost holds no amount for those calls: nothing is taken off.
-    expect(text).toContain("$1,050.00");
-    expect(text).toContain("세션 $1,045.48 · 대화 $4.52");
-    expect(text).toContain(
-      "+ 단가 미상 12건 · 토큰 1,816만. 금액을 알 수 없어 비용에 들어 있지 않습니다",
-    );
-  });
-
-  test("단가 미상 호출이 없으면 비용 카드에 그 줄이 없다", () => {
-    withPlatform(
-      <UsageKpis
-        buckets={BUCKETS}
-        unknownPrice={{ call_count: 0, token_count: 0 }}
-      />,
-    );
-    const text = document.body.textContent ?? "";
-    expect(text).toContain("$1,045.48");
-    expect(text).not.toContain("단가 미상");
-    expect(text).toContain("모든 호출의 토큰");
-    expect(text).not.toContain("비용을 센 호출의 토큰");
-  });
-
-  test("단가 미상 호출만 있는 기간은 비용 카드 앞에 $0.00이 아니라 금액 미상을 둔다", () => {
-    const { getByText } = withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b) => ({ ...b, cost_usd: "0.000000" }))}
-        unknownPrice={{ call_count: 3, token_count: 45 }}
-      />,
-    );
-    const text = document.body.textContent ?? "";
-    expect(getByText("금액 미상")).toBeTruthy();
-    expect(text).not.toContain("$0.00");
-    expect(text).toContain("+ 단가 미상 3건 · 토큰 45.");
-  });
-
-  test("대화 비용이 있어도 단가 미상 호출만 있는 세션 몫은 $0.00이 아니라 금액 미상이다", () => {
-    withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b) => ({
-          ...b,
-          cost_usd: "0.000000",
-          conversation_cost_usd: "0.300000",
-        }))}
-        unknownPrice={{ call_count: 3, token_count: 45 }}
-      />,
-    );
-    const text = document.body.textContent ?? "";
-    expect(text).not.toContain("$0.00");
-    expect(text).toContain("금액 미상");
-  });
-
-  test("토큰 카드는 모든 호출의 토큰을 두고, 단가 미상 토큰이 있으면 비용을 센 토큰과 따로 줄로 적는다", () => {
-    const buckets = BUCKETS.map((b, i) => ({
-      ...b,
-      token_count: i === 0 ? 35 : 45,
-    }));
-    const { getByText } = withPlatform(
-      <UsageKpis
-        buckets={buckets}
-        unknownPrice={{ call_count: 2, token_count: 45 }}
-      />,
-    );
-    expect(getByText("모든 호출의 토큰")).toBeTruthy();
-    expect(getByText("비용을 센 호출의 토큰 35")).toBeTruthy();
-    expect(getByText("단가 미상 호출의 토큰 45")).toBeTruthy();
-  });
-
-  test("대화 호출이 끝나지 않은 날이 있으면 비용 카드가 적을 수 있다고 말한다", () => {
-    const { getByText } = withPlatform(
-      <UsageKpis
-        buckets={BUCKETS.map((b, i) => ({
-          ...b,
-          conversation_cost_usd: "0.10",
-          conversation_cost_complete: i !== 0,
-        }))}
-      />,
-    );
-    expect(
-      getByText(/실제보다 적을 수 있음/).closest("[aria-hidden=true]"),
-    ).toBeNull();
-  });
-
-  test("영어는 백만 단위로 줄인다", () => {
-    withPlatform(<UsageKpis buckets={BUCKETS} />, "en");
-    expect(document.body.textContent).toContain("38.2M");
-  });
-
-  test("읽는 동안 값과 스파크라인 없이 한 번만 알린다", () => {
-    const { queryAllByRole, getAllByRole } = withPlatform(
-      <UsageKpis buckets={undefined} />,
-    );
-    expect(queryAllByRole("img")).toHaveLength(0);
-    expect(getAllByRole("status").map((s) => s.textContent)).toEqual([
-      "사용량을 읽는 중",
+      ["—", "결과 모름"],
+      ["41.2초", "완료"],
+      ["3.4초", "실패"],
     ]);
   });
 });
@@ -1414,7 +682,7 @@ describe("UsageCostTable", () => {
     }
   });
 
-  test("conversation이면 대화 열에 대화 비용과 판단·대화 턴·요약을, 기타는 0이 아닐 때만 쓴다", () => {
+  test("conversation이면 비용에 대화가 들고, 대화 열은 그 가운데 대화 비용과 판단 비용만 쓴다", () => {
     const talk = (other: string) => ({
       call_count: 3,
       cost_usd: (0.07 + Number(other)).toFixed(6),
@@ -1448,22 +716,21 @@ describe("UsageCostTable", () => {
     );
     expect(
       table.getAllByRole("columnheader").map((h) => h.textContent),
-    ).toEqual(["에이전트", "세션", "토큰", "대화", "비용"]);
+    ).toEqual(["에이전트", "세션", "토큰", "그 가운데 대화", "비용"]);
     const cells = (i: number) =>
       [
         ...(table
           .getAllByRole("row")
           [i]?.querySelectorAll<HTMLElement>("[role=cell]") ?? []),
       ].map((cell) => cell.textContent);
-    expect(cells(1)[3]).toBe(
-      "$0.09판단 $0.01대화 턴 $0.05요약 $0.01기타 $0.02사람 $0.08에이전트 $0.01",
-    );
-    expect(cells(2)[3]).toBe(
-      "$0.07판단 $0.01대화 턴 $0.05요약 $0.01사람 $0.06에이전트 $0.01",
-    );
+    expect(cells(1)[3]).toBe("$0.09판단 $0.01");
+    expect(cells(2)[3]).toBe("$0.07판단 $0.01");
     expect(cells(3)[3]).toBe("$0.00");
-    // The cost column stays the sessions'.
-    expect(cells(1)[4]).toBe("$3.00");
+    expect([1, 2, 3].map((i) => cells(i)[4])).toEqual([
+      "$3.09",
+      "$1.07",
+      "$0.50",
+    ]);
     table.unmount();
     const plain = withPlatform(
       <UsageCostTable
@@ -1473,8 +740,31 @@ describe("UsageCostTable", () => {
         rows={[{ ...row("a1", "triage", "3.00"), conversation: talk("0") }]}
       />,
     );
-    expect(plain.queryByText("대화")).toBeNull();
+    expect(plain.queryByText("그 가운데 대화")).toBeNull();
+    // A table that does not say so counts the sessions alone.
+    expect(plain.getByText("$3.00")).toBeTruthy();
     plain.unmount();
+    // Sessions of unknown price have no amount until a conversation has one.
+    const unpriced = {
+      ...row("a1", "triage", "0"),
+      cost_usd: null,
+      unknown_price: { call_count: 2, token_count: 45 },
+    };
+    const mixed = withPlatform(
+      <UsageCostTable
+        label="에이전트별"
+        head="에이전트"
+        by="agent"
+        conversation
+        rows={[
+          { ...unpriced, conversation: talk("0") },
+          { ...unpriced, key: "a2" },
+        ]}
+      />,
+    );
+    expect(mixed.getByText("+ 단가 미상", { exact: false })).toBeTruthy();
+    expect(mixed.getAllByText("금액 미상")).toHaveLength(1);
+    mixed.unmount();
     // The judgment line goes to the agent's M1 judgment records.
     const linked = withPlatform(
       <UsageCostTable
@@ -1610,7 +900,7 @@ describe("UsageCostTable", () => {
     expect(mixedSession?.[2]).toBe("$0.40+ 단가 미상 2건");
   });
 
-  test("성과당 비용: 병합된 PR 수와 하나당 비용은 API 값 그대로, 병합된 PR이 없으면 빈 상태다", () => {
+  test("병합된 PR당 비용:병합된 PR 수와 하나당 비용은 API 값 그대로, 병합된 PR이 없으면 빈 상태다", () => {
     const outcomes = {
       scope: "installation" as const,
       period: {
@@ -1648,7 +938,7 @@ describe("UsageCostTable", () => {
           ),
         );
     const view = withPlatform(<UsageOutcomes data={outcomes} />);
-    expect(view.getByRole("table", { name: "성과당 비용" })).toBeTruthy();
+    expect(view.getByRole("table", { name: "병합된 PR당 비용" })).toBeTruthy();
     expect(rows(view)).toEqual([
       ["성과", "수", "하나당 비용"],
       ["병합된 PR파일 추가 2 · 수정 5 · 삭제 1", "3", "$2.50"],
@@ -1713,7 +1003,7 @@ describe("UsageCostTable", () => {
     const loading = withPlatform(<UsageOutcomes data={undefined} />);
     expect(
       loading
-        .getByRole("table", { name: "성과당 비용" })
+        .getByRole("table", { name: "병합된 PR당 비용" })
         .getAttribute("aria-busy"),
     ).toBe("true");
     expect(
@@ -1729,7 +1019,7 @@ describe("UsageCostTable", () => {
     en.unmount();
   });
 
-  test("성과당 비용: 병합된 PR 줄 아래 변경 종류, 기록 없는 PR 수, 전부 기록 없음, 그 필드가 없는 옛 api", () => {
+  test("병합된 PR당 비용:병합된 PR 줄 아래 변경 종류, 기록 없는 PR 수, 전부 기록 없음, 그 필드가 없는 옛 api", () => {
     const outcomes = {
       scope: "installation" as const,
       period: {
@@ -1808,7 +1098,7 @@ describe("UsageCostTable", () => {
     expect(cells).toEqual(["병합된 PR", "3", "$2.50"]);
     older.unmount();
   });
-  test("성과당 비용: 세션이 없고 미리보기 세션이 연 PR만 있으면 하나당 비용은 —이고, 세 언어 문구가 미리보기를 포함한다고 말한다", () => {
+  test("병합된 PR당 비용:세션이 없고 미리보기 세션이 연 PR만 있으면 하나당 비용은 —이고, 세 언어 문구가 미리보기를 포함한다고 말한다", () => {
     const previewOnly = {
       scope: "installation" as const,
       period: {
@@ -1907,7 +1197,7 @@ describe("OperationsHead", () => {
   test("주어진 탭만 링크로 그리고 지금 탭에 aria-current=page를 단다", () => {
     const { getAllByRole } = withPlatform(
       <OperationsHead
-        tabs={["overview", "limits"]}
+        tabs={["usage", "limits"]}
         current="limits"
         tabLink={(tab, label) => <a href={`/operations/${tab}`}>{label}</a>}
       />,
@@ -1918,17 +1208,17 @@ describe("OperationsHead", () => {
         a.getAttribute("aria-current"),
       ]),
     ).toEqual([
-      ["개요", null],
-      ["한도", "page"],
+      ["비용", null],
+      ["에이전트 예산", "page"],
     ]);
   });
 
   test("아직 없는 탭은 제자리에 비활성으로 두고, 포커스하면 이유를 말한다", async () => {
     const { getAllByRole, getByRole } = withPlatform(
       <OperationsHead
-        tabs={["overview", "usage", "tools", "limits"]}
-        soon={["usage", "tools"]}
-        current="overview"
+        tabs={["usage", "now", "tools", "limits"]}
+        soon={["now", "tools"]}
+        current="usage"
         tabLink={(tab, label) => <a href={`/operations/${tab}`}>{label}</a>}
       />,
     );
@@ -1939,21 +1229,21 @@ describe("OperationsHead", () => {
         a.getAttribute("aria-disabled"),
       ]),
     ).toEqual([
-      ["개요", "/operations/overview", null],
-      ["사용량", null, "true"],
+      ["비용", "/operations/usage", null],
+      ["지금 도는 것", null, "true"],
       ["도구 활동", null, "true"],
-      ["한도", "/operations/limits", null],
+      ["에이전트 예산", "/operations/limits", null],
     ]);
-    const usage = getByRole("link", { name: "사용량" });
-    expect(usage.tabIndex).toBe(0);
-    const reason = (usage.getAttribute("aria-describedby") ?? "")
+    const now = getByRole("link", { name: "지금 도는 것" });
+    expect(now.tabIndex).toBe(0);
+    const reason = (now.getAttribute("aria-describedby") ?? "")
       .split(" ")
       .map((id) => document.getElementById(id)?.textContent);
     expect(reason).toEqual(["아직 준비 중인 화면입니다."]);
     const user = await setupUser();
     await user.tab();
     await user.tab();
-    expect(document.activeElement === usage).toBe(true);
+    expect(document.activeElement === now).toBe(true);
     await waitFor(() =>
       expect(
         document.querySelector('[data-slot="popover-content"]')?.textContent,

@@ -227,6 +227,10 @@ describe("the acceptance and the part a surface has in it", () => {
           }
         );
       },
+      async directSourceEditedSince() {
+        calls.push("directSourceEditedSince");
+        return false;
+      },
       async takeInput(_tx, input) {
         calls.push("takeInput");
         handed.taken = input.from;

@@ -26,6 +26,7 @@ import {
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
+import { createMemoryStoreWith } from "./memory/memory-store.ts";
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
 import { readStartingRoutines } from "./routines/index.ts";
@@ -584,6 +585,14 @@ export const createPostgresApiConnectionRequests = (
     secretKey,
     participation: slackSessionPlaceParticipation,
   });
+
+/** The agents' memory, judging who reads a turn's answers by its Slack channels. */
+export const createPostgresMemoryStore = (
+  db: Database,
+  deletions: DeletionRecords,
+  merge?: Parameters<typeof createMemoryStoreWith>[3],
+) =>
+  createMemoryStoreWith(db, slackSessionPlaceParticipation, deletions, merge);
 
 /** The Slack channels a session's answers land in, to ask Slack about. */
 export const createPostgresSessionPlaceChannels =

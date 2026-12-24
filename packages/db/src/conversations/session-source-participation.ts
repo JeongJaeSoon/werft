@@ -2,6 +2,7 @@ import { sourceSetOf } from "@werft-ai/platform";
 import type { SessionSourceParticipation } from "../sessions/index.ts";
 import {
   directSourceDeletedAt,
+  directSourceEditedSince,
   firstTurnDeletedAt,
   lockedDeletedSource,
   servedTitle,
@@ -23,6 +24,7 @@ export const conversationSessionSourceParticipation: SessionSourceParticipation 
     servedTitle,
     sessionHoldsSource,
     lockedDeletedSource,
+    directSourceEditedSince,
     continuedSources(tx, sessionId) {
       return newTurnSources(tx, { sessionId, slackMessage: null });
     },
