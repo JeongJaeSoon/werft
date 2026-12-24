@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, lt, ne, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, lt, ne, or, sql } from "drizzle-orm";
 import {
   attemptReadsOnly,
   causeOfTurn,
@@ -18,12 +18,13 @@ const INTERJECTING_KINDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * When a person's, a Slack bot's or an API key's turn is the first on a
- * worker that may write, after one that ran a look-around run's turn, the
- * session stops reading only: one `look_around_interjected` line on its
- * stream and one `interject_look_around` receipt. Nothing for a turn of the
- * worker that only reads, which it does still, nor for any other: it is
- * written once. Under the session lock of the next-input that starts the turn.
+ * When a person's, a Slack bot's or an API key's turn is the first of theirs
+ * after a look-around run's turn on a worker that may write, the session has
+ * stopped reading only: one `look_around_interjected` line on its stream and
+ * one `interject_look_around` receipt, whatever the agent did on its own in
+ * between. Nothing for a turn of the worker that only reads, which it does
+ * still, nor for any other: it is written once for a look-around. Under the
+ * session lock of the next-input that starts the turn.
  */
 export async function recordLookAroundInterjected(
   tx: Database,
@@ -44,29 +45,38 @@ export async function recordLookAroundInterjected(
     .limit(1);
   if (session === undefined) return;
   const { agentId } = session;
-  const [before] = await tx
+  const earlier = and(
+    eq(turns.sessionId, sessionId),
+    lt(turns.sequence, turn.sequence),
+  );
+  // The last such turn before this one that a worker ran.
+  const [spoke] = await tx
     .select({ sequence: turns.sequence, attemptId: turns.attemptId })
     .from(turns)
     .where(
       and(
-        eq(turns.sessionId, sessionId),
-        ne(turns.status, "queued"),
-        lt(turns.sequence, turn.sequence),
+        earlier,
+        isNotNull(turns.attemptId),
+        inArray(turns.requesterKind, [...INTERJECTING_KINDS]),
       ),
     )
     .orderBy(sql`${turns.sequence} DESC`)
     .limit(1);
-  if (before === undefined) return;
-  // The last look-around turn of the worker that ran the turn before.
+  // The last look-around turn it did not settle: one after it, or one its own
+  // worker ran, which kept that worker reading only.
   const [looked] = await tx
     .select({ sequence: turns.sequence })
     .from(turns)
     .where(
       and(
-        eq(turns.sessionId, sessionId),
-        before.attemptId === null
-          ? eq(turns.sequence, before.sequence)
-          : eq(turns.attemptId, before.attemptId),
+        earlier,
+        ne(turns.status, "queued"),
+        spoke === undefined
+          ? undefined
+          : or(
+              gt(turns.sequence, spoke.sequence),
+              eq(turns.attemptId, sql`${spoke.attemptId}`),
+            ),
         turnCarriesRoutine(
           sql`${turns.sessionId}`,
           sql`${turns.sequence}`,
