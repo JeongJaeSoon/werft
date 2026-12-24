@@ -68,7 +68,8 @@ export type StoppedWait = {
   id: WaitId;
   sessionId: SessionId;
   sessionTitle: string | null;
-  agentId: AgentId;
+  /** Null, as its name, for an agent a session list would not name to them. */
+  agentId: AgentId | null;
   agentName: string | null;
   reason: WaitStopReason;
   /** Of a `same_failure` hold whose turns were refused the model. */

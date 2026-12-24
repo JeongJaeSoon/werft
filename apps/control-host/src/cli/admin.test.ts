@@ -2,7 +2,6 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { OperatorCloseResult } from "@werft-ai/db";
 import {
   createLogger,
   MemoryLogSink,
@@ -13,15 +12,11 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { withJobDatabase } from "../job-database.ts";
 import {
-  ADMIN_USAGE,
   auditLogger,
   auditSetupLinkIssued,
   bootstrapOwner,
-  closeSession,
   containerLogSink,
-  describeCloseSessionResult,
   parseBootstrapOwnerArgs,
-  parseCloseSessionArgs,
   parseSetPrimaryOwnerArgs,
   runAdmin,
   setPrimaryOwner,
@@ -282,142 +277,6 @@ describe("containerLogSink", () => {
   });
 });
 
-const SESSION = "0b6f3c1e-8d2a-4e5f-9a7b-1c2d3e4f5a6b";
-
-describe("parseCloseSessionArgs", () => {
-  test("takes the session id lowercased and the reason trimmed", () => {
-    expect(
-      parseCloseSessionArgs([
-        "close-session",
-        SESSION.toUpperCase(),
-        "--reason",
-        "  idle worker holds the node ",
-      ]),
-    ).toEqual({ sessionId: SESSION, reason: "idle worker holds the node" });
-  });
-
-  test.each([
-    [["close-session"]],
-    [["close-session", "not-a-uuid", "--reason", "r"]],
-    [["close-session", SESSION]],
-    [["close-session", SESSION, "--reason", "   "]],
-    [["close-session", SESSION, "--reason", "r", "extra"]],
-    [["close-session", SESSION, "--reason", "r", "--force"]],
-  ])("refuses %j with the usage", (argv) => {
-    expect(() => parseCloseSessionArgs(argv)).toThrow(ADMIN_USAGE);
-  });
-});
-
-describe("describeCloseSessionResult", () => {
-  const cases: [OperatorCloseResult, boolean, string][] = [
-    [
-      {
-        outcome: "accepted",
-        ownerId: "ws-1",
-        receiptId: "r-1",
-        receiptStatus: "accepted",
-        admissionState: "closing",
-      },
-      true,
-      `closing ${SESSION} owner=ws-1 receipt=r-1 receipt_status=accepted`,
-    ],
-    [
-      {
-        outcome: "accepted",
-        ownerId: "ws-1",
-        receiptId: "r-2",
-        receiptStatus: "succeeded",
-        admissionState: "closed",
-      },
-      true,
-      `closed ${SESSION} owner=ws-1 receipt=r-2 receipt_status=succeeded`,
-    ],
-    [{ outcome: "already_closed" }, true, `already_closed ${SESSION}`],
-    [
-      { outcome: "closing", receiptId: null },
-      true,
-      `closing ${SESSION} receipt=none`,
-    ],
-    [{ outcome: "not_found" }, false, `session ${SESSION} not found`],
-  ];
-  test.each(cases)("%j", (result, ok, line) => {
-    expect(describeCloseSessionResult(SESSION, result)).toEqual({ ok, line });
-  });
-
-  test.each([
-    [{ outcome: "recovery_required" }, "recovery close"],
-    [{ outcome: "checkpoint_unavailable" }, "grants.ts revoke"],
-    [{ outcome: "unsupported" }, "legacy pod binding"],
-    [{ outcome: "rejected", admissionState: "terminating" }, "is terminating"],
-  ] as [OperatorCloseResult, string][])(
-    "%j is a refusal that says what to do",
-    (result, says) => {
-      const described = describeCloseSessionResult(SESSION, result);
-      expect(described.ok).toBe(false);
-      expect(described.line).toContain(says);
-    },
-  );
-});
-
-describe("closeSession", () => {
-  const AT = new Date("2026-11-25T03:00:00.000Z");
-
-  test("audits an accepted close with who and when", async () => {
-    const sink = new MemoryLogSink();
-    const inputs: unknown[] = [];
-    const result = await closeSession(
-      { sessionId: SESSION, reason: "idle worker" },
-      {
-        close: async (input) => {
-          inputs.push(input);
-          return {
-            outcome: "accepted",
-            ownerId: "ws-1",
-            receiptId: "r-1",
-            receiptStatus: "accepted",
-            admissionState: "closing",
-          };
-        },
-        audit: createLogger({ sinks: [sink] }),
-        now: () => AT,
-      },
-    );
-    expect(result.outcome).toBe("accepted");
-    expect(inputs).toEqual([
-      { sessionId: SESSION, reason: "idle worker", now: AT },
-    ]);
-    expect(sink.records).toHaveLength(1);
-    expect(sink.records[0]).toMatchObject({
-      event: "session_close_requested",
-      session_id: SESSION,
-      fields: {
-        by: "operator_cli",
-        owner_id: "ws-1",
-        receipt_id: "r-1",
-        admission_state: "closing",
-        reason: "idle worker",
-        requested_at: "2026-11-25T03:00:00.000Z",
-      },
-    });
-  });
-
-  test.each([
-    [{ outcome: "already_closed" }],
-    [{ outcome: "not_found" }],
-    [{ outcome: "checkpoint_unavailable" }],
-  ] as [OperatorCloseResult][])(
-    "writes no audit line for %j",
-    async (outcome) => {
-      const sink = new MemoryLogSink();
-      await closeSession(
-        { sessionId: SESSION, reason: "r" },
-        { close: async () => outcome, audit: createLogger({ sinks: [sink] }) },
-      );
-      expect(sink.records).toHaveLength(0);
-    },
-  );
-});
-
 describe("set-primary-owner", () => {
   test("takes one email address and nothing else", () => {
     expect(
@@ -486,28 +345,18 @@ describe("runAdmin set-primary-owner", () => {
 
 describe("runAdmin over a database that fails the query", () => {
   test("prints the failed statement on stderr, never a parameter's value", async () => {
-    // Each command fails at the query that carries the planted value: the
-    // session's lookup by id, the setup link's insert with its email.
+    // It fails at the query that carries the planted value: the setup link's
+    // insert with its email.
     const client = await migratedPGlite();
-    await client.exec(`
-      ALTER TABLE sessions RENAME COLUMN admission_state TO admission_gone;
-      ALTER TABLE setup_links RENAME COLUMN email TO email_gone;
-    `);
+    await client.exec(
+      "ALTER TABLE setup_links RENAME COLUMN email TO email_gone",
+    );
     const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
       work({ db: drizzle(client) as never, pool: undefined as never });
-    const sessionId = crypto.randomUUID();
     const planted = `planted-${crypto.randomUUID()}`;
     const { dir, cleanup } = await scratch();
     const stderr = spyOn(console, "error").mockImplementation(() => {});
     try {
-      const env = { DATABASE_URL: "unused" };
-      expect(
-        await runAdmin(
-          ["close-session", sessionId, "--reason", "spam"],
-          env,
-          withDatabase,
-        ),
-      ).toBe(1);
       expect(
         await runAdmin(
           [
@@ -517,17 +366,16 @@ describe("runAdmin over a database that fails the query", () => {
             "--out",
             join(dir, "setup-link"),
           ],
-          env,
+          { DATABASE_URL: "unused" },
           withDatabase,
         ),
       ).toBe(1);
       const printed = stderr.mock.calls
         .map((call) => call.map(String).join(" "))
         .join("\n");
-      expect(printed).not.toContain(sessionId);
       expect(printed).not.toContain(planted);
-      expect(printed.match(/^Failed query: /gm)).toHaveLength(2);
-      expect(printed.split(`\nparams: ${PARAMS_WITHHELD}`)).toHaveLength(3);
+      expect(printed.match(/^Failed query: /gm)).toHaveLength(1);
+      expect(printed.split(`\nparams: ${PARAMS_WITHHELD}`)).toHaveLength(2);
     } finally {
       stderr.mockRestore();
       await client.close();

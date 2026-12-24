@@ -98,6 +98,8 @@ export interface UsageCostTableMessages {
   readonly costShare: (name: string) => string;
   /** The row of sessions without an agent. */
   readonly noAgent: string;
+  /** The row of every agent the viewer is not told of. */
+  readonly hiddenAgent: string;
   /** The row of cost no metered call explains. */
   readonly noModel: string;
   readonly emptyAgent: string;
@@ -270,6 +272,8 @@ export interface ToolCallsMessages {
     readonly unknown: string;
   };
   readonly none: string;
+  /** In place of the name of an agent the viewer is not told of. */
+  readonly hiddenAgent: string;
   readonly empty: string;
   /** No call to show when only the failed ones were asked for. */
   readonly noFailed: string;
@@ -487,6 +491,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         note: "볼 수 없는 세션의 호출도 합계에 들어 있습니다.",
         outcome: { ok: "완료", failed: "실패", unknown: "결과 모름" },
         none: "—",
+        hiddenAgent: "볼 수 없는 에이전트",
         empty: "이 기간에 볼 수 있는 호출이 없습니다.",
         noFailed: "이 기간에 볼 수 있는 실패한 호출이 없습니다.",
       },
@@ -559,6 +564,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cost: "비용",
         costShare: (name) => `${name} 비용 비율`,
         noAgent: "에이전트 없음",
+        hiddenAgent: "볼 수 없는 에이전트",
         noModel: "호출 기록이 없는 비용",
         emptyAgent: "이 기간에 비용을 쓴 에이전트가 없습니다.",
         emptyModel: "이 기간에 비용을 쓴 모델이 없습니다.",
@@ -679,6 +685,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         note: "閲覧できないセッションの呼び出しも合計に含まれます。",
         outcome: { ok: "完了", failed: "失敗", unknown: "結果不明" },
         none: "—",
+        hiddenAgent: "表示できないエージェント",
         empty: "この期間に閲覧できる呼び出しはありません。",
         noFailed: "この期間に閲覧できる失敗した呼び出しはありません。",
       },
@@ -751,6 +758,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cost: "コスト",
         costShare: (name) => `${name} のコスト比率`,
         noAgent: "エージェントなし",
+        hiddenAgent: "表示できないエージェント",
         noModel: "呼び出し記録のないコスト",
         emptyAgent: "この期間にコストを使ったエージェントはありません。",
         emptyModel: "この期間にコストを使ったモデルはありません。",
@@ -875,6 +883,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         note: "The totals also include the calls of sessions you can't see.",
         outcome: { ok: "Done", failed: "Failed", unknown: "Unknown" },
         none: "—",
+        hiddenAgent: "Agent you can't view",
         empty: "No calls you can see in this period.",
         noFailed: "No failed calls you can see in this period.",
       },
@@ -947,6 +956,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cost: "Cost",
         costShare: (name) => `${name} share of cost`,
         noAgent: "No agent",
+        hiddenAgent: "Agent you can't view",
         noModel: "Cost without metered calls",
         emptyAgent: "No agent spent anything in this period.",
         emptyModel: "No model was billed in this period.",

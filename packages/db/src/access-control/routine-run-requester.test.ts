@@ -528,6 +528,7 @@ describe("a turn a routine's run writes", () => {
             createdByApiKeyId: null,
             agentReleaseId: s.releaseId,
           },
+          true,
         ),
       );
 

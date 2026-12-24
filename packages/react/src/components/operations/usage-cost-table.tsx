@@ -227,7 +227,12 @@ export function UsageCostTable({
         </GridTableColumnHeader>
       </GridTableHeader>
       {shown.map((row, i) => {
-        const name = row === null ? "" : (row.label ?? unnamed);
+        const name =
+          row === null
+            ? ""
+            : row.agent_hidden
+              ? messages.hiddenAgent
+              : (row.label ?? unnamed);
         // Sessions of unknown price alone have no amount, unless the row's
         // conversations do.
         const known = row !== null && (row.cost_usd !== null || spent(row) > 0);
@@ -251,7 +256,10 @@ export function UsageCostTable({
               ? judgmentLink(row.key, judgmentText)
               : judgmentText;
         return (
-          <GridTableRow key={row ? (row.key ?? "") : i} {...ROW_SLOT}>
+          <GridTableRow
+            key={row ? (row.key ?? (row.agent_hidden ? "hidden" : "")) : i}
+            {...ROW_SLOT}
+          >
             <GridTableCell lines className="gap-1">
               {/* The whole name, wrapped anywhere: the cell truncates only
                     the lines after it. */}

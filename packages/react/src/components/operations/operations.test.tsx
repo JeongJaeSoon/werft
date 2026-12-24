@@ -446,6 +446,29 @@ describe("ToolCalls loading", () => {
 });
 
 describe("ToolCalls", () => {
+  test("a call of an agent the viewer is not told of says so, and one without an agent names none", () => {
+    const call = {
+      occurred_at: "2026-10-24T12:39:10Z",
+      agent: null,
+      title: "릴리스 노트 초안",
+      duration_ms: null,
+      outcome: "ok",
+    } as const;
+    const { getAllByRole } = withPlatform(
+      <ToolCalls
+        calls={[
+          { ...call, session_id: "ses_05", agent_hidden: true },
+          { ...call, session_id: "ses_06" },
+        ]}
+      />,
+    );
+    expect(
+      getAllByRole("listitem").map((item) =>
+        item.textContent?.includes("볼 수 없는 에이전트 · "),
+      ),
+    ).toEqual([true, false]);
+  });
+
   test("세션마다 링크가 있고, 결과 모름은 성공으로 그리지 않는다", () => {
     const { getAllByRole, queryAllByRole } = withPlatform(
       <ToolCalls

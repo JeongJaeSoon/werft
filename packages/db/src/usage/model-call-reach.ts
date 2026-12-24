@@ -91,7 +91,7 @@ export async function visibleOf(
     db,
     sql`SELECT ${sessions.id} AS place FROM ${sessions}
       WHERE ${sessions.id} = ANY(${listed(places.map((of) => of.session))})
-        AND ${sessionVisibleTo(db, viewer, true)} AND NOT ${sessionCleanedUp(sessions.id)}
+        AND ${sessionVisibleTo(db, viewer, "view_session", true)} AND NOT ${sessionCleanedUp(sessions.id)}
       UNION ALL
       SELECT place FROM unnest(${listed(places.map((of) => of.conversation))}) place
       WHERE ${conversationVisibleTo(viewer, sql`place`)}`,

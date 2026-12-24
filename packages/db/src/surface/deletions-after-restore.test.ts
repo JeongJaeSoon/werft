@@ -10,10 +10,10 @@ import { storePendingRecords } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresSessionPurge } from "../sessions/cleanup-purge.ts";
+import { removeAllRecordsRecorded } from "../testing/conversation-records.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
-import { deleteConversationRecords } from "./conversation-records.ts";
 import { slackSessionCloseParticipation } from "./session-close-participation.ts";
 import { slackSessionPurgeParticipation } from "./session-purge-participation.ts";
 import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
@@ -194,11 +194,10 @@ describe("what was deleted since the backup a database is restored from", () => 
     });
 
   const deleteRecords = (db: Database, bucket: Bucket) =>
-    deleteConversationRecords(
-      db,
-      { conversationId: CONVERSATION, by: ADMIN },
-      bucket.store,
-    );
+    removeAllRecordsRecorded(db, bucket.store, {
+      id: CONVERSATION,
+      workspaceId: WORKSPACE,
+    });
 
   /** One pass of the delete booked when the app was removed. */
   const uninstallPass = (
@@ -558,16 +557,6 @@ describe("what was deleted since the backup a database is restored from", () => 
     expect(
       (await client.query("SELECT DISTINCT state FROM session_cleanups")).rows,
     ).toEqual([{ state: "deleted" }]);
-
-    await expect(deleteRecords(db, bucket)).rejects.toThrow(
-      "Nothing is deleted yet",
-    );
-    expect(
-      await one(
-        client,
-        "SELECT count(*)::int AS value FROM receipts WHERE operation = 'delete_conversation_records'",
-      ),
-    ).toBe(0);
 
     const other = { ...KEY, appId: "A0OTHER" };
     await registerSlackInstallation(db, other);

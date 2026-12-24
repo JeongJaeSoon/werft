@@ -134,8 +134,8 @@ describe("a private agent's usage", () => {
   });
 
   // What turns a routine on, in the console and from a draft card's [Start].
-  test("a person who may use the agent but is not on its managing team starts nothing on a channel binding", async () => {
-    const onBinding: AuthorizationRequest = {
+  test("a person who may use the agent but is not on its managing team starts work on a channel binding, not a routine", async () => {
+    const start: AuthorizationRequest = {
       ...starting(),
       resource: {
         kind: "surface_binding",
@@ -143,12 +143,19 @@ describe("a private agent's usage", () => {
         owner_scope: web.ownerId,
       },
     };
+    const onBinding: AuthorizationRequest = {
+      ...start,
+      resource: { ...start.resource, channel_change: true },
+    };
     const basis: UsageDecision = {
       allowed: true,
       basis: "public",
       teamId: null,
     };
     const outside = authority(basis, { isInside: async () => false });
+    expect(await policyOf(outside.agents).authorize(start)).toMatchObject({
+      outcome: "allow",
+    });
     expect(await policyOf(outside.agents).authorize(onBinding)).toMatchObject({
       outcome: "deny",
       reason_code: "role",

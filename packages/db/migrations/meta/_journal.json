@@ -3785,8 +3785,15 @@
     {
       "idx": 715,
       "version": "7",
-      "when": 1798124906879,
-      "tag": "0715_model_call_days",
+      "when": 1798126756974,
+      "tag": "0715_stop_own_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 716,
+      "version": "7",
+      "when": 1798137583957,
+      "tag": "0716_model_call_days",
       "breakpoints": true
     }
   ]

@@ -54,6 +54,7 @@ import {
   type Database,
   dropUnopenedSessionLink,
   endShadowDays,
+  endSourceDeletedSession,
   getSlackAppSettings,
   lookAroundRead,
   newSessionGitHubReaders,
@@ -109,7 +110,7 @@ import {
   createMentionConversationTurns,
   createUnsolicitedConversationTurns,
   createWebInputConversationTurns,
-  OPERATOR_TURN_TAKE_MS,
+  TURN_TAKE_MS,
 } from "../api/conversation-runtime.ts";
 import { extensionDepsFor } from "../api/extension-deps.ts";
 import { eventNeutralizer } from "../api/neutral-fields.ts";
@@ -557,14 +558,15 @@ function slackSessionServices(deps: {
       logger,
     });
   const agentStore = createPostgresAgentStore(db);
+  const controls = createPostgresSessionControl(db, {
+    connect: () => deps.pool.connect(),
+    logger,
+  });
   const sessions = createSessionService({
     originWording: slackOriginWording,
     authorization,
     inputs: createPostgresSessionUnitOfWork(db),
-    controls: createPostgresSessionControl(db, {
-      connect: () => deps.pool.connect(),
-      logger,
-    }),
+    controls,
     reader: createPostgresSessionReader(db, {
       logger,
       neutralize: eventNeutralizer(logger),
@@ -591,6 +593,7 @@ function slackSessionServices(deps: {
   });
   return {
     authorization,
+    controls,
     sessions,
     channelMembers,
     guestPauses,
@@ -816,7 +819,7 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { authorization, sessions, channelMembers } =
+  const { authorization, controls, sessions, channelMembers } =
     slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
   const threads = createThreadSessionRouter({
@@ -903,6 +906,8 @@ export function slackRoutineRuns(deps: {
       logger,
     }),
     sessions,
+    endSourceDeletedSession: (sessionId) =>
+      endSourceDeletedSession(db, controls, sessionId),
     logger,
   };
   return (options: { limit: number; deadline: number }) =>
@@ -1017,7 +1022,7 @@ export function slackMentionTurnEndings(deps: {
         turn,
         status,
       ),
-    takeMs: OPERATOR_TURN_TAKE_MS,
+    takeMs: TURN_TAKE_MS,
     claimMs: deps.claimMs,
     limit: deps.limit,
     deadline: deps.deadline,

@@ -59,7 +59,7 @@ function filterSessions(
     // NULL, and that session is out of view too.
     unseen
       ? sql`(${sessionVisibleTo(db, viewer)}) IS NOT TRUE`
-      : sessionVisibleTo(db, viewer, ofThousands),
+      : sessionVisibleTo(db, viewer, "view_session", ofThousands),
     statuses === undefined
       ? undefined
       : or(
@@ -87,18 +87,8 @@ function filterSessions(
             .where(
               and(
                 eq(agentReleases.agentId, query.agent_id),
-                // An agent the viewer may not use, or is outside, filters
-                // like one that is not there, save one the holding team
-                // holds, named on its sessions.
-                agentNamedInSession(
-                  db,
-                  agents.workspaceId,
-                  {
-                    userId: viewer.userId,
-                    keyAgentId: viewer.keyAgentId ?? null,
-                  },
-                  agents.id,
-                ),
+                // One not named to the viewer filters like one not there.
+                agentNamedInSession(db, agents.workspaceId, viewer, agents.id),
               ),
             ),
         ),

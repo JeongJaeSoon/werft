@@ -190,31 +190,6 @@ export function createConversationRuntimeEnrollment(deps: {
         audit: input.audit,
       });
     },
-
-    /**
-     * An operator inside the API's container takes a token back. No one is
-     * signed in there, so the record is this log line and names who ran it.
-     */
-    async revokeByOperator(input: {
-      id: string;
-      operator: { user: string; host: string };
-    }): Promise<ConversationRuntimeRevocation | null> {
-      const revoked = await deps.tokens.revoke({
-        id: input.id,
-        reason: "operator",
-        now: now(),
-      });
-      if (revoked !== null) {
-        deps.logger.warn("conversation_runtime.revoked_by_operator", {
-          runtime_token_id: revoked.token.id,
-          seat: revoked.token.seat,
-          operator_user: input.operator.user,
-          operator_host: input.operator.host,
-          ended_turn_ids: revoked.endedTurnIds,
-        });
-      }
-      return revoked;
-    },
   };
 }
 

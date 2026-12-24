@@ -261,6 +261,10 @@ export const USAGE_SUMMARY_TOTALS_SCOPE_VALUES = [
   "agent",
 ] as const;
 
+// On a row by agent: every agent GET /v1/sessions does not name to the
+// caller, summed, its id and name null. Absent on any other row.
+const agentHiddenSchema = z.literal(true).optional();
+
 /**
  * The longest period a series or breakdown answers, a leap year of day
  * buckets: each reads every session of the period.
@@ -280,8 +284,14 @@ export const USAGE_SERIES_TOP_DEFAULT = 4;
 export const USAGE_SERIES_TOP_MAX = 10;
 // What a series top key is: `none` the null key (no agent, no person, no
 // team, or by model the cost from before proxy metering), `deleted` an
-// agent deleted since, `key` any other.
-export const USAGE_SERIES_TOP_KIND_VALUES = ["key", "none", "deleted"] as const;
+// agent deleted since, `hidden` every agent the caller is not named, summed
+// (its key and label null too), `key` any other.
+export const USAGE_SERIES_TOP_KIND_VALUES = [
+  "key",
+  "none",
+  "deleted",
+  "hidden",
+] as const;
 export type UsageSeriesTopKind = (typeof USAGE_SERIES_TOP_KIND_VALUES)[number];
 
 const usagePeopleFiguresSchema = z
@@ -491,7 +501,8 @@ export const USAGE_TOOL_CALL_OUTCOME_VALUES = [
  * every session's, on every UTC date the period touches, zeros included, and
  * is the same whatever `outcome` asks for. `per_hour` is the same per UTC
  * hour, for a period of a day at most.
- * `title` is null for an untitled session, `agent` for one made without one.
+ * `title` is null for an untitled session, `agent` for one made without one
+ * or, with `agent_hidden`, by one not named to the caller.
  */
 export const usageToolCallsResponseSchema = z
   .object({
@@ -502,6 +513,7 @@ export const usageToolCallsResponseSchema = z
             session_id: sessionIdSchema,
             title: z.string().nullable(),
             agent: z.string().nullable(),
+            agent_hidden: agentHiddenSchema,
             occurred_at: timestampSchema,
             duration_ms: countSchema.nullable(),
             outcome: z.enum(USAGE_TOOL_CALL_OUTCOME_VALUES),
@@ -575,6 +587,7 @@ export const usageSummaryResponseSchema = z
           .object({
             id: z.string().nullable(),
             name: z.string().nullable(),
+            agent_hidden: agentHiddenSchema,
             session_count: countSchema,
             run_seconds: countSchema,
             cost_usd: costUsdSchema,
@@ -634,7 +647,11 @@ export const usageOutcomesResponseSchema = usageOutcomeFiguresSchema
     groups: z
       .array(
         usageOutcomeFiguresSchema
-          .extend({ id: z.string().nullable(), name: z.string().nullable() })
+          .extend({
+            id: z.string().nullable(),
+            name: z.string().nullable(),
+            agent_hidden: agentHiddenSchema,
+          })
           .strict(),
       )
       .optional(),
@@ -716,12 +733,13 @@ export const usageAchievementsResponseSchema = z
         .strict(),
     ),
     // Every agent with a session in the period; `id` and `name` are null for
-    // the sessions without one.
+    // the sessions without one and on the `agent_hidden` row.
     by_agent: z.array(
       z
         .object({
           id: agentIdSchema.nullable(),
           name: z.string().nullable(),
+          agent_hidden: agentHiddenSchema,
           session_count: countSchema,
           cost_usd: costUsdSchema,
           achievement_count: countSchema,
@@ -748,6 +766,7 @@ export const usageAchievementsResponseSchema = z
             type_name: z.string(),
             agent_id: agentIdSchema.nullable(),
             agent_name: z.string().nullable(),
+            agent_hidden: agentHiddenSchema,
             session_cost_usd: costUsdSchema,
             session_achievement_count: countSchema,
             // A pull request row's merge, as its outcome recorded it; null
@@ -912,8 +931,9 @@ const usageBreakdownFiguresSchema = z
  * the rows' `session_count` may add up to more than the totals'; a session's
  * cost no metered call explains (sessions from before proxy metering) is the
  * row whose `key` is null. `key` and `label` are null on the row for sessions
- * without an agent or with that unexplained cost. `totals` is the summary of
- * the same period: `session_count`, `token_count` and `cost_usd` equal it.
+ * without an agent or with that unexplained cost, and on the one row that sums
+ * the agents not named to the caller (`agent_hidden`). `totals` is the summary
+ * of the same period: `session_count`, `token_count` and `cost_usd` equal it.
  * `by=user` and `by=team` count each session once as `by=agent` does.
  * Not with `by=model`: each row and the totals carry `conversation`, the
  * key's conversation calls apart from its sessions (`cost_usd` stays the
@@ -934,6 +954,7 @@ export const usageBreakdownResponseSchema = z
           key: z.string().nullable(),
           // The agent's name; for a model, the model again.
           label: z.string().nullable(),
+          agent_hidden: agentHiddenSchema,
           cost_usd: costUsdSchema.nullable(),
           conversation: usageConversationCostSchema.optional(),
         })

@@ -1,13 +1,28 @@
 import type { M1Place } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import { madeBy } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
+export async function deleteInstallEngagements(
+  tx: Database,
+  install: { workspace_id: string; team_id: string },
+  agents: SQL,
+  upTo?: string,
+) {
+  return rowsOf(
+    await tx.execute(sql`
+      DELETE FROM conversation_engagements
+      WHERE workspace_id = ${install.workspace_id}::uuid AND team_id = ${install.team_id}
+        AND agent_id IN ${agents} ${madeBy("created_at", upTo)}
+      RETURNING ts`),
+  ).length;
+}
+
 export async function deleteChannelEngagements(
   tx: Database,
   place: M1Place,
-  upTo?: string,
+  upTo: string,
 ) {
   return rowsOf<{ ts: string }>(
     await tx.execute(sql`

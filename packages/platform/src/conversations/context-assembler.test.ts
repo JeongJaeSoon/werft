@@ -104,7 +104,7 @@ describe("readableScopes", () => {
   });
 });
 
-describe("assembleContext (G1)", () => {
+describe("assembleContext", () => {
   test("drops a fragment of another scope the source returned", async () => {
     const conversation: ConversationKey = {
       kind: "channel",
@@ -612,7 +612,7 @@ describe("fitContext", () => {
     expect(leftOut).toBeGreaterThan(0);
   });
 
-  test("assembleCallContext still drops another scope's fragment (G1)", async () => {
+  test("assembleCallContext still drops another scope's fragment", async () => {
     const other = {
       ...buffered(8, "other channel"),
       scope: scopeKeyOf({

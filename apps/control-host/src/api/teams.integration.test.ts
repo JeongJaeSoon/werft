@@ -52,7 +52,7 @@ const catalog: SessionCatalog = { connections: {}, repositories: {} };
 
 const card = REVIEWER_CARD;
 
-// Design 4.7 and scenario b over HTTP: an owner puts a member in a team,
+// An owner puts a member in a team over HTTP,
 // names the team an agent's admin, and the member's hold on the agent
 // follows the team from one request to the next.
 integration("teams as agent admins over HTTP on PostgreSQL", () => {

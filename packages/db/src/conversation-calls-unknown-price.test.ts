@@ -50,6 +50,7 @@ import {
 } from "./schema.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { makeFixtureRelease } from "./testing/spec-pins.ts";
+import { issueTurnPermit } from "./testing/turn-permit.ts";
 
 let client: PGlite;
 let db: Database;
@@ -853,16 +854,14 @@ describe("a conversation turn's calls and a model of unknown price", () => {
     });
     const turnId = conversationTurnIdSchema.parse(randomUUID());
     const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomUUID()}`;
-    const permit = await store().issueTurnPermitAtomic({
+    const permit = await issueTurnPermit(db, {
       turnId,
       tokenHash: hashConversationCallToken(token),
       workspaceId: WORKSPACE,
       agentId,
       conversationId,
       topicId,
-      requester: { kind: "operator", id: "ops@host" },
       releaseId,
-      root: { kind: "key", keyKind: "operator", createdByUserId: null },
       connectionId: "conn-messages",
       path: "/v1/messages",
       model,

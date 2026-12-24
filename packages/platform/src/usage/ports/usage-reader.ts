@@ -70,8 +70,20 @@ export type UsageNarrow = {
  */
 export type UsageSummaryFilter = (
   | { kind: "installation" }
-  | { kind: "user"; ownerId: string; userId: string }
+  | {
+      kind: "user";
+      ownerId: string;
+      userId: string;
+      /**
+       * `UsageReader.agentsHiddenFrom` the person: read by agent, these are
+       * one row under HIDDEN_AGENT_ID with no name.
+       */
+      hiddenAgentIds?: readonly string[];
+    }
 ) & { narrow?: UsageNarrow };
+
+/** The id no agent has, under which a read by agent puts the hidden ones. */
+export const HIDDEN_AGENT_ID = "00000000-0000-0000-0000-000000000000";
 
 export type UsageTotalsFilter =
   | UsageSummaryFilter
@@ -466,6 +478,8 @@ export type UsageToolCallRecord = {
   sessionId: string;
   title: string | null;
   agent: string | null;
+  /** The session runs an agent the viewer is not told of; `agent` is null. */
+  agentHidden: boolean;
   occurredAt: Date;
   durationMs: number | null;
   outcome: "ok" | "failed" | "unknown";
@@ -498,6 +512,11 @@ export interface UsageReader extends LimitsReader {
     agentIds: readonly string[],
     since: Date,
   ): Promise<ReadonlyMap<string, number>>;
+  /** The owner's agents a session list would not name to the viewer. */
+  agentsHiddenFrom(
+    ownerId: string,
+    viewer: SessionViewer,
+  ): Promise<readonly string[]>;
   /** null when the session is not visible to the owner. */
   sessionUsage(
     ownerId: string,

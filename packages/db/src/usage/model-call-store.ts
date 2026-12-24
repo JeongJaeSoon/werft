@@ -10,8 +10,8 @@ import type {
   ModelCallSort,
   ModelCallStore,
 } from "@werft-ai/platform";
-import { and, eq, inArray, not, type SQL, sql } from "drizzle-orm";
-import { agentNamedInSession, insideAgent } from "../access-control/index.ts";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { agentsHiddenFrom, insideAgent } from "../access-control/index.ts";
 import { servedTitle } from "../conversations/index.ts";
 import { decodeModelCallCursor, encodeModelCallCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
@@ -284,22 +284,8 @@ export function createPostgresModelCallStore(
       return row === undefined ? null : new Date(row.at);
     },
 
-    async agentsHiddenFrom(workspaceId, viewer) {
-      const who = {
-        userId: viewer.userId,
-        keyAgentId: viewer.keyAgentId ?? null,
-      };
-      const rows = await db
-        .select({ id: agents.id })
-        .from(agents)
-        .where(
-          and(
-            eq(agents.workspaceId, workspaceId),
-            not(agentNamedInSession(db, workspaceId, who, agents.id)),
-          ),
-        );
-      return rows.map(({ id }) => id);
-    },
+    agentsHiddenFrom: (workspaceId, viewer) =>
+      agentsHiddenFrom(db, workspaceId, viewer),
 
     async agentsInside(workspaceId, userId) {
       const rows = await db

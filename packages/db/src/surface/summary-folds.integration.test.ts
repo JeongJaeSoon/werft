@@ -77,7 +77,7 @@ const USED: ProviderUsage = {
   estimated: false,
 };
 
-integration("channel summary folds (a1/J10)", () => {
+integration("channel summary folds", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: Database;

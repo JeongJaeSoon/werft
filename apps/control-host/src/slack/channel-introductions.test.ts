@@ -6,7 +6,7 @@ import type {
   ConversationTurnId,
 } from "@werft-ai/contracts";
 import type { DueChannelIntroduction } from "@werft-ai/platform";
-import { OPERATOR_TURN_TAKE_MS } from "../api/conversation-runtime.ts";
+import { TURN_TAKE_MS } from "../api/conversation-runtime.ts";
 import {
   TEST_CONNECTION_ID,
   TEST_MODEL,
@@ -148,7 +148,7 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
     });
     // Bun's toMatchObject takes any two dates as equal.
     const by = queued?.how as { takeBy: Date; leaseBy: Date };
-    expect(by.takeBy.getTime()).toBe(NOW.getTime() + OPERATOR_TURN_TAKE_MS);
+    expect(by.takeBy.getTime()).toBe(NOW.getTime() + TURN_TAKE_MS);
     expect(by.leaseBy.getTime()).toBe(
       new Date("2026-12-19T01:00:00.000Z").getTime(),
     );

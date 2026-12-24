@@ -168,7 +168,7 @@ describe("비용 추이 카드", () => {
     ).toContain("나머지");
   });
 
-  test("이름 없는 몫과 지워진 에이전트는 회색 나머지와 섞이지 않고 제 색과 이름을 받는다", () => {
+  test("이름 없는 몫과 지워진 에이전트, 볼 수 없는 에이전트는 회색 나머지와 섞이지 않고 제 색과 이름을 받는다", () => {
     withPlatform(
       <UsageCostTrend
         series={response(
@@ -176,8 +176,9 @@ describe("비용 추이 카드", () => {
             name("k0", "triage-bot"),
             { key: "k1", label: null, kind: "deleted", cost_usd: "0" },
             { key: null, label: null, kind: "none", cost_usd: "0" },
+            { key: null, label: null, kind: "hidden", cost_usd: "0" },
           ],
-          [bucket("2026-10-24", ["4", "3", "2"], "1")],
+          [bucket("2026-10-24", ["4", "3", "2", "1"], "1")],
         )}
         split="agent"
         restCount={2}
@@ -187,13 +188,19 @@ describe("비용 추이 카드", () => {
     const legend = document.querySelector('[data-slot="bar-chart-legend"]');
     expect(
       [...(legend?.children ?? [])].map((item) => item.textContent),
-    ).toEqual(["triage-bot", "지워진 에이전트", "이름 없음", "나머지 2개"]);
+    ).toEqual([
+      "triage-bot",
+      "지워진 에이전트",
+      "이름 없음",
+      "볼 수 없는 에이전트",
+      "나머지 2개",
+    ]);
     const stack = document.querySelector('[data-slot="bar-chart-stack"]');
     expect(
       [...(stack?.children ?? [])].map((part) =>
         part.getAttribute("data-series"),
       ),
-    ).toEqual(["1", "2", "3", "rest"]);
+    ).toEqual(["1", "2", "3", "4", "rest"]);
   });
 
   test("보고 안 된 날은 조각 수와 무관하게 그 날 막대 전체에 빗금 한 겹을 덮고 조각 색은 그대로다", () => {

@@ -105,10 +105,7 @@ const ROWS: [path: string, accepted: string][] = [
   [".github/scripts/unit-part.ts", ""],
   ["docs/api/index.html", "site"],
   // What a main push also runs the kind jobs for; a pull request does not.
-  [
-    ".github/workflows/images.yml",
-    "ci_core site helm ui_pack compose_scenes web otel publish",
-  ],
+  [".github/workflows/images.yml", "publish"],
   [".github/scripts/chart-package.ts", "helm publish"],
   [".github/scripts/chart-push.sh", "helm publish"],
   [".github/scripts/image-promote.sh", "publish"],
@@ -116,6 +113,7 @@ const ROWS: [path: string, accepted: string][] = [
   ["scripts/k8s-api.sh", "publish"],
   ["scripts/lib/seed-credentials.sh", "publish"],
   ["scripts/image-prune.sh", "publish"],
+  ["scripts/server-commands.txt", "publish"],
   ["scripts/fetch-pinned.ts", "helm publish"],
   ["package.json", "ci_core site helm ui_pack compose_scenes web otel publish"],
   [
@@ -149,11 +147,10 @@ const ROWS: [path: string, accepted: string][] = [
   ["tests/e2e/owner-cookie.ts", "publish"],
   ["tests/e2e/client.ts", "compose_scenes otel publish"],
   ["tests/fixtures/settings/fake-model.json", "publish"],
+  // The conditional jobs are ci.yml's: no other workflow's file reaches them.
+  [".github/workflows/pages.yml", ""],
+  [".github/workflows/k8s-upgrade.yml", ""],
   // Root files other than prose and directories no list knows: everything.
-  [
-    ".github/workflows/pages.yml",
-    "ci_core site helm ui_pack compose_scenes web otel",
-  ],
   ["biome.json", "ci_core site helm ui_pack compose_scenes web otel"],
   ["compose.yaml", "ci_core site helm ui_pack compose_scenes web otel"],
   ["LICENSE", "ci_core site helm ui_pack compose_scenes web otel"],

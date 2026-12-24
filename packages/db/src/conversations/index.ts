@@ -35,11 +35,11 @@ export {
   conversationChannelOf,
   conversationKindOf,
   createPostgresConversationStore,
-  markConversationRecordsDeleted,
   markConversationRecordsDeletedAgain,
 } from "./conversation-store.ts";
 export { listedTurns } from "./conversation-turn-list.ts";
 export {
+  clearInstallTurnInputs,
   conversationRuntimeReport,
   countedTries,
   dropUnansweredInputsOf,
@@ -60,6 +60,7 @@ export {
 } from "./conversation-turn-queue.ts";
 export {
   countTaskOpenFailure,
+  deleteRoutineTurnsOverBy,
   deleteRuntimeTurns,
   insertOwnTurn,
   lockedTurnReadDeleted,
@@ -84,7 +85,11 @@ export {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
-export { deleteChannelEngagements, postEngaged } from "./engagements.ts";
+export {
+  deleteChannelEngagements,
+  deleteInstallEngagements,
+  postEngaged,
+} from "./engagements.ts";
 export {
   dropFollowUpsOfAgent,
   dropFollowUpsOfSource,
@@ -109,6 +114,7 @@ export {
 } from "./judgment-buffer.ts";
 export {
   liveHome,
+  lookAroundSources,
   lookedAtChannels,
   offered,
   watchedOtherChannels,

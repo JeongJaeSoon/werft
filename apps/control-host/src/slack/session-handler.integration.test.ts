@@ -103,12 +103,14 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import { removeAllRecords } from "@werft-ai/db/testing/conversation-records";
 import { emptyAdminTeam } from "@werft-ai/db/testing/empty-admin-team";
 import {
   confirmExecutionGone,
   launchSession,
 } from "@werft-ai/db/testing/launches";
 import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
+import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -667,6 +669,17 @@ const sessionsOf = (fixture: Fixture) =>
     .from(sessions)
     .where(eq(sessions.workspaceId, fixture.workspaceId))
     .orderBy(asc(sessions.createdAt));
+
+/** Narrows who may use the agent to its managing team and admins. */
+async function usedByItsTeam({ agentId, workspaceId }: Fixture) {
+  await db
+    .insert(schema.agentUsage)
+    .values({ agentId, workspaceId, scope: "private" })
+    .onConflictDoUpdate({
+      target: schema.agentUsage.agentId,
+      set: { scope: "private" },
+    });
+}
 
 /**
  * Leaves the agent with no admin row at all, the way deleting its last admin
@@ -3712,7 +3725,7 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
         workspaceId: fixture.workspaceId,
         agentId: fixture.agentId,
         rollout: "off",
-        by: "operator_cli",
+        by: { userId: fixture.ownerId },
       }),
     ).toEqual({
       outcome: "changed",
@@ -9516,16 +9529,14 @@ describe.each(ENGINES)(
       for (const topicId of [row.topicId]) {
         const turnId = conversationTurnIdSchema.parse(randomUUID());
         const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomUUID()}`;
-        const issued = await calls.issueTurnPermitAtomic({
+        const issued = await issueTurnPermit(db as never, {
           turnId,
           tokenHash: hashConversationCallToken(token),
           workspaceId: row.workspaceId,
           agentId: row.agentId,
           conversationId: row.conversationId,
           topicId,
-          requester: { kind: "operator", id: "ops@host" },
           releaseId: null,
-          root: { kind: "key", keyKind: "operator", createdByUserId: null },
           connectionId: "main",
           path: "/v1/messages",
           model: turn.model,
@@ -9795,7 +9806,6 @@ describe.each(ENGINES)(
     const LONG_DOCS = "d".repeat(9_000);
     // Two people's mentions and a reply waiting behind a closed task's open
     // link, then the link's close lets them go at once (VL 2397 B).
-    // An admin may ask of the agent; a member outside its team may not.
     const releasedTogether = async (
       role: "admin" | "member" = "admin",
       long = false,
@@ -10079,7 +10089,7 @@ describe.each(ENGINES)(
     });
 
     test("a released mention by someone who may not ask the agent goes with the first as context, not a request, and gets no refusal of its own (94S-2536 Q2)", async () => {
-      const fixture = await releasedTogether("member");
+      const fixture = await releasedTogether("member", false, usedByItsTeam);
       const turn = await leased();
       expect(turn.input.text).toBe(
         slackBatchMessage(
@@ -12043,10 +12053,7 @@ describe.each(ENGINES)(
         ...store,
         async claimThreads(limit, claimMs) {
           const claimed = await store.claimThreads(limit, claimMs);
-          await schema.deleteConversationRecords(db, {
-            conversationId: conversation?.id as ConversationId,
-            by: `${fixture.ownerId}@example.invalid`,
-          });
+          await removeAllRecords(db, conversation?.id as ConversationId);
           await endings();
           return claimed;
         },
@@ -12079,11 +12086,7 @@ describe.each(ENGINES)(
         .select({ id: schema.conversations.id })
         .from(schema.conversations)
         .where(eq(schema.conversations.agentId, fixture.agentId));
-      const deleted = await schema.deleteConversationRecords(db, {
-        conversationId: conversation?.id as ConversationId,
-        by: `${fixture.ownerId}@example.invalid`,
-      });
-      expect(deleted.outcome).toBe("deleted");
+      await removeAllRecords(db, conversation?.id as ConversationId);
       expect(await mentionTurnsOf(fixture)).toEqual([]);
       await endings();
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -12904,7 +12907,7 @@ describe.each(ENGINES)(
     }
 
     // The rollout switch machine: shadow → on → shadow
-    // by the switch, as an admin or the operator command changes it.
+    // by the switch, as an admin changes it.
     test("rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on", async () => {
       const fixture = await agentInSlack("main", { rollout: "shadow" });
       const { handle } = handler();
@@ -12920,7 +12923,7 @@ describe.each(ENGINES)(
         await schema.setConversationRollout(db, {
           ...place,
           rollout: "on",
-          by: "operator_cli",
+          by: { userId: fixture.ownerId },
         }),
       ).toMatchObject({ outcome: "changed", reportModesKept: 1 });
       // The work's thread keeps the mode it began with.
@@ -12938,7 +12941,7 @@ describe.each(ENGINES)(
         await schema.setConversationRollout(db, {
           ...place,
           rollout: "shadow",
-          by: "operator_cli",
+          by: { userId: fixture.ownerId },
         }),
       ).toMatchObject({ outcome: "changed", cancelledTurns: 1 });
       expect(
@@ -13144,20 +13147,34 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     ]);
   });
 
-  test("another member who may write to the session stops it too", async () => {
+  test("a member outside the agent's team who may use it stops it too, and may not mute it", async () => {
     const { fixture, view, session, post } = await workingThread();
-    await member(fixture, "U0MEMBER");
-    await deliver(fixture, post(at(1), { user: "U0MEMBER", text: "그만" }));
-    await drain(view.handle);
-    expect((await turnStatesOf(session.id)).map((turn) => turn.status)).toEqual(
-      ["running", "cancelled"],
+    await member(fixture, "U0MEMBER", "member");
+    await deliver(
+      fixture,
+      post(at(0), { user: "U0MEMBER", text: `<@${BOT_USER}> !mute` }),
     );
+    await drain(view.handle);
+    expect(view.notices.splice(0)).toMatchObject([
+      { slackUserId: "U0MEMBER", notice: { message: "muteNotPermitted" } },
+    ]);
+    const theirs = { user: "U0MEMBER", text: `<@${BOT_USER}> and the docs` };
+    await deliver(fixture, post(at(1), theirs));
+    await drain(view.handle);
+    await deliver(fixture, post(at(2), { user: "U0MEMBER", text: "그만" }));
+    await drain(view.handle);
+    // Of what waits only their own goes: the requester's still runs next.
+    expect(await turnStatesOf(session.id)).toEqual([
+      { sequence: 1, status: "running", terminalReason: null },
+      { sequence: 2, status: "queued", terminalReason: null },
+      { sequence: 3, status: "cancelled", terminalReason: "own_input_stopped" },
+    ]);
     expect(await interruptsOf(session.id)).toHaveLength(1);
     expect(view.notices).toEqual([]);
     // The line answers the member who stopped it, not the requester.
     expect(view.threadNotices).toMatchObject([
       {
-        notice: { message: "sessionStoppedQueued", count: 1 },
+        notice: { message: "sessionStoppedQueuedOthersWait", count: 1 },
         readerSlackUserId: "U0MEMBER",
       },
     ]);
@@ -13365,6 +13382,16 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
   test("a stop word from a member the session is hidden from is done in one pass, and the requester's stop behind it takes at once", async () => {
     const { fixture, view, session, post } = await workingThread();
     await member(fixture, "U0MEMBER", "member");
+    // The share's row alone: the thread's link stays open.
+    const share = { sessionId: session.id, scope: "private" } as const;
+    await db
+      .insert(sessionShares)
+      .values({
+        ...share,
+        ownerId: fixture.workspaceId,
+        workspaceId: fixture.workspaceId,
+      })
+      .onConflictDoUpdate({ target: sessionShares.sessionId, set: share });
     await deliver(fixture, post(at(1), { user: "U0MEMBER", text: "그만" }));
     await deliver(fixture, post(at(2), { text: "그만" }));
     expect(await drain(view.handle)).toMatchObject({
@@ -19187,6 +19214,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       verifiedVia: "slack_oidc",
       verifiedAt: new Date(),
     });
+    await usedByItsTeam(at.fixture);
     expect(await asked(at, at.sessionId, { user: "U0OUTSIDER" })).toEqual([
       {
         slackUserId: "U0OUTSIDER",

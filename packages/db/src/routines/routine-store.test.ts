@@ -16,8 +16,11 @@ import {
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresSessionControl } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { endSourceDeletedSession } from "../sessions/source-deletion.ts";
+import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import {
   type RoutineWorld,
   RUN_READER,
@@ -1594,6 +1597,7 @@ describe("routine store", () => {
     expect(await store.joinedSession(world.sessionId)).toEqual({
       lastTurn: first?.status as never,
       awaitsInput: false,
+      stoppedOnDeletedSource: false,
       providerTokens: 4_200,
     });
 
@@ -1609,6 +1613,7 @@ describe("routine store", () => {
     expect(await store.joinedSession(world.sessionId)).toEqual({
       lastTurn: "queued",
       awaitsInput: true,
+      stoppedOnDeletedSource: false,
       providerTokens: 4_200,
     });
 
@@ -1624,8 +1629,150 @@ describe("routine store", () => {
     expect(await store.joinedSession(world.sessionId)).toEqual({
       lastTurn: "interrupted",
       awaitsInput: false,
+      stoppedOnDeletedSource: false,
       providerTokens: 4_200,
     });
+  });
+
+  /** A look-around run in the world's session, its turn as told. */
+  async function lookAroundRun(turn: string) {
+    const routine = await created({
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+    });
+    await client.query(
+      "UPDATE routines SET consecutive_misses = 2 WHERE id = $1",
+      [routine.id],
+    );
+    const claim = await store.claim(startDue, { routineId: routine.id });
+    if (claim?.run == null) throw new Error("no run");
+    await store.attachRunSession(claim.run.id, {
+      sessionId: world.sessionId,
+      sessionTokensAtStart: 0,
+      turnSequence: 1,
+      noticeTs: null,
+    });
+    await client.query(
+      `UPDATE turns SET status = $2, sources = $3,
+         ended_at = CASE WHEN $2 = 'outcome_unknown' THEN now() END
+       WHERE session_id = $1`,
+      [world.sessionId, turn, { direct: [RESTS_ON], inherited: [] }],
+    );
+    if (turn === "outcome_unknown") {
+      await client.query(
+        "UPDATE sessions SET admission_state = 'recovery_required' WHERE id = $1",
+        [world.sessionId],
+      );
+    }
+    return { routine, runId: claim.run.id };
+  }
+  const RESTS_ON = { team_id: "T1", channel_id: "C0OTHER", ts: "1.000100" };
+  const restsOnDeleted = async () => {
+    // The fixture's session names no workspace.
+    await client.query("UPDATE sessions SET workspace_id = $2 WHERE id = $1", [
+      world.sessionId,
+      world.workspaceId,
+    ]);
+    await createPostgresSlackSourceMarkStore(db).markDeleted({
+      workspaceId: world.workspaceId,
+      teamId: RESTS_ON.team_id,
+      channelId: RESTS_ON.channel_id,
+      ts: RESTS_ON.ts,
+      at: new Date(),
+    });
+  };
+  const readReason = async (routineId: string) =>
+    (await store.runPage(routineId, { viewer: RUN_READER, size: 10 })).runs.map(
+      ({ state, reason }) => [state, reason],
+    );
+
+  test.each(["queued", "outcome_unknown"])(
+    "a look-around run whose turn is %s when a message it rests on is deleted closes for that, adds no miss, frees the next time, and its session is ended",
+    async (turn) => {
+      const { routine, runId } = await lookAroundRun(turn);
+      expect(await store.joinedSession(world.sessionId)).toMatchObject({
+        stoppedOnDeletedSource: false,
+      });
+      await restsOnDeleted();
+      expect(await store.joinedSession(world.sessionId)).toMatchObject({
+        stoppedOnDeletedSource: true,
+      });
+      const { stopped } = await store.finishRun(
+        runId,
+        "failed",
+        "source_deleted",
+      );
+      expect(stopped).toBeNull();
+      expect(await store.find(world.workspaceId, routine.id)).toMatchObject({
+        state: "on",
+        consecutiveMisses: 2,
+      });
+      expect(await readReason(routine.id)).toEqual([
+        ["failed", "source_deleted"],
+      ]);
+      // The row itself says none, which an older release reads.
+      expect((await store.runs(routine.id))[0]?.reason).toBeNull();
+
+      const controls = createPostgresSessionControl(db);
+      await endSourceDeletedSession(db, controls, world.sessionId);
+      // Ended already: asked again, nothing is done.
+      await endSourceDeletedSession(db, controls, world.sessionId);
+      const { rows } = await client.query<{ status: string; state: string }>(
+        `SELECT t.status, s.admission_state AS state FROM turns t
+         JOIN sessions s ON s.id = t.session_id WHERE s.id = $1`,
+        [world.sessionId],
+      );
+      expect(["stopped", "closed"]).toContain(rows[0]?.state as string);
+      expect(rows[0]?.status).toBe(
+        turn === "queued" ? "cancelled" : "outcome_unknown",
+      );
+
+      await client.query(
+        "UPDATE routines SET next_run_at = now() - interval '1 minute' WHERE id = $1",
+        [routine.id],
+      );
+      let previousRunOpen: boolean | undefined;
+      await store.claim(
+        (claimed) => {
+          previousRunOpen = claimed.previousRunOpen;
+          return startDue(claimed);
+        },
+        { routineId: routine.id },
+      );
+      expect(previousRunOpen).toBe(false);
+    },
+  );
+
+  test("a session whose turn is running when a message it rests on is deleted is not told as stopped until the turn is over", async () => {
+    await lookAroundRun("running");
+    await restsOnDeleted();
+    const stopped = async () =>
+      (await store.joinedSession(world.sessionId))?.stoppedOnDeletedSource;
+    expect(await stopped()).toBe(false);
+    await client.query(
+      "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1",
+      [world.sessionId],
+    );
+    expect(await stopped()).toBe(true);
+  });
+
+  test("a failed run is told as closed on a deleted message only with no reason kept and such a session: without either it reads as it is kept", async () => {
+    const { routine, runId } = await lookAroundRun("queued");
+    await store.finishRun(runId, "failed", "source_deleted");
+    expect(await readReason(routine.id)).toEqual([["failed", null]]);
+    await restsOnDeleted();
+    expect(await readReason(routine.id)).toEqual([
+      ["failed", "source_deleted"],
+    ]);
+    await client.query("UPDATE routine_runs SET reason = 'failed'");
+    expect(await readReason(routine.id)).toEqual([["failed", "failed"]]);
+    // A task's run may have failed before reasons were kept.
+    await client.query("UPDATE routine_runs SET reason = NULL");
+    await client.query(
+      "UPDATE routines SET kind = 'task', sources = NULL WHERE id = $1",
+      [routine.id],
+    );
+    expect(await readReason(routine.id)).toEqual([["failed", null]]);
   });
 
   test("claim with a routine named holds that one alone, and none when its time has not come or it is not on", async () => {

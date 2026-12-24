@@ -181,6 +181,10 @@ export function UsageCostTrend({
     "usageFilters",
     undefined,
   );
+  const { messages: table } = useOperationsMessages(
+    "usageCostTable",
+    undefined,
+  );
   const [view, setView] = useState<ChartOrTable>("chart");
   const rows = series ? costTrendRows(series) : [];
   const tops = series?.top ?? [];
@@ -191,8 +195,8 @@ export function UsageCostTrend({
   const withRest = restSum > 0 || tops.length === 0;
   const columns: CostColumn[] = [
     ...tops.map((top, index) => ({
-      id: top.key ?? "none",
-      name: nameOf(top, messages),
+      id: top.key ?? top.kind,
+      name: top.kind === "hidden" ? table.hiddenAgent : nameOf(top, messages),
       series: SERIES[index] ?? ("rest" as const),
     })),
     ...(withRest
