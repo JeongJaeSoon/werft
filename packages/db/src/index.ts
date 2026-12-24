@@ -25,6 +25,7 @@ import {
   conversationIsDm,
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
+import { withTurnWords } from "./conversations/turn-words.ts";
 import { createPostgresApiConnectionRequestStore } from "./extensions/api-connections/requests.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
 import { createPostgresGitHubGateStore as createGitHubGateStoreWith } from "./github/github-settings.ts";
@@ -498,13 +499,23 @@ export const createPostgresSessionReader = (
       const { items } = page;
       return {
         ...page,
-        items: await withStartingRoutines(db, ownerId, items, sources),
+        items: await withStartingRoutines(
+          db,
+          ownerId,
+          await withTurnWords(db, sessionId, items),
+          sources,
+        ),
       };
     },
     async getTurn(ownerId, sessionId, turnId) {
       const turn = await reader.getTurn(ownerId, sessionId, turnId);
       if (!turn) return turn;
-      const [asked] = await withStartingRoutines(db, ownerId, [turn], sources);
+      const [asked] = await withStartingRoutines(
+        db,
+        ownerId,
+        await withTurnWords(db, sessionId, [turn]),
+        sources,
+      );
       return asked ?? turn;
     },
     async getSession(ownerId, sessionId, viewer) {
