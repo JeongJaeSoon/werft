@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentServer } from "../test-support/fake-agents.ts";
-import { json, me, memberMe } from "../test-support/fake-api.ts";
+import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { achievementPeriod } from "./achievements.tsx";
 
@@ -169,7 +169,28 @@ function type(id: string, key: string, name: string, evidence: string) {
   };
 }
 
+const OUTCOMES = {
+  scope: "installation",
+  period: FIGURES.period,
+  refreshed_at: NOW.toISOString(),
+  session_count: 435,
+  cost_usd: "1045.500000",
+  cost_complete: true,
+  token_count: 38_160_000,
+  sessions_with_pr: 9,
+  sessions_with_merged_pr: 6,
+  pr_count: 11,
+  merged_pr_count: 7,
+  closed_pr_count: 2,
+  cost_of_merged_sessions_usd: "120.000000",
+  // Not cost_usd / merged_pr_count: the screen shows the API's figure.
+  cost_per_merged_pr_usd: "17.140000",
+  conversation_cost_usd: "0.000000",
+  conversation_cost_complete: true,
+};
+
 const routes = {
+  "GET /v1/usage/outcomes": () => json(200, OUTCOMES),
   "GET /v1/usage/achievements": () => json(200, FIGURES),
   "GET /v1/agents": () =>
     json(200, {
@@ -406,6 +427,71 @@ describe("성과", () => {
     );
   });
 
+  test("병합된 PR당 비용은 기간과 에이전트를 따라 API 값 그대로 보이고, 구분을 고르면 사라진다", async () => {
+    setSystemTime(NOW);
+    const { api } = renderAt("/achievements", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...routes,
+    });
+    const table = await screen.findByRole("table", {
+      name: "병합된 PR당 비용",
+    });
+    await within(table).findByText("$17.14");
+    const row = within(table).getByText("병합된 PR").closest("[role=row]");
+    expect(
+      [...(row?.querySelectorAll("[role=cell]") ?? [])].map(
+        (cell) => cell.textContent,
+      ),
+    ).toEqual(["병합된 PR", "7", "$17.14"]);
+    const asked = () =>
+      api.calls
+        .filter((call) => call.path === "/v1/usage/outcomes")
+        .map((call) => call.search);
+    const user = await setupUser();
+    const select = (name: string) => screen.getByRole("combobox", { name });
+    await within(select("에이전트")).findByRole("option", {
+      name: "backend-fixer",
+    });
+    await user.selectOptions(select("에이전트"), AGENT);
+    const period =
+      "?scope=installation&since=2026-10-04T00%3A00%3A00.000Z&until=2026-11-03T00%3A00%3A00.000Z";
+    await waitFor(() =>
+      expect(asked()).toEqual([period, `${period}&agent_id=${AGENT}`]),
+    );
+    await user.selectOptions(select("구분"), DOCS);
+    expect(
+      screen.queryByRole("table", { name: "병합된 PR당 비용" }) === null,
+    ).toBe(true);
+    // No figure of every category is asked for under a chosen one.
+    expect(asked()).toHaveLength(2);
+  });
+
+  test("병합된 PR당 비용을 못 읽으면 그 자리에만 실패가 나오고, 병합된 PR이 없으면 그렇다고 말한다", async () => {
+    setSystemTime(NOW);
+    let fail = true;
+    renderAt("/achievements", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...routes,
+      "GET /v1/usage/outcomes": () =>
+        fail
+          ? apiError(500, "INTERNAL", "boom")
+          : json(200, {
+              ...OUTCOMES,
+              sessions_with_merged_pr: 0,
+              merged_pr_count: 0,
+              cost_of_merged_sessions_usd: "0",
+              cost_per_merged_pr_usd: null,
+            }),
+    });
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    expect(await screen.findByText("확인 대기 3 · 거절 2")).toBeTruthy();
+    fail = false;
+    await (await setupUser()).click(retry);
+    expect(
+      await screen.findByText("이 기간에 시작한 세션이 병합한 PR이 없습니다."),
+    ).toBeTruthy();
+  });
+
   test("member: 자기 세션(scope=me)의 성과를 본다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/achievements", {
@@ -417,6 +503,9 @@ describe("성과", () => {
     await screen.findByText("확인 대기 3 · 거절 2");
     expect(
       api.calls.find((call) => call.path === "/v1/usage/achievements")?.search,
+    ).toStartWith("?scope=me&");
+    expect(
+      api.calls.find((call) => call.path === "/v1/usage/outcomes")?.search,
     ).toStartWith("?scope=me&");
   });
 

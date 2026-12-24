@@ -373,7 +373,7 @@ node "$B" "$RUN" eval 'document.querySelector("main").innerText'
 
 `key Tab 1`로 키보드 입력 모드(focus-visible)를 활성화해야 focus 시 tooltip이 열린다.
 
-기대: sidebar는 "업무 | 관리" 전환과 그 쪽의 줄이다. `/`는 관리 쪽이라 owner sidebar 링크는 홈·에이전트·세션·사용량·한도·성과·구성원·워크스페이스 설정이다(업무 쪽의 "대화"는 전환을 눌러야 보인다). member에는 홈·구성원·워크스페이스 설정이 없으며 /usage와 팀 단독 sidebar 링크는 없다. 감사 기록 줄은 그 기록을 볼 수 있는 사람에게 보인다. 연동 계정·개인 API 키·언어·테마는 sidebar 아래 사용자 줄이 여는 내 계정에 있다. 홈 최근 세션의 에이전트는 이 SID에서 “—”다. 홈 “답이 필요한 요청”·“최근 세션”, 요청이 없으면 “지금 답할 요청이 없습니다”. 세션의 최근 시각은 상대 시각이다. 시각에 hover 또는 키보드 focus하면 정확한 시각 tooltip. 제목 속성만 검사하지 않는다. 요청이 있는 경우는 다음 권한 대본을 만든 뒤 다시 온다. 소스: `apps/web/src/routes/home.tsx`, `components/app-sidebar.tsx`, `apps/web/src/i18n/home.ts`.
+기대: sidebar는 "업무 | 관리" 전환과 그 쪽의 줄이다. `/`는 관리 쪽이라 owner sidebar 링크는 홈·에이전트·세션·사용량·성과·구성원·워크스페이스 설정이다(업무 쪽의 "대화"는 전환을 눌러야 보인다). member에는 홈·구성원·워크스페이스 설정이 없으며 /usage와 팀 단독 sidebar 링크는 없다. 감사 기록 줄은 그 기록을 볼 수 있는 사람에게 보인다. 연동 계정·개인 API 키·언어·테마는 sidebar 아래 사용자 줄이 여는 내 계정에 있다. 홈 최근 세션의 에이전트는 이 SID에서 “—”다. 홈 “답이 필요한 요청”·“최근 세션”, 요청이 없으면 “지금 답할 요청이 없습니다”. 세션의 최근 시각은 상대 시각이다. 시각에 hover 또는 키보드 focus하면 정확한 시각 tooltip. 제목 속성만 검사하지 않는다. 요청이 있는 경우는 다음 권한 대본을 만든 뒤 다시 온다. 소스: `apps/web/src/routes/home.tsx`, `components/app-sidebar.tsx`, `apps/web/src/i18n/home.ts`.
 
 ## P-API-PENDING — 권한 요청·응답·SSE
 
@@ -444,7 +444,7 @@ ap_get "/v1/sessions/$SID/outputs"
 
 데모 결과물 조회·다운로드 검증은 별도 demo run의 [P-DEMO-SEED](#p-demo-seed--데모-별도-run)를 따른다.
 
-## P-WEB-USAGE — 사용량·한도 화면
+## P-WEB-USAGE — 사용량 화면
 
 전제: owner 브라우저와 SID.
 
@@ -456,7 +456,9 @@ node "$B" "$RUN" shot usage-installation
 node "$B" "$RUN" click '내 사용량'
 node "$B" "$RUN" shot usage-owner
 node "$B" "$RUN" open /operations/limits
-node "$B" "$RUN" shot limits-owner
+node "$B" "$RUN" shot budgets-owner
+node "$B" "$RUN" open /operations
+node "$B" "$RUN" shot now-owner
 node "$B" "$RUN" open /
 node "$B" "$RUN" click 'Verify Owner'
 node "$B" "$RUN" click 로그아웃
@@ -464,10 +466,10 @@ node "$B" "$RUN" login member
 node "$B" "$RUN" open /operations/usage
 node "$B" "$RUN" shot usage-member
 node "$B" "$RUN" open /operations/limits
-node "$B" "$RUN" shot limits-member
+node "$B" "$RUN" shot budgets-member-sent-to-cost
 ```
 
-기대: 제목 “사용량·한도”, 탭은 개요·사용량·도구 활동·한도(`/operations`, `/operations/usage`, `/operations/tools`, `/operations/limits`). 사용량 탭은 세션·실행 시간·비용(추정)·토큰 KPI와 기간(7일·30일·90일)이다. KPI 아래 줄은 “<범위> · <시작일> – <끝일> (UTC) · 비용·토큰·실행 시간은 세션을 시작한 날에 붙습니다 · <시각>에 읽은 값”이다. 그 기간에 시작한 세션이 하나도 없으면 이 줄 대신 “이 기간에 시작한 세션이 없습니다.”가 보인다(세션을 만든 적 없는 member가 그렇다). owner에게는 집계 범위 “내 사용량”·“설치 전체”가 있고 처음은 “설치 전체”다. member에게는 집계 범위 선택이 없고 범위는 “내 사용량”이다. 한도 탭은 owner에게 “실행 용량” 카드(“사용 중인 슬롯”, “입력 보관”)와 한도 표를 보인다. 표는 설치 행 셋(“동시 실행 슬롯”·“입력 보관”·“성과물 저장”)과 세션 행 셋(“세션 비용”·“세션 토큰”·“턴 시간”)이다. member에게는 용량 카드가 없고 “내 세션에 적용됩니다”가 붙은 표만 있다. 그 표는 구성원 행 둘(“구성원당 동시 실행 슬롯”·“구성원당 성과물 저장”)과 같은 세션 행 셋이다. 구성원 행의 현재 칸은 슬롯이 값 없음(—), 성과물이 “미계측”이고, 한도 칸은 슬롯이 “설정 안 됨”, 성과물이 “한도 없음”이다. 문구의 출처는 `packages/react/src/components/operations/messages.ts`의 `installationLimits`다. API 수치와 같은 범위·기간으로 비교한다. 소스: `apps/web/src/routes/operations.tsx`, `packages/react/src/components/operations/installation-limits.tsx`.
+기대: 제목 “사용량”, 탭은 비용·지금 도는 것·도구 활동·에이전트 예산(`/operations/usage`, `/operations`, `/operations/tools`, `/operations/limits`). 비용 탭은 기간(24시간·7일·30일·90일), “기간 합계”, 추이 셋, 나눠 보기, “비용이 큰 세션”, “누가 시작했나”를 보인다. owner에게는 집계 범위 “내 사용량”·“설치 전체”가 있고 처음은 “설치 전체”다. “설치 전체”에는 “살펴볼 것”과 자리 시간 표 둘이, “내 사용량”에는 “세션 하나의 최대치”가 더 있다. member에게는 집계 범위 선택이 없고 범위는 “내 사용량”이다. 그 기간에 시작한 세션이 하나도 없으면 추이와 표 대신 “이 기간에 시작한 세션이 없습니다.”가 보인다. 지금 도는 것 탭은 owner에게 “실행 자리” 그래프, “줄”, “지금 자리를 쓰는 세션”, “보관 용량”, “에이전트별 지금”을, member에게는 맨 위의 자기 세션 수만 보인다. 에이전트 예산 탭은 owner에게만 있고, member가 주소로 열면 비용 탭으로 간다. API 수치와 같은 범위·기간으로 비교한다. 소스: `apps/web/src/routes/operations.tsx`, `operations-now.tsx`, `agent-budgets.tsx`, `packages/react/src/components/operations/`.
 
 ## P-WEB-SETTINGS — 연동·key·언어·워크스페이스
 

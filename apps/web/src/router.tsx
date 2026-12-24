@@ -596,10 +596,13 @@ const operations = createRoute({
   component: lazyRouteComponent(loadOperations, "OperationsLayout"),
 });
 
-const operationsOverview = createRoute({
+const operationsNow = createRoute({
   getParentRoute: () => operations,
   path: "/",
-  component: lazyRouteComponent(loadOperations, "OperationsOverviewScreen"),
+  component: lazyRouteComponent(
+    () => import("./routes/operations-now.tsx"),
+    "OperationsNowScreen",
+  ),
 });
 
 const operationsUsage = createRoute({
@@ -621,7 +624,10 @@ const operationsTools = createRoute({
 const operationsLimits = createRoute({
   getParentRoute: () => operations,
   path: "limits",
-  component: lazyRouteComponent(loadOperations, "OperationsLimitsScreen"),
+  component: lazyRouteComponent(
+    () => import("./routes/agent-budgets.tsx"),
+    "AgentBudgetsScreen",
+  ),
 });
 
 const achievements = createRoute({
@@ -725,8 +731,8 @@ const routeTree = root.addChildren([
     workspacePermissions,
     sessionCleanups,
     operations.addChildren([
-      operationsOverview,
       operationsUsage,
+      operationsNow,
       operationsTools,
       operationsLimits,
     ]),
