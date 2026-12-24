@@ -1480,6 +1480,11 @@ export const sessionStops = pgTable(
     cancelled: integer().notNull(),
     // The turn sequence the stop interrupted; null when none was running.
     runningTurnId: text("running_turn_id"),
+    // Whoever asked, when they may not control the session: the stop took
+    // their own queued input alone. Null: it took all there was.
+    ownInputOf: uuid("own_input_of"),
+    // Whether that stop left turns queued that they did not ask for.
+    othersWait: boolean("others_wait").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

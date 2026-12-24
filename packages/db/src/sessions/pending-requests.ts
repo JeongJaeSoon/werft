@@ -12,7 +12,6 @@ import {
   pendingQuestionSchema,
   permissionClassifierSchema,
   presentPendingRequest,
-  questionAnswerMismatch,
   rememberRuleSchema,
   sessionMessageSchema,
 } from "@werft-ai/contracts";
@@ -44,6 +43,7 @@ import {
 } from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 import {
+  agentsNamedInSessions,
   callerKindOf,
   lockApprover,
   lockPreviewFeed,
@@ -69,7 +69,11 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
-import { answerRefusal } from "./answer-refusal.ts";
+import {
+  answerMismatch,
+  answerRefusal,
+  NOTE_NOT_ACCEPTED,
+} from "./answer-refusal.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
@@ -503,46 +507,6 @@ function publicPendingRequest(row: {
   };
 }
 
-const NOTE_NOT_ACCEPTED =
-  "An allow takes no reason: allow without one, or deny with the reason";
-
-function answerMismatch(
-  payload: StoredPayload,
-  answer: AnswerRequestInput["answer"],
-): string | null {
-  if (payload.kind !== answer.kind) {
-    return `A ${answer.kind} answer cannot settle a ${payload.kind} request`;
-  }
-  if (answer.kind === "permission") {
-    // Its allow is for one more call; nothing makes it last the session.
-    if (
-      answer.remember !== undefined &&
-      payload.kind === "permission" &&
-      payload.classifier !== undefined
-    ) {
-      return "A call auto mode refused is allowed once, never for the session";
-    }
-    // Nothing offered, nothing to keep: the worker would drop it, and the
-    // person would believe a rule exists that does not.
-    if (
-      answer.remember !== undefined &&
-      (payload as { remember_offer?: unknown[] }).remember_offer === undefined
-    ) {
-      return "This request offered nothing to allow for the session";
-    }
-    // The model would take an allow's words as an instruction from whoever
-    // answered, so none are carried, whatever the worker says it takes.
-    if (answer.decision === "allow" && answer.reason !== undefined) {
-      return NOTE_NOT_ACCEPTED;
-    }
-    return null;
-  }
-  const questions = pendingQuestionSchema
-    .array()
-    .parse((payload as { questions: unknown }).questions);
-  return questionAnswerMismatch(questions, answer.answers);
-}
-
 // A request closed while its session stood here was closed with it.
 const SESSION_ENDED_STATES: ReadonlySet<string> = new Set(
   ENDED_ADMISSION_STATES,
@@ -629,6 +593,7 @@ function openRows(
         // As the session's own reads serve it: withheld once Slack deleted
         // the message it was made from.
         sessionTitle: sql<string | null>`${sources.servedTitle("sessions")}`,
+        agentId: agentIdOfRelease(sessions.agentReleaseId),
         agentName: agentNameOfRelease(sessions.agentReleaseId),
         requestId: pendingRequests.requestId,
         turnSequence: turns.sequence,
@@ -1057,7 +1022,7 @@ export function createPostgresPendingRequests(
       return listed.sort((a, b) => a.created_at.localeCompare(b.created_at));
     },
 
-    async listOpenAcross(ownerId, limit, requestIds) {
+    async listOpenAcross(ownerId, viewer, limit, requestIds) {
       const rows = await openRows(
         db,
         sources,
@@ -1070,13 +1035,22 @@ export function createPostgresPendingRequests(
         ),
         limit,
       );
+      const named = await agentsNamedInSessions(
+        db,
+        viewer,
+        rows.map((row) => row.agentId),
+      );
       return Promise.all(
-        rows.map(async (row) => ({
-          sessionId: row.sessionId,
-          sessionTitle: row.sessionTitle,
-          agentName: row.agentName,
-          request: await listedRequest(db, row),
-        })),
+        rows.map(async (row) => {
+          const agentHidden = row.agentId !== null && !named.has(row.agentId);
+          return {
+            sessionId: row.sessionId,
+            sessionTitle: row.sessionTitle,
+            agentName: agentHidden ? null : row.agentName,
+            agentHidden,
+            request: await listedRequest(db, row),
+          };
+        }),
       );
     },
 

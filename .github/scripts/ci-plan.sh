@@ -83,14 +83,16 @@ is_k8s_path() {
 }
 
 # What every conditional job below is also built from, or a path nobody has
-# sorted: this plan and the reuse of its runs, any workflow and the actions,
+# sorted: this plan and the reuse of its runs, ci.yml and the actions,
 # the lockfile, every workspace manifest and scripts/bun-install.sh (each
 # job's `bun install --frozen-lockfile` reads them all), root files other than prose, and any
 # top-level directory the lists below and the plan above do not know.
+# Another workflow's file is none of it: the jobs are ci.yml's, nothing they
+# run reads one, and .dockerignore keeps .github out of the images.
 is_ci_core_path() {
   is_fragment_path "$1" && return 1
   case "$1" in
-    .github/workflows/* | .github/scripts/ci-plan.sh | .github/scripts/ci-reuse.sh | \
+    .github/workflows/ci.yml | .github/scripts/ci-plan.sh | .github/scripts/ci-reuse.sh | \
       .github/actions/* | bun.lock | scripts/bun-install.sh | package.json | */package.json) return 0 ;;
     apps/* | packages/* | tests/* | docs/* | deploy/* | scripts/* | infra/* | .github/* | .claude/*) return 1 ;;
     */*) return 0 ;;

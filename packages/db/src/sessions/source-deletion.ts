@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AdmissionState } from "@werft-ai/contracts";
-import { publicStatus } from "@werft-ai/platform";
+import { publicStatus, type SessionControl } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
@@ -64,6 +64,43 @@ export async function stopSessionsOnDeletedSource(
     }
   }
   return stopped;
+}
+
+// A session that moves between the read and the terminate is read again.
+const REVISION_ATTEMPTS = 3;
+
+/**
+ * Ends a session stopped on a deleted source, as the system, by the owner's
+ * terminate: what it holds queued is cancelled, and one waiting on a recovery
+ * decision is closed. One not stopped so, or ended already, is left alone.
+ */
+export async function endSourceDeletedSession(
+  db: Database,
+  controls: Pick<SessionControl, "terminateAtomic">,
+  sessionId: string,
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    const [row] = rowsOf<{ owner_id: string; revision: number }>(
+      await db.execute(sql`
+        SELECT owner_id, revision FROM sessions
+        WHERE id = ${sessionId}::uuid AND source_deleted_at IS NOT NULL
+          AND admission_state NOT IN (${sqlLiterals(CLOSING_ADMISSION_STATES)})`),
+    );
+    if (!row) return;
+    const { outcome } = await controls.terminateAtomic({
+      principal: { ownerId: row.owner_id },
+      sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: SOURCE_DELETED,
+      expectedRevision: row.revision,
+      reason: SOURCE_DELETED,
+      now: new Date(),
+    });
+    if (outcome === "accepted") return;
+    if (outcome !== "revision_conflict" || attempt >= REVISION_ATTEMPTS) {
+      throw new Error(`Session ${sessionId} not ended: ${outcome}`);
+    }
+  }
 }
 
 /**

@@ -30,11 +30,12 @@ function service(open: string[], answers: (id: string) => boolean) {
     },
   } as unknown as AuthorizationPolicy;
   const store = {
-    listOpenAcross: async (_owner: string, limit: number) =>
+    listOpenAcross: async (_owner: string, _viewer: unknown, limit: number) =>
       open.slice(0, limit).map((id) => ({
         sessionId: SESSION,
         sessionTitle: "Fix README",
         agentName: null,
+        agentHidden: true,
         request: request(id),
       })),
   } as unknown as PendingRequestStore;
@@ -57,6 +58,7 @@ describe("listAnswerable", () => {
           session_id: SESSION,
           session_title: "Fix README",
           agent_name: null,
+          agent_hidden: true,
           request: { ...request("req_a"), answerable: true },
         },
       ],

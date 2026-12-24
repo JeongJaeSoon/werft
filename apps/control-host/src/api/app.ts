@@ -50,6 +50,11 @@ import type { Context, Handler, MiddlewareHandler } from "hono";
 import { routePath } from "hono/route";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { z } from "zod";
+import {
+  AGENT_REF_PATHS,
+  type HiddenAgentRefs,
+  withoutHiddenAgents,
+} from "./agent-refs.ts";
 import type { SlackEventResponses } from "./api-metrics.ts";
 import { registerApiReferenceRoutes } from "./api-reference.ts";
 import { createAuthenticator, csrfViolation } from "./auth.ts";
@@ -78,6 +83,7 @@ interface ApiVariables {
   principal: Principal;
   // What every session service is called as.
   caller: Caller;
+  hiddenAgentRefs: HiddenAgentRefs;
   // Present on the cookie path only.
   webSession?: ResolvedWebSession;
   requestId: string;
@@ -152,8 +158,10 @@ function registerOpenApiRoute(
 ): void {
   const route = apiRouteConfig(operationId, options.basePath);
   const rank = V1_ROUTE_RANKS[operationId];
+  const agentRefs = AGENT_REF_PATHS[operationId];
   const middleware = [
     ...(rank === undefined ? [] : [rankedAs(rank)]),
+    ...(agentRefs === undefined ? [] : [withoutHiddenAgents(agentRefs)]),
     ...(options.middleware ? [options.middleware] : []),
   ];
   const registered = middleware.length > 0 ? { ...route, middleware } : route;
@@ -215,6 +223,8 @@ export interface CreateApiAppOptions {
   requestDeadlineMs?: number;
   webDistDir?: string;
   authorization?: AuthorizationPolicy;
+  // Without one, an answer that names an agent (AGENT_REF_PATHS) fails.
+  hiddenAgentRefs?: HiddenAgentRefs;
   // Without one, requests are not traced and nothing else changes.
   tracer?: Tracer;
   // The skill upload route is registered, so its larger body limit applies.
@@ -857,6 +867,11 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
   registerOpenApiRoute(app, "getOpenApiDocument", (context) =>
     context.json(buildOpenApiDocument()),
   );
+  const hiddenAgentRefs =
+    options.hiddenAgentRefs ??
+    (() => {
+      throw new Error("nothing says which agents a caller is told of");
+    });
   v1.use("*", async (context, next) => {
     // Authenticate before touching the body, so an unauthenticated sender
     // cannot hold a connection open by dripping bytes; the key lookup is
@@ -958,6 +973,7 @@ export function createApiApp(options: CreateApiAppOptions = {}): ApiRouter {
     context.set("principal", authenticated.principal);
     context.set("ownerId", ownerScopeOf(authenticated.principal));
     context.set("caller", caller);
+    context.set("hiddenAgentRefs", hiddenAgentRefs);
     context.set("reauthenticate", authenticated.reauthenticate);
     if (authenticated.webSession) {
       context.set("webSession", authenticated.webSession);

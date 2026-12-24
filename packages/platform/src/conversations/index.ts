@@ -6,10 +6,14 @@ export {
   RETRYABLE_SESSION_CODES,
 } from "./conversation-tasks.ts";
 export { dataBlock } from "./data-block.ts";
-export type {
-  SourceKey,
-  SourcePlace,
-  StoredSourceSet,
+export {
+  mergeSources,
+  placeSource,
+  SOURCE_SET_LIMIT,
+  type SourceKey,
+  type SourcePlace,
+  type StoredSourceSet,
+  storedSourceSet,
 } from "./source-sets.ts";
 export {
   type StoredTaskProposal,

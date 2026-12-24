@@ -3785,8 +3785,15 @@
     {
       "idx": 715,
       "version": "7",
-      "when": 1798125529056,
-      "tag": "0715_api_connection_refusals",
+      "when": 1798126756974,
+      "tag": "0715_stop_own_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 716,
+      "version": "7",
+      "when": 1798138112268,
+      "tag": "0716_api_connection_refusals",
       "breakpoints": true
     }
   ]
