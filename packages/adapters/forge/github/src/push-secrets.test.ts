@@ -130,6 +130,30 @@ describe("a push is not sent when a commit in it holds a secret", () => {
     );
   }, 30_000);
 
+  test("in a line of a file the repository has, beside one it had already", async () => {
+    const lines = "line\n".repeat(20);
+    const own = await repository({ "a.ts": `SECRET\n${lines}end\n` });
+    await own.commit({ "a.ts": `SECRET\n${lines}SECRET\n` });
+    expect((await own.push()).result).toEqual(
+      found(`a.ts:22 (test-secret, commit ${await own.short("HEAD")})`),
+    );
+  }, 30_000);
+
+  test("in a file past the most one scan is handed", async () => {
+    const own = await repository();
+    await own.commit(
+      Object.fromEntries(
+        Array.from({ length: 1_002 }, (_, at) => [
+          `${10_000 + at}.ts`,
+          at === 1_001 ? "SECRET\n" : `${at}\n`,
+        ]),
+      ),
+    );
+    expect((await own.push()).result).toEqual(
+      found(`11001.ts:1 (test-secret, commit ${await own.short("HEAD")})`),
+    );
+  }, 60_000);
+
   test("in a commit's message", async () => {
     const own = await repository();
     await own.commit({ "a.ts": "a\n" }, "change\n\nwith SECRET in it");
@@ -253,8 +277,15 @@ describe("a check that does not end leaves the push unsent", () => {
     });
   }, 30_000);
 
-  test.each(["log", "read-tree", "update-index", "ls-files", "checkout-index"])(
-    "git %s fails",
+  test.each([
+    "--raw",
+    "--format=%H%n%B",
+    "read-tree",
+    "update-index",
+    "ls-files",
+    "checkout-index",
+  ])(
+    "git with %s fails",
     async (failing) => {
       const own = await repository();
       await own.commit({ "a.ts": "a\n" });
@@ -266,8 +297,18 @@ describe("a check that does not end leaves the push unsent", () => {
   );
 
   test("a listing of another shape is not read as nothing new", () => {
-    expect(parseChanges(`${"a".repeat(40)}\0:100644 A\0a.ts\0`)).toBeNull();
-    expect(parseChanges("warning: x\0")).toBeNull();
+    const commit = "a".repeat(40);
+    const record = `:000000 100644 ${"0".repeat(40)} ${"b".repeat(40)} A`;
+    expect(parseChanges(`${commit}\0${record}\0a.ts\0`)).toHaveLength(1);
+    for (const other of [
+      `${commit}\0:100644 A\0a.ts\0`,
+      `${commit}\0a b c\0a.ts\0`,
+      `${commit}\0${record}\0`,
+      `${record}\0a.ts\0`,
+      "warning: x\0",
+    ]) {
+      expect(parseChanges(other)).toBeNull();
+    }
     expect(parseChanges("")).toEqual([]);
   });
 });

@@ -396,7 +396,7 @@ describe("[보안] the App's name on a session's own requests", () => {
       activeReleaseId: sql`(SELECT agent_release_id FROM sessions WHERE id = ${sessionId})`,
       activationRevision: 0,
     });
-    await teamPerson(db, workspaceId);
+    const stays = await teamPerson(db, workspaceId);
     const asker = await teamPerson(db, workspaceId);
     const other = await teamPerson(db, workspaceId);
     const [turn] = await db
@@ -426,9 +426,11 @@ describe("[보안] the App's name on a session's own requests", () => {
     /** A request made in the asker's turn, or by them over the API. */
     const requested = async (inTurn: boolean) => {
       const id = randomUUID();
+      // One made in a turn is judged by the turn's asker, whoever it names.
+      const user = inTurn ? stays : asker;
       const actor: ReceiptActor = {
-        principal: { kind: "user", id: asker },
-        actor_user_id: asker,
+        principal: { kind: "user", id: user },
+        actor_user_id: user,
         agent_id: null,
       };
       const row = {
