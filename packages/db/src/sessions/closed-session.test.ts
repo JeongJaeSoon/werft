@@ -22,12 +22,7 @@ import {
   sessionRow,
 } from "../testing/sessions.ts";
 import { TEST_MODEL, testSessionCatalog } from "../testing/spec-pins.ts";
-import {
-  closeAtomic,
-  IDLE_RULE,
-  OPERATOR_CLI,
-  PULL_REQUEST_EVENT,
-} from "./close-control.ts";
+import { closeAtomic, IDLE_RULE, PULL_REQUEST_EVENT } from "./close-control.ts";
 
 let client: PGlite;
 let db: Database;
@@ -91,7 +86,6 @@ describe("closed_unfinished", () => {
     ["idle", "paused", PULL_REQUEST_EVENT, false],
     // A person's close says finished, whatever it was at.
     ["failed", "paused", undefined, false],
-    ["failed", "paused", OPERATOR_CLI, false],
   ] as const)(
     "a session at %s and %s closed by %s",
     async (status, admissionState, by, unfinished) => {

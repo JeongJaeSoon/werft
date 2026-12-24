@@ -536,6 +536,14 @@ describe("a delete of a conversation's records", () => {
           turnId,
         ],
       );
+    /** The post of an answer whose turn is gone, made now. */
+    async function writtenLate() {
+      const late = await answered(DELETED, "written late");
+      await late.enqueue();
+      await client.query("DELETE FROM conversation_turns WHERE id = $1", [
+        late.turnId,
+      ]);
+    }
     /** Every row a finish could touch, whole. */
     const everything = async () =>
       Object.fromEntries(
@@ -569,6 +577,7 @@ describe("a delete of a conversation's records", () => {
 
       const since = await answered(DELETED, "since");
       await since.enqueue();
+      await writtenLate();
       const sinceRoutine = await routineTurn(DELETED, "ended");
       await unlinked(() =>
         client.query(
@@ -578,7 +587,7 @@ describe("a delete of a conversation's records", () => {
       );
       const before = await everything();
       expect(await finish()).toBe(1);
-      expect(await texts()).toEqual(["kept answer", "since"]);
+      expect(await texts()).toEqual(["kept answer", "since", "written late"]);
       expect((await turnIds()).sort()).toEqual(
         [kept.turnId, keptRoutine, since.turnId, sinceRoutine].sort(),
       );
@@ -684,13 +693,7 @@ describe("a delete of a conversation's records", () => {
       /** The same rows, moved on; an answer written late among them. */
       async function movedSince(routine: string) {
         await moved("queued");
-        await unlinked(() =>
-          reply(
-            DELETED,
-            conversationTurnIdSchema.parse(randomUUID()),
-            "written late",
-          ),
-        );
+        await writtenLate();
         await client.exec(
           "UPDATE slack_outbox SET created_at = now() - interval '1 day' WHERE body ->> 'text' = 'written late'",
         );
