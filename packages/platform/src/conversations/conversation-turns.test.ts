@@ -633,7 +633,7 @@ function heard(
     now?: () => Date;
   } = {},
 ) {
-  const waits: { of: string; signal: AbortSignal; ring: () => void }[] = [];
+  const waits: { signal: AbortSignal; ring: () => void }[] = [];
   const sleeps: { ms: number; end: () => void }[] = [];
   const base = options.queue ?? createMemoryConversationTurnQueue();
   const timed = options.timed;
@@ -650,9 +650,9 @@ function heard(
       }),
     wakeup: {
       listening: options.listening ?? true,
-      wait: (of, signal) =>
+      wait: (signal) =>
         new Promise<void>((resolve) => {
-          waits.push({ of, signal, ring: resolve });
+          waits.push({ signal, ring: resolve });
           signal.addEventListener("abort", () => resolve(), { once: true });
         }),
     },
@@ -668,7 +668,7 @@ describe("a poll that hears the queue change", () => {
     const h = heard();
     const poll = h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 20_000 });
     await looked();
-    expect(h.waits.map((wait) => wait.of)).toEqual(["next"]);
+    expect(h.waits).toHaveLength(1);
     // Nothing in the queue is timed: it would look again after the fallback.
     expect(h.sleeps.map((sleep) => sleep.ms)).toEqual([5_000]);
 
@@ -810,7 +810,7 @@ describe("a poll that hears the queue change", () => {
       queue: createMemoryConversationTurnQueue(),
       wakeup: {
         listening: true,
-        wait: (_of, signal) =>
+        wait: (signal) =>
           new Promise<void>((resolve) => {
             signal.addEventListener("abort", () => resolve(), { once: true });
           }),
@@ -919,30 +919,5 @@ describe("a poll that hears the queue change", () => {
     expect(
       (await h.turns.nextTurn({ runtimeId: runtimeC, waitMs: 0 }))?.turn_id,
     ).toBe(second.turn_id);
-  });
-
-  test("whoever waits for a turn's end is told of that turn", async () => {
-    const h = heard();
-    const turn = queued();
-    await h.turns.queue.enqueue(turn, entryAt(START));
-    const taken = await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
-    if (taken === null) throw new Error("not taken");
-
-    const ended = h.turns.ended(turn.turn_id);
-    await looked();
-    expect(h.waits.at(-1)?.of).toBe(turn.turn_id);
-    const result: ConversationTurnResult = {
-      outcome: "completed",
-      text: "answer",
-    };
-    await h.turns.turnResult({
-      runtimeId: runtimeA,
-      turnId: turn.turn_id,
-      leaseId: taken.lease_id,
-      result,
-    });
-    h.waits.at(-1)?.ring();
-
-    expect(await ended).toEqual(result);
   });
 });

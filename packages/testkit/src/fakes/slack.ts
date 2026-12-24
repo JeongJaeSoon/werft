@@ -398,7 +398,7 @@ export function createFakeSlackWebApi(
     };
   };
 
-  const methods: Record<string, (context: Context) => object | null> = {
+  const methods: Record<string, (context: Context) => object> = {
     "auth.revoke"(context) {
       const app = installedBot(context);
       const token = context.token ?? "";
@@ -411,10 +411,7 @@ export function createFakeSlackWebApi(
       if (context.token && accessTokens.has(context.token)) {
         return { team_id: teamId, user_id: userId };
       }
-      const app = [...apps.values()].find((candidate) =>
-        candidate.botTokens.includes(context.token ?? ""),
-      );
-      if (!app) return null;
+      const app = installedBot(context);
       return {
         team_id: teamId,
         user_id: `U${app.appId}BOT`,
@@ -424,10 +421,7 @@ export function createFakeSlackWebApi(
     },
 
     "bots.info"(context) {
-      const app = [...apps.values()].find((candidate) =>
-        candidate.botTokens.includes(context.token ?? ""),
-      );
-      if (!app) return null;
+      const app = installedBot(context);
       if (context.params.bot !== `B${app.appId}`) {
         throw new SlackError("bot_not_found");
       }
@@ -1666,7 +1660,6 @@ export function createFakeSlackWebApi(
         const failure = failures.get(method);
         if (failure !== undefined) throw new SlackError(failure);
         const answer = run(context);
-        if (answer === null) return null;
         calls.push({ method, ok: true });
         const hold = holds.get(method);
         if (hold !== undefined) await hold();
@@ -1770,11 +1763,10 @@ export function startFakeSlackApi(
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
-      const answered = await api.handle(request);
-      if (answered) return answered;
-      return new URL(request.url).pathname === "/api/auth.test"
-        ? Response.json({ ok: false, error: "invalid_auth" })
-        : new Response("not found", { status: 404 });
+      return (
+        (await api.handle(request)) ??
+        new Response("not found", { status: 404 })
+      );
     },
   });
   return {

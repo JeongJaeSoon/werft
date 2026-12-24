@@ -42,21 +42,6 @@ export {
 
 type Place = { workspaceId: string; agentId: string };
 
-// Lock order: the actor's membership, then the agent, as the identity and
-// binding stores take theirs.
-async function lockAdminAndAgent(
-  tx: Database,
-  place: Place,
-  userId: string,
-): Promise<"not_admin" | "not_found" | null> {
-  if (!(await lockManager(tx, place.workspaceId, userId))) {
-    return "not_admin";
-  }
-  return (await rolloutOf(tx, place, "no key update")) === null
-    ? "not_found"
-    : null;
-}
-
 const actorOf = (userId: string) => ({
   principal: { kind: "user", id: userId },
   actor_user_id: userId,
@@ -122,8 +107,9 @@ export const ROLLOUT_LOWERED = "rollout_lowered";
 
 /**
  * Changes the agent's conversation switch, by a workspace admin
- * (`by.userId`, checked under its lock), under the agent's row lock. `on` is taken from `shadow` alone. A change writes one
- * `set_conversation_rollout` receipt in its transaction; `off` also empties
+ * (`by.userId`, checked under its lock), under the agent's row lock. `on` is
+ * taken from `shadow` alone. A change writes one `set_conversation_rollout`
+ * receipt in its transaction; `off` also empties
  * the agent's judgment buffer, a change from `on` cancels its Slack turns
  * not started yet and tells each of their threads once, and a change across
  * `on` keeps each open thread's report mode. The choice is the person's from
@@ -139,9 +125,12 @@ export async function setConversationRollout(
   },
 ): Promise<ConversationRolloutChange> {
   return db.transaction(async (tx) => {
-    const refused = await lockAdminAndAgent(tx, input, input.by.userId);
-    if (refused !== null) return { outcome: refused };
-    const before = await rolloutOf(tx, input);
+    // Lock order: the actor's membership, then the agent, as the identity and
+    // binding stores take theirs.
+    if (!(await lockManager(tx, input.workspaceId, input.by.userId))) {
+      return { outcome: "not_admin" };
+    }
+    const before = await rolloutOf(tx, input, "no key update");
     if (before === null) return { outcome: "not_found" };
     if (before === input.rollout) {
       await tx

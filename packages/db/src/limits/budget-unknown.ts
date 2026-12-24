@@ -617,7 +617,8 @@ async function deadChargeOf(
   };
 }
 
-// Locked as resolveOneIn locks; judged again under the locks, so a report or a renewal that came meanwhile keeps the row.
+// Locked as resolveOneIn locks; judged again under the locks, so a report or a
+// renewal that came meanwhile keeps the row.
 async function settleDeadOneIn(
   tx: Database,
   turnsOf: DeadUnknownBudgetTurns,
