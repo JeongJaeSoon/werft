@@ -1442,18 +1442,13 @@ export class WorkerHost {
         this.owedCapture.restartLineSent();
         this.startup.unrestoredLine = undefined;
       }
-      if (turn.sent && !off) {
-        this.unmergedLine = undefined;
-        this.startup.earlierDropped = undefined;
-        this.earlierUnsent = false;
-        this.turnDropped = [];
-      } else if (unsaid.paths.length > 0 || unsaid.more > 0) {
-        // Unseen by the engine, and the finalize drops the server's copy: kept
-        // for the next turn, or for the release when this attempt ends first.
-        this.startup.earlierDropped = unsaid;
-        this.earlierUnsent = true;
-        this.turnDropped = [];
-      }
+      const told = turn.sent && !off;
+      if (told) this.unmergedLine = undefined;
+      // Unseen by the engine, and the finalize drops the server's copy: kept
+      // for the next turn, or for the release when this attempt ends first.
+      this.startup.earlierDropped = told ? undefined : unsaid;
+      this.earlierUnsent = !told;
+      this.turnDropped = [];
       // The engine's terminal ends the turn; the deadline ends one it never
       // answers, which heartbeats alone would otherwise keep leased forever.
       const settlement = await Promise.race([

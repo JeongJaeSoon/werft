@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import {
   chmodSync,
   existsSync,
@@ -10,7 +11,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MemoryDropped, MemoryFilesRequest } from "@werft-ai/contracts";
+import type {
+  MemoryAccess,
+  MemoryDropped,
+  MemoryFilesRequest,
+} from "@werft-ai/contracts";
 import {
   type AgentInput,
   type RuntimeEvent,
@@ -582,6 +587,114 @@ describe("the agent's memory folder through the worker host", () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
+
+  // The disk is full from the first turn's end until the engine has the
+  // second's input: the folder is not laid out whole for the second.
+  test.each(
+    [
+      { after: "a turn that changed nothing", access: "read_write" },
+      { after: "a hand-in taken", access: "read_write", answer: "taken" },
+      { after: "a hand-in refused", access: "read_write", answer: "refused" },
+      { after: "a turn that failed", access: "read_write", ends: "error" },
+      { after: "a read-only turn", access: "read_only" },
+      { after: "an off turn", access: "off" },
+    ].flatMap((scene) =>
+      // The first file fails, or the second, with the first one laid out.
+      ["a.md", "b.md"].map((fails) => ({ ...scene, fails })),
+    ) as {
+      after: string;
+      access: MemoryAccess;
+      answer?: "taken" | "refused";
+      ends?: "error";
+      fails: string;
+    }[],
+  )(
+    "a folder not laid out whole after $after ($fails fails) hands nothing in until it is, and then does",
+    async ({ access, answer, ends, fails }) => {
+      const home = realpathSync(
+        mkdtempSync(join(tmpdir(), "worker-host-memory-")),
+      );
+      const folder = join(home, ".memory");
+      const write = fs.writeFileSync;
+      let full = false;
+      const spy = spyOn(fs, "writeFileSync").mockImplementation(((
+        ...args: Parameters<typeof write>
+      ) => {
+        if (full && String(args[0]) === join(folder, fails)) {
+          throw new Error("ENOSPC: no space left on device");
+        }
+        return write(...args);
+      }) as typeof write);
+      const asked: [string, string | null][] = [];
+      const files = ["a.md", "b.md"];
+      try {
+        const { gateway, worker, warned } = setup({
+          agentMemory: true,
+          memory: sessionMemoryFolder(home, {
+            memoryFiles: async () => ({
+              files: files.map((path) => ({
+                path,
+                body: `${path}\n`,
+                revision: 1,
+                body_sha256: "0".repeat(64),
+              })),
+            }),
+            memoryHarvest: async (request) => {
+              asked.push(
+                ...request.files.map((file): [string, string | null] => [
+                  file.path,
+                  file.body,
+                ]),
+              );
+              return answer === "refused" && request.turn_id === "1"
+                ? { refused: "turn_not_read_write" }
+                : {
+                    files: request.files.map(({ path }) => ({
+                      path,
+                      outcome: "accepted" as const,
+                      revision: 2,
+                      body: null,
+                    })),
+                  };
+            },
+          }),
+          ends: (message) =>
+            message.endsWith("one") ? (ends ?? "done") : "done",
+          onInput: (message) => {
+            if (message.endsWith("one")) {
+              if (answer !== undefined) write(join(folder, "one.md"), "one\n");
+              full = true;
+            } else if (message.endsWith("two")) {
+              expect(existsSync(join(folder, fails))).toBe(false);
+              full = false;
+            } else {
+              expect(fs.readdirSync(folder)).toEqual(
+                expect.arrayContaining(files),
+              );
+              write(join(folder, "three.md"), "three\n");
+            }
+          },
+        });
+        gateway.enqueue("one", { memoryAccess: access });
+        gateway.enqueue("two", { memoryAccess: "read_write" });
+        gateway.enqueue("three", { memoryAccess: "read_write" });
+        const summary = await worker.runLoop();
+
+        expect(summary.turns).toHaveLength(3);
+        expect(warned).toContain("worker.memory.not_opened");
+        expect(asked).toEqual([
+          ...(answer === undefined
+            ? []
+            : [["one.md", "one\n"] as [string, string]]),
+          ["three.md", "three\n"],
+        ]);
+      } finally {
+        spy.mockRestore();
+        openMemoryFolder(home);
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
 
   test("an off turn whose folder cannot be taken out is not started: the engine never gets its input, and the attempt stops", async () => {
     const home = realpathSync(
