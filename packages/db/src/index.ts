@@ -311,6 +311,10 @@ export * from "./sessions/ended-attempt-exchanges.ts";
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/execution-seats.ts";
 export { createPostgresEgressForwardMark } from "./sessions/forward-allowed-turn.ts";
+export {
+  noteFreshDatabase,
+  takeFreshDatabase,
+} from "./sessions/fresh-database.ts";
 export { heartbeatLane } from "./sessions/heartbeat-batch.ts";
 export * from "./sessions/installation-config.ts";
 export * from "./sessions/installation-settings.ts";
