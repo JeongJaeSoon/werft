@@ -1671,6 +1671,13 @@ const proposalStarts = {
   channelReads,
   outsidersIn: channelReads.outsidersIn,
 };
+// Off unless the runtime's bearer is set.
+const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
+// Wakes the polls on the turn queue; while it hears nothing they poll as before.
+const conversationTurnNotifier =
+  conversationRuntime === null
+    ? undefined
+    : startConversationTurnNotifier(databaseUrl, db, logger);
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
@@ -1683,6 +1690,7 @@ const m1Judgments =
         egressUrl: judgeEgressUrl,
         logger,
         proposals: proposalStarts,
+        wakeup: conversationTurnNotifier,
       }).start();
 const interrupts = createInterruptService({
   authorization,
@@ -1808,8 +1816,6 @@ const skills =
             }),
       });
 const conversationCallStore = createPostgresConversationCalls(db);
-// Off unless the runtime's bearer is set.
-const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
@@ -1826,11 +1832,6 @@ const conversationReads = wireConversationReads({
   channels: channelReads,
   logger,
 });
-// Wakes the polls on the turn queue; while it hears nothing they poll as before.
-const conversationTurnNotifier =
-  conversationRuntime === null
-    ? undefined
-    : startConversationTurnNotifier(databaseUrl, db, logger);
 const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
   sessionPlace,

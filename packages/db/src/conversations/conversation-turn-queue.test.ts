@@ -1187,6 +1187,18 @@ describe("M1 back from a 429 wait asks for its thread again", () => {
 
   const fixed = new Date("2026-11-24T00:00:00.000Z");
 
+  test("a reply that waits for its judgment is told on the queue's channel once its transaction has committed", async () => {
+    const s = await scene(fixed);
+    const thread = await s.fixture.turn();
+    const told: string[] = [];
+    await s.client.listen(CONVERSATION_TURN_QUEUE_CHANNEL, (payload) => {
+      told.push(payload);
+    });
+    await heldReply(s.db, thread);
+    expect(told).toEqual(["reply_waiting"]);
+    expect(await s.store.claimReplies({ now: fixed })).toHaveLength(1);
+  }, 60_000);
+
   test("a thread's second claimed reply goes back unclaimed when the first lost its wait to the thread's turn, and is claimed again once that turn has ended", async () => {
     const s = await scene(fixed);
     const { thread } = await s.repliedThread();

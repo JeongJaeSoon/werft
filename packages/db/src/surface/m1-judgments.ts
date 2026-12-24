@@ -33,7 +33,6 @@ import {
   channelMarksSettledAt,
   createChannelSummaryFoldStore,
   dropBufferedInputs,
-  dropTopicIfEmpty,
   dropUnjudgedInputs,
   JUDGMENT_BUFFER_TTL_MS,
   lockedReadChanges,
@@ -43,6 +42,7 @@ import {
   sessionWorkClosed,
   tallyStaleTurn,
   tellPlaceFreed,
+  tellReplyWaiting,
   threadWorkAdmission,
   turnOutOnTopic,
   turnOutOnTopicSince,
@@ -50,9 +50,18 @@ import {
 } from "../conversations/index.ts";
 import { lastAttemptOfKeys } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { fromSessions, joinTurn, sessionAdmission } from "../sessions/index.ts";
+import { joinTurn, sessionAdmission } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
+import {
+  answerDue,
+  answerStarted,
+  answerTooLateAt,
+  heldWorkClosed,
+  owedAnswer,
+  resumeAnswers,
+  unlessResumedElsewhere,
+} from "./answer-resumes.ts";
 
 /**
  * Writes the waiting judgment of an unmentioned reply, in the transaction that
@@ -109,6 +118,7 @@ export async function requestReplyJudgment(
         WHERE b.agent_id = t.agent_id AND b.surface = 'slack'
           AND b.external_surface_id = ${input.channelId} AND b.external_shared)
     ON CONFLICT (input_id) WHERE input_id IS NOT NULL DO NOTHING`);
+  await tellReplyWaiting(tx);
 }
 
 export async function takeJudgmentForTurn(
@@ -185,18 +195,22 @@ const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
 const stamp = (date: Date) => sql`${date.toISOString()}::timestamptz`;
 
 /**
- * How long a waiting reply's judgment (alias `j`) is worth making: a reply
+ * Till when a waiting reply's judgment (alias `j`) is worth making: a reply
  * of work going on as long as the buffer holds it, which then goes on to the
- * work; null for a person's reply in a thread the agent took part in, kept
+ * work; one judged again as its answer never started, till that answer is too
+ * late; null for a person's reply in a thread the agent took part in, kept
  * until it is judged (`awaitingReplyJudgment`). Built when asked: the
  * buffer's time is another module's, not yet set while this one loads.
  */
-const replyFreshFor = () => sql`CASE
-  WHEN j.grade = 'm1_to_task' THEN ${secs(JUDGMENT_BUFFER_TTL_MS)} END`;
+const replyFreshTill = () => sql`least(
+  CASE WHEN j.grade = 'm1_to_task'
+    THEN j.created_at + ${secs(JUDGMENT_BUFFER_TTL_MS)} END,
+  CASE WHEN j.answer_due_at IS NOT NULL
+    THEN ${answerTooLateAt(sql`j.refs[1]`)} END)`;
 
 /** Whether a waiting reply's judgment (alias `j`) is still worth making at `at`. */
 const replyFresh = (at: SQL) =>
-  sql`((j.created_at > ${at} - ${replyFreshFor()}) IS NOT FALSE)`;
+  sql`((${at} < ${replyFreshTill()}) IS NOT FALSE)`;
 
 /**
  * The gate a judgment passes before its call and again before its record:
@@ -258,27 +272,6 @@ export function m1GateOpenForWrite(
 }
 
 /** A record's verdict and what it read, as its columns hold them. */
-/**
- * The post a record's unasked turn answers, when the agent's rollout is
- * `on`: its buffered row goes with the others, and its topic stays for the
- * turn, written after this record. Read under the gate's lock on the agent.
- */
-async function unaskedTurnPost(
-  tx: Database,
-  agentId: string,
-  target: string | null,
-  posts: readonly { inputId: string; ts: string }[],
-): Promise<string | undefined> {
-  const post = posts.find((each) => each.ts === target);
-  if (post === undefined) return undefined;
-  const [agent] = rowsOf<{ on: boolean }>(
-    await tx.execute(sql`
-      SELECT conversation_rollout = 'on' AS on FROM agents
-      WHERE id = ${agentId}::uuid`),
-  );
-  return agent?.on === true ? post.inputId : undefined;
-}
-
 function verdictColumns(record: M1Record) {
   const sources = storedSourceSet({
     direct: record.sources.keys,
@@ -712,13 +705,19 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
         }
         const columns = verdictColumns(record);
         const judgmentId = conversationJudgmentIdSchema.parse(randomUUID());
+        const owed = await owedAnswer(
+          tx,
+          batch.agentId,
+          columns.target,
+          judged,
+        );
         await tx.execute(sql`
           INSERT INTO conversation_judgments (
             id, workspace_id, agent_id, conversation_id, grade,
             slack_team_id, slack_channel_id, refs, sources,
             judgment_batch_id, release_id, call_key, attempts,
             prompt_version, outcome, decision, reason, summary, target_ts,
-            judged_at
+            input_id, answer_due_at, judged_at
           ) VALUES (
             ${judgmentId}::uuid, ${batch.workspaceId}::uuid,
             ${batch.agentId}::uuid, ${batch.conversationId}::uuid,
@@ -727,12 +726,13 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             ${batch.id}::uuid, ${record.releaseId}, ${record.callKey},
             ${record.attempts}, ${M1_PROMPT_VERSION}, ${columns.outcome},
             ${columns.decision}, ${columns.reason}, ${record.summary},
-            ${columns.target}, now()
+            ${columns.target}, ${owed ?? null}::uuid, ${answerDue(owed)}, now()
           )`);
         await dropBufferedInputs(
           tx,
-          judged.map((post) => post.inputId),
-          await unaskedTurnPost(tx, batch.agentId, columns.target, judged),
+          judged.flatMap((post) =>
+            post.inputId === owed ? [] : [post.inputId],
+          ),
         );
         return { outcome: "written", judgmentId };
       });
@@ -749,10 +749,12 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       // never given up: its dead judge's claim is let go, as a judge that
       // waited it out lets it go, and it waits at its place in line.
       const lapsed = rowsOf<
-        Pick<WaitingRow, "id" | "grade" | "input_id" | "held">
+        Pick<WaitingRow, "id" | "grade" | "input_id" | "held"> & {
+          fresh: boolean;
+        }
       >(
         await db.execute(sql`
-          SELECT id, grade, input_id, ${heldInput}
+          SELECT id, grade, input_id, ${heldInput}, ${replyFresh(at)} AS fresh
           FROM conversation_judgments j
           WHERE outcome IS NULL
             AND (NOT ${replyFresh(at)}
@@ -765,6 +767,20 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
           await db.transaction((tx) =>
             dropReply(tx, row, { outcome: "failed", reason: "timed_out" }),
           );
+          continue;
+        }
+        if (!row.fresh) {
+          // Judged again too late: its record stays and says so.
+          await db.transaction(async (tx) => {
+            if (row.input_id !== null) {
+              await dropBufferedInputs(tx, [row.input_id]);
+            }
+            await tx.execute(sql`
+              UPDATE conversation_judgments SET outcome = 'failed',
+                decision = 'quiet', reason = 'timed_out', judged_at = now(),
+                answer_due_at = NULL, answer_resume = 'too_late'
+              WHERE id = ${row.id}::uuid AND outcome IS NULL`);
+          });
           continue;
         }
         // Judged again under the row's own condition: a judge that wrote
@@ -912,7 +928,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                       THEN i.requester_id END AS replier,
                     -- When a later claim's look gives the reply up: as long
                     -- as it is fresh, or its judge is taken to have died.
-                    (SELECT least(j.created_at + ${replyFreshFor()},
+                    (SELECT least(${replyFreshTill()},
                         j.claimed_at + ${secs(JUDGMENT_BATCH_DEADLINE_MS)})
                       FROM conversation_judgments j
                       WHERE j.id = ${row.id}::uuid) AS fresh_till,
@@ -998,26 +1014,16 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       }
     },
 
-    async heldWorkClosed(id) {
-      // The work it was held for; a record from before that was kept, by
-      // the thread's links as of its hold.
-      const [row] = rowsOf<{ admission: string | null }>(
-        await db.execute(sql`
-          SELECT CASE WHEN j.work_session_id IS NOT NULL THEN (
-              SELECT ${workAdmission} ${fromSessions("s")}
-              WHERE s.id = j.work_session_id)
-            ELSE ${threadWorkAdmission(
-              sql`j.agent_id`,
-              sql`i.topic_id`,
-              sql`i.received_at`,
-            )} END AS admission
-          FROM conversation_judgments j
-          JOIN conversation_inputs i ON i.id = j.input_id
-          WHERE j.id = ${id}::uuid AND j.grade = 'm1_to_task'
-            AND i.buffer_expires_at IS NOT NULL`),
-      );
-      return row !== undefined && sessionWorkClosed(row.admission ?? undefined);
+    async answerStarted(id) {
+      await unlessResumedElsewhere(db, (tx) => answerStarted(tx, id));
     },
+
+    async resumeAnswers(options = {}) {
+      const at = options.now === undefined ? sql`now()` : stamp(options.now);
+      return resumeAnswers(db, at);
+    },
+
+    heldWorkClosed: (id) => heldWorkClosed(db, id),
 
     async finishReply(id, record, options = {}) {
       const [row] = rowsOf<WaitingRow>(
@@ -1235,15 +1241,20 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             return { voided: voided.reason, rejudge: null };
           }
           const columns = verdictColumns(record);
-          if (ownsHeldText(row) && row.input_id !== null) {
-            // A held reply's speak answers the reply itself.
-            await dropBufferedInputs(
-              tx,
-              [row.input_id],
-              await unaskedTurnPost(tx, row.agent_id, columns.target, [
-                { inputId: row.input_id, ts: columns.target ?? "" },
-              ]),
-            );
+          // A held reply's speak answers the reply itself; one that only asks
+          // (`btw`) goes to its work when no turn answers it.
+          const owed =
+            row.held && row.input_id !== null && columns.taskReplyKind !== "btw"
+              ? await owedAnswer(tx, row.agent_id, columns.target, [
+                  { inputId: row.input_id, ts: columns.target ?? "" },
+                ])
+              : undefined;
+          if (
+            ownsHeldText(row) &&
+            row.input_id !== null &&
+            owed === undefined
+          ) {
+            await dropBufferedInputs(tx, [row.input_id]);
           }
           const written = rowsOf(
             await tx.execute(sql`
@@ -1256,6 +1267,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
               -- reply of work going on keeps a quiet only within its wait.
               target_ts = ${columns.target},
               task_reply_kind = ${columns.taskReplyKind},
+              answer_due_at = ${answerDue(owed)},
               judged_at = clock_timestamp()
             WHERE id = ${id}::uuid AND outcome IS NULL ${mine}
             RETURNING id`),
@@ -1305,11 +1317,20 @@ export function createPostgresJudgmentAnswers(
           AND turn_id IS NULL AND answer IS NULL`);
     },
 
-    async topicUnused(topicId) {
-      await db.transaction((tx) => dropTopicIfEmpty(tx, topicId));
-    },
-
     async ended(turnId, stale) {
+      // Written and never queued: its writer died in between, so its answer
+      // never started, and its judgment goes on with it (`resumeAnswers`).
+      const lost = rowsOf(
+        await db.execute(sql`
+          UPDATE conversation_judgments j
+          SET turn_id = NULL, answer_due_at = now()
+          WHERE j.turn_id = ${turnId}::uuid AND j.answer IS NULL
+            AND j.answer_due_at IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q
+              WHERE q.turn_id = j.turn_id)
+          RETURNING j.id`),
+      );
+      if (lost.length > 0) return false;
       // Read off the ended turn: its decision, or the refusal its permit
       // kept. A turn a delete voided answered nothing. One dropped unrun
       // is counted with the write, so once.

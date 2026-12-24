@@ -51,6 +51,7 @@ type Deps = Omit<ExecutorDeps, "logger"> & {
     SlackProposalStartDeps,
     "db" | "links" | "logger" | "catalog"
   >;
+  wakeup: Parameters<typeof createM1JudgmentRunner>[0]["wakeup"];
   logger: ExecutorDeps["logger"] &
     Parameters<typeof createM1JudgmentRunner>[0]["logger"] &
     SlackProposalStartDeps["logger"];
@@ -160,6 +161,7 @@ export function wireM1JudgmentRunner(deps: Deps) {
     }),
     // Read at startup: a value not read stops the api.
     diskBytes: judgmentBufferDiskBytesFromEnv(process.env),
+    wakeup: deps.wakeup,
     logger: deps.logger,
   });
 }

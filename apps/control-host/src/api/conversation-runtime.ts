@@ -995,10 +995,12 @@ export function createUnsolicitedConversationTurns(deps: {
           // thread the agent is in waits for its place as a mention does.
           ...(request.priorityClass === "overheard"
             ? {
-                leaseBy: new Date(
-                  Math.floor(Number(request.target.ts) * 1000) +
-                    OVERHEARD_FRESH_MS,
-                ),
+                leaseBy:
+                  request.answerBy ??
+                  new Date(
+                    Math.floor(Number(request.target.ts) * 1000) +
+                      OVERHEARD_FRESH_MS,
+                  ),
               }
             : {}),
         },

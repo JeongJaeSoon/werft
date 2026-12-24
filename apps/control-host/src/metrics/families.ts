@@ -411,6 +411,14 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.heldRepliesUnanswered }],
     },
     {
+      name: "unasked_answers_resumed",
+      type: "gauge",
+      help: "Slack posts the agent chose to answer unasked whose answer did not start or was not confirmed, by what became of it.",
+      samples: Object.entries(snapshot.answersResumed).map(
+        ([result, value]) => ({ labels: { result }, value }),
+      ),
+    },
+    {
       name: "slack_uninstall_purges_overdue",
       type: "gauge",
       help: "Removed Slack installs whose delete of what they brought from Slack is past its 14th business day and not finished.",

@@ -102,8 +102,14 @@ function channel(options: {
 
   const store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropCaughtUp"
+    | "recordBatch"
+    | "writeSummaryLine"
+    | "answerStarted"
+    | "waiting"
+    | "waited"
+    | "dropCaughtUp"
   > = {
+    answerStarted: async () => {},
     waiting: async () => {},
     waited: async () => true,
     recordBatch: async () => {

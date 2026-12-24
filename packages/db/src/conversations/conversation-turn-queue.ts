@@ -164,6 +164,11 @@ export async function tellPlaceFreed(tx: Database): Promise<void> {
   await told(tx, "slot_freed");
 }
 
+/** Tells the judge of replies that one waits, once `tx` has committed. */
+export async function tellReplyWaiting(tx: Database): Promise<void> {
+  await told(tx, "reply_waiting");
+}
+
 const notTaken = { outcome: "failed", reason: "not_taken" } as const;
 const stale = { outcome: "failed", reason: "stale" } as const;
 const closed = { outcome: "failed", reason: "rollout_lowered" } as const;

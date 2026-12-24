@@ -110,10 +110,19 @@ function speakerOf(fail = false) {
 
 function storeOf(writes: M1BatchWrite[] = []) {
   const ids: ConversationJudgmentId[] = [];
+  const started: ConversationJudgmentId[] = [];
   const store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropCaughtUp"
+    | "recordBatch"
+    | "writeSummaryLine"
+    | "answerStarted"
+    | "waiting"
+    | "waited"
+    | "dropCaughtUp"
   > = {
+    answerStarted: async (id) => {
+      started.push(id);
+    },
     waiting: async () => {},
     waited: async () => true,
     dropCaughtUp: async () => 0,
@@ -128,7 +137,7 @@ function storeOf(writes: M1BatchWrite[] = []) {
       return { outcome: "written", judgmentId };
     },
   };
-  return { store, ids };
+  return { store, ids, started };
 }
 
 describe("a batch that spoke (v1-b/U1)", () => {
@@ -162,6 +171,7 @@ describe("a batch that spoke (v1-b/U1)", () => {
           { ts: "1.1", body: "post 1.1" },
           { ts: "1.3", body: "post 1.3" },
         ],
+        answerBy: new Date(named.receivedAt.getTime() + 3 * 60_000),
       },
     ]);
   });
@@ -176,7 +186,7 @@ describe("a batch that spoke (v1-b/U1)", () => {
       [3 * 60_000 + 1, 0],
     ] as const) {
       const { spoken, speaker } = speakerOf();
-      const { store, ids } = storeOf();
+      const { store, ids, started } = storeOf();
       await createM1BatchJudge({
         judge: judgeWith(SPEAK, "1.1"),
         store,
@@ -186,6 +196,8 @@ describe("a batch that spoke (v1-b/U1)", () => {
       }).judge(batch);
       expect(ids).toHaveLength(1);
       expect(spoken).toHaveLength(turns);
+      // Too late, no answer is owed either: nothing goes on with it.
+      expect(started).toEqual(ids);
     }
   });
 
@@ -248,12 +260,13 @@ describe("a batch that spoke (v1-b/U1)", () => {
     expect(voided.spoken[0]?.context).toEqual([]);
   });
 
-  test("a speaker that throws leaves the batch judged, and logs no text", async () => {
+  test("a speaker that throws leaves the batch judged and its answer due, and logs no text", async () => {
     const { speaker } = speakerOf(true);
     const warned: unknown[] = [];
+    const { store, started } = storeOf();
     const result = await createM1BatchJudge({
       judge: judgeWith(SPEAK, "1.1"),
-      store: storeOf().store,
+      store,
       speaker,
       logger: {
         info: () => {},
@@ -261,7 +274,10 @@ describe("a batch that spoke (v1-b/U1)", () => {
       },
     }).judge(batchOf("1.1"));
     expect(result).toEqual({ modelCalled: true, left: [] });
-    expect(JSON.stringify(warned)).toContain("Unasked turn not made");
+    expect(started).toEqual([]);
+    expect(JSON.stringify(warned)).toContain(
+      "An answer decided on did not start",
+    );
     expect(JSON.stringify(warned)).not.toContain("post 1.1");
   });
 });
@@ -309,6 +325,7 @@ describe("a reply that spoke (v1-b/U1)", () => {
       store: {
         claimReplies: async () => claims.splice(0, 1),
         finishReply: async () => "written",
+        answerStarted: async () => {},
         heldWorkClosed: async (id) => closed.has(id),
         waiting: async () => {},
         waited: async () => true,
@@ -460,7 +477,6 @@ describe("createUnsolicitedTurnSpeaker", () => {
   function speakerWith(start: UnsolicitedTurnStart) {
     const requests: UnsolicitedTurnRequest[] = [];
     const written: [ConversationJudgmentId, string][] = [];
-    const unused: string[] = [];
     const speaker = createUnsolicitedTurnSpeaker({
       start: async (request) => {
         requests.push(request);
@@ -470,13 +486,10 @@ describe("createUnsolicitedTurnSpeaker", () => {
         notStarted: async (judgmentId, answer) => {
           written.push([judgmentId, answer]);
         },
-        topicUnused: async (topicId) => {
-          unused.push(topicId);
-        },
       },
       logger: quiet,
     });
-    return { speaker, requests, written, unused };
+    return { speaker, requests, written };
   }
 
   test("a batch's turn is queued as overheard, a reply's as engaged", async () => {
@@ -506,7 +519,7 @@ describe("createUnsolicitedTurnSpeaker", () => {
   test("starts the turn of the named post, in its thread, with its sources", async () => {
     const spoken = spokenOf();
     const turnId = conversationTurnIdSchema.parse(randomUUID());
-    const { speaker, requests, written, unused } = speakerWith({
+    const { speaker, requests, written } = speakerWith({
       outcome: "queued",
       turnId,
     });
@@ -519,10 +532,9 @@ describe("createUnsolicitedTurnSpeaker", () => {
       sources: ["1.2", "1.1"],
     });
     expect(written).toEqual([]);
-    expect(unused).toEqual([]);
   });
 
-  test("a turn not made says why on the judgment, but for the rollout off, and lets its topic go; a duplicate, nothing", async () => {
+  test("a turn not made says why on the judgment, but for the rollout off; a duplicate, nothing", async () => {
     const cases: [UnsolicitedTurnStart, string | null][] = [
       [{ outcome: "duplicate" }, null],
       [{ outcome: "rollout_off" }, null],
@@ -536,14 +548,10 @@ describe("createUnsolicitedTurnSpeaker", () => {
     ];
     for (const [start, answer] of cases) {
       const spoken = spokenOf();
-      const { speaker, written, unused } = speakerWith(start);
+      const { speaker, written } = speakerWith(start);
       await speaker.speak(spoken);
       expect(written).toEqual(
         answer === null ? [] : [[spoken.judgmentId, answer]],
-      );
-      // A duplicate's turn is in the topic already.
-      expect(unused).toEqual(
-        start.outcome === "duplicate" ? [] : [spoken.target.topicId],
       );
     }
   });

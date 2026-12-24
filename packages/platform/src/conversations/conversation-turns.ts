@@ -130,6 +130,8 @@ export type UnsolicitedTurnRequest = {
   text: string;
   /** Every post whose text is in `text`: a delete of one voids the turn. */
   sources: readonly string[];
+  /** An overheard post's: till when its turn may start. */
+  answerBy?: Date;
 };
 
 export type UnsolicitedTurnStart =
@@ -159,11 +161,6 @@ export interface JudgmentAnswerStore {
       "source_deleted" | "channel_stopped" | "not_started"
     >,
   ): Promise<void>;
-  /**
-   * Removes the topic the judgment's record kept for a turn not made, if
-   * nothing else is in it.
-   */
-  topicUnused(topicId: ConversationTopicId): Promise<void>;
   /**
    * Writes on the judgment the unasked turn was made of what the ended turn
    * did, once: false when the turn is none's, or not ended. `stale`: the
@@ -212,7 +209,7 @@ export function unaskedTurnText(
  */
 export function createUnsolicitedTurnSpeaker(deps: {
   start(request: UnsolicitedTurnRequest): Promise<UnsolicitedTurnStart>;
-  answers: Pick<JudgmentAnswerStore, "notStarted" | "topicUnused">;
+  answers: Pick<JudgmentAnswerStore, "notStarted">;
   logger: {
     info(message: string, fields?: Record<string, unknown>): void;
   };
@@ -240,6 +237,9 @@ export function createUnsolicitedTurnSpeaker(deps: {
               target: { inputId: spoken.target.inputId, ts: spoken.target.ts },
               text: fitted.text,
               sources: fitted.sources,
+              ...(spoken.answerBy === undefined
+                ? {}
+                : { answerBy: spoken.answerBy }),
             });
       deps.logger.info("Unasked turn of a judgment", {
         judgment_id: spoken.judgmentId,
@@ -250,7 +250,6 @@ export function createUnsolicitedTurnSpeaker(deps: {
       switch (started.outcome) {
         case "queued":
         case "duplicate":
-          return;
         case "rollout_off":
           break;
         case "source_deleted":
@@ -260,7 +259,6 @@ export function createUnsolicitedTurnSpeaker(deps: {
         default:
           await deps.answers.notStarted(spoken.judgmentId, "not_started");
       }
-      await deps.answers.topicUnused(spoken.target.topicId);
     },
   };
 }
@@ -1019,8 +1017,8 @@ export interface ConversationTurnWakeup {
   /** Whether notices arrive now. While they do not, a wait polls as without one. */
   readonly listening: boolean;
   /**
-   * Settles when a turn was queued or one ended (`next`), or when that turn
-   * ended, and on abort.
+   * Settles when a turn was queued or one ended, or a reply waits to be
+   * judged (`next`), or when that turn ended, and on abort.
    */
   wait(of: "next" | ConversationTurnId, signal: AbortSignal): Promise<void>;
 }

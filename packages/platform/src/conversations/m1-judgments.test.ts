@@ -171,8 +171,14 @@ function batchStore(writes: M1BatchWrite[] = [], lineWrites: LineWrite[] = []) {
   const kept: (readonly string[])[] = [];
   const store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropCaughtUp"
+    | "recordBatch"
+    | "writeSummaryLine"
+    | "answerStarted"
+    | "waiting"
+    | "waited"
+    | "dropCaughtUp"
   > = {
+    answerStarted: async () => {},
     waiting: async () => {},
     waited: async () => true,
     dropCaughtUp: async (_batch, posts, options) => {
@@ -847,8 +853,14 @@ describe("runReplyJudgments", () => {
     }[] = [];
     const store: Pick<
       M1JudgmentStore,
-      "claimReplies" | "finishReply" | "heldWorkClosed" | "waiting" | "waited"
+      | "claimReplies"
+      | "finishReply"
+      | "heldWorkClosed"
+      | "answerStarted"
+      | "waiting"
+      | "waited"
     > = {
+      answerStarted: async () => {},
       waiting: async () => {},
       waited: async () => true,
       claimReplies: async () => claims.splice(0, 1),
@@ -1255,6 +1267,8 @@ describe("createM1JudgmentRunner", () => {
       }),
       claimReplies,
       heldWorkClosed: async () => false,
+      resumeAnswers: async () => ({}),
+      answerStarted: async () => {},
       finishReply: async () => "written",
     } as unknown as M1JudgmentStore;
     const batches: JudgmentBatchStore = {
@@ -1512,6 +1526,44 @@ describe("createM1JudgmentRunner", () => {
     expect(most).toBe(1);
     expect(replies.judged).toBe(2);
     expect(batchRun.judged).toBe(1);
+  });
+
+  test("a notice has the runner look at once, with no pass on and by an idle place of one that is; one notice brings every thread waiting then", async () => {
+    const threads: ClaimedReplyJudgment[][] = [];
+    const { store, batches } = storesOf(threads, []);
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const judge = judgeOf(async (subject) => {
+      if (subject.channelId === "C1") await held;
+      return judgedQuiet(subject);
+    });
+    let notice = Promise.withResolvers<void>();
+    const runner = createM1JudgmentRunner({
+      batches,
+      store,
+      judge,
+      logger: quietLogger,
+      recheckMs: 500,
+      wakeup: {
+        wait: (_of, signal) => {
+          notice = Promise.withResolvers<void>();
+          signal.addEventListener("abort", () => notice.resolve());
+          return notice.promise;
+        },
+      },
+    }).start(60_000);
+    const judgedIn = () => judge.subjects.map((subject) => subject.channelId);
+
+    threads.push([replyIn("C1")]);
+    notice.resolve();
+    await Bun.sleep(20);
+    expect(judgedIn()).toEqual(["C1"]);
+
+    threads.push([replyIn("C2")], [replyIn("C3")]);
+    notice.resolve();
+    await Bun.sleep(20);
+    expect(judgedIn()).toEqual(["C1", "C2", "C3"]);
+    release();
+    await runner.stop();
   });
 
   test("a reply that comes while one place judges is taken by an idle place at its next look, not after that judgment", async () => {

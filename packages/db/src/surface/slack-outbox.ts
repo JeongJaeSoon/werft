@@ -403,6 +403,9 @@ async function linkTakesNew(
 
 const UNCERTAIN_PREFIX = "uncertain:";
 
+/** How long after an unconfirmed send Slack may still post it. */
+const SENT_ANSWER_LANDS_MS = 30_000;
+
 // Whether link `l` still takes the row: its thread not detached, and either the
 // cleanup's line, or posting its kind while unmuted or one a mute lets
 // through. A closed link's last report still goes.
@@ -2660,8 +2663,9 @@ export function createPostgresSlackOutboxStore(
                 status: outcome.status,
                 errorCode: outcome.errorCode,
                 // A call that ended a progress row still spaces the next, by
-                // the Retry-After it was given up on too.
-                nextAttemptAt: sql`CASE WHEN ${t.kind} = 'progress' THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) ELSE ${t.nextAttemptAt} END`,
+                // the Retry-After it was given up on too. An answer Slack did
+                // not confirm may still land: it is looked up after a while.
+                nextAttemptAt: sql`CASE WHEN ${t.kind} = 'progress' THEN now() + greatest(${ms(outcome.status === "failed" ? (outcome.retryInMs ?? 0) : 0)}, ${ms(progressIntervalMs)}) WHEN ${t.kind} = 'conversation_reply' THEN now() + ${ms(SENT_ANSWER_LANDS_MS)} ELSE ${t.nextAttemptAt} END`,
               };
       return db.transaction(async (tx) => {
         // A retry put back while the channel's agent is emergency-stopped

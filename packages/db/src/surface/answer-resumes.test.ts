@@ -1,0 +1,743 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  type ConversationId,
+  type ConversationJudgmentId,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  conversationCallKeySchema,
+  conversationIdSchema,
+  conversationTurnIdSchema,
+  type TaskProposalId,
+} from "@werft-ai/contracts";
+import {
+  ANSWER_RESUME_MS,
+  conversationCallReserve,
+  createM1JudgmentRunner,
+  hashConversationCallToken,
+  type M1Judge,
+  type M1Spoken,
+  type M1Subject,
+  PERSON_TURN_TAKE_MS,
+  SecretKey,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
+import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
+import { createPostgresJudgmentBatchStore } from "../conversations/judgment-batches.ts";
+import {
+  holdBufferedInput,
+  purgeJudgmentBuffer,
+} from "../conversations/judgment-buffer.ts";
+import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
+import { saveBudgetLimit } from "../limits/budget-accounts.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { memberTeams } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import {
+  RELEASE_SPEC_SQL_COLUMNS,
+  releaseSpecSqlValues,
+} from "../testing/spec-pins.ts";
+import { readPlatformMetrics } from "../usage/metrics-reader.ts";
+import { ANSWER_START_MS } from "./answer-resumes.ts";
+import { conversationReplyDedupeKey } from "./conversation-replies.ts";
+import {
+  createPostgresJudgmentAnswers,
+  createPostgresM1JudgmentStore,
+} from "./m1-judgments.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
+import { createPostgresUnsureAnswerStore } from "./unsure-answers.ts";
+
+const TEAM = "T0RESUME";
+const CHANNEL = "C0RESUME";
+const RELEASE = "rel-resume";
+const SEC = 1_000;
+const MIN = 60 * SEC;
+const LIMITS = {
+  model: "claude-haiku-4-5",
+  maxTokens: 256,
+  maxRequestBytes: 4_096,
+};
+
+let client: PGlite;
+let db: Database;
+let workspaceId: string;
+let agentId: string;
+let conversationId: ConversationId;
+let topicId: ConversationTopicId;
+let threadTs: string;
+let installationId: string;
+let slackAppId: string;
+
+const slackTs = (ms: number) =>
+  `${Math.floor(ms / SEC)}.${String((ms % SEC) * 1_000).padStart(6, "0")}`;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  // Only the rows these paths read; foreign keys are not what is under test.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+  workspaceId = randomUUID();
+  agentId = randomUUID();
+  const teamId = randomUUID();
+  await db
+    .insert(memberTeams)
+    .values({ id: teamId, workspaceId, name: "team" });
+  await fixtureAgent(db, {
+    id: agentId,
+    workspaceId,
+    managingTeamId: teamId,
+    slug: "agent",
+    name: "agent",
+    conversationRollout: "on",
+  });
+  await client.query(
+    "UPDATE agents SET status = 'active', active_release_id = $2, activation_revision = 1 WHERE id = $1",
+    [agentId, RELEASE],
+  );
+  await client.query(
+    `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+       repository_id, runtime_config_snapshot, effective_tools, policy_pins,
+       ${RELEASE_SPEC_SQL_COLUMNS})
+     VALUES ($1, $2, $3, $4, 'sample-app', '{}', '{}', '{}', ${releaseSpecSqlValues()})`,
+    [RELEASE, agentId, randomUUID(), "a".repeat(64)],
+  );
+  await saveBudgetLimit(
+    db,
+    workspaceId,
+    { kind: "agent", agentId },
+    { costUsd: conversationCallReserve(LIMITS).costUsd * 100 },
+  );
+  installationId = randomUUID();
+  slackAppId = randomUUID();
+  await client.query(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id, bot_user_id) VALUES ($1, $2, 'A0RESUME', $3, 'UBOT')",
+    [installationId, workspaceId, TEAM],
+  );
+  await client.query(
+    "INSERT INTO slack_apps (id, workspace_id, kind, state, redirect_url, app_id, client_id, agent_id) VALUES ($1, $2, 'agent', 'created', 'https://console.example/slack', 'A0RESUME', 'client', $3)",
+    [slackAppId, workspaceId, agentId],
+  );
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+      installation_id, external_surface_id, surface_kind, mode, listen,
+      ceiling_actions, ceiling_disclosure, status, external_shared_at)
+     VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free',
+      '{}', 'full', 'ready', now())`,
+    [randomUUID(), workspaceId, agentId, installationId, CHANNEL],
+  );
+  const conversations = createPostgresConversationStore(db);
+  conversationId = conversationIdSchema.parse(
+    (
+      await conversations.findOrCreateConversation({
+        kind: "channel",
+        workspaceId,
+        agentId,
+        teamId: TEAM,
+        channelId: CHANNEL,
+      })
+    ).id,
+  );
+  threadTs = slackTs(Date.now() - 60 * MIN);
+  topicId = await topicOf(threadTs);
+}, 60_000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+const topicOf = async (ts: string) =>
+  (
+    await createPostgresConversationStore(db).findOrCreateThreadTopic(
+      conversationId,
+      { teamId: TEAM, channelId: CHANNEL, threadTs: ts },
+    )
+  ).id as ConversationTopicId;
+
+/** A person's unmentioned post, held: a reply of the thread, or overheard. */
+async function posted(
+  body: string,
+  options: { overheard?: boolean; at?: number } = {},
+): Promise<string> {
+  const ts = slackTs(options.at ?? Date.now());
+  const topic = options.overheard === true ? await topicOf(ts) : topicId;
+  const held = await db.transaction((tx) =>
+    holdBufferedInput(
+      tx,
+      { workspaceId, agentId, teamId: TEAM },
+      {
+        topicId: topic,
+        channelId: CHANNEL,
+        ts,
+        buffered: { body, slackUserId: "U0PERSON" },
+        ...(options.overheard === true
+          ? {}
+          : { judgment: "m1_engaged" as const }),
+      },
+    ),
+  );
+  expect(held.outcome).toBe("held");
+  return ts;
+}
+
+type Verdict = "speak" | "quiet" | "start";
+
+/**
+ * The runner over the real stores. Its judge speaks (or as `verdicts` say) to
+ * the newest post it reads; its speaker writes and queues the turn as the
+ * api's does, unless `die` says where its server goes down. `ahead` moves the
+ * clock what is due is read by.
+ */
+function serverOf(
+  options: {
+    die?: "before_turn" | "before_queue";
+    proposal?: TaskProposalId;
+  } = {},
+) {
+  const store = createPostgresM1JudgmentStore(db);
+  const batches = createPostgresJudgmentBatchStore(db);
+  const secret = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
+  const queue = createPostgresConversationTurnQueue(db, secret);
+  const read: string[][] = [];
+  const turns: { turnId: ConversationTurnId; body: string }[] = [];
+  const started: string[] = [];
+  const server = {
+    ahead: 0,
+    die: options.die,
+    verdicts: [] as Verdict[],
+    read,
+    turns,
+    started,
+    async pass() {
+      await createM1JudgmentRunner({
+        batches: {
+          ...batches,
+          closeNext: (line) => batches.closeNext({ ...line, now: at() }),
+        },
+        store: {
+          ...store,
+          resumeAnswers: () => store.resumeAnswers({ now: at() }),
+        },
+        judge,
+        speaker: { speak },
+        proposals: {
+          async start(reply) {
+            if (server.die !== undefined) throw new Error("the server died");
+            const result = await createPostgresTaskProposalStore(
+              db,
+            ).startAtomic({
+              proposalId: reply.proposalId,
+              agentId,
+              starter: randomUUID(),
+              replyTs: reply.reply.ts,
+            } as never);
+            started.push(result.outcome);
+            return "started";
+          },
+          recordStart: async () => {
+            throw new Error("the server died");
+          },
+        },
+        logger: { info: () => {}, warn: () => {} },
+      }).runOnce();
+    },
+  };
+  const at = () => new Date(Date.now() + server.ahead);
+  const judge: M1Judge = {
+    judge: async (subject: M1Subject) => {
+      read.push(subject.posts.map((post) => post.body));
+      const verdict = server.verdicts.shift() ?? "speak";
+      const target = subject.posts.at(-1);
+      return {
+        record: {
+          verdict:
+            verdict === "quiet"
+              ? {
+                  outcome: "judged",
+                  decision: "quiet",
+                  reason: "human_conversation",
+                }
+              : {
+                  outcome: "judged",
+                  decision: "speak",
+                  reason: "needs_agent",
+                },
+          refs: subject.posts.map((post) => post.ts),
+          sources: { keys: [], overflow: false },
+          releaseId: null,
+          callKey: conversationCallKeySchema.parse(`${subject.key}:m1`),
+          attempts: 1,
+          summary: null,
+          target: verdict === "quiet" ? null : (target?.ts ?? null),
+          ...(verdict === "start"
+            ? { taskReplyKind: "start", proposalId: options.proposal }
+            : {}),
+        },
+        left: [],
+        modelCalled: true,
+      } as Awaited<ReturnType<M1Judge["judge"]>>;
+    },
+    catchUp: async () => ({
+      outcome: "not_caught_up",
+      reason: "no_active_release",
+    }),
+  };
+  const speak = async (spoken: M1Spoken) => {
+    if (server.die === "before_turn") throw new Error("the server died");
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+    const permit = randomBytes(16).toString("hex");
+    const issued = await createPostgresConversationCalls(
+      db,
+    ).issueUnsolicitedTurnAtomic({
+      judgmentId: spoken.judgmentId,
+      turnId,
+      tokenHash: hashConversationCallToken(permit),
+      workspaceId,
+      agentId,
+      conversationId,
+      topicId: spoken.target.topicId,
+      teamId: TEAM,
+      channelId: CHANNEL,
+      sources: [spoken.target.ts],
+      releaseId: null,
+      connectionId: "conn-messages",
+      path: "/v1/messages",
+      ...LIMITS,
+      callKey: conversationCallKeySchema.parse(`${turnId}:m2`),
+      ttlMs: 180_000,
+    });
+    if (issued.outcome !== "issued") return;
+    if (server.die === "before_queue") {
+      turns.push({ turnId, body: "" });
+      throw new Error("the server died");
+    }
+    const now = new Date();
+    await queue.enqueue(
+      {
+        turn_id: turnId,
+        scope: {
+          workspace_id: workspaceId,
+          agent_id: agentId,
+          conversation_id: conversationId,
+          topic_id: spoken.target.topicId,
+        },
+        model: LIMITS.model,
+        provider: {
+          kind: "anthropic",
+          endpoint: "https://api.anthropic.com",
+          auth: { kind: "egress_token", token: permit },
+        },
+        call: { max_tokens: LIMITS.maxTokens },
+        input: { id: randomUUID(), text: spoken.target.body },
+        fresh_input: { id: randomUUID(), text: spoken.target.body },
+      },
+      {
+        inputId: spoken.target.inputId,
+        attempt: 1,
+        priorityClass: "engaged",
+        requester: { kind: "agent", id: agentId },
+        takeBy: new Date(now.getTime() + PERSON_TURN_TAKE_MS),
+        now,
+      },
+    );
+    turns.push({ turnId, body: spoken.target.body });
+  };
+  return server;
+}
+
+const marks = () => createPostgresSlackSourceMarkStore(db);
+const markOf = (ts: string) => ({
+  workspaceId,
+  teamId: TEAM,
+  channelId: CHANNEL,
+  ts,
+  at: new Date(),
+});
+const judgments = async () =>
+  (
+    await client.query<{
+      grade: string;
+      decision: string | null;
+      answer: string | null;
+      answer_resume: string | null;
+      due: boolean;
+    }>(
+      `SELECT grade, decision, answer, answer_resume,
+         answer_due_at IS NOT NULL AS due
+       FROM conversation_judgments ORDER BY created_at, id`,
+    )
+  ).rows;
+const heldTexts = async () =>
+  (
+    await client.query<{ body: string }>(
+      "SELECT body FROM conversation_inputs WHERE body IS NOT NULL",
+    )
+  ).rows.map((row) => row.body);
+
+/** A server that decided to answer and went down before it began to. */
+async function diedBeforeAnswering(
+  body: string,
+  options: Parameters<typeof posted>[1] = {},
+) {
+  const ts = await posted(body, options);
+  const server = serverOf({ die: "before_turn" });
+  if (options.overheard === true) server.ahead = 20 * SEC;
+  await server.pass();
+  expect(server.turns).toEqual([]);
+  expect(await heldTexts()).toEqual([body]);
+  server.die = undefined;
+  server.read.length = 0;
+  return { ts, server };
+}
+
+describe("an answer decided on whose server went down before it began", () => {
+  test("is left alone for a minute, then judged again and given once, by a server started since", async () => {
+    await diedBeforeAnswering("can anyone look at the deploy?");
+    const server = serverOf();
+    await server.pass();
+    expect(server.read).toEqual([]);
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    await server.pass();
+    expect(server.read).toEqual([["can anyone look at the deploy?"]]);
+    expect(server.turns.map((turn) => turn.body)).toEqual([
+      "can anyone look at the deploy?",
+    ]);
+    expect(await heldTexts()).toEqual([]);
+    expect(await judgments()).toMatchObject([
+      { decision: "speak", answer_resume: "judged_again", due: false },
+    ]);
+  });
+
+  test("an overheard post goes back to its channel's next batch and is answered once", async () => {
+    const { server } = await diedBeforeAnswering("where is the deploy doc?", {
+      overheard: true,
+    });
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    await server.pass();
+    expect(server.read).toEqual([["where is the deploy doc?"]]);
+    expect(server.turns).toHaveLength(1);
+    expect(await heldTexts()).toEqual([]);
+    expect(await judgments()).toMatchObject([
+      { answer: "not_started", answer_resume: "judged_again", due: false },
+      { answer: null, answer_resume: null, due: false },
+    ]);
+  });
+
+  test("a turn written but never queued is let go once ended, and one more is made", async () => {
+    await posted("can anyone look at the deploy?");
+    const server = serverOf({ die: "before_queue" });
+    await server.pass();
+    server.die = undefined;
+    server.ahead = ANSWER_START_MS + SEC;
+    // Its permit is still out: whoever ends the turn lets the answer go.
+    await server.pass();
+    expect(server.turns).toHaveLength(1);
+    const [lost] = server.turns;
+    if (lost === undefined) throw new Error("no turn was written");
+    expect(
+      await createPostgresJudgmentAnswers(db).ended(lost.turnId, false),
+    ).toBe(false);
+    await server.pass();
+    await server.pass();
+    expect(server.turns.map((turn) => turn.body)).toEqual([
+      "",
+      "can anyone look at the deploy?",
+    ]);
+  });
+
+  test("a turn that was queued is not made again, though its server went down right after", async () => {
+    await posted("can anyone look at the deploy?");
+    const server = serverOf();
+    await server.pass();
+    expect(server.turns).toHaveLength(1);
+    // As if the server had not come to say so.
+    await client.query(
+      "UPDATE conversation_judgments SET answer_due_at = now()",
+    );
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    expect(server.turns).toHaveLength(1);
+    expect(await judgments()).toMatchObject([
+      { answer_resume: null, due: false },
+    ]);
+  });
+
+  test("two servers at once go on with it once", async () => {
+    await diedBeforeAnswering("can anyone look at the deploy?");
+    const servers = [serverOf(), serverOf(), serverOf()];
+    for (const server of servers) server.ahead = ANSWER_START_MS + SEC;
+    await Promise.all(servers.map((server) => server.pass()));
+    expect(servers.flatMap((server) => server.turns)).toHaveLength(1);
+  });
+
+  test("a slow server's answer that comes after another put the post back leaves it to be judged", async () => {
+    await diedBeforeAnswering("deploy?");
+    const store = createPostgresM1JudgmentStore(db);
+    const { rows } = await client.query<{ id: ConversationJudgmentId }>(
+      "SELECT id FROM conversation_judgments",
+    );
+    await store.resumeAnswers({
+      now: new Date(Date.now() + ANSWER_START_MS + SEC),
+    });
+    for (const { id } of rows) await store.answerStarted(id);
+    expect(await heldTexts()).toEqual(["deploy?"]);
+    const server = serverOf();
+    await server.pass();
+    expect(server.turns).toHaveLength(1);
+  });
+
+  test("past ten minutes of the post it is given up, its text gone", async () => {
+    for (const overheard of [false, true]) {
+      const { server } = await diedBeforeAnswering("deploy?", { overheard });
+      server.ahead = ANSWER_RESUME_MS + SEC;
+      await server.pass();
+      expect(server.read).toEqual([]);
+      expect(server.turns).toEqual([]);
+      expect(await heldTexts()).toEqual([]);
+    }
+    expect(await judgments()).toMatchObject([
+      { answer: "not_started", answer_resume: "too_late", due: false },
+      { answer: "not_started", answer_resume: "too_late", due: false },
+    ]);
+    // Counted by what became of them.
+    const { answersResumed } = await readPlatformMetrics(db, {
+      budget: null,
+      buckets: [1],
+      storageLimitBytes: null,
+    });
+    expect(answersResumed).toEqual({
+      judged_again: 0,
+      too_late: 2,
+      source_deleted: 0,
+      text_gone: 0,
+      sent_again: 0,
+      unconfirmed: 0,
+    });
+  });
+
+  test("a reply put back to be judged is given up too once its ten minutes pass", async () => {
+    await diedBeforeAnswering("deploy?");
+    const store = createPostgresM1JudgmentStore(db);
+    const soon = new Date(Date.now() + ANSWER_START_MS + SEC);
+    expect(await store.resumeAnswers({ now: soon })).toEqual({
+      judged_again: 1,
+    });
+    const late = new Date(Date.now() + ANSWER_RESUME_MS + SEC);
+    expect(await store.claimReplies({ now: late })).toEqual([]);
+    expect(await heldTexts()).toEqual([]);
+    expect(await judgments()).toMatchObject([
+      { decision: "quiet", answer_resume: "too_late", due: false },
+    ]);
+  });
+
+  test("a deleted post is not answered", async () => {
+    const { ts, server } = await diedBeforeAnswering("deploy?");
+    await marks().markDeleted(markOf(ts));
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    expect(server.read).toEqual([]);
+    expect(await judgments()).toMatchObject([
+      { answer: "source_deleted", answer_resume: "source_deleted", due: false },
+    ]);
+  });
+
+  test("an edited post is judged on its new text, and what that judgment says holds", async () => {
+    const { ts, server } = await diedBeforeAnswering("deploy?");
+    await marks().markEdited(markOf(ts), "never mind, found it");
+    server.ahead = ANSWER_START_MS + SEC;
+    server.verdicts.push("quiet");
+    await server.pass();
+    await server.pass();
+    expect(server.read).toEqual([["never mind, found it"]]);
+    expect(server.turns).toEqual([]);
+    expect(await heldTexts()).toEqual([]);
+  });
+
+  test.each([
+    ["someone answered in the thread since", {}],
+    ["the channel talked on since", { overheard: true }],
+  ])("%s: it is judged with what came after", async (_, where) => {
+    const { server } = await diedBeforeAnswering("deploy?", where);
+    await posted("it is done, thanks", where);
+    server.ahead = ANSWER_START_MS + SEC;
+    server.verdicts.push("quiet");
+    await server.pass();
+    await server.pass();
+    expect(server.read).toEqual([["deploy?", "it is done, thanks"]]);
+    expect(server.turns).toEqual([]);
+    expect(await heldTexts()).toEqual([]);
+  });
+
+  test("a channel the agent no longer listens to keeps no text to go on with", async () => {
+    const { server } = await diedBeforeAnswering("deploy?");
+    await client.query("UPDATE surface_bindings SET mode = 'off'");
+    await purgeJudgmentBuffer(db, { limit: 100, dryRun: false });
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    expect(server.read).toEqual([]);
+    expect(await judgments()).toMatchObject([
+      { answer: "not_started", answer_resume: "text_gone", due: false },
+    ]);
+  });
+
+  test("the switch lowered since: nothing is said", async () => {
+    const { server } = await diedBeforeAnswering("deploy?");
+    await client.query("UPDATE agents SET conversation_rollout = 'shadow'");
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    await server.pass();
+    expect(server.turns).toEqual([]);
+    expect(await heldTexts()).toEqual([]);
+  });
+
+  test("its text outlives the buffer's time while its answer is due", async () => {
+    await diedBeforeAnswering("deploy?");
+    await purgeJudgmentBuffer(db, {
+      limit: 100,
+      dryRun: false,
+      now: new Date(Date.now() + 11 * MIN),
+    });
+    expect(await heldTexts()).toEqual(["deploy?"]);
+  });
+});
+
+describe("an unasked answer Slack never confirmed", () => {
+  const outbox = () => createPostgresSlackOutboxStore(db);
+  const claimed = async () =>
+    (await outbox().claim({ limit: 10, leaseMs: 60_000 }))[0];
+
+  /** Its answer sent once, Slack's word on it lost; looked up from now on. */
+  async function unconfirmed() {
+    await posted("deploy?");
+    const server = serverOf();
+    await server.pass();
+    const [turn] = server.turns;
+    if (turn === undefined) throw new Error("no turn");
+    await outbox().enqueue({
+      workspaceId,
+      agentId,
+      appId: slackAppId,
+      installationId,
+      kind: "conversation_reply",
+      channelId: CHANNEL,
+      threadTs,
+      surfaceUserId: null,
+      sessionLinkId: null,
+      sessionId: null,
+      body: { text: "It is in the wiki." },
+      dedupeKey: conversationReplyDedupeKey(turn.turnId),
+      sources: null,
+      conversationTurnId: turn.turnId,
+    });
+    const claim = await claimed();
+    if (claim === undefined) throw new Error("nothing to send");
+    expect(await outbox().beginSend(claim)).not.toBe(false);
+    await outbox().settle(claim, { status: "uncertain", errorCode: "timeout" });
+    const store = createPostgresUnsureAnswerStore(db);
+    // Slack may still post it.
+    expect(await store.due(10)).toEqual([]);
+    await client.query("UPDATE slack_outbox SET next_attempt_at = now()");
+    const [answer] = await store.due(10);
+    if (answer === undefined) throw new Error("not looked up");
+    return { store, answer };
+  }
+
+  test("found missing in Slack goes out once more; a second look at the same send changes nothing", async () => {
+    const { store, answer } = await unconfirmed();
+    expect(answer).toMatchObject({
+      appId: slackAppId,
+      botUserId: "UBOT",
+      channelId: CHANNEL,
+      threadTs,
+      late: false,
+    });
+    await store.settle(answer, "not_sent");
+    const again = await claimed();
+    expect(again?.id).toBe(answer.outboxId);
+    if (again === undefined) throw new Error("nothing to send");
+    await outbox().beginSend(again);
+    await outbox().settle(again, { status: "uncertain", errorCode: "timeout" });
+    await store.settle(answer, "not_sent");
+    expect(await claimed()).toBeUndefined();
+    expect(await judgments()).toMatchObject([{ answer_resume: "sent_again" }]);
+  });
+
+  test("not to be told is never sent again", async () => {
+    const { store, answer } = await unconfirmed();
+    await store.settle(answer, "unconfirmed");
+    expect(await claimed()).toBeUndefined();
+    expect(await store.due(10)).toEqual([]);
+    expect(await judgments()).toMatchObject([{ answer_resume: "unconfirmed" }]);
+  });
+});
+
+describe("a reply that was to start its thread's proposal", () => {
+  async function proposed(): Promise<TaskProposalId> {
+    const proposalId = randomUUID() as TaskProposalId;
+    const turnId = randomUUID() as ConversationTurnId;
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind, requester_id)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'agent', $6)`,
+      [turnId, workspaceId, agentId, conversationId, topicId, agentId],
+    );
+    const opened = await createPostgresTaskProposalStore(db).openAtomic({
+      proposalId,
+      workspaceId,
+      agentId,
+      conversationId,
+      topicId,
+      turnId,
+      sourceTs: threadTs,
+      draft: { goal: "fix the flaky test", doneWhen: "CI", repository: null },
+      openForMs: 60 * MIN,
+      skip: () => null,
+    });
+    expect(opened.outcome).toBe("opened");
+    return proposalId;
+  }
+  const states = async () =>
+    (
+      await client.query<{ state: string }>("SELECT state FROM task_proposals")
+    ).rows.map((row) => row.state);
+
+  test("starts it within ten minutes, once, though what came of it was never written", async () => {
+    const proposal = await proposed();
+    await posted("go ahead");
+    const server = serverOf({ die: "before_turn", proposal });
+    server.verdicts.push("start", "start", "start");
+    await server.pass();
+    expect(await states()).toEqual(["open"]);
+    server.die = undefined;
+    server.ahead = ANSWER_START_MS + SEC;
+    await server.pass();
+    expect(await states()).toEqual(["started"]);
+    server.ahead = 2 * (ANSWER_START_MS + SEC);
+    await server.pass();
+    expect(server.started).toEqual(["started"]);
+    expect(await judgments()).toMatchObject([{ due: false }]);
+  });
+
+  test("past ten minutes leaves the proposal open, for its [Start]", async () => {
+    const proposal = await proposed();
+    await posted("go ahead");
+    const server = serverOf({ die: "before_turn", proposal });
+    server.verdicts.push("start");
+    await server.pass();
+    server.die = undefined;
+    server.ahead = ANSWER_RESUME_MS + SEC;
+    await server.pass();
+    expect(server.started).toEqual([]);
+    expect(await states()).toEqual(["open"]);
+    expect(await judgments()).toMatchObject([
+      { answer: "not_started", answer_resume: "too_late", due: false },
+    ]);
+  });
+});

@@ -1,4 +1,5 @@
 import {
+  type AnswerResume,
   type ConversationId,
   type ConversationInputId,
   type ConversationJudgmentId,
@@ -11,7 +12,8 @@ import {
   type TaskProposalId,
   type TaskProposalStartResult,
 } from "@werft-ai/contracts";
-import { startPolling } from "../polling.ts";
+import { delayOrAbort, startPolling } from "../polling.ts";
+import type { ConversationTurnWakeup } from "./conversation-turns.ts";
 import {
   batchChannelOf,
   type ClosedJudgmentBatch,
@@ -180,6 +182,20 @@ export interface M1JudgmentStore {
    */
   heldWorkClosed(id: ConversationJudgmentId): Promise<boolean>;
   /**
+   * The answer the judgment decided on has started, or there is none to start:
+   * its post's text, held till now, goes. A judgment that spoke whose answer
+   * is not told of here within a minute is taken for lost.
+   */
+  answerStarted(id: ConversationJudgmentId): Promise<void>;
+  /**
+   * Has every lost answer's post judged again, on its text and its thread as
+   * they are now, until ANSWER_RESUME_MS from the post; one deleted, too late
+   * or with no text left is given up. How many ended how.
+   */
+  resumeAnswers(options?: {
+    now?: Date;
+  }): Promise<Partial<Record<AnswerResume, number>>>;
+  /**
    * Writes a reply's record, or drops its row when `record` is null or the
    * gate has closed; a held reply's text goes either way, unless it waits
    * for its judgment again. `read`: the text the judgment read. `final`:
@@ -327,6 +343,8 @@ export type M1Spoken = {
    * a mention's does.
    */
   btw?: true;
+  /** Till when an overheard post's answer may start. */
+  answerBy?: Date;
 };
 
 /**
@@ -421,7 +439,12 @@ export function createM1BatchJudge(deps: {
   judge: Pick<M1Judge, "judge" | "catchUp">;
   store: Pick<
     M1JudgmentStore,
-    "recordBatch" | "writeSummaryLine" | "waiting" | "waited" | "dropCaughtUp"
+    | "recordBatch"
+    | "writeSummaryLine"
+    | "answerStarted"
+    | "waiting"
+    | "waited"
+    | "dropCaughtUp"
   >;
   folder?: Pick<SummaryFolder, "fold">;
   speaker?: M1Speaker;
@@ -454,36 +477,41 @@ export function createM1BatchJudge(deps: {
   ) => {
     const target = spokenTarget(record, posts);
     const input = batch.inputs.find((each) => each.inputId === target?.inputId);
-    if (deps.speaker === undefined || target === null || input === undefined) {
-      return;
-    }
-    // Nobody waits on an overheard post: said this late, an answer comes
-    // after the talk has moved on, as the turn's own lease holds. Counted
-    // from its receipt, as the judgment's wait is (batchFreshTill).
-    if (clock() > input.receivedAt.getTime() + OVERHEARD_FRESH_MS) {
-      deps.logger?.info?.("Late judgment makes no unasked turn", {
-        judgment_id: judgmentId,
+    if (target === null || input === undefined) return;
+    await startAnswer(deps, judgmentId, async () => {
+      if (deps.speaker === undefined) return;
+      // Nobody waits on an overheard post: said this late, an answer comes
+      // after the talk has moved on, as the turn's own lease holds. Counted
+      // from its receipt, as the judgment's wait is (batchFreshTill).
+      const answerBy = new Date(
+        input.receivedAt.getTime() + OVERHEARD_FRESH_MS,
+      );
+      if (clock() > answerBy.getTime()) {
+        deps.logger?.info?.("Late judgment makes no unasked turn", {
+          judgment_id: judgmentId,
+        });
+        return;
+      }
+      const refs = new Set(record.refs);
+      await deps.speaker.speak({
+        judgmentId,
+        grade: "buffer_m1",
+        workspaceId: batch.workspaceId,
+        agentId: batch.agentId,
+        conversationId: batch.conversationId,
+        teamId: batch.teamId,
+        channelId: batch.channelId,
+        target: {
+          inputId: target.inputId,
+          topicId: input.topicId,
+          ts: target.ts,
+          body: target.body,
+        },
+        context: posts
+          .filter((post) => post !== target && refs.has(post.ts))
+          .map((post) => ({ ts: post.ts, body: post.body })),
+        answerBy,
       });
-      return;
-    }
-    const refs = new Set(record.refs);
-    await speakSafely(deps.speaker, deps.logger, {
-      judgmentId,
-      grade: "buffer_m1",
-      workspaceId: batch.workspaceId,
-      agentId: batch.agentId,
-      conversationId: batch.conversationId,
-      teamId: batch.teamId,
-      channelId: batch.channelId,
-      target: {
-        inputId: target.inputId,
-        topicId: input.topicId,
-        ts: target.ts,
-        body: target.body,
-      },
-      context: posts
-        .filter((post) => post !== target && refs.has(post.ts))
-        .map((post) => ({ ts: post.ts, body: post.body })),
     });
   };
   return {
@@ -646,16 +674,21 @@ function spokenTarget(
   return posts.find((post) => post.ts === record.target) ?? null;
 }
 
-async function speakSafely(
-  speaker: M1Speaker,
-  logger: VoidLogger | undefined,
-  spoken: M1Spoken,
+/**
+ * Starts the answer a written judgment decided on, or finds there is none to
+ * start. One that throws is left due, for `resumeAnswers` to go on with.
+ */
+async function startAnswer(
+  deps: { store: Pick<M1JudgmentStore, "answerStarted">; logger?: VoidLogger },
+  id: ConversationJudgmentId,
+  start: () => Promise<void>,
 ) {
   try {
-    await speaker.speak(spoken);
+    await start();
+    await deps.store.answerStarted(id);
   } catch (error) {
-    logger?.warn?.("Unasked turn not made", {
-      judgment_id: spoken.judgmentId,
+    deps.logger?.warn?.("An answer decided on did not start", {
+      judgment_id: id,
       error: error instanceof Error ? error.message : String(error),
     });
   }
@@ -689,14 +722,13 @@ export interface M1ProposalStarter {
   ): Promise<void>;
 }
 
-async function startSafely(
+async function startProposal(
   deps: ReplyJudgmentDeps,
   claimed: ClaimedReplyJudgment,
   record: M1Record,
   target: M1Post,
 ) {
   const { subject } = claimed;
-  const fields = { judgment_id: claimed.id };
   if (
     deps.proposals === undefined ||
     record.proposalId === undefined ||
@@ -704,28 +736,23 @@ async function startSafely(
     claimed.replier === undefined ||
     subject.topicId === null
   ) {
-    deps.logger.warn("Proposal start of a reply not made", fields);
+    deps.logger.warn("Proposal start of a reply not made", {
+      judgment_id: claimed.id,
+    });
     return;
   }
-  try {
-    const result = await deps.proposals.start({
-      judgmentId: claimed.id,
-      proposalId: record.proposalId,
-      workspaceId: subject.workspaceId,
-      agentId: subject.agentId,
-      teamId: subject.teamId,
-      channelId: subject.channelId,
-      topicId: subject.topicId,
-      slackUserId: claimed.replier,
-      reply: { ts: target.ts, body: target.body },
-    });
-    await deps.proposals.recordStart(claimed.id, result);
-  } catch (error) {
-    deps.logger.warn("Proposal start of a reply not made", {
-      ...fields,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
+  const result = await deps.proposals.start({
+    judgmentId: claimed.id,
+    proposalId: record.proposalId,
+    workspaceId: subject.workspaceId,
+    agentId: subject.agentId,
+    teamId: subject.teamId,
+    channelId: subject.channelId,
+    topicId: subject.topicId,
+    slackUserId: claimed.replier,
+    reply: { ts: target.ts, body: target.body },
+  });
+  await deps.proposals.recordStart(claimed.id, result);
 }
 
 export type ReplyJudgmentRun = {
@@ -738,7 +765,7 @@ export type ReplyJudgmentRun = {
 type ReplyJudgmentDeps = {
   store: Pick<
     M1JudgmentStore,
-    "finishReply" | "heldWorkClosed" | "waiting" | "waited"
+    "finishReply" | "heldWorkClosed" | "answerStarted" | "waiting" | "waited"
   >;
   judge: Pick<M1Judge, "judge">;
   /**
@@ -852,37 +879,40 @@ async function judgeReply(
       run.judged += 1;
       const target = spokenTarget(record, claimed.subject.posts);
       const { subject } = claimed;
-      const btw =
-        subject.grade === "m1_to_task" && record?.taskReplyKind === "btw";
-      if (record?.taskReplyKind === "start") {
-        // Its thread's proposal is started, or not: no conversation turn.
-        if (target !== null) await startSafely(deps, claimed, record, target);
-      } else if (
-        deps.speaker !== undefined &&
-        target !== null &&
-        (subject.grade === "m1_engaged" ||
-          (subject.grade === "m1" && claimed.held === true) ||
-          (subject.grade === "m1_to_task" &&
-            claimed.held === true &&
-            (btw || (await deps.store.heldWorkClosed(claimed.id))))) &&
-        subject.topicId !== null
-      ) {
-        await speakSafely(deps.speaker, deps.logger, {
-          judgmentId: claimed.id,
-          grade: subject.grade,
-          workspaceId: subject.workspaceId,
-          agentId: subject.agentId,
-          conversationId: subject.conversationId,
-          teamId: subject.teamId,
-          channelId: subject.channelId,
-          target: {
-            inputId: target.inputId,
-            topicId: subject.topicId,
-            ts: target.ts,
-            body: target.body,
-          },
-          context: [],
-          ...(btw ? { btw: true as const } : {}),
+      if (record !== null && target !== null) {
+        const btw =
+          subject.grade === "m1_to_task" && record.taskReplyKind === "btw";
+        await startAnswer(deps, claimed.id, async () => {
+          if (record.taskReplyKind === "start") {
+            // Its thread's proposal is started, or not: no conversation turn.
+            await startProposal(deps, claimed, record, target);
+          } else if (
+            deps.speaker !== undefined &&
+            (subject.grade === "m1_engaged" ||
+              (subject.grade === "m1" && claimed.held === true) ||
+              (subject.grade === "m1_to_task" &&
+                claimed.held === true &&
+                (btw || (await deps.store.heldWorkClosed(claimed.id))))) &&
+            subject.topicId !== null
+          ) {
+            await deps.speaker.speak({
+              judgmentId: claimed.id,
+              grade: subject.grade,
+              workspaceId: subject.workspaceId,
+              agentId: subject.agentId,
+              conversationId: subject.conversationId,
+              teamId: subject.teamId,
+              channelId: subject.channelId,
+              target: {
+                inputId: target.inputId,
+                topicId: subject.topicId,
+                ts: target.ts,
+                body: target.body,
+              },
+              context: [],
+              ...(btw ? { btw: true as const } : {}),
+            });
+          }
         });
       }
     } else if (written === "dropped") run.dropped += 1;
@@ -963,6 +993,11 @@ export function createM1JudgmentRunner(deps: {
   };
   /** The bytes of overheard text the buffer may hold (JUDGMENT_BUFFER_DISK_MB). */
   diskBytes?: number;
+  /**
+   * Tells of a reply waiting and of a turn's end, which lets its thread's
+   * replies be judged. A notice may be missed: the interval stays.
+   */
+  wakeup?: Pick<ConversationTurnWakeup, "wait"> | undefined;
   clock?: () => number;
   recheckMs?: number;
 }) {
@@ -998,7 +1033,26 @@ export function createM1JudgmentRunner(deps: {
   // What ended since the last pass did.
   const batches = noBatches();
   const replies: ReplyJudgmentRun = { judged: 0, dropped: 0, voided: 0 };
+  // The places with nothing to take, each till its next look.
+  const idle = new Set<AbortController>();
+  /** Has one idle place look now. */
+  const lookAgain = () => {
+    const [looked] = idle;
+    if (looked === undefined) return;
+    idle.delete(looked);
+    looked.abort();
+  };
   async function runOnce(stopped: () => boolean = () => false) {
+    try {
+      const resumed = await deps.store.resumeAnswers();
+      if (Object.keys(resumed).length > 0) {
+        deps.logger.info("Answers that had not started", { ...resumed });
+      }
+    } catch (error) {
+      deps.logger.warn("Answers that had not started were not gone on with", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
     const places = EGRESS_EXCHANGES_AT_ONCE;
     const deadline = clock() + M1_RUN_BUDGET_MS;
     // A stop ends the pass after the judgments in hand.
@@ -1094,9 +1148,14 @@ export function createM1JudgmentRunner(deps: {
         const work = await pick();
         if (work === null) {
           if (busy.length === 0 || !going()) return;
-          await new Promise((resolve) => setTimeout(resolve, recheckMs));
+          const looked = new AbortController();
+          idle.add(looked);
+          await delayOrAbort(recheckMs, looked.signal);
+          idle.delete(looked);
           continue;
         }
+        // One notice may stand for more than one reply.
+        lookAgain();
         await judging(work);
       }
     };
@@ -1130,9 +1189,18 @@ export function createM1JudgmentRunner(deps: {
         error: error instanceof Error ? error.message : String(error),
       }),
     );
+    const stopping = new AbortController();
+    void (async () => {
+      while (deps.wakeup !== undefined && !stopping.signal.aborted) {
+        await deps.wakeup.wait("next", stopping.signal);
+        lookAgain();
+        polling.wake();
+      }
+    })();
     return {
       /** Ends after the judgments in hand, those in the waiting line too. */
       async stop() {
+        stopping.abort();
         await polling.stop();
         await Promise.all(waiting);
       },

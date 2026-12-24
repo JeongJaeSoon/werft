@@ -7,9 +7,11 @@ import type {
   JudgmentBufferStore,
 } from "@werft-ai/platform";
 import {
+  ANSWER_RESUME_MS,
   ENGAGED_THREAD_WINDOW_MS,
   JUDGMENT_BUFFER_DISK_BYTES_DEFAULT,
   M1_CHANNEL_WINDOW_MS,
+  OVERHEARD_FRESH_MS,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
@@ -91,12 +93,8 @@ export const rowColumns = {
  * topics they leave with no input. A topic another transaction holds is
  * left: it is taking an input. Returns how many rows went.
  */
-async function dropBuffered(
-  tx: Database,
-  where: SQL,
-  keepTopicOf?: string,
-): Promise<number> {
-  return (await dropBufferedRows(tx, where, keepTopicOf)).length;
+async function dropBuffered(tx: Database, where: SQL): Promise<number> {
+  return (await dropBufferedRows(tx, where)).length;
 }
 
 type DroppedRow = SlackChannelOf<{
@@ -109,7 +107,6 @@ type DroppedRow = SlackChannelOf<{
 async function dropBufferedRows(
   tx: Database,
   where: SQL,
-  keepTopicOf?: string,
 ): Promise<DroppedRow[]> {
   const gone = rowsOf<DroppedRow>(
     await tx.execute(sql`
@@ -123,13 +120,9 @@ async function dropBufferedRows(
           WHERE b.id = i.judgment_batch_id AND b.state = 'judged'
             AND b.model_called) AS judged`),
   );
-  if (gone.length === 0) return gone;
-  const kept = gone.find((row) => row.id === keepTopicOf)?.topic_id;
   // In one order, so two removals never wait on each other.
   const topics = [...new Set(gone.map((row) => row.topic_id))].sort();
-  for (const topicId of topics) {
-    if (topicId !== kept) await dropTopicIfEmpty(tx, topicId);
-  }
+  for (const topicId of topics) await dropTopicIfEmpty(tx, topicId);
   return gone;
 }
 
@@ -259,15 +252,10 @@ export async function dropUnlistenedBuffer(
   return gone.length;
 }
 
-/**
- * Removes the buffered rows named, with the topics they leave empty but
- * the topic of `keepTopicOf`: the post a judgment's unasked turn is to
- * answer, whose turn is written after this.
- */
+/** Removes the buffered rows named, with the topics they leave empty. */
 export function dropBufferedInputs(
   tx: Database,
   ids: readonly string[],
-  keepTopicOf?: string,
 ): Promise<number> {
   if (ids.length === 0) return Promise.resolve(0);
   return dropBuffered(
@@ -276,8 +264,22 @@ export function dropBufferedInputs(
       ids.map((id) => sql`${id}::uuid`),
       sql`, `,
     )})`,
-    keepTopicOf,
   );
+}
+
+/**
+ * Puts an overheard post back for the channel's next batch, as the answer its
+ * judgment decided on never started: as if just heard, but fresh no longer
+ * than ANSWER_RESUME_MS from the post.
+ */
+export async function holdOverheardAgain(tx: Database, id: string) {
+  await tx.execute(sql`
+    UPDATE conversation_inputs
+    SET judgment_batch_id = NULL,
+      received_at = least(now(), to_timestamp(slack_ts::float8)
+        + make_interval(secs => ${(ANSWER_RESUME_MS - OVERHEARD_FRESH_MS) / 1000})),
+      buffer_expires_at = now() + make_interval(secs => ${JUDGMENT_BUFFER_TTL_MS / 1000})
+    WHERE id = ${id}::uuid AND buffer_expires_at IS NOT NULL`);
 }
 
 /**

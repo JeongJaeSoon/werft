@@ -538,6 +538,7 @@ describe("a batch's fold", () => {
         }),
       },
       store: {
+        answerStarted: async () => {},
         waiting: async () => {},
         waited: async () => true,
         dropCaughtUp: async () => 0,

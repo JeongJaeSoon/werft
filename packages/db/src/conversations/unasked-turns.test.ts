@@ -1597,24 +1597,28 @@ describe("a batch that spoke keeps its post's topic for the turn (v1-b/U1)", () 
       ])
     ).rows.length === 1;
 
-  test("rollout on: the post's row goes, its topic stays, and the turn is made in it", async () => {
+  const rowThere = async () =>
+    (
+      await client.query(
+        "SELECT 1 FROM conversation_inputs WHERE slack_ts = $1",
+        [POST],
+      )
+    ).rows.length === 1;
+
+  test("rollout on: the post's row stays till its answer has started, its topic for the turn", async () => {
     const { at, topicId, judgmentId } = await judged("on");
-    const rows = await client.query(
-      "SELECT 1 FROM conversation_inputs WHERE slack_ts = $1",
-      [POST],
-    );
-    expect(rows.rows).toEqual([]);
-    expect(await topicThere(topicId)).toBe(true);
+    expect(await rowThere()).toBe(true);
     const { issued } = issue(at, judgmentId, { topicId, sources: [POST] });
     expect((await issued).outcome).toBe("issued");
-    // The turn holds it now: a let-go removes nothing.
-    await createPostgresJudgmentAnswers(db).topicUnused(topicId);
+    await createPostgresM1JudgmentStore(db).answerStarted(judgmentId);
+    expect(await rowThere()).toBe(false);
     expect(await topicThere(topicId)).toBe(true);
   });
 
-  test("rollout on, no turn made: the let-go removes the empty topic", async () => {
-    const { topicId } = await judged("on");
-    await createPostgresJudgmentAnswers(db).topicUnused(topicId);
+  test("rollout on, no turn made: the empty topic goes with the post's row", async () => {
+    const { topicId, judgmentId } = await judged("on");
+    await createPostgresM1JudgmentStore(db).answerStarted(judgmentId);
+    expect(await rowThere()).toBe(false);
     expect(await topicThere(topicId)).toBe(false);
   });
 

@@ -1,4 +1,6 @@
 import {
+  ANSWER_RESUME_VALUES,
+  type AnswerResume,
   CONVERSATION_TURN_PRIORITY_CLASS_VALUES,
   type ConversationTurnPriorityClass,
   ENDED_ADMISSION_STATES,
@@ -226,6 +228,8 @@ export type PlatformMetricsSnapshot = {
    * neither an unasked turn nor a session's turn took, ten minutes on.
    */
   heldRepliesUnanswered: number;
+  /** Answers decided on that nothing started, by what became of them. */
+  answersResumed: Record<AnswerResume, number>;
   /**
    * Removed Slack installs whose delete is booked and past its 14th business
    * day, not finished and not cancelled.
@@ -342,6 +346,7 @@ export async function readPlatformMetrics(
     outcomeUnknownTurns,
     waitingForCapacity,
     heldRepliesUnanswered,
+    answersResumed,
     slackUninstallPurgesOverdue,
     toolCallRows,
     providerUsageRows,
@@ -367,6 +372,7 @@ export async function readPlatformMetrics(
     readOutcomeUnknownTurns(db),
     readWaitingForCapacity(db),
     readHeldRepliesUnanswered(db),
+    readAnswersResumed(db),
     readSlackUninstallPurgesOverdue(db),
     readToolCalls(db),
     readProviderUsage(db),
@@ -395,6 +401,7 @@ export async function readPlatformMetrics(
     outcomeUnknownTurns,
     waitingForCapacity,
     heldRepliesUnanswered,
+    answersResumed,
     slackUninstallPurgesOverdue,
     toolCalls: toolCallRows,
     providerUsage: providerUsageRows,
@@ -773,6 +780,19 @@ async function readHeldRepliesUnanswered(db: Database) {
           AND i.slack_ts = p.target_ts AND i.turn_id IS NOT NULL)`),
   );
   return Number(row?.count ?? 0);
+}
+
+async function readAnswersResumed(db: Database) {
+  const rows = rowsOf<{ result: AnswerResume; count: number }>(
+    await db.execute(sql`
+      SELECT answer_resume AS result, count(*)::int AS count
+      FROM conversation_judgments WHERE answer_resume IS NOT NULL
+      GROUP BY answer_resume`),
+  );
+  const counts = new Map(rows.map((row) => [row.result, row.count]));
+  return Object.fromEntries(
+    ANSWER_RESUME_VALUES.map((result) => [result, counts.get(result) ?? 0]),
+  ) as Record<AnswerResume, number>;
 }
 
 async function readSlackUninstallPurgesOverdue(db: Database) {
