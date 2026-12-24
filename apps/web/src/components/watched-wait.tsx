@@ -12,6 +12,7 @@ import {
   cn,
   KeyValueList,
   Link,
+  type StatusDotStatus,
   StatusText,
   TableTime,
   Text,
@@ -143,8 +144,13 @@ export function dayOf(value: string, locale: Locale): string {
   }).format(new Date(value));
 }
 
-/** Whether it waits for a reply in its thread, not on a pull request. */
-export const onReply = ({ target }: Wait) => target.kind === "slack_reply";
+/** Whether it waits for a reply in its thread. */
+export const onReply = ({ target }: Wait): boolean =>
+  target.kind === "slack_reply";
+
+/** A later server's wait may be for something else than either. */
+export const onPullRequest = (wait: Wait): boolean =>
+  !onReply(wait) && labelOf(TARGET_LABEL, wait.target.kind) !== null;
 
 /**
  * "PR #491 · CI가 끝나면", or "PR을 여는 중 · CI가 끝나면" while it has no
@@ -153,9 +159,9 @@ export const onReply = ({ target }: Wait) => target.kind === "slack_reply";
 export function waitTitle(t: Translate, wait: Wait): string {
   const { state, target } = wait;
   const what = t(labelOf(TARGET_LABEL, target.kind) ?? "waits.unknown");
-  if (onReply(wait)) return what;
   const number = target.pull_request_number;
   if (number !== null) return t("waits.title", { number, what });
+  if (!onPullRequest(wait)) return what;
   return t(
     state === "waiting" ? "waits.title.opening" : "waits.title.notOpened",
     { what },
@@ -204,20 +210,42 @@ function stuckOn(wait: Wait): MessageKey | null {
     : labelOf(HELD_LABEL, wait.held_reason);
 }
 
-/** "● 멈춤 · 같은 실패 세 번". */
-export function WaitStatus({ wait }: { readonly wait: Wait }) {
-  const { t } = useI18n();
+/** A stopped wait's reason in the inbox's read, in a few words. */
+export function stoppedWhy(
+  t: Translate,
+  {
+    reason,
+    held_cause,
+  }: { readonly reason: string; readonly held_cause?: string | undefined },
+): string {
+  return t(
+    (held_cause && labelOf(HELD_CAUSE_LABEL, held_cause)) ||
+      (labelOf(HELD_LABEL, reason) ??
+        labelOf(END_LABEL, reason) ??
+        "waits.unknown"),
+  );
+}
+
+/** "멈춤 · 같은 실패 세 번", and the dot before it. */
+export function waitState(
+  t: Translate,
+  wait: Wait,
+): { readonly dot: StatusDotStatus; readonly label: string } {
   const held =
     wait.state === "held" || wait.connection_refused ? stuckOn(wait) : null;
   const state = t(labelOf(STATE_LABEL, wait.state) ?? "waits.unknown");
+  return {
+    dot: wait.state === "waiting" || wait.state === "waking" ? "run" : "idle",
+    label: held ? `${state} · ${t(held)}` : state,
+  };
+}
+
+export function WaitStatus({ wait }: { readonly wait: Wait }) {
+  const { t } = useI18n();
+  const { dot, label } = waitState(t, wait);
   return (
-    <StatusText
-      status={
-        wait.state === "waiting" || wait.state === "waking" ? "run" : "idle"
-      }
-      className="whitespace-normal"
-    >
-      {held ? `${state} · ${t(held)}` : state}
+    <StatusText status={dot} className="whitespace-normal">
+      {label}
     </StatusText>
   );
 }
@@ -227,8 +255,7 @@ const threadGone = (wait: Wait) =>
   wait.session_id === null && wait.end_reason === "place_gone";
 
 /** "12월 22일까지" while open; "12월 14일 · 기한이 지남" once ended. */
-export function WaitWhen({ wait }: { readonly wait: Wait }) {
-  const { t, locale } = useI18n();
+export function waitWhen(t: Translate, locale: Locale, wait: Wait): string {
   if (wait.ended_at === null) {
     return t("waits.until", { date: dayOf(wait.expires_at, locale) });
   }
@@ -237,6 +264,37 @@ export function WaitWhen({ wait }: { readonly wait: Wait }) {
     : wait.end_reason && labelOf(END_LABEL, wait.end_reason);
   return [dayOf(wait.ended_at, locale), ...(reason ? [t(reason)] : [])].join(
     " · ",
+  );
+}
+
+export function WaitWhen({ wait }: { readonly wait: Wait }) {
+  const { t, locale } = useI18n();
+  return waitWhen(t, locale, wait);
+}
+
+/** What a turn went on from: "PR #498의 CI가 끝나 이어서 함". */
+export function wentOnFrom(
+  t: Translate,
+  { target }: Wait,
+  event: WaitEvent,
+): string {
+  const pr =
+    target.pull_request_number === null
+      ? t("waits.wentOn.newPr")
+      : t("waits.wentOn.pr", { number: target.pull_request_number });
+  return t(
+    event.push_failure !== null
+      ? "waits.wentOn.pushFailed"
+      : event.checks
+        ? "waits.wentOn.checks"
+        : event.review
+          ? "waits.wentOn.review"
+          : event.merged === null
+            ? "waits.wentOn.news"
+            : event.merged
+              ? "waits.wentOn.merged"
+              : "waits.wentOn.closed",
+    { pr },
   );
 }
 
@@ -290,10 +348,11 @@ function resultOf(t: Translate, wait: Wait, event: WaitEvent): string {
   return why ? `${result} · ${t(why)}` : result;
 }
 
-function expiredKey(target: Wait["target"]): MessageKey {
-  if (target.kind === "slack_reply") return "waits.next.expiredReply";
-  if (target.pull_request_number === null) return "waits.next.notOpened";
-  return target.kind === "pr_review"
+function expiredKey(wait: Wait): MessageKey {
+  if (onReply(wait)) return "waits.next.expiredReply";
+  if (wait.target.pull_request_number === null && onPullRequest(wait))
+    return "waits.next.notOpened";
+  return wait.target.kind === "pr_review"
     ? "waits.next.expiredReview"
     : "waits.next.expired";
 }
@@ -307,7 +366,7 @@ function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
   const key = wait.connection_refused
     ? "waits.next.connection"
     : at === "expired"
-      ? expiredKey(wait.target)
+      ? expiredKey(wait)
       : threadGone(wait)
         ? "waits.next.place_gone.thread"
         : at && labelOf(NEXT_LABEL, at);
@@ -347,9 +406,8 @@ export function WaitDetails({
           variant="grid"
           className={DETAIL_COLUMNS}
           items={[
-            ...(onReply(wait)
-              ? []
-              : [
+            ...(onPullRequest(wait)
+              ? [
                   {
                     label: t("waits.detail.pullRequest"),
                     value: target.url ? (
@@ -364,7 +422,8 @@ export function WaitDetails({
                       name
                     ),
                   },
-                ]),
+                ]
+              : []),
             // The note goes when the wait ends.
             ...(wait.note === null
               ? []
@@ -433,7 +492,7 @@ export function WaitDetails({
                   <EventWhat wait={wait} event={event} />
                 </span>
                 <span>{resultOf(t, wait, event)}</span>
-                {event.state === "delivered" && wait.session_id !== null ? (
+                {event.state === "delivered" && wait.session_id ? (
                   <Link asChild className="justify-self-end">
                     <RouterLink
                       to="/sessions/$id"

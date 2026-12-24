@@ -9,6 +9,7 @@ import type {
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import { act, type ReactNode } from "react";
 import type { SessionEventFrame } from "../sessions.ts";
+import type { SessionWatching } from "./session-watching.ts";
 
 const { render } = await setupDom();
 // After setupDom: these load @werft-ai/ui, whose Radix decides at import time
@@ -124,6 +125,7 @@ function record(props: {
   events?: SessionEventFrame[];
   turns?: TurnSummary[];
   requests?: PendingRequest[];
+  watching?: SessionWatching;
   locale?: "ko" | "en" | "ja";
 }) {
   const view = inProvider(
@@ -132,6 +134,7 @@ function record(props: {
       events={props.events ?? []}
       turns={props.turns ?? []}
       requests={props.requests ?? []}
+      watching={props.watching}
       now={NOW}
     />,
     props.locale,
@@ -323,183 +326,69 @@ describe("the activity tab's record", () => {
         asked_by: { user_id: "u1", display_name: "김도현" },
       },
     } as Partial<SessionDetail>);
-  const clock = (at: string) => formatClockTime(at, "ko");
-
-  test("a watch still set says when it is checked next and who asked", () => {
-    const { rows } = record({
-      session: pending("next"),
-      events: [wakeup("e1", "2026-12-19T01:02:00.000Z", "wakeup_set")],
-    });
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.tag).toBe("지켜보기");
-    expect(rows[0]?.status).toBe("지켜보는 중");
-    expect(rows[0]?.under).toBe(` · 다음 확인 ${clock(DUE)} · 김도현`);
+  const watching = (patch: Partial<SessionWatching>): SessionWatching => ({
+    rows: [],
+    reminders: [],
+    continued: new Map(),
+    ...patch,
+  });
+  const watch = (id: string, by?: string) => ({
+    id,
+    at: `2026-12-19T01:0${id}:00.000Z`,
+    what: `PR #49${id} · CI가 끝나면`,
+    status: { dot: "run" as const, label: "기다리는 중" },
+    meta: ["12월 22일까지", "건 때 12월 19일 10:02"],
+    by,
   });
 
-  test("a watch the events no longer hold stands at the time it was set", () => {
+  test("each thing watched is a line with its state, when, and its own asker", () => {
     const { rows } = record({
-      session: pending("next"),
-      events: [
-        frame("e1", "2026-12-19T01:03:00.000Z", {
-          event: "assistant",
-          data: { type: "assistant", text: "고쳤습니다" },
+      watching: watching({ rows: [watch("1", "김도현"), watch("2")] }),
+    });
+    expect(rows.map((row) => [row.tag, row.what, row.status])).toEqual([
+      ["지켜보는 중", "PR #492 · CI가 끝나면", "기다리는 중"],
+      ["지켜보는 중", "PR #491 · CI가 끝나면", "기다리는 중"],
+    ]);
+    expect(rows[1]?.under).toBe(
+      " · 12월 22일까지 · 건 때 12월 19일 10:02 · 김도현",
+    );
+    // An asker the reader may not know is left out, never another line's.
+    expect(rows[0]?.under).toBe(" · 12월 22일까지 · 건 때 12월 19일 10:02");
+  });
+
+  test("a turn that went on by itself says from what; one with no known cause has no line", () => {
+    const own = { kind: "agent", id: "x" } as TurnSummary["requester"];
+    const { rows } = record({
+      turns: [
+        turn("1", "2026-12-19T01:00:00.000Z"),
+        turn("2", "2026-12-19T01:05:00.000Z", {
+          requester: own,
+          created_by: null,
+        }),
+        turn("3", "2026-12-19T01:06:00.000Z", {
+          requester: own,
+          created_by: null,
         }),
       ],
-    });
-    expect(rows.map((row) => row.tag)).toEqual([null, "지켜보기"]);
-  });
-
-  test("a watch that is not going on reads paused, one that fired ended", () => {
-    const state = (events: SessionEventFrame[], current?: SessionDetail) => {
-      const { view, rows } = record({
-        ...(current ? { session: current } : {}),
-        events,
-      });
-      view.unmount();
-      const watch = rows.find((row) => row.tag === "지켜보기");
-      return [watch?.status, watch?.under];
-    };
-    const set = wakeup("e1", "2026-12-19T01:02:00.000Z", "wakeup_set");
-    expect(
-      state([set, wakeup("e2", "2026-12-19T01:30:00.000Z", "wakeup_fired")]),
-    ).toEqual(["끝남", ` · ${clock("2026-12-19T01:30:00.000Z")}`]);
-    expect(
-      state([set, wakeup("e2", "2026-12-19T01:30:00.000Z", "wakeup_dropped")]),
-    ).toEqual(["멈춤", ` · ${clock("2026-12-19T01:30:00.000Z")}`]);
-    expect(state([set], pending("stopped"))).toEqual([
-      "멈춤",
-      ` · ${clock(DUE)} · 김도현`,
-    ]);
-    // A set notice the session no longer counts: paused, with no time.
-    expect(state([set])).toEqual(["멈춤", ""]);
-  });
-
-  test("a past watch does not borrow who asked for the one still set", () => {
-    const { rows } = record({
-      session: pending("next"),
-      events: [
-        wakeup(
-          "e1",
-          "2026-12-19T00:10:00.000Z",
-          "wakeup_set",
-          "2026-12-19T00:30:00.000Z",
-        ),
-        wakeup(
-          "f1",
-          "2026-12-19T00:31:00.000Z",
-          "wakeup_fired",
-          "2026-12-19T00:30:00.000Z",
-        ),
-        wakeup("e2", "2026-12-19T01:02:00.000Z", "wakeup_set"),
-      ],
-    });
-    expect(rows.map((row) => row.under.includes("김도현"))).toEqual([
-      true,
-      false,
-    ]);
-  });
-
-  const set = (id: string, at: string, due: string) =>
-    wakeup(id, at, "wakeup_set", due);
-  const EARLIER = "2026-12-19T03:00:00.000Z";
-
-  test("a watch another took the place of is not shown, before and after that one fired", () => {
-    const events = [
-      set("e1", "2026-12-19T00:10:00.000Z", EARLIER),
-      set("e2", "2026-12-19T01:02:00.000Z", DUE),
-    ];
-    const set_ = record({ session: pending("next"), events });
-    expect(set_.rows.map((row) => row.status)).toEqual(["지켜보는 중"]);
-    set_.view.unmount();
-
-    const fired = record({
-      events: [
-        ...events,
-        wakeup("e3", "2026-12-19T04:00:00.000Z", "wakeup_fired"),
-      ],
-    });
-    expect(fired.rows.map((row) => row.status)).toEqual(["끝남"]);
-  });
-
-  test("a watch that fired stays beside the one set after it", () => {
-    const { rows } = record({
-      session: pending("next"),
-      events: [
-        set("e1", "2026-12-19T00:10:00.000Z", EARLIER),
-        wakeup("e2", "2026-12-19T00:40:00.000Z", "wakeup_fired", EARLIER),
-        set("e3", "2026-12-19T01:02:00.000Z", DUE),
-      ],
-    });
-    expect(rows.map((row) => row.status)).toEqual(["지켜보는 중", "끝남"]);
-  });
-
-  test("a watch the agent stopped goes only when the next is for the same thing", () => {
-    const call = (id: string, at: string, input: Record<string, unknown>) => ({
-      ...frame(id, at, {
-        event: "assistant",
-        data: {
-          type: "assistant",
-          tool_call: { id, name: "ScheduleWakeup", input },
-        },
+      watching: watching({
+        continued: new Map([["2", "PR #498의 CI가 끝나 이어서 함"]]),
       }),
-      attemptId: "a1",
     });
-    const after = (prompt: string) => {
-      const { view, rows } = record({
-        session: pending("next"),
-        events: [
-          call("c1", "2026-12-19T00:09:00.000Z", { prompt: "CI를 본다" }),
-          set("e1", "2026-12-19T00:10:00.000Z", EARLIER),
-          call("c2", "2026-12-19T01:00:00.000Z", { stop: true }),
-          call("c3", "2026-12-19T01:01:00.000Z", { prompt }),
-          set("e2", "2026-12-19T01:02:00.000Z", DUE),
-        ],
-      });
-      view.unmount();
-      return rows
-        .filter((row) => row.tag === "지켜보기")
-        .map((row) => row.status);
-    };
-    expect(after("CI를 본다")).toEqual(["지켜보는 중"]);
-    expect(after("배포를 본다")).toEqual(["지켜보는 중", "멈춤"]);
-  });
-
-  test("a watch is kept when nothing shows the same engine replaced it", () => {
-    const later = set("e3", "2026-12-19T01:02:00.000Z", DUE);
-    const first = set("e1", "2026-12-19T00:10:00.000Z", EARLIER);
-    const kept = (events: SessionEventFrame[]) => {
-      const { view, rows } = record({ session: pending("next"), events });
-      view.unmount();
-      return rows.map((row) => row.status);
-    };
-    // Stopped by a person, or with the worker's end.
-    expect(
-      kept([
-        first,
-        wakeup("e2", "2026-12-19T00:40:00.000Z", "wakeup_dropped", EARLIER),
-        later,
-      ]),
-    ).toEqual(["지켜보는 중", "멈춤"]);
-    // Set by another worker's engine, with nothing told of this one.
-    expect(kept([first, { ...later, attemptId: "a2" }])).toEqual([
-      "지켜보는 중",
-      "멈춤",
+    expect(rows.map((row) => [row.tag, row.what])).toEqual([
+      ["이어서 함", "PR #498의 CI가 끝나 이어서 함"],
+      [null, "세션 시작"],
     ]);
-    // No engine is known to have set either.
-    expect(
-      kept([
-        { ...first, attemptId: null },
-        { ...later, attemptId: null },
-      ]),
-    ).toEqual(["지켜보는 중", "멈춤"]);
   });
 
-  test("a watch with nothing to open is no button", () => {
-    const { view } = record({
+  test("the engine's own wakeups put no line in the log", () => {
+    const { rows } = record({
       session: pending("next"),
-      events: [wakeup("e1", "2026-12-19T01:02:00.000Z", "wakeup_set")],
+      events: [
+        wakeup("e1", "2026-12-19T01:02:00.000Z", "wakeup_set"),
+        wakeup("e2", "2026-12-19T01:30:00.000Z", "wakeup_fired"),
+      ],
     });
-    expect(view.container.querySelector("button")).toBeNull();
+    expect(rows).toEqual([]);
   });
 
   test("who and when are cut to one line only where the line opens to show them", () => {
@@ -512,12 +401,13 @@ describe("the activity tab's record", () => {
       return who.className.includes("line-clamp-1");
     };
     expect(clamped({ requests: [request({})] })).toBe(true);
-    expect(
-      clamped({
-        session: pending("next"),
-        events: [wakeup("e1", "2026-12-19T01:02:00.000Z", "wakeup_set")],
-      }),
-    ).toBe(false);
+    // A routine the reader may not read says nothing to open.
+    const unnamed = turn("1", "2026-12-19T01:00:00.000Z", {
+      requester: { kind: "routine", id: "x" } as TurnSummary["requester"],
+      created_by: null,
+      routine: null,
+    });
+    expect(clamped({ turns: [unnamed] })).toBe(false);
   });
 
   test("an opened line repeats who and when only if they did not fit", () => {
@@ -535,27 +425,6 @@ describe("the activity tab's record", () => {
     };
     expect(opened(false)).toBeNull();
     expect(opened(true)).toBe("12분째");
-  });
-
-  test("an answer to a wakeup is a reminder, not a reply", () => {
-    const { rows } = record({
-      events: [
-        wakeup("e1", "2026-12-19T01:02:00.000Z", "wakeup_set"),
-        wakeup("e2", "2026-12-19T01:30:00.000Z", "wakeup_fired"),
-        {
-          ...frame("e3", "2026-12-19T01:31:00.000Z", {
-            event: "assistant",
-            data: { type: "assistant", text: "배포를 확인할 시간입니다" },
-          }),
-          attemptId: "a1",
-        },
-      ],
-    });
-    expect(rows.map((row) => [row.tag, row.status])).toEqual([
-      ["리마인드", "보냄"],
-      ["지켜보기", "끝남"],
-    ]);
-    expect(rows[0]?.what).toBe("배포를 확인할 시간입니다");
   });
 
   test("a routine's turn is a routine line; the agent's own is nobody's message", () => {
@@ -826,6 +695,40 @@ describe("a failed turn in the chat", () => {
 });
 
 describe("a step row", () => {
+  test("the platform's own turn says what it went on from, not the agent's text", () => {
+    const step = (id: string) => ({
+      turn: turn(id, "2026-12-19T01:05:00.000Z", {
+        message: "The checks finished on the pull request you waited for.",
+        requester: {
+          kind: "agent",
+          id: "agent-1",
+          auth_method: "wait",
+          carried: true,
+        },
+      }),
+      number: Number(id),
+      state: "done" as const,
+      requests: [],
+      toolCalls: 0,
+      toolCallsPartial: false,
+    });
+    const view = inProvider(
+      <SessionStepList
+        session={session()}
+        continued={new Map([["1", "PR #191의 CI가 끝나 이어서 함"]])}
+        steps={{ steps: [step("1"), step("2")], focus: null, current: false }}
+      />,
+    ).container;
+    expect(
+      [...view.querySelectorAll("li[data-state] [title]")].map(
+        (words) => words.textContent,
+      ),
+    ).toEqual([
+      "PR #191의 CI가 끝나 이어서 함",
+      "Werft가 작업을 이어 가려고 보냈습니다",
+    ]);
+  });
+
   test("a step with no time yet has no time element", () => {
     const view = inProvider(
       <SessionStepList

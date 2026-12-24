@@ -12467,6 +12467,19 @@
           "reads_only": {
             "description": "Whether the session's last started turn is a look-around run's, or the agent's own after one: its tools only read. False once a person's, a Slack bot's or an API key's turn has started in it. Absent from a server older than the field.",
             "type": "boolean"
+          },
+          "deleted_after": {
+            "description": "When the cleanup of sessions long unused deletes this one, its conversation with it, unless it is used before then. Set once the cleanup has given notice, 7 days ahead; null otherwise, and absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -12704,6 +12717,33 @@
           },
           "message": {
             "type": "string"
+          },
+          "person_message": {
+            "description": "What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brief": {
+            "description": "What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is, so absent too in an audit read where `audit_slack_text_hidden` leaves `message` empty.",
+            "type": "object",
+            "properties": {
+              "goal": {
+                "type": "string"
+              },
+              "done_when": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "goal",
+              "done_when"
+            ],
+            "additionalProperties": false
           },
           "channel": {
             "default": null,
@@ -13249,6 +13289,33 @@
           },
           "message": {
             "type": "string"
+          },
+          "person_message": {
+            "description": "What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brief": {
+            "description": "What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is, so absent too in an audit read where `audit_slack_text_hidden` leaves `message` empty.",
+            "type": "object",
+            "properties": {
+              "goal": {
+                "type": "string"
+              },
+              "done_when": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "goal",
+              "done_when"
+            ],
+            "additionalProperties": false
           },
           "channel": {
             "default": null,
@@ -16494,6 +16561,33 @@
                     },
                     "message": {
                       "type": "string"
+                    },
+                    "person_message": {
+                      "description": "What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, in an audit read where `audit_slack_text_hidden` leaves `message` empty, and from a server before the field.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "brief": {
+                      "description": "What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is, so absent too in an audit read where `audit_slack_text_hidden` leaves `message` empty.",
+                      "type": "object",
+                      "properties": {
+                        "goal": {
+                          "type": "string"
+                        },
+                        "done_when": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "goal",
+                        "done_when"
+                      ],
+                      "additionalProperties": false
                     },
                     "channel": {
                       "default": null,
