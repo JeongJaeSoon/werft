@@ -107,13 +107,17 @@ function setUp(options: {
       path?: string;
       recorded?: string;
       tokenHash?: Buffer;
+      host?: string;
+      port?: number;
     } = {},
   ) =>
     answer({
       tokenHash: request.tokenHash ?? randomBytes(32),
       client,
-      host: options.github ? "api.github.com" : "api.example.invalid",
-      port: 443,
+      host:
+        request.host ??
+        (options.github ? "api.github.com" : "api.example.invalid"),
+      port: request.port ?? 443,
       methods: request.methods ?? ["POST"],
       path: request.path ?? "/v1/things",
       rawPath: request.path ?? "/v1/things",
@@ -594,6 +598,20 @@ describe("[보안] a session's own requests to GitHub's API", () => {
       expect([rows, asked]).toEqual([[], []]);
     },
   );
+
+  test("the token goes to api.github.com on 443 and nowhere else", async () => {
+    const { ask, rows, asked } = lending();
+    for (const address of [
+      { host: "api.example.invalid" },
+      { host: "api.github.com", port: 8443 },
+    ]) {
+      expect(await ask(ours, { methods: ["GET"], ...address })).toEqual({
+        decision: "deny",
+        reason: "not_connected",
+      });
+    }
+    expect([rows, asked]).toEqual([[], []]);
+  });
 
   test("a look-around run reads", async () => {
     const { ask } = lending({}, { caller: { readOnly: true } });

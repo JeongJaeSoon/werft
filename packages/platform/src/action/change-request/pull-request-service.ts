@@ -487,12 +487,15 @@ export function createPullRequestService(
       );
       const body = await input.readBody();
       // Asked before anything is held, so a refusal leaves what is scheduled.
-      const target =
-        body.base === undefined
-          ? null
-          : await store.scheduleTarget(actor.ownerId, sessionId, ref);
-      if (body.base !== undefined && target !== null) {
-        await requireBase(actor, target, body.base, null, refuse);
+      if (body.base !== undefined) {
+        const target = await store.scheduleTarget(
+          actor.ownerId,
+          sessionId,
+          ref,
+        );
+        if (target !== null) {
+          await requireBase(actor, target, body.base, null, refuse);
+        }
       }
       const outcome = await store.schedule({
         ownerId: actor.ownerId,
