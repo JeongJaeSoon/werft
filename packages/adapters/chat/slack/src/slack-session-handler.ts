@@ -48,7 +48,6 @@ import {
 import { botTalkWaits } from "./slack-bot-talk.ts";
 import { standingsOf, writtenPosts } from "./slack-carried-authors.ts";
 import { messageKindFollower } from "./slack-channel-conversion.ts";
-import { tryCodeChannel } from "./slack-code-channel-trial.ts";
 import { SlackApiError, type SlackThreadApi } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
@@ -58,7 +57,7 @@ import {
   slackBatchCallerOf,
   slackCallerOf,
 } from "./slack-decision.ts";
-import { requestTextOf, unescapeSlackText } from "./slack-entities.ts";
+import { unescapeSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
@@ -2494,17 +2493,19 @@ export function createSlackSessionHandler(
       });
       return;
     }
+    // A held text an edit changed is decoded already; the agent's mention is
+    // still taken out of it, as an edit may add one (a stop, say).
     const message =
       batch !== undefined
         ? slackBatchMessage(batch.posts)
-        : requestTextOf(event.text, editedText, agent.botUserId);
+        : editedText === undefined
+          ? unescapeSlackText(withoutBotMention(event.text, agent.botUserId))
+          : withoutBotMention(editedText, agent.botUserId);
     if (!messageTextSchema.safeParse(message).success) {
       const on = { ...asked, botToken, notice, decision, requestId, message };
       await continueOnMention(deps, mentioned && !fromBot && route, on);
       return;
     }
-    const post = { ...asked, ...channel, mentioned, fromBot, message };
-    if (await tryCodeChannel(deps, { ...post, botToken })) return;
     await unmuteOnRequest(deps, { ...asked, mentioned, fromBot, message });
     const files = fromBot
       ? {}

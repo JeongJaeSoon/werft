@@ -1,5 +1,3 @@
-import { withoutBotMention } from "./slack-mention.ts";
-
 /**
  * Slack escapes only `&`, `<` and `>` in a message's text. Read in one
  * pass, so `&amp;amp;` is the text `&amp;` and no other HTML entity is touched.
@@ -10,19 +8,4 @@ export function unescapeSlackText(text: string): string {
   return text.replace(/&(amp|lt|gt);/g, (_, name: string) =>
     name === "amp" ? "&" : name === "lt" ? "<" : ">",
   );
-}
-
-/**
- * What one post asks. A held text an edit changed (`edited`) is decoded
- * already; the agent's mention is still taken out of it, as an edit may add
- * one (a stop, say).
- */
-export function requestTextOf(
-  text: string,
-  edited: string | undefined,
-  botUserId: string,
-): string {
-  return edited === undefined
-    ? unescapeSlackText(withoutBotMention(text, botUserId))
-    : withoutBotMention(edited, botUserId);
 }

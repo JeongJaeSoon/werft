@@ -125,8 +125,6 @@ test("each call that writes in Slack is one of these", () => {
     [`${host}/slack/main.ts`]: 1,
     [`${slack}/slack-account-ask.ts`]: 1,
     [`${slack}/slack-app-home.ts`]: 1,
-    // What Slack answered to a request for a code channel; names no session.
-    [`${slack}/slack-code-channel-trial.ts`]: 1,
     // Proposals and routines, before any session of theirs.
     [`${host}/wiring/slack-proposal-start.ts`]: 2,
     [`${host}/wiring/slack-routine-pause.ts`]: 1,
