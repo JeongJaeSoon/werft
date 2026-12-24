@@ -16,7 +16,14 @@ import { EmergencyStopRow, useCanEmergencyStop } from "./emergency-stop.tsx";
  * Last in the agent's settings, for whoever manages it: its emergency stop
  * (or turning it on again), then deleting it.
  */
-export function AgentDangerZone({ agent }: { readonly agent: Agent }) {
+export function AgentDangerZone({
+  anchor,
+  agent,
+}: {
+  /** What the page's section links point at. */
+  readonly anchor: string;
+  readonly agent: Agent;
+}) {
   const { t } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -65,9 +72,10 @@ export function AgentDangerZone({ agent }: { readonly agent: Agent }) {
         }
       />
       <DangerZone
+        id={anchor}
         ref={zone}
         tabIndex={-1}
-        className="outline-none"
+        className="scroll-mt-4 outline-none"
         title={t("workspace.danger")}
       >
         {canStop ? (
@@ -78,6 +86,7 @@ export function AgentDangerZone({ agent }: { readonly agent: Agent }) {
           />
         ) : null}
         <DangerZoneRow
+          stackOnPhone
           title={t("agent.delete")}
           description={t("agent.deleteHint")}
           actionLabel={t("workspace.delete")}

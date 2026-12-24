@@ -175,16 +175,16 @@ On a wide screen the panel stays open beside the conversation; on a narrow one, 
 
 On web console Overview, **Since your last visit** (`GET /v1/timeline`, web login only, `403` for API keys) is a table (when, event, agent, where) of changes since your last visit: session starts, turn endings, approval requests/questions, and public channel replies. A session's title shows to those who can read the session. First visits show 7 days; loading the unfiltered first page advances the marker (items behind **Show more** are not replayed next visit, and message bodies are omitted).
 
-Public channel replies are visible only to workspace admins and that agent's admins. Private channels and DMs appear on the **Conversations** tab instead, where the **One-to-one conversations** toggle is visible to all and editable by admins. Workspace admins, the agent's admins and its managing team's members open the list. A private channel's conversations are in it only for people in that channel now, and a DM only for its person. Slack text is never stored by Werft and is fetched on demand or linked to Slack.
+Public channel replies are visible only to workspace admins and that agent's admins. Private channels and DMs appear on the **Conversation log** tab instead. Open a row to see what was said, why the agent answered as it did, what it read, and the model and cost. The **One-to-one conversations** switch on the **Settings** tab is visible to all and editable by admins. Workspace admins, the agent's admins and its managing team's members open the list. A private channel's conversations are in it only for people in that channel now, and a DM only for its person. Slack text is never stored by Werft and is fetched on demand or linked to Slack.
 
 ## Watching [#follow-ups]
 
-The **Watching** section on the agent's **Conversations** tab lists two kinds of items. You see only those from conversations you can view.
+The **Watching** section on the agent's **Conversation log** tab lists two kinds of items. You see only those from conversations you can view.
 
 - **Waits**: A session waits for the CI, a review, or the merge of a pull request. The server has the session carry on once it happens. See [Wait for a pull request and carry on](/sessions/waiting-and-resume#waits) for how to set one and when it stops.
 - **Reminders**: An agent plans to check a Slack thread again later. Each thread has at most one open reminder. At present, the wake pass only records its decision in server logs and does not wake the agent. A reminder the agent set again after being woken becomes **Paused** when no person has posted in the thread for 7 days, or when the same answer came three times in a row. The thread is told why once, and the reminder stays in the list with its note. To pick it up again, mention the agent in the thread; if nothing is left to check, click **Turn off**. A reminder set because a person called the agent is never paused this way.
 
-1. Open the agent's **Conversations** tab and go to the **Watching** section. Each open item shows what is watched, its status, when it is due or ends, who asked, and its thread.
+1. Open the agent's **Conversation log** tab and go to the **Watching** section. Each open item shows what is watched, its status, when it is due or ends, who asked, and its thread.
 2. Expand a wait to see its pull request, the agent's note, and what has come in.
 3. Expand **Ended** to see how and when each item ended.
 4. To stop an open item, click **Turn off** on its row. Only managers of that agent (`routine.manage`) and the Werft user who originally asked can turn one off.

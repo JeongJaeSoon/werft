@@ -608,6 +608,7 @@ export const responseSchemas = {
   "DELETE /v1/agents/{id}/identities/{identity_id}": revokeAgentIdentityResponseSchema,
   "GET /v1/agents/{id}/slack-bindings": listSlackBindingsResponseSchema,
   "PUT /v1/agents/{id}/slack-bindings": putSlackBindingResponseSchema,
+  "PATCH /v1/agents/{id}/slack-bindings": putSlackBindingResponseSchema,
   "GET /v1/agents/{id}/slack/judgments": getSlackJudgmentsResponseSchema,
   "GET /v1/agents/{id}/conversation-turns": listConversationTurnsResponseSchema,
   "GET /v1/agents/{id}/conversation-turns/{turn_id}": readConversationTurnResponseSchema,

@@ -66,6 +66,7 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "listSlackBindings",
   "listDepartedRequesterSessions",
   "putSlackBinding",
+  "patchSlackBinding",
   "approveSlackBinding",
   "rejectSlackBinding",
   "resetPassword",

@@ -5263,7 +5263,13 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change some settings of one bound Slack channel
+         * @description Changes only the settings the body names on the live binding of `channel_id` in the agent's Slack app install; every setting left out keeps what the server holds when it saves, so a change made from an old reading never puts back what someone else changed since. At least one of `mode`, `listen`, `report_mode`, `agent_account` and `home` is named (400 otherwise). Each means what it means in the PUT, and is allowed, refused and recorded the same way: the same people may send it, `home: true` moves the agent's home here, turning an emergency-stopped channel on needs a `reason`, and it writes the same receipts. `ceiling` cannot be changed here and is kept. A channel with no live binding answers 404: bind it with the PUT. The DM row is not changed here (`PUT /v1/agents/{id}/dm/settings`).
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        patch: operations["patchSlackBinding"];
         trace?: never;
     };
     "/v1/agents/{id}/slack/judgments": {
@@ -5365,7 +5371,7 @@ export interface paths {
         };
         /**
          * Open task proposals of the agents the caller is inside
-         * @description The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. A proposal is listed only when the caller may view its conversation (a DM is its person's alone; a private channel's is its members' now), with what it says: `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`, and `looked_at` names the Slack channels that run read. What a run that watched any channel but its routine's own proposed is listed to no guest. `unposted=true` lists in their place the look-around proposals that never went up in Slack, each with why as `unposted_reason`, until `expires_at` or until the same is proposed again; none of them can be started. `withheld` is always false. No count for a badge is given. Signed in; API keys are refused. It changes nothing.
+         * @description The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. A proposal is listed only when the caller may view its conversation (a DM is its person's alone; a private channel's is its members' now), with what it says: `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`, and `looked_at` names the Slack channels that run read. What a run that watched any channel but its routine's own proposed is listed to no guest. `unposted=true` lists in their place the look-around proposals that never went up in Slack, each with why as `unposted_reason`, until `expires_at` or until the same is proposed again; none of them can be started. `withheld` is always false. No count for a badge is given. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6065,7 +6071,7 @@ export interface paths {
         };
         /**
          * A routine and its runs
-         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. One with `reason` `budget_zero` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a `look_around` routine's run skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A `look_around` run whose session waits, or whose outcome is not known, when a message it rests on is deleted is closed as `failed` with `reason` `source_deleted`: it does not count toward the skips in a row that pause a routine, and the next time opens as usual. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A run's `channels` are the Slack channels it watched: how many posts of the day before it each read, or in `reason` why it was skipped, and never what a post said; a guest is not given them. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who made the routine but may not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
+         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. Its `cost_usd` is what its session cost, null when other work shares the session and for a caller who may not see the session or is not told its cost. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. One with `reason` `budget_zero` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a `look_around` routine's run skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A `look_around` run whose session waits, or whose outcome is not known, when a message it rests on is deleted is closed as `failed` with `reason` `source_deleted`: it does not count toward the skips in a row that pause a routine, and the next time opens as usual. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A run's `channels` are the Slack channels it watched: how many posts of the day before it each read, or in `reason` why it was skipped, and never what a post said; a guest is not given them. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who made the routine but may not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6797,7 +6803,7 @@ export interface paths {
         };
         /**
          * The agent's latest GitHub receipts
-         * @description Up to 20 receipts, newest first: `set_agent_github`, `set_agent_mcp` (a save of the agent's MCP settings, with the names before and after and no values), the `create_agent_release` and `activate_agent` receipts that changed the GitHub settings (`result.github_changed`), and for the agent's sessions `mint_github_token` (a refusal is `failed` with `result.reason_code`), `dispatch_workflow`, `rerun_workflow` and `review_pull_request`. Found by target, not by actor, so settings a person saved are listed. Session receipts come only from sessions the caller can see, filtered before the 20 are cut: an agent manager is not shown a private session nobody shared with them. Whoever manages the agent reads it, and so do the live members of its managing team.
+         * @description Up to 20 receipts, newest first: `set_agent_github`, `set_agent_mcp` (a save of the agent's MCP settings, with the names before and after and no values), the `create_agent_release` and `activate_agent` receipts that changed the GitHub settings (`result.github_changed`), and for the agent's sessions a refused `mint_github_token` (`failed`, with `result.reason_code`; a token handed out is left out, since every clone and push writes one), `dispatch_workflow`, `rerun_workflow` and `review_pull_request`. Found by target, not by actor, so settings a person saved are listed. Session receipts come only from sessions the caller can see, filtered before the 20 are cut: an agent manager is not shown a private session nobody shared with them. Whoever manages the agent reads it, and so do the live members of its managing team.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7329,7 +7335,7 @@ export interface paths {
         };
         /**
          * The people and teams who administer an agent
-         * @description Admins, the agent's own admins and the live members of its managing team (`agent.settings_read`).
+         * @description Lists the people and the teams named the agent's admins. `managing_team` is the team that manages the agent. Each team has `member_names`: the display names of the active members who administer the agent through it, and nothing else about them. Read by admins, the agent's own admins and the live members of its managing team (`agent.settings_read`); to anyone else the agent does not exist (404).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -10547,6 +10553,17 @@ export interface components {
             app_id: string;
             team_id: string;
             credential_ref: string;
+        };
+        PatchSlackBindingRequest: {
+            channel_id: string;
+            /** @enum {string} */
+            mode?: "off" | "on";
+            /** @enum {string} */
+            listen?: "free" | "mention" | "off";
+            report_mode?: ("notify_only" | "progress" | "per_step") | null;
+            agent_account?: boolean;
+            home?: boolean;
+            reason?: string;
         };
         PutSlackBindingRequest: {
             channel_id: string | null;
@@ -19253,10 +19270,20 @@ export interface components {
                 /** Format: uuid */
                 team_id: string;
                 name: string;
+                /** @description The display names of the team's active members who administer the agent through it; null for one who set no name. Names only, and a disabled member is left out. */
+                member_names?: (string | null)[];
                 created_by: string | null;
                 /** Format: date-time */
                 created_at: string;
             }[];
+            /** @description The agent's managing team and who administers the agent through it. In the holding team for agents that had none, only its leads do. Absent from a server older than the field. */
+            managing_team?: {
+                /** Format: uuid */
+                team_id: string;
+                name: string;
+                /** @description The display names of the team's active members who administer the agent through it; null for one who set no name. Names only, and a disabled member is left out. */
+                member_names: (string | null)[];
+            };
         };
         AgentAdminChangeResponse: {
             admins: components["schemas"]["AgentAdmins"];
@@ -20147,6 +20174,8 @@ export interface components {
                     } | null;
                     size_bytes: number;
                     has_scripts: boolean;
+                    /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                    description?: string | null;
                     /**
                      * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                      * @enum {string}
@@ -20218,6 +20247,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -21945,6 +21976,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -21984,6 +22017,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -22031,6 +22066,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -22070,6 +22107,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -22150,6 +22189,8 @@ export interface components {
                 } | null;
                 size_bytes: number;
                 has_scripts: boolean;
+                /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                description?: string | null;
                 /**
                  * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                  * @enum {string}
@@ -22239,6 +22280,8 @@ export interface components {
                     } | null;
                     size_bytes: number;
                     has_scripts: boolean;
+                    /** @description What the skill does, from the `description` in its `SKILL.md`. Null on a version registered before the server kept it. */
+                    description?: string | null;
                     /**
                      * @description `superseded`: it was still `pending` when a newer version was approved or made current, so it no longer waits for review. A manager can still approve or reject it.
                      * @enum {string}
@@ -24301,6 +24344,8 @@ export interface components {
                 missed_count: number;
                 session_id: string | null;
                 tokens_used: number | null;
+                /** @description What the run's own session cost so far, as `this_month.cost_usd` counts it. Null for a session the caller may not see or whose own `cost_usd` they are not told, for a run with no session, and for one that shares its session with other work (a routine that answers in a thread). Absent from a server older than the field. */
+                cost_usd?: string | null;
                 /** @description True while the run is open and its session is `pausing` or `paused` with `pause_reason` `heavy_token_use`: the run used the tokens its routine allows one run (`run_token_max`), or its session reached the heavy token use pause. A person's line in its thread carries it on. Absent from a server older than the field. */
                 paused_for_tokens?: boolean;
                 /** @description On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field. */
@@ -57724,6 +57769,7 @@ export interface operations {
                      *               "git": null,
                      *               "size_bytes": 4608,
                      *               "has_scripts": true,
+                     *               "description": "Writes release notes from the merged pull requests",
                      *               "review": "approved",
                      *               "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *               "registered_at": "2026-11-20T09:00:00.000Z",
@@ -57846,6 +57892,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "pending",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -59693,6 +59740,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -59710,6 +59758,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -59848,6 +59897,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "pending",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -59981,6 +60031,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -60152,6 +60203,7 @@ export interface operations {
                      *         "git": null,
                      *         "size_bytes": 4608,
                      *         "has_scripts": true,
+                     *         "description": "Writes release notes from the merged pull requests",
                      *         "review": "approved",
                      *         "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "registered_at": "2026-11-20T09:00:00.000Z",
@@ -60716,6 +60768,7 @@ export interface operations {
                      *             "git": null,
                      *             "size_bytes": 4608,
                      *             "has_scripts": true,
+                     *             "description": "Writes release notes from the merged pull requests",
                      *             "review": "approved",
                      *             "registered_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "registered_at": "2026-11-20T09:00:00.000Z",
@@ -61522,6 +61575,162 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PutSlackBindingRequest"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PutSlackBindingResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /**
+             * @description - `SLACK_NOT_INSTALLED`: The workspace has no verified Slack install for this team.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "SLACK_NOT_INSTALLED" | "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    patchSlackBinding: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchSlackBindingRequest"];
             };
         };
         responses: {
@@ -67099,6 +67308,7 @@ export interface operations {
                      *           "missed_count": 0,
                      *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *           "tokens_used": 48210,
+                     *           "cost_usd": "0.17",
                      *           "ended_at": "2026-12-14T00:03:12.000Z",
                      *           "proposals": null,
                      *           "github_write_blocked_at": null
@@ -76950,10 +77160,21 @@ export interface operations {
                      *         {
                      *           "team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *           "name": "research admins",
+                     *           "member_names": [
+                     *             "Ada Owner",
+                     *             "Grace Member"
+                     *           ],
                      *           "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "created_at": "2026-10-24T09:00:00Z"
                      *         }
-                     *       ]
+                     *       ],
+                     *       "managing_team": {
+                     *         "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *         "name": "Platform",
+                     *         "member_names": [
+                     *           "Ada Owner"
+                     *         ]
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["AgentAdmins"];
@@ -77070,10 +77291,21 @@ export interface operations {
                      *           {
                      *             "team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *             "name": "research admins",
+                     *             "member_names": [
+                     *               "Ada Owner",
+                     *               "Grace Member"
+                     *             ],
                      *             "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "created_at": "2026-10-24T09:00:00Z"
                      *           }
-                     *         ]
+                     *         ],
+                     *         "managing_team": {
+                     *           "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *           "name": "Platform",
+                     *           "member_names": [
+                     *             "Ada Owner"
+                     *           ]
+                     *         }
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -77228,7 +77460,14 @@ export interface operations {
                      *             "created_at": "2026-10-23T09:00:00Z"
                      *           }
                      *         ],
-                     *         "teams": []
+                     *         "teams": [],
+                     *         "managing_team": {
+                     *           "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *           "name": "Platform",
+                     *           "member_names": [
+                     *             "Ada Owner"
+                     *           ]
+                     *         }
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -78445,10 +78684,21 @@ export interface operations {
                      *           {
                      *             "team_id": "019a0000-0000-7000-8000-00000000b0a1",
                      *             "name": "research admins",
+                     *             "member_names": [
+                     *               "Ada Owner",
+                     *               "Grace Member"
+                     *             ],
                      *             "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "created_at": "2026-10-24T09:00:00Z"
                      *           }
-                     *         ]
+                     *         ],
+                     *         "managing_team": {
+                     *           "team_id": "4d7b1c9e-2f3a-4b8d-9c6e-1a5f7d3b8e20",
+                     *           "name": "Platform",
+                     *           "member_names": [
+                     *             "Ada Owner"
+                     *           ]
+                     *         }
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }

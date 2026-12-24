@@ -61,6 +61,7 @@ function service(
   guests: Guests = "absent",
 ) {
   const asked: string[] = [];
+  const sharingAsked: string[] = [];
   const actions: string[] = [];
   const stored: SurfaceChannelKind[] = [];
   // Each save's report mode as the store got it: absent, null or a mode.
@@ -100,6 +101,7 @@ function service(
         },
       };
     },
+    change: async () => ({ outcome: "not_found" }),
     findLiveSlackChannel: async () => null,
     findPendingApproval: async () => null,
     wasRejected: async () => false,
@@ -145,11 +147,14 @@ function service(
         asked.push(channelId);
         return kindOf(channelId);
       },
-      sharingOf: async () => sharing,
+      async sharingOf(_workspaceId, _agentId, channelId) {
+        sharingAsked.push(channelId);
+        return sharing;
+      },
     },
     guests: { guestsIn: async () => guests },
   });
-  return { bindings, asked, stored, actions, reportModes };
+  return { bindings, asked, sharingAsked, stored, actions, reportModes };
 }
 
 async function codeOf(work: Promise<unknown>) {
@@ -235,7 +240,132 @@ describe("a Slack binding's report mode (94S-2194)", () => {
   });
 });
 
+describe("a change of some of a Slack channel's settings", () => {
+  type Change = Parameters<SurfaceBindingStore["change"]>[0];
+  function changing(
+    sharing: SlackChannelSharing | null = "internal",
+    guests: Guests = "absent",
+  ) {
+    const changes: Change[] = [];
+    const { bindings, sharingAsked } = service(
+      async () => "public_channel",
+      {
+        change: async (input) => {
+          changes.push(input);
+          return {
+            outcome: "set",
+            receiptId: "receipt-1",
+            droppedBuffered: 0,
+            binding: recordOf({ channelKind: "public_channel" }),
+          };
+        },
+      },
+      sharing,
+      guests,
+    );
+    return { bindings, changes, sharingAsked };
+  }
+
+  test("the store gets what was named and nothing filled in for the rest", async () => {
+    const { bindings, changes, sharingAsked } = changing();
+    for (const change of [
+      { listen: "mention" },
+      { report_mode: null },
+      { agent_account: false },
+      { home: true },
+      { mode: "on", reason: "checked" },
+    ] as const)
+      await bindings.patchSlackBinding(caller, AGENT, {
+        channel_id: "C0OPS",
+        ...change,
+      });
+    expect(
+      changes.map(
+        ({
+          principal: _p,
+          workspaceId: _w,
+          agentId: _a,
+          channelId,
+          channelKind,
+          ...named
+        }) => {
+          expect([channelId, channelKind]).toEqual(["C0OPS", "public_channel"]);
+          return named;
+        },
+      ),
+    ).toEqual([
+      { listen: "mention" },
+      { reportMode: null },
+      { agentAccount: false },
+      { home: true },
+      { mode: "on", reason: "checked" },
+    ]);
+    // None of them turns on what another organization's people would read.
+    expect(sharingAsked).toEqual([]);
+  });
+
+  test("it refuses what the whole save refuses, before the store", async () => {
+    const shared = changing("external");
+    const guest = changing("internal", "present");
+    for (const [bindings, change, reason_code] of [
+      [shared.bindings, { listen: "free" }, "external_shared_channel"],
+      [
+        shared.bindings,
+        { agent_account: true },
+        "agent_account_external_shared",
+      ],
+      [guest.bindings, { agent_account: true }, "guest_in_channel"],
+    ] as const)
+      expect(
+        await bindings
+          .patchSlackBinding(caller, AGENT, { channel_id: "C0OPS", ...change })
+          .catch((error: SessionServiceError) => error.details),
+      ).toEqual({ reason_code });
+    expect([...shared.changes, ...guest.changes]).toEqual([]);
+  });
+
+  test("a channel never bound is a 404", async () => {
+    const { bindings } = service(async () => "public_channel");
+    expect(
+      await bindings
+        .patchSlackBinding(caller, AGENT, { channel_id: "C0OPS", mode: "on" })
+        .catch((error: SessionServiceError) => error.code),
+    ).toBe("NOT_FOUND");
+  });
+});
+
 describe("a Slack binding's listen setting (94S-2013)", () => {
+  test("a channel another organization shares, bound with no setting named, starts at mentions only", async () => {
+    const starts: unknown[] = [];
+    for (const sharing of ["external", "internal", null] as const) {
+      const { bindings } = service(
+        async () => "public_channel",
+        {
+          async set(input) {
+            starts.push([input.listen, input.newListen]);
+            return {
+              outcome: "set",
+              receiptId: "receipt-1",
+              droppedBuffered: 0,
+              binding: recordOf({}),
+            };
+          },
+        },
+        sharing,
+      );
+      await bindings.putSlackBinding(caller, AGENT, {
+        channel_id: "C0OPS",
+        mode: "on",
+        home: false,
+      });
+    }
+    expect(starts).toEqual([
+      [undefined, "mention"],
+      [undefined, undefined],
+      [undefined, undefined],
+    ]);
+  });
+
   test("a save names the setting it changes, and one without it leaves the store's", async () => {
     const { bindings } = service(async () => "public_channel");
     const narrowed = await bindings.putSlackBinding(caller, AGENT, {
