@@ -23,6 +23,7 @@ import { agentSettingsEn } from "./agent-settings.ts";
 import { agentSkillsEn } from "./agent-skills.ts";
 import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
+import { auditExportEn } from "./audit-export.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
@@ -541,6 +542,7 @@ export const en: Record<MessageKey, string> = {
   ...rosterEn,
   ...executionLimitsEn,
   ...budgetZeroEn,
+  ...auditExportEn,
   ...auditLogEn,
   ...auditViewEn,
   ...outputsEn,

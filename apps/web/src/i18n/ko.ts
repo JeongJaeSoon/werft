@@ -23,6 +23,7 @@ import { agentSettingsKo } from "./agent-settings.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
 import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
+import { auditExportKo } from "./audit-export.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { auditViewKo } from "./audit-view.ts";
 import { authKo } from "./auth.ts";
@@ -538,6 +539,7 @@ export const ko = {
   ...loginProvidersKo,
   ...executionLimitsKo,
   ...budgetZeroKo,
+  ...auditExportKo,
   ...auditLogKo,
   ...auditViewKo,
   ...outputsKo,

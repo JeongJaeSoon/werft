@@ -153,6 +153,12 @@ export const ko = {
   "limits.archiveMode.option.false": "실제로 옮김",
   "limits.archiveMode.refused":
     "옮기는 작업이 아무것도 옮기지 않고 실패로 끝납니다.",
+  "limits.auditExport.title": "감사 기록의 사본을 파일 저장소에 두기",
+  "limits.auditExport.hint":
+    "이 서버의 모든 워크스페이스의 감사 기록을 복사합니다. 켜기 전의 기록도 갑니다. 비밀 값은 가립니다.",
+  "limits.auditExport.detail":
+    "저장하면 1분 안에 적용됩니다. 끄면 새 사본을 만들지 않고, 이미 만든 사본은 남습니다. 끈 동안의 기록은 다시 켜면 갑니다.",
+  "limits.auditExport.refused": "감사 기록의 사본을 만들지 않습니다.",
   "limits.cleanup.title": "안 쓰는 세션 삭제",
   "limits.cleanup.hint":
     "삭제 7일 전에 알리고, 삭제한 뒤 7일 동안은 되살릴 수 있습니다.",
@@ -403,6 +409,12 @@ export const en: Record<keyof typeof ko, string> = {
   "limits.archiveMode.option.true": "Count only",
   "limits.archiveMode.option.false": "Move",
   "limits.archiveMode.refused": "the move job moves nothing and fails.",
+  "limits.auditExport.title": "Keep a copy of the audit log in file storage",
+  "limits.auditExport.hint":
+    "Copies the audit records of every workspace on this server, those from before it was turned on too. Secret values are hidden.",
+  "limits.auditExport.detail":
+    "A save applies within a minute. Turned off, no new copy is made and the copies already made stay. What is recorded meanwhile is copied once it is on again.",
+  "limits.auditExport.refused": "no copy of the audit log is made.",
   "limits.cleanup.title": "Delete unused sessions",
   "limits.cleanup.hint":
     "Announced 7 days before, and restorable for 7 days after.",
@@ -659,6 +671,12 @@ export const ja: Record<keyof typeof ko, string> = {
   "limits.archiveMode.option.true": "数えるだけ",
   "limits.archiveMode.option.false": "実際に移す",
   "limits.archiveMode.refused": "移動処理は何も移さず、失敗で終わります。",
+  "limits.auditExport.title": "監査記録のコピーをファイル保存先に置く",
+  "limits.auditExport.hint":
+    "このサーバーのすべてのワークスペースの監査記録をコピーします。オンにする前の記録も対象です。秘密の値は隠します。",
+  "limits.auditExport.detail":
+    "保存すると1分以内に適用されます。オフにすると新しいコピーは作らず、作成済みのコピーは残ります。オフの間の記録は、再びオンにするとコピーされます。",
+  "limits.auditExport.refused": "監査記録のコピーを作りません。",
   "limits.cleanup.title": "使っていないセッションの削除",
   "limits.cleanup.hint": "削除の7日前に知らせ、削除後7日間は復元できます。",
   "limits.cleanup.detail":

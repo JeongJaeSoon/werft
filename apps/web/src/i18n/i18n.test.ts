@@ -95,6 +95,7 @@ import {
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
+import { auditExportEn, auditExportJa, auditExportKo } from "./audit-export.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
@@ -823,6 +824,7 @@ describe("i18n", () => {
         dmKo,
         rosterKo,
         executionLimitsKo,
+        auditExportKo,
         auditLogKo,
         auditViewKo,
         outputsKo,
@@ -899,6 +901,7 @@ describe("i18n", () => {
         dmJa,
         rosterJa,
         executionLimitsJa,
+        auditExportJa,
         auditLogJa,
         auditViewJa,
         outputsJa,
@@ -975,6 +978,7 @@ describe("i18n", () => {
         dmEn,
         rosterEn,
         executionLimitsEn,
+        auditExportEn,
         auditLogEn,
         auditViewEn,
         outputsEn,
