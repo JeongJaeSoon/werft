@@ -238,6 +238,7 @@ import {
   STOP_UNSAID,
   startAddressReports,
 } from "./address-reports.ts";
+import { hiddenAgentRefsFrom } from "./agent-refs.ts";
 import { agentSettingRoutes } from "./agent-setting-routes.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { apiCounters, countingFront, serveApiMetrics } from "./api-metrics.ts";
@@ -2162,6 +2163,7 @@ const app = createApiApp({
   keyStore: new DatabaseApiKeyStore(db),
   identity,
   authorization,
+  hiddenAgentRefs: hiddenAgentRefsFrom(authorization, sessionReader),
   skillUploads: skills !== undefined,
   slackEventResponses: counters.slackEventResponses,
   registerPublicRoutes: (router) => {

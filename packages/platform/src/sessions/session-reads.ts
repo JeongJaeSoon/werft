@@ -50,6 +50,7 @@ import {
 } from "./budget-amounts.ts";
 import { egressAccessesAccess } from "./egress-access-read.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
+import { releasesNamedIn, withoutHiddenReleases } from "./event-agent-refs.ts";
 import { fleetCounts } from "./fleet.ts";
 import { launchRecordsAccess, levelOfRuntime } from "./launch-record-read.ts";
 import type {
@@ -377,6 +378,26 @@ export function sessionReads(
     );
     return { ...page, items: await shownTurnsOf(actor, items) };
   }
+  /** The page without the releases of an agent the caller is not told of. */
+  async function withAgentsShown(
+    actor: Caller,
+    page: EventPage,
+  ): Promise<EventPage> {
+    const releaseIds = releasesNamedIn(page.items);
+    if (releaseIds.length === 0) return page;
+    const { viewer } = await viewerFor(authorization, actor);
+    const hidden = await reader.hiddenAgentRefs(actor.ownerId, viewer, {
+      agentIds: [],
+      releaseIds,
+      sessionId: null,
+    });
+    return {
+      ...page,
+      items: page.items.map((event) =>
+        withoutHiddenReleases(event, hidden.releaseIds),
+      ),
+    };
+  }
   return {
     async listSessions(
       actor: Caller,
@@ -662,10 +683,11 @@ export function sessionReads(
       again = false,
     ): Promise<EventPage> {
       await requireSessionRead(authorization, actor, sessionId, again);
-      const page = await reader.readEvents(actor.ownerId, sessionId, query);
-      if (!page) {
+      const read = await reader.readEvents(actor.ownerId, sessionId, query);
+      if (!read) {
         throw NOT_FOUND();
       }
+      const page = await withAgentsShown(actor, read);
       if (!page.items.some(keepsBudgetAmounts)) return page;
       const session = await reader.getSession(actor.ownerId, sessionId);
       return (await seesBudgetAmounts(authorization, actor, session?.agent?.id))

@@ -1527,11 +1527,7 @@ export function createSlackSessionHandler(
           ...here,
           slackUserId: event.user,
           reason: "nothing_to_stop",
-          notice: {
-            message: stopped.othersWait
-              ? "nothingToStopOthersWait"
-              : "nothingToStop",
-          },
+          notice: stoppedNotice(stopped),
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop:${event.ts}`,
         });
         return true;

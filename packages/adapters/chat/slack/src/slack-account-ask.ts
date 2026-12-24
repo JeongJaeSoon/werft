@@ -28,7 +28,7 @@ type AskCopy = {
   failed: string;
   /** The channel's account may not write for this person. */
   write: string;
-  /** After either question: the web shows the session to more than Slack does. */
+  /** After either question in a public channel: who else sees the session. */
   web: string;
   agent: string;
   personal: string;
@@ -130,6 +130,8 @@ export function slackMcpAskCard(input: {
   locale: UserLocale;
   askId: string;
   channelId: string;
+  /** False in a private channel and a DM, whose sessions no one else sees. */
+  publicChannel: boolean;
   requesterSlackUserId: string;
   serverName: string;
   reason: "failed" | "write";
@@ -140,7 +142,7 @@ export function slackMcpAskCard(input: {
   const name = mention(input.requesterSlackUserId);
   const asked = fill(copy[input.reason], escapeMrkdwn(input.serverName), name);
   // In the text too, which is what a screen reader reads of the card.
-  const said = `${asked}\n${copy.web}`;
+  const said = input.publicChannel ? `${asked}\n${copy.web}` : asked;
   const label: Record<McpAskChoice, string> = {
     agent: copy.agent,
     personal: input.reason === "write" ? copy.personalWrite : copy.personal,

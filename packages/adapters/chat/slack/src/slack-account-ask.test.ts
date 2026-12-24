@@ -37,6 +37,7 @@ describe("the card a turn's requester alone sees", () => {
     locale: "ko" as const,
     askId,
     channelId: "C0ROOM",
+    publicChannel: true,
     requesterSlackUserId: "U0ASKED",
     serverName: "Linear",
     reason: "failed" as const,
@@ -77,17 +78,21 @@ describe("the card a turn's requester alone sees", () => {
     ["en", "People who can use this agent can also see it on the Werft web."],
     ["ja", "Werft のウェブでも、このエージェントを使える人が見られます。"],
   ] as const)(
-    "either question says in %s who else sees it on the web",
+    "either question says in %s who else sees it on the web, in a public channel alone",
     (locale, sentence) => {
       for (const reason of ["failed", "write"] as const) {
-        const card = slackMcpAskCard({
+        const asked = {
           ...base,
           locale,
           reason,
           offered: ["personal", "decline"],
-        });
+        } as const;
+        const card = slackMcpAskCard(asked);
         expect(card.text).toEndWith(`\n${sentence}`);
         expect((card.blocks as Block[])[1]?.text?.text).toBe(card.text);
+        expect(
+          slackMcpAskCard({ ...asked, publicChannel: false }).text,
+        ).not.toContain(sentence);
       }
     },
   );

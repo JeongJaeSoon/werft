@@ -518,7 +518,12 @@ describe("a stop by who may interrupt a session but not control it", () => {
     const [turn] = await db
       .select({ id: schema.turns.id })
       .from(schema.turns)
-      .where(eq(schema.turns.sequence, 2));
+      .where(
+        and(
+          eq(schema.turns.sessionId, sessionId),
+          eq(schema.turns.sequence, 2),
+        ),
+      );
     const posted = (by: Caller, seq: number) =>
       db.insert(schema.conversationInputs).values({
         id: randomUUID(),
@@ -528,8 +533,8 @@ describe("a stop by who may interrupt a session but not control it", () => {
         seq,
         requesterKind: "user",
         requesterId: idOf(by),
-        turnId: turn?.id,
-      } as typeof schema.conversationInputs.$inferInsert);
+        turnId: turn?.id ?? null,
+      });
     await client.exec("SET session_replication_role = replica");
     await posted(user, 1);
     await posted(member, 2);
@@ -551,8 +556,9 @@ describe("a stop by who may interrupt a session but not control it", () => {
         externalTenant: "T0WRITER",
         externalUserId: slackUserId,
         status: "active",
+        verifiedVia: "slack_oidc",
         verifiedAt: new Date(),
-      } as typeof schema.linkedAccounts.$inferInsert);
+      });
     await link(user, "U0USER");
     await link(member, "U0MEMBER");
     const after = (slackUserId: string) =>

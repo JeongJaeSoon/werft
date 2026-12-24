@@ -226,22 +226,27 @@ export function stoppedWorkNotice(
 }
 
 /** A stop that left the session open; `othersWait`: it goes on by itself. */
-export function stoppedNotice(stopped: {
-  cancelled: number;
-  othersWait?: true;
-}) {
-  return stopped.cancelled > 0
-    ? {
-        message: stopped.othersWait
-          ? ("sessionStoppedQueuedOthersWait" as const)
-          : ("sessionStoppedQueued" as const),
-        count: stopped.cancelled,
-      }
-    : {
-        message: stopped.othersWait
-          ? ("sessionStoppedOthersWait" as const)
-          : ("sessionStopped" as const),
-      };
+export function stoppedNotice(
+  stopped: { othersWait?: true } & (
+    | { outcome: "nothing_running" }
+    | { outcome: "stopped"; cancelled: number }
+  ),
+): SlackNoticeMessage {
+  const { othersWait } = stopped;
+  if (stopped.outcome === "nothing_running") {
+    return {
+      message: othersWait ? "nothingToStopOthersWait" : "nothingToStop",
+    };
+  }
+  const count = stopped.cancelled;
+  if (count === 0) {
+    return {
+      message: othersWait ? "sessionStoppedOthersWait" : "sessionStopped",
+    };
+  }
+  return othersWait
+    ? { message: "sessionStoppedQueuedOthersWait", count }
+    : { message: "sessionStoppedQueued", count };
 }
 
 /**

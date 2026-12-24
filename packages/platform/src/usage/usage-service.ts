@@ -342,24 +342,38 @@ export function createUsageService(deps: {
     );
   }
 
-  // Another workspace's agent, or none, is not found for anyone; only then
-  // does the caller's standing on it decide.
-  async function agentFilter(
+  // Another workspace's agent, one the caller is not told of, or none, is not
+  // found; only then does the caller's standing on it decide.
+  async function requireAgent(
     actor: Caller,
     agentId: string | undefined,
-  ): Promise<UsageTotalsFilter> {
+    action: "usage.agent_read" | "usage.people_read",
+  ): Promise<string> {
+    const { viewer } = await viewerFor(authorization, actor);
     if (
       agentId === undefined ||
-      !(await reader.agentExists(actor.ownerId, agentId))
+      !(await reader.agentExists(actor.ownerId, agentId)) ||
+      (await reader.agentsHiddenFrom(actor.ownerId, viewer)).includes(
+        agentId.toLowerCase(),
+      )
     ) {
       throw new SessionServiceError("NOT_FOUND", "Agent not found");
     }
-    await requirePermitted(authorization, actor, "usage.agent_read", {
+    await requirePermitted(authorization, actor, action, {
       kind: "agent",
       id: agentId,
     });
-    return { kind: "agent", ownerId: actor.ownerId, agentId };
+    return agentId;
   }
+
+  const agentFilter = async (
+    actor: Caller,
+    agentId: string | undefined,
+  ): Promise<UsageTotalsFilter> => ({
+    kind: "agent",
+    ownerId: actor.ownerId,
+    agentId: await requireAgent(actor, agentId, "usage.agent_read"),
+  });
 
   const limitsService = createLimitsService(deps);
 
@@ -808,13 +822,7 @@ export function createUsageService(deps: {
           id: actor.ownerId,
         });
       } else {
-        if (!(await reader.agentExists(actor.ownerId, agentId))) {
-          throw new SessionServiceError("NOT_FOUND", "Agent not found");
-        }
-        await requirePermitted(authorization, actor, "usage.people_read", {
-          kind: "agent",
-          id: agentId,
-        });
+        await requireAgent(actor, agentId, "usage.people_read");
       }
       const read = await reader.usagePeople(
         narrowOf(actor, query) ?? { ownerId: actor.ownerId },

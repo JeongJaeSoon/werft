@@ -25,7 +25,10 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
 import { agentsNamedInSessions } from "../access-control/index.ts";
-import { createDatabaseIdentityReader } from "../index.ts";
+import {
+  createDatabaseIdentityReader,
+  createPostgresSessionReader,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -33,6 +36,7 @@ import {
   agents,
   agentUsage,
   conversationTurnSessions,
+  memberships,
   sessionModelUsage,
   sessions,
   workspaces,
@@ -321,6 +325,37 @@ test("a key no person stands behind is told of its own agent alone", async () =>
   ];
   expect(await told(agent.shut)).toEqual([agent.shut]);
   expect(await told(null)).toEqual([]);
+});
+
+// Keeps every answer that names an agent or its release (agent-refs.ts,
+// readEvents) from telling who lost the membership that let them use it.
+test("agents and their releases are told to who may use them while they are a member", async () => {
+  const keptOut = await person(db, ws, "member");
+  const [release] = await db
+    .select({ id: agentReleases.id })
+    .from(agentReleases)
+    .where(eq(agentReleases.agentId, agent.open));
+  const hiddenFrom = async (userId: string | null) => {
+    const hidden = await createPostgresSessionReader(db).hiddenAgentRefs(
+      ws,
+      { userId, apiKeyId: null },
+      {
+        agentIds: [agent.open, agent.shut, randomUUID()],
+        releaseIds: [release?.id ?? ""],
+        sessionId: null,
+      },
+    );
+    return [[...hidden.agentIds].sort(), [...hidden.releaseIds]];
+  };
+  expect(await hiddenFrom(idOf(teammate))).toEqual([[], []]);
+  expect(await hiddenFrom(idOf(keptOut))).toEqual([[agent.shut], []]);
+  await db
+    .update(memberships)
+    .set({ disabledAt: new Date() })
+    .where(eq(memberships.userId, idOf(keptOut)));
+  const all = [[agent.open, agent.shut].sort(), [release?.id]];
+  expect(await hiddenFrom(idOf(keptOut))).toEqual(all);
+  expect(await hiddenFrom(null)).toEqual(all);
 });
 
 // Keeps a Slack guest from learning an agent's name by the workspace's usage

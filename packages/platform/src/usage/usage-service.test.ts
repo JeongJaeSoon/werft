@@ -163,6 +163,8 @@ let queueFlow: ExecutionQueueFlowRecord = {
   agents: [],
 };
 const queueFlowAsked: number[] = [];
+/** The agents the caller is not told of. */
+let hiddenAgents: string[] = [];
 let heldSeats: SeatSessionRecord[] = [];
 const seatsAsked: unknown[] = [];
 const seatTimeAsked: UsageNarrow[] = [];
@@ -233,7 +235,7 @@ function service(
       },
       agentExists: async (ownerId, agentId) =>
         ownerId === WORKSPACE && agentId === AGENT,
-      agentsHiddenFrom: async () => [],
+      agentsHiddenFrom: async () => hiddenAgents,
       agentCosts: async (ownerId, agentIds, since) => {
         costsAsked.push({ ownerId, agentIds, since });
         return new Map(
@@ -1932,6 +1934,32 @@ describe("usage service", () => {
       token_count: 125,
       unknown_price: { call_count: 5, token_count: 65 },
     });
+  });
+
+  // Keeps a filter from telling an agent the caller is not told of from none.
+  test("one agent's figures answer who is not told of it as they do for none", async () => {
+    hiddenAgents = [AGENT];
+    const period = { since: "2026-10-01", until: "2026-10-08" };
+    const ofAgent = { scope: "agent", agent_id: AGENT, ...period };
+    try {
+      for (const read of [
+        () =>
+          service().getUsageSummary(
+            user("member"),
+            usageSummaryQuerySchema.parse(ofAgent),
+          ),
+        () =>
+          service().getUsagePeople(
+            user("member"),
+            usagePeopleQuerySchema.parse({ agent_id: AGENT, ...period }),
+          ),
+      ]) {
+        const error = await read().catch((caught: unknown) => caught);
+        expect((error as SessionServiceError).code).toBe("NOT_FOUND");
+      }
+    } finally {
+      hiddenAgents = [];
+    }
   });
 
   test("people: the workspace's for its owner and admins, one agent's after it is found, nobody else's", async () => {
