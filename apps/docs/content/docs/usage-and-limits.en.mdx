@@ -12,6 +12,7 @@ Model usage is controlled at two layers: **Session rules** limit the cost and to
 | Agent monthly budget | **Manage agents** › agent name › **Settings** › **Monthly budget** (`/agents/<agent id>?tab=settings`) | Admins set it; admins and the agent's admins can view it |
 | Session rules | **Workspace settings** › **System** › **Session rules** (`/settings/workspace/limits`) | Admins only |
 | Cost | **Usage** › **Cost** (`/operations/usage`) | Members see their own; admins see whole installation too |
+| Each call to a model | **Usage** › **Model calls** (`/operations/model-calls`) | Members see their own; an agent's admins also see the agents they manage; admins see the whole workspace too. Nobody is shown the calls of a session or channel they cannot open |
 | What runs and waits now | **Usage** › **Running now** (`/operations`) | Seats and the line are for admins only |
 | Tool calls | **Usage** › **Tool activity** (`/operations/tools`) | Members see their own; admins see whole installation too |
 | Every agent's budget | **Usage** › **Agent budgets** (`/operations/limits`) | Admins only. Anyone else who opens the address goes to **Cost** |
@@ -139,7 +140,9 @@ The **Totals for the period** card sums up the whole period in six tiles.
 | Cost per session | Session cost ÷ sessions (conversation cost left out; `—` when there are no sessions) |
 | Cache hit rate | Input tokens read from cache ÷ (cache reads + fresh input + cache writes) (`—` when nothing was input or the per-model figures could not be read) |
 
-The **Sessions** (bars), **Run time** and **Tokens** (lines) trend cards show the total and how it moved over the period. 7 and 30 days show one slot a day; 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days; its x-axis label is a range such as `11/13–11/19`, and only as many labels as fit the card are shown. Each slot's value is also in a table that screen readers read. If the trend cannot be read, only these three cards show the failure and **Try again**; the other cards stay.
+Click the value of **Tokens** or **Cache hit rate** to open the [Model calls](#model-calls) tab for the same period. The longest period that tab offers is 30 days, so 90 days opens as 30.
+
+The **Sessions** (bars) and **Run time** (line) trend cards show the total and how it moved over the period. 7 and 30 days show one slot a day; 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days; its x-axis label is a range such as `11/13–11/19`, and only as many labels as fit the card are shown. Each slot's value is also in a table that screen readers read. If the trend cannot be read, only these two cards show the failure and **Try again**; the other cards stay.
 
 A chart and a table split the cost by agent, model, person or team, whichever you pick. The other cards are:
 
@@ -161,6 +164,50 @@ The cost per merged pull request is on the [Achievements](/achievements) screen.
 - **Preview sessions**: [Preview sessions](/agents/create) are excluded from `session_count` in `GET /v1/usage/outcomes` and `GET /v1/usage/achievements` while their cost remains in `cost_usd`, so session counts may be lower than in `GET /v1/usage/summary`.
 
 For API usage endpoints, see [Status and lifecycle](/sessions/lifecycle).
+
+### Model calls [#model-calls]
+
+**Usage > Model calls** shows each time an agent called a model, one call a row. Use it to find when failures piled up, which connection is slow, and why one call failed. Pick a period of 1, 6 or 24 hours, or 7 or 30 days; every time is in UTC. Calls from before recording began are not shown, and when the period reaches back that far the screen says when recording began. This record does not hold the text of questions and answers; read that in the session or conversation.
+
+#### How calls are counted
+
+- A call counts at the time it ended. A call that has not ended yet is not shown.
+- Calls of sessions and channels you cannot open are in no figure, graph, list or CSV. The figures can therefore differ from the totals on the Cost tab.
+- **First response** runs from when the request was sent to when the provider's response began. It is not the time of the first word.
+- The share of calls that succeeded is counted before the result filter. It stays the same when you look at failures only.
+- **Stopped by a person** and **End unknown** are not failures, and are left out of the share of calls that succeeded.
+- A call that got no first response is left out of the first response, token and cache figures. It still counts in the share that succeeded and in the time taken.
+- For a period of 30 days, first response times are shown to a tenth of a second.
+- "Usual" in the details of a call is the median of the calls that succeeded on the same connection and model in the last 7 days.
+
+#### Connection status
+
+The status of a connection comes from every call you can see in the time you picked, whatever the filters or **My usage** say. The first row that fits applies.
+
+| Status | When |
+| --- | --- |
+| Busy | Within one hour, the same model was busy for two calls or more and for over one call in five |
+| Was busy | The same model has succeeded five times or more since it was busy |
+| Errors | Two calls or more, and over 10%, failed for a reason other than a busy model |
+| Slow | The median first response is 3 seconds or more |
+| Normal | None of the above |
+| No calls | There was no call in the time you picked |
+
+Up to three connections are named on one line. With four or more, those with problems come first and the rest are counted, as in "5 more with problems" and "32 normal". Click a count to unfold them all. Admins see every registered connection; members see only the connections with a call they can see.
+
+#### Busy times and picking a time
+
+While a model was busy, the graph has a label above it with the name of the connection and the number of failures. Click the label to see only the calls of that time, with one line under the graph on what happened. Click it again to go back to the whole period. The numbers count only the calls the current filters keep, and there is no label when none of them failed. When labels would overlap and some do not fit, **All 3 busy times** lists them one by one.
+
+You can also drag over the graph, or use the arrow keys, to pick any time. The period, the time and the filters stay in the address, so sending the address opens the same screen. The person you send it to sees only the calls they can see.
+
+#### Finding by number
+
+Paste a model call number, a session ID, the number of a turn or an attempt, or the provider's request number into the search box to find its calls whatever the period and filters. The number of a call you cannot see gets the same answer as a number that does not exist. A trace ID cannot be searched for.
+
+#### Downloading CSV
+
+The file has one row for each call of the period, the filters and the time picked on the graph. What you may see is checked again when you download it. The text of questions and answers is not in it.
 
 ## When a budget stops a call (`403 budget_exceeded`)
 
