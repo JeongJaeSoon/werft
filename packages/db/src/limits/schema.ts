@@ -332,6 +332,13 @@ export const modelCalls = pgTable(
         table.recordedAt,
       )
       .where(sql`${table.conversationId} IS NOT NULL`),
+    // The calls that are in no day's figures (CALL_LEFT_OUT in
+    // model-call-days.ts), read one by one beside them.
+    index("model_calls_rest_idx")
+      .on(table.workspaceId, table.endedAt)
+      .where(
+        sql`${table.endedAs} = 'unreported' OR ${table.recordedAt} >= ((date_trunc('day', ${table.endedAt} AT TIME ZONE 'UTC') + interval '25 hours') AT TIME ZONE 'UTC')`,
+      ),
     // A person's own, of conversations; a session's are found through it.
     index("model_calls_requester_idx")
       .on(table.requesterUserId, table.endedAt)
@@ -339,6 +346,82 @@ export const modelCalls = pgTable(
     index("model_calls_provider_request_idx")
       .on(table.providerRequestId)
       .where(sql`${table.providerRequestId} IS NOT NULL`),
+  ],
+);
+
+// The days (UTC) whose calls are added up in the three tables below, each
+// written in one transaction with its day's rows, and also of a day with no
+// call. A day without a row here is read from model_calls itself. Whatever
+// deletes a model_calls row must in the same transaction delete its day here
+// and there: the figures are of these.
+export const modelCallAddedDays = pgTable("model_call_added_days", {
+  day: date({ mode: "string" }).primaryKey(),
+  /** How many calls were added up, of every workspace. */
+  calls: integer().notNull(),
+  /** Counted again in a later pass, and found the same. */
+  checked: boolean().notNull().default(false),
+});
+
+// Where a day's added-up calls were asked for: who may see each is decided as
+// it is read, and what they may not is taken away again.
+export const modelCallDayPlaces = pgTable(
+  "model_call_day_places",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    day: date({ mode: "string" }).notNull(),
+    sessionId: uuid("session_id"),
+    conversationId: uuid("conversation_id").$type<ConversationId>(),
+    calls: integer().notNull(),
+  },
+  (table) => [
+    index("model_call_day_places_idx").on(table.workspaceId, table.day),
+  ],
+);
+
+// A day's calls by all a month is told or filtered by. http_status is an
+// error's alone, and wait_ms the first response to a tenth of a second.
+export const modelCallDaySums = pgTable(
+  "model_call_day_sums",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    day: date({ mode: "string" }).notNull(),
+    agentId: uuid("agent_id"),
+    connectionId: text("connection_id"),
+    model: text().notNull(),
+    kind: text().$type<ModelCallKind>().notNull(),
+    endedAs: text("ended_as").$type<ModelCallEnd>().notNull(),
+    httpStatus: integer("http_status"),
+    slow: boolean().notNull(),
+    waitMs: integer("wait_ms"),
+    calls: integer().notNull(),
+    inputTokens: bigint("input_tokens", { mode: "number" }),
+    outputTokens: bigint("output_tokens", { mode: "number" }),
+    cacheCreationInputTokens: bigint("cache_creation_input_tokens", {
+      mode: "number",
+    }),
+    cacheReadInputTokens: bigint("cache_read_input_tokens", {
+      mode: "number",
+    }),
+  },
+  (table) => [
+    index("model_call_day_sums_idx").on(table.workspaceId, table.day),
+  ],
+);
+
+// A day's calls by the hour, for the hours a connection's model was busy in.
+export const modelCallDayHours = pgTable(
+  "model_call_day_hours",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    day: date({ mode: "string" }).notNull(),
+    hour: timestamp({ withTimezone: true }).notNull(),
+    connectionId: text("connection_id"),
+    model: text().notNull(),
+    endedAs: text("ended_as").$type<ModelCallEnd>().notNull(),
+    calls: integer().notNull(),
+  },
+  (table) => [
+    index("model_call_day_hours_idx").on(table.workspaceId, table.day),
   ],
 );
 

@@ -19,9 +19,9 @@ import {
   sessionShares,
   sessions,
 } from "../schema.ts";
+import type { ModelCallReader } from "./model-call-reach.ts";
 import {
   type ModelCallFilter,
-  type ModelCallReader,
   type ModelCallSort,
   modelCallHealth,
   modelCallPage,

@@ -7,33 +7,24 @@ import {
   type ModelCallStreamError,
   modelCallResultOf,
 } from "@werft-ai/contracts";
-import type { SessionViewer } from "@werft-ai/platform";
-import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, inArray, type SQL, sql } from "drizzle-orm";
 import {
-  conversationVisibleTo,
-  sessionVisibleTo,
-} from "../access-control/index.ts";
+  CALL_DAY_WAIT,
+  CALL_SLOW,
+  callDayHours,
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { attempts, modelCalls, sessions } from "../schema.ts";
-import { sessionCleanedUp } from "../sessions/index.ts";
-import { rowsOf } from "../statement-rows.ts";
-
-/** Whose calls a read may answer for, whatever else it asks. */
-export type ModelCallReader = {
-  workspaceId: string;
-  /** Decides each session and conversation a call was asked for in. */
-  viewer: SessionViewer;
-  /** The agents whose usage the viewer reads; null for every agent. */
-  agentIds: readonly string[] | null;
-  /**
-   * Beside those agents' calls, the viewer's own of any agent: of a session
-   * they started, or a conversation's made for them.
-   */
-  own?: boolean;
-};
-
-/** By when a call ended, from `since` up to `until`. */
-export type ModelCallPeriod = { since: Date; until: Date };
+import { attempts, modelCalls } from "../schema.ts";
+import { type AddedDays, readPeriod } from "./model-call-month.ts";
+import {
+  type Calls,
+  inPeriod,
+  inReach,
+  type ModelCallPeriod,
+  type ModelCallReader,
+  planned,
+  seenOnly,
+} from "./model-call-reach.ts";
 
 export type ModelCallFilter = {
   results?: readonly ModelCallResult[];
@@ -121,8 +112,6 @@ export type ModelCallSummary = {
   };
 };
 
-const at = (date: Date) => sql`${date.toISOString()}::timestamptz`;
-
 /** An `error` is taken for the model's; which are refused its status says. */
 const endedWith = (results: readonly ModelCallResult[]) =>
   inArray(
@@ -137,35 +126,7 @@ const FAILED = endedWith(["busy", "model_error", "interrupted"]);
 /** Neither stopped by a person nor of an unknown end: what a ratio is of. */
 const KNOWN = sql`NOT ${endedWith(["stopped", "unknown"])}`;
 
-/** The calls the enclosing query reads as `c`, before who may see each. */
-async function inReach(
-  db: Database,
-  { workspaceId, viewer, agentIds, own }: ModelCallReader,
-): Promise<SQL> {
-  const every = sql`c.workspace_id = ${workspaceId}::uuid`;
-  if (agentIds === null) return every;
-  const reached = [inArray(sql`c.agent_id`, [...agentIds])];
-  if (own && viewer.userId !== null) {
-    // Listed first: only then are they found by an index and not among a
-    // period's calls.
-    const started = await db
-      .select({ id: sessions.id })
-      .from(sessions)
-      .where(eq(sessions.createdByUserId, viewer.userId));
-    reached.push(
-      sql`c.requester_user_id = ${viewer.userId}::uuid`,
-      sql`c.session_id = ANY(${listed(started.map(({ id }) => id))})`,
-    );
-  }
-  return sql`${every} AND ${or(...reached)}`;
-}
-
-const inPeriod = ({ since, until }: ModelCallPeriod): SQL =>
-  sql`c.ended_at >= ${at(since)} AND c.ended_at < ${at(until)}`;
-
-const SLOW = sql`COALESCE(c.duration_ms >= 10000, false)`;
-
-const filters = (filter: ModelCallFilter, slow = SLOW) => {
+const filters = (filter: ModelCallFilter, slow = CALL_SLOW) => {
   const oneOf = (column: SQL, values: readonly string[] | undefined) =>
     values && inArray(column, [...values]);
   const refused = inArray(sql`c.http_status`, [...MODEL_CALL_REFUSED_STATUSES]);
@@ -183,7 +144,7 @@ const filters = (filter: ModelCallFilter, slow = SLOW) => {
   };
 };
 
-const inPlace = ({ sessionId, conversationId }: ModelCallFilter): SQL =>
+const inPlace = ({ sessionId, conversationId }: ModelCallFilter) =>
   and(
     sessionId === undefined
       ? undefined
@@ -191,67 +152,12 @@ const inPlace = ({ sessionId, conversationId }: ModelCallFilter): SQL =>
     conversationId === undefined
       ? undefined
       : sql`c.conversation_id = ${conversationId}::uuid`,
-  ) ?? sql`true`;
-
-const listed = (ids: (string | null)[]): SQL =>
-  sql`${sql.param(ids.filter((id) => id !== null))}::uuid[]`;
-
-/**
- * The planner takes a month's calls for far more groups than they make. So it
- * would compile the plan, which takes longer than the read, spill the groups
- * to disk, and leave its workers idle. `shared`: unless a page is found with
- * no look at the period, where starting the workers takes longer.
- */
-const planned = <T>(db: Database, statement: SQL, shared = true) =>
-  db.transaction(async (tx) => {
-    await tx.execute(sql`SET LOCAL jit = off`);
-    await tx.execute(sql`SET LOCAL work_mem = '32MB'`);
-    if (shared) {
-      await tx.execute(sql`SET LOCAL parallel_setup_cost = 0`);
-      await tx.execute(sql`SET LOCAL parallel_tuple_cost = 0`);
-    }
-    return rowsOf<T>(await tx.execute(statement));
-  });
-
-/**
- * `read`, kept to the calls whose session or conversation the viewer may see;
- * one that names neither is hidden. Every figure and list is of these alone,
- * so no number tells that a hidden call is there. Asked once a place, and in
- * statements of their own: joined to the calls, the rule is asked of far more
- * than those read. `calls` are those `read` is of, as `c`.
- */
-async function seenOnly(
-  db: Database,
-  { viewer }: ModelCallReader,
-  read: SQL,
-  { calls = sql`${modelCalls} c`, shared = true } = {},
-): Promise<SQL> {
-  const asked = await planned<{
-    session: string | null;
-    conversation: string | null;
-  }>(
-    db,
-    sql`SELECT c.session_id AS session, c.conversation_id AS conversation
-      FROM ${calls} WHERE ${read} GROUP BY 1, 2`,
-    shared,
   );
-  const places = await planned<{ place: string }>(
-    db,
-    sql`SELECT ${sessions.id} AS place FROM ${sessions}
-      WHERE ${sessions.id} = ANY(${listed(asked.map((of) => of.session))})
-        AND ${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)}
-      UNION ALL
-      SELECT place FROM unnest(${listed(asked.map((of) => of.conversation))}) place
-      WHERE ${conversationVisibleTo(viewer, sql`place`)}`,
-    shared,
-  );
-  return sql`${read} AND COALESCE(c.session_id, c.conversation_id)
-    = ANY(${listed(places.map(({ place }) => place))})`;
-}
 
 // To ten milliseconds, so that a period's calls share few enough waits to be
 // counted by them: sorting each call's own takes longer than all the rest.
-const WAIT = sql`(c.first_header_ms + 5) / 10 * 10`;
+const waitOf = ({ daily }: ModelCallPeriod) =>
+  daily ? CALL_DAY_WAIT : sql`(c.first_header_ms + 5) / 10 * 10`;
 
 /** Of `waits` (`ms`, `calls`) by `key`: the calls up to each wait, and all. */
 const ranked = (waits: SQL, key: SQL): SQL =>
@@ -259,10 +165,34 @@ const ranked = (waits: SQL, key: SQL): SQL =>
       sum(calls) OVER (PARTITION BY ${key}) AS total
     FROM ${waits}`;
 
+type SummaryRow = {
+  part:
+    | "bucket"
+    | "tokens"
+    | "all"
+    | "slow"
+    | "ends"
+    | "models"
+    | "agents"
+    | "connections"
+    | "kinds"
+    | "wait"
+    | "unlike";
+  bucket: number | null;
+  ended_as: ModelCallEnd;
+  http_status: number | null;
+  key: string | null;
+  /** The tokens of the kind `key`, of a `tokens` row. */
+  calls: string | number | null;
+  p50: number | null;
+  p95: number | null;
+};
+
 /**
  * What the viewer may see of a period: its calls by how they ended and the
- * wait for the first response in `count` equal buckets, and what each filter
- * would keep. One statement, so every figure is of the same calls.
+ * wait for the first response in `count` equal buckets, the days of a daily
+ * one, and what each filter would keep. `onUnlike` is told when its days
+ * added up were not to be trusted, and the calls were read instead.
  */
 export async function modelCallSummary(
   db: Database,
@@ -270,16 +200,13 @@ export async function modelCallSummary(
   period: ModelCallPeriod,
   filter: ModelCallFilter,
   count: number,
+  onUnlike?: () => void,
 ): Promise<ModelCallSummary> {
   const since = period.since.getTime();
   const width = (period.until.getTime() - since) / count;
   const bucket = sql`width_bucket(date_part('epoch', c.ended_at),
     ${since / 1_000}::float8, ${period.until.getTime() / 1_000}::float8, ${count}::integer)`;
-  const read = await seenOnly(
-    db,
-    reader,
-    sql`${await inReach(db, reader)} AND ${inPeriod(period)} AND ${inPlace(filter)}`,
-  );
+  const day = sql`(c.day - ${period.since.toISOString()}::date + 1)`;
   const kept = filters(filter, sql`c.slow`);
   const all = and(...Object.values(kept)) ?? sql`true`;
   const besides = (own: keyof typeof kept) =>
@@ -291,45 +218,50 @@ export async function modelCallSummary(
     SELECT ${part}, NULL::integer, c.ended_as, c.http_status, ${key},
       sum(c.calls) FILTER (WHERE ${besides(part)}), NULL::integer, NULL::integer
     FROM cube c GROUP BY ${key}, c.ended_as, c.http_status`;
-  const rows = await planned<{
-    part:
-      | "bucket"
-      | "tokens"
-      | "all"
-      | "slow"
-      | "ends"
-      | "models"
-      | "agents"
-      | "connections"
-      | "kinds"
-      | "wait";
-    bucket: number | null;
-    ended_as: ModelCallEnd;
-    http_status: number | null;
-    key: string | null;
-    /** The tokens of the kind `key`, of a `tokens` row. */
-    calls: string | number | null;
-    p50: number | null;
-    p95: number | null;
-  }>(
-    db,
-    // Read twice on purpose: as two grouping sets of one reading, the planner
-    // sorts a month's calls on disk, which takes longer than the second read.
-    sql`WITH cube AS MATERIALIZED (
+  // The calls are read twice on purpose: as two grouping sets of one reading,
+  // the planner sorts a month of them on disk, which takes longer than the
+  // second read.
+  const fromCalls = ({ from, where }: Calls) => sql`cube AS MATERIALIZED (
       SELECT ${bucket} AS bucket, c.ended_as,
         CASE WHEN c.ended_as = 'error' THEN c.http_status END AS http_status,
-        c.model, c.agent_id, c.connection_id, c.kind, ${SLOW} AS slow,
+        c.model, c.agent_id, c.connection_id, c.kind, ${CALL_SLOW} AS slow,
         count(*) AS calls,
         sum(c.input_tokens) AS input, sum(c.output_tokens) AS output,
         sum(c.cache_creation_input_tokens) AS created,
         sum(c.cache_read_input_tokens) AS read
-      FROM ${modelCalls} c WHERE ${read} GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+      FROM ${from} WHERE ${where} GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
     ), waits AS MATERIALIZED (
-      SELECT ${bucket} AS bucket, ${WAIT} AS ms, count(*) AS calls
-      FROM ${modelCalls} c
-      WHERE ${read} AND ${and(...Object.values(filters(filter))) ?? sql`true`}
+      SELECT ${bucket} AS bucket, ${waitOf(period)} AS ms, count(*) AS calls
+      FROM ${from}
+      WHERE ${where} AND ${and(...Object.values(filters(filter))) ?? sql`true`}
         AND c.first_header_ms IS NOT NULL GROUP BY 1, 2
-    )
+    )`;
+  // Of what nothing is left once the hidden calls are taken away, not even
+  // the name is; a count below zero is kept, to be found out.
+  const fromDays = ({
+    sums,
+  }: AddedDays) => sql`tally AS MATERIALIZED (${sums(period)}
+    ), cube AS MATERIALIZED (
+      SELECT ${day} AS bucket, c.ended_as, c.http_status, c.model, c.agent_id,
+        c.connection_id, c.kind, c.slow, sum(c.calls) AS calls,
+        sum(c.input_tokens) AS input, sum(c.output_tokens) AS output,
+        sum(c.cache_creation_input_tokens) AS created,
+        sum(c.cache_read_input_tokens) AS read,
+        COALESCE(sum(c.calls) FILTER (WHERE c.added), 0) AS added
+      FROM tally c GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+      HAVING sum(c.calls) <> 0 OR sum(c.calls) FILTER (WHERE c.added) < 0
+    ), waits AS MATERIALIZED (
+      SELECT ${day} AS bucket, c.wait_ms AS ms, sum(c.calls) AS calls
+      FROM tally c WHERE ${all} AND c.wait_ms IS NOT NULL
+      GROUP BY 1, 2 HAVING sum(c.calls) <> 0
+    )`;
+  const figures = async (
+    tx: Database,
+    { calls, days }: { calls: Calls; days?: AddedDays },
+  ) => {
+    const rows = await planned<SummaryRow>(
+      tx,
+      sql`WITH ${days ? fromDays(days) : fromCalls(calls)}
     SELECT 'bucket' AS part, c.bucket, c.ended_as, c.http_status,
       NULL::text AS key, sum(c.calls) AS calls,
       NULL::integer AS p50, NULL::integer AS p95
@@ -361,8 +293,23 @@ export async function modelCallSummary(
         GROUP BY GROUPING SETS ((bucket, ms), (ms))) every`,
       sql`bucket`,
     )}) waited
-    GROUP BY bucket`,
-  );
+    GROUP BY bucket
+    ${
+      days &&
+      sql`UNION ALL SELECT 'unlike', NULL, NULL, NULL, NULL,
+        (SELECT count(*) FROM cube WHERE added < 0)
+        + (SELECT count(*) FROM waits WHERE calls < 0)
+        + ${days.unlike(sql`SELECT bucket, added FROM cube`, period, day)}, NULL, NULL`
+    }
+    ORDER BY part, bucket, key, ended_as, http_status`,
+    );
+    const unlike = rows.find((row) => row.part === "unlike");
+    return { rows, unlike: Number(unlike?.calls ?? 0) };
+  };
+  const rows = await readPeriod(db, reader, period, figures, {
+    among: inPlace(filter),
+    ...(onUnlike && { onUnlike }),
+  });
   const of = (part: (typeof rows)[number]["part"]) =>
     rows.filter((row) => row.part === part);
   const endCount = (row: (typeof rows)[number]): EndCount => ({
@@ -430,8 +377,8 @@ export async function modelCallTook(
   const read = await seenOnly(
     db,
     reader,
-    sql`${await inReach(db, reader)} AND ${inPeriod(period)} AND ${inPlace(filter)}
-      AND ${and(...Object.values(filters(filter))) ?? sql`true`}
+    sql`${await inReach(db, reader)} AND ${inPeriod(period)}
+      AND ${and(inPlace(filter), ...Object.values(filters(filter))) ?? sql`true`}
       AND c.duration_ms IS NOT NULL`,
   );
   const [row] = await planned<{ ms: number | null }>(
@@ -471,6 +418,19 @@ export type ModelCallHealth = {
   } & Failures)[];
 };
 
+type HealthRow = {
+  part: "hour" | "model" | "connection" | "unlike";
+  connection_id: string;
+  model: string;
+  at: string | null;
+  calls: string | number;
+  busy: string | number;
+  failed: string | number;
+  every: string | number;
+  since: string | number;
+  p50: number | null;
+};
+
 /**
  * How each connection did, by every call the viewer may see: no filter
  * narrows it. Counts and the median first response are of `picked`, a part of
@@ -482,49 +442,59 @@ export async function modelCallHealth(
   reader: ModelCallReader,
   period: ModelCallPeriod,
   picked: ModelCallPeriod = period,
+  onUnlike?: () => void,
 ): Promise<ModelCallHealth> {
-  const read = await seenOnly(
-    db,
-    reader,
-    sql`${await inReach(db, reader)} AND ${inPeriod(period)} AND c.connection_id IS NOT NULL`,
-  );
-  const within = inPeriod(picked);
-  const rows = await planned<{
-    part: "hour" | "model" | "connection";
-    connection_id: string;
-    model: string;
-    at: string | null;
-    calls: string | number;
-    busy: string | number;
-    failed: string | number;
-    every: string | number;
-    since: string | number;
-    p50: number | null;
-  }>(
-    db,
-    // The hours after a failure's own are added up whole; the calls of the
-    // hour it was in are read again, to count those after it.
-    sql`WITH hours AS MATERIALIZED (
-      SELECT c.connection_id, c.model,
-        date_trunc('hour', c.ended_at, 'UTC') AS hour,
-        count(*) FILTER (WHERE ${KNOWN}) AS calls,
-        count(*) FILTER (WHERE c.ended_as = 'busy') AS busy,
-        count(*) FILTER (WHERE ${FAILED}) AS failed,
-        count(*) FILTER (WHERE c.ended_as = 'succeeded') AS succeeded,
-        max(c.ended_at) FILTER (WHERE ${FAILED}) AS failed_at,
-        count(*) FILTER (WHERE ${within}) AS picked_every,
-        count(*) FILTER (WHERE ${within} AND ${KNOWN}) AS picked,
-        count(*) FILTER (WHERE ${within} AND c.ended_as = 'busy') AS picked_busy,
-        count(*) FILTER (WHERE ${within} AND ${FAILED}) AS picked_failed
-      FROM ${modelCalls} c WHERE ${read} GROUP BY 1, 2, 3
+  const sumOf = (some: SQL) =>
+    sql`COALESCE(sum(c.calls) FILTER (WHERE ${some}), 0)`;
+  const failures = sql`${sumOf(KNOWN)} AS calls,
+    ${sumOf(sql`c.ended_as = 'busy'`)} AS busy, ${sumOf(FAILED)} AS failed`;
+  const figures = async (
+    tx: Database,
+    { calls: { from, where }, days }: { calls: Calls; days?: AddedDays },
+  ) => {
+    const tally =
+      days?.hours ??
+      sql`SELECT every.*, NULL::boolean AS added FROM (${callDayHours(
+        sql`(SELECT * FROM ${from} WHERE ${where}) c`,
+        1,
+      )}) every`;
+    // A part of the period that is not of whole days is read from its calls.
+    const pickedDays = picked.daily ? days : undefined;
+    const waits = pickedDays
+      ? sql`SELECT c.connection_id, c.model, c.ended_as, c.wait_ms AS ms, c.calls, c.added
+          FROM (${pickedDays.sums(picked)}) c`
+      : sql`SELECT c.connection_id, c.model, c.ended_as, ${waitOf(picked)}, 1, NULL::boolean
+          FROM ${from} WHERE ${where} AND ${inPeriod(picked)}`;
+    const left = sql`sum(calls) AS calls,
+      COALESCE(sum(calls) FILTER (WHERE added), 0) AS added`;
+    const any = sql`HAVING sum(calls) <> 0 OR sum(calls) FILTER (WHERE added) < 0`;
+    const rows = await planned<HealthRow>(
+      tx,
+      // The hours after a failure's own are added up whole; the calls of the
+      // hour it was in are read again, for its time and those after it.
+      sql`WITH ends AS MATERIALIZED (
+      SELECT hour, connection_id, model, ended_as, ${left}
+      FROM (${tally}) tally GROUP BY 1, 2, 3, 4 ${any}
     ), waits AS MATERIALIZED (
-      SELECT c.connection_id, ${WAIT} AS ms, count(*) AS calls
-      FROM ${modelCalls} c
-      WHERE ${read} AND ${within} AND c.first_header_ms IS NOT NULL GROUP BY 1, 2
-    ), models AS (
-      SELECT connection_id, model, max(failed_at) AS at,
-        sum(picked_every) AS every, sum(picked) AS calls, sum(picked_busy) AS busy, sum(picked_failed) AS failed
-      FROM hours GROUP BY 1, 2
+      SELECT connection_id, model, ended_as, ms, ${left}
+      FROM (${waits}) every(connection_id, model, ended_as, ms, calls, added)
+      GROUP BY 1, 2, 3, 4 ${any}
+    ), hours AS MATERIALIZED (
+      SELECT c.connection_id, c.model, c.hour, ${failures},
+        ${sumOf(sql`c.ended_as = 'succeeded'`)} AS succeeded
+      FROM ends c WHERE c.connection_id IS NOT NULL GROUP BY 1, 2, 3
+    ), picked AS (
+      SELECT c.connection_id, c.model, sum(c.calls) AS every, ${failures}
+      FROM waits c GROUP BY 1, 2
+    ), models AS MATERIALIZED (
+      SELECT m.connection_id, m.model, m.hour, p.every, p.calls, p.busy, p.failed,
+        (SELECT max(c.ended_at) FROM ${from}
+          WHERE ${where} AND c.connection_id = m.connection_id AND c.model = m.model
+            AND ${FAILED} AND c.ended_at >= m.hour
+            AND c.ended_at < m.hour + interval '1 hour') AS at
+      FROM (SELECT connection_id, model, max(hour) FILTER (WHERE failed > 0) AS hour
+        FROM hours GROUP BY 1, 2) m
+      LEFT JOIN picked p USING (connection_id, model)
     )
     SELECT 'hour' AS part, connection_id, model, hour::text AS at, calls, busy,
       failed, 0 AS every, 0 AS since, NULL::integer AS p50
@@ -532,24 +502,48 @@ export async function modelCallHealth(
     UNION ALL
     SELECT 'model', m.connection_id, m.model, m.at::text, m.calls, m.busy,
       m.failed, 0, (SELECT COALESCE(sum(h.succeeded), 0) FROM hours h
-        WHERE h.connection_id = m.connection_id AND h.model = m.model AND h.hour > m.at)
-      + (SELECT count(*) FROM ${modelCalls} c
-        WHERE ${read} AND c.connection_id = m.connection_id AND c.model = m.model
+        WHERE h.connection_id = m.connection_id AND h.model = m.model AND h.hour > m.hour)
+      + (SELECT count(*) FROM ${from}
+        WHERE ${where} AND c.connection_id = m.connection_id AND c.model = m.model
           AND c.ended_as = 'succeeded' AND c.ended_at > m.at
-          AND c.ended_at < date_trunc('hour', m.at, 'UTC') + interval '1 hour'),
+          AND c.ended_at < m.hour + interval '1 hour'),
       NULL
     FROM models m
     UNION ALL
     SELECT 'connection', m.connection_id, NULL, NULL, sum(m.calls), sum(m.busy),
       sum(m.failed), sum(m.every), 0, (SELECT min(ms) FROM (${ranked(
-        sql`waits`,
+        sql`(SELECT connection_id, ms, sum(calls) AS calls FROM waits
+          WHERE ms IS NOT NULL GROUP BY 1, 2) every`,
         sql`connection_id`,
       )}) waited
         WHERE waited.connection_id = m.connection_id AND upto >= total * 0.5)
     FROM models m GROUP BY m.connection_id
+    ${
+      days &&
+      sql`UNION ALL SELECT 'unlike', NULL, NULL, NULL,
+        (SELECT count(*) FROM ends WHERE added < 0)
+        + (SELECT count(*) FROM waits WHERE added < 0)
+        + ${days.unlike(
+          sql`SELECT (hour AT TIME ZONE 'UTC')::date, added FROM ends`,
+          period,
+          sql`c.day`,
+        )}
+        + ${pickedDays?.unlike(sql`SELECT 0, added FROM waits`, picked, sql`0`) ?? sql`0`},
+        0, 0, 0, 0, NULL`
+    }
     ORDER BY part, connection_id, model, at`,
+    );
+    const unlike = rows.find((row) => row.part === "unlike");
+    return { rows, unlike: Number(unlike?.calls ?? 0) };
+  };
+  const rows = await readPeriod(
+    db,
+    reader,
+    period,
+    figures,
+    onUnlike && { onUnlike },
   );
-  const of = (part: (typeof rows)[number]["part"]) =>
+  const of = (part: HealthRow["part"]) =>
     rows.filter((row) => row.part === part);
   const counts = (row: (typeof rows)[number]) => ({
     connectionId: row.connection_id,
@@ -679,8 +673,8 @@ export async function modelCallPage(
   const { by, of, type } = SORTED[page.sort];
   const last = page.after;
   const from = sql`${last?.[of] ?? null}::${type}`;
-  const read = sql`${await inReach(db, reader)} AND ${inPeriod(period)} AND ${inPlace(filter)}
-    AND ${and(...Object.values(filters(filter))) ?? sql`true`}
+  const read = sql`${await inReach(db, reader)} AND ${inPeriod(period)}
+    AND ${and(inPlace(filter), ...Object.values(filters(filter))) ?? sql`true`}
     AND ${by} IS NOT NULL AND ${
       last === undefined
         ? sql`true`
@@ -692,7 +686,7 @@ export async function modelCallPage(
     planned<ModelCallRow>(
       db,
       sql`SELECT ${COLUMNS} FROM ${calls}
-        WHERE ${await seenOnly(db, reader, read, { calls, shared })}
+        WHERE ${await seenOnly(db, reader, read, { from: calls, shared })}
         ${first(page.limit)}`,
       shared && page.sort !== "recent",
     );
