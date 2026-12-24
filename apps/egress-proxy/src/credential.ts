@@ -170,11 +170,7 @@ import {
   readWhole,
   throwIfStalled,
 } from "./request-bodies.ts";
-import {
-  requestEstimate,
-  unbilledUsage,
-  usageMeter,
-} from "./usage.ts";
+import { requestEstimate, unbilledUsage, usageMeter } from "./usage.ts";
 import { usageSender } from "./usage-report.ts";
 import { grantedCall } from "./web-search.ts";
 
@@ -1839,12 +1835,15 @@ export function startCredentialProxy(
         const askedAgain = async (waitMs: number) => {
           const grade = grant.providerLine ?? "second";
           clearTimeout(regrant);
+          reserved = null;
+          mayHaveGone = false;
           exchangeId = crypto.randomUUID();
           opened = false;
           entry = null;
           const again = await inLine(lineWait(grade, waitMs), grade);
           if (again.kind !== "granted") return unauthorized(again);
           grant = again.grant;
+          if (grant.reservedCall) reserved = grant;
           grantedAt = performance.now();
           unsure = false;
           watchGrant(grant);

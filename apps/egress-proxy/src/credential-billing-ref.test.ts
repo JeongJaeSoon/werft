@@ -55,7 +55,9 @@ type Report = {
 };
 
 /** The authorizer: `grant` for every ask; the reports and ledger requests. */
-function authorizer(grant: (port: number) => Record<string, unknown>) {
+function authorizer(
+  grant: (port: number) => Record<string, unknown> | Response,
+) {
   const features: Array<string | null> = [];
   const reports: Report[] = [];
   let upstreamPort = 0;
@@ -82,7 +84,8 @@ function authorizer(grant: (port: number) => Record<string, unknown>) {
           : Response.json({ state: "open" }, { status: 201 });
       }
       features.push(request.headers.get("x-werft-egress-features"));
-      return Response.json(grant(upstreamPort));
+      const answer = grant(upstreamPort);
+      return answer instanceof Response ? answer : Response.json(answer);
     },
   });
   servers.push(server);
@@ -565,6 +568,46 @@ describe("a proxy granted by a billing ref", () => {
       auth.reports[0]?.body.exchange_id as string,
     );
   });
+
+  // A busy answer is caught and the call asked again as a new exchange, which
+  // the API gives a call of its own.
+  for (const [name, second, statuses] of [
+    ["its connection is refused", "refused", ["429", "unsent"]],
+    ["its name resolves to nothing", "nowhere", ["429", "unsent"]],
+    ["the ask is refused", "no", ["429"]],
+  ] as const) {
+    test(`reserved_call: asked again after busy and then ${name}, each call that was made is reported once`, async () => {
+      const up = upstream(() =>
+        Response.json(
+          { error: { type: "rate_limit_error" } },
+          { status: 429, headers: { "retry-after": "0" } },
+        ),
+      );
+      let asked = 0;
+      const auth = authorizer((port) => {
+        asked += 1;
+        const grant = {
+          ...reserved(port),
+          billing_ref: `call-${asked}`,
+          provider_line: "second",
+        };
+        if (asked === 1) return grant;
+        if (second === "no") return new Response("no", { status: 403 });
+        if (second === "refused") servers[0]?.stop(true);
+        return second === "nowhere"
+          ? { ...grant, upstream: { url: "http://nowhere.test", headers: [] } }
+          : grant;
+      });
+      const server = proxy(auth, up);
+      await (await post(server.port, "/provider/v1/messages")).text();
+      expect(up.seen).toHaveLength(1);
+      expect(
+        auth.reports.map(({ status, body }) => [body.billing_ref, status]),
+      ).toEqual(statuses.map((status, index) => [`call-${index + 1}`, status]));
+      const exchanges = auth.reports.map((report) => report.body.exchange_id);
+      expect(new Set(exchanges).size).toBe(statuses.length);
+    });
+  }
 
   test("ledger: a session's call that could not connect is released, with no usage report", async () => {
     const up = upstream(answered);
