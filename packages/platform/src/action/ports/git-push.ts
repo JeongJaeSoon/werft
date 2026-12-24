@@ -66,6 +66,7 @@ export type GitPushResult =
         | "default_branch"
         | "non_fast_forward"
         | "push_failed"
+        | "remote_rejected"
         | "unrelated_history"
         | "attribution_mismatch"
         | "internal_registry_address";

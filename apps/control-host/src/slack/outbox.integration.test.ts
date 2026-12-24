@@ -89,6 +89,7 @@ import { launchSession } from "@werft-ai/db/testing/launches";
 import { redrawParkedCards } from "@werft-ai/db/testing/session-thread";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
+  actionNoticeText,
   type Caller,
   callerFor,
   createAgentService,
@@ -6381,7 +6382,7 @@ describe.each(ENGINES)("action notices on %s", (engine) => {
     ]);
   });
 
-  test("an unclear end tells once as uncertain, and a stop with a code names the code", async () => {
+  test("an unclear end tells once as uncertain, and a stop with a code says why in words", async () => {
     const drain = createPostgresPullRequestDrain(db);
     const store = createPostgresPushRequests(db);
     const one = await pushing("actions", { intent: { title: "T" } });
@@ -6396,7 +6397,14 @@ describe.each(ENGINES)("action notices on %s", (engine) => {
     const uncertain = (await notices()).find(
       (entry) => entry.dedupeKey === `action:${one.id}:pr_uncertain`,
     );
-    expect(uncertain?.body.text).toContain("lookup_failed");
+    expect(uncertain?.body.text).toBe(
+      actionNoticeText(uncertain?.body.locale, {
+        result: "pr_uncertain",
+        repository: "sandbox",
+        branch: `agent/${one.sessionId}`,
+        reason: "not_confirmed",
+      }),
+    );
     expect(await drain.claimNextDue(60_000)).toBeNull();
 
     const two = await pushing("actions", {
@@ -6414,7 +6422,15 @@ describe.each(ENGINES)("action notices on %s", (engine) => {
     const failed = (await notices()).find(
       (entry) => entry.dedupeKey === `action:${two.id}:pr_failed`,
     );
-    expect(failed?.body.text).toContain("head_moved");
+    expect(failed?.body.text).toBe(
+      actionNoticeText(failed?.body.locale, {
+        result: "pr_failed",
+        repository: "sandbox",
+        branch: `agent/${one.sessionId}`,
+        reason: "head_moved",
+      }),
+    );
+    expect(failed?.body.text).not.toContain("head_moved");
   });
 
   test("the migration lets an action_notice row in (the kind CHECK was widened)", async () => {

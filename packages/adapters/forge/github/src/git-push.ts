@@ -508,8 +508,14 @@ export function createGitPusher(
             reasonCode: "workflows_refused",
           };
         }
-        return /^!\t.*\[rejected\]/m.test(pushed.stdout)
-          ? refused("non_fast_forward", "the remote rejected the update")
+        if (/^!\t.*\[rejected\]/m.test(pushed.stdout)) {
+          return refused("non_fast_forward", "the remote rejected the update");
+        }
+        // Its own answer, for the ref or (a 403) for the whole push; anything
+        // else broke off on the way.
+        return /^!\t.*\[remote rejected\]/m.test(pushed.stdout) ||
+          /returned error: 403\b/.test(pushed.stderr)
+          ? refused("remote_rejected", "the remote turned the push down")
           : refused("push_failed", `git push exited ${pushed.exitCode}`);
       }
       return { status: "pushed", previousCommit };

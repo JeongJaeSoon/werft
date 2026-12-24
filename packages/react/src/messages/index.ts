@@ -1,6 +1,12 @@
 import { checkpointsEn, checkpointsJa, checkpointsKo } from "./checkpoints.ts";
 import { flowEn, flowJa, flowKo } from "./flow.ts";
 import { formsEn, formsJa, formsKo } from "./forms.ts";
+import {
+  githubFailureKey,
+  githubFailuresEn,
+  githubFailuresJa,
+  githubFailuresKo,
+} from "./github-failures.ts";
 import { receiptEn, receiptJa, receiptKo } from "./receipt.ts";
 import {
   sessionForksEn,
@@ -27,6 +33,10 @@ export {
   formsEn,
   formsJa,
   formsKo,
+  githubFailureKey,
+  githubFailuresEn,
+  githubFailuresJa,
+  githubFailuresKo,
   receiptEn,
   receiptJa,
   receiptKo,
@@ -49,6 +59,7 @@ export type ModuleMessageKey =
   | keyof typeof sessionRecordKo
   | keyof typeof flowKo
   | keyof typeof formsKo
+  | keyof typeof githubFailuresKo
   | keyof typeof receiptKo
   | keyof typeof statusKo;
 export type ModuleMessages = Readonly<Record<ModuleMessageKey, string>>;
@@ -62,6 +73,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...sessionRecordKo,
     ...flowKo,
     ...formsKo,
+    ...githubFailuresKo,
     ...receiptKo,
     ...statusKo,
   },
@@ -73,6 +85,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...sessionRecordJa,
     ...flowJa,
     ...formsJa,
+    ...githubFailuresJa,
     ...receiptJa,
     ...statusJa,
   },
@@ -84,6 +97,7 @@ export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
     ...sessionRecordEn,
     ...flowEn,
     ...formsEn,
+    ...githubFailuresEn,
     ...receiptEn,
     ...statusEn,
   },

@@ -1,6 +1,6 @@
 {
-  "id": "cf3f526c-51d8-433d-b624-8794e85094b1",
-  "prevId": "8076625a-b7a6-4b70-98f9-8aa4a32e481c",
+  "id": "481df879-a36a-4909-8d49-d0bc1abcdf65",
+  "prevId": "cf3f526c-51d8-433d-b624-8794e85094b1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5031,6 +5031,12 @@
         "pr_error_details": {
           "name": "pr_error_details",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pr_ended_at": {
+          "name": "pr_ended_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

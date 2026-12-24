@@ -1,3 +1,4 @@
+export { failedActionsLine } from "./failed-actions.ts";
 export { insertPullRequestOutcome } from "./pull-requests.ts";
 export {
   followUpFact,
@@ -18,6 +19,7 @@ export {
 } from "./push-request-reads.ts";
 export {
   createPostgresPushRequests,
+  repositoryName,
   toolSummaryContext,
 } from "./push-requests.ts";
 export { purgeSessionPushes } from "./session-purge.ts";

@@ -246,6 +246,10 @@ export const pushRequestSchema = z.object({
   // A server from before intents sends none: that is a direct request.
   origin: pushRequestOriginSchema.default("direct"),
   flow: pushRequestFlowSchema.default("legacy"),
+  // Why a `failed` push did not go, or a request ended unpushed (a platform
+  // code such as `non_fast_forward`); null otherwise, and from a server that
+  // predates it.
+  push_error: z.string().nullable().default(null),
   // Where the pull request step stands; null when none was asked for.
   pr_state: pullRequestStageSchema.nullable().default(null),
   // Why the step ended without a pull request, or what it last failed at
@@ -301,7 +305,11 @@ export const PUSH_REFUSAL_VALUES = [
   "non_fast_forward",
   "no_push_credential",
   "lease_expired",
+  // It broke off on the way: nothing says the remote turned it down.
   "push_failed",
+  // The remote itself turned the push down (archived, a branch rule, no
+  // write permission).
+  "remote_rejected",
   "github_settings_unsupported",
   // The GitHub gate refused the push's token; `reason_code` says why.
   "github_refused",

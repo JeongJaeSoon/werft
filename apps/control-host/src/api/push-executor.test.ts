@@ -704,15 +704,24 @@ describe("the platform's push", () => {
       github.setPermissions(undefined);
     }
 
-    const ordinary = await run(catalog, jobFor(catalog, "app"), {
-      pushRefusedWith: `!\t${job.gitCommit}:${remoteRef}\t[remote rejected] (pre-receive hook declined)\n`,
-    });
-    expect(ordinary.outcome).toEqual({
-      state: "failed",
-      refusal: "push_failed",
-      remoteUrl: `${github.origin}/acme/app.git`,
-      remoteRef: expect.any(String),
-    });
+    // Only the remote's own answer says it turned the push down.
+    for (const [porcelain, refusal] of [
+      [
+        `!\t${job.gitCommit}:${remoteRef}\t[remote rejected] (pre-receive hook declined)\n`,
+        "remote_rejected",
+      ],
+      ["", "push_failed"],
+    ] as const) {
+      const ordinary = await run(catalog, jobFor(catalog, "app"), {
+        pushRefusedWith: porcelain,
+      });
+      expect(ordinary.outcome).toEqual({
+        state: "failed",
+        refusal,
+        remoteUrl: `${github.origin}/acme/app.git`,
+        remoteRef: expect.any(String),
+      });
+    }
   });
 
   test("a request taken up too many times is failed without pushing", async () => {

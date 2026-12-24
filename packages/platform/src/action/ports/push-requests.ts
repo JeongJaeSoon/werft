@@ -122,7 +122,13 @@ export const PUSH_REFUSAL_ERRORS: Record<
   },
   push_failed: {
     code: "BACKEND_UNAVAILABLE",
-    message: "The repository host did not take the push",
+    message:
+      "The push broke off on the way to the repository host; the cause was not found. Request it again",
+  },
+  remote_rejected: {
+    code: "BACKEND_UNAVAILABLE",
+    message:
+      "The repository host turned the push down: the repository may be archived, a rule on the branch may forbid it, or the platform may have no write access. A person checks these on GitHub",
   },
   github_settings_unsupported: GITHUB_SETTINGS_UNSUPPORTED,
   github_refused: {

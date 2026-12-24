@@ -3,6 +3,7 @@ import {
   backgroundTasksStoppedKey,
   eventToolCall,
   eventToolResult,
+  githubActionFailureOf,
   inputWaitNoticeStage,
   isCutOffTurnReason,
   isNoApproverNotice,
@@ -383,7 +384,10 @@ export function chatItems(
             formatMessage,
           ),
         });
-      } else if (inputWaitNoticeStage(payload.data) !== null) {
+      } else if (
+        inputWaitNoticeStage(payload.data) !== null ||
+        githubActionFailureOf(payload.data) !== null
+      ) {
         items.push({
           kind: "notice",
           id: frame.id,
