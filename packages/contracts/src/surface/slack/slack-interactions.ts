@@ -1,6 +1,8 @@
 import { z } from "zod";
 
+import { userLocaleSchema } from "../../access-control/auth.ts";
 import { agentIdSchema } from "../../shared/index.ts";
+import { REARM_TYPE_VALUES } from "../../waits/wait-words.ts";
 
 /** Slack sends a modal's whole state on submit; the same bound as events. */
 export const SLACK_INTERACTIONS_BODY_MAX_BYTES = 256 * 1024;
@@ -59,6 +61,11 @@ export const SLACK_INTERACTION_ACTIONS = {
    * value is a {@link slackWaitValueSchema}.
    */
   waitTurnOff: "wait.turn_off",
+  /**
+   * [Wait again] beside what a restart ended, in the thread's line of it. Its
+   * value is a {@link slackRearmValueSchema}.
+   */
+  waitRearm: "wait.rearm",
   /**
    * The second button of a task proposal's post: the presser asks that the
    * channel answer only when mentioned. Its value is a
@@ -121,6 +128,19 @@ export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
 
 /** A wait's [Turn off] value. */
 export const slackWaitValueSchema = z.object({ w: z.uuid() }).strict();
+
+/**
+ * [Wait again]'s value: the session, what its restart ended there, and the
+ * language the line was written in, which a press redraws it in.
+ */
+export const slackRearmValueSchema = z
+  .object({
+    s: z.uuid(),
+    t: z.enum(REARM_TYPE_VALUES),
+    i: z.uuid(),
+    l: userLocaleSchema,
+  })
+  .strict();
 
 export const slackDockerValueSchema = z.object({ a: z.uuid() }).strict();
 
@@ -252,6 +272,7 @@ export type SlackInteractionValue = z.infer<typeof slackInteractionValueSchema>;
 export type SlackProposalValue = z.infer<typeof slackProposalValueSchema>;
 export type SlackRoutineValue = z.infer<typeof slackRoutineValueSchema>;
 export type SlackWaitValue = z.infer<typeof slackWaitValueSchema>;
+export type SlackRearmValue = z.infer<typeof slackRearmValueSchema>;
 export type SlackDockerValue = z.infer<typeof slackDockerValueSchema>;
 export type SlackListenUndoValue = z.infer<typeof slackListenUndoValueSchema>;
 export type SlackMcpAskValue = z.infer<typeof slackMcpAskValueSchema>;

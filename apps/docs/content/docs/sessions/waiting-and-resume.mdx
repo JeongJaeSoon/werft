@@ -210,6 +210,14 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admissio
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
 ```
 
+확인 창 없이 바로 시작한다. Slack 스레드에서는 에이전트를 멘션하고 [`!restart`](/integrations/slack-use)를 쓴다.
+
+- **그대로 남는 것**: 제목, 공개 범위, 붙인 저장소, 연결된 Slack 스레드, 화면의 대화. 새로 시작한 자리에는 줄이 생긴다.
+- **비우는 것**: 에이전트가 기억하는 앞 대화와 **이 세션 동안 허용**한 것. 작업으로 연 세션도 처음 요청을 다시 하지 않고, 다음 메시지에 적은 일부터 한다.
+- **끝나는 것**: 걸어 둔 [기다리기](#waits)와, 정한 때에 스레드를 다시 보기로 한 것. 새로 시작한 자리의 줄에서 **다시 걸기**를 누르면 하나씩 되살아난다. 세션에 글을 쓸 수 있는 사람이 누를 수 있고, 이어 가는 턴은 누른 사람의 권한으로 돈다. 끝나는 날은 처음 정한 그대로이며, 그날이 지났거나 pull request가 이미 머지되거나 닫혔으면 단추 대신 까닭이 나온다.
+
+그 줄은 [`GET /v1/sessions/{id}/restarts`](/reference/http-api/session-control/listSessionRestarts)를, **다시 걸기**는 [`POST /v1/sessions/{id}/rearm`](/reference/http-api/session-control/rearmSessionWait)을 부른다. 웹 로그인 세션만 받고 API 키는 거절한다.
+
 ## pull request를 기다렸다가 이어 하기 [#waits]
 
 "CI가 통과할 때까지 고쳐 줘"나 "리뷰가 오면 반영해 줘"처럼 GitHub에서 일어날 일에 달린 일을 시키면, 에이전트는 기다리기를 걸고 턴을 끝낸다. Werft 서버가 GitHub를 보다가 그 일이 일어나면 같은 세션에서 새 턴을 시작한다. 사람이 다시 부르지 않아도 된다.
@@ -246,6 +254,7 @@ curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY"
 | 기다리던 일이 끝났지만, 게스트이거나 확인되지 않은 사람이 참여한 세션이다 | 구성원이 세션이나 Slack 스레드에 글을 쓴다 |
 | 커밋을 올리던 턴이 멈추거나 실패해 push가 취소됐다 | 다시 시킨다 |
 | 사람이 **끄기**를 눌렀다 | 다시 시킨다 |
+| 세션을 새로 시작했다 | 새로 시작한 자리의 줄에서 **다시 걸기**를 누른다 |
 
 예산이나 세션 한도에 막힌 턴은 실패로 세지 않는다. 몇 번을 막혀도 기다리기는 끝나는 날까지 남는다. 끝나는 날까지 풀리지 않으면 그 까닭을 알리고 끝난다.
 

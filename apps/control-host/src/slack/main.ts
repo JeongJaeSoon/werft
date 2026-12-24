@@ -43,6 +43,7 @@ import {
   createPostgresSessionControl,
   createPostgresSessionLinkStore,
   createPostgresSessionReader,
+  createPostgresSessionRestartStore,
   createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
   createPostgresSlackAppStore,
@@ -511,6 +512,7 @@ export function slackSessionHandler(deps: {
           store: createPostgresTurnInterrupts(db, { logger }),
         }),
     }),
+    restarts: createPostgresSessionRestartStore(db),
     agentDetails: agentStore,
     releaseRepositoryRefusal: async (workspaceId, releaseId) => {
       const release = await agentStore.findRelease(workspaceId, releaseId);

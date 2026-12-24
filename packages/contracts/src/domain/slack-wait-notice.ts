@@ -362,10 +362,16 @@ export const SLACK_WAIT_MESSAGES: Readonly<
   },
 };
 
-/** A Slack date, the day alone, each reader sees in their own time zone. */
-function slackDate(at: Date): string {
+/**
+ * A Slack date each reader sees in their own time zone: the day alone, or
+ * with its `time`.
+ */
+export function slackDate(at: Date, shows?: "time"): string {
   const seconds = Math.floor(at.getTime() / 1000);
-  return `<!date^${seconds}^{date_short}|${at.toISOString().slice(0, 10)} UTC>`;
+  const iso = at.toISOString();
+  return shows === "time"
+    ? `<!date^${seconds}^{date_short} {time}|${iso.slice(0, 16).replace("T", " ")} UTC>`
+    : `<!date^${seconds}^{date_short}|${iso.slice(0, 10)} UTC>`;
 }
 
 function messageOf(
@@ -397,7 +403,7 @@ function messageOf(
   }
 }
 
-const pullRequestName = (locale: UserLocale, number: number | null) =>
+export const pullRequestName = (locale: UserLocale, number: number | null) =>
   number === null
     ? SLACK_WAIT_MESSAGES[locale].newPullRequest
     : `PR #${number}`;

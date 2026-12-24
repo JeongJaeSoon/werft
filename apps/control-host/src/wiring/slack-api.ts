@@ -94,6 +94,7 @@ import {
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
+import { slackWaitRearmer } from "./slack-wait-rearm.ts";
 import { slackWaitTurner } from "./slack-wait-turn-off.ts";
 
 /**
@@ -660,6 +661,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
     waits: slackWaitTurner({ ...deps, links }),
+    rearm: slackWaitRearmer({ ...deps, links }),
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),

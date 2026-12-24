@@ -105,6 +105,7 @@ import {
   ROUTINE_PROPOSAL_NOTICES,
   type TaskProposalStarter,
 } from "./slack-proposal-notice.ts";
+import { createRearmPress, type WaitRearmer } from "./slack-restart-notice.ts";
 import {
   ROUTINE_PAUSE_NOTICES,
   ROUTINE_RESUME_NOTICES,
@@ -151,6 +152,8 @@ export type SlackInteractionDeps = {
   routineProposals?: TaskProposalStarter<RoutineProposalStartResult>;
   /** Ends a wait for whoever pressed [Turn off] on its line. */
   waits?: WaitTurner;
+  /** Arms again what a restart ended for whoever pressed [Wait again]. */
+  rearm?: WaitRearmer;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
   /** The MCP account questions a turn's requester alone is asked. */
@@ -291,6 +294,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     blocker: deps.docker,
   });
   const pressWait = createWaitPress(pressHost, deps);
+  const pressRearm = createRearmPress(pressHost, deps);
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -710,6 +714,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.waitTurnOff) {
       return pressWait(agentId, app, payload, action.value);
+    }
+    if (action?.action_id === SLACK_INTERACTION_ACTIONS.waitRearm) {
+      return pressRearm(agentId, app, payload, action.value);
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.dockerBlock) {
       return pressDockerBlock(agentId, app, payload, action.value);

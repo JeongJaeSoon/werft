@@ -210,6 +210,14 @@ Reference: [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
 ```
 
+It starts at once, with no confirmation. In a Slack thread, mention the agent with [`!restart`](/integrations/slack-use).
+
+- **Stays**: The title, who can see the session, its repositories, the linked Slack thread, and the conversation on screen. A line marks where the session started over.
+- **Cleared**: What the agent remembers of the conversation, and anything you chose **Allow for session** on. A session opened as a task does not do its first request again; it starts from what the next message says.
+- **Ends**: Any [wait](#waits) that was set, and any plan to look at the thread again at a set time. Press **Wait again** on the line where the session started over to bring each one back. Anyone who can write to the session can press it, and the turns that carry the work on then run with that person's permissions. The end date stays as it was first set. If it has passed, or the pull request is already merged or closed, you see the reason instead of the button.
+
+That line calls [`GET /v1/sessions/{id}/restarts`](/reference/http-api/session-control/listSessionRestarts), and **Wait again** calls [`POST /v1/sessions/{id}/rearm`](/reference/http-api/session-control/rearmSessionWait). Both take a web sign-in only and refuse API keys.
+
 ## Wait for a pull request and carry on [#waits]
 
 When you ask for work that depends on something happening on GitHub, such as "fix CI until it passes" or "address the review when it comes", the agent sets a wait and ends its turn. The Werft server watches GitHub and starts a new turn in the same session once it happens. Nobody has to call the agent again.
@@ -246,6 +254,7 @@ A turn that carries the work on runs with the permissions of the person who firs
 | What it waited for happened, in a session a guest or an unconfirmed person took part in | A member writes in the session or its Slack thread |
 | The turn that was pushing stopped or failed, so its push was canceled | Ask again |
 | Someone pressed **Turn off** | Ask again |
+| The session was started over | Press **Wait again** on the line where it started over |
 
 A turn stopped by the budget or the session limit does not count as a failure. However often that happens, the wait stays until its end date. If nothing was raised by then, it ends and says why.
 

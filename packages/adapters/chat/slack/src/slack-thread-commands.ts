@@ -1,8 +1,10 @@
 import {
   type SessionDetail,
+  type SessionId,
   type SlackNotice,
   type SlackNoticeMessage,
   slackUserKindOf,
+  type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
   type Caller,
@@ -13,8 +15,11 @@ import {
   messageOf,
   RETRYABLE_SESSION_CODES,
   type SessionLinkStore,
+  type SessionRestartResult,
+  type SessionRestartStore,
   type SessionService,
   SessionServiceError,
+  type SessionStop,
   type SurfaceBindingLookup,
   type SurfaceInboundClaim,
   type SurfaceOutboxCards,
@@ -32,12 +37,15 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
-import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { type SlackInboxLogger, slackInboundLastTry } from "./slack-inbox.ts";
 import { placeOf, withoutBotMention } from "./slack-mention.ts";
-import type { SlackNoticeSink } from "./slack-notice-sink.ts";
+import type {
+  SlackNoticeSink,
+  SlackThreadNoticeRecord,
+} from "./slack-notice-sink.ts";
 import { sessionUrl } from "./slack-outbox-render.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
-import { stoppedWorkNotice } from "./slack-stopped-work.ts";
+import { closedNotice, stoppedWorkNotice } from "./slack-stopped-work.ts";
 
 /**
  * A person's `!` command alone, in a post put to the agent (a mention, or any
@@ -87,6 +95,8 @@ export type ThreadCommandDeps = Parameters<typeof authorizeSlackInput>[0] & {
   notices: Pick<SlackNoticeSink, "record" | "recordInThread">;
   sessions: Pick<SessionService, "getSession">;
   sessionLinks: Pick<SessionLinkStore, "statusOf" | "setMuted">;
+  stops: Pick<SessionStop, "restart">;
+  restarts: Pick<SessionRestartStore, "list">;
   threadConversations: ThreadConversationReadable & ThreadConversationMutable;
   logger: SlackInboxLogger;
   connectUrl: string;
@@ -166,7 +176,7 @@ type CommandPost = {
   installationId: string;
   slackAppId: string;
   teamId: string;
-  claim: Pick<SurfaceInboundClaim, "appId" | "agentId" | "teamId">;
+  claim: Pick<SurfaceInboundClaim, "appId" | "agentId" | "teamId" | "attempts">;
   user: SlackInput["user"];
   event: { user: string };
   channelId: string;
@@ -336,13 +346,13 @@ const threadOf = (post: ThreadPost) => ({
   dm: post.dm,
 });
 
-/** The thread hears its agent was muted or unmuted there, once per post. */
-async function sayMuted(
+/** The thread hears what a command did there, once per post. */
+async function sayInThread(
   deps: Pick<ThreadCommandDeps, "notices">,
   post: ThreadPost,
-  muted: boolean,
+  said: Pick<SlackThreadNoticeRecord, "notice" | "more" | "restarted">,
 ): Promise<void> {
-  // No link: a muted link's row would not go, this line about it included.
+  // No link: a muted link's row would not go, this line included.
   await deps.notices.recordInThread({
     workspaceId: post.workspaceId,
     agentId: post.agentId,
@@ -354,7 +364,7 @@ async function sayMuted(
     sessionId: null,
     sessionLinkId: null,
     readerSlackUserId: post.event.user,
-    notice: { message: muted ? "muteOn" : "muteOff" },
+    ...said,
     onceKey: `${post.installationId}:${slackCommandKey(post)}`,
   });
 }
@@ -392,8 +402,81 @@ async function muteOf(
   if (went === "same") {
     return [{ message: muted ? "muteAlready" : "unmuteAlready" }];
   }
-  await sayMuted(deps, post, muted);
+  await sayInThread(deps, post, {
+    notice: { message: muted ? "muteOn" : "muteOff" },
+  });
   return [];
+}
+
+/**
+ * `!restart`: the thread's work starts over, by whoever may stop it, and the
+ * thread hears so with what that ended. What the writer alone is told: that
+ * there is nothing to start over, or why not. `failed`: the last try of this
+ * post ended with it, its writer told so.
+ */
+async function restartOf(
+  deps: ThreadCommandDeps,
+  post: CommandPost,
+): Promise<{ lines: SlackNotice[]; failed?: unknown }> {
+  const { work } = post;
+  if (work === null) return { lines: [{ message: "restartNothing" }] };
+  const decided = await decideOnWork(deps, post, work, "session.submit", {
+    message: "restartNotPermitted",
+  });
+  if ("told" in decided) return { lines: decided.told };
+  let went: SessionRestartResult;
+  try {
+    went = await deps.stops.restart(decided.caller, work.sessionId, {
+      idempotencyKey: slackCommandKey(post),
+    });
+  } catch (error) {
+    // As a stop word's: what may clear is tried again and told on the last
+    // try, any other refusal at once.
+    if (
+      error instanceof SessionServiceError &&
+      !RETRYABLE_SESSION_CODES.has(error.code)
+    ) {
+      return { lines: [{ message: "stopFailed" }] };
+    }
+    if (!slackInboundLastTry(post.claim.attempts)) throw error;
+    return { lines: [{ message: "stopGaveUp" }], failed: error };
+  }
+  switch (went.outcome) {
+    case "not_permitted":
+      return { lines: [{ message: "restartNotPermitted" }] };
+    case "restricted":
+      return { lines: [{ message: "restrictedByAdmin" }] };
+    case "closed":
+      return { lines: [{ message: "restartClosed" }] };
+    case "recovery_required":
+      return { lines: [{ message: "needsPersonRecovery" }] };
+  }
+  if (went.closed) {
+    await sayInThread(deps, post, { notice: closedNotice(went.cancelled) });
+    return { lines: [] };
+  }
+  const [last] = await deps.restarts.list(
+    post.workspaceId as WorkspaceId,
+    work.sessionId as SessionId,
+  );
+  const items = (last?.items ?? []).map((item) => ({
+    ...item,
+    target: item.type === "wait" ? item.target : null,
+  }));
+  const more: SlackNotice[] = [];
+  if (went.interrupted) more.push({ message: "restartStoppedTurn" });
+  if (went.cancelled > 0) {
+    more.push({ message: "restartCancelled", count: went.cancelled });
+  }
+  if (items.length > 0) {
+    more.push({ message: "restartEnded", count: items.length });
+  }
+  await sayInThread(deps, post, {
+    notice: { message: "restarted" },
+    more,
+    restarted: { sessionId: work.sessionId, items },
+  });
+  return { lines: [] };
 }
 
 /**
@@ -443,7 +526,9 @@ export async function unmuteOnRequest(
           { id: work.linkId, sessionId: work.sessionId },
           false,
         );
-  if (unmuted) await sayMuted(deps, post, false);
+  if (unmuted) {
+    await sayInThread(deps, post, { notice: { message: "muteOff" } });
+  }
 }
 
 /**
@@ -463,7 +548,7 @@ export async function runThreadCommand(
     installationId: string;
     claim: Pick<
       SurfaceInboundClaim,
-      "slackAppId" | "appId" | "agentId" | "teamId"
+      "slackAppId" | "appId" | "agentId" | "teamId" | "attempts"
     >;
     event: { channel: string; ts: string; user: string };
     user: Parameters<typeof slackUserKindOf>[0] & SlackInput["user"];
@@ -524,6 +609,7 @@ export async function runThreadCommand(
     link === null || sessionId === null ? null : { linkId: link.id, sessionId };
   // Each command its own branch; `lines`: what its writer alone reads.
   let lines: SlackNotice[];
+  let failed: unknown;
   switch (name) {
     case "help":
     case "unknown":
@@ -535,6 +621,9 @@ export async function runThreadCommand(
     case "mute":
     case "unmute":
       lines = await muteOf(deps, { ...post, work }, name === "mute");
+      break;
+    case "restart":
+      ({ lines, failed } = await restartOf(deps, { ...post, work }));
       break;
   }
   const [notice, ...more] = lines;
@@ -552,13 +641,14 @@ export async function runThreadCommand(
       notice,
       ...(more.length === 0 ? {} : { more }),
       onceKey: `${post.installationId}:${slackCommandKey(post)}`,
-      // The post's other event changed it and said so in the thread: that
-      // one's "already" is not said.
-      ...(name === "mute" || name === "unmute"
+      // The post's other event did it and said so in the thread: that one's
+      // "already" is not said.
+      ...(name === "mute" || name === "unmute" || name === "restart"
         ? { unlessThreadLine: true as const }
         : {}),
     });
   }
+  if (failed !== undefined) throw failed;
   deps.logger.info("Slack command run", { ...post.ids, command: name });
   return true;
 }

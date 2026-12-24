@@ -45,6 +45,7 @@ import {
   sessionUrl,
   slackInstructionSender,
   slackOutboxGuard,
+  slackWerftNoticeLine,
 } from "./slack-outbox-render.ts";
 import {
   consoleLink,
@@ -55,6 +56,7 @@ import {
   slackPromptMessage,
   slackStartFreshNotice,
 } from "./slack-prompts.ts";
+import { slackRestartedBlocks } from "./slack-restart-notice.ts";
 import { slackProgressMessage } from "./slack-session-status.ts";
 
 /** Enqueues the instructions sent from the web or the API, once each. */
@@ -289,6 +291,11 @@ export function slackThreadNoticeDedupeKey(onceKey: string): string {
     : `thread_notice:${onceKey}`;
 }
 
+const noticeLines = (
+  locale: UserLocale,
+  { notice, more = [] }: Pick<SlackThreadNoticeRecord, "notice" | "more">,
+) => [notice, ...more].map((line) => slackNoticeText(locale, line)).join(" ");
+
 /**
  * Refusal notices become ephemeral outbox rows, one per onceKey, in the
  * language of the user the reader's Slack account is linked to, else the
@@ -339,9 +346,7 @@ export function createOutboxSlackNoticeSink(
         sessionId: null,
         sessionLinkId: null,
         body: {
-          text: [notice.notice, ...(notice.more ?? [])]
-            .map((line) => slackNoticeText(locale, line))
-            .join(" "),
+          text: noticeLines(locale, notice),
           locale,
           ...link,
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
@@ -375,19 +380,24 @@ export function slackThreadNoticeEntry(
     time: _time,
     ...link
   } = notice.notice;
-  const text = slackNoticeText(locale, notice.notice);
+  const text = noticeLines(locale, notice);
   // A connect card: the words over [connectInConsole]. Without a link it is
   // safe to show, the words go as the thread's line.
   const [button] = notice.connectCard
     ? consoleLink(SLACK_NOTICE_MESSAGES[locale].connectInConsole, link.link_url)
     : [];
   const card =
-    button === undefined
-      ? null
-      : [
+    button !== undefined
+      ? [
           { type: "section", text: plain(text) },
           { type: "actions", elements: [button] },
-        ];
+        ]
+      : notice.restarted?.items.length
+        ? [
+            slackWerftNoticeLine(text, locale),
+            ...slackRestartedBlocks(locale, notice.restarted),
+          ]
+        : null;
   return {
     workspaceId: notice.workspaceId,
     agentId: notice.agentId,

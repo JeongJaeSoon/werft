@@ -81,8 +81,10 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
     SessionService,
     "resumeSession" | "continueTurn" | "getSession"
   >;
-  /** Stops a thread's work when its requester asks. */
-  stops: Pick<SessionStop, "stop" | "stoppedBefore">;
+  /** Stops a thread's work, or starts it over, when its requester asks. */
+  stops: Pick<SessionStop, "stop" | "stoppedBefore" | "restart">;
+  /** What a restart ended, for the thread's line of it. */
+  restarts: ThreadCommandDeps["restarts"];
   /** The agent's active release, which a new thread's session runs. */
   agentDetails: Pick<AgentStore, "get" | "budgetZeroReader">;
   /**
