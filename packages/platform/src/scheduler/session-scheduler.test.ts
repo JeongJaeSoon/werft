@@ -7344,6 +7344,28 @@ describe("starts out at the provider at once", () => {
     expect(h.store.locked).toBe(false);
   });
 
+  test("a pass whose start failed gives the warm seat left to no session passed over", async () => {
+    const h = harness(1);
+    const [starting, passed] = h.store.addUnassigned(2) as [string, string];
+    const starts = holdStarts(h.backend);
+    h.store.recordObservation = async () => {
+      throw new Error("observation write refused");
+    };
+    h.store.warm = 1;
+    const asked: boolean[] = [];
+    h.store.giveWarm = async (input) => {
+      if (input.sessionId === passed) {
+        asked.push(input.leaveVolume ?? false);
+        starts.release(starting);
+        await settle();
+      }
+      return null;
+    };
+
+    await expect(h.run()).rejects.toThrow("observation write refused");
+    expect(asked).toEqual([false]);
+  });
+
   describe("step 1's rebuilds", () => {
     /** Launches `count`, then loses their containers: the next pass rebuilds each. */
     async function missing(
