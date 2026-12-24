@@ -167,6 +167,7 @@ const managedAgentSession = sql`EXISTS (SELECT 1 FROM ${agentReleases} mar JOIN 
 function insideSessionAgent(
   db: Database,
   viewer: SessionViewerIdentity,
+  ofThousands = false,
 ): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const keyAgentId = uuidOrNull(viewer.keyAgentId ?? null);
@@ -179,7 +180,9 @@ function insideSessionAgent(
     ...(userId === null
       ? []
       : [
-          sql`EXISTS (SELECT 1 FROM ${agentReleases} iar WHERE iar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, userId, sql`iar.agent_id`)})`,
+          ofThousands
+            ? sql`(${sessions}.agent_release_id, ${sessions}.workspace_id) IN (SELECT iar.id, ia.workspace_id FROM ${agentReleases} iar JOIN ${agents} ia ON ia.id = iar.agent_id WHERE ${insideAgent(db, sql`ia.workspace_id`, userId, sql`ia.id`)})`
+            : sql`EXISTS (SELECT 1 FROM ${agentReleases} iar WHERE iar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, userId, sql`iar.agent_id`)})`,
         ]),
   ];
 }
@@ -234,11 +237,15 @@ export async function sessionCostsSeen(
  * channels, whichever channels they are in.
  *
  * With `act`, whether they may do that to it instead (`decideReach`).
+ * `ofThousands`: the same answer, asked of so many sessions that the agents
+ * the viewer is inside of are better looked up once for all than again for
+ * each.
  */
 export function sessionVisibleTo(
   db: Database,
   viewer: SessionViewer,
   act: SessionReachAct = "view_session",
+  ofThousands = false,
 ): SQL {
   const at = sql`${sessions}.parent_conversation_id`;
   return withinShare(
@@ -250,6 +257,7 @@ export function sessionVisibleTo(
     sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
       ELSE ${conversationVisibleTo(viewer, at)} END)`,
+    ofThousands,
   );
 }
 
@@ -264,6 +272,23 @@ export const conversationVisibleTo = (viewer: SessionViewer, at: SQL): SQL =>
     },
     sql`oc`,
   )})`;
+
+/**
+ * Whether most of a workspace sees a session, or a conversation, by its id: a
+ * public channel, or a session shared with the workspace that came of none
+ * but one, and is not cleaned up. Tells what figures are worth keeping apart,
+ * and permits nothing: who sees it is the two above's to say.
+ */
+export const placeMostlySeen = (session: SQL, conversation: SQL): SQL => {
+  const publicChannel = (at: SQL) =>
+    sql`EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${at}
+      AND oc.kind = 'channel' AND ${channelKindOf(sql`oc`)} = 'public_channel')`;
+  const at = sql`${sessions}.parent_conversation_id`;
+  return sql`(${publicChannel(conversation)} OR EXISTS (SELECT 1 FROM ${sessions}
+    WHERE ${sessions.id} = ${session} AND ${shareScope} = 'workspace'
+      AND (${at} IS NULL OR ${publicChannel(at)})
+      AND NOT ${sessionCleanedUp(sessions.id)}))`;
+};
 
 // The channels the viewer is in now; no key is a channel member.
 const presentIn = (viewer: SessionViewer): readonly string[] =>
@@ -321,6 +346,7 @@ const withinShare = (
   viewer: SessionViewerIdentity & Pick<SessionViewer, "guest">,
   act: SessionReachAct,
   door: SQL,
+  ofThousands = false,
 ): SQL =>
   sql`(${door} AND ${anyOf([
     sql`${shareScope} = 'private_channel'`,
@@ -329,16 +355,20 @@ const withinShare = (
     usageReachesPublicly(act)
       ? [sql`(${shareScope} = 'workspace' AND ${inPublicChannel})`]
       : []),
-    sql`(${shareScope} = 'workspace' AND ${workspaceWide(db, viewer)})`,
+    sql`(${shareScope} = 'workspace' AND ${workspaceWide(db, viewer, ofThousands)})`,
     ...ownedBy(viewer),
     ...sharedWith(viewer),
   ])})`;
 
-const workspaceWide = (db: Database, viewer: SessionViewerIdentity): SQL =>
+const workspaceWide = (
+  db: Database,
+  viewer: SessionViewerIdentity,
+  ofThousands = false,
+): SQL =>
   anyOf([
     sql`${sessions}.workspace_id IS NULL`,
     sql`NOT ${managedAgentSession}`,
-    ...insideSessionAgent(db, viewer),
+    ...insideSessionAgent(db, viewer, ofThousands),
   ]);
 
 /**
@@ -346,12 +376,14 @@ const workspaceWide = (db: Database, viewer: SessionViewerIdentity): SQL =>
  * `viewer`, each found from the viewer's side where an index allows: what
  * they made, what names them or one of their teams, their private channels,
  * the channels of the agents they may use, and the workspace-wide rest. None
- * is a grant: AND each with sessionVisibleTo. A count that stops early reads each one apart, so a
- * viewer who sees few sessions is not left scanning for more.
+ * is a grant: AND each with sessionVisibleTo. A count that stops early reads
+ * each one apart, so a viewer who sees few sessions is not left scanning for
+ * more. `ofThousands` as in sessionVisibleTo.
  */
 export function sessionVisibilityBranches(
   db: Database,
   viewer: SessionViewer,
+  ofThousands = false,
 ): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const owned = ownedBy(viewer);
@@ -372,7 +404,7 @@ export function sessionVisibilityBranches(
       : [
           sql`${sessions}.parent_conversation_id IN (SELECT uc.id FROM ${conversations} uc WHERE uc.kind = 'channel' AND ${uuidIn(sql`uc.agent_id`, viewer.agentIds)})`,
         ]),
-    workspaceWide(db, viewer),
+    workspaceWide(db, viewer, ofThousands),
   ];
 }
 

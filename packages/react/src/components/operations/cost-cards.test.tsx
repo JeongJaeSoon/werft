@@ -70,11 +70,11 @@ describe("비용이 큰 세션", () => {
     );
     const rows = cells(getByRole("table"));
     expect(rows[0]).toEqual([
-      "분기 정산 표 대조$14.82 · 문의 분류 · 12월 9일",
+      "분기 정산 표 대조문의 분류 · $14.82 · 2시간 41분 · 12월 9일",
       "문의 분류",
       "이준우",
       "$14.82",
-      "81만",
+      "812K",
       "2시간 41분",
       "12월 9일",
     ]);
@@ -172,7 +172,7 @@ describe("살펴볼 것", () => {
     expect(lines[1]?.textContent).toContain(
       "어드민이 $0으로 바꾼 모델 호출 18건",
     );
-    expect(lines[1]?.textContent).toContain("토큰 110만.");
+    expect(lines[1]?.textContent).toContain("토큰 1.1M.");
     expect(lines[1]?.textContent).toEndWith(
       "model-1 9건 · model-2 5건 · model-3 2건 · 외 2개",
     );
