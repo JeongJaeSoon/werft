@@ -37,7 +37,7 @@ import {
 import { Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { refusalText, useHasPermission, useRole } from "../auth/guard.tsx";
+import { refusalText, useRole } from "../auth/guard.tsx";
 import { WORKSPACE_MCP_RESERVED_NAMES } from "../auth/limits.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -114,7 +114,6 @@ type Dialogs =
 export function WorkspaceMcpServers() {
   const { t } = useI18n();
   const { client } = useWerft();
-  const manages = useHasPermission("workspace.manage");
   const servers = useQuery(workspaceMcpServersQuery(client));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [registering, setRegistering] = useState(false);
@@ -149,26 +148,21 @@ export function WorkspaceMcpServers() {
       title={t("workspaceMcp.title")}
       description={t("workspaceMcp.description")}
       actions={
-        manages ? (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={(event) => {
-              report(null);
-              setOpener(event.currentTarget);
-              setRegistering(true);
-            }}
-          >
-            <Plus aria-hidden="true" />
-            {t("workspaceMcp.add")}
-          </Button>
-        ) : null
+        <Button
+          type="button"
+          variant="outline"
+          onClick={(event) => {
+            report(null);
+            setOpener(event.currentTarget);
+            setRegistering(true);
+          }}
+        >
+          <Plus aria-hidden="true" />
+          {t("workspaceMcp.add")}
+        </Button>
       }
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
-        {manages ? null : (
-          <Text variant="sub">{t("workspaceMcp.readOnly")}</Text>
-        )}
         <OutcomeLine outcome={outcome} live />
         {servers.isPending ? (
           <Skeleton width="60%" label={t("status.loading.title")} />
@@ -186,12 +180,7 @@ export function WorkspaceMcpServers() {
             aria-label={t("workspaceMcp.title")}
           >
             {servers.data.items.map((server) => (
-              <ServerRow
-                key={server.id}
-                server={server}
-                manages={manages}
-                onOutcome={report}
-              />
+              <ServerRow key={server.id} server={server} onOutcome={report} />
             ))}
           </RowList>
         )}
@@ -230,11 +219,9 @@ export function useServerWrite<V, R>(
 
 function ServerRow({
   server,
-  manages,
   onOutcome,
 }: {
   readonly server: WorkspaceMcpServer;
-  readonly manages: boolean;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t, locale } = useI18n();
@@ -457,11 +444,7 @@ function ServerRow({
             </AlertDescription>
           </Alert>
         )}
-        {supported &&
-        workspaceOn &&
-        oauth &&
-        manages &&
-        connection.state === "none" ? (
+        {supported && workspaceOn && oauth && connection.state === "none" ? (
           <Alert variant="blue" className="max-w-3xl">
             <AlertDescription>
               {t("workspaceMcp.identityNotice")}
@@ -550,7 +533,6 @@ function ServerRow({
         {supported ? (
           <WorkspaceMcpTools
             server={server}
-            manages={manages}
             busy={busy}
             onSave={(body, saved) => {
               onOutcome(null);
@@ -559,141 +541,139 @@ function ServerRow({
           />
         ) : null}
       </div>
-      {manages ? (
-        <div className="flex flex-wrap gap-1">
-          {supported ? (
-            <>
-              {!workspaceOn ? null : oauth ? (
-                <RowAction
-                  disabled={busy || needsClient}
-                  aria-label={t(
-                    connection.state === "none"
-                      ? "workspaceMcp.connectFor"
-                      : "workspaceMcp.reconnectFor",
-                    { name },
-                  )}
-                  onClick={() => {
-                    onOutcome(null);
-                    start.mutate(undefined);
-                  }}
-                >
-                  {start.isPending
-                    ? t("workspaceMcp.connecting")
-                    : t(
-                        connection.state === "none"
-                          ? "workspaceMcp.connect"
-                          : "workspaceMcp.reconnect",
-                      )}
-                </RowAction>
-              ) : noCredential ? null : (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.replaceTokenFor", { name })}
-                  onClick={(event) => {
-                    setOpener(event.currentTarget);
-                    setDialog({ kind: "token" });
-                  }}
-                >
-                  {t("workspaceMcp.replaceToken")}
-                </RowAction>
-              )}
-              {workspaceOn && oauth && takesBearer ? (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.useTokenFor", { name })}
-                  onClick={(event) => {
-                    setOpener(event.currentTarget);
-                    setDialog({ kind: "token" });
-                  }}
-                >
-                  {t("workspaceMcp.useToken")}
-                </RowAction>
-              ) : null}
-              {workspaceOn && !oauth && takesOauth ? (
-                <RowAction
-                  disabled={busy || needsClient}
-                  aria-label={t("workspaceMcp.useOauthFor", { name })}
-                  onClick={() => {
-                    onOutcome(null);
-                    start.mutate(undefined);
-                  }}
-                >
-                  {start.isPending
-                    ? t("workspaceMcp.connecting")
-                    : t("workspaceMcp.useOauth")}
-                </RowAction>
-              ) : null}
-              {takesOauth &&
-              (manualClient || server.oauth?.dcr_supported === false) ? (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.clientFor", { name })}
-                  onClick={(event) => {
-                    setOpener(event.currentTarget);
-                    setDialog({ kind: "client" });
-                  }}
-                >
-                  {t("workspaceMcp.client")}
-                </RowAction>
-              ) : null}
-              {noCredential ? null : (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.acceptedFor", { name })}
-                  onClick={(event) => {
-                    setOpener(event.currentTarget);
-                    setDialog({ kind: "accepted" });
-                  }}
-                >
-                  {t("workspaceMcp.accepted")}
-                </RowAction>
-              )}
-              {noCredential || !layers ? null : (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.layersFor", { name })}
-                  onClick={(event) => {
-                    setOpener(event.currentTarget);
-                    setDialog({ kind: "layers" });
-                  }}
-                >
-                  {t("workspaceMcp.layers")}
-                </RowAction>
-              )}
-              {connection.state === "active" ? (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.refreshFor", { name })}
-                  onClick={() => {
-                    onOutcome(null);
-                    refresh.mutate(undefined);
-                  }}
-                >
-                  {t("workspaceMcp.refresh")}
-                </RowAction>
-              ) : null}
-              {connection.state !== "none" && !noCredential ? (
-                <RowAction
-                  variant="danger"
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.disconnectFor", { name })}
-                  onClick={() => setDialog({ kind: "disconnect" })}
-                >
-                  {t("workspaceMcp.disconnect")}
-                </RowAction>
-              ) : null}
-            </>
-          ) : null}
-          <RowAction
-            variant="danger"
-            disabled={busy}
-            aria-label={t("workspaceMcp.deleteFor", { name })}
-            onClick={() => setDialog({ kind: "delete" })}
-          >
-            {t("workspaceMcp.delete")}
-          </RowAction>
-        </div>
-      ) : null}
+      <div className="flex flex-wrap gap-1">
+        {supported ? (
+          <>
+            {!workspaceOn ? null : oauth ? (
+              <RowAction
+                disabled={busy || needsClient}
+                aria-label={t(
+                  connection.state === "none"
+                    ? "workspaceMcp.connectFor"
+                    : "workspaceMcp.reconnectFor",
+                  { name },
+                )}
+                onClick={() => {
+                  onOutcome(null);
+                  start.mutate(undefined);
+                }}
+              >
+                {start.isPending
+                  ? t("workspaceMcp.connecting")
+                  : t(
+                      connection.state === "none"
+                        ? "workspaceMcp.connect"
+                        : "workspaceMcp.reconnect",
+                    )}
+              </RowAction>
+            ) : noCredential ? null : (
+              <RowAction
+                disabled={busy}
+                aria-label={t("workspaceMcp.replaceTokenFor", { name })}
+                onClick={(event) => {
+                  setOpener(event.currentTarget);
+                  setDialog({ kind: "token" });
+                }}
+              >
+                {t("workspaceMcp.replaceToken")}
+              </RowAction>
+            )}
+            {workspaceOn && oauth && takesBearer ? (
+              <RowAction
+                disabled={busy}
+                aria-label={t("workspaceMcp.useTokenFor", { name })}
+                onClick={(event) => {
+                  setOpener(event.currentTarget);
+                  setDialog({ kind: "token" });
+                }}
+              >
+                {t("workspaceMcp.useToken")}
+              </RowAction>
+            ) : null}
+            {workspaceOn && !oauth && takesOauth ? (
+              <RowAction
+                disabled={busy || needsClient}
+                aria-label={t("workspaceMcp.useOauthFor", { name })}
+                onClick={() => {
+                  onOutcome(null);
+                  start.mutate(undefined);
+                }}
+              >
+                {start.isPending
+                  ? t("workspaceMcp.connecting")
+                  : t("workspaceMcp.useOauth")}
+              </RowAction>
+            ) : null}
+            {takesOauth &&
+            (manualClient || server.oauth?.dcr_supported === false) ? (
+              <RowAction
+                disabled={busy}
+                aria-label={t("workspaceMcp.clientFor", { name })}
+                onClick={(event) => {
+                  setOpener(event.currentTarget);
+                  setDialog({ kind: "client" });
+                }}
+              >
+                {t("workspaceMcp.client")}
+              </RowAction>
+            ) : null}
+            {noCredential ? null : (
+              <RowAction
+                disabled={busy}
+                aria-label={t("workspaceMcp.acceptedFor", { name })}
+                onClick={(event) => {
+                  setOpener(event.currentTarget);
+                  setDialog({ kind: "accepted" });
+                }}
+              >
+                {t("workspaceMcp.accepted")}
+              </RowAction>
+            )}
+            {noCredential || !layers ? null : (
+              <RowAction
+                disabled={busy}
+                aria-label={t("workspaceMcp.layersFor", { name })}
+                onClick={(event) => {
+                  setOpener(event.currentTarget);
+                  setDialog({ kind: "layers" });
+                }}
+              >
+                {t("workspaceMcp.layers")}
+              </RowAction>
+            )}
+            {connection.state === "active" ? (
+              <RowAction
+                disabled={busy}
+                aria-label={t("workspaceMcp.refreshFor", { name })}
+                onClick={() => {
+                  onOutcome(null);
+                  refresh.mutate(undefined);
+                }}
+              >
+                {t("workspaceMcp.refresh")}
+              </RowAction>
+            ) : null}
+            {connection.state !== "none" && !noCredential ? (
+              <RowAction
+                variant="danger"
+                disabled={busy}
+                aria-label={t("workspaceMcp.disconnectFor", { name })}
+                onClick={() => setDialog({ kind: "disconnect" })}
+              >
+                {t("workspaceMcp.disconnect")}
+              </RowAction>
+            ) : null}
+          </>
+        ) : null}
+        <RowAction
+          variant="danger"
+          disabled={busy}
+          aria-label={t("workspaceMcp.deleteFor", { name })}
+          onClick={() => setDialog({ kind: "delete" })}
+        >
+          {t("workspaceMcp.delete")}
+        </RowAction>
+      </div>
       <ConfirmDialog
         open={dialog.kind === "disconnect"}
         onOpenChange={(open) => (open ? null : close())}

@@ -402,7 +402,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     credentialFor,
 
     async list(caller: Caller): Promise<WorkspaceMcpServerList> {
-      await requirePermitted(authorization, caller, "workspace.read", {
+      await requirePermitted(authorization, caller, "workspace.manage", {
         kind: "workspace",
         id: caller.ownerId,
       });

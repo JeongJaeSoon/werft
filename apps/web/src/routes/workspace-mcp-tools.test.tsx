@@ -6,7 +6,6 @@ import {
   apiError,
   json,
   me,
-  memberMe,
   RECEIPT_ID,
   USER_ID,
 } from "../test-support/fake-api.ts";
@@ -445,22 +444,6 @@ describe("워크스페이스 MCP 도구 권한", () => {
       '도구 <a href=x>t</a>의 readOnlyHint 값이 true나 false가 아닙니다: "<img src=y>"',
     );
     expect(row.querySelectorAll("img, script, b, a").length).toBe(0);
-  });
-
-  test("a member reads the tools and the words but changes nothing", async () => {
-    const { api } = renderAt(PAGE, routes([server()], memberMe()));
-    const { row } = await opened();
-    expect(row.textContent).toContain(
-      "설정 안 한 도구: 읽기 허용·쓰기 차단(새 서버 기본)",
-    );
-    expect(row.textContent).toContain("관리자 값: 허용");
-    expect(row.textContent).toContain("관리자 값: 기본값 따름");
-    expect(within(row).queryAllByRole("radio")).toEqual([]);
-    expect(within(row).queryAllByRole("combobox")).toEqual([]);
-    expect(
-      within(row).queryByRole("button", { name: "wiki 도구 권한 저장" }),
-    ).toBeNull();
-    expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
   });
 });
 
