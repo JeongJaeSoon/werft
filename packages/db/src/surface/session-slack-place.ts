@@ -4,29 +4,46 @@ import { conversationChannelOf } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, surfaceBindings, turns } from "../schema.ts";
 import { turnAskedByOutsider, turnNoteColumns } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { channelReadByMembersOnly } from "./slack-channel-left.ts";
 
-// Whether someone outside the company may read the outer statement's
-// `session_links` thread answering its `turns` row: a guest or a person of
-// another organization asked, or its channel is of unknown kind, or not every
-// reader of it is known to be a member. No Slack read.
+// Whether the outer statement's `session_links` thread answering its `turns`
+// row is one outsiders read whoever is in its channel: a guest or a person of
+// another organization asked, or the channel is shared or of unknown kind.
+// Who is in the channel is asked as the row is sent.
 const readOutside = sql`(
   coalesce(${turnAskedByOutsider}, false)
   OR NOT EXISTS (
     SELECT 1 FROM surface_bindings sb
     WHERE sb.id = ${sessionLinks.surfaceBindingId}
       AND (sb.surface_kind = 'dm'
-        OR (sb.surface_kind IS NOT NULL
-          AND NOT sb.external_shared
-          AND sb.external_shared_at IS NOT NULL)))
-  OR NOT ${channelReadByMembersOnly(
-    sql`${sessionLinks.installationId}`,
-    sql`${sessionLinks.channelId}`,
-  )}
+        OR (sb.surface_kind IS NOT NULL AND NOT sb.external_shared)))
 )`;
 
-/** Whether a person's name may be said in link `linkId`'s thread. */
-export async function companyOnlyThread(
+/**
+ * Whether everyone who reads the channel is known, now, to be of the company.
+ * `channelReadByMembersOnly`, asked last before a post that depends on it.
+ */
+export async function readByMembersOnly(
+  db: Database,
+  channel: { installationId: string; channelId: string },
+): Promise<boolean> {
+  const [row] = rowsOf<{ only: boolean }>(
+    await db.execute(
+      sql`SELECT ${channelReadByMembersOnly(
+        sql`${channel.installationId}::uuid`,
+        sql`${channel.channelId}::text`,
+      )} AS only`,
+    ),
+  );
+  return row?.only === true;
+}
+
+/**
+ * Whether a person's name may be said in link `linkId`'s thread, should only
+ * members read its channel as it is sent.
+ */
+export async function nameableThread(
   tx: Database,
   linkId: string,
 ): Promise<boolean> {
@@ -42,7 +59,7 @@ export async function companyOnlyThread(
 
 /**
  * `turnNoteColumns` of a Slack thread: `egressWithheld` when the refused
- * addresses are not to be named there.
+ * addresses are never to be named there.
  */
 export const slackTurnNoteColumns = {
   ...turnNoteColumns,

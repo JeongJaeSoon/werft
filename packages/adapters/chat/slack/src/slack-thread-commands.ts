@@ -23,6 +23,7 @@ import {
   type ThreadConversationReadable,
   threadCommandOf,
 } from "@werft-ai/platform";
+import { slackAiLabelSuffix, withSlackAiLabel } from "./slack-ai-label.ts";
 import type { SlackBotApi } from "./slack-config-api.ts";
 import {
   authorizeSlackInput,
@@ -33,11 +34,7 @@ import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { placeOf, withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
-import {
-  sessionUrl,
-  slackAiLabelSuffix,
-  withSlackAiLabel,
-} from "./slack-outbox-render.ts";
+import { sessionUrl } from "./slack-outbox-render.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import { stoppedWorkNotice } from "./slack-stopped-work.ts";
 

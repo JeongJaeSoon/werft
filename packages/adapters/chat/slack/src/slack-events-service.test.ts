@@ -150,6 +150,7 @@ function world(
       },
     },
     people: people.store,
+    searchPasses: { seal: (agentId, value) => `${agentId}:${value.length}` },
     bindings: {
       findLiveSlackChannel: async (_installationId, channelId) => {
         const kind = readyChannels.get(channelId);
@@ -326,6 +327,57 @@ describe("Slack events service", () => {
     expect(
       (await w.service.receive(w.signed(body, { at: NOW_SECONDS - 300 }))).kind,
     ).toBe("ack");
+  });
+
+  test("an event is stored with its search pass sealed, and with none where it has none of its own", async () => {
+    const w = world();
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    w.pendingChannels.add("G0WAIT");
+    const pass = `mock-action-${crypto.randomUUID()}`;
+    const sent = [
+      { ...MENTION, action_token: pass },
+      {
+        type: "message",
+        user: "U0PERSON",
+        text: "hi",
+        channel: "D0DM",
+        channel_type: "im",
+        ts: "1761300000.000200",
+        action_token: pass,
+        assistant_thread: { action_token: pass },
+      },
+      // A channel waiting for approval: only its place is kept.
+      { ...MENTION, channel: "G0WAIT", action_token: pass },
+      // Nothing to seal, though one is somewhere in it.
+      { ...MENTION, ts: "1761300000.000300", nested: [{ action_token: pass }] },
+    ];
+    for (const fields of sent)
+      await w.service.receive(w.signed(w.event(fields)));
+    for (let left = sent.length; left > 0; left -= 1) {
+      for (const claim of await w.inbox.store.claim({
+        limit: 10,
+        leaseMs: 60_000,
+        maxAttempts: 1,
+      })) {
+        expect(
+          await w.inbox.store.fail(claim, { retryInMs: 0, maxAttempts: 1 }),
+        ).toBe("failed");
+      }
+    }
+    const kept = [...w.inbox.rows.values()].map((row) =>
+      row.status === "dropped" ? null : row.payload,
+    );
+    expect(kept).toHaveLength(sent.length);
+    expect(JSON.stringify(kept)).not.toContain(pass);
+    expect(JSON.stringify(kept)).not.toContain("action_token");
+    const sealed = `${AGENT}:${pass.length}`;
+    expect(kept.map((payload) => payload?.search_pass)).toEqual([
+      sealed,
+      sealed,
+      undefined,
+      undefined,
+    ]);
   });
 
   test("url_verification answers the challenge only when signed", async () => {

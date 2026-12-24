@@ -12,6 +12,7 @@
  */
 const TURN = "conversation-runtime/next-turn response $.turn<0>";
 const REFUSAL = "conversation-runtime/decision-tool response $<1>";
+const READ = "conversation-runtime/read-tool response $<1>";
 const NO_BRANCH =
   "no branch of the receiver's union accepts the sender; the closest one refuses:";
 const CHECKS =
@@ -20,7 +21,8 @@ const TURNS = "packages/platform/src/conversations/conversation-turns.test.ts";
 const TOOLS =
   "packages/contracts/src/worker-protocol/conversation-runtime.test.ts";
 const SIZED = "only a runtime that takes instructions_bytes is handed more";
-const UNNAMED = "a runtime is given propose_routine only when it names it";
+const UNNAMED =
+  "a runtime is given a decision tool past the first four only when it names it";
 const UNTAKEN = "handed only to a runtime that names it in takes";
 const UNKNOWN_KEY =
   "the receiver refuses this key (additionalProperties: false)";
@@ -41,20 +43,20 @@ export const ACCEPTED: readonly {
     proof: CHECKS,
   },
   {
-    problem: `  ${TURN}.decision_tools: the receiver's maxItems is 6; the sender's is 7`,
+    problem: `  ${TURN}.decision_tools: the receiver's maxItems is 6; the sender's is 8`,
     why: UNNAMED,
     proof: TOOLS,
   },
-  {
-    problem: `  ${TURN}.decision_tools[]: the receiver refuses "propose_routine"`,
+  ...["propose_routine", "report_channel"].map((tool) => ({
+    problem: `  ${TURN}.decision_tools[]: the receiver refuses "${tool}"`,
     why: UNNAMED,
     proof: TOOLS,
-  },
-  {
-    problem: `  ${TURN}.follow_up_tools: ${UNKNOWN_KEY}`,
+  })),
+  ...["follow_up_tools", "channel_read_tools"].map((field) => ({
+    problem: `  ${TURN}.${field}: ${UNKNOWN_KEY}`,
     why: UNTAKEN,
     proof: TURNS,
-  },
+  })),
   {
     problem: `  ${TURN}.instructions_notice: ${UNKNOWN_KEY}`,
     why: UNTAKEN,
@@ -65,6 +67,25 @@ export const ACCEPTED: readonly {
     why: UNTAKEN,
     proof: CHECKS,
   },
+  {
+    problem: `${READ}: ${NO_BRANCH}`,
+    why: "the lines under it",
+    proof: TURNS,
+  },
+  ...[
+    "private_elsewhere",
+    "not_in_channel",
+    "outsiders_here",
+    "channel_off",
+    "sharing_unconfirmed",
+    "search_off",
+    "search_call_again",
+    "search_rate_limited",
+  ].map((reason) => ({
+    problem: `  ${READ}.reason: the receiver refuses "${reason}"`,
+    why: `only a read of another channel is refused with it, and channel_read_tools is ${UNTAKEN}`,
+    proof: TURNS,
+  })),
   {
     problem: `${REFUSAL}: ${NO_BRANCH}`,
     why: "the lines under it",

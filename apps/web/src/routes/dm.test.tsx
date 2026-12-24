@@ -1481,6 +1481,56 @@ describe("웹 DM 화면", () => {
     ).toBe(`/sessions/${session}`);
   });
 
+  test("다른 채널을 읽은 답 아래에 읽은 곳이 한 줄로 붙고, 읽지 않은 답에는 없다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    const channel = (name: string | null) => ({ id: "C0OPS", name });
+    renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      dmServer({
+        agents: [reviewer],
+        topics: {
+          [reviewer.id]: () =>
+            json(200, topicList([topicItem({ id: id as never })])),
+        },
+        reads: {
+          [`${reviewer.id}/dm/topics/${id}`]: () =>
+            json(
+              200,
+              topicRead(id, [
+                message({
+                  turns: [
+                    turn({
+                      answer: "읽고 한 답",
+                      channels_read: {
+                        history: [
+                          { ...channel("고객문의"), days: 7 },
+                          { ...channel(null), days: 1 },
+                        ],
+                        search: ["제품", "공지", "배포", "장애"].map(channel),
+                      },
+                    }),
+                  ],
+                }),
+                message({
+                  turns: [turn({ answer: "그냥 한 답", channels_read: null })],
+                }),
+              ]),
+            ),
+        },
+      }),
+    );
+    const messages = await pane("글");
+    const articleOf = async (text: string) =>
+      (await within(messages).findByText(text)).closest("article");
+    expect((await articleOf("읽고 한 답"))?.textContent).toEndWith(
+      "읽은 곳: #고객문의(지난 7일), #C0OPS(지난 1일) · 검색으로 찾음: #제품, #공지, #배포 외 1곳",
+    );
+    expect((await articleOf("그냥 한 답"))?.textContent).toEndWith(
+      "그냥 한 답",
+    );
+  });
+
   test("답마다 표 이름이 다르고, 글과 답과 주제 첫 줄은 글자 방향을 스스로 정한다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const id = crypto.randomUUID();

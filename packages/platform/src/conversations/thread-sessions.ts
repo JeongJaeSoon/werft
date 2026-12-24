@@ -48,6 +48,8 @@ export type ThreadOpening = {
   /** The repository the session works in; absent for the release's own. */
   repositoryId?: string;
   shareScope: "private" | "private_channel" | undefined;
+  /** It is told of channels other than this one: no guest sees it. */
+  closedToGuests?: true;
   /** The session's parent and the channels its input already asked about. */
   parent: { conversationId: ConversationId; placeObserved?: string[] } | null;
   /** The message behind it; absent when none is, as for a routine's run. */
@@ -241,6 +243,9 @@ export function createThreadSessionRouter(deps: {
         ...(opening.shareScope === undefined
           ? {}
           : { shareScope: opening.shareScope }),
+        ...(opening.closedToGuests && {
+          closedToGuests: opening.closedToGuests,
+        }),
         ...(opening.parent === null
           ? {}
           : {

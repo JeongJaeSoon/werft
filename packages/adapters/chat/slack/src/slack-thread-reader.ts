@@ -7,6 +7,7 @@ import type {
 import type { SlackAudience } from "./slack-audience.ts";
 import {
   SlackApiError,
+  type SlackChannelMessage,
   SlackRateLimitedError,
   type SlackThreadApi,
 } from "./slack-config-api.ts";
@@ -198,44 +199,49 @@ export function createSlackThreadReader(deps: {
       });
       return unavailable(error);
     }
-    const messages: ConversationThreadMessage[] = [];
-    let withheld = 0;
-    for (const post of page.messages) {
-      if (post.subtype !== undefined && NOT_WRITTEN.has(post.subtype)) {
-        continue;
-      }
-      if (post.botId !== undefined || post.subtype === "bot_message") {
-        messages.push({
-          ts: post.ts,
-          author: { kind: "bot" },
-          text: unescapeSlackText(post.text),
-        });
-        continue;
-      }
-      if (post.user === undefined) {
-        withheld += 1;
-        continue;
-      }
-      const unheard = await deps.audience.authorUnheardReason({
-        ...asked,
-        teamId: thread.teamId,
-        slackUserId: post.user,
-      });
-      if (unheard !== null) {
-        withheld += 1;
-        continue;
-      }
-      messages.push({
-        ts: post.ts,
-        author: { kind: "person", slackUserId: post.user },
-        text: unescapeSlackText(post.text),
-      });
-    }
     return {
       outcome: "read",
-      messages,
-      withheld,
+      ...(await heardPosts(page.messages, (slackUserId) =>
+        deps.audience.authorUnheardReason({
+          ...asked,
+          teamId: thread.teamId,
+          slackUserId,
+        }),
+      )),
       ...(page.nextCursor === null ? {} : { next: page.nextCursor }),
     };
   }
+}
+
+/**
+ * The posts a model may read, in the order given: a bot's, and a person's
+ * whom `unheard` gives no reason to leave out. The rest are counted, but for
+ * what no one wrote.
+ */
+export async function heardPosts(
+  posts: readonly SlackChannelMessage[],
+  unheard: (slackUserId: string) => Promise<unknown>,
+): Promise<{ messages: ConversationThreadMessage[]; withheld: number }> {
+  const messages: ConversationThreadMessage[] = [];
+  let withheld = 0;
+  for (const post of posts) {
+    if (post.subtype !== undefined && NOT_WRITTEN.has(post.subtype)) continue;
+    const bot = post.botId !== undefined || post.subtype === "bot_message";
+    if (
+      !bot &&
+      (post.user === undefined || (await unheard(post.user)) !== null)
+    ) {
+      withheld += 1;
+      continue;
+    }
+    messages.push({
+      ts: post.ts,
+      author:
+        bot || post.user === undefined
+          ? { kind: "bot" }
+          : { kind: "person", slackUserId: post.user },
+      text: unescapeSlackText(post.text),
+    });
+  }
+  return { messages, withheld };
 }

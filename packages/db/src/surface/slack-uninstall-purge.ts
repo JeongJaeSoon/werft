@@ -188,7 +188,7 @@ async function purgeConversationRecords(
   const sealedInputs = rowsOf(
     await tx.execute(sql`
       UPDATE conversation_turn_queue
-      SET turn_nonce = NULL, turn_ciphertext = NULL,
+      SET search_pass = NULL, turn_nonce = NULL, turn_ciphertext = NULL,
         input_kept_until = NULL, input_unanswered_at = NULL
       WHERE turn_id IN (${installTurns}) AND state <> 'queued'
         AND turn_nonce IS NOT NULL

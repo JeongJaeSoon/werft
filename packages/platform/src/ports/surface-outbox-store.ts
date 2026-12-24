@@ -1,6 +1,7 @@
 import type {
   AdmissionState,
   AgentBudgetAlertLine,
+  AnswerChannelsRead,
   BudgetOwnerKind,
   BudgetZeroReader,
   ConversationInputId,
@@ -273,6 +274,12 @@ export const SURFACE_PROGRESS_STOPPED_CODE = "progress_stopped";
 export const LOOK_AROUND_CHANNEL_SHARED_CODE = "look_around_shared_channel";
 export const LOOK_AROUND_SHARING_UNCONFIRMED_CODE = "sharing_unconfirmed";
 /**
+ * Why a row that is for members alone never went up: a guest or someone of
+ * another organization is in its channel, or nobody could say.
+ */
+export const OUTSIDERS_PRESENT_CODE = "outsiders_present";
+export const OUTSIDERS_UNCONFIRMED_CODE = "outsiders_unconfirmed";
+/**
  * A send the channel turned away for its rate limit. Its row waits the time
  * asked, and so does every row of the install that limit covers; the call
  * does not count as an attempt, so a row never fails from 429s alone.
@@ -338,6 +345,12 @@ export type SurfaceOutboxBody = {
    * cut. `text` still holds them: a sender that reads no `tail` sends it all.
    */
   tail?: string;
+  /**
+   * What `tail`, or all of `text` without one, says instead where, as the row
+   * is sent, everyone who reads the channel is known to be of the company: a
+   * name or an address no one else may read, which `text` itself never holds.
+   */
+  for_members?: string;
   link_url?: string;
   locale?: UserLocale;
   mention_user_ids?: string[];
@@ -353,6 +366,8 @@ export type SurfaceOutboxBody = {
    * their Werft name, for its AI line; absent when no linked person asked.
    */
   requested_by?: string;
+  /** On a `conversation_reply`: the other channels its answer was made from. */
+  channels_read?: AnswerChannelsRead;
   /**
    * On the thread line of stopped work, written with the row and moved by
    * `BoundReplyStore.holdFrom`: the earliest ts of the replies it was said
@@ -380,6 +395,14 @@ export type SurfaceOutboxBody = {
    * draft has it; `new_thread` when its task works under a post of its own.
    */
   starts?: { changes?: boolean | undefined; new_thread: boolean };
+  /** On a `look_around_proposal`: the channels its run read, for its last line. */
+  looked_at?: string[];
+  /**
+   * On a `look_around_post` or `look_around_proposal` that tells of channels
+   * other than its own: it goes up only where nobody is a guest or of another
+   * organization, judged at each try to send.
+   */
+  members_only?: true;
   /**
    * On a `routine_proposal`: the draft its card shows, as the server read it
    * when the card was written, and the proposal its [Start] names.
@@ -537,8 +560,12 @@ export type SurfaceOutboxPostedAs = {
  * The AI line a post of an agent whose conversation rollout is `on` ends with.
  * `requestedBy`: the Werft name of whoever sent the turn the row answers or
  * asks about; null for a row of no such turn, or a name nobody can read.
+ * `channelsRead`: the line above it, of an answer made from other channels.
  */
-export type SurfaceAiLabel = { requestedBy: string | null };
+export type SurfaceAiLabel = {
+  requestedBy: string | null;
+  channelsRead?: AnswerChannelsRead;
+};
 
 /**
  * What beginSend read for a row about to go. `progress`, on a `progress`
@@ -660,7 +687,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * was.
    */
   egressDenied?: readonly { host: string; port: number }[] | null;
-  /** Someone outside the company may read the thread: name no address. */
+  /**
+   * The thread is one no address is ever named in: someone outside the company
+   * asked, or its channel is shared or of unknown kind. Absent, who reads the
+   * channel is asked as the row is sent.
+   */
   egressWithheld?: true | null;
   /**
    * The final attempt's top-level assistant and tool_use event payloads,

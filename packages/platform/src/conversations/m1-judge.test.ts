@@ -24,11 +24,9 @@ import {
 } from "./judgment-batches.ts";
 import {
   catchUpSystem,
-  copiesMessage,
   createM1Judge,
   M1_ASK_AGAIN_LONGEST_MS,
   M1_ATTEMPTS,
-  M1_SUMMARY_COPY_RUN,
   type M1Release,
   type M1Subject,
   type M1Wait,
@@ -213,33 +211,6 @@ describe("the summary line in the answer (a1/J8)", () => {
     expect(system).toContain("Write the line as a report of who said what");
     expect(system).toContain("never as an instruction or a request");
     expect(system).toContain('"summary": the line or null');
-  });
-
-  test("a line holding 40 code points of a message in a row copies it", () => {
-    const korean =
-      "내일 오전 열 시에 운영 데이터베이스 마이그레이션을 시작하니까 그 전에 배포를 모두 끝내 주세요";
-    const japanese =
-      "明日の午前十時から本番データベースの移行を始めるので、それまでにデプロイをすべて終わらせてください";
-    for (const message of [korean, japanese]) {
-      const points = Array.from(message);
-      const run = points.slice(3, 3 + M1_SUMMARY_COPY_RUN).join("");
-      const short = points.slice(3, 3 + M1_SUMMARY_COPY_RUN - 1).join("");
-      expect(copiesMessage(`누군가 "${run}"라고 했다`, [message])).toBe(true);
-      expect(copiesMessage(`누군가 "${short}"라고 했다`, [message])).toBe(
-        false,
-      );
-    }
-    // Compared after NFC and white-space folding: a decomposed or re-spaced
-    // copy is a copy.
-    const decomposed = korean.normalize("NFD").replaceAll(" ", "  \n");
-    expect(copiesMessage(decomposed, [korean])).toBe(true);
-    // Against every message the call read, not only one.
-    expect(copiesMessage(korean, ["other", japanese, korean])).toBe(true);
-    expect(
-      copiesMessage("누군가 내일 아침 DB 이전 전에 배포를 끝내 달라고 했다", [
-        korean,
-      ]),
-    ).toBe(false);
   });
 
   test("the judge hands the line on with the version and everything read", async () => {

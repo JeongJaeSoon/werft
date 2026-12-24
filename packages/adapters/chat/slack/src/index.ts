@@ -1,3 +1,4 @@
+export * from "./channel-read-audience.ts";
 export * from "./outbox-delivery.ts";
 export * from "./slack-ai-label.ts";
 export * from "./slack-app-home.ts";
@@ -12,6 +13,7 @@ export * from "./slack-channel-join.ts";
 export * from "./slack-channel-lifecycle.ts";
 export * from "./slack-channel-members.ts";
 export * from "./slack-channel-notice.ts";
+export * from "./slack-channel-posts.ts";
 export * from "./slack-channel-search.ts";
 export * from "./slack-channel-sharing.ts";
 export * from "./slack-config-api.ts";

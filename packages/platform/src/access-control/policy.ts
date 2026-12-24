@@ -28,6 +28,7 @@ import type {
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type { LinkedSurfaceKindCheckable } from "../surface/ports/linked-surface-people.ts";
+import { personInPlace } from "../surface/ports/person-in-place.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
 import {
   ACTION_SCOPES,
@@ -636,10 +637,18 @@ export function createAuthorizationPolicy(
       const channelId = place.kind === "channel" ? place.channelId : undefined;
       if (surface.channel_id !== channelId) return "error";
     }
-    const self = (userId: string) =>
-      userId.toLowerCase() === principal.id.toLowerCase();
+    const inPlace = () =>
+      personInPlace(
+        { membership: (asked) => conversations.isMember(asked) },
+        {
+          workspaceId,
+          agentId,
+          place: place.kind === "dm" ? place : { ...place, private: true },
+          person: { kind: "user", id: principal.id },
+        },
+      );
     if (place.kind === "dm") {
-      if (!self(place.personUserId)) return "not_found";
+      if ((await inPlace()) !== "member") return "not_found";
       if (action === "conversation.view") return "ok";
     }
     const usable = (await usageFor(reading, workspaceId, agentId)).allowed;
@@ -647,16 +656,7 @@ export function createAuthorizationPolicy(
       conversations.slackLinked(workspaceId, agentId, principal.id);
     if (place.kind === "channel" && (place.private || guest !== null)) {
       // Every refusal reads the same, so a non-member learns nothing of it.
-      if (
-        !usable ||
-        !(await linked()) ||
-        !(await conversations.isMember({
-          workspaceId,
-          agentId,
-          channelId: place.channelId,
-          userId: principal.id,
-        }))
-      ) {
+      if (!usable || !(await linked()) || (await inPlace()) !== true) {
         return "not_found";
       }
     } else if (!usable) {
@@ -714,12 +714,14 @@ export function createAuthorizationPolicy(
     if (!binding) return "not_found";
     if (binding.channelKind !== "private_channel" || binding.channelId === null)
       return "not_private_channel";
-    const membership = await deps.channelMembers?.membership({
-      workspaceId: resource.owner_scope,
-      agentId: binding.agentId,
-      channelId: binding.channelId,
-      userId: principal.id,
-    });
+    const membership =
+      deps.channelMembers &&
+      (await personInPlace(deps.channelMembers, {
+        workspaceId: resource.owner_scope,
+        agentId: binding.agentId,
+        place: { kind: "channel", channelId: binding.channelId, private: true },
+        person: { kind: "user", id: principal.id },
+      }));
     if (membership === "member") return "ok";
     return membership === "not_member"
       ? "not_channel_member"

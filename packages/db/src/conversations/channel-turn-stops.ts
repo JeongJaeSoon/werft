@@ -177,7 +177,8 @@ async function endOpenTurns(
     UPDATE conversation_turn_queue
     SET state = 'ended',
       outcome = ${JSON.stringify({ outcome: "failed", reason: EMERGENCY_STOPPED })}::jsonb,
-      ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL
+      ended_at = clock_timestamp(), search_pass = NULL,
+      turn_nonce = NULL, turn_ciphertext = NULL
     WHERE turn_id IN (${ids}) AND state IN ('queued', 'leased')
     RETURNING turn_id::text AS id`),
   );
@@ -253,7 +254,8 @@ export async function endUnstartedAgentTurns(
     UPDATE conversation_turn_queue
     SET state = 'ended',
       outcome = ${JSON.stringify({ outcome: "failed", reason })}::jsonb,
-      ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL,
+      ended_at = clock_timestamp(), search_pass = NULL,
+      turn_nonce = NULL, turn_ciphertext = NULL,
       input_kept_until = NULL
     WHERE turn_id IN (${endedIds}) AND state = 'queued'
     RETURNING turn_id::text AS id`),

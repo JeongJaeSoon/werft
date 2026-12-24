@@ -255,6 +255,8 @@ export function agentServer({
     // The detail warning reads it for admins; none waits unless a test says.
     "GET /v1/takeovers": () => json(200, { items: [], total: 0 }),
     "GET /v1/teams": () => json(200, { items: [TEAM], next_cursor: null }),
+    [`GET ${path}/channel-search`]: () =>
+      json(200, { channel_search_off: false, workspace_channel_search: true }),
     [`GET /v1/teams/${TEAM_ID}`]: () =>
       json(200, {
         ...TEAM,

@@ -57,6 +57,22 @@ test("a session and turns started in Slack say where, for the service to name; t
   expect(turn?.slackPlace).toEqual(place);
 });
 
+test("[보안] a session is closed to guests when its start says so, and only then", async () => {
+  for (const closed of [{}, { closedToGuests: true as const }]) {
+    const s = await slackAcceptanceStage(db);
+    const made = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
+      ...slackStart(s),
+      ...closed,
+    });
+    if (made.outcome !== "accepted") throw new Error(made.outcome);
+    const { rows } = await client.query(
+      "SELECT closed_to_guests FROM sessions WHERE id = $1",
+      [made.response.session_id],
+    );
+    expect(rows).toEqual([{ closed_to_guests: "closedToGuests" in closed }]);
+  }
+});
+
 test("a turn that did not come from Slack has no place", async () => {
   const s = await slackAcceptanceStage(db);
   const made = await createPostgresSessionUnitOfWork(db).acceptInputAtomic(

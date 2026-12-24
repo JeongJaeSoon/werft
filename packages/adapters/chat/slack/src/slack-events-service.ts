@@ -20,6 +20,7 @@ import {
 } from "@werft-ai/contracts";
 import type {
   AgentIdentityStore,
+  SearchPasses,
   SecretStore,
   SurfaceAppEvents,
   SurfaceAppLookup,
@@ -310,6 +311,29 @@ function redactedEvent(
   return kept as SlackEventCallback["event"];
 }
 
+/**
+ * A callback as it is stored: no `action_token` anywhere in it, and the
+ * event's own sealed beside it, for the turn the event may become. Whoever
+ * holds one searches the workspace as the person who wrote.
+ */
+function withSealedPass<T extends Pick<SlackEventCallback, "event">>(
+  callback: T,
+  seal: (pass: string) => string,
+): T & { [SLACK_SEARCH_PASS_FIELD]?: string } {
+  const { action_token: pass } = callback.event;
+  const kept = JSON.parse(
+    JSON.stringify(callback, (key, value) =>
+      key === "action_token" ? undefined : value,
+    ),
+  ) as T;
+  return typeof pass === "string"
+    ? { ...kept, [SLACK_SEARCH_PASS_FIELD]: seal(pass) }
+    : kept;
+}
+
+/** Where a stored callback holds its sealed `action_token`. */
+export const SLACK_SEARCH_PASS_FIELD = "search_pass";
+
 const ACCEPTED_TYPES = new Set<string>(SLACK_INBOUND_EVENT_TYPES);
 const ACCEPTED_SUBTYPES = new Set<string>(SLACK_ACCEPTED_MESSAGE_SUBTYPES);
 const CONVERSION_SUBTYPES = new Set<string>(SLACK_CHANNEL_CONVERSION_SUBTYPES);
@@ -517,6 +541,8 @@ export function createSlackEventsService(deps: {
   mirrorEchoes: SurfaceMirrorEchoes;
   /** Takes a person's kind from `user_change` and `team_join`. */
   people: Pick<SurfacePeopleKindStore, "applyChange">;
+  /** Seals what a call lets the app search with, before anything is stored. */
+  searchPasses: Pick<SearchPasses, "seal">;
   ackDeadlineMs?: number;
   now?: () => Date;
 }) {
@@ -864,10 +890,10 @@ export function createSlackEventsService(deps: {
           : new Date(envelope.event_time * 1000),
     };
     const { token: _token, ...unredacted } = envelope;
-    const payload =
+    const payload = withSealedPass(
       classified.status !== "dropped" &&
-      "redact" in classified &&
-      classified.redact !== undefined
+        "redact" in classified &&
+        classified.redact !== undefined
         ? {
             ...unredacted,
             event: redactedEvent(
@@ -876,7 +902,9 @@ export function createSlackEventsService(deps: {
               classified.redact.mention,
             ),
           }
-        : unredacted;
+        : unredacted,
+      (pass) => deps.searchPasses.seal(agentId, pass),
+    );
     const row: SurfaceInboundEventInput =
       classified.status === "dropped"
         ? { ...base, ...classified, dropFields: dropFields(envelope.event) }

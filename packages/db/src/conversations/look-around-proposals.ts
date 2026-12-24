@@ -26,6 +26,7 @@ import {
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, routines, sessions, turns } from "../schema.ts";
+import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -39,6 +40,7 @@ const ITEM_SOURCES: Record<
   workflow: ["ci"],
   task: ["past_tasks"],
   connector_item: ["connector"],
+  message: ["channel"],
 };
 
 async function agentOfSession(db: Database, sessionId: string) {
@@ -348,26 +350,49 @@ export function createPostgresLookAroundProposals(
 }
 
 /**
+ * Whether the run `rr` of the routine `r` watched a channel other than the
+ * routine's own: what it says is kept from guests, and goes up in the agent's
+ * home channel alone.
+ */
+export const watchedOtherChannels = sql`EXISTS (
+  SELECT 1 FROM look_around_channels lc
+  WHERE lc.run_id = rr.id AND lc.channel_id <> r.channel_id)`;
+
+/** The channels the run `rr` read, by id and name, in id order. */
+export const lookedAtChannels = sql`(
+  SELECT coalesce(json_agg(json_build_object(
+      'id', lc.channel_id, 'name', lc.channel_name)
+    ORDER BY lc.channel_id), '[]'::json)
+  FROM look_around_channels lc
+  WHERE lc.run_id = rr.id AND lc.state = 'read')`;
+
+/**
  * Where a look-around proposal `p` stands, as a subquery of one row or none:
- * its routine, its card in Slack, and the conversation of the routine's
- * channel, which its task is opened under and judged on. No row for a
- * thread's proposal, before its card is sent, or with no such conversation.
+ * its routine, its card in Slack, and the conversation of the card's channel,
+ * which its task is opened under and judged on. No row for a thread's
+ * proposal or with no such conversation. Before its card is sent there is
+ * none either, but for one that never went up: its place is its routine's
+ * channel, with no card.
  */
 export const lookAroundPlace = sql`(
   SELECT r.id AS routine_id, r.name AS routine_name, r.state AS routine_state,
-    r.installation_id, i.team_id, r.channel_id, card.slack_ts AS card_ts,
-    card.thread_ts AS card_thread_ts, c.id AS conversation_id
+    i.id AS installation_id, i.team_id, c.channel_id, card.slack_ts AS card_ts,
+    card.thread_ts AS card_thread_ts, c.id AS conversation_id,
+    ${watchedOtherChannels} AS closed_to_guests,
+    ${lookedAtChannels} AS looked_at
   FROM routine_runs rr
   JOIN routines r ON r.id = rr.routine_id
     AND r.agent_id = p.agent_id AND r.workspace_id = p.workspace_id
-  JOIN slack_installations i ON i.id = r.installation_id
-  JOIN slack_outbox card
+  LEFT JOIN slack_outbox card
     ON card.dedupe_key = 'look_around_proposal:' || p.id::text
     AND card.agent_id = p.agent_id AND card.status = 'sent'
     AND card.slack_ts IS NOT NULL
-  JOIN conversations c ON c.agent_id = p.agent_id
-    AND c.team_id = i.team_id AND c.channel_id = r.channel_id
-  WHERE rr.id = p.routine_run_id)`;
+  JOIN slack_installations i
+    ON i.id = coalesce(card.installation_id, r.installation_id)
+  JOIN conversations c ON c.agent_id = p.agent_id AND c.team_id = i.team_id
+    AND c.channel_id = coalesce(card.channel_id, r.channel_id)
+  WHERE rr.id = p.routine_run_id AND (card.id IS NOT NULL
+    OR p.withdrawn_reason IN (${UNPOSTED_REASONS_SQL})))`;
 
 /** What the channel reads of a look-around's draft: never how its task ends. */
 export const offered = (draft: ConversationTaskDraft) =>
@@ -375,7 +400,7 @@ export const offered = (draft: ConversationTaskDraft) =>
 
 /**
  * A look-around proposal as a press of its card's [Start] reads it. Null
- * where `lookAroundPlace` has no row.
+ * where `lookAroundPlace` has no card.
  */
 export async function lookAroundStartable(
   db: Database,
@@ -399,6 +424,7 @@ export async function lookAroundStartable(
     card_ts: string;
     card_thread_ts: string;
     conversation_id: ConversationId;
+    closed_to_guests: boolean;
     binding_id: string | null;
     surface_kind: SurfaceChannelKind | null;
   }>(
@@ -418,7 +444,7 @@ export async function lookAroundStartable(
           AND sb.external_surface_id = l.channel_id
         ORDER BY sb.created_at DESC LIMIT 1) b ON true
       WHERE p.id = ${input.proposalId}::uuid
-        AND p.agent_id = ${input.agentId}::uuid`),
+        AND p.agent_id = ${input.agentId}::uuid AND l.card_ts IS NOT NULL`),
   );
   if (row === undefined) return null;
   return {
@@ -433,6 +459,7 @@ export async function lookAroundStartable(
       startPostTs: row.start_post_ts,
       pastExpiry: row.past_expiry,
       withdrawnReason: row.withdrawn_reason,
+      closedToGuests: row.closed_to_guests,
     },
     draft: row.draft,
     offered: offered(row.draft),

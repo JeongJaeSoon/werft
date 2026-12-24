@@ -19,6 +19,7 @@ import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { slackOutsideStopNotices } from "./outside-stop-notices.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
+import { readByMembersOnly } from "./session-slack-place.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 let client: PGlite;
@@ -130,13 +131,28 @@ const principal = () =>
     ReturnType<typeof createPostgresTurnInterrupts>["interruptAtomic"]
   >[0]["principal"];
 
+const stopRows = async () =>
+  (
+    (await db.execute(sql`
+      SELECT body ->> 'text' AS text, body ->> 'for_members' AS for_members,
+        channel_id
+      FROM slack_outbox
+      WHERE dedupe_key LIKE 'outside_stop:%' ORDER BY created_at, id`)) as unknown as {
+      rows: { text: string; for_members: string | null; channel_id: string }[];
+    }
+  ).rows;
+
+/** What the thread reads of each, were it sent now. */
 async function told(): Promise<string[]> {
-  const rows = await db.execute(sql`
-    SELECT body ->> 'text' AS text FROM slack_outbox
-    WHERE dedupe_key LIKE 'outside_stop:%' ORDER BY created_at, id`);
-  return (rows as unknown as { rows: { text: string }[] }).rows.map(
-    (row) => row.text,
-  );
+  const heard: string[] = [];
+  for (const { text, for_members, channel_id } of await stopRows()) {
+    const members = await readByMembersOnly(db, {
+      installationId: INSTALLATION,
+      channelId: channel_id,
+    });
+    heard.push(members ? (for_members ?? text) : text);
+  }
+  return heard;
 }
 
 const said = (
@@ -345,6 +361,45 @@ for (const [place, change] of [
   });
 }
 
+test("a channel's row has the name in its line for members, and no such line where a guest or another company's person asked", async () => {
+  await pause();
+  expect(await stopRows()).toEqual([
+    {
+      text: said("outsidePaused"),
+      for_members: said("outsidePausedBy", NAME),
+      channel_id: "C1",
+    },
+  ]);
+  for (const kind of ["guest", "external"]) {
+    await db.execute(sql`DELETE FROM slack_outbox`);
+    await db
+      .update(sessions)
+      .set({ admissionState: "active" })
+      .where(eq(sessions.id, sessionId));
+    await db.execute(sql`
+      UPDATE turns SET requester_auth = ${JSON.stringify({ slack_user_kind: kind })}::jsonb`);
+    await pause();
+    expect(await stopRows()).toEqual([
+      { text: said("outsidePaused"), for_members: null, channel_id: "C1" },
+    ]);
+  }
+});
+
+test("a direct message says the name with nobody to ask about", async () => {
+  await client.exec(
+    `UPDATE surface_bindings SET surface_kind = 'dm', external_surface_id = NULL;
+     UPDATE session_links SET channel_id = 'D1'`,
+  );
+  await pause();
+  expect(await stopRows()).toEqual([
+    {
+      text: said("outsidePausedBy", NAME),
+      for_members: null,
+      channel_id: "D1",
+    },
+  ]);
+});
+
 test("a turn stopped for a disabled member says neither who nor why", async () => {
   await db.update(turns).set({ requesterKind: "user", requesterId: ACTOR });
   await db.transaction((tx) =>
@@ -381,5 +436,5 @@ test("a muted thread is told too", async () => {
       going.push(claim.body.text);
     }
   }
-  expect(going).toEqual([said("outsidePausedBy", NAME)]);
+  expect(going).toEqual([said("outsidePaused")]);
 });

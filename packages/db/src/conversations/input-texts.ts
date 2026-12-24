@@ -33,6 +33,30 @@ export async function inputTexts(
 export const TAKEN_BY_SLACK = sql`o.status = 'sent'`;
 
 /**
+ * Whether Slack deleted the post of the outbox row `o`. An agent reads its own
+ * words no longer than the people of the thread do; the console's record keeps
+ * them.
+ */
+export const POST_DELETED = sql`EXISTS (
+  SELECT 1 FROM deleted_sources od
+  JOIN slack_installations oi ON oi.id = o.installation_id
+  WHERE od.workspace_id = o.workspace_id AND od.team_id = oi.team_id
+    AND od.channel_id = o.channel_id AND od.ts = o.slack_ts)`;
+
+/**
+ * The outbox rows `o` that put up what the conversation turn `ct` said, of the
+ * many it may have: a line on how it goes is none. The keys are the surface's
+ * (conversationReplyDedupeKey and its like).
+ */
+export const POSTS_OF_TURN = sql`o.dedupe_key IN ('conversation_reply:' || ct.id::text,
+  'task_proposal:' || ct.id::text, 'routine_proposal:' || ct.id::text,
+  'channel_introduction:' || ct.id::text)`;
+
+/** POST_DELETED for the answer, or proposal's card, of the turn `ct`. */
+export const ANSWER_DELETED = sql`EXISTS (
+  SELECT 1 FROM slack_outbox o WHERE ${POSTS_OF_TURN} AND ${POST_DELETED})`;
+
+/**
  * Reads conversation turns' answers again from where they point: today the
  * turn row itself. The one place a reader of an answer's text goes through;
  * a turn with none, or gone, is not in the map. `posted`: whether the answer
@@ -48,14 +72,12 @@ export async function turnAnswerTexts(
     answer: string | null;
     posted: boolean;
   }>(
-    // The keys are the surface's (conversationReplyDedupeKey and its like). A
-    // reply's may hold a line of the server's instead, so the text is compared.
+    // A reply's row may hold a line of the server's instead, so the text is
+    // compared.
     await tx.execute(sql`
       SELECT ct.id, ct.answer_text AS answer, EXISTS (
         SELECT 1 FROM slack_outbox o
-        WHERE o.dedupe_key IN ('conversation_reply:' || ct.id::text,
-            'task_proposal:' || ct.id::text, 'routine_proposal:' || ct.id::text,
-            'channel_introduction:' || ct.id::text)
+        WHERE ${POSTS_OF_TURN}
           AND ${TAKEN_BY_SLACK}
           AND o.body ->> 'text' = ct.answer_text) AS posted
       FROM conversation_turns ct

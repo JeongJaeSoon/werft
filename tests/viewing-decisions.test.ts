@@ -49,6 +49,7 @@ const READS: Record<string, readonly Call[] | string> = {
       `${PLATFORM}/access-control/conversation-turn-list.ts`,
       '"conversation.view"',
     ],
+    [`${DB}/conversations/turn-channel-reads.ts`, "conversationSeenBy("],
   ],
   "/v1/task-proposals": [
     [`${DB}/conversations/task-proposals.ts`, "conversationSeenBy("],

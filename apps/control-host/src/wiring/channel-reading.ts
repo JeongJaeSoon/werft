@@ -1,0 +1,165 @@
+import {
+  createPostgresChannelMemberStore,
+  createPostgresChannelReadStore,
+  createPostgresConversationReadToolStore,
+  createPostgresSlackPeopleKindStore,
+  createPostgresSurfaceBindingStore,
+  readByMembersOnly,
+} from "@werft-ai/db";
+import {
+  channelSharingNow,
+  createChannelReadGate,
+  createChannelReads,
+  type SecretKey,
+  searchPasses,
+  turnChannelSharingNow,
+} from "@werft-ai/platform";
+import { wireAuthorization } from "./authorization.ts";
+import {
+  agentSlackBotToken,
+  createChannelReadAudience,
+  createSlackAudience,
+  createSlackAudienceCache,
+  createSlackBotApi,
+  createSlackChannelGuests,
+  createSlackChannelPosts,
+  createSlackChannelSharingReader,
+  type drainSlackOutbox,
+} from "./chat-slack.ts";
+import { slackApiOptions } from "./slack-api.ts";
+
+/**
+ * A turn's reads of its chat's other channels: the gate, and the tools that
+ * read past it, for the role that answers a turn's tool calls. Beside them,
+ * whether an outsider is in a channel.
+ */
+export function wireChannelReads(
+  deps: Parameters<typeof wireChannelReadGate>[0],
+  secretKey: SecretKey,
+) {
+  const { db, appStore, secrets, logger } = deps;
+  const gate = wireChannelReadGate(deps);
+  const slack = createSlackBotApi(slackApiOptions(deps));
+  const reads = createChannelReads({
+    gate,
+    openPass: searchPasses(secretKey).open,
+    store: createPostgresChannelReadStore(db),
+    turns: createPostgresConversationReadToolStore(db),
+    posts: createSlackChannelPosts({
+      slack,
+      audience: createSlackAudience({
+        slack,
+        bindings: createPostgresSurfaceBindingStore(db),
+        logger,
+        cache: createSlackAudienceCache(),
+      }),
+      botToken: (workspaceId, agentId) =>
+        agentSlackBotToken(
+          { apps: appStore, secrets: secrets() },
+          workspaceId,
+          agentId,
+        ),
+      logger,
+    }),
+  });
+  const { outsidersIn } = wireChannelReadAudience(deps);
+  return { ...reads, recheck: gate.recheck, outsidersIn };
+}
+
+/** Who is in a channel that is about to be told of another. */
+export function wireChannelReadAudience(
+  deps: Parameters<typeof wireAuthorization>[0] & {
+    access: Pick<ReturnType<typeof wireAuthorization>, "channelMembers">;
+  },
+) {
+  const { db, appStore, secrets, logger } = deps;
+  const slack = createSlackBotApi(slackApiOptions(deps));
+  const botToken = (workspaceId: string, agentId: string) =>
+    agentSlackBotToken(
+      { apps: appStore, secrets: secrets() },
+      workspaceId,
+      agentId,
+    );
+  return createChannelReadAudience({
+    guests: createSlackChannelGuests({
+      members: createPostgresChannelMemberStore(db),
+      fillMembers: (ref) => deps.access.channelMembers.fill(ref),
+      people: createPostgresSlackPeopleKindStore(db),
+      slack,
+      botToken,
+      logger,
+    }),
+    slack,
+    botToken,
+  });
+}
+
+/**
+ * What a pass of the outbox asks as it sends: a turn's reads of other
+ * channels, judged as the api judged them, and who reads a row's channel. Once
+ * `over` aborts, a read still going page after page asks Slack for no more:
+ * the pass that would keep its answer has ended.
+ */
+export function wireOutboxReadChecks(
+  deps: Parameters<typeof wireAuthorization>[0],
+  over: AbortSignal,
+) {
+  const send = deps.fetch ?? fetch;
+  const bounded = {
+    ...deps,
+    fetch: (async (input, init) => {
+      over.throwIfAborted();
+      return send(input, init);
+    }) as typeof fetch,
+  };
+  const wired = { ...bounded, access: wireAuthorization(bounded) };
+  return {
+    channelReads: wireChannelReadGate(wired),
+    outsidersIn: wireOutboxOutsiders(wired),
+    readByMembersOnly: (row: Parameters<typeof readByMembersOnly>[1]) =>
+      readByMembersOnly(deps.db, row),
+  };
+}
+
+/** The same of an outbox row's channel, in its install's own team. */
+function wireOutboxOutsiders(
+  deps: Parameters<typeof wireChannelReadAudience>[0],
+): NonNullable<Parameters<typeof drainSlackOutbox>[0]["outsidersIn"]> {
+  const audience = wireChannelReadAudience(deps);
+  const store = createPostgresChannelReadStore(deps.db);
+  return async ({ workspaceId, agentId, installationId, channelId }) => {
+    const install = { workspaceId, agentId, installationId };
+    const teamId = await store.teamOf(install);
+    return teamId === null
+      ? "unknown"
+      : audience.outsidersIn({ ...install, teamId, channelId });
+  };
+}
+
+/**
+ * Whether a conversation turn may read another channel, judged the same in
+ * the role that reads and the one that posts what came of it.
+ */
+export function wireChannelReadGate(
+  deps: Parameters<typeof wireChannelReadAudience>[0] & {
+    access: Pick<ReturnType<typeof wireAuthorization>, "authorization">;
+  },
+) {
+  const { db, appStore, secrets } = deps;
+  const sharing = createSlackChannelSharingReader({
+    apps: appStore,
+    secrets: secrets(),
+    slack: createSlackBotApi(slackApiOptions(deps)),
+    bindings: createPostgresSurfaceBindingStore(db),
+  });
+  return createChannelReadGate({
+    store: createPostgresChannelReadStore(db),
+    authorization: deps.access.authorization,
+    audience: wireChannelReadAudience(deps),
+    sharingNow: channelSharingNow({ sharing }),
+    sharingOf: turnChannelSharingNow({
+      store: createPostgresConversationReadToolStore(db),
+      sharing,
+    }),
+  });
+}

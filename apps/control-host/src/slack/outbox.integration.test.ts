@@ -98,6 +98,7 @@ import {
   type StoredSourceSet,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
   SURFACE_REACTION_MAX_ATTEMPTS,
+  searchPasses,
 } from "@werft-ai/platform";
 import {
   slackEventEnvelope,
@@ -1654,6 +1655,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         sourceMarks: schema.createPostgresSlackSourceMarkStore(db),
         mirrorEchoes: createPostgresSlackOutboxStore(db),
         people: schema.createPostgresSlackPeopleKindStore(db),
+        searchPasses: searchPasses(key),
       });
       const rawBody = new TextEncoder().encode(
         JSON.stringify(
@@ -9281,6 +9283,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       sourceMarks: schema.createPostgresSlackSourceMarkStore(db),
       mirrorEchoes: createPostgresSlackOutboxStore(db),
       people: schema.createPostgresSlackPeopleKindStore(db),
+      searchPasses: searchPasses(key),
     });
     const rawBody = new TextEncoder().encode(
       JSON.stringify(

@@ -157,6 +157,8 @@ export function sessionStart(
         /** private_channel needs the channel's conversation as the parent. */
         shareScope?: "private" | "private_channel";
         parentConversationId?: ConversationId;
+        /** As `AcceptSessionInput.closedToGuests`. */
+        closedToGuests?: true;
         origin?: SessionInputOrigin;
         traceContext?: string;
         task?: AcceptSessionTask;
@@ -398,6 +400,7 @@ export function sessionStart(
         ...(input.parentConversationId === undefined
           ? {}
           : { parentConversationId: input.parentConversationId }),
+        ...(input.closedToGuests && { closedToGuests: input.closedToGuests }),
         ...(input.origin === undefined ? {} : { origin: input.origin }),
         ...(input.traceContext === undefined
           ? {}

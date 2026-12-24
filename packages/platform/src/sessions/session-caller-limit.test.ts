@@ -286,6 +286,7 @@ describe("the key and the hash a write is handed", () => {
       ...start,
       ...slack,
       parentConversationId: "019a0000-0000-7000-8000-0000000000c1",
+      closedToGuests: true,
     } as never);
     expect(
       accepted.map((input) => [input.idempotencyKey, input.payloadHash]),
@@ -297,7 +298,9 @@ describe("the key and the hash a write is handed", () => {
       channel: "slack",
       ...slack,
       parentConversationId: "019a0000-0000-7000-8000-0000000000c1",
+      closedToGuests: true,
     });
+    expect(accepted[0]).not.toHaveProperty("closedToGuests");
   });
 
   test("an input: the same, with or without its Slack message and the conversation turn that hands it on", async () => {

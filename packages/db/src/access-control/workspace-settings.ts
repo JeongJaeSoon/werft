@@ -1,5 +1,7 @@
+import { storedWorkspaceSettingsSchema } from "@werft-ai/contracts";
 import type {
   AuditChatTextSettingStore,
+  ChannelReadingSettingStore,
   PersonalMcpReviewSettingStore,
   PublicWebReadSettingStore,
   RoleAction,
@@ -231,6 +233,44 @@ export function createPostgresPublicWebReadSetting(
           result: {
             public_web_read_before: before.enabled,
             public_web_read_after: enabled,
+          },
+        });
+      });
+    },
+  };
+}
+
+export function createPostgresChannelReadingSetting(
+  db: Database,
+): ChannelReadingSettingStore {
+  return {
+    async setChannelReading({ workspaceId, actorUserId, principal, setting }) {
+      return db.transaction(async (tx) => {
+        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
+        const [row] = await tx
+          .select({ settings: workspaces.settings })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        if (row === undefined) return null;
+        const before = storedWorkspaceSettingsSchema.parse(row.settings);
+        await tx
+          .update(workspaces)
+          .set({
+            settings: sql`${workspaces.settings} || ${JSON.stringify(setting)}::jsonb`,
+          })
+          .where(eq(workspaces.id, workspaceId));
+        return writeSucceededReceipt(tx, principal, {
+          operation: "set_channel_reading",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            channel_history_days_before: before.channel_history_days,
+            channel_history_days_after: setting.channel_history_days,
+            channel_history_posts_before: before.channel_history_posts,
+            channel_history_posts_after: setting.channel_history_posts,
+            channel_search_before: before.channel_search,
+            channel_search_after: setting.channel_search,
           },
         });
       });

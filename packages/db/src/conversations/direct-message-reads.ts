@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   type ConversationId,
   type ConversationInputId,
   type ConversationInputSlackMirror,
@@ -34,6 +35,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
+import { answerChannelsRead } from "./turn-channel-reads.ts";
 
 type TurnRow = {
   id: ConversationTurnId;
@@ -157,6 +159,7 @@ function turnStateOf(row: TurnRow): DmTurn["state"] {
 function turnOf(
   row: TopicTurnRow,
   answers: Awaited<ReturnType<typeof turnAnswerTexts>>,
+  reads: Map<ConversationTurnId, AnswerChannelsRead>,
 ): DmTurn {
   const state = turnStateOf(row);
   const endReason = endReasonOf(row);
@@ -179,6 +182,7 @@ function turnOf(
     budget_left_usd: reserveCost === null ? null : row.budget_left_usd,
     answer:
       row.decision === "reply" ? (answers.get(row.id)?.text ?? null) : null,
+    channels_read: reads.get(row.id) ?? null,
   };
 }
 
@@ -464,10 +468,11 @@ export function createPostgresDirectMessageReadStore(
         const key = row.input_id ?? row.id;
         tries.set(key, [...(tries.get(key) ?? []), row]);
       }
-      const answers = await turnAnswerTexts(
-        db,
-        turnRows.flatMap((row) => (row.decision === "reply" ? [row.id] : [])),
+      const replied = turnRows.flatMap((row) =>
+        row.decision === "reply" ? [row.id] : [],
       );
+      const answers = await turnAnswerTexts(db, replied);
+      const reads = await answerChannelsRead(db, replied);
       const placed: Placed[] = [];
       for (const web of webRows) {
         const turns = tries.get(web.id) ?? [];
@@ -494,7 +499,7 @@ export function createPostgresDirectMessageReadStore(
               turns.length > 0 || web.not_started_reason === null
                 ? null
                 : { reason: web.not_started_reason },
-            turns: turns.map((row) => turnOf(row, answers)),
+            turns: turns.map((row) => turnOf(row, answers, reads)),
           },
         });
       }
@@ -526,7 +531,7 @@ export function createPostgresDirectMessageReadStore(
                   },
             mirror: null,
             not_started: null,
-            turns: rows.map((row) => turnOf(row, answers)),
+            turns: rows.map((row) => turnOf(row, answers, reads)),
           },
         });
       }

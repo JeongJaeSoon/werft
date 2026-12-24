@@ -177,6 +177,12 @@ describe("createSlackThreadReader", () => {
         { ts: "103.0", botId: "B0BOT", user: "U0BOTUSER", text: "bot said" },
         { ts: "104.0", subtype: "channel_join", user: "U0NEW", text: "joined" },
         { ts: "105.0", text: "no author" },
+        {
+          ts: "106.0",
+          subtype: "thread_broadcast",
+          user: "U0ASKER",
+          text: "sent to the channel too",
+        },
       ],
       unheard: { U0GUEST: "guest_author", U0PARTNER: "external_author" },
     });
@@ -189,6 +195,11 @@ describe("createSlackThreadReader", () => {
           text: "first",
         },
         { ts: "103.0", author: { kind: "bot" }, text: "bot said" },
+        {
+          ts: "106.0",
+          author: { kind: "person", slackUserId: "U0ASKER" },
+          text: "sent to the channel too",
+        },
       ],
       withheld: 3,
     });
@@ -198,6 +209,7 @@ describe("createSlackThreadReader", () => {
       "author U0ASKER T0ACME",
       "author U0GUEST T0ACME",
       "author U0PARTNER T0ACME",
+      "author U0ASKER T0ACME",
     ]);
   });
 
@@ -680,6 +692,7 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         openTasks: unused,
         threadTask: unused,
         postedReplies: unused,
+        deletedReplyTurns: unused,
         previousTurn: unused,
         earlierReads: unused,
         channelBinding: unused,

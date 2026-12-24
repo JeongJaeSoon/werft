@@ -103,6 +103,39 @@ function harness(
 }
 
 describe("conversation turns over the memory queue", () => {
+  test("[보안] what a turn reported of a channel is not kept with its outcome, and another decision is", async () => {
+    const h = harness();
+    const said = async (
+      decision: NonNullable<
+        Extract<ConversationTurnResult, { outcome: "completed" }>["decision"]
+      >,
+    ) => {
+      const { turn_id } = await h.enqueue();
+      const leased = await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
+      if (leased === null) throw new Error("no turn");
+      await h.turns.turnResult({
+        runtimeId: runtimeA,
+        turnId: turn_id,
+        leaseId: leased.lease_id,
+        result: { outcome: "completed", text: "", decision },
+      });
+      return h.turns.queue.outcome(turn_id, h.at());
+    };
+    expect(
+      await said({
+        tool: "report_channel",
+        findings: [{ text: "the login fails", posts: ["100.0"] }],
+        reason: "asked",
+      }),
+    ).toEqual({ outcome: "completed", text: "" });
+    const quiet = { tool: "no_reply", reason: "nothing" } as const;
+    expect(await said(quiet)).toEqual({
+      outcome: "completed",
+      text: "",
+      decision: quiet,
+    });
+  });
+
   test("the lease is the turn's two minutes and thirty seconds to report it", () => {
     expect(CONVERSATION_TURN_LEASE_MS).toBe(
       CONVERSATION_TURN_LIMIT_MS + 30_000,
@@ -435,6 +468,7 @@ describe("conversation turns over the memory queue", () => {
         {
           ...queued(),
           repository_read_tools: ["list_repositories"],
+          channel_read_tools: ["read_channel"],
           ...(followUps === undefined
             ? {}
             : { follow_up_tools: [...followUps] }),
@@ -471,6 +505,11 @@ describe("conversation turns over the memory queue", () => {
     const followUpsOnly = await taken(["follow_up_tools"], tools);
     expect(followUpsOnly.follow_up_tools).toEqual(["set_follow_up"]);
     expect(followUpsOnly).not.toHaveProperty("repository_read_tools");
+    // Nor the channel read tools, which go by their own name.
+    expect(followUpsOnly).not.toHaveProperty("channel_read_tools");
+    expect(
+      (await taken(["channel_read_tools"], tools)).channel_read_tools,
+    ).toEqual(["read_channel"]);
     // A turn queued with none has none, whatever its runtime takes.
     expect(await taken(["follow_up_tools"], undefined)).not.toHaveProperty(
       "follow_up_tools",

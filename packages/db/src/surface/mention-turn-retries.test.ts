@@ -38,6 +38,7 @@ import {
   MENTION_WAIT_NOTICE_KEY_PREFIX,
 } from "./mention-turn-retries.ts";
 import { mentionsWaitingLate } from "./ports/mentions-waiting.ts";
+import { readByMembersOnly } from "./session-slack-place.ts";
 
 let client: PGlite;
 let db: Database;
@@ -1184,14 +1185,26 @@ test.each([
 
     expect(await retriesOf().tell(turn, "provider_refused")).toBe("enqueued");
     const words = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
-    const { rows } = await client.query(
-      "SELECT body ->> 'text' AS text FROM slack_outbox",
+    const { rows } = await client.query<{
+      text: string;
+      for_members: string | null;
+    }>(
+      "SELECT body ->> 'text' AS text, body ->> 'for_members' AS for_members FROM slack_outbox",
     );
-    expect(rows).toEqual([
-      {
-        text: c.full ? words.mentionProviderRefused : words.mentionExpiredShort,
-      },
-    ]);
+    expect(rows).toHaveLength(1);
+    const { text = "", for_members = null } = rows[0] ?? {};
+    // A channel's row names it only in the line its readers are asked for.
+    if (channel !== "D1") expect(text).toBe(words.mentionExpiredShort);
+    if (c.judged !== undefined || c.now !== undefined) {
+      expect(for_members).toBeNull();
+    }
+    const members = await readByMembersOnly(db, {
+      installationId: INSTALLATION,
+      channelId: channel,
+    });
+    expect(members ? (for_members ?? text) : text).toBe(
+      c.full ? words.mentionProviderRefused : words.mentionExpiredShort,
+    );
   },
 );
 

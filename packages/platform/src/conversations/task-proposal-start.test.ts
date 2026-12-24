@@ -11,6 +11,7 @@ import {
   type ConversationTurnId,
   MESSAGE_MAX_BYTES,
   type SlackNotice,
+  type SlackUserKind,
   type TaskProposalId,
   type TaskProposalState,
   type UserId,
@@ -26,6 +27,7 @@ import type {
 import type { StartableTaskProposal } from "./ports/task-proposal-store.ts";
 import { SOURCE_SET_LIMIT } from "./source-sets.ts";
 import {
+  CARD_DONE_WHEN,
   PROPOSAL_READS_LABEL,
   PROPOSED_TASK_LINE,
   type ProposalPresserJudgment,
@@ -100,6 +102,9 @@ let whilePosting: () => Promise<void>;
 let targetNow: LookAroundTargetVerdict;
 let targetReads: number;
 let withdrawals: string[];
+/** Who is in the channel, and how often that was asked. */
+let outsiders: "absent" | "present" | "unknown";
+let outsidersAsked: number;
 /** The proposals whose press was noted. */
 let noted: string[];
 /** Who wins when the press withdraws: a start in between takes it. */
@@ -323,6 +328,17 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           if (closeError !== null) throw closeError;
         },
       },
+      async outsidersIn(channel) {
+        expect(channel).toEqual({
+          workspaceId: WORKSPACE,
+          agentId: AGENT,
+          installationId: INSTALL,
+          teamId: TEAM,
+          channelId: CHANNEL,
+        });
+        outsidersAsked += 1;
+        return outsiders;
+      },
       connectUrl: CONNECT,
       logger: {
         info(message, fields) {
@@ -340,6 +356,8 @@ const run = (input = press(), words?: ProposalStarterWords) =>
 beforeEach(() => {
   readableUrl = undefined;
   PRESSER = presser();
+  outsiders = "absent";
+  outsidersAsked = 0;
   proposal = {
     proposalId: crypto.randomUUID() as TaskProposalId,
     workspaceId: WORKSPACE,
@@ -1377,6 +1395,7 @@ describe("a press of a look-around proposal's card", () => {
       startPostTs: null,
       pastExpiry: false,
       withdrawnReason: null,
+      closedToGuests: false,
     };
     proposal.thread.threadTs = where === "alone" ? CARD : LIST;
   };
@@ -1402,6 +1421,7 @@ describe("a press of a look-around proposal's card", () => {
     ]);
     expect(putUp).toEqual([]);
     expect(reserved).toEqual([link(CARD)]);
+    expect(opened[0]?.opening.closedToGuests).toBeUndefined();
     expect(opened[0]?.opening).toMatchObject({
       parent: { conversationId: proposal.conversationId },
       origin: {
@@ -1415,6 +1435,66 @@ describe("a press of a look-around proposal's card", () => {
     });
     expect(closed).toEqual([proposal.proposalId]);
   });
+
+  test("[보안] one whose run watched other channels is a member's alone to start, its task closed to guests; a guest, one from outside or one not known is told so and it stays open", async () => {
+    const pressedBy = async (kind?: SlackUserKind) => {
+      card("alone");
+      if (proposal.lookAround) proposal.lookAround.closedToGuests = true;
+      const subject = subjectOf(PRESSER);
+      judgment = {
+        status: "allowed",
+        subject: {
+          ...subject,
+          surface: { ...subject.surface, slack_user_kind: kind } as never,
+        },
+      };
+      told = [];
+      return run(press({ threadTs: CARD }));
+    };
+    for (const kind of ["guest", "external", undefined] as const) {
+      expect(await pressedBy(kind)).toBe("refused");
+      expect(told).toEqual([{ message: "proposalMembersOnly" }]);
+    }
+    expect([proposal.state, starts, authorized]).toEqual(["open", [], []]);
+    expect(await pressedBy("member")).toBe("started");
+    expect(opened[0]?.opening.closedToGuests).toBe(true);
+  });
+
+  test.each([
+    ["absent", true, false],
+    ["present", true, true],
+    ["unknown", true, true],
+    ["present", false, false],
+  ] as const)(
+    "[보안] with outsiders %s in its channel, a run that watched other channels (%p) has its task asked what the card shows alone: %p",
+    async (there, watchedOthers, cardAlone) => {
+      card("alone");
+      const { goal, doneWhen, offer = "" } = proposal.draft;
+      if (proposal.lookAround) {
+        proposal.lookAround.closedToGuests = watchedOthers;
+      }
+      const subject = subjectOf(PRESSER);
+      judgment = {
+        status: "allowed",
+        subject: {
+          ...subject,
+          surface: { ...subject.surface, slack_user_kind: "member" } as never,
+        },
+      };
+      outsiders = there;
+      expect(await run(press({ threadTs: CARD }))).toBe("started");
+      // The thread is told all of it: the message, the title and the terms.
+      const { message, titleFrom, task } = opened[0]?.opening ?? {};
+      const told = JSON.stringify([message, titleFrom, task]);
+      expect([told.includes(goal), told.includes(doneWhen)]).toEqual([
+        !cardAlone,
+        !cardAlone,
+      ]);
+      expect(titleFrom).toBe(offer);
+      expect(told.includes(CARD_DONE_WHEN)).toBe(cardAlone);
+      expect(outsidersAsked).toBe(watchedOthers ? 1 : 0);
+    },
+  );
 
   test("in its run's list, it puts up one post of its own and opens the task there, however often its starter presses", async () => {
     card("listed");

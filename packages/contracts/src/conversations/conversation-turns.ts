@@ -3,6 +3,7 @@ import {
   CONVERSATION_CALL_REFUSED_BY_VALUES,
   INITIATOR_VALUES,
 } from "../domain/budget.ts";
+import { conversationTurnChannelReadsSchema } from "../domain/channel-reads.ts";
 import {
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_END_REASON_VALUES,
@@ -293,6 +294,11 @@ export const readConversationTurnResponseSchema = z
       )
       .nullable()
       .optional(),
+    /**
+     * The chat's other channels the turn read, or was refused, first read
+     * first: never what a post said. Absent from an older server.
+     */
+    channel_reads: conversationTurnChannelReadsSchema.optional(),
   })
   .strict();
 

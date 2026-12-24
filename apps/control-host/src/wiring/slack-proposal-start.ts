@@ -22,6 +22,7 @@ import {
   type AgentIdentityStore,
   type AgentStore,
   type AuthorizationPolicy,
+  type ChannelReadAudience,
   createConsoleTaskProposalStart,
   createThreadSessionRouter,
   type LookAroundTargetReader,
@@ -72,6 +73,8 @@ export type SlackProposalStartDeps = {
   consoleOrigin: string | null;
   /** A look-around proposal's target, read again at each press. */
   lookAroundTargets: LookAroundTargetReader;
+  /** Who is in its channel, asked where its card tells of another. */
+  outsidersIn?: ChannelReadAudience["outsidersIn"];
   logger: StructuredLogger;
 };
 
@@ -153,6 +156,7 @@ export function slackTaskProposalStarter(
         messages: createPostgresTaskProposalMessages(db),
         connectUrl,
         logger: deps.logger,
+        outsidersIn: deps.outsidersIn,
         async lookAroundTarget(proposal) {
           const of = await lookAroundTargetOf(db, proposal);
           if (of === null) return { kind: "keep" };

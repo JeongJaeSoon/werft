@@ -1,4 +1,6 @@
 import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+import type { SurfaceAiLabel } from "@werft-ai/platform";
+import { slackChannelsReadLine } from "./slack-channels-read-line.ts";
 
 const WORDS: Readonly<
   Record<UserLocale, { agent: string; requested: (name: string) => string }>
@@ -56,6 +58,48 @@ export function slackAiLabelBlock(
  * The line for a post's text, which Slack parses: without the name, as no
  * escape stops Slack linking a bare URL in one. The block carries the name.
  */
-export function slackAiLabelMrkdwn(locale: UserLocale | undefined): string {
+function slackAiLabelMrkdwn(locale: UserLocale | undefined): string {
   return slackAiLabelText(locale);
+}
+
+/**
+ * The blocks with the AI line last, and above it the channels the answer was
+ * made from; as they are without one.
+ */
+export function withSlackAiLabel(
+  blocks: unknown[],
+  locale: UserLocale | undefined,
+  label: SurfaceAiLabel | undefined,
+): unknown[] {
+  if (label === undefined) return blocks;
+  return [
+    ...blocks,
+    ...(label.channelsRead === undefined
+      ? []
+      : [
+          {
+            type: "context",
+            elements: [
+              {
+                type: "mrkdwn",
+                text: slackChannelsReadLine(label.channelsRead, locale),
+              },
+            ],
+          },
+        ]),
+    slackAiLabelBlock(locale, label.requestedBy ?? undefined),
+  ];
+}
+
+/** The line as a post's text takes it after its own words; "" without one. */
+export function slackAiLabelSuffix(
+  locale: UserLocale | undefined,
+  label: SurfaceAiLabel | undefined,
+): string {
+  if (label === undefined) return "";
+  const read =
+    label.channelsRead === undefined
+      ? ""
+      : `${slackChannelsReadLine(label.channelsRead, locale)}\n`;
+  return `\n\n${read}${slackAiLabelMrkdwn(locale)}`;
 }

@@ -7,7 +7,7 @@ import {
   type TurnStatus,
 } from "@werft-ai/contracts";
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
-import type { ThreadOpening } from "../conversations/index.ts";
+import { dataBlock, type ThreadOpening } from "../conversations/index.ts";
 import { InstallationConfigUnavailableError } from "../limits/index.ts";
 import type { SessionService } from "../sessions/index.ts";
 import type {
@@ -15,6 +15,7 @@ import type {
   SessionLinkReservation,
 } from "../surface/ports/session-link-store.ts";
 import type { LookAroundSourceMark } from "./look-around-rules.ts";
+import type { LookAroundChannel } from "./ports/look-around-channel-store.ts";
 import type {
   LookAroundRunMark,
   OpenRoutineRun,
@@ -576,6 +577,8 @@ function stage(
     rerouted: [] as string[],
     /** What a look-around routine's places read now. */
     watched: [] as LookAroundSourceMark[] | "unreadable",
+    /** What the channels it watches came to; null while one is still read. */
+    channels: [] as LookAroundChannel[] | null,
     /** The marks of the last run that went through; null before one. */
     lastMarks: null as LookAroundRunMark[] | null,
     /** The marks each claim was told to keep, in order. */
@@ -716,6 +719,7 @@ function stage(
       if (watchedRoutine.id !== routine.id) throw new Error("not this routine");
       return world.watched;
     },
+    channels: async () => world.channels,
     sessions: {
       createSession: async (caller, input) => {
         const sessionId = world.open(caller, {} as SessionLinkRecord);
@@ -2377,6 +2381,112 @@ describe("lookAroundRunInput", () => {
         "Find what is worth a fix.",
       ].join("\n"),
     );
+  });
+});
+
+const channelRead = (
+  over: Partial<LookAroundChannel> = {},
+): LookAroundChannel => ({
+  runId: "run",
+  sourceId: "s-support",
+  channelId: "C0SUPPORT",
+  name: "support",
+  state: "read",
+  reason: null,
+  attempt: 1,
+  turnId: null,
+  posts: 12,
+  findings: [{ text: "The login page fails.", posts: ["1766000000.000100"] }],
+  createdAt: DUE,
+  changedAt: DUE,
+  ...over,
+});
+const CHANNEL_SOURCE = {
+  id: "s-support",
+  kind: "channel",
+  channelId: "C0SUPPORT",
+} as const;
+
+describe("runRoutinePass, a look-around routine that watches a channel", () => {
+  const watching = (sources: RoutineRecord["sources"]) =>
+    stage({ routine: { kind: "look_around", sources } });
+
+  test("[보안] its session waits until the channel was read, and is given what was found with its posts' links, as material", async () => {
+    const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
+    world.watched = marked("abc");
+    world.channels = null;
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    expect(world.created).toEqual([]);
+    world.channels = [channelRead()];
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    const message = world.created[0]?.[1].body.message ?? "";
+    expect(message).toContain("#support");
+    expect(message).toContain(
+      dataBlock(
+        "The login page fails. (ts 1766000000.000100: https://slack.com/archives/C0SUPPORT/p1766000000000100)",
+      ),
+    );
+  });
+
+  test("[보안] its session is closed to guests once it watches a channel other than its own, read or skipped, and not for its own alone", async () => {
+    const closed = async (channels: LookAroundChannel[]) => {
+      const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
+      world.watched = marked("abc");
+      world.channels = channels;
+      await pass();
+      return world.created[0]?.[1].closedToGuests;
+    };
+    const own = channelRead({ channelId: "C0OPS" });
+    expect(await closed([])).toBeUndefined();
+    expect(await closed([own])).toBeUndefined();
+    expect(await closed([own, channelRead()])).toBe(true);
+    expect(
+      await closed([channelRead({ state: "skipped", findings: [] })]),
+    ).toBe(true);
+  });
+
+  test("a channel skipped is named with why, and keeps the rest from nothing", async () => {
+    const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
+    world.watched = marked("abc");
+    world.channels = [
+      channelRead({
+        state: "skipped",
+        reason: "external_shared",
+        name: null,
+        findings: [],
+      }),
+    ];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.created[0]?.[1].body.message).toContain(
+      "the Slack channel C0SUPPORT, not read this time: another organization shares it",
+    );
+  });
+
+  test("with channels alone to look at: one that found nothing ends with no session, and one that read none fails as unreadable", async () => {
+    const quiet = watching([CHANNEL_SOURCE]);
+    quiet.world.watched = [];
+    quiet.world.channels = [channelRead({ findings: [] })];
+    expect(await quiet.pass()).toEqual({ ...NOTHING, opened: 1, ended: 1 });
+    expect(quiet.world.runs).toMatchObject([{ state: "ended", reason: null }]);
+    expect(quiet.world.created).toEqual([]);
+
+    const shut = watching([CHANNEL_SOURCE]);
+    shut.world.watched = [];
+    shut.world.channels = [
+      channelRead({ state: "skipped", reason: "channel_off", findings: [] }),
+    ];
+    expect(await shut.pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(shut.world.runs).toMatchObject([
+      { state: "failed", reason: "source_unreadable" },
+    ]);
+    expect(shut.world.created).toEqual([]);
+  });
+
+  test("with channels alone to look at, one that found something opens its session", async () => {
+    const { world, pass } = watching([CHANNEL_SOURCE]);
+    world.watched = [];
+    world.channels = [channelRead()];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
   });
 });
 

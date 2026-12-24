@@ -15,6 +15,7 @@ import {
   createPostgresSlackPeopleKindStore,
   createPostgresSlackSourceMarkStore,
   createPostgresTaskProposalStore,
+  createPostgresUnjoinedBindings,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -25,6 +26,7 @@ import {
 import {
   type AgentIdentityStore,
   type ChannelMemberStore,
+  type ChannelReadAudience,
   type ChannelSharingReadable,
   type ConversationThreadReader,
   createSurfaceBindingService,
@@ -368,6 +370,7 @@ export interface SlackServicesStageDeps {
   sourceMarks: Param<typeof createSlackEventsService>["sourceMarks"];
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
   people: Param<typeof createSlackEventsService>["people"];
+  searchPasses: Param<typeof createSlackEventsService>["searchPasses"];
   eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
@@ -418,6 +421,7 @@ export function wireSlackBindings(
   return createSurfaceBindingService({
     ...deps,
     introductions: createPostgresChannelIntroductionStore(db),
+    unjoined: createPostgresUnjoinedBindings(db),
     logger,
   });
 }
@@ -495,6 +499,7 @@ export function wireSlackServices(
     sourceMarks: deps.sourceMarks,
     mirrorEchoes: deps.mirrorEchoes,
     people: deps.people,
+    searchPasses: deps.searchPasses,
     apps: appStore,
     identities: deps.identities,
     installs: deps.installs,
@@ -556,6 +561,7 @@ export interface SlackInteractionsStageDeps {
   lookAroundTargets: Parameters<
     typeof slackTaskProposalStarter
   >[0]["lookAroundTargets"];
+  outsidersIn?: ChannelReadAudience["outsidersIn"];
   logger: StructuredLogger;
   /** What a press of [Block] on the Docker notice saves the agent through. */
   agentSettings: Parameters<typeof slackDockerBlocker>[0]["agentSettings"];

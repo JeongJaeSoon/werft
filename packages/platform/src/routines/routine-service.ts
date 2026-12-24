@@ -7,12 +7,15 @@ import type {
   PreviewRoutineRequest,
   Routine,
   RoutineAllowed,
+  RoutineChannelRefusal,
   RoutineCounts,
   RoutineDetail,
   RoutineReceiptResponse,
   RoutineSchedule,
   RoutineScheduleInput,
   RoutineTimeZone,
+  SetRoutineChannelsRequest,
+  SetRoutineChannelsResponse,
 } from "@werft-ai/contracts";
 import {
   normalizeSessionTitle,
@@ -21,6 +24,7 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  conversationViewerFor,
   NOT_FOUND,
   requirePermitted,
   SessionServiceError,
@@ -30,13 +34,18 @@ import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace
 import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { viewerFor } from "../sessions/index.ts";
-import type { ChannelSharingNow } from "../surface/index.ts";
+import type { ChannelSharingNow, WatchedChannel } from "../surface/index.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type {
   SurfaceBindingLookup,
   SurfaceBindingRecord,
 } from "../surface/ports/surface-binding-store.ts";
-import type { RoutineRecord, RoutineStore } from "./ports/routine-store.ts";
+import { watchedChannels } from "./look-around-channels.ts";
+import type {
+  RoutineRecord,
+  RoutineRunRead,
+  RoutineStore,
+} from "./ports/routine-store.ts";
 import {
   nextRunAt,
   readRoutineSchedule,
@@ -103,6 +112,8 @@ const sourceView = (
       return { id: source.id, kind: source.kind, server_id: source.serverId };
     case "past_tasks":
       return { id: source.id, kind: source.kind };
+    case "channel":
+      return { id: source.id, kind: source.kind, channel_id: source.channelId };
   }
 };
 
@@ -123,8 +134,33 @@ export type RoutineThreadFinder = {
   >;
 };
 
-/** `readable`: the caller may read the agent; a start-only caller gets no instructions or places. */
-function routineView(routine: RoutineRecord, readable: boolean): Routine {
+/** A run over before a channel was read left it unread. */
+const runChannels = ({
+  state,
+  channels,
+}: Pick<RoutineRunRead, "state" | "channels">): NonNullable<
+  RoutineDetail["runs"][number]["channels"]
+> =>
+  channels.map((channel) => ({
+    channel_id: channel.channelId,
+    name: channel.name,
+    posts: channel.posts,
+    ...(channel.state === "read"
+      ? { state: channel.state, reason: null }
+      : channel.state === "skipped" || state !== "open"
+        ? { state: "skipped", reason: channel.reason ?? "unavailable" }
+        : { state: "waiting", reason: null }),
+  }));
+
+/**
+ * `readable`: the caller may read the agent; a start-only caller gets no
+ * instructions or places. `guest`: a Slack guest, who is not told of the
+ * channels among its places.
+ */
+function routineView(
+  routine: RoutineRecord,
+  { readable, guest }: { readable: boolean; guest: boolean },
+): Routine {
   if (routine.state === "deleted") throw NOT_FOUND();
   return {
     id: routine.id,
@@ -139,7 +175,9 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
     kind: routine.kind,
     sources:
       readable && routine.sources !== null
-        ? routine.sources.map(sourceView)
+        ? routine.sources
+            .filter((source) => !guest || source.kind !== "channel")
+            .map(sourceView)
         : null,
     state: routine.state,
     paused_reason: routine.pausedReason,
@@ -180,6 +218,11 @@ export function createRoutineService(deps: {
   >;
   /** Asked for a look-around routine alone. */
   sharingOf: ChannelSharingNow;
+  /** Gets the agent into a channel to watch; else why it is not taken. */
+  watchChannel(
+    caller: Caller,
+    channel: WatchedChannel,
+  ): Promise<RoutineChannelRefusal | null>;
   now?: () => number;
 }) {
   const { authorization, store, bindings, github, workspaceMcp } = deps;
@@ -196,7 +239,14 @@ export function createRoutineService(deps: {
       kind: "agent",
       id: agentId,
     });
-    return (routine: RoutineRecord) => routineView(routine, readable);
+    const viewer = await conversationViewerFor(authorization, caller, [
+      agentId,
+    ]);
+    const guest = viewer.guest !== undefined;
+    return Object.assign(
+      (routine: RoutineRecord) => routineView(routine, { readable, guest }),
+      { guest },
+    );
   };
 
   /**
@@ -250,10 +300,13 @@ export function createRoutineService(deps: {
     };
     return async (routine: RoutineRecord): Promise<RoutineAllowed> => {
       const owner = manager || madeBy(caller, routine);
+      const channels =
+        routine.kind === "look_around" ? { set_channels: manager } : {};
       if (routine.state === "ended") {
-        return { pause: false, resume: false, delete: owner };
+        return { pause: false, resume: false, delete: owner, ...channels };
       }
       return {
+        ...channels,
         pause: owner || (await startableIn(routine)) !== null,
         resume: resumer || (await makerMayResume(routine)),
         delete: owner,
@@ -725,6 +778,7 @@ export function createRoutineService(deps: {
           paused_for_input: run.pausedForInput,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
           proposals: lookAround ? run.proposals : null,
+          ...(view.guest ? {} : { channels: runChannels(run) }),
           github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,
@@ -777,6 +831,58 @@ export function createRoutineService(deps: {
         nextRunAt: next,
         makerChecked,
       });
+    },
+
+    /**
+     * The public channels a look-around routine's runs read, whole. Each new
+     * one is judged and the agent gets into it first; one that is not taken
+     * is told of and left out, the others saved. One already watched stays
+     * whatever became of it: a run skips it and says why.
+     */
+    async setChannels(
+      caller: Caller,
+      routineId: string,
+      { channel_ids: asked }: SetRoutineChannelsRequest,
+    ): Promise<SetRoutineChannelsResponse> {
+      const routine = await liveRoutine(caller, routineId);
+      await unlessUnseen(caller, routine.agentId, () =>
+        requirePermitted(authorization, caller, "routine.manage", {
+          kind: "agent",
+          id: routine.agentId,
+        }),
+      );
+      if (routine.kind !== "look_around") {
+        throw badRequest(
+          "sources_not_look_around",
+          "Only a look-around routine watches places",
+        );
+      }
+      const watched = new Set(
+        watchedChannels(routine.sources).map((source) => source.channelId),
+      );
+      const refused: SetRoutineChannelsResponse["refused"] = [];
+      for (const channelId of new Set(asked)) {
+        if (watched.has(channelId)) continue;
+        const reason = await deps.watchChannel(caller, {
+          agentId: routine.agentId,
+          installationId: routine.installationId,
+          channelId,
+        });
+        if (reason !== null) refused.push({ channel_id: channelId, reason });
+      }
+      const set = await store.setChannelsAudited(
+        caller.ownerId,
+        routine.id,
+        asked.filter((id) => !refused.some((one) => one.channel_id === id)),
+        audit(caller),
+      );
+      if (set === null) throw NOT_FOUND();
+      const view = await viewFor(caller, routine.agentId);
+      return {
+        routine: view(set.routine),
+        receipt_id: set.receiptId,
+        refused,
+      };
     },
 
     async remove(

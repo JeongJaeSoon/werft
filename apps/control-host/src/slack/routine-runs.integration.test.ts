@@ -446,6 +446,7 @@ async function pass() {
     secretKey: key,
     catalog,
     outbox: createPostgresSlackOutboxStore(db),
+    claimMs: 60_000,
     slackApiUrl: slack.url,
   })({ limit: 10, deadline: Date.now() + 30_000 });
 }

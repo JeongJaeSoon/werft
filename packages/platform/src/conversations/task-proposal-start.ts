@@ -27,6 +27,7 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
+import type { ChannelReadAudience } from "./channel-read-gate.ts";
 import {
   type AgentRepositoriesOf,
   type ConversationTaskStore,
@@ -115,6 +116,10 @@ function placeLine(place: RepositoryReadLocation): string {
 /** What the task's first turn says before the proposal's draft. */
 export const PROPOSED_TASK_LINE =
   "Your task, as a conversation proposed it and a person started it:";
+
+/** When a task asked only what its proposal's card says is done. */
+export const CARD_DONE_WHEN =
+  "What was offered above is done, and its result is told in the thread.";
 
 /**
  * The proposal's goal and when it is done, then its starter's words. When it
@@ -311,6 +316,8 @@ export async function startTaskProposal(
       press: TaskProposalPress,
       ts: string,
     ): Promise<string | null>;
+    /** As `ChannelReadAudience` has it; without it that is never known. */
+    outsidersIn?: ChannelReadAudience["outsidersIn"] | undefined;
     /** The proposal's post, set once its task's session opened. */
     messages: Pick<TaskProposalMessages, "closeStarted">;
     /** The web page where a person links their Slack account. */
@@ -411,6 +418,14 @@ export async function startTaskProposal(
     return not("refused", reason);
   };
   if (judged.status === "refused") return refused(judged.reason);
+  // Its card tells of channels a guest may not be in. One whose kind is not
+  // known is held as a guest is.
+  if (
+    lookAround?.closedToGuests &&
+    judged.subject.surface.slack_user_kind !== "member"
+  ) {
+    return heldBack({ message: "proposalMembersOnly" }, "members_only");
+  }
   const spawn: AuthorizationRequest = {
     action: "task.spawn",
     subject: judged.subject,
@@ -466,8 +481,21 @@ export async function startTaskProposal(
   if (sources === "overflow") {
     return heldBack({ message: "proposalTooMuchText" }, "not_startable");
   }
+  // Its thread is told what its task was asked. Where a guest may read along,
+  // that is no more of other channels than its card shows already.
+  const draft =
+    lookAround?.closedToGuests &&
+    (await deps.outsidersIn?.({
+      workspaceId: proposal.workspaceId,
+      agentId: proposal.agentId,
+      installationId: thread.installationId,
+      teamId: thread.teamId,
+      channelId: thread.channelId,
+    })) !== "absent"
+      ? { ...proposal.draft, goal: proposal.offered, doneWhen: CARD_DONE_WHEN }
+      : proposal.draft;
   const message = withReadPlaces(
-    draftMessage(proposal.draft, carried, () =>
+    draftMessage(draft, carried, () =>
       deps.logger.info("Task proposal's done-when left out: too long", ids),
     ),
     proposal.repositoryReads,
@@ -657,6 +685,7 @@ export async function startTaskProposal(
             ),
           }),
       shareScope: proposal.shareScope ?? undefined,
+      ...(lookAround?.closedToGuests && { closedToGuests: true }),
       parent: { conversationId: proposal.conversationId },
       origin: messageOrigin(source, {
         topic: {
@@ -678,7 +707,7 @@ export async function startTaskProposal(
         },
         sources,
       }),
-      task: taskTerms(message, proposal.draft),
+      task: taskTerms(message, draft),
     };
     let opened: Awaited<ReturnType<typeof openThreadTask>>;
     try {

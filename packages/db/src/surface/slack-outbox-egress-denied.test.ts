@@ -9,6 +9,7 @@ import * as schema from "../schema.ts";
 import { sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
+import { readByMembersOnly } from "./session-slack-place.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // The line a thread's answer carries naming the addresses the egress refused
@@ -348,16 +349,25 @@ test("a turn's answer names the addresses the egress refused in that turn, each 
 
 test("the addresses are withheld where someone outside the company may read the thread", async () => {
   const rows = await createPostgresSlackOutboxStore(db).unansweredTurns(100);
-  const withheld = Object.fromEntries(
-    Object.keys(PLACES).map((name) => [
-      name,
-      rows.find((row) => row.sessionId === sessionOf.get(name))
-        ?.egressWithheld === true,
-    ]),
-  );
+  const withheld: Record<string, boolean> = {};
+  const forGood: string[] = [];
+  for (const name of Object.keys(PLACES)) {
+    const row = rows.find((one) => one.sessionId === sessionOf.get(name));
+    if (row === undefined) throw new Error(`no turn of ${name}`);
+    if (row.egressWithheld === true) forGood.push(name);
+    withheld[name] =
+      row.egressWithheld === true || !(await readByMembersOnly(db, row));
+  }
   expect(withheld).toEqual(
     Object.fromEntries(
       Object.entries(PLACES).map(([name, place]) => [name, place.withheld]),
     ),
   );
+  expect(forGood).toEqual([
+    "an externally shared channel",
+    "a channel of unknown kind",
+    "a channel with no binding",
+    "a guest's turn",
+    "another organization's turn",
+  ]);
 });

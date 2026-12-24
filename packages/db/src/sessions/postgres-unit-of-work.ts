@@ -601,6 +601,7 @@ export function createPostgresSessionUnitOfWork(
           input.captureGitHubPolicyStart === true
             ? await captureGitHubPolicyStart(tx, input.agentReleaseId)
             : null;
+        const model = input.model ?? null;
         await tx.insert(sessions).values({
           id: sessionId,
           ownerId: scope.principal,
@@ -614,15 +615,12 @@ export function createPostgresSessionUnitOfWork(
           titleSource: input.titleSource ?? "derived",
           channel: input.channel ?? null,
           parentConversationId: input.parentConversationId ?? null,
-          model: input.model ?? null,
+          model,
           unmetered: input.unmetered ?? false,
           agentReleaseId: input.agentReleaseId,
           preview: input.preview === true,
-          ...((await newSessionPin(
-            tx,
-            input.agentReleaseId,
-            input.model ?? null,
-          )) ?? {}),
+          closedToGuests: input.closedToGuests === true,
+          ...((await newSessionPin(tx, input.agentReleaseId, model)) ?? {}),
           permissionWaitOverride: input.permissionWait ?? null,
           workspaceId: actor?.workspaceId ?? null,
           createdByUserId: actor?.userId ?? null,

@@ -80,6 +80,12 @@ Agent admins manage Slack apps and channel bindings on the agent detail's Slack 
 - **Channel archive, rename, and delete**: Archiving or renaming updates channel state and name only. Deleting a channel marks its binding `gone` and clears home status, approval, and channel summary. Uninstalling the app in Slack (`app_uninstalled`, `tokens_revoked`) revokes the installation and active identity.
 - **Reactions, web DM mirroring, and deleted messages**: Agent apps use `reactions:write` (adds one 👀 on messages the agent answers) and `im:write` (mirrors web one-to-one messages into Slack DM as `Name (Web console)`). Turns initiated by a deleted Slack message are redacted as "Deleted in Slack" in the web console and API.
 
+## Channel reading [#channel-reading]
+
+Called in a short chat, an agent can read [messages in other channels](/integrations/slack-use#other-channels) it is in and answer from them. A workspace admin sets how many days back it first reads (7 by default, 90 at most) and how many messages it reads at a time (50 by default, 100 at most) in **Slack channel reading** under **Settings > Connections & tools > App integrations > Slack**. When it needs more, it goes on to earlier ones.
+
+For what is kept of the messages, see [Data handling and storage](/integrations/slack-data).
+
 ## Approvals and answers
 
 When a session started from a Slack thread waits on tool permission or a question, Werft posts a card in that thread mentioning the requester with a web link and expiry time.

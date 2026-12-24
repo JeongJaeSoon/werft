@@ -770,6 +770,82 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     });
   });
 
+  describe("the other channels a turn read", () => {
+    async function opened(channelReads: unknown) {
+      serve([turn(1)], detail(1, { channel_reads: channelReads }));
+      const user = await setupUser();
+      await user.click(
+        await within(await table()).findByRole("button", {
+          name: /대화 턴 자세히 보기/,
+        }),
+      );
+      const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+      await within(dialog).findByText("배포 절차를 물어 답함");
+      return dialog;
+    }
+    const read = {
+      channel: { id: "C1", name: "고객문의" },
+      method: "history",
+      since: "2026-11-18T10:00:00.000Z",
+      until: "2026-11-25T10:00:00.000Z",
+      posts: 12,
+      refused: null,
+      read_at: "2026-11-25T10:00:00.000Z",
+    };
+    const none = { since: null, until: null, posts: 0 };
+
+    test("each as one line, with how many posts or why it was not read, and how many are not shown", async () => {
+      const dialog = await opened({
+        items: [
+          read,
+          { ...read, ...none, method: "search", posts: 3 },
+          { ...read, ...none, channel: null, refused: "private_elsewhere" },
+          {
+            ...read,
+            ...none,
+            channel: { id: "C2", name: null },
+            refused: "a_later_reason",
+          },
+        ],
+        hidden: 2,
+      });
+      const section = within(dialog)
+        .getByRole("heading", { name: "읽은 채널" })
+        .closest("section") as HTMLElement;
+      const lines = within(section)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent ?? "");
+      // The days it read, from and to, then the count.
+      expect(lines[0]).toMatch(/^#고객문의 · .+ – .+ · 글 12개$/);
+      expect(lines.slice(1)).toEqual([
+        "#고객문의 · 검색 · 글 3개",
+        "이름을 밝히지 않은 채널 · 채널에서는 다른 비공개 채널을 읽지 않음",
+        "#C2 · Slack에서 읽지 못함",
+      ]);
+      expect(section.textContent).toContain(
+        "볼 수 없는 채널을 읽은 기록이 2건 더 있습니다",
+      );
+    });
+
+    test("with none hidden, the ones read alone", async () => {
+      const dialog = await opened({ items: [read], hidden: 0 });
+      expect(dialog.textContent).toContain("#고객문의");
+      expect(dialog.textContent).not.toContain("볼 수 없는 채널을 읽은 기록");
+    });
+
+    test("with every one hidden, how many", async () => {
+      const dialog = await opened({ items: [], hidden: 1 });
+      expect(dialog.textContent).toContain(
+        "볼 수 없는 채널을 읽은 기록이 1건 더 있습니다",
+      );
+    });
+
+    test("a turn that read none, and an older server's, show no section", async () => {
+      const dialog = await opened({ items: [], hidden: 0 });
+      expect(dialog.textContent).not.toContain("읽은 채널");
+    });
+  });
+
   test("a listed turn an older server withholds when opened says whose it is and shows no text", async () => {
     serve(
       [turn(1, { place: "dm" })],
