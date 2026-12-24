@@ -288,7 +288,7 @@ try {
   say("");
   const { rows: exact } = await run(
     `SELECT count(*)::text AS n FROM model_calls c WHERE workspace_id = $1
-       AND ended_at >= ${today} - interval '29 days' AND ended_at < $2
+       AND ended_at >= ${today} - interval '29 days' AND ended_at < GREATEST($2::timestamptz, ${today})
        AND COALESCE(session_id, conversation_id) = ANY($3)`,
     [workspaceId, seeded.until.toISOString(), [...first.seen]],
   );
