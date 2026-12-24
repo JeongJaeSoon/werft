@@ -1893,6 +1893,7 @@
     },
     "/v1/api-keys?limit=100": {"status":200,"json":{"items":[],"next_cursor":null}},
     "/v1/linked-accounts": {"status":200,"json":{"items":[]}},
+    "/v1/linked-accounts/mcp-servers": {"status":200,"json":{"items":[]}},
     "/v1/installation/settings/connections": {
       "status": 200,
       "json": {
