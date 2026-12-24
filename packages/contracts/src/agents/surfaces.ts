@@ -95,7 +95,7 @@ export const m1JudgmentsPerHourSchema = z
 export const CONVERSATION_ROLLOUT_VALUES = ["off", "shadow", "on"] as const;
 export const conversationRolloutSchema = z.enum(CONVERSATION_ROLLOUT_VALUES);
 /**
- * What the console and the operator command may set. `on` is taken from
+ * What the console may set. `on` is taken from
  * `shadow` alone (`rollout_on_requires_shadow`).
  */
 export const SETTABLE_CONVERSATION_ROLLOUT_VALUES = [

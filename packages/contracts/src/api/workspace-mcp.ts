@@ -472,7 +472,6 @@ export const personalMcpConnectionSchema = z
   .object({
     server_id: workspaceMcpServerIdSchema,
     name: mcpServerIdSchema,
-    url: z.string(),
     /** The kinds of sign-in the server takes; the person picks one. */
     accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema),
     connection: z

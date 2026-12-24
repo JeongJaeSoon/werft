@@ -38,7 +38,7 @@ import {
 
 const TEAM = "T0SHADOW";
 
-describe("M1 shadow records over the real policy (a1/S3)", () => {
+describe("M1 shadow records over the real policy", () => {
   let pool: PGlite;
   let db: schema.Database;
   let review: ReturnType<typeof createJudgmentReviewService>;

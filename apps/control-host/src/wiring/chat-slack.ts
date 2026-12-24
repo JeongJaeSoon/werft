@@ -61,7 +61,6 @@ export {
   PROPOSAL_NOTICES,
   type RoutinePauser,
   type RoutinePress,
-  readChannelMemberPages,
   readIntroductionChannel,
   readOwnReply,
   SLACK_API_URL,

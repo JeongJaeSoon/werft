@@ -79,7 +79,7 @@ function card(tag: string, model = "claude-sonnet-5") {
   });
 }
 
-integration("a card save releases (Z1) on PostgreSQL", () => {
+integration("a card save releases on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;

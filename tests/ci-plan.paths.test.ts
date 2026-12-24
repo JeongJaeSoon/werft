@@ -116,6 +116,7 @@ const ROWS: [path: string, accepted: string][] = [
   ["scripts/k8s-api.sh", "publish"],
   ["scripts/lib/seed-credentials.sh", "publish"],
   ["scripts/image-prune.sh", "publish"],
+  ["scripts/server-commands.txt", "publish"],
   ["scripts/fetch-pinned.ts", "helm publish"],
   ["package.json", "ci_core site helm ui_pack compose_scenes web otel publish"],
   [

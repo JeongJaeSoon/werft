@@ -41,10 +41,10 @@ function initialisersOf(source: ts.SourceFile, name: string) {
   return callees;
 }
 
-// The console's [Start] is only D5's press when the route is given the
+// The console and Slack share start rules only if the route uses the
 // starter built over the Slack press; a route left out answers 404 and one
 // given anything else starts tasks on its own terms.
-test("the console's [Start] route is given the D5 starter's console press", () => {
+test("the console's [Start] route is given the Slack starter's console press", () => {
   const server = parse(new URL("./server.ts", import.meta.url));
   const stage = parse(new URL("../wiring/slack-api.ts", import.meta.url));
   expect(callsOf(server, "slackPresses.proposalStartRoutes")).toEqual([

@@ -378,8 +378,10 @@ integration("settings document import and export", () => {
           ? ["billing"]
           : [];
       expect(Object.keys(row.result as object).sort()).toEqual(
-        [...unbilled, ...(fields[row.operation] ?? [])].sort(),
+        [...unbilled, "by", ...(fields[row.operation] ?? [])].sort(),
       );
+      // Run on the server: it names no person.
+      expect(row.result).toMatchObject({ by: "operator_cli" });
     }
     // The destination of each connection, its host:port with the scheme's
     // port filled in.
@@ -399,6 +401,7 @@ integration("settings document import and export", () => {
         endpoint: "https://api.anthropic.invalid",
         host_port: "api.anthropic.invalid:443",
         credential_source: "stored",
+        by: "operator_cli",
       },
       {
         connection_id: "main",
@@ -407,6 +410,7 @@ integration("settings document import and export", () => {
         host_port: "10.0.0.5:4000",
         credential_source: "stored",
         billing: "none",
+        by: "operator_cli",
       },
     ]);
     // The names are the rows' own, not just present.

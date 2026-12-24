@@ -27,6 +27,7 @@ import * as schema from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresMentionTurnRetries } from "../surface/mention-turn-retries.ts";
 import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
+import { issueTurnPermit } from "../testing/turn-permit.ts";
 import { createPostgresConversationCalls } from "./conversation-call-store.ts";
 import {
   countedTries,
@@ -71,18 +72,14 @@ async function tryOf(inputId: ConversationInputId, attempt: number) {
   const turnId = conversationTurnIdSchema.parse(randomUUID());
   const plain = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomUUID()}`;
   const tokenHash = hashConversationCallToken(plain);
-  const issued = await createPostgresConversationCalls(
-    db,
-  ).issueTurnPermitAtomic({
+  const issued = await issueTurnPermit(db, {
     turnId,
     tokenHash,
     workspaceId: base.scope.workspace_id,
     agentId: base.scope.agent_id,
     conversationId: base.scope.conversation_id,
     topicId: base.scope.topic_id,
-    requester: { kind: "operator", id: "ops@host" },
     releaseId: null,
-    root: { kind: "key", keyKind: "operator", createdByUserId: null },
     connectionId,
     path: "/v1/messages",
     ...LIMITS,

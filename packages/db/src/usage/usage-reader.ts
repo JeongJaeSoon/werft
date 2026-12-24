@@ -959,7 +959,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
     async usageOutcomes(filter, period) {
       const { since, until } = periodBounds(period);
       // Outcomes are counted per session before the join, so a session's
-      // cost adds once however many pull requests it opened (§10).
+      // cost adds once however many pull requests it opened.
       const rows = await executeWithoutJit<OutcomeRow>(
         db,
         sql`

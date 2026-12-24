@@ -71,10 +71,7 @@ describe("startTelemetryIngest", () => {
       new Date(),
     );
     const answers: number[] = [];
-    for (const conversationRuntime of [
-      { tokens: [bearer], socketPath: "/run/turns.sock" },
-      null,
-    ]) {
+    for (const conversationRuntime of [{ tokens: [bearer] }, null]) {
       const { listener: started, records } = start(parseTracingSettings(ON), {
         conversationRuntime,
       });

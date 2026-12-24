@@ -15,7 +15,6 @@ import {
   channelSessionPlaces,
   lockChannelSessions,
   moveChannelSessionScope,
-  readChannelScopePlan,
 } from "./surface/channel-scope.ts";
 import { createPostgresSessionLinkStore } from "./surface/session-links.ts";
 import { createPostgresSurfaceBindingStore } from "./surface/surface-bindings.ts";
@@ -24,9 +23,8 @@ import { makeFixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 /**
- * Sessions from private channels made before private_channel
- * existed are moved by the operator command, through the same store call a
- * conversion event makes.
+ * Sessions of a channel follow its kind, through the store call a conversion
+ * event and the scheduled check make.
  */
 integration(
   "private channel sessions move to private_channel on PostgreSQL",
@@ -46,7 +44,7 @@ integration(
       await database?.drop();
     }, 60_000);
 
-    test("plan writes nothing; apply moves the three private ones, keeps private and public ones, and runs again to the same end", async () => {
+    test("a private channel's three sessions move, private and public ones stay, and a second run ends the same", async () => {
       const workspaceId = randomUUID();
       const installationId = randomUUID();
       const creator = randomUUID();
@@ -192,7 +190,7 @@ integration(
         agentIds: [agentId],
       };
 
-      const places = await channelSessionPlaces(db, { agentId });
+      const places = await channelSessionPlaces(db);
       expect(places.map((place) => place.channelId).sort()).toEqual([
         "C1",
         "G1",
@@ -205,22 +203,6 @@ integration(
       expect(await visible(agentKey)).toEqual(
         [open, revoked, stillPublic, publicOne].sort(),
       );
-
-      const before = await totals();
-      for (const place of places) {
-        const { plan } = await readChannelScopePlan(
-          db,
-          place,
-          kindOf(place.channelId),
-        );
-        if (place.channelId === "G1") {
-          expect(plan.moves.map((move) => move.sessionId).sort()).toEqual(
-            [open, revoked, shared].sort(),
-          );
-          expect(plan.keptPrivate).toEqual([narrowed]);
-        }
-      }
-      expect(await totals()).toEqual(before);
 
       const store = createPostgresSurfaceBindingStore(db);
       const apply = async () => {
@@ -448,7 +430,7 @@ integration(
       // the binding is waited for, not deadlocked.
       const g3Binding = await binding("public_channel", "G3");
       const orphan = await session(g3Binding, "G3");
-      const g3Place = (await channelSessionPlaces(db, { agentId })).find(
+      const g3Place = (await channelSessionPlaces(db)).find(
         (place) => place.channelId === "G3",
       );
       if (g3Place === undefined) throw new Error("no G3 place");
@@ -535,7 +517,7 @@ integration(
       // it, then reads the binding it left.
       const c2Binding = await binding("public_channel", "C2");
       await session(c2Binding, "C2");
-      const c2Place = (await channelSessionPlaces(db, { agentId })).find(
+      const c2Place = (await channelSessionPlaces(db)).find(
         (place) => place.channelId === "C2",
       );
       if (c2Place === undefined) throw new Error("no C2 place");
