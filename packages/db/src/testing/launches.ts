@@ -12,14 +12,18 @@ import {
   type ReserveLaunchInput,
   type SchedulerDemand,
 } from "@werft-ai/platform";
-
+import { eq } from "drizzle-orm";
 import { fromDbNow } from "../db-clock.ts";
 import {
   createPostgresSchedulerStore,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
-import { launchPlans, workerLaunches } from "../schema.ts";
+import { launchPlans, sessions, workerLaunches } from "../schema.ts";
+import {
+  restoreExecutionAtomic,
+  revokeExecutionAtomic,
+} from "../sessions/execution-revocation.ts";
 
 export type TestLaunch = {
   executionId: string;
@@ -155,4 +159,24 @@ export function confirmExecutionGone(
     executionId,
     now,
   });
+}
+
+/**
+ * Leaves a session `stopped` and open to a resume: its execution is revoked,
+ * seen gone, and the revocation lifted.
+ */
+export async function stopSession(
+  db: Database,
+  sessionId: string,
+): Promise<void> {
+  const [bound] = await db
+    .select({ executionId: sessions.executionId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  const stop = { sessionId, reason: "stopped by a test", now: new Date() };
+  const revoked = await revokeExecutionAtomic(db, stop);
+  if (revoked.outcome !== "revoked") throw new Error(revoked.outcome);
+  if (bound?.executionId) await confirmExecutionGone(db, bound.executionId);
+  const restored = await restoreExecutionAtomic(db, stop);
+  if (restored.outcome !== "restored") throw new Error(restored.outcome);
 }

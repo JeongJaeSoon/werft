@@ -396,6 +396,9 @@ export async function a2Statements(
     .set({ admissionState: "closed" })
     .where(eq(sessions.id, finished));
   await path("outbox.closeFinishedLinks", () => outbox.closeFinishedLinks(10));
+  await path("outbox.closeFinishedLinks.endedByPerson", () =>
+    outbox.closeFinishedLinks(10, "ended_by_person"),
+  );
   await path("outbox.unpostedInstructions", () =>
     outbox.unpostedInstructions(10),
   );
@@ -1041,7 +1044,11 @@ export async function a2Statements(
   });
   if (
     JSON.stringify(closedWork) !==
-      JSON.stringify({ admission: "closing", closeReceiptId: closeReceipt }) ||
+      JSON.stringify({
+        state: "settling",
+        endReceiptId: closeReceipt,
+        endedByPerson: false,
+      }) ||
     (await replies.closedWork(working)) !== null
   ) {
     throw new Error("the closed work read another session");

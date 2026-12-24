@@ -15,6 +15,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions, turns } from "../schema.ts";
 import { stopRequesterTurns } from "../sessions/departed-turns.ts";
+import { stopOnDeletedSource } from "../sessions/source-deletion.ts";
 import {
   deliverTurn,
   finishTurn,
@@ -207,6 +208,65 @@ test("a pause whose worker went away under the turn says so, in place of the tur
   const next = await claimLaunch(db, gateway, sessionId);
   expect(await deliverTurn(gateway, next.worker)).toBe("2");
 });
+
+const dropTranscript = () =>
+  gateway.heartbeat(worker.token, {
+    ...worker.scope,
+    attempt_state: "running",
+    transcript: { persisted_at: null, mirror_error: "batch 1 dropped" },
+  });
+const deleteSource = () =>
+  stopOnDeletedSource(db, {
+    sessionId,
+    source: {
+      workspaceId: WORKSPACE,
+      teamId: "T1",
+      channelId: "C1",
+      ts: "900.000100",
+    },
+    now: new Date(),
+  });
+
+test("a pause that failed between turns and holds the session asks for a look on the web, once, with the session's link", async () => {
+  await dropTranscript();
+  await pause();
+  await finishTurn(gateway, worker, "1");
+  await confirmExecutionGone(db, worker.executionId);
+  await confirmExecutionGone(db, worker.executionId);
+  expect(await told()).toEqual([said("outsidePauseBlocked")]);
+  const [line] = await createPostgresSlackOutboxStore(db).claim({
+    limit: 1,
+    leaseMs: 30_000,
+  });
+  expect(line?.body.opens_session).toBe(true);
+  expect(line?.sessionId).toBe(sessionId);
+});
+
+for (const [why, before] of [
+  ["whose source was deleted", deleteSource],
+  [
+    "that left the thread",
+    () =>
+      db
+        .update(schema.sessionLinks)
+        .set({ revokedAt: new Date() })
+        .where(eq(schema.sessionLinks.id, LINK)),
+  ],
+] as const) {
+  test(`a pause that failed between turns is not told to the thread of a session ${why}`, async () => {
+    await dropTranscript();
+    await pause();
+    await before();
+    await finishTurn(gateway, worker, "1");
+    await confirmExecutionGone(db, worker.executionId);
+    const [row] = await db
+      .select({ admission: sessions.admissionState })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    expect(row?.admission).toBe("recovery_required");
+    expect(await told()).toEqual([]);
+  });
+}
 
 test("a close is told once its worker is gone, however it went", async () => {
   const closed = await createPostgresSessionControl(db).closeAtomic(

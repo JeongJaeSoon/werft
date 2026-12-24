@@ -1112,7 +1112,7 @@ integration("startup failures before ready on PostgreSQL", () => {
     // The kill lands mid-startup; the fenced worker cannot release.
     await confirmExecutionGone(db, worker.executionId);
     const after = await sessionRow(session.sessionId);
-    expect(after.admissionState).toBe("stopped");
+    expect(after.admissionState).toBe("closed");
     expect(after.restoreFailureCount).toBe(0);
     expect(await systemEvents(session.sessionId, "startup_failed")).toEqual([]);
   });

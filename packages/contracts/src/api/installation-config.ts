@@ -317,7 +317,8 @@ export const INSTALLATION_CONFIG = {
   /**
    * Whether a closed session's Slack thread lets go of it once its last
    * report is in, so the thread's next mention starts a new session; off,
-   * the thread keeps the closed session. Read at each Slack pass.
+   * the thread keeps the closed session. A session a person ended lets go
+   * either way. Read at each Slack pass.
    */
   slack_close_links: {
     removedEnv: "SLACK_ROLE_CLOSE_LINKS",

@@ -198,7 +198,7 @@ integration("claim replay against the session's current binding", () => {
         slotReleased: true,
       });
       expect((await sessionRow(session.session_id)).admissionState).toBe(
-        "stopped",
+        "closed",
       );
     },
     TIMEOUT_MS,
@@ -332,7 +332,7 @@ integration("claim replay against the session's current binding", () => {
       if (replay.status !== "fulfilled") throw replay.reason;
       expect(replay.value.attempt_id).toBe(claimed.attempt_id);
       const after = await sessionRow(session.session_id);
-      expect(after.admissionState).toBe("stopping");
+      expect(after.admissionState).toBe("closed");
       expect(replay.value.lease_epoch).toBe(after.leaseEpoch - 1);
       // Terminate's epoch move fences it like any worker that was running.
       expect(

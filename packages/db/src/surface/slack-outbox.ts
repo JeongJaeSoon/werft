@@ -105,6 +105,7 @@ import {
   capacityWaitMark,
   closedReasonMark,
   cutTurnRetryOf,
+  endedByPerson,
   executionsJoined,
   expression,
   firstAnswerableTurn,
@@ -987,7 +988,7 @@ export function createPostgresSlackOutboxStore(
       return rows.length;
     },
 
-    async closeFinishedLinks(limit) {
+    async closeFinishedLinks(limit, which = "all") {
       // Owed nothing more: a muted link; one that reports turns, once no
       // turn past its mark lacks its report row (its last report is in);
       // else no turn still owes its instruction. Under the row locks, so an enqueue that
@@ -1005,6 +1006,7 @@ export function createPostgresSlackOutboxStore(
           WHERE s.admission_state = 'closed'
             AND l2.closed_at IS NULL
             AND l2.revoked_at IS NULL
+            ${which === "all" ? sql`` : sql`AND ${endedByPerson(sessionAlias("s"))}`}
             -- A muted link owes its failures still, not its answers.
             AND (CASE WHEN ${reportsTurns(sql.raw("l2"))}
               THEN NOT EXISTS (

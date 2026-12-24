@@ -157,10 +157,10 @@ async function receive(options: {
           : null,
       closedWork: async () =>
         options.closing === true
-          ? { admission: "closing" as const }
+          ? { state: "settling" as const, endReceiptId: null }
           : (options.work ?? "closed") === "open"
             ? null
-            : { admission: "closed" as const },
+            : { state: "done" as const, endReceiptId: null },
       work: async (sessionId: string) => {
         workAsked.push(sessionId);
         return options.work ?? "closed";

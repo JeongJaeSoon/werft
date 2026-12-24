@@ -413,6 +413,8 @@ export type SurfaceOutboxBody = {
   binding_id?: string;
   /** On the `failure_notice` line of a wait just armed: the wait its [Turn off] names. */
   wait_id?: WaitId;
+  /** The line ends in a link to its row's session. */
+  opens_session?: true;
   /**
    * On an `agent_admin_dm` that a repository file turned Docker on: the agent
    * its [Block] names and its link opens.
@@ -1247,9 +1249,12 @@ export interface SurfaceOutboxStore {
    * Closes, oldest first and at most `limit`, the open links of closed
    * sessions that are owed nothing more (their last report is in), revoked
    * ones aside: `completed` after the owner's close, else `abandoned`.
-   * Returns links closed.
+   * `ended_by_person`: only of those a person ended. Returns links closed.
    */
-  closeFinishedLinks(limit: number): Promise<number>;
+  closeFinishedLinks(
+    limit: number,
+    which?: "all" | "ended_by_person",
+  ): Promise<number>;
   /**
    * Linked turns past the link's mark, asked from the web or the API after
    * the link, with no `instruction` row yet; neither cancelled nor

@@ -60,7 +60,7 @@ import {
   openControl,
 } from "./control-locks.ts";
 import { logControlResult } from "./control-observability.ts";
-import { drainOf, openDrainReceipt } from "./drain.ts";
+import { drainOf, openDrainReceipt, TERMINATE } from "./drain.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { pauseAtomic } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -89,7 +89,6 @@ import {
   recordStatus,
 } from "./session-events.ts";
 
-const TERMINATE = "terminate";
 export const REVOKE_EXECUTION = "revoke_execution";
 
 export { earliestUnknownTurn } from "./control-locks.ts";

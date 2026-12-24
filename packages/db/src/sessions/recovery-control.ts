@@ -62,6 +62,7 @@ import {
   lockSessionForControl,
   openControl,
 } from "./control-locks.ts";
+import { RECOVERY_DECISION, RESUME } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionHoldParticipation } from "./input-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
@@ -78,11 +79,7 @@ import {
   RESTORE_FAILURES_CLEARED,
   RUNTIME_RETIRED_REASON,
 } from "./restore-failures.ts";
-import {
-  queuedTurnCount,
-  RESUME,
-  resumePauseFamily,
-} from "./resume-control.ts";
+import { queuedTurnCount, resumePauseFamily } from "./resume-control.ts";
 import { agentBudgetRefusesSession, agentIsDeleted } from "./runnable-gates.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
@@ -94,7 +91,6 @@ import {
   carriedTurnRefusal,
 } from "./turn-caller-limit.ts";
 
-const RECOVERY_DECISION = "recovery_decision";
 // The terminal reason of an unknown turn a start_fresh runs again as a new turn.
 export const START_FRESH_RERUN_REASON = "operator_start_fresh";
 // Control receipts a close supersedes: whichever of these is still open

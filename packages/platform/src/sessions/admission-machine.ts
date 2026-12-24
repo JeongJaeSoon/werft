@@ -65,7 +65,12 @@ export type AdmissionFacts = {
   terminate_open: boolean;
 };
 type Condition = keyof AdmissionFacts | `not ${keyof AdmissionFacts}`;
-type Told = "paused" | "pause_failed" | "ended" | "interrupted";
+type Told =
+  | "paused"
+  | "pause_failed"
+  | "pause_blocked"
+  | "ended"
+  | "interrupted";
 
 /**
  * Where a session goes, the control receipts the event writes or settles as
@@ -242,8 +247,13 @@ export const ADMISSION_MOVES: Readonly<
         ...go("recovery_required", ["pause failed"]),
       },
       {
-        when: ["gap", "not restart_asked"],
+        // The turn it cut has its own line.
+        when: ["gap", "not restart_asked", "turn_running"],
         ...go("recovery_required", ["pause failed"]),
+      },
+      {
+        when: ["gap", "not restart_asked"],
+        ...go("recovery_required", ["pause failed"], "pause_blocked"),
       },
       {
         when: ["not restore_point"],

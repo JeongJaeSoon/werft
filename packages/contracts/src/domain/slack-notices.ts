@@ -210,6 +210,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A mention in a task's thread while the task wraps up (closing): taken
   // up once it is done, said once per closing.
   taskClosingWait: "작업을 마무리하고 있어요. 끝나면 이 글에 이어서 답할게요.",
+  // A mention in the thread of work that ended by itself, where the
+  // installation keeps ended work's threads.
+  workEnded: "이 스레드의 작업은 끝났습니다. 새 스레드에서 불러 주세요",
   // A post in the thread of work that is stopped or paused (admission): no
   // turn is made of it. Said in the thread once a stop for an unmentioned
   // reply, and to whoever mentioned the agent alone when the mention does
@@ -634,6 +637,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{people} メッセージをお届けできませんでした。もう一度送ってください。",
     taskClosingWait:
       "作業をまとめています。終わったら、この投稿に続けて返信します。",
+    workEnded:
+      "このスレッドの作業は終了しました。新しいスレッドで呼んでください",
     workStopped:
       "この作業は停止しています。続けるには、私をメンションするか、Webで再開してください。",
     workPaused:
@@ -976,6 +981,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{people} Your message couldn't be delivered. Please send it again.",
     taskClosingWait:
       "I'm wrapping up the task. Once it's done, I'll reply to this message.",
+    workEnded: "The task in this thread has ended. Call me in a new thread",
     workStopped:
       "This task is stopped. To continue, mention me or resume it on the web.",
     workPaused:

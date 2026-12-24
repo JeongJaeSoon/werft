@@ -272,7 +272,7 @@ export const executionLimitsKo = {
   "limits.closeLinks.hint":
     "켜면 닫힌 세션의 Slack 스레드 연결을 마지막 보고를 보낸 뒤 닫습니다.",
   "limits.closeLinks.detail":
-    "연결이 닫힌 스레드에서 다음에 부르면 새 세션이 됩니다. 끄면 닫힌 세션의 스레드가 연결을 그대로 붙듭니다.",
+    "연결이 닫힌 스레드에서 다음에 부르면 새 세션이 됩니다. 끄면 저절로 끝난 세션의 스레드가 연결을 그대로 붙들고, 그 스레드에서 부르면 새 스레드에서 불러 달라고 답합니다. 사람이 종료한 세션의 연결은 이 설정과 상관없이 닫힙니다.",
   "limits.closeLinks.label": "끝난 세션의 스레드 연결 닫기",
   "limits.closeLinks.refused": "스레드 연결을 닫지 않습니다.",
   "limits.closeLinks.applies": "저장하면 10초 안에 적용됩니다.",
@@ -754,7 +754,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.closeLinks.hint":
       "When on, a closed session's Slack thread link closes once its last report is sent.",
     "limits.closeLinks.detail":
-      "The next mention in a thread whose link closed starts a new session. When off, a closed session's thread keeps its link.",
+      "The next mention in a thread whose link closed starts a new session. When off, the thread of a session that ended on its own keeps its link, and a mention there is told to call from a new thread. The link of a session a person ended closes whatever this says.",
     "limits.closeLinks.label": "Close the thread links of closed sessions",
     "limits.closeLinks.refused": "no thread link is closed.",
     "limits.closeLinks.applies": "A save applies within 10 seconds.",
@@ -1253,7 +1253,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.closeLinks.hint":
       "オンにすると、閉じたセッションの Slack スレッドの紐付けを最後の報告を送ったあとに閉じます。",
     "limits.closeLinks.detail":
-      "紐付けが閉じたスレッドでの次のメンションは新しいセッションになります。オフにすると、閉じたセッションのスレッドは紐付けを持ったままです。",
+      "紐付けが閉じたスレッドでの次のメンションは新しいセッションになります。オフにすると、自然に終わったセッションのスレッドは紐付けを持ったままで、そこで呼ぶと新しいスレッドで呼ぶよう案内します。人が終了したセッションの紐付けは、この設定に関係なく閉じます。",
     "limits.closeLinks.label": "閉じたセッションのスレッドの紐付けを閉じる",
     "limits.closeLinks.refused": "スレッドの紐付けを閉じません。",
     "limits.closeLinks.applies": "保存すると 10 秒以内に適用されます。",

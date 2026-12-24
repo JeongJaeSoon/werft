@@ -73,6 +73,7 @@ const SCENES: readonly (readonly LifecycleStep[])[] = [
   [...RUNS_AGAIN, "turn_unknown", "worker_gone"],
   [...RUNS_AGAIN, "turn_unknown_saved", "worker_gone"],
   [...RUNS_AGAIN, "turn_failed", "restart", "pause"],
+  [...RUNS_AGAIN, "turn_failed", "input", "input_taken", "pause"],
   [...RUNS_AGAIN, "turn_failed", "worker_released"],
 ];
 

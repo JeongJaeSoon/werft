@@ -13,7 +13,7 @@
 - "거절"이면 상태, 접수증, 알림이 모두 그대로입니다. 뒤의 낱말이 까닭입니다.
 - "일어나지 않음"은 그 상태에서 그 일이 생길 길이 없다는 뜻입니다.
 - 접수증은 그 일이 새로 쓰거나 끝맺은 control 접수증의 `<일> <상태>`입니다.
-- 알림은 세션의 Slack thread에 바깥에서 멈췄다고 알리는 것입니다. `paused`, `pause_failed`, `ended`, `interrupted` 넷입니다. 결과가 정해진 때에 나갑니다.
+- 알림은 세션의 Slack thread에 바깥에서 멈췄다고 알리는 것입니다. `paused`, `pause_failed`, `pause_blocked`, `ended`, `interrupted` 다섯입니다. 결과가 정해진 때에 나갑니다.
 
 ### 일
 
@@ -106,7 +106,8 @@
 | `turn_unknown` | | `recovery_required` | `pause failed` | |
 | `worker_claimed` | | 일어나지 않음 | | |
 | `worker_gone` | `interrupt_asked` | `recovery_required` | `pause failed` | |
-| | `gap`, `not restart_asked` | `recovery_required` | `pause failed` | |
+| | `gap`, `not restart_asked`, `turn_running` | `recovery_required` | `pause failed` | |
+| | `gap`, `not restart_asked` | `recovery_required` | `pause failed` | `pause_blocked` |
 | | `not restore_point` | `active` | `pause failed` | `pause_failed` |
 | | `uncovered` | `active` | `pause failed` | `pause_failed` |
 | | 그 밖 | `paused` | `pause succeeded` | `paused` |

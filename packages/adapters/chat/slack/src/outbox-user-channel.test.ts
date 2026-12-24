@@ -118,6 +118,25 @@ describe("an approval wait's direct message", () => {
   }
 });
 
+test("a thread's line links its session only where the line asks for it", async () => {
+  const sessionId = crypto.randomUUID();
+  const url = `https://console.example/sessions/${sessionId}`;
+  for (const opens of [true, false]) {
+    await deliver(
+      {
+        ...rowOf("failure_notice", "C0PUBLIC"),
+        sessionId,
+        body: {
+          text: "Look on the web.",
+          ...(opens ? { opens_session: true as const } : {}),
+        },
+      },
+      "https://console.example",
+    );
+    expect(fakeSlack.messages[0]?.text.includes(url)).toBe(opens);
+  }
+});
+
 // The row has no session of its own (an image from before the kind would
 // close it); the link to the session it tells of is in its body.
 describe("a line to an agent's admin", () => {

@@ -37,7 +37,7 @@ export {
   keptWithoutClaim,
   setAsideReclaimable,
 } from "./dormant.ts";
-export { CLOSE, openDrainReceipt } from "./drain.ts";
+export { CLOSE, openDrainReceipt, TERMINATE } from "./drain.ts";
 export { placedFor } from "./egress-bundle-match.ts";
 export { createPostgresEgressForwardRead } from "./egress-forward.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
@@ -237,6 +237,7 @@ export {
 } from "./session-parent-commands.ts";
 export {
   closedTaskReasonOf,
+  endedByPerson,
   fromSessions,
   joinSession,
   leftJoinSession,

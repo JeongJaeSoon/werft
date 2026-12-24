@@ -66,7 +66,7 @@ import {
 } from "./cut-turn-retry.ts";
 import { CLOSE, openDrainReceipt, PAUSE } from "./drain.ts";
 import type { SessionRow } from "./fence.ts";
-import type { OutsideStopParticipation } from "./outside-stop.ts";
+import type { OutsideStop, OutsideStopParticipation } from "./outside-stop.ts";
 import {
   abandonUndeliveredParked,
   type ContinuationSources,
@@ -992,15 +992,19 @@ export async function settlePauseReceipt(
 ): Promise<void> {
   const { observedAt } = input;
   const { pauseBlockedBy, pauseFailedInto } = settlement;
-  // A person's pause is told once it is known how it came out. One that
-  // waits on a recovery decision is not: the thread's next message would not
-  // go on from there, as the line says it does.
-  if (
-    settlement.paused ||
-    (settlement.pauseFailed &&
-      pauseFailedInto === "active" &&
-      !settlement.contextLost)
-  ) {
+  // A person's pause is told once it is known how it came out. Of one that
+  // waits for a person, a turn it cut has its own line, and a deleted source
+  // leaves the thread nothing.
+  const told: OutsideStop["kind"] | null = settlement.paused
+    ? "paused"
+    : !settlement.pauseFailed
+      ? null
+      : pauseFailedInto === "active" && !settlement.contextLost
+        ? "pause_failed"
+        : settlement.cutTurn === null && session.sourceDeletedAt === null
+          ? "pause_blocked"
+          : null;
+  if (told !== null) {
     const [asked] = await tx
       .select({ id: receipts.id, actor: receipts.actor })
       .from(receipts)
@@ -1019,9 +1023,8 @@ export async function settlePauseReceipt(
     if (asked) {
       await input.told.stoppedOutside(tx, {
         sessionId: session.id,
-        ...(settlement.paused
-          ? { kind: "paused" as const }
-          : { kind: "pause_failed" as const, cutTurn: settlement.cutTurn }),
+        kind: told,
+        ...(told === "pause_failed" ? { cutTurn: settlement.cutTurn } : {}),
         actorUserId: receiptUserOf(asked.actor),
         key: asked.id,
       });

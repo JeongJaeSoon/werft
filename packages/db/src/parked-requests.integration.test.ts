@@ -687,7 +687,7 @@ integration("parked pending requests on PostgreSQL", () => {
     });
     expect((await receipt(accepted.receipt_id))?.status).toBe("failed");
     expect(await sessionRow(terminated.sessionId)).toMatchObject({
-      admissionState: "stopped",
+      admissionState: "closed",
       pauseReason: null,
     });
   });

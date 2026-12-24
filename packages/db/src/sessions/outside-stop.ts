@@ -6,9 +6,16 @@ export type OutsideStop = {
   /**
    * `stopped`: the platform did it for a person, whose reason is not said.
    * `pause_failed`: the pause could not keep the session, which is active
-   * again and goes on from the thread's next message.
+   * again and goes on from the thread's next message. `pause_blocked`: nor
+   * can it go on from there; the session waits for a person on the web.
    */
-  kind: "paused" | "pause_failed" | "ended" | "interrupted" | "stopped";
+  kind:
+    | "paused"
+    | "pause_failed"
+    | "pause_blocked"
+    | "ended"
+    | "interrupted"
+    | "stopped";
   /** The turn a failed pause cut: its line is this one, not a second. */
   cutTurn?: number | null;
   actorUserId: string | null;
