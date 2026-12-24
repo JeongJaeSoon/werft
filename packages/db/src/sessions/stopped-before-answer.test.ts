@@ -43,7 +43,7 @@ const REVOKED = [
   "execution_revoked",
   "worker_gone",
 ] as const;
-const NOT_STARTED =[...DIES, ...DIES, ...DIES] as const;
+const NOT_STARTED = [...DIES, ...DIES, ...DIES] as const;
 
 const inScene = (
   steps: readonly LifecycleStep[],
