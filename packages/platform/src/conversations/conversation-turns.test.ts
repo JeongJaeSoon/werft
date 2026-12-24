@@ -314,6 +314,38 @@ describe("conversation turns over the memory queue", () => {
     expect(unread.out).not.toHaveProperty("memory");
   });
 
+  test("the topic session check sees the memory folder a turn is handed, none when it has none or it cannot be read", async () => {
+    const checked: unknown[] = [];
+    for (const memory of [
+      async () => [{ path: "MEMORY.md", body: "- kept\n" }],
+      async () => null,
+      async () => {
+        throw new Error("the database is away");
+      },
+    ]) {
+      const turns = createConversationRuntimeTurns({
+        queue: createMemoryConversationTurnQueue(),
+        memory,
+        topicSessions: {
+          async handOut(turn) {
+            checked.push(turn.memory);
+            return turn;
+          },
+          ended() {},
+        },
+        now: () => START,
+      });
+      await turns.queue.enqueue(queued(), entryAt(START));
+      const out = await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
+      expect(out?.memory).toEqual(checked.at(-1) as never);
+    }
+    expect(checked).toEqual([
+      { files: [{ path: "MEMORY.md", body: "- kept\n" }] },
+      undefined,
+      undefined,
+    ]);
+  });
+
   test("a turn carries the read tools an earlier try used only for a runtime that said it takes them; for any other it is looked up by nobody and handed out as it was", async () => {
     const asked: unknown[] = [];
     const taken = async (

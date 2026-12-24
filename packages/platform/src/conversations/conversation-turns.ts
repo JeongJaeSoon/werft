@@ -1190,13 +1190,29 @@ export function createConversationRuntimeTurns(deps: {
         const at = now();
         const change = watch("next", input.stop);
         try {
-          const turn = await deps.queue.lease({
+          const leased = await deps.queue.lease({
             runtimeId: input.runtimeId,
             now: at,
             leaseMs,
             ...tokenOf(input),
           });
-          if (turn !== null) {
+          if (leased !== null) {
+            // A folder that cannot be read is left out: the turn is leased
+            // already, and runs without it rather than not at all. Read first:
+            // the topic's session is checked against what the turn carries.
+            const files = await deps
+              .memory?.(leased.turn_id, leased.scope)
+              .catch(() => null);
+            const turn: ConversationRuntimeTurn = {
+              ...leased,
+              ...(files == null
+                ? {}
+                : {
+                    memory: {
+                      files: files.map(({ path, body }) => ({ path, body })),
+                    },
+                  }),
+            };
             // Checked with the repository read and follow-up tools the turn
             // was queued with; a runtime that did not say it takes them is
             // handed none.
@@ -1221,11 +1237,6 @@ export function createConversationRuntimeTurns(deps: {
                 ? { follow_up_tools: followUpTools }
                 : {}),
             };
-            // A folder that cannot be read is left out: the turn is leased
-            // already, and runs without it rather than not at all.
-            const files = await deps
-              .memory?.(handed.turn_id, handed.scope)
-              .catch(() => null);
             // Names that cannot be read are left out the same way: the turn
             // then starts as a first try does.
             const reads = takesReadsFirst
@@ -1235,13 +1246,6 @@ export function createConversationRuntimeTurns(deps: {
               : [];
             const carried: ConversationRuntimeTurn = {
               ...handed,
-              ...(files == null
-                ? {}
-                : {
-                    memory: {
-                      files: files.map(({ path, body }) => ({ path, body })),
-                    },
-                  }),
               ...(reads.length === 0 ? {} : { reads_first: [...reads] }),
             };
             await deps.leased?.(carried);
