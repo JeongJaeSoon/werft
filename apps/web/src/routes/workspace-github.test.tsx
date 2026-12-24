@@ -647,9 +647,11 @@ describe("GitHub 연결 › 저장소 관리", () => {
     expect(
       await screen.findByText("아직 GitHub App을 설치한 계정이 없습니다."),
     ).toBeDefined();
-    expect(
-      await screen.findByText("에이전트가 고른 저장소 1개 · 설치 밖 1개"),
-    ).toBeDefined();
+    const held = await screen.findByRole("table", {
+      name: "에이전트가 쓰는 저장소",
+    });
+    expect(within(held).getByText("acme/sandbox")).toBeDefined();
+    expect(within(held).getByText("설치 밖")).toBeDefined();
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "저장소 관리" }));
     const sheet = await screen.findByRole("dialog", { name: "저장소" });

@@ -27,6 +27,7 @@ import {
   type SessionBudget,
   type SessionLimits,
   type TimedParkSettings,
+  TURN_TIME_SECONDS,
   type TurnYieldSettings,
   type WorkerLimits,
   type WorkspaceTtls,
@@ -338,11 +339,11 @@ export function createInstallationConfigSource(options: {
       };
     },
 
-    /** What a launch reserved now is pinned to, both from one read. */
+    /** What a launch reserved now is pinned to. */
     async workerLimits(): Promise<WorkerLimits> {
       const read = readOf(await saved());
       return {
-        maxTurnSeconds: read.get("max_turn_seconds"),
+        maxTurnSeconds: TURN_TIME_SECONDS,
         providerMaxRetries: read.get("provider_max_retries"),
       };
     },

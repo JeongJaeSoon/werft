@@ -60,11 +60,17 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 export function RowMenu({
   label,
   text,
+  row = false,
   disabled,
   children,
 }: {
   /** Names the menu, and the ⋯ button: "acme · werft-agent 메뉴". */
   readonly label: string;
+  /**
+   * `text` sits on every row of a table: a small outlined button, named by
+   * `label`, which must hold the text and say which row it is.
+   */
+  readonly row?: boolean;
   /**
    * The button cannot open the menu, as a row's buttons are while it saves.
    * aria-disabled, so a dialog closing mid-save can still focus it.
@@ -106,6 +112,9 @@ export function RowMenu({
           <Button
             ref={triggerRef}
             type="button"
+            {...(row
+              ? { variant: "outline", size: "sm", "aria-label": label }
+              : {})}
             aria-disabled={disabled || undefined}
             aria-haspopup="menu"
             aria-controls={open ? menuId : undefined}

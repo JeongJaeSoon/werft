@@ -146,7 +146,8 @@ export function useRepositoryPage(
       ),
     enabled: enabled && workspaceId !== "",
     placeholderData: (previous) => previous,
-    retry: retryUnlessUnusable,
+    retry: (failures, error) =>
+      !installationRequired(error) && retryUnlessUnusable(failures, error),
   });
 }
 
@@ -173,13 +174,10 @@ export function defaultInstallation(
   return usable("author") ?? usable("reviewer");
 }
 
-const installationRequired = (error: unknown) =>
+/** Several Apps of a role and none installed: no page to name. */
+export const installationRequired = (error: unknown) =>
   isApiError(error, "BAD_REQUEST") &&
   reasonCode(error) === "installation_required";
-
-/** Catalog rows agents picked that no installation reaches now. */
-export const outsideInstallations = (catalog: readonly CatalogRow[]) =>
-  catalog.filter((row) => row.installed === false);
 
 /**
  * The repositories sheet: an installation's repositories a page at a time,
@@ -242,7 +240,8 @@ export function RepositorySheet({
     catalogId === null
       ? undefined
       : data?.catalog.find((row) => row.id === catalogId);
-  const outside = data ? outsideInstallations(data.catalog) : [];
+  // Repositories agents picked that no installation reaches now.
+  const outside = data?.catalog.filter((row) => row.installed === false) ?? [];
   const unavailable = data
     ? installedUnavailableKey(data.unavailable, true)
     : null;
@@ -296,7 +295,6 @@ export function RepositorySheet({
         {list.isPending ? (
           <Skeleton width="60%" label={t("status.loading.title")} />
         ) : installationRequired(list.error) ? (
-          // Several Apps of a role and none installed: no page to name.
           <Text variant="sub">{t("github.repo.pickNoInstallation")}</Text>
         ) : list.isError && !gone ? (
           <LoadFailure error={list.error} onRetry={() => void list.refetch()} />

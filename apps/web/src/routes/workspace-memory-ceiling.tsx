@@ -27,8 +27,14 @@ import {
   MEMORY_ACCESS_VALUES,
   memoryAccessLabel,
 } from "../components/memory-access.ts";
-import { useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
+
+const DOES = {
+  off: "memoryAccess.ceiling.does.off",
+  read_only: "memoryAccess.ceiling.does.read_only",
+  read_write: "memoryAccess.ceiling.does.read_write",
+} as const satisfies Record<MemoryAccess, MessageKey>;
 
 export function ceilingQuery(client: ApiClient, workspaceId: string) {
   return queryOptions({
@@ -90,8 +96,9 @@ export function MemoryCeilingSetting() {
       rows={
         value === undefined ? null : (
           <SettingRow
+            stackOnPhone
             title={t("memoryAccess.ceiling.row")}
-            description={t(`memoryAccess.ceiling.does.${value}`)}
+            description={t(DOES[value])}
             meta={
               save.error ? (
                 <FieldError>

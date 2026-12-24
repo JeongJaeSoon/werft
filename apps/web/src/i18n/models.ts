@@ -3,12 +3,28 @@
  * from ko.ts and en.ts like sessions.ts; both catalogs spread these in.
  */
 export const modelsKo = {
+  "settings.connections.sections": "AI 모델 설정의 구역",
+  "settings.connections.section": "연결",
+  "settings.connections.provider": "제공 회사",
+  "settings.connections.address": "주소",
+  "settings.connections.keyColumn": "키",
+  "settings.connections.modelCount": "모델 수",
+  "settings.connections.cost": "비용",
+  "settings.connections.billed": "청구됨",
+  "settings.connections.notBilled": "청구 없음",
+  "settings.connections.manage": "관리",
+  "settings.connections.manageFor": "{id} 관리",
+  "settings.connections.closeManage": "연결 관리 닫기",
+  "settings.connections.disabledNote":
+    "이 연결의 모델은 새 설정에서 고를 수 없습니다.",
+  "settings.connections.costRule": "비용 계산",
+  "settings.connections.cost.list": "정가",
+  "settings.connections.cost.zeroed": "정가 대신 $0",
+  "settings.connections.cost.converted": "단가로 환산",
+  "settings.connections.cost.unpriced": "단가 없음",
   "settings.unpriced.title": "단가 없는 모델",
   "settings.unpriced.description":
     "단가가 없는 모델은 $0으로 세어 에이전트의 월 예산에서 빠지지 않습니다. 단가를 적으면 그때부터 예산에서 빠집니다.",
-  "settings.unpriced.agents": "쓰는 에이전트",
-  "settings.unpriced.noAgents": "없음",
-  "settings.unpriced.moreAgents": "외 {count}개",
   "settings.unpriced.setFor": "{model} 단가 적기",
   "settings.unpriced.dialog":
     "저장한 때부터 쓴 것을 이 단가로 계산해 예산에서 뺍니다. 앞서 쓴 것은 그대로입니다. 청구되지 않는 연결이면 청구된 비용으로 세지 않습니다.",
@@ -49,12 +65,28 @@ export const modelsKo = {
 };
 
 export const modelsEn: Record<keyof typeof modelsKo, string> = {
+  "settings.connections.sections": "Sections of AI models",
+  "settings.connections.section": "Connections",
+  "settings.connections.provider": "Provider",
+  "settings.connections.address": "Address",
+  "settings.connections.keyColumn": "Key",
+  "settings.connections.modelCount": "Models",
+  "settings.connections.cost": "Cost",
+  "settings.connections.billed": "Billed",
+  "settings.connections.notBilled": "Not billed",
+  "settings.connections.manage": "Manage",
+  "settings.connections.manageFor": "Manage {id}",
+  "settings.connections.closeManage": "Close connection",
+  "settings.connections.disabledNote":
+    "Its models cannot be chosen in new settings.",
+  "settings.connections.costRule": "Counted as",
+  "settings.connections.cost.list": "List price",
+  "settings.connections.cost.zeroed": "$0 instead of list price",
+  "settings.connections.cost.converted": "Converted at its price",
+  "settings.connections.cost.unpriced": "No price",
   "settings.unpriced.title": "Models without a price",
   "settings.unpriced.description":
     "A model without a price counts as $0 and does not come out of an agent's monthly budget. Once you enter a price, its use comes out of the budget from then on.",
-  "settings.unpriced.agents": "Used by",
-  "settings.unpriced.noAgents": "None",
-  "settings.unpriced.moreAgents": "+{count}",
   "settings.unpriced.setFor": "Enter a price for {model}",
   "settings.unpriced.dialog":
     "What is used after you save is counted at this price and comes out of the budget. Earlier use stays as it was. On a connection nobody is billed for, it does not count as billed.",
@@ -95,12 +127,28 @@ export const modelsEn: Record<keyof typeof modelsKo, string> = {
 };
 
 export const modelsJa: Record<keyof typeof modelsKo, string> = {
+  "settings.connections.sections": "AI モデル設定のセクション",
+  "settings.connections.section": "接続",
+  "settings.connections.provider": "提供元",
+  "settings.connections.address": "アドレス",
+  "settings.connections.keyColumn": "キー",
+  "settings.connections.modelCount": "モデル数",
+  "settings.connections.cost": "費用",
+  "settings.connections.billed": "請求あり",
+  "settings.connections.notBilled": "請求なし",
+  "settings.connections.manage": "管理",
+  "settings.connections.manageFor": "{id} を管理",
+  "settings.connections.closeManage": "接続の管理を閉じる",
+  "settings.connections.disabledNote":
+    "この接続のモデルは新しい設定で選べません。",
+  "settings.connections.costRule": "費用の計算",
+  "settings.connections.cost.list": "定価",
+  "settings.connections.cost.zeroed": "定価の代わりに$0",
+  "settings.connections.cost.converted": "単価で換算",
+  "settings.connections.cost.unpriced": "単価なし",
   "settings.unpriced.title": "単価のないモデル",
   "settings.unpriced.description":
     "単価のないモデルは$0として数え、エージェントの月間予算から差し引かれません。単価を入力すると、その時点から予算から差し引かれます。",
-  "settings.unpriced.agents": "使用しているエージェント",
-  "settings.unpriced.noAgents": "なし",
-  "settings.unpriced.moreAgents": "ほか{count}",
   "settings.unpriced.setFor": "{model} の単価を入力",
   "settings.unpriced.dialog":
     "保存した時点以降の利用をこの単価で計算し、予算から差し引きます。それより前の利用は変わりません。請求のない接続では、請求された費用には数えません。",

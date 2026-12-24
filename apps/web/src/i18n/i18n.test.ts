@@ -104,11 +104,6 @@ import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
-import {
-  budgetTimeZoneEn,
-  budgetTimeZoneJa,
-  budgetTimeZoneKo,
-} from "./budget-time-zone.ts";
 import { budgetZeroEn, budgetZeroJa, budgetZeroKo } from "./budget-zero.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import {
@@ -125,6 +120,11 @@ import {
   executionLimitsKo,
 } from "./execution-limits.ts";
 import { githubEn, githubJa, githubKo } from "./github.ts";
+import {
+  githubDeliveriesEn,
+  githubDeliveriesJa,
+  githubDeliveriesKo,
+} from "./github-deliveries.ts";
 import {
   githubUserLinkEn,
   githubUserLinkJa,
@@ -219,19 +219,20 @@ import {
   skillRepositoryWaitKo,
 } from "./skill-repository-wait.ts";
 import { skillReviewEn, skillReviewJa, skillReviewKo } from "./skill-review.ts";
-import {
-  slackChannelKindCheckEn,
-  slackChannelKindCheckJa,
-  slackChannelKindCheckKo,
-} from "./slack-channel-kind-check.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
+import { usingAgentsEn, usingAgentsJa, usingAgentsKo } from "./using-agents.ts";
 import {
   watchedWaitsEn,
   watchedWaitsJa,
   watchedWaitsKo,
 } from "./watched-waits.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
+import {
+  workspaceGeneralEn,
+  workspaceGeneralJa,
+  workspaceGeneralKo,
+} from "./workspace-general.ts";
 import {
   workspaceMcpEn,
   workspaceMcpJa,
@@ -391,9 +392,9 @@ describe("i18n", () => {
     {
       name: "the webhook-failed hint for a member asks an admin, in every locale",
       key: "github.newApp.webhookFailedHintMember",
-      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
-      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
     },
   ] as const;
 
@@ -827,8 +828,6 @@ describe("i18n", () => {
         dmKo,
         rosterKo,
         executionLimitsKo,
-        budgetTimeZoneKo,
-        slackChannelKindCheckKo,
         auditLogKo,
         auditViewKo,
         outputsKo,
@@ -838,6 +837,7 @@ describe("i18n", () => {
         runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
+        workspaceGeneralKo,
         workspaceMcpKo,
         networkAccessKo,
         skillLibraryKo,
@@ -849,6 +849,7 @@ describe("i18n", () => {
         agentSlackKo,
         skillRepositoryWaitKo,
         githubKo,
+        githubDeliveriesKo,
         githubUserLinkKo,
         agentGitHubKo,
         agentInstructionsKo,
@@ -861,6 +862,7 @@ describe("i18n", () => {
         agentMemoryKo,
         memoryAccessKo,
         usageKo,
+        usingAgentsKo,
         achievementsKo,
         achievementRulesKo,
         preferencesKo,
@@ -904,8 +906,6 @@ describe("i18n", () => {
         dmJa,
         rosterJa,
         executionLimitsJa,
-        budgetTimeZoneJa,
-        slackChannelKindCheckJa,
         auditLogJa,
         auditViewJa,
         outputsJa,
@@ -915,6 +915,7 @@ describe("i18n", () => {
         runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
+        workspaceGeneralJa,
         workspaceMcpJa,
         networkAccessJa,
         skillLibraryJa,
@@ -926,6 +927,7 @@ describe("i18n", () => {
         agentSlackJa,
         skillRepositoryWaitJa,
         githubJa,
+        githubDeliveriesJa,
         githubUserLinkJa,
         agentGitHubJa,
         agentInstructionsJa,
@@ -938,6 +940,7 @@ describe("i18n", () => {
         agentMemoryJa,
         memoryAccessJa,
         usageJa,
+        usingAgentsJa,
         achievementsJa,
         achievementRulesJa,
         preferencesJa,
@@ -981,8 +984,6 @@ describe("i18n", () => {
         dmEn,
         rosterEn,
         executionLimitsEn,
-        budgetTimeZoneEn,
-        slackChannelKindCheckEn,
         auditLogEn,
         auditViewEn,
         outputsEn,
@@ -992,6 +993,7 @@ describe("i18n", () => {
         runtimePackagesEn,
         apiKeysEn,
         workspaceEn,
+        workspaceGeneralEn,
         workspaceMcpEn,
         networkAccessEn,
         skillLibraryEn,
@@ -1003,6 +1005,7 @@ describe("i18n", () => {
         agentSlackEn,
         skillRepositoryWaitEn,
         githubEn,
+        githubDeliveriesEn,
         githubUserLinkEn,
         agentGitHubEn,
         agentInstructionsEn,
@@ -1015,6 +1018,7 @@ describe("i18n", () => {
         agentMemoryEn,
         memoryAccessEn,
         usageEn,
+        usingAgentsEn,
         achievementsEn,
         achievementRulesEn,
         preferencesEn,
@@ -1030,6 +1034,8 @@ describe("i18n", () => {
 
   test("keys follow <area>.<element>", () => {
     for (const key of Object.keys(ko)) {
+      // Ends in a package's own name, which holds digits, dots and hyphens.
+      if (key.startsWith("runtimePackages.use.")) continue;
       expect(key).toMatch(/^[a-z][A-Za-z]*(\.[a-zA-Z_][A-Za-z_]*)+$/);
     }
   });

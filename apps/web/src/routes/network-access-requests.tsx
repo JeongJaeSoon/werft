@@ -24,6 +24,9 @@ import {
   RowLines,
   RowList,
   RowListItem,
+  SegmentedControl,
+  SegmentedControlItem,
+  SettingsSection,
   Skeleton,
   Text,
 } from "@werft-ai/ui";
@@ -93,7 +96,7 @@ function useRequestWrite<V, R>(
 
 /**
  * The agents' admins' requests to allow an address they were refused: the
- * open ones to allow or return, or the decided ones to look back on.
+ * open ones to allow or decline, or the decided ones to look back on.
  */
 export function AddressRequests({
   names,
@@ -126,29 +129,11 @@ export function AddressRequests({
   const openCount = pages.data?.pages[0]?.open_count ?? 0;
 
   return (
-    <div className="flex flex-col gap-[var(--werft-space-block)]">
-      <Text variant="sub">{t("networkAccess.requests.description")}</Text>
-      <OutcomeLine outcome={outcome} live />
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <Field className="w-auto">
-          <FieldLabel>{t("networkAccess.requests.show")}</FieldLabel>
-          <NativeSelect
-            value={shown}
-            onChange={(event) =>
-              setShown(
-                event.currentTarget.value === "closed" ? "closed" : "open",
-              )
-            }
-          >
-            <NativeSelectOption value="open">
-              {t("networkAccess.requests.show.open")}
-            </NativeSelectOption>
-            <NativeSelectOption value="closed">
-              {t("networkAccess.requests.show.closed")}
-            </NativeSelectOption>
-          </NativeSelect>
-        </Field>
-        {shown === "open" && openCount > 0 ? (
+    <SettingsSection
+      title={t("networkAccess.requests.title")}
+      description={t("networkAccess.requests.description")}
+      actions={
+        shown === "open" && openCount > 0 ? (
           <Button
             type="button"
             variant="outline"
@@ -159,8 +144,22 @@ export function AddressRequests({
           >
             {t("networkAccess.requests.returnAll")}
           </Button>
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
+      <OutcomeLine outcome={outcome} live />
+      <SegmentedControl
+        aria-label={t("networkAccess.requests.show")}
+        value={shown}
+        onValueChange={(value) => setShown(value as Shown)}
+      >
+        <SegmentedControlItem value="open">
+          {t("networkAccess.requests.show.open")}
+        </SegmentedControlItem>
+        <SegmentedControlItem value="closed">
+          {t("networkAccess.requests.show.closed")}
+        </SegmentedControlItem>
+      </SegmentedControl>
       {pages.isPending ? (
         <Skeleton width="60%" label={t("status.loading.title")} />
       ) : pages.isError && pages.data === undefined ? (
@@ -212,7 +211,7 @@ export function AddressRequests({
           })
         }
       />
-    </div>
+    </SettingsSection>
   );
 }
 
@@ -500,7 +499,7 @@ export function AllowDialog({
   );
 }
 
-/** Returns one request, or every open one, with a reason the askers see. */
+/** Declines one request, or every open one, with a reason the askers see. */
 function ReturnDialog({
   open,
   onOpenChange,

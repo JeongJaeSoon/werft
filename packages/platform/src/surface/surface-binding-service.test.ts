@@ -61,6 +61,7 @@ function service(
   guests: Guests = "absent",
 ) {
   const asked: string[] = [];
+  const sharingAsked: string[] = [];
   const actions: string[] = [];
   const stored: SurfaceChannelKind[] = [];
   // Each save's report mode as the store got it: absent, null or a mode.
@@ -146,11 +147,14 @@ function service(
         asked.push(channelId);
         return kindOf(channelId);
       },
-      sharingOf: async () => sharing,
+      async sharingOf(_workspaceId, _agentId, channelId) {
+        sharingAsked.push(channelId);
+        return sharing;
+      },
     },
     guests: { guestsIn: async () => guests },
   });
-  return { bindings, asked, stored, actions, reportModes };
+  return { bindings, asked, sharingAsked, stored, actions, reportModes };
 }
 
 async function codeOf(work: Promise<unknown>) {
@@ -243,7 +247,7 @@ describe("a change of some of a Slack channel's settings", () => {
     guests: Guests = "absent",
   ) {
     const changes: Change[] = [];
-    const { bindings } = service(
+    const { bindings, sharingAsked } = service(
       async () => "public_channel",
       {
         change: async (input) => {
@@ -259,11 +263,11 @@ describe("a change of some of a Slack channel's settings", () => {
       sharing,
       guests,
     );
-    return { bindings, changes };
+    return { bindings, changes, sharingAsked };
   }
 
   test("the store gets what was named and nothing filled in for the rest", async () => {
-    const { bindings, changes } = changing();
+    const { bindings, changes, sharingAsked } = changing();
     for (const change of [
       { listen: "mention" },
       { report_mode: null },
@@ -296,6 +300,8 @@ describe("a change of some of a Slack channel's settings", () => {
       { home: true },
       { mode: "on", reason: "checked" },
     ]);
+    // None of them turns on what another organization's people would read.
+    expect(sharingAsked).toEqual([]);
   });
 
   test("it refuses what the whole save refuses, before the store", async () => {
@@ -329,6 +335,37 @@ describe("a change of some of a Slack channel's settings", () => {
 });
 
 describe("a Slack binding's listen setting (94S-2013)", () => {
+  test("a channel another organization shares, bound with no setting named, starts at mentions only", async () => {
+    const starts: unknown[] = [];
+    for (const sharing of ["external", "internal", null] as const) {
+      const { bindings } = service(
+        async () => "public_channel",
+        {
+          async set(input) {
+            starts.push([input.listen, input.newListen]);
+            return {
+              outcome: "set",
+              receiptId: "receipt-1",
+              droppedBuffered: 0,
+              binding: recordOf({}),
+            };
+          },
+        },
+        sharing,
+      );
+      await bindings.putSlackBinding(caller, AGENT, {
+        channel_id: "C0OPS",
+        mode: "on",
+        home: false,
+      });
+    }
+    expect(starts).toEqual([
+      [undefined, "mention"],
+      [undefined, undefined],
+      [undefined, undefined],
+    ]);
+  });
+
   test("a save names the setting it changes, and one without it leaves the store's", async () => {
     const { bindings } = service(async () => "public_channel");
     const narrowed = await bindings.putSlackBinding(caller, AGENT, {

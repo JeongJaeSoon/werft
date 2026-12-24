@@ -1,6 +1,6 @@
 # Laid over values.yaml for KIND_MODEL=real (smoke.sh): the real-model
 # settings' anthropic connection against the sample repository of
-# deps-session.yaml. up.sh saves the session cost and turn time as the owner.
+# deps-session.yaml. up.sh saves the session cost as the owner.
 config:
   egress:
     credentialPrivateAllowlist: "fake-git:3000,localstack:4566"

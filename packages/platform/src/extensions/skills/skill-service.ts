@@ -461,13 +461,15 @@ export function createSkillService(deps: SkillServiceDeps) {
       await requirePermitted(authorization, caller, "workspace.read", {
         ...workspace(caller),
       });
-      const [rows, attachments, sources, ofRepositories, defaults] =
+      const reader = consoleUserOf(caller);
+      const [rows, attachments, sources, ofRepositories, defaults, using] =
         await Promise.all([
           store.list(caller.ownerId),
           store.listAttachments({ workspaceId: caller.ownerId }),
           deps.gitSources?.(caller.ownerId) ?? Promise.resolve([]),
           store.repositorySkills(caller.ownerId),
           deps.defaultInstalls.names(caller.ownerId),
+          reader && store.agentsUsing(caller.ownerId, reader.id),
         ]);
       const gitByName = new Map(sources.map((one) => [one.name, one]));
       const byName = new Map<string, ExtensionBundle[]>();
@@ -514,6 +516,7 @@ export function createSkillService(deps: SkillServiceDeps) {
                       mode: attached.mode,
                     },
               default_install: defaults.has(name),
+              agents: using?.get(name) ?? [],
             };
           }),
       };

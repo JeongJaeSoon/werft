@@ -1,7 +1,5 @@
 export const teamsKo = {
   "teams.title": "팀",
-  "teams.intro":
-    "팀은 사람 묶음입니다. 에이전트의 담당 팀이나 관리자로 지정해 함께 관리하고 씁니다.",
   "teams.name": "팀 이름",
   "teams.create": "팀 만들기",
   "teams.createDescription":
@@ -22,6 +20,7 @@ export const teamsKo = {
   "teams.mine.intro":
     "어드민이 넣은 팀입니다. 팀이 담당 팀이거나 에이전트 관리자로 지정된 에이전트는 구성원 모두가 관리합니다.",
   "teams.mine.empty": "아직 속한 팀이 없습니다.",
+  "teams.change": "변경",
   "teams.rename": "팀 이름 바꾸기",
   "teams.renameDescription":
     "구성원과 이 팀이 관리하는 에이전트는 그대로이고, 이름만 바뀝니다.",
@@ -34,7 +33,7 @@ export const teamsKo = {
   "teams.channel.hint":
     "채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣어도 정할 수 있고, 비공개 채널은 이렇게만 정할 수 있습니다. Slack에서 채널 이름을 오른쪽 클릭해 [링크 복사]를 누르면 얻습니다.",
   "teams.channel.hintSearch": "공개 채널은 이름 일부를 입력해 찾아 고릅니다.",
-  "teams.channel.state": "관리 채널 상태",
+  "teams.channel.change": "관리 채널 바꾸기",
   "teams.channel.none": "아직 정하지 않았습니다",
   "teams.channel.current": "지정됨: {channel}",
   "teams.channel.placeholder": "#general · C0123ABCD",
@@ -43,18 +42,19 @@ export const teamsKo = {
   "teams.channel.results": "찾은 공개 채널",
   "teams.channel.hintNoApp":
     "이 워크스페이스에 설치된 Slack 앱이 없어 이름으로 찾을 수 없습니다. 채널 ID나 채널 링크를 붙여 넣으세요.",
-  "teams.channel.pending": "저장하지 않은 변경이 있습니다.",
-  "teams.channel.clean": "저장하지 않은 변경이 없습니다.",
   "teams.channel.saved": "관리 채널을 {channel}(으)로 정했습니다.",
   "teams.channel.cleared": "관리 채널을 비웠습니다.",
   "teams.delete": "팀 삭제",
   "teams.deleted": "팀을 삭제했습니다: {name}",
   "teams.deleteHint":
-    "팀을 삭제하면 이 팀이 관리자로 있던 에이전트에서도 빠집니다. 이 팀이 담당 팀인 에이전트가 있으면 그 에이전트의 담당 팀을 먼저 바꿔야 삭제할 수 있습니다.",
+    "팀을 삭제하면 이 팀이 관리자로 있던 에이전트에서도 빠집니다.",
+  "teams.deleteHasAgents":
+    "담당하는 에이전트가 있으면 삭제할 수 없습니다. 먼저 에이전트의 담당 팀을 바꾸세요.",
   "teams.deleteTitle": "다음 팀을 삭제할까요? {name}",
   "teams.deleteConsequence":
     "구성원은 워크스페이스에 그대로 남지만, 이 팀을 통해 관리하던 에이전트는 더 관리하지 못합니다.",
   "teams.members": "팀 구성원",
+  "teams.membersHint": "담당 팀의 구성원은 모두 그 에이전트를 관리합니다.",
   "teams.addHint":
     "여러 명을 골라 한 번에 추가할 수 있습니다. 추가하면 수락 없이 바로 구성원이 됩니다.",
   "teams.addOpen": "구성원 추가",
@@ -83,7 +83,6 @@ export const teamsKo = {
   "teams.removeMemberTitle": "{name}님을 다음 팀에서 제외할까요? {team}",
   "teams.removeMemberConsequence":
     "워크스페이스에는 그대로 남지만, 이 팀을 통해 관리하던 에이전트는 더 관리하지 못합니다. 다시 추가하면 돌아옵니다. 담당 팀의 마지막 활성 구성원은 뺄 수 없습니다.",
-  "teams.column.teamRole": "팀 역할",
   "teams.role.lead": "리드",
   "teams.role.member": "구성원",
   "teams.demote": "구성원으로 바꾸기",
@@ -136,8 +135,6 @@ export const teamsKo = {
 
 export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.title": "Teams",
-  "teams.intro":
-    "A team is a group of people. Assign it as an agent's responsible team or admin to manage and use that agent together.",
   "teams.name": "Team name",
   "teams.create": "Create team",
   "teams.createDescription":
@@ -159,6 +156,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.mine.intro":
     "These are the teams an admin added you to. All members of a team manage the agents it is the responsible team of, and the agents it is assigned as an admin of.",
   "teams.mine.empty": "You are not in any team yet.",
+  "teams.change": "Change",
   "teams.rename": "Rename team",
   "teams.renameDescription":
     "Only the name changes; the members and the agents this team manages stay as they are.",
@@ -172,7 +170,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
     "You can also paste a channel ID (it starts with C or G) or a channel link; a private channel can only be named this way. In Slack, right-click the channel name and choose Copy link.",
   "teams.channel.hintSearch":
     "Type part of a public channel's name to find and pick it.",
-  "teams.channel.state": "Managing channel status",
+  "teams.channel.change": "Change managing channel",
   "teams.channel.none": "Not set yet",
   "teams.channel.current": "Set: {channel}",
   "teams.channel.placeholder": "#general · C0123ABCD",
@@ -181,18 +179,20 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.channel.results": "Public channels found",
   "teams.channel.hintNoApp":
     "No Slack app is installed in this workspace, so channels cannot be searched by name. Paste a channel ID or a channel link.",
-  "teams.channel.pending": "You have unsaved changes.",
-  "teams.channel.clean": "No unsaved changes.",
   "teams.channel.saved": "The managing channel is now {channel}.",
   "teams.channel.cleared": "Cleared the managing channel.",
   "teams.delete": "Delete team",
   "teams.deleted": "Deleted team {name}.",
   "teams.deleteHint":
-    "Deleting a team also removes it from every agent it administers. While the team is an agent's responsible team, give that agent another responsible team first.",
+    "Deleting a team also removes it from every agent it administers.",
+  "teams.deleteHasAgents":
+    "A team responsible for agents cannot be deleted. Give those agents another responsible team first.",
   "teams.deleteTitle": "Delete team {name}?",
   "teams.deleteConsequence":
     "Its members stay in the workspace, but can no longer manage agents through this team.",
   "teams.members": "Team members",
+  "teams.membersHint":
+    "Everyone in an agent's responsible team manages that agent.",
   "teams.addHint":
     "Pick several people and add them at once. They join the team right away, without having to accept.",
   "teams.addOpen": "Add members",
@@ -221,7 +221,6 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberTitle": "Remove {name} from team {team}?",
   "teams.removeMemberConsequence":
     "They stay in the workspace but lose the ability to manage agents through this team. Adding them again restores that access. A responsible team's last active member can't be removed.",
-  "teams.column.teamRole": "Team role",
   "teams.role.lead": "Lead",
   "teams.role.member": "Member",
   "teams.demote": "Make member",
@@ -273,8 +272,6 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
 
 export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.title": "チーム",
-  "teams.intro":
-    "チームはメンバーのグループです。エージェントの担当チームや管理者に指定して、一緒に管理・利用します。",
   "teams.name": "チーム名",
   "teams.create": "チームを作成",
   "teams.createDescription":
@@ -296,6 +293,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.mine.intro":
     "ワークスペースの管理者が追加したチームです。チームが担当チームのエージェントと、エージェントの管理者に指定されたエージェントは、メンバー全員が管理します。",
   "teams.mine.empty": "所属しているチームはまだありません。",
+  "teams.change": "変更",
   "teams.rename": "チーム名を変更",
   "teams.renameDescription":
     "変わるのは名前だけです。メンバーとこのチームが管理するエージェントはそのままです。",
@@ -309,7 +307,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "チャンネル ID（C または G で始まる）かチャンネルのリンクを貼り付けても指定でき、非公開チャンネルはこの方法でのみ指定できます。Slack でチャンネル名を右クリックし、[リンクをコピー] を選ぶと取得できます。",
   "teams.channel.hintSearch":
     "公開チャンネルは名前の一部を入力して探し、選びます。",
-  "teams.channel.state": "管理チャンネルの状態",
+  "teams.channel.change": "管理チャンネルを変更",
   "teams.channel.none": "まだ設定されていません",
   "teams.channel.current": "設定済み: {channel}",
   "teams.channel.placeholder": "#general · C0123ABCD",
@@ -318,18 +316,20 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.channel.results": "見つかった公開チャンネル",
   "teams.channel.hintNoApp":
     "このワークスペースには Slack アプリがインストールされていないため、名前で探せません。チャンネル ID かチャンネルのリンクを貼り付けてください。",
-  "teams.channel.pending": "保存していない変更があります。",
-  "teams.channel.clean": "保存していない変更はありません。",
   "teams.channel.saved": "管理チャンネルを {channel} に設定しました。",
   "teams.channel.cleared": "管理チャンネルを解除しました。",
   "teams.delete": "チームを削除",
   "teams.deleted": "チーム「{name}」を削除しました。",
   "teams.deleteHint":
-    "チームを削除すると、このチームが管理者になっているエージェントからも外れます。このチームが担当チームのエージェントがある場合は、先にそのエージェントの担当チームを変更してください。",
+    "チームを削除すると、このチームが管理者になっているエージェントからも外れます。",
+  "teams.deleteHasAgents":
+    "担当エージェントがある場合は削除できません。先にエージェントの担当チームを変更してください。",
   "teams.deleteTitle": "チーム「{name}」を削除しますか？",
   "teams.deleteConsequence":
     "メンバーはワークスペースに残りますが、このチームを通じて管理していたエージェントは管理できなくなります。",
   "teams.members": "チームメンバー",
+  "teams.membersHint":
+    "担当チームのメンバーは全員、そのエージェントを管理します。",
   "teams.addHint":
     "複数の人を選んで一度に追加できます。追加すると、承諾なしですぐにメンバーになります。",
   "teams.addOpen": "メンバーを追加",
@@ -358,7 +358,6 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberTitle": "{name}さんをチーム「{team}」から外しますか？",
   "teams.removeMemberConsequence":
     "ワークスペースには残りますが、このチームを通じて管理していたエージェントは管理できなくなります。再び追加すると元に戻ります。担当チームの最後の有効なメンバーは外せません。",
-  "teams.column.teamRole": "チームのロール",
   "teams.role.lead": "リード",
   "teams.role.member": "メンバー",
   "teams.demote": "メンバーにする",

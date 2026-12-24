@@ -153,6 +153,8 @@ function setup(options: { ownIds?: boolean; gate?: RepositorySkillGate } = {}) {
     },
     listAttachments: async () => [...attachments],
     repositorySkills: async () => new Map(unavailable),
+    agentsUsing: async (_ws, userId) =>
+      new Map([["research", [{ id: userId, name: "Triage" }]]]),
     async archive(input) {
       archives.push(input);
       return outcomes.archive ?? { outcome: "not_found" };
@@ -637,6 +639,8 @@ describe("skills of a registered repository that are off or withdrawn", () => {
     unavailable.set("withdrawn-one", "withdrawn");
     const listed = await service.list(caller("web", "member"));
     expect(listed.items.map((item) => item.name)).toEqual(["research"]);
+    // The names are read as the person asking, whom the store judges.
+    expect(listed.items[0]?.agents).toEqual([{ id: USER, name: "Triage" }]);
   });
 
   test("an agent's skill list keeps the row and says why a new session leaves it out", async () => {

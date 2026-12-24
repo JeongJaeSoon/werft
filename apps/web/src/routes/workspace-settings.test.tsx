@@ -15,7 +15,7 @@ const { screen, waitFor, within } = harness;
 
 // Where the settings that left "General" are now.
 const AUDIT_LOG = "/audit-log";
-const NETWORK_ACCESS = "/settings/workspace/network-access";
+const NETWORK_ACCESS = "/settings/workspace/network-access?tab=web";
 const MCP_SERVERS = "/settings/workspace/mcp-servers";
 
 // The Slack page also reads the token, the apps it made and, for the owner,
@@ -50,15 +50,14 @@ const renderAt: typeof harness.renderAt = (path, routes, locale) =>
 
 const RETENTION = `/v1/workspaces/${WORKSPACE_ID}/audit-retention`;
 const PREFLIGHT = `/v1/workspaces/${WORKSPACE_ID}/web-fetch-preflight`;
-const retentionSave = () =>
-  within(screen.getByRole("region", { name: "감사 기록 보존 기간" })).getByRole(
-    "button",
-    { name: "저장" },
+const retentionSave = () => screen.getByRole("button", { name: "저장" });
+/** Opens the dialog of the audit log's retention line; answers its input. */
+const openRetention = async (user: Awaited<ReturnType<typeof setupUser>>) => {
+  await user.click(
+    await screen.findByRole("button", { name: "감사 기록 보존 기간 변경" }),
   );
-const findRetentionSave = async () =>
-  within(
-    await screen.findByRole("region", { name: "감사 기록 보존 기간" }),
-  ).getByRole("button", { name: "저장" });
+  return (await screen.findByLabelText("보여 줄 기간(일)")) as HTMLInputElement;
+};
 const APPS = `/v1/workspaces/${WORKSPACE_ID}/slack/apps`;
 const TOKEN = `/v1/workspaces/${WORKSPACE_ID}/slack/config-token`;
 const NO_SECRET = {
@@ -165,22 +164,13 @@ describe("워크스페이스 설정", () => {
         return json(200, { audit_retention_days: days });
       },
     });
-    const input = (await screen.findByLabelText(
-      "보여 줄 기간(일)",
-    )) as HTMLInputElement;
-    expect(input.value).toBe("90");
-    const unit = input.nextElementSibling;
-    expect(unit?.textContent).toBe("일");
-    expect(unit?.getAttribute("aria-hidden")).toBe("true");
-    expect(
-      (input.getAttribute("aria-describedby") ?? "")
-        .split(" ")
-        .map((id) => document.getElementById(id)?.textContent),
-    ).toEqual([
-      "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
-      "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
-    ]);
     const user = await setupUser();
+    const input = await openRetention(user);
+    expect(input.value).toBe("90");
+    expect(
+      document.getElementById(input.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.");
     await user.clear(input);
     await user.type(input, "180");
     await user.click(retentionSave());
@@ -188,62 +178,9 @@ describe("워크스페이스 설정", () => {
     expect(
       api.calls.filter((c) => c.method === "POST").map((c) => c.body),
     ).toEqual([{ audit_retention_days: 180 }]);
-    await waitFor(() =>
-      expect(
-        api.calls.filter((c) => c.path === "/v1/auth/me").length,
-      ).toBeGreaterThan(1),
-    );
-  });
-
-  test("고치지 않은 입력은 다시 읽은 보존 기간을 따른다", async () => {
-    let days = 90;
-    const ownerMe = () => {
-      const body = me();
-      return {
-        ...body,
-        workspace: body.workspace && {
-          ...body.workspace,
-          settings: { ...body.workspace.settings, audit_retention_days: days },
-        },
-      };
-    };
-    const { services } = renderAt(AUDIT_LOG, {
-      "GET /v1/auth/me": () => json(200, ownerMe()),
-    });
-    const input = (await screen.findByLabelText(
-      "보여 줄 기간(일)",
-    )) as HTMLInputElement;
-    expect(input.value).toBe("90");
-    // Another owner raised it; the next read brings the new value.
-    days = 365;
-    await services.queryClient.invalidateQueries({ queryKey: ["me"] });
-    await waitFor(() => expect(input.value).toBe("365"));
-  });
-
-  test("저장하는 동안 고친 입력은 저장이 끝나도 남는다", async () => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    renderAt(AUDIT_LOG, {
-      "GET /v1/auth/me": () => json(200, me()),
-      [`POST ${RETENTION}`]: async () => {
-        await held;
-        return json(200, { audit_retention_days: 180 });
-      },
-    });
-    const input = (await screen.findByLabelText(
-      "보여 줄 기간(일)",
-    )) as HTMLInputElement;
-    const user = await setupUser();
-    await user.clear(input);
-    await user.type(input, "180");
-    await user.click(retentionSave());
-    await user.clear(input);
-    await user.type(input, "200");
-    release();
-    await screen.findByText("감사 기록 화면에 180일치를 보여 줍니다.");
-    expect(input.value).toBe("200");
+    expect(
+      await screen.findByText(/최근 180일의 기록이 보입니다/),
+    ).toBeTruthy();
   });
 
   for (const [typed, reason] of [
@@ -259,8 +196,8 @@ describe("워크스페이스 설정", () => {
         [`POST ${RETENTION}`]: () =>
           apiError(400, "BAD_REQUEST", "Invalid request body"),
       });
-      const input = await screen.findByLabelText("보여 줄 기간(일)");
       const user = await setupUser();
+      const input = await openRetention(user);
       await user.clear(input);
       await user.type(input, typed);
       await user.click(retentionSave());
@@ -271,7 +208,7 @@ describe("워크스페이스 설정", () => {
   test("화면의 최소·최대치는 계약의 값과 같다", async () => {
     const contract = await import("@werft-ai/contracts");
     const { AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS } = await import(
-      "./workspace-settings.tsx"
+      "./audit-retention.tsx"
     );
     expect([AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS]).toEqual([
       contract.AUDIT_RETENTION_MIN_DAYS,
@@ -285,8 +222,8 @@ describe("워크스페이스 설정", () => {
       [`POST ${RETENTION}`]: () =>
         apiError(400, "BAD_REQUEST", "Invalid request body"),
     });
-    const input = await screen.findByLabelText("보여 줄 기간(일)");
     const user = await setupUser();
+    const input = await openRetention(user);
     await user.clear(input);
     await user.type(input, "99999");
     await user.click(retentionSave());
@@ -302,7 +239,8 @@ describe("워크스페이스 설정", () => {
         apiError(403, "FORBIDDEN", "Only an owner can change audit retention"),
     });
     const user = await setupUser();
-    await user.click(await findRetentionSave());
+    await openRetention(user);
+    await user.click(retentionSave());
     expect((await screen.findByRole("alert")).textContent).toBe(
       "프라이머리 오너만 바꿀 수 있습니다",
     );
@@ -321,15 +259,13 @@ describe("워크스페이스 설정", () => {
   });
 
   test("스위치는 설정 행 컨트롤 칸의 마지막이고, 읽지 않는 켜짐·꺼짐 글자가 바로 앞에 있다", async () => {
-    renderAt("/settings/workspace", {
+    renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, withPreflight(false)),
     });
     const toggle = await screen.findByRole("switch", PREFLIGHT_SWITCH);
     const row = toggle.closest('[data-slot="setting-row"]');
     expect(row?.closest("section")?.getAttribute("aria-labelledby")).toBe(
-      screen.getByRole("heading", {
-        name: "WebFetch 사전 도메인 확인(Anthropic)",
-      }).id,
+      screen.getByRole("heading", { name: "웹 읽기" }).id,
     );
     // bun's toBe passes on unrelated DOM nodes; compare elements with ===.
     const slot = toggle.parentElement;
@@ -347,7 +283,7 @@ describe("워크스페이스 설정", () => {
 
   test("관리자가 WebFetch 사전 도메인 확인을 끄면 서버에 저장하고 다시 읽은 값으로 꺼짐이다", async () => {
     let enabled = true;
-    const { api } = renderAt("/settings/workspace", {
+    const { api } = renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, withPreflight(enabled)),
       [`POST ${PREFLIGHT}`]: async (request: Request) => {
         enabled = ((await request.json()) as { web_fetch_preflight: boolean })
@@ -356,7 +292,7 @@ describe("워크스페이스 설정", () => {
       },
     });
     const region = await screen.findByRole("region", {
-      name: "WebFetch 사전 도메인 확인(Anthropic)",
+      name: "웹 읽기",
     });
     const toggle = within(region).getByRole("switch", PREFLIGHT_SWITCH);
     expect(toggle.getAttribute("aria-checked")).toBe("true");
@@ -368,7 +304,7 @@ describe("워크스페이스 설정", () => {
     );
     const user = await setupUser();
     await user.click(toggle);
-    expect((await screen.findByRole("status")).textContent).toBe(
+    await screen.findByText(
       "이제부터 시작하거나 이어지는 세션은 Anthropic 도메인 확인 없이 WebFetch를 씁니다. 가져올 수 있는 주소는 egress 허용 목록이 정합니다.",
     );
     expect(
@@ -566,7 +502,7 @@ describe("워크스페이스 설정", () => {
 
   test("키보드로 스위치에 가서 Space로 켜고 Enter로 끈다", async () => {
     let enabled = false;
-    const { api } = renderAt("/settings/workspace", {
+    const { api } = renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, withPreflight(enabled)),
       [`POST ${PREFLIGHT}`]: async (request: Request) => {
         enabled = ((await request.json()) as { web_fetch_preflight: boolean })
@@ -576,9 +512,7 @@ describe("워크스페이스 설정", () => {
     });
     const toggle = await screen.findByRole("switch", PREFLIGHT_SWITCH);
     const user = await setupUser();
-    // Only the name's and the id's own controls come before the switch.
-    screen.getByRole("textbox", { name: "워크스페이스 이름" }).focus();
-    for (let i = 0; i < 4 && document.activeElement !== toggle; i += 1) {
+    for (let i = 0; i < 60 && document.activeElement !== toggle; i += 1) {
       await user.tab();
     }
     expect(document.activeElement === toggle).toBe(true);
@@ -599,7 +533,7 @@ describe("워크스페이스 설정", () => {
   test("저장 중에도 포커스가 스위치에 남고, 그동안 다시 누른 Space는 보내지 않는다", async () => {
     let enabled = false;
     let release = () => {};
-    const { api } = renderAt("/settings/workspace", {
+    const { api } = renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, withPreflight(enabled)),
       [`POST ${PREFLIGHT}`]: async (request: Request) => {
         const sent = (await request.json()) as { web_fetch_preflight: boolean };
@@ -638,20 +572,20 @@ describe("워크스페이스 설정", () => {
   });
 
   test("라벨 글자를 눌러도 스위치가 바뀐다", async () => {
-    const { api } = renderAt("/settings/workspace", {
+    const { api } = renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, withPreflight(false)),
       [`POST ${PREFLIGHT}`]: () => json(200, savedPreflight(true)),
     });
     await screen.findByRole("switch", PREFLIGHT_SWITCH);
     const user = await setupUser();
     await user.click(screen.getByText(PREFLIGHT_SWITCH.name));
-    await screen.findByRole("status");
+    await screen.findByText(/WebFetch 전에 Anthropic에 도메인을 확인합니다/);
     expect(
       api.calls.filter((c) => c.path === PREFLIGHT).map((c) => c.body),
     ).toEqual([{ web_fetch_preflight: true }]);
   });
 
-  test("보존 기간 저장 중에도 포커스가 저장 버튼에 남고, 다시 눌러도 한 번만 보낸다", async () => {
+  test("보존 기간 저장은 다시 눌러도 한 번만 보내고, 끝나면 초점이 [변경]으로 돌아온다", async () => {
     let release = () => {};
     const { api } = renderAt(AUDIT_LOG, {
       "GET /v1/auth/me": () => json(200, me()),
@@ -662,25 +596,28 @@ describe("워크스페이스 설정", () => {
         return json(200, { audit_retention_days: 90 });
       },
     });
-    const button = await findRetentionSave();
     const user = await setupUser();
-    await user.click(button);
-    await waitFor(() =>
-      expect(button.getAttribute("aria-disabled")).toBe("true"),
-    );
-    expect(document.activeElement === button).toBe(true);
+    await openRetention(user);
+    await user.click(retentionSave());
+    await screen.findByRole("button", { name: "저장 중" });
     await user.keyboard("{Enter}");
     release();
     await screen.findByText("감사 기록 화면에 90일치를 보여 줍니다.");
-    expect(document.activeElement === button).toBe(true);
+    const change = await screen.findByRole("button", {
+      name: "감사 기록 보존 기간 변경",
+    });
+    await waitFor(() => expect(document.activeElement === change).toBe(true));
     expect(api.calls.filter((c) => c.path === RETENTION)).toHaveLength(1);
   });
 
   test("[보안] 구성원이 일반 주소를 열면 다른 어드민 화면과 같은 권한 안내이고, 설정은 없다", async () => {
-    renderAt("/settings/workspace", {
+    const { api } = renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     await screen.findByText("이 화면을 볼 권한이 없습니다");
+    expect(api.calls.some((c) => c.path.endsWith("/memory-ceiling"))).toBe(
+      false,
+    );
     expect(screen.queryAllByRole("switch")).toHaveLength(0);
     expect(screen.queryByRole("region", { name: "기본 정보" }) === null).toBe(
       true,
@@ -688,7 +625,7 @@ describe("워크스페이스 설정", () => {
   });
 
   test("설정을 서버가 403으로 거절하면 같은 이유 문구이고 서버의 영어 문구는 없다", async () => {
-    renderAt("/settings/workspace", {
+    renderAt(NETWORK_ACCESS, {
       "GET /v1/auth/me": () => json(200, adminMe()),
       [`POST ${PREFLIGHT}`]: () =>
         apiError(
@@ -704,24 +641,18 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("이름과 ID는 읽기만 하고, 사용할 모델 카드는 없다", async () => {
+  test("이름은 바꿀 수 있고 ID는 읽기만 하며, 사용할 모델 카드는 없다", async () => {
     renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, me()),
     });
-    const name = (await screen.findByRole("textbox", {
-      name: "워크스페이스 이름",
-    })) as HTMLInputElement;
-    expect(name.value).toBe("Acme");
-    expect(name.readOnly).toBe(true);
-    expect(screen.getByText(WORKSPACE_ID).className).toContain("font-mono");
-    // Nothing here saves: the name has no API to.
+    const basics = within(
+      await screen.findByRole("region", { name: "기본 정보" }),
+    );
+    basics.getByText("Acme");
+    basics.getByText(WORKSPACE_ID);
     expect(
-      within(screen.getByRole("region", { name: "기본 정보" })).queryAllByRole(
-        "button",
-        { name: "저장" },
-      ),
-    ).toHaveLength(0);
-    expect(screen.getAllByText("읽기 전용")).toHaveLength(1);
+      basics.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["변경", "복사"]);
     // Model connections in Settings own the models; this page lists none.
     expect(screen.queryByRole("region", { name: "사용할 모델" }) === null).toBe(
       true,
@@ -740,7 +671,7 @@ describe("워크스페이스 설정", () => {
     });
     await user.click(await screen.findByRole("button", { name: "복사" }));
     const message = await screen.findByText("워크스페이스 ID를 복사했습니다.");
-    expect(message.closest("[aria-live=polite]")).not.toBeNull();
+    expect(message.closest("output") === null).toBe(false);
     expect(written).toEqual([WORKSPACE_ID]);
   });
 
@@ -761,7 +692,7 @@ describe("워크스페이스 설정", () => {
     const message = await screen.findByText(
       "복사하지 못했습니다. ID를 직접 선택해 복사하세요.",
     );
-    expect(message.closest("[aria-live=polite]")).not.toBeNull();
+    expect(message.closest("output") === null).toBe(false);
     expect(globalThis.getSelection?.()?.toString()).toBe(WORKSPACE_ID);
   });
 
@@ -1576,22 +1507,27 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("일반에는 기본 정보와 WebFetch 확인, 기억 상한만 있다: 나간 설정 셋은 새 자리에만 있다", async () => {
+  test("일반에는 기본 정보, 에이전트 기억, 위험 구역만 있고, 구역 목록이 같은 순서로 그 구역들을 가리킨다", async () => {
     renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, adminMe()),
       [`GET /v1/workspaces/${WORKSPACE_ID}/memory-ceiling`]: () =>
         json(200, { access_ceiling: "read_write" }),
     });
     await screen.findByRole("group", { name: "기억을 어디까지 쓰나" });
+    const sections = ["기본 정보", "에이전트 기억", "위험 구역"];
     expect(
       within(screen.getByRole("main"))
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
-    ).toEqual([
-      "기본 정보",
-      "WebFetch 사전 도메인 확인(Anthropic)",
-      "에이전트 기억",
-    ]);
+    ).toEqual(sections);
+    const links = within(
+      screen.getByRole("navigation", { name: "일반 설정의 구역" }),
+    ).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(sections);
+    for (const link of links) {
+      const target = link.getAttribute("href")?.slice(1) ?? "";
+      expect(document.getElementById(target)?.tagName).toBe("SECTION");
+    }
   });
 
   test("끝에 /가 붙은 주소에서도 설정 내비가 지금 페이지를 가리킨다", async () => {
