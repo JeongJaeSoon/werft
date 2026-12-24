@@ -34,7 +34,6 @@ import type {
 } from "@werft-ai/platform";
 import {
   SURFACE_EDIT_RATE_LIMITED_CODE,
-  SURFACE_OUTBOX_KIND_VALUES,
   SURFACE_PROGRESS_EDIT_INTERVAL_MS,
   SURFACE_PROGRESS_EDIT_SPACING_MS,
   SURFACE_PROGRESS_STOPPED_CODE,
@@ -197,6 +196,7 @@ import {
   heldRowPlace,
   mirrorPosted,
 } from "./slack-input-holds.ts";
+import { outboxRowDue, rateBlocks } from "./slack-outbox-due.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
 import {
   introductionCardOf,
@@ -329,18 +329,6 @@ const addressed = (
   )))
 )`;
 };
-
-// The rate limits Slack's 429s set (slack_outbox_rate_blocks) that still
-// cover row `row`: its channel's posts (a reaction: the install's reactions.add) and,
-// for a progress update, which may edit, the install's chat.update.
-const rateBlocks = (row: SQL) => sql`
-  SELECT b.blocked_until FROM slack_outbox_rate_blocks b
-  WHERE b.installation_id = ${row}.installation_id
-    AND b.scope IN (
-      CASE WHEN ${row}.kind = 'reaction' THEN 'reactions.add'
-        ELSE 'channel:' || ${row}.channel_id END,
-      CASE WHEN ${row}.kind = 'progress' THEN 'chat.update' END)
-    AND b.blocked_until > now()`;
 
 // The AI line of row `row`: null unless its agent's conversation
 // rollout is `on`. Its name is that of whoever sent the turn the row's key
@@ -743,16 +731,6 @@ function createPostgresSlackCardSettleStore(
     },
   };
 }
-
-/** Whether the row `o` waits for a send that may start now, no claim on it. */
-const isDue = (o: string) => {
-  const row = sql.raw(o);
-  // A kind a later release added waits for an image that sends it.
-  return sql`${row}.status = 'pending' AND ${row}.kind IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})
-    AND (${row}.claim_token IS NULL OR ${row}.lease_expires_at <= now())
-    AND (${row}.next_attempt_at IS NULL OR ${row}.next_attempt_at <= now())
-    AND ${row}.held_for_input_id IS NULL`;
-};
 
 export function createPostgresSlackOutboxStore(
   db: Database,
@@ -2198,12 +2176,12 @@ export function createPostgresSlackOutboxStore(
             -- and CASE from joining what it asks.
             FROM (
               SELECT due.id, due.seq FROM slack_outbox due
-              WHERE ${isDue("due")}
+              WHERE ${outboxRowDue(sql.raw("due"))}
               ORDER BY due.seq OFFSET 0
             ) o
             JOIN slack_outbox c ON c.id = o.id
             -- Whether it is due is asked again of the row once it is locked.
-            WHERE CASE WHEN ${isDue("c")} THEN
+            WHERE CASE WHEN ${outboxRowDue(sql.raw("c"))} THEN
               NOT EXISTS (${rateBlocks(sql.raw("c"))})
               -- What a session told of other channels says waits for what it
               -- said before in the thread: each is asked about on its own. The

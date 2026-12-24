@@ -41,6 +41,7 @@ import {
   MENTION_TURN_PLACE_RETRY_MS,
   MENTION_TURN_RETRY_DELAYS_MS,
   MENTION_TURN_WAIT_LINE_MS,
+  type MentionTurnAttempt,
   type MentionTurnRetryStore,
 } from "./mention-turn-retry-store.ts";
 import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";

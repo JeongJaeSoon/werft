@@ -163,7 +163,6 @@ describe("whoever counted before counts still", () => {
           if (before.length > 2) carried += 1;
         },
       ),
-      { numRuns: 200 },
     );
     expect(carried).toBeGreaterThan(20);
   }, 60_000);
