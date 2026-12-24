@@ -70,6 +70,7 @@ import { watchedWaitsEn } from "./watched-waits.ts";
 import { workspaceEn } from "./workspace.ts";
 import { workspaceGeneralEn } from "./workspace-general.ts";
 import { workspaceMcpEn } from "./workspace-mcp.ts";
+import { workspaceSlackSystemEn } from "./workspace-slack-system.ts";
 
 export const slackEn = {
   "slack.error.config":
@@ -552,6 +553,7 @@ export const en: Record<MessageKey, string> = {
   ...workspaceEn,
   ...workspaceGeneralEn,
   ...workspaceMcpEn,
+  ...workspaceSlackSystemEn,
   ...networkAccessEn,
   ...skillLibraryEn,
   ...skillRepositoriesEn,

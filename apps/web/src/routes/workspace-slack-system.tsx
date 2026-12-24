@@ -1,0 +1,486 @@
+import {
+  type UseQueryResult,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import {
+  type ApiClient,
+  type ApiError,
+  isApiError,
+  unwrap,
+} from "@werft-ai/client";
+import type { SlackSystemApp } from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  DangerZoneRow,
+  formatTimestamp,
+  linkVariants,
+  RowAction,
+  RowListItem,
+  SettingRow,
+  SettingsSection,
+  Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Text,
+} from "@werft-ai/ui";
+import { useState } from "react";
+import { scopedKey } from "../api/queries.ts";
+import { worthAsking } from "../api/retry.ts";
+import { useHasPermission, useMe } from "../auth/guard.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+import { useAppServices } from "../services.tsx";
+import { slackFailure } from "./agent-detail/slack/shared.ts";
+import { sectionTarget } from "./integration-sections.tsx";
+import type { OnOutcome } from "./workspace-settings.tsx";
+import { reasonCodeOf } from "./workspace-slack.tsx";
+
+/** How often a notice on its way is asked after. */
+const SENDING_POLL_MS = 3_000;
+
+const systemKey = (client: ApiClient, workspaceId: string) =>
+  scopedKey(client, "workspace", workspaceId, "slack-system-app");
+
+/** The workspace's own Slack app; only admins may read it. */
+export function useSlackSystemApp(): UseQueryResult<SlackSystemApp, unknown> {
+  const { client } = useWerft();
+  const workspaceId = useMe()?.workspace?.id ?? "";
+  const canManage = useHasPermission("workspace.manage");
+  return useQuery({
+    queryKey: systemKey(client, workspaceId),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/workspaces/{id}/slack/system-app", {
+          params: { path: { id: workspaceId } },
+        }),
+      ) as Promise<SlackSystemApp>,
+    enabled: workspaceId !== "" && canManage,
+    retry: worthAsking,
+    refetchInterval: (query) =>
+      query.state.data?.last_notice?.status === "sending"
+        ? SENDING_POLL_MS
+        : false,
+  });
+}
+
+/** A server from before the app could be installed has no such route. */
+export const systemMissing = (error: unknown) => isApiError(error, "NOT_FOUND");
+
+function useWorkspace() {
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const workspace = useMe()?.workspace;
+  const id = workspace?.id ?? "";
+  return {
+    client,
+    id,
+    name: workspace?.name ?? "",
+    /** Making the app also adds it to the list of apps the console made. */
+    refresh: () =>
+      cache.invalidateQueries({ queryKey: scopedKey(client, "workspace", id) }),
+  };
+}
+
+const ERROR_KEY: Readonly<Record<string, MessageKey>> = {
+  CONFIG_TOKEN_INVALID: "slackSystem.error.config",
+  SLACK_APP_CREATING: "slackSystem.error.creating",
+  SLACK_INSTALL_DENIED: "slackSystem.error.denied",
+  SLACK_INSTALL_STATE_INVALID: "slackSystem.error.expired",
+  SLACK_INSTALL_REJECTED: "slackSystem.error.rejected",
+  SLACK_INSTALL_CONFLICT: "slackSystem.error.rejected",
+};
+const REASON_KEY: Readonly<Record<string, MessageKey>> = {
+  config_token: "slackSystem.error.config",
+  no_console: "slack.error.consoleOrigin",
+  store_off: "workspace.tokenStoreUnavailable",
+  slack_no_answer: "slackSystem.error.noAnswer",
+  not_connected: "slackSystem.error.gone",
+  not_linked: "slackSystem.test.unlinked",
+};
+
+/** Why the system app could not be made, installed or used, in its words. */
+export function slackSystemFailure(error: unknown, t: Translate): string {
+  const reason = reasonCodeOf(error);
+  const key =
+    (isApiError(error) ? ERROR_KEY[error.code] : undefined) ??
+    (reason === undefined ? undefined : REASON_KEY[reason]);
+  return key ? t(key) : slackFailure(error, t);
+}
+
+const uncertainCreation = (error: ApiError) =>
+  error.code === "SLACK_APP_CREATING" &&
+  (error.details as { uncertain?: unknown } | null)?.uncertain === true;
+
+/**
+ * The workspace's own Slack app: its state, whom it can reach, a test to
+ * oneself, and what it sends.
+ */
+export function SlackSystemSections({
+  app,
+  issuerTeam,
+}: {
+  readonly app: UseQueryResult<SlackSystemApp, unknown>;
+  /** The team of the token that makes the app, while it has no install. */
+  readonly issuerTeam: string | null;
+}) {
+  const { t } = useI18n();
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  return (
+    <>
+      <SettingsSection
+        {...sectionTarget("slack-system")}
+        titleAs="h3"
+        title={t("slackSystem.title")}
+        description={t("slackSystem.hint")}
+        rows={
+          app.data ? (
+            app.data.state === "connected" ? (
+              <ConnectedRows app={app.data} onOutcome={setOutcome} />
+            ) : (
+              <InstallRow app={app.data} onOutcome={setOutcome} />
+            )
+          ) : (
+            <RowListItem>
+              {app.isError ? (
+                <LoadFailure
+                  error={app.error}
+                  onRetry={() => void app.refetch()}
+                />
+              ) : (
+                <Skeleton width="50%" label={t("status.loading.title")} />
+              )}
+            </RowListItem>
+          )
+        }
+      >
+        {app.data ? <Head app={app.data} issuerTeam={issuerTeam} /> : null}
+        <OutcomeLine outcome={outcome} live />
+      </SettingsSection>
+      {app.data ? <Notices /> : null}
+    </>
+  );
+}
+
+function Head({
+  app,
+  issuerTeam,
+}: {
+  readonly app: SlackSystemApp;
+  readonly issuerTeam: string | null;
+}) {
+  const { t, locale } = useI18n();
+  const { name } = useWorkspace();
+  const { install, state } = app;
+  const team = install ? (install.team_name ?? install.team_id) : issuerTeam;
+  const at = install ? formatTimestamp(install.installed_at, locale) : "";
+  const parts = [
+    team === null ? null : t("slackSystem.team", { team }),
+    state !== "connected" || !install
+      ? null
+      : install.installed_by === null
+        ? t("slackSystem.installedAt", { at })
+        : t("slackSystem.installedBy", { who: install.installed_by, at }),
+  ].filter((part) => part !== null);
+  return (
+    <div className="flex items-center gap-3">
+      <img
+        src="/werft-face-180.png"
+        alt=""
+        className="size-(--werft-size-tile-two-line) shrink-0 self-start rounded-control"
+      />
+      <div className="flex min-w-0 flex-col">
+        <span className="flex flex-wrap items-center gap-2">
+          <Text as="span" weight="medium" className="wrap-anywhere">
+            Werft · {name}
+          </Text>
+          {state === "connected" ? (
+            <Badge variant="green">{t("slackSystem.connected")}</Badge>
+          ) : state === "disconnected" ? (
+            <Badge variant="red">{t("slackSystem.broken")}</Badge>
+          ) : (
+            <Badge>{t("slackSystem.notInstalled")}</Badge>
+          )}
+        </span>
+        {parts.length > 0 ? (
+          <Text variant="meta" className="wrap-anywhere">
+            {parts.join(" · ")}
+          </Text>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Before the install, and after Slack dropped it: one row, one button. */
+function InstallRow({
+  app,
+  onOutcome,
+}: {
+  readonly app: SlackSystemApp;
+  readonly onOutcome: OnOutcome;
+}) {
+  const { t, locale } = useI18n();
+  const { leave } = useAppServices();
+  const { client, id, name, refresh } = useWorkspace();
+  const [asking, setAsking] = useState(false);
+  const broken = app.state === "disconnected";
+  const start = useMutation<{ authorize_url: string }, ApiError, boolean>({
+    mutationFn: (replaceUncertain) =>
+      unwrap(
+        client.POST("/v1/workspaces/{id}/slack/system-app/install", {
+          params: { path: { id } },
+          body: { replace_uncertain: replaceUncertain },
+        }),
+      ),
+    onMutate: () => onOutcome(null),
+    onSuccess: ({ authorize_url }) => leave(authorize_url),
+    onError: (error) => {
+      if (uncertainCreation(error)) setAsking(true);
+      else onOutcome({ kind: "error", text: slackSystemFailure(error, t) });
+      void refresh();
+    },
+  });
+  const at = app.install?.disconnected_at;
+  return (
+    <>
+      <SettingRow
+        title={t(
+          broken ? "slackSystem.broken.title" : "slackSystem.install.title",
+        )}
+        description={
+          broken && at
+            ? t("slackSystem.broken.hint", { at: formatTimestamp(at, locale) })
+            : t("slackSystem.install.hint")
+        }
+        meta={
+          app.config_token === "active" ? undefined : (
+            <Text variant="meta">{t("slackSystem.install.noToken")}</Text>
+          )
+        }
+        actions={
+          <Button
+            type="button"
+            size="sm"
+            disabled={start.isPending || app.config_token !== "active"}
+            onClick={() => start.mutate(false)}
+          >
+            {t(
+              start.isPending
+                ? "slackSystem.install.starting"
+                : broken
+                  ? "slackSystem.broken.action"
+                  : "slackSystem.install.action",
+            )}
+          </Button>
+        }
+      />
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t("slackSystem.uncertain.title")}
+        consequence={t("slackSystem.uncertain.hint")}
+        target={`Werft · ${name}`}
+        confirmLabel={t("slackSystem.uncertain.action")}
+        cancelLabel={t("common.cancel")}
+        busy={start.isPending}
+        onConfirm={() => {
+          setAsking(false);
+          start.mutate(true);
+        }}
+      />
+    </>
+  );
+}
+
+function ConnectedRows({
+  app,
+  onOutcome,
+}: {
+  readonly app: SlackSystemApp;
+  readonly onOutcome: OnOutcome;
+}) {
+  const { t, locale } = useI18n();
+  const { client, id, refresh } = useWorkspace();
+  const last = app.last_notice;
+  const test = useMutation<unknown, ApiError>({
+    mutationFn: () =>
+      unwrap(
+        client.POST("/v1/workspaces/{id}/slack/system-app/test-notice", {
+          params: { path: { id } },
+        }),
+      ),
+    onMutate: () => onOutcome(null),
+    onSuccess: () => {
+      onOutcome({ kind: "notice", text: t("slackSystem.test.queued") });
+      return refresh();
+    },
+    onError: (error) => {
+      onOutcome({ kind: "error", text: slackSystemFailure(error, t) });
+      void refresh();
+    },
+  });
+  return (
+    <>
+      <SettingRow
+        title={t("slackSystem.reach")}
+        description={t("slackSystem.reach.hint")}
+        actions={
+          app.recipients ? (
+            <Text as="span" className="tabular-nums">
+              {t("slackSystem.reach.value", { ...app.recipients })}
+            </Text>
+          ) : undefined
+        }
+      />
+      <SettingRow
+        title={t("slackSystem.last")}
+        description={
+          last
+            ? `${formatTimestamp(last.at, locale)} · ${t(`slackSystem.last.${last.status}`)}`
+            : t("slackSystem.last.none")
+        }
+        meta={
+          app.reaches_you ? undefined : (
+            <Text variant="meta">
+              {t("slackSystem.test.unlinked")}{" "}
+              <Link
+                to="/account"
+                hash="linked-accounts"
+                className={linkVariants({ underline: "always" })}
+              >
+                {t("slackSystem.test.link")}
+              </Link>
+            </Text>
+          )
+        }
+        actions={
+          <RowAction
+            disabled={!app.reaches_you || test.isPending}
+            onClick={() => test.mutate()}
+          >
+            {t("slackSystem.test")}
+          </RowAction>
+        }
+      />
+    </>
+  );
+}
+
+/** Each notice it sends, whom to, and where the console says the same. */
+const NOTICES = ["key", "received", "given"] as const;
+
+function Notices() {
+  const { t } = useI18n();
+  return (
+    <SettingsSection
+      {...sectionTarget("slack-system-notices")}
+      titleAs="h3"
+      title={t("slackSystem.notices")}
+      description={t("slackSystem.notices.hint")}
+    >
+      <TableContainer label={t("slackSystem.notices")} framed>
+        <Table aria-label={t("slackSystem.notices")}>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col" ratio={1.4}>
+                {t("slackSystem.notices.what")}
+              </TableHead>
+              <TableHead scope="col" ratio={1}>
+                {t("slackSystem.notices.who")}
+              </TableHead>
+              <TableHead scope="col" ratio={1}>
+                {t("slackSystem.notices.where")}
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {NOTICES.map((notice) => (
+              <TableRow key={notice}>
+                <TableCell className="whitespace-normal">
+                  {t(`slackSystem.notices.${notice}`)}
+                </TableCell>
+                <TableCell className="whitespace-normal text-muted-foreground">
+                  {t(`slackSystem.notices.${notice}.who`)}
+                </TableCell>
+                <TableCell className="whitespace-normal text-muted-foreground">
+                  {t(`slackSystem.notices.${notice}.where`)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </SettingsSection>
+  );
+}
+
+/** Stops the notices; who linked which account stays. */
+export function SlackSystemDisconnect({
+  onOutcome,
+}: {
+  readonly onOutcome: OnOutcome;
+}) {
+  const { t } = useI18n();
+  const { client, id, name, refresh } = useWorkspace();
+  const [asking, setAsking] = useState(false);
+  const disconnect = useMutation<{ token_revoked: boolean }, ApiError>({
+    mutationFn: () =>
+      unwrap(
+        client.DELETE("/v1/workspaces/{id}/slack/system-app", {
+          params: { path: { id } },
+        }),
+      ),
+    onMutate: () => onOutcome(null),
+    onSuccess: ({ token_revoked }) => {
+      onOutcome({
+        kind: "notice",
+        text: t(
+          token_revoked ? "slackSystem.off.done" : "slackSystem.off.tokenKept",
+        ),
+      });
+    },
+    onError: (error) =>
+      onOutcome({ kind: "error", text: slackSystemFailure(error, t) }),
+    onSettled: () => {
+      setAsking(false);
+      return refresh();
+    },
+  });
+  return (
+    <>
+      <DangerZoneRow
+        title={t("slackSystem.off")}
+        description={t("slackSystem.off.hint")}
+        actionLabel={t("slackSystem.off.action")}
+        disabled={disconnect.isPending}
+        onAction={() => setAsking(true)}
+      />
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t("slackSystem.off.title")}
+        consequence={t("slackSystem.off.hint")}
+        target={`Werft · ${name}`}
+        confirmLabel={t("slackSystem.off.action")}
+        cancelLabel={t("common.cancel")}
+        tone="danger"
+        busy={disconnect.isPending}
+        onConfirm={() => {
+          if (!disconnect.isPending) disconnect.mutate();
+        }}
+      />
+    </>
+  );
+}

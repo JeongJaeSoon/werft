@@ -70,6 +70,70 @@ describe("the banner for the new primary owner", () => {
   });
 });
 
+describe("the banner for keys an admin revoked", () => {
+  const LATEST = "2026-12-22T00:00:00.000Z";
+  const EARLIER = "2026-12-20T00:00:00.000Z";
+  // A member: nothing about it depends on what they may manage.
+  const open = (keys: { name: string | null; revoked_at: string }[]) => {
+    const self = memberMe();
+    return renderAt("/", {
+      [ME]: () =>
+        json(200, {
+          ...self,
+          user: self.user && {
+            ...self.user,
+            ...(keys.length > 0 && { api_keys_revoked: keys }),
+          },
+        }),
+    });
+  };
+
+  test("the owner sees which key, that an admin did it, and the way to their keys", async () => {
+    open([{ name: "laptop", revoked_at: LATEST }]);
+    expect(
+      await screen.findByText(/^관리자가 내 API 키를 폐기했습니다: laptop/),
+    ).toBeDefined();
+    expect(
+      within(banner() as HTMLElement)
+        .getByRole("link", { name: "내 API 키 보기" })
+        .getAttribute("href"),
+    ).toBe("/account#api-keys");
+  });
+
+  test("a key without a name reads as the key list shows it", async () => {
+    open([{ name: null, revoked_at: LATEST }]);
+    expect(
+      await screen.findByText(/^관리자가 내 API 키를 폐기했습니다: 이름 없음/),
+    ).toBeDefined();
+  });
+
+  test("nobody the server names no key to is told: another person, or 14 days on", async () => {
+    open([]);
+    await shell();
+    expect(banner() === null).toBe(true);
+  });
+
+  test("closing holds until another key is revoked, and several are counted", async () => {
+    const first = { name: "laptop", revoked_at: EARLIER };
+    const user = await setupUser();
+    const before = open([first]);
+    await screen.findByText(/laptop/);
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    expect(banner() === null).toBe(true);
+    before.container.remove();
+
+    const again = open([first]);
+    await shell();
+    expect(banner() === null).toBe(true);
+    again.container.remove();
+
+    open([{ name: "script", revoked_at: LATEST }, first]);
+    expect(
+      await screen.findByText(/^관리자가 내 API 키 2개를 폐기했습니다/),
+    ).toBeDefined();
+  });
+});
+
 describe("the banner for a linked Slack account that could not be checked", () => {
   const TEXTS = {
     unconfirmed:

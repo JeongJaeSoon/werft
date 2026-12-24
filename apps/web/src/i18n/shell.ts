@@ -70,6 +70,10 @@ export const shellKo = {
     "Slack에서 계정을 확인하지 못했습니다. 워크스페이스 어드민에게 Slack 연결을 확인해 달라고 알려 주세요.",
   "shell.primaryOwner": "이 워크스페이스의 프라이머리 오너가 되었습니다.",
   "shell.primaryOwner.close": "닫기",
+  "shell.keysRevoked.one": "관리자가 내 API 키를 폐기했습니다: {name}",
+  "shell.keysRevoked.many": "관리자가 내 API 키 {count}개를 폐기했습니다.",
+  "shell.keysRevoked.open": "내 API 키 보기",
+  "shell.keysRevoked.close": "닫기",
   "shell.lostCheckpoints.closeFailed": "닫지 못했습니다.",
 };
 
@@ -148,6 +152,10 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
     "We couldn't check your account in Slack. Ask a workspace admin to check the Slack connection.",
   "shell.primaryOwner": "You are now the primary owner of this workspace.",
   "shell.primaryOwner.close": "Close",
+  "shell.keysRevoked.one": "An admin revoked your API key: {name}",
+  "shell.keysRevoked.many": "An admin revoked {count} of your API keys.",
+  "shell.keysRevoked.open": "See my API keys",
+  "shell.keysRevoked.close": "Close",
   "shell.lostCheckpoints.closeFailed": "Could not close it.",
 };
 
@@ -226,5 +234,10 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.primaryOwner":
     "このワークスペースのプライマリーオーナーになりました。",
   "shell.primaryOwner.close": "閉じる",
+  "shell.keysRevoked.one": "管理者があなたの API キーを失効しました: {name}",
+  "shell.keysRevoked.many":
+    "管理者があなたの API キー {count} 件を失効しました。",
+  "shell.keysRevoked.open": "自分の API キーを見る",
+  "shell.keysRevoked.close": "閉じる",
   "shell.lostCheckpoints.closeFailed": "閉じられませんでした。",
 };
