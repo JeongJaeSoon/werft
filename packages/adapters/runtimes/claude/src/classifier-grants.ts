@@ -11,6 +11,39 @@ type Grant = {
   reservedFor?: string;
 };
 
+/**
+ * What ends a refusal: an input that brings none (`input`), the end of
+ * whatever the engine answers (`turn`), or, for a carried allow that no
+ * longer counts, an input after the one that brought it (`carried`).
+ */
+type Refusal = {
+  until: "input" | "turn" | "carried";
+  message: string;
+  /** Its input came while the engine answered on its own: that answer's end. */
+  endsWithAnswer?: true;
+};
+
+const UNTIL_NEW_MESSAGE =
+  "It was not run, and the same call stays refused until a person sends a new message. Do not make it again: if you still need it, tell them why and ask.";
+
+const NOT_ALLOWED =
+  "Auto mode refused this call earlier in this turn and it was not allowed after that, so it was not run again. Do not retry it in this turn.";
+
+const ANSWERED = {
+  denied: "A person was asked about this same call before, and denied it.",
+  expired:
+    "A person was asked about this same call before, and nobody answered in time.",
+  withdrawn:
+    "The person who allowed this same call before may no longer approve here.",
+  unsaid:
+    "A person was asked about this same call before, and denied it or did not answer in time.",
+};
+
+/** A refusal by people as the model reads it, after what they said. */
+export function refusedByPeople(said: string): string {
+  return `${said} ${UNTIL_NEW_MESSAGE}`;
+}
+
 /** A carried grant's call: the host answers it, with the allow it holds. */
 export const CARRIED = "carried";
 
@@ -18,15 +51,16 @@ export const CARRIED = "carried";
  * Calls a person let through after auto mode refused them. Each allow is
  * good for one later call of the same tool with the same arguments from the
  * same agent, in the same turn; the call it went to is fixed in PreToolUse
- * and checked again in canUseTool. What a turn did not spend ends with it,
- * and a call a person did not allow, or whose carried allow the host no
- * longer honours, is refused for the rest of the turn without asking the
- * engine's check again.
+ * and checked again in canUseTool. What a turn did not spend ends with it.
+ *
+ * A call a person denied, or left unanswered, is refused without asking the
+ * engine's check again until an input says otherwise (`carry`): what the
+ * engine begins on its own after the turn is nobody's new word. One refused
+ * for the platform's own reasons is refused for the rest of the turn.
  */
 export class ClassifierGrants {
   private readonly grants = new Map<string, Grant>();
-  /** Refused calls; `carried` ones came with an input, for its turn. */
-  private readonly refused = new Map<string, "turn" | "carried">();
+  private readonly refused = new Map<string, Refusal>();
 
   /** Null for arguments that are not JSON: nothing is granted for them. */
   keyOf(tool: string, input: unknown, agentId: string | undefined) {
@@ -43,25 +77,49 @@ export class ClassifierGrants {
   }
 
   /**
-   * What people answered after the turn was parked, for the main thread's
-   * calls in the turn of the input that brings it.
+   * What people answered before this input, of the main thread's calls. An
+   * input that brings no refusal ends those that stand; `midAnswer`, only
+   * once the answer the engine gives on its own is over. One that people
+   * give after the input is not of those, for the same call either.
    */
-  carry({ refusedCallAllows = [], refusedCalls = [] }: CarriedAnswers): void {
+  carry(
+    { refusedCallAllows = [], refusedCalls = [] }: CarriedAnswers,
+    { midAnswer }: { midAnswer: boolean },
+  ): void {
+    if (refusedCalls.length === 0) {
+      for (const [key, refusal] of this.refused) {
+        if (refusal.until !== "input") continue;
+        if (midAnswer) refusal.endsWithAnswer = true;
+        else this.refused.delete(key);
+      }
+    }
     for (const inputHash of refusedCallAllows) {
-      this.grants.set(keyOfHash(inputHash, undefined), {});
+      const key = keyOfHash(inputHash, undefined);
+      this.refused.delete(key);
+      this.grants.set(key, {});
     }
-    for (const inputHash of refusedCalls) {
-      this.refuse(keyOfHash(inputHash, undefined), "carried");
+    for (const { inputHash, outcome } of refusedCalls) {
+      this.refuseByPeople(
+        keyOfHash(inputHash, undefined),
+        ANSWERED[outcome ?? "unsaid"],
+      );
     }
   }
 
-  refuse(key: string, source: "turn" | "carried" = "turn"): void {
+  refuse(key: string): void {
     this.grants.delete(key);
-    this.refused.set(key, source);
+    this.refused.set(key, { until: "turn", message: NOT_ALLOWED });
   }
 
-  wasRefused(key: string): boolean {
-    return this.refused.has(key);
+  /** `said`: how people refused it, for the model. */
+  refuseByPeople(key: string, said: string): void {
+    this.grants.delete(key);
+    this.refused.set(key, { until: "input", message: refusedByPeople(said) });
+  }
+
+  /** What the model is told of a call that stays refused. */
+  refusalOf(key: string): string | undefined {
+    return this.refused.get(key)?.message;
   }
 
   /**
@@ -73,7 +131,9 @@ export class ClassifierGrants {
     const grant = this.grants.get(key);
     if (grant === undefined || grant.reservedFor !== undefined) return false;
     grant.reservedFor = toolUseId;
-    if (grant.approval === undefined) this.refused.set(key, "carried");
+    if (grant.approval === undefined) {
+      this.refused.set(key, { until: "carried", message: NOT_ALLOWED });
+    }
     return true;
   }
 
@@ -117,8 +177,10 @@ export class ClassifierGrants {
     for (const [key, grant] of this.grants) {
       if (!unprompted || grant.approval !== undefined) this.grants.delete(key);
     }
-    for (const [key, source] of this.refused) {
-      if (!unprompted || source === "turn") this.refused.delete(key);
+    for (const [key, refusal] of this.refused) {
+      if (refusal.until === "turn" || refusal.endsWithAnswer) {
+        this.refused.delete(key);
+      } else refusal.until = "input";
     }
   }
 }
@@ -141,6 +203,14 @@ export function allowedNote(
     .map((call) => `${call.tool_name} (${call.tool_use_id})`)
     .join(", ");
   return `A person was asked about ${named} after auto mode refused it, and allowed it. Make the same call again now, with the same input: this allow lets it run once.`;
+}
+
+/** What the model is told of a call people refused, beside auto mode's words. */
+export function refusedNote(
+  call: { tool_name: string; tool_use_id: string },
+  said: string,
+): string {
+  return `A person was asked about ${call.tool_name} (${call.tool_use_id}) after auto mode refused it. ${refusedByPeople(said)}`;
 }
 
 /** The PermissionDenied hook's reason as a card shows it. */

@@ -769,8 +769,8 @@ export const nextInputResponseSchema = z.object({
         .max(MAX_TURN_SECONDS_MAX)
         .optional(),
       preface: turnPrefaceSchema,
-      // On a turn that carries a parked one on: calls that stay refused in
-      // it. A worker older than the field drops it, and auto mode judges them.
+      // Calls that stay refused in this turn; none ends every refusal before
+      // it. A worker older than the field drops it: auto mode judges them.
       refused_calls: z.array(refusedCallSchema).min(1).optional(),
     })
     .nullable(),
