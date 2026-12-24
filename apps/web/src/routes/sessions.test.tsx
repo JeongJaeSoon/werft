@@ -4360,6 +4360,19 @@ describe("a session waiting on a recovery decision", () => {
     expect(screen.getByRole("button", { name: "세션 끝내기" })).toBeTruthy();
   });
 
+  test("a viewer who may not control the session is offered no recovery decision", async () => {
+    const { api } = render({
+      session: () => ({ ...waiting, controllable: false }),
+    });
+    await screen.findByRole("button", { name: "세션 끝내기" });
+    // The turns the decision is drawn from are in.
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path.endsWith("/turns"))).toBe(true),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(screen.queryAllByRole("button", ABANDON)).toHaveLength(0);
+  });
+
   test("terminating a session waiting on recovery closes it, and the recovery screen's buttons go", async () => {
     const user = await setupUser();
     let state = gap;
@@ -5610,6 +5623,26 @@ describe("session runtime", () => {
         "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없습니다",
       ),
     ).toBeTruthy();
+  });
+
+  test("a viewer who may not control the session can stop its turn, and is told who may do the rest", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, { ...detail, controllable: false }),
+    });
+    for (const name of ["일시 정지", "세션 끝내기", "새로 시작"]) {
+      const button = await screen.findByRole("button", { name });
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(
+        document.getElementById(button.getAttribute("aria-describedby") ?? "")
+          ?.textContent,
+      ).toBe(
+        "세션을 시작한 사람이나 이 에이전트의 담당 팀과 관리자가 할 수 있습니다.",
+      );
+    }
+    const stop = await screen.findByRole("button", STOP);
+    expect(stop.getAttribute("aria-disabled")).toBeNull();
   });
 
   test("a running command keeps its button focused and takes no second press", async () => {
@@ -7483,11 +7516,19 @@ describe("세션 공유 범위", () => {
   const FAILED = "공유 범위를 확인하지 못했습니다.";
 
   test.each([
-    [share(), "팀이 보기(워크스페이스 모두)"],
-    [share({ audience_limited: true }), "팀이 보기(이 에이전트의 팀 사람)"],
+    [share(), "담당 팀이 보기(워크스페이스 모두)"],
+    // A server before `audience` says no more than audience_limited.
+    [share({ audience_limited: true }), "담당 팀이 보기(담당 팀과 관리자)"],
+    [
+      share({ audience_limited: true, audience: "agent_users" }),
+      "채널을 따름(이 에이전트를 쓸 수 있는 사람)",
+    ],
     // Someone else's session: its creator's alone, not the viewer's.
     [share({ scope: "private" }), "만든 사람만 보기"],
-    [share({ scope: "private_channel" }), "비공개 채널의 지금 멤버"],
+    [
+      share({ scope: "private_channel" }),
+      "채널을 따름(이 에이전트를 쓸 수 있는 채널 멤버)",
+    ],
     [
       share({ scope: "people", user_ids: [USER(1), USER(2), USER(3)] }),
       "지정한 사람 3명",

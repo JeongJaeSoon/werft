@@ -3785,29 +3785,36 @@
     {
       "idx": 715,
       "version": "7",
-      "when": 1798125529056,
-      "tag": "0715_api_connection_refusals",
+      "when": 1798126756974,
+      "tag": "0715_stop_own_input",
       "breakpoints": true
     },
     {
       "idx": 716,
       "version": "7",
-      "when": 1798133449006,
-      "tag": "0716_egress_request_identity",
+      "when": 1798138112268,
+      "tag": "0716_api_connection_refusals",
       "breakpoints": true
     },
     {
       "idx": 717,
       "version": "7",
-      "when": 1798133449007,
-      "tag": "0717_push_request_pr_ended_at",
+      "when": 1798139437206,
+      "tag": "0717_egress_request_identity",
       "breakpoints": true
     },
     {
       "idx": 718,
       "version": "7",
-      "when": 1798139133242,
-      "tag": "0718_agent_pushed_branches",
+      "when": 1798139437207,
+      "tag": "0718_push_request_pr_ended_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 719,
+      "version": "7",
+      "when": 1798139437208,
+      "tag": "0719_agent_pushed_branches",
       "breakpoints": true
     }
   ]

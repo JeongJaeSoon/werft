@@ -221,6 +221,10 @@ export function recordRouteErrors(file: string): typeof createApiApp {
   return (options) => {
     const app = createApiApp({
       keyStore: testKeyStore,
+      hiddenAgentRefs: async () => ({
+        agentIds: new Set(),
+        releaseIds: new Set(),
+      }),
       ...options,
       identity: withTestPeople(options?.identity),
     });

@@ -1588,7 +1588,7 @@ describe("a press of a look-around proposal's card", () => {
     expect(closed).toEqual([proposal.proposalId]);
   });
 
-  test("[보안] its task is told who wrote what its run's channels were read of, beside its sources, which name none of it", async () => {
+  test("[보안] its task has the posts its run rests on as its sources, and is told beside them who wrote what its run's channels were read of", async () => {
     const read = {
       direct: [{ team_id: TEAM, channel_id: "C0OTHER", ts: SOURCE }],
       inherited: [],
@@ -1599,12 +1599,17 @@ describe("a press of a look-around proposal's card", () => {
       id: "U0WRITER",
       standing: "member",
     } as const;
+    const restsOn = {
+      direct: [{ team_id: TEAM, channel_id: "C0OTHER", ts: LIST }],
+      inherited: [],
+    };
     for (const answers of [true, false]) {
       card("alone");
       proposal.state = "open";
+      proposal.sources = restsOn;
       if (proposal.lookAround) proposal.lookAround.read = read;
       standingsNow = async (sources) => {
-        if (sources === null) return [];
+        if (sources === restsOn) return [];
         expect(sources).toEqual(read);
         if (!answers) throw new Error("rate limited");
         return [writer];
@@ -1614,9 +1619,24 @@ describe("a press of a look-around proposal's card", () => {
       expect(await run(press({ threadTs: CARD }))).toBe("started");
       expect(opened[0]?.opening).toMatchObject({
         readBefore: { sources: read, standings: answers ? [writer] : [] },
-        origin: { intake: { sources: null, standings: [] } },
+        origin: { intake: { sources: restsOn, standings: [] } },
       });
     }
+  });
+
+  test("[보안] with a post its run rests on deleted since, no press opens its task, and nothing more is told", async () => {
+    card("alone");
+    proposal.sources = {
+      direct: [{ team_id: TEAM, channel_id: "C0OTHER", ts: SOURCE }],
+      inherited: [],
+    };
+    openError = new SessionServiceError("SOURCE_DELETED", "gone");
+    // Its starter may press again: it is tried again, and refused again.
+    for (const _ of [1, 2]) {
+      expect(await run(press({ threadTs: CARD }))).toBe("started");
+    }
+    expect(recorded).toEqual([]);
+    expect(told).toEqual([]);
   });
 
   test("[보안] one whose run watched other channels is a member's alone to start, its task closed to guests; a guest, one from outside or one not known is told so and it stays open", async () => {

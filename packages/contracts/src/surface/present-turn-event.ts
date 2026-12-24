@@ -478,12 +478,13 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     if (data.subtype === "turn_drain_held") {
       return { label, summary: [message("session.event.drainHeld")] };
     }
-    // The release ids it carries name nothing to a reader; the models do,
-    // and an event from before they were recorded has none.
+    // The release ids it carries name nothing to a reader, and are null to one
+    // who is not told of the agent; the models do, and an event from before
+    // they were recorded has none.
     if (
       data.subtype === "agent_release_changed" &&
-      typeof data.from === "string" &&
-      typeof data.to === "string"
+      data.from !== undefined &&
+      data.to !== undefined
     ) {
       return {
         label,

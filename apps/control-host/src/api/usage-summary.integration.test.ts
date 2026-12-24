@@ -203,7 +203,7 @@ integration("usage summary on PostgreSQL", () => {
     );
   }
 
-  function key(id: string, creator: string | null): Caller {
+  function key(id: string, creator: string | null, ofAgent?: string): Caller {
     const principal: Principal = {
       kind: "api_key",
       id,
@@ -213,6 +213,7 @@ integration("usage summary on PostgreSQL", () => {
     };
     return callerFor(principal, { kind: "api" }, crypto.randomUUID(), {
       creatorId: creator,
+      agentId: ofAgent ?? null,
     });
   }
 
@@ -533,7 +534,7 @@ integration("usage summary on PostgreSQL", () => {
     for (const [label, caller] of [
       ["member", user("carol", "member")],
       ["another agent's admin", user("dave", "member")],
-      ["agent key", key(agentKey, null)],
+      ["agent key", key(agentKey, null, agentId)],
       ["personal key", key(personalKey, ids.alice)],
     ] as const) {
       const agent = label === "another agent's admin" ? otherAgent : agentId;
@@ -680,7 +681,9 @@ integration("usage summary on PostgreSQL", () => {
     expect(await refusal(outcomes(agent, { scope: "me", ...period }))).toBe(
       "FORBIDDEN",
     );
-    expect(await refusal(outcomes(agent, query))).toBe("FORBIDDEN");
+    expect(await refusal(outcomes(key(agentKey, null, agentId), query))).toBe(
+      "FORBIDDEN",
+    );
   });
 
   test("GET /v1/usage/outcomes sums each merged pull request's file changes; one merged before they were recorded counts as not recorded", async () => {

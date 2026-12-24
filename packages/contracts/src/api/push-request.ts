@@ -210,14 +210,15 @@ export const PUSH_APPROVAL_BASIS_VALUES = ["human", "policy"] as const;
  * Who decided a push: a person or key, or the policy of a release that
  * pushes without a person's approval. Under the agent's settings the release
  * is only the one the session runs; `agent_settings_revision` names the
- * settings that decided. Absent on deciders written before them.
+ * settings that decided. Absent on deciders written before them. The release
+ * is null in an answer to someone who is not told of its agent.
  */
 export const pushDeciderSchema = z.union([
   receiptActorSchema,
   z
     .object({
       kind: z.literal("policy"),
-      agent_release_id: agentReleaseIdSchema,
+      agent_release_id: agentReleaseIdSchema.nullable(),
       policy_source: z.enum(GITHUB_POLICY_SOURCE_VALUES).optional(),
       agent_settings_revision: z.number().int().nullable().optional(),
     })
