@@ -27,7 +27,9 @@ import { Pool } from "pg";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import {
   createPostgresMemoryStore,
+  createPostgresSessionControl,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresTurnInterrupts,
 } from "../index.ts";
 import { createPostgresMemoryAccessStore } from "../memory/access-settings.ts";
 import { createMemoryStoreWith } from "../memory/memory-store.ts";
@@ -1731,6 +1733,151 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       });
     }
   });
+
+  test.each([
+    ["retry", "team"],
+    ["retry", "beside"],
+    ["retry", "another session's"],
+    ["start_fresh", "team"],
+    ["start_fresh", "beside"],
+    ["start_fresh", "another session's"],
+  ] as const)(
+    "a turn run again by %s is judged by the authors of its posts: %s",
+    async (again, who) => {
+      const gateway = gatewayAt();
+      const elsewhere = await noted(gateway);
+      const [another] = await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.sessionId, elsewhere.sessionId));
+      await markCutTurnRetrySince(db);
+      const claimed = await claimedSession(db, gateway, OWNER, {
+        capabilities: { egress_start_bind: true },
+      });
+      const { sessionId } = claimed;
+      const worker = {
+        ...claimed,
+        ...(await placed(sessionId, "read_write")),
+      };
+      const { channel } = await inSlackChannel(worker, {});
+      const [turn] = await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId));
+      const { scope } = await conversationTurnOf(db, worker, {
+        teamId: "T1",
+        channelId: channel,
+      });
+      await db.execute(sql`
+        INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id,
+          conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
+        VALUES (${scope.topic_id}, ${worker.workspaceId}, ${worker.agentId},
+          ${scope.conversation_id}, 'channel', 'T1', ${channel}, '100.000001')`);
+      const other =
+        who === "beside"
+          ? await outsider(worker)
+          : await teamPerson(db, worker.workspaceId);
+      const posts = [
+        { ts: "100.000001", by: worker.userId, of: turn?.id },
+        {
+          ts: "100.000002",
+          by: other,
+          of: who === "another session's" ? another?.id : turn?.id,
+        },
+      ];
+      for (const [at, post] of posts.entries()) {
+        await db.execute(sql`
+          INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq,
+            slack_team_id, slack_channel_id, slack_ts, requester_kind, requester_id, turn_id)
+          VALUES (${crypto.randomUUID()}, ${worker.workspaceId}, ${worker.agentId},
+            ${scope.topic_id}, ${at + 1}, 'T1', ${channel}, ${post.ts}, 'user',
+            ${post.by}, ${post.of})`);
+      }
+      await db
+        .update(turns)
+        .set({
+          sources: {
+            direct: posts.map(({ ts }) => ({
+              team_id: "T1",
+              channel_id: channel,
+              ts,
+            })),
+            inherited: [],
+          },
+        })
+        .where(eq(turns.sessionId, sessionId));
+      // The worker's own bind of its token, as before its engine runs.
+      await db
+        .update(schema.workerCredentials)
+        .set({ startBoundAt: new Date() })
+        .where(
+          and(
+            eq(schema.workerCredentials.attemptId, worker.scope.attempt_id),
+            eq(schema.workerCredentials.purpose, "egress_report"),
+          ),
+        );
+      const { turn_id } = await handOut(gateway, worker);
+      if (again === "start_fresh") {
+        // A person asked for the stop, so nothing runs it again by itself.
+        const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
+          principal: OWNER,
+          sessionId,
+          idempotencyKey: crypto.randomUUID(),
+          payloadHash: crypto.randomUUID(),
+          targetTurnId: turn_id,
+        });
+        expect(asked.outcome).toBe("accepted");
+      }
+      await confirmExecutionGone(db, worker.executionId);
+      if (again === "start_fresh") {
+        const [held] = await db
+          .select({ revision: sessions.revision })
+          .from(sessions)
+          .where(eq(sessions.id, sessionId));
+        const decided = await createPostgresSessionControl(
+          db,
+        ).decideRecoveryAtomic({
+          principal: OWNER,
+          sessionId,
+          idempotencyKey: crypto.randomUUID(),
+          payloadHash: crypto.randomUUID(),
+          decision: {
+            decision: "start_fresh",
+            expected_revision: held?.revision ?? -1,
+            target_turn_id: turn_id,
+            reason: "no save point",
+          },
+          now: new Date(),
+        });
+        expect(decided.outcome).toBe("accepted");
+      }
+      await db
+        .update(sessions)
+        .set({ restoreRetryAt: null })
+        .where(eq(sessions.id, sessionId));
+      const launch = await launchSession(db, { sessionId });
+      const next = await gateway.bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: launch.executionId,
+          execution_generation: launch.generation,
+          credential: { kind: "launch_nonce", nonce: launch.nonce },
+        },
+      );
+      const rerun = { ...worker, ...workerOf(next, launch.executionId) };
+      const { files } = await gateway.memoryFiles(rerun.principal, rerun.scope);
+      const handed = await handOut(gateway, rerun);
+      expect(handed.turn_id).toBe("2");
+      expect({
+        judged: (await judged(sessionId))[1],
+        read: JSON.stringify(files).includes("- kept"),
+      }).toEqual(
+        who === "team"
+          ? { judged: "read_write", read: true }
+          : { judged: "off", read: false },
+      );
+    },
+  );
 
   test("a turn answered while it ran is judged by who answered too", async () => {
     const gateway = gatewayAt();

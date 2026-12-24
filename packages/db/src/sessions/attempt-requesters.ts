@@ -99,9 +99,9 @@ export async function creditedRequesterKindOf(
  * Whether everyone whose words the turns take in is known to be inside the
  * agent now (`insideAgent`): who asked, and for a session's turn (`id`) also
  * who wrote each post it came from and who answered what it asked. A post
- * with no input of the turn's own is by nobody known. A key and a routine are
- * their maker's. A turn of the agent's own is the one's it counts with
- * (`turnRequestersOf`). False when nobody is known to have asked.
+ * with no input of the session's own turns is by nobody known. A key and a
+ * routine are their maker's. A turn of the agent's own is the one's it counts
+ * with (`turnRequestersOf`). False when nobody is known to have asked.
  */
 export async function askedInsideAgent(
   db: Database,
@@ -136,7 +136,8 @@ export async function askedInsideAgent(
           AND i.slack_team_id = post->>'team_id'
           AND i.slack_channel_id = post->>'channel_id'
           AND i.slack_ts = post->>'ts'
-          AND i.turn_id = turn.id
+          AND i.turn_id IN (
+            SELECT own.id FROM turns own WHERE own.session_id = turn.session_id)
         UNION ALL
         SELECT 'user', p.answered_by->>'actor_user_id'
         FROM turn
