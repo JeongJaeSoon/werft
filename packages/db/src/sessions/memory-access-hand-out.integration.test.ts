@@ -12,6 +12,7 @@ import {
 import {
   createMemoryService,
   type SessionCatalog,
+  UNKNOWN_AUTHOR,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
@@ -1645,6 +1646,11 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       ["beside", known],
       ["nobody known", known],
       ["team, unlinked since", known],
+      // The same with the turn's own list of who wrote them:
+      ["team", known, "listed"],
+      ["beside", known, "listed"],
+      ["nobody known", known, "listed"],
+      ["team, unlinked since", known, "listed"],
       // As each way a turn takes posts in leaves them, all of the team's:
       ["team, a conversation's task", ["asker"]],
       ["team, handed on to work under way", ["asker"], "another turn's"],
@@ -1729,25 +1735,42 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
             ),
             inherited: [],
           },
+          textAuthors:
+            otherwise === "listed"
+              ? [
+                  {
+                    kind: "slack_user",
+                    team_id: "T1",
+                    id: slackUserId,
+                    standing: "member",
+                  },
+                ]
+              : null,
         })
         .where(eq(turns.sessionId, worker.sessionId));
-      expect({ who, ...(await reached(gateway, worker)) }).toEqual({
+      expect({
         who,
+        otherwise,
+        ...(await reached(gateway, worker)),
+      }).toEqual({
+        who,
+        otherwise,
         ...(who === "team" ? WROTE : NOTHING),
       });
     }
   });
 
-  test.each([
-    ["retry", "team"],
-    ["retry", "beside"],
-    ["retry", "another session's"],
-    ["start_fresh", "team"],
-    ["start_fresh", "beside"],
-    ["start_fresh", "another session's"],
-  ] as const)(
-    "a turn run again by %s is judged by the authors of its posts: %s",
-    async (again, who) => {
+  test.each(
+    (["retry", "start_fresh"] as const).flatMap((again) =>
+      (["team", "beside", "another session's"] as const).flatMap((who) =>
+        (["listed", "not listed"] as const).map(
+          (list) => [again, who, list] as const,
+        ),
+      ),
+    ),
+  )(
+    "a turn run again by %s is judged by the authors of its posts: %s, %s",
+    async (again, who, list) => {
       const gateway = gatewayAt();
       const elsewhere = await noted(gateway);
       const [another] = await db
@@ -1808,6 +1831,12 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
             })),
             inherited: [],
           },
+          textAuthors:
+            list === "not listed"
+              ? null
+              : who === "another session's"
+                ? [UNKNOWN_AUTHOR]
+                : [{ kind: "user", id: other }],
         })
         .where(eq(turns.sessionId, sessionId));
       // The worker's own bind of its token, as before its engine runs.

@@ -495,9 +495,9 @@ test.each([
   },
 );
 
-describe("a post whose writer an older release did not keep", () => {
+describe("a post with no writer kept", () => {
   const WRITTEN = slackUser(WRITER, "guest");
-  /** Reads the post as that release did: its sources alone. */
+  /** A turn that names the post in its sources alone. */
   const handed = async (s: SlackAcceptanceStage) => {
     const { sessionId } = await started(slackStart(s));
     return appended(s, sessionId, {
@@ -514,7 +514,7 @@ describe("a post whose writer an older release did not keep", () => {
   };
   const posted = Number(THIRD_TS) * 1000;
 
-  test("is judged as that release did, before the time every writer is kept from and after", async () => {
+  test("counts nobody when it is from before the time every writer is kept from, or no time is written", async () => {
     for (const since of [null, new Date(posted + 60_000)]) {
       await sinceIs(since);
       const at = await handed(await stage());
@@ -522,7 +522,7 @@ describe("a post whose writer an older release did not keep", () => {
         outside: false,
         memory: "read_write",
       });
-      // A turn it wrote whole names nobody at all.
+      // Nor does one whose turn keeps no list at all.
       await db
         .update(turns)
         .set({ textAuthors: null, createdAt: new Date(posted) })

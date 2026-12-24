@@ -175,8 +175,8 @@ const authorKey = (author: Omit<AuthorStanding, "standing">) =>
 /**
  * Who wrote what a turn is given with the set `sources`, each once, with the
  * standing Slack gave just before. A post whose author nobody kept is
- * `unrecorded` when an older release read it, and unknown otherwise; one the
- * set only inherited from there is left out, as nothing judged it before.
+ * `unrecorded` when it is from before `postAuthorsSince`, and unknown
+ * otherwise; an `unrecorded` one the set only inherited is left out.
  */
 export async function textAuthorsFor(
   tx: Database,

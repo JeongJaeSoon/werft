@@ -118,6 +118,11 @@ describe("who wrote a post", () => {
       post("4.000001", { kind: "bot", id: null }),
       post("5.000001", UNKNOWN),
     ]);
+    // Nor is the same user id of another Slack team the workspace's agent.
+    const elsewhere = { ...placeOf("6.000001"), teamId: "T0OTHER" };
+    await recordSlackPostAuthors(db, s.workspaceId, [
+      { place: elsewhere, writer: bot },
+    ]);
     // The same bot is no agent of another workspace's.
     await recordSlackPostAuthors(db, other.workspaceId, [
       post("2.000001", bot),
@@ -128,6 +133,7 @@ describe("who wrote a post", () => {
       ["3.000001", "bot", "B2"],
       ["4.000001", "bot", null],
       ["5.000001", "unknown", null],
+      ["6.000001", "bot", "B1"],
     ]);
     expect(await kept(other.workspaceId)).toEqual([["2.000001", "bot", "B1"]]);
   });
@@ -310,7 +316,7 @@ describe("who wrote what a turn is given", () => {
     );
   });
 
-  test("a post with no row is an older release's before the time all kept it, and unknown after", async () => {
+  test("a post with no row is unrecorded before the time every writer is kept from, and unknown after", async () => {
     const { workspaceId } = await slackAcceptanceStage(db);
     const authorsOf = (sources: object) =>
       textAuthorsFor(db, { workspaceId, sources, standings: [] });
@@ -324,7 +330,7 @@ describe("who wrote what a turn is given", () => {
     await markPostAuthorsSince(db);
     expect(await authorsOf(set([before]))).toEqual([unrecorded]);
     expect(await authorsOf(set([after]))).toEqual([unknown]);
-    // Only inherited from there, nothing judged it before either.
+    // Only inherited, an unrecorded one is left out.
     expect(await authorsOf(set([], [before]))).toEqual([]);
     expect(await authorsOf(set([], [after]))).toEqual([unknown]);
     await forget();

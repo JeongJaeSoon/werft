@@ -1386,6 +1386,49 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(await writers()).toEqual(kept);
   });
 
+  test("the writers of a thread read_thread shows are kept with its posts", async () => {
+    const turn = await leased();
+    const read = await createConversationReadTools({
+      store: store(),
+      threads: {
+        read: async () => ({
+          outcome: "read",
+          messages: [
+            {
+              ts: "71.0",
+              author: { kind: "person", slackUserId: "U0SHOWN" },
+              text: "a person's",
+            },
+            {
+              ts: "72.0",
+              author: { kind: "bot", botId: "B0SHOWN", slackUserId: "U0BOT" },
+              text: "a bot's",
+            },
+          ],
+          withheld: 0,
+        }),
+      },
+      door: {} as never,
+      contexts: { sharing: async () => "internal" } as never,
+      events: {} as never,
+      sharingOf: {} as never,
+    }).call({ ...turn, tool: "read_thread" });
+    expect(read.outcome).toBe("read");
+    expect(
+      await db
+        .select({
+          kind: slackPostAuthors.authorKind,
+          id: slackPostAuthors.authorId,
+        })
+        .from(slackPostAuthors)
+        .where(inArray(slackPostAuthors.ts, ["71.0", "72.0"]))
+        .orderBy(slackPostAuthors.ts),
+    ).toEqual([
+      { kind: "slack_user", id: "U0SHOWN" },
+      { kind: "bot", id: "B0SHOWN" },
+    ]);
+  });
+
   test("lists the conversation's ended turns, newest first, leaving out one a deleted message went into", async () => {
     // A conversation of its own: the turns other tests ended are not listed.
     const listing = conversationIdSchema.parse(randomUUID());

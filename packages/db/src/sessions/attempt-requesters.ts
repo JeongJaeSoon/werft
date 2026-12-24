@@ -792,7 +792,7 @@ export const turnRequestersOf = (
  * Whether anyone whose words the counted turns take in (`voicesOf`) is outside.
  * A Slack writer is what Slack said when the turn took their post, a web
  * writer what their asking the same would make them, and the agent nobody. A
- * post an older release gave the turn counts nobody, as that release did.
+ * post whose writer is `unrecorded` counts nobody.
  */
 async function anyOutside(
   db: Database,
