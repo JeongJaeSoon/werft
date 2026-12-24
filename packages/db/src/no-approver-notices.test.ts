@@ -2,13 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
 import {
-  createAuthorizationPolicy,
+  type Caller,
   createPendingRequestService,
   type SessionCatalog,
   SessionServiceError,
   type WorkerGateway,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -35,6 +34,8 @@ import { noteNoApprover } from "./sessions/no-approver-notices.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { newWorkspaceAdmin } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import {
   releaseSpecColumns,
@@ -43,7 +44,6 @@ import {
   testSessionCatalog,
 } from "./testing/spec-pins.ts";
 
-const OWNER = testCaller("00000000-0000-4000-8000-00000000000b");
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -88,10 +88,12 @@ const GOLDEN = {
 
 let client: PGlite;
 let db: Database;
+let owner: Caller;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
+  owner = await newWorkspaceAdmin(db);
 });
 
 afterEach(async () => {
@@ -132,7 +134,7 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
     const { sessionId, principal, scope } = await claimedSession(
       db,
       gateway,
-      OWNER,
+      owner,
     );
     const next = await gateway.nextInput(principal, scope);
     if (!next.input) throw new Error("no input delivered");
@@ -233,11 +235,11 @@ describe("a request refused as NO_APPROVER, through the worker gateway", () => {
     const { sessionId, gateway, register } = await asking(false);
     const answer = async (requestId: string, decision: "allow" | "deny") => {
       const service = createPendingRequestService({
-        authorization: createAuthorizationPolicy(),
+        authorization: databasePolicy(db),
         store: createPostgresPendingRequests(db),
       });
       try {
-        await service.answer(OWNER, sessionId, {
+        await service.answer(owner, sessionId, {
           idempotencyKey: crypto.randomUUID(),
           body: { request_id: requestId, kind: "permission", decision },
         });

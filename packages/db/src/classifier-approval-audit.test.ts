@@ -10,12 +10,11 @@ import {
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
-  createAuthorizationPolicy,
+  type Caller,
   createPendingRequestService,
   type SessionCatalog,
   type WorkerGateway,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -36,6 +35,8 @@ import {
 } from "./schema.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
+import { newWorkspaceAdmin } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
@@ -82,7 +83,7 @@ beforeEach(async () => {
     pending: createPostgresWorkerPendingStore(db),
   });
   service = createPendingRequestService({
-    authorization: createAuthorizationPolicy(),
+    authorization: databasePolicy(db),
     store: createPostgresPendingRequests(db),
   });
 });
@@ -94,13 +95,13 @@ afterEach(async () => {
 type Running = Awaited<ReturnType<typeof running>>;
 
 async function running() {
-  const owner = testCaller(crypto.randomUUID());
+  const owner = await newWorkspaceAdmin(db);
   return delivered(owner, await claimedSession(db, gateway, owner));
 }
 
 // The worker's next input taken: the turn it now runs.
 async function delivered(
-  owner: ReturnType<typeof testCaller>,
+  owner: Caller,
   worker: Awaited<ReturnType<typeof claimedSession>>,
 ) {
   const next = await gateway.nextInput(worker.principal, worker.scope);
@@ -483,7 +484,7 @@ describe("a call a park cut", () => {
     expect(await requestRow(denied.requestId)).toMatchObject({
       answer: { decision: "deny" },
       answeredAt: expect.any(Date),
-      answerSurface: "api",
+      answerSurface: "web",
     });
     expect(await requestRow(lapsed.requestId)).toMatchObject({
       answer: null,
