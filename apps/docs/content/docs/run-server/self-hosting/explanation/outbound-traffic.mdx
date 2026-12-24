@@ -15,7 +15,7 @@ outcome: "Werft의 바깥 통신을 갈래별로 설명하고 방화벽 규칙�
 
 - 메타데이터·loopback·link-local·multicast·예약·미지정 주소, 이 설치 자신의 주소
 - 공개 주소와 사설 주소가 섞여 풀리는 이름(`address_not_allowed`)과 사설 주소로 풀리는 이름(`resolves_to_private`). 사설 목적지는 IP 주소로 적고 확인하면 `private`로 열립니다.
-- trace 수집 주소(`trace_collector_host`)와 세션 규칙의 패키지 다운로드 주소(`packages_redirect_host`)
+- trace 수집 주소(`trace_collector_host`)와 세션 규칙의 "패키지 파일을 받아 올 다른 주소"(`packages_redirect_host`)
 - Werft가 키를 붙이거나 전용 길로 여는 주소: 등록한 모델 연결의 주소, 저장소의 Git 호스트, object store, 워크스페이스 MCP 서버, 패키지 레지스트리. 이 주소는 전용 길로만 닿습니다. 허용 주소에 넣어도 막지 않고 "이미 열려 있음" 안내만 보이며, 요청은 그대로 전용 길로 갑니다. 모델 연결 주소만 [예외](/agents/network-access#credential-addresses)입니다.
 
 worker가 Werft 자신에게 보내는 요청(worker gateway, 그리고 설정한 경우 trace 수집 주소)은 등록 없이 열립니다. Kubernetes 설치의 worker Pod에는 DNS가 없습니다. NetworkPolicy(`networkPolicy.enabled`, 기본 `true`)가 켜져 있고 클러스터의 CNI가 이를 적용할 때만 worker가 egress proxy(나가는 문)의 `3128`·`3129` 포트만 만납니다. 단일 서버 설치의 worker는 바깥 길이 없는 전용 네트워크에서 egress proxy만 만납니다. 자세한 경계는 [실행 격리와 보안 경계](/run-server/self-hosting/explanation/isolation)에 있습니다.
@@ -36,7 +36,7 @@ worker가 Werft 자신에게 보내는 요청(worker gateway, 그리고 설정�
 | 어디로 | 워크스페이스 전체 또는 에이전트 하나에 등록한 [허용 주소](/agents/network-access)의 `host:port` |
 | 어떤 길 | 컨테이너 직접: egress proxy의 `3128` 포트를 지나 대상에 연결합니다. |
 | 키는 누가 붙이나 | 아무도 붙이지 않습니다. 세션 안에 사람이 넣은 키가 있으면 에이전트가 그 키를 쓸 수 있습니다. |
-| 무엇이 기록되나(어디서 보나) | 허용된 접속은 [접속 기록 API](/agents/network-access)(`GET /v1/sessions/{id}/egress-accesses` 등), 막힌 접속은 콘솔의 **막힌 기록**, egress proxy 로그의 `Egress allowed`·`Egress denied` 줄. 경로·헤더·본문은 남지 않습니다. |
+| 무엇이 기록되나(어디서 보나) | 허용된 접속은 [접속 기록 API](/agents/network-access)(`GET /v1/sessions/{id}/egress-accesses` 등), 막힌 접속은 콘솔의 **막힌 주소**, egress proxy 로그의 `Egress allowed`·`Egress denied` 줄. 경로·헤더·본문은 남지 않습니다. |
 | 기본 켜짐·꺼짐 | 꺼짐. 등록한 주소가 없으면 나가지 못합니다. |
 | 관리자가 끄는 법 | **설정 > 시스템 설정 > 외부 사이트 접속**에서 줄을 뺍니다. |
 
@@ -92,7 +92,7 @@ WebFetch 사전 확인을 켠 채 `api.anthropic.com`을 허용하지 않으면 
 | 기본 켜짐·꺼짐 | 에이전트마다 꺼짐 | 꺼짐. token과 허용 목록을 등록해야 합니다. | 켜짐. 설치에 필요합니다. pre-pull은 꺼짐 |
 | 관리자가 끄는 법 | 에이전트 **설정**의 "패키지 레지스트리"를 끕니다. | token 또는 허용 목록을 지웁니다. | 끄지 않고 사내 미러로 바꿉니다. |
 
-공개 레지스트리의 새 버전은 기본 `7`일이 지나야 받습니다. 레지스트리의 redirect는 [패키지 다운로드 주소](/run-server/self-hosting/reference/configuration)에 적은 곳만 따라가며 기본 목록은 비어 있습니다.
+공개 레지스트리의 새 버전은 기본 `7`일이 지나야 받습니다. 레지스트리의 redirect는 [패키지 파일을 받아 올 다른 주소](/run-server/self-hosting/reference/configuration)에 적은 곳만 따라가며 기본 목록은 비어 있습니다.
 
 **사내 미러를 쓰는 설치**
 

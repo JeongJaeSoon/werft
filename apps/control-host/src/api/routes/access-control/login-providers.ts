@@ -6,6 +6,7 @@ import {
   listLoginProvidersResponseSchema,
   loginProviderParamsSchema,
   loginProviderResponseSchema,
+  setLoginJoinRequestSchema,
   setLoginProviderSecretRequestSchema,
   startProviderLoginResponseSchema,
   updateLoginProviderRequestSchema,
@@ -48,6 +49,12 @@ export function registerLoginProviderRoutes(
       { provider },
       201,
     );
+  });
+
+  apiRoute(router, "setLoginJoin", async (context) => {
+    const body = await parseJsonBody(context, setLoginJoinRequestSchema);
+    const listed = await admin.setJoin(context.get("caller"), body);
+    return jsonWithSchema(context, listLoginProvidersResponseSchema, listed);
   });
 
   apiRoute(router, "updateLoginProvider", async (context) => {

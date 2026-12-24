@@ -280,6 +280,7 @@ describe("invite service", () => {
                   accountDisabled: false,
                   primaryOwner: true,
                   administeredAgents: [],
+                  teams: [],
                   lastActiveAt: null,
                   photoVersion: "a1",
                 },

@@ -63,6 +63,9 @@ export function inputLimitsOf(source: InputLimitsSource): InputLimits {
 // message would take retained content past the installation's limit.
 export type InputLimitRefusal = { outcome: "storage_exhausted" };
 
+/** The Slack channels a session is told of; null when which is not known. */
+export type ToldChannels = { channels: readonly string[] | null };
+
 /**
  * A task session's server part, written with the session: the
  * requester's message (its input is the one turn 1 takes), the agent's
@@ -156,9 +159,10 @@ export type AcceptSessionInput = {
   // A preview: the write refuses it unless the requester, a person, still
   // manages the release's agent over the locked rows.
   preview?: true;
-  // It is told of channels other than its own: no guest ever sees it. A fork
-  // takes its source's word for it, whatever is said here.
-  closedToGuests?: true;
+  // It is told of channels other than its own: no guest ever sees it, and
+  // what it says in Slack is held to those channels' readers. A fork takes its
+  // source's word for it, whatever is said here.
+  closedToGuests?: ToldChannels;
   // The session's own waits, kept as given: a request takes the lower of
   // them and the installation's when it is raised.
   permissionWait?: PermissionWaitRequest;
