@@ -1992,9 +1992,11 @@ esac
     e2e: [1, 2, 3].map((n) =>
       passed(`e2e (scenario ${n}/3)`, "Alpha path against the compose stack"),
     ),
-    quickstart: ["docs/quickstart.md", "reference/api-guide.mdx"].map((g) =>
-      passed(`quickstart (${g})`, g),
-    ),
+    quickstart: [
+      "docs/quickstart.md",
+      "getting-started/quickstart.mdx",
+      "reference/api-guide.mdx",
+    ].map((g) => passed(`quickstart (${g})`, g)),
     "workspace-quota": [
       passed(
         "workspace-quota",

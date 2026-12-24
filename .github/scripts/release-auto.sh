@@ -363,6 +363,7 @@ suite_jobs() {
       ;;
     quickstart)
       printf 'quickstart (docs/quickstart.md)\tdocs/quickstart.md\n'
+      printf 'quickstart (getting-started/quickstart.mdx)\tgetting-started/quickstart.mdx\n'
       printf 'quickstart (reference/api-guide.mdx)\treference/api-guide.mdx\n'
       ;;
     workspace-quota)

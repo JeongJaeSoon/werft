@@ -1041,9 +1041,10 @@ describe("the docs page tests", () => {
   });
 });
 
-test("both executable guides keep quickstart even in a docs-only PR", () => {
+test("executable guides keep quickstart even in a docs-only PR", () => {
   for (const path of [
     "docs/quickstart.md",
+    "apps/docs/content/docs/getting-started/quickstart.mdx",
     "apps/docs/content/docs/reference/api-guide.mdx",
   ]) {
     const result = plan(fixture(undefined, [path]));

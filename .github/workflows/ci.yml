@@ -953,7 +953,7 @@ jobs:
             *) echo "::error::invalid quickstart plan"; exit 1 ;;
           esac
           case "$QUICKSTART:$DOCS_ONLY:$GUIDES" in
-            true:false:success | true:true:success) echo "quickstart: both guides passed" ;;
+            true:false:success | true:true:success) echo "quickstart: every guide passed" ;;
             false:true:skipped | false:false:skipped) echo "quickstart: intentionally omitted; executable guides unchanged" ;;
             *) echo "::error::required executable guide did not pass"; exit 1 ;;
           esac
@@ -1223,7 +1223,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Execute both guides as written, with the CI mirror compose overlay, each
+  # Execute the guides as written, with the CI mirror compose overlay, each
   # on a runner and stack of its own so they run side by side.
   # No pull request runs it (see e2e-gate). Only a plan that reaches the
   # guides starts it; like e2e, the required
@@ -1245,6 +1245,9 @@ jobs:
           - guide: docs/quickstart.md
             path: docs/quickstart.md
             out: quickstart
+          - guide: getting-started/quickstart.mdx
+            path: apps/docs/content/docs/getting-started/quickstart.mdx
+            out: first-session
           - guide: reference/api-guide.mdx
             path: apps/docs/content/docs/reference/api-guide.mdx
             out: api-guide
