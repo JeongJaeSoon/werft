@@ -403,7 +403,8 @@ function JudgmentMeta({
 }: {
   readonly judgment: AchievementJudgment;
   readonly count: number;
-  readonly costUsd: number;
+  /** Undefined for who is not told it. */
+  readonly costUsd: number | undefined;
   readonly estimatedCalls: number | undefined;
 }) {
   const { t, locale } = useI18n();
@@ -438,8 +439,14 @@ function JudgmentMeta({
         )}
         {" · "}
         {t("session.achievements.count", { count })}
-        {" · "}
-        {t("session.achievements.cost", { cost: JUDGE_USD.format(costUsd) })}
+        {costUsd === undefined ? null : (
+          <>
+            {" · "}
+            {t("session.achievements.cost", {
+              cost: JUDGE_USD.format(costUsd),
+            })}
+          </>
+        )}
         <EstimatedCalls count={estimatedCalls} />
       </Text>
       {stopped ? (

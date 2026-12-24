@@ -1,4 +1,7 @@
-import { ROOTED_REQUESTER_METHODS } from "@werft-ai/contracts";
+import {
+  ROOTED_REQUESTER_METHODS,
+  type SessionShareScope,
+} from "@werft-ai/contracts";
 import type { ApprovalPlace, RequestPlace } from "@werft-ai/platform";
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>
@@ -29,9 +32,12 @@ function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
  * that carries a routine's run on (`carriesRoutine`). The agent's own turn
  * after a person's word is asked as that person's turn is. A DM is its
  * person's alone; a channel no binding calls public is private. A Slack
- * session with no conversation is held to its requester, like a DM.
+ * session with no conversation is held to its requester, like a DM. A
+ * session kept private is its starter's before any of these, as it is shared
+ * now and not when the turn asked.
  */
 export function approvalPlaceOf(row: {
+  shareScope: SessionShareScope | null;
   conversationKind: string | null;
   behind: boolean;
   channel: string | null;
@@ -44,6 +50,7 @@ export function approvalPlaceOf(row: {
    */
   carriesRoutine?: boolean;
 }): ApprovalPlace {
+  if (row.shareScope === "private") return "private_session";
   const asking = askingKind(row);
   if (asking === "routine" || (asking === "agent" && row.carriesRoutine)) {
     return "scheduled";

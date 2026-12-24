@@ -13,6 +13,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { TeamActor } from "../access-control/ports/team-store.ts";
 import type { ProviderUsage } from "../limits/index.ts";
+import type { SessionViewerIdentity } from "../sessions/ports/session-share-store.ts";
 
 /** Triggers within this of the last one merge into one judgment. */
 export const ACHIEVEMENT_JUDGMENT_QUIET_MS = 120_000;
@@ -227,10 +228,14 @@ export interface AchievementJudgmentStore {
    * judgment was finished meanwhile.
    */
   finish(judgment: ClaimedJudgment, result: JudgmentResult): Promise<boolean>;
-  /** Null when the owner has no such session. */
+  /**
+   * Null when the owner has no such session. Without what the judging cost
+   * when `viewer` is not told what the session cost.
+   */
   list(
     ownerId: string,
     sessionId: string,
+    viewer: SessionViewerIdentity,
   ): Promise<ListSessionAchievementsResponse | null>;
   /** The session and agent of an achievement in force; null when none. */
   find(

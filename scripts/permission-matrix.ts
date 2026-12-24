@@ -8,6 +8,7 @@ import {
   AUTHORIZATION_ACTION_VALUES,
   type AuthorizationAction,
   actionAppliesTo,
+  type PermissionSource,
 } from "../packages/contracts/src/index.ts";
 import { ASSIGNABLE_ACTIONS } from "../packages/platform/src/access-control/permission-policy.ts";
 import {
@@ -111,16 +112,24 @@ const TARGETS = [
   on("user"),
 ];
 
+/** What the policy answers one person, with the rules assigned to them. */
+export function personCell(
+  person: Person,
+  action: AuthorizationAction,
+  sources: PermissionSource[] = [],
+) {
+  const target = TARGETS.find(({ kind }) => actionAppliesTo(action, kind));
+  if (target === undefined) throw new Error(`no target for ${action}`);
+  return across(person, [near(person), far], (who, world) =>
+    reason(who, action, target, { ...world, sources }),
+  );
+}
+
 /** Workspace admin, agent admin, member, whether it can be assigned. */
 export async function actionCells(
   action: AuthorizationAction,
 ): Promise<[Cell, Cell, Cell, Cell]> {
-  const target = TARGETS.find(({ kind }) => actionAppliesTo(action, kind));
-  if (target === undefined) throw new Error(`no target for ${action}`);
-  const cell = (person: Person) =>
-    across(person, [near(person), far], (who, world) =>
-      reason(who, action, target, world),
-    );
+  const cell = (person: Person) => personCell(person, action);
   const admin = await cell("admin");
   return [
     admin === "no" && (await cell("primary")) !== "no" ? "primary" : admin,
