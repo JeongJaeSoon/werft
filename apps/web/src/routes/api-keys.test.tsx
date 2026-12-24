@@ -216,7 +216,7 @@ describe("API key", () => {
       expect(cells(laptop).slice(0, 5)).toEqual([
         "laptop",
         "세션 보기, 세션 만들기",
-        expect.stringMatching(/^11월 3일.*정서윤$/),
+        expect.stringMatching(/^11월 3일(?!.*정서윤)/),
         expect.stringMatching(/^12분 전/),
         expect.stringMatching(/^2월 1일/),
       ]);

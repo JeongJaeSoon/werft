@@ -30,6 +30,7 @@ export function Preferences() {
       id={SECTION_ID}
       tabIndex={-1}
       title={t("nav.preferences")}
+      description={t("preferences.sectionHint")}
       rows={
         <>
           <ChoiceRow
@@ -82,7 +83,7 @@ function ChoiceRow<T extends string>({
   return (
     <SettingRow
       // Beside three choices a phone leaves the words no room.
-      className="max-sm:flex max-sm:flex-col max-sm:items-start max-sm:gap-y-2"
+      className="max-sm:flex max-sm:flex-col max-sm:content-start max-sm:gap-y-2 max-sm:[&>*]:self-start"
       title={title}
       description={<span id={hintId}>{hint}</span>}
       actions={

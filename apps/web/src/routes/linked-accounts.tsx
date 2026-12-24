@@ -10,7 +10,6 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Badge,
   ConfirmDialog,
   cn,
   formatTimestamp,
@@ -503,10 +502,7 @@ function SoonService({
     <li data-soon="true" className={SERVICE_ROW}>
       <IconTile icon={mark} size="two-line" />
       <RowLines>
-        <span className="flex flex-wrap items-center gap-2">
-          <Heading level={3}>{name}</Heading>
-          <Badge variant="gray">{t("linked.soon")}</Badge>
-        </span>
+        <Heading level={3}>{name}</Heading>
         <Text
           as="span"
           variant="meta"
@@ -515,6 +511,9 @@ function SoonService({
           {use}
         </Text>
       </RowLines>
+      <Text as="span" variant="meta" className="ml-auto">
+        {t("linked.soon")}
+      </Text>
     </li>
   );
 }

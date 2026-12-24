@@ -91,6 +91,8 @@ import { credentialLifetimesQuery } from "./login-settings.tsx";
 const ICON = "size-3.5 shrink-0";
 // 24px, inside a 40px row.
 const KEY_COPY = "-my-1 h-6 min-w-6 shrink-0 gap-1 px-1 text-xs";
+// Room for a second line; a cell with one line keeps the 40px row.
+const TWO_LINES = "md:py-1.5";
 
 type IssueRequest = Pick<CreateApiKeyRequest, "kind" | "scopes"> & {
   name?: string;
@@ -433,7 +435,8 @@ function KeyId({
   const { t } = useI18n();
   return (
     <span className="inline-flex max-w-full items-center gap-1">
-      <Code className="min-w-0 truncate max-md:whitespace-normal max-md:wrap-anywhere">
+      {/* The start tells keys apart; the name needs the room more. */}
+      <Code className="min-w-0 truncate max-md:whitespace-normal max-md:wrap-anywhere md:max-w-20">
         {id}
       </Code>
       <CopyButton
@@ -595,13 +598,13 @@ function KeyList({
                   className={PHONE_ROW}
                   data-revoked={key.revoked_at !== null}
                 >
-                  <TableCell className={PHONE_LINE}>
+                  <TableCell className={`${PHONE_LINE} ${TWO_LINES}`}>
                     <RowLines>
-                      <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2">
                         <Text
                           as="span"
                           weight="medium"
-                          className="min-w-0 truncate max-md:whitespace-normal max-md:wrap-anywhere"
+                          className="max-w-full truncate max-md:whitespace-normal max-md:wrap-anywhere"
                           data-key-name
                         >
                           {title}
@@ -635,26 +638,25 @@ function KeyList({
                   <TableCell
                     keepOnPhone
                     variant="nowrap"
-                    className={PHONE_LINE}
+                    className={`${PHONE_LINE} ${TWO_LINES}`}
                     data-label={t("apiKeys.column.created")}
                   >
-                    <RowLines>
-                      <TableTime
-                        value={key.created_at}
-                        locale={locale}
-                        dateAlone
-                      />
-                      {key.created_by_user ? (
-                        <Text
-                          as="span"
-                          variant="meta"
-                          className="max-w-32 truncate"
-                          title={key.created_by_user.display_name}
-                        >
-                          {key.created_by_user.display_name}
-                        </Text>
-                      ) : null}
-                    </RowLines>
+                    <TableTime
+                      value={key.created_at}
+                      locale={locale}
+                      dateAlone
+                    />
+                    {/* A personal key is always the reader's own. */}
+                    {key.kind === "agent" && key.created_by_user ? (
+                      <Text
+                        as="span"
+                        variant="meta"
+                        className="block max-w-32 truncate"
+                        title={key.created_by_user.display_name}
+                      >
+                        {key.created_by_user.display_name}
+                      </Text>
+                    ) : null}
                   </TableCell>
                   <TableCell
                     keepOnPhone

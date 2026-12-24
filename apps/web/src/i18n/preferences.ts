@@ -1,5 +1,7 @@
 export const preferencesKo = {
   "preferences.lead": "나에게만 적용되는 설정입니다.",
+  "preferences.sectionHint":
+    "이 콘솔을 어떻게 보여 줄지 정합니다. 나에게만 적용됩니다.",
   "preferences.languageHint":
     "메뉴와 안내 글, 나에게 오는 Slack 알림에 씁니다. 직접 입력한 내용은 바뀌지 않습니다.",
   "preferences.themeHint": "시스템 설정을 고르면 기기 설정을 따릅니다.",
@@ -27,6 +29,8 @@ export const preferencesKo = {
 
 export const preferencesEn: Record<keyof typeof preferencesKo, string> = {
   "preferences.lead": "Settings that apply to you alone.",
+  "preferences.sectionHint":
+    "How this console looks to you. Nobody else sees the change.",
   "preferences.languageHint":
     "Used for menus, guidance and your Slack notices. What you type stays as is.",
   "preferences.themeHint": "System follows your device setting.",
@@ -54,6 +58,8 @@ export const preferencesEn: Record<keyof typeof preferencesKo, string> = {
 
 export const preferencesJa: Record<keyof typeof preferencesKo, string> = {
   "preferences.lead": "自分だけに適用される設定です。",
+  "preferences.sectionHint":
+    "このコンソールの表示方法を決めます。自分だけに適用されます。",
   "preferences.languageHint":
     "メニュー、案内文、自分へのSlack通知に使います。入力した内容は変わりません。",
   "preferences.themeHint": "「システム設定」は端末の設定に従います。",

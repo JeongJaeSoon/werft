@@ -4,12 +4,12 @@ import type { ListLoginSessionsResponse } from "@werft-ai/contracts";
 import { scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
+  Badge,
   Button,
   ConfirmDialog,
   EmptyState,
   RowAction,
   SettingsSection,
-  StatusText,
   Table,
   TableBody,
   TableCell,
@@ -271,11 +271,9 @@ function LoginSessionsSection() {
                             {name}
                           </Text>
                           {session.current ? (
-                            <Text as="span" variant="meta">
-                              <StatusText status="done">
-                                {t("loginSessions.current")}
-                              </StatusText>
-                            </Text>
+                            <Badge variant="gray">
+                              {t("loginSessions.current")}
+                            </Badge>
                           ) : null}
                         </span>
                       </TableCell>
