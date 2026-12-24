@@ -939,6 +939,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "Whether the session's last started turn is a look-around run's, or the agent's own after one: its tools only read. False once a person's, a Slack bot's or an API key's turn has started in it. Absent from a server older than the field.",
   }),
+  deleted_after: timestampSchema.nullable().optional().meta({
+    description:
+      "When the cleanup of sessions long unused deletes this one, its conversation with it, unless it is used before then. Set once the cleanup has given notice, 7 days ahead; null otherwise, and absent from a server older than the field.",
+  }),
 });
 
 export const MESSAGE_MAX_BYTES = 32 * 1024;

@@ -2,6 +2,11 @@
 export const sessionTaskKo = {
   "session.task.title": "닫는 조건",
   "session.task.closedTitle": "닫힌 이유",
+  "session.task.soon": "곧 바뀌는 것",
+  "session.task.soon.workspace":
+    "{at}쯤 작업 공간을 내려 둡니다. 다음 입력 때 되살립니다.",
+  "session.task.soon.deleted":
+    "{at}이 지나면 이 세션과 대화 기록이 지워집니다. 그 전에 쓰면 남습니다.",
   "session.task.estimate":
     "마지막 활동 기준으로 {at}쯤 작업 공간을 내려 둡니다.",
   "session.task.rule.idle":
@@ -31,6 +36,11 @@ export const sessionTaskKo = {
 export const sessionTaskJa: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.title": "終了条件",
   "session.task.closedTitle": "閉じた理由",
+  "session.task.soon": "まもなく変わること",
+  "session.task.soon.workspace":
+    "{at} 頃に作業スペースを寝かせておきます。次の入力のときに戻します。",
+  "session.task.soon.deleted":
+    "{at} を過ぎると、このセッションと会話の記録が削除されます。それまでに使えば残ります。",
   "session.task.estimate":
     "最後の活動から数えて {at} 頃に作業スペースを寝かせておきます。",
   "session.task.rule.idle":
@@ -62,6 +72,11 @@ export const sessionTaskJa: Record<keyof typeof sessionTaskKo, string> = {
 export const sessionTaskEn: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.title": "Closing rules",
   "session.task.closedTitle": "Why it closed",
+  "session.task.soon": "Changing soon",
+  "session.task.soon.workspace":
+    "Its workspace is set aside around {at}. Its next input brings it back.",
+  "session.task.soon.deleted":
+    "This session and its conversation are deleted after {at}. Use it before then to keep it.",
   "session.task.estimate":
     "Its workspace is set aside around {at}, counted from its last activity.",
   "session.task.rule.idle":

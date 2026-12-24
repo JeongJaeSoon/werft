@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import type {
   AgentListItem,
@@ -51,6 +51,7 @@ import {
 } from "react";
 import { AgentTile } from "../components/agent-avatar.tsx";
 import { useInboxProposals } from "../components/inbox-proposals.ts";
+import { StoppedWait } from "../components/stopped-wait.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import {
@@ -64,7 +65,6 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { objectParticle } from "../i18n/korean-particle.ts";
-import { BudgetStopHelp } from "./agent-detail/budget.tsx";
 import { type InboxProposal, ProposalInboxDetail } from "./inbox-proposal.tsx";
 import { loadError, useUnavailable } from "./sessions.tsx";
 
@@ -671,7 +671,7 @@ function Inbox() {
                     />
                   </>
                 ) : picked.stopped ? (
-                  <StoppedDetail wait={picked.stopped} />
+                  <StoppedWait wait={picked.stopped} />
                 ) : picked.proposal ? (
                   <ProposalInboxDetail
                     key={picked.id}
@@ -748,63 +748,6 @@ function setupTarget({
         params: { id: agent.id },
         search: { tab: "slack" },
       } as const);
-}
-
-/**
- * Why the work stopped and what to do about it. The row leaves the list once
- * its session is opened from here, not when it is drawn: the first row is
- * drawn unasked.
- */
-function StoppedDetail({ wait }: { readonly wait: StoppedWaitItem }) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const seen = useMutation({
-    mutationFn: () =>
-      client.POST("/v1/waits/{wait_id}/seen", {
-        params: { path: { wait_id: wait.wait_id } },
-      }),
-    onSettled: () =>
-      queryClient.invalidateQueries(answerablePendingRequestsQuery(client)),
-  });
-  const number = wait.pull_request_number;
-  return (
-    <>
-      <p className="m-0 [overflow-wrap:anywhere]">
-        {knownCodeLabel(
-          t,
-          "inbox.stopped",
-          number === null && wait.reason === "expired"
-            ? "not_opened"
-            : wait.held_cause
-              ? `refused_${wait.held_cause}`
-              : wait.reason,
-          {
-            repository: wait.repository,
-            pr:
-              number === null
-                ? t("inbox.stopped.newPr")
-                : t("inbox.stopped.pr", { number }),
-          },
-        )}
-      </p>
-      {wait.reason === "budget" ? (
-        <BudgetStopHelp agentId={wait.agent_id} />
-      ) : null}
-      <div>
-        <Button asChild size="sm">
-          <Link
-            to="/sessions/$id"
-            params={{ id: wait.session_id }}
-            onClick={() => seen.mutate()}
-          >
-            {t("inbox.stopped.open")}
-            <ArrowRight aria-hidden="true" />
-          </Link>
-        </Button>
-      </div>
-    </>
-  );
 }
 
 function SetupDetail({

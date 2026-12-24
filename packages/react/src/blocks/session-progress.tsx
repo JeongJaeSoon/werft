@@ -29,6 +29,7 @@ import {
   sessionTime,
 } from "./session-steps.ts";
 import { type BlockText, useBlockText } from "./text.ts";
+import { instructionOf } from "./turn-words.tsx";
 
 const inSession = (
   state: SessionStateName,
@@ -381,7 +382,7 @@ function StepRow({
   const message =
     turn.source_deleted_at || turn.message === ""
       ? t("session.sourceDeleted")
-      : turn.message;
+      : instructionOf(turn);
   // When it ended, or started while it runs: a clock time, as the log has.
   const at = turn.ended_at ?? turn.started_at;
   const workerGone = turn.terminal_reason === TURN_WORKER_GONE_REASON;

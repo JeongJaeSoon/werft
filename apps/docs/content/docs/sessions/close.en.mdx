@@ -187,7 +187,7 @@ For a Slack task session in `recovery_required` whose execution stop is confirme
 
 ## Dormant tasks
 
-Task sessions (started in Slack or promoted from DM) with a checkpoint covering the last turn have their workspace volume set aside without closing after 14 days without activity (7 days if task thresholds were reached; see `task.dormant_since` and console **Closing rules**). The session and thread stay open, and the next input brings the workspace back within seconds. Calling `resume` without sending input does not count as activity, so the workspace is set aside again once idle; `recovery_required` tasks follow the recovery close rules above instead.
+Task sessions (started in Slack or promoted from DM) with a checkpoint covering the last turn have their workspace volume set aside without closing after 14 days without activity (7 days if task thresholds were reached; see `task.dormant_since` and **Closing rules** on the console's **Details** tab). The session and thread stay open, and the next input brings the workspace back within seconds. Calling `resume` without sending input does not count as activity, so the workspace is set aside again once idle; `recovery_required` tasks follow the recovery close rules above instead.
 
 ## Next steps
 

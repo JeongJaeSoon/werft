@@ -12,6 +12,7 @@ import {
   cn,
   KeyValueList,
   Link,
+  type StatusDotStatus,
   StatusText,
   TableTime,
   Text,
@@ -187,33 +188,85 @@ function stuckOn(wait: Wait): MessageKey | null {
     : labelOf(HELD_LABEL, wait.held_reason);
 }
 
-/** "● 멈춤 · 같은 실패 세 번". */
-export function WaitStatus({ wait }: { readonly wait: Wait }) {
-  const { t } = useI18n();
+/** A stopped wait's reason in the inbox's read, in a few words. */
+export function stoppedWhy(
+  t: Translate,
+  {
+    reason,
+    held_cause,
+  }: { readonly reason: string; readonly held_cause?: string | undefined },
+): string {
+  return t(
+    (held_cause && labelOf(HELD_CAUSE_LABEL, held_cause)) ||
+      (labelOf(HELD_LABEL, reason) ??
+        labelOf(END_LABEL, reason) ??
+        "waits.unknown"),
+  );
+}
+
+/** "멈춤 · 같은 실패 세 번", and the dot before it. */
+export function waitState(
+  t: Translate,
+  wait: Wait,
+): { readonly dot: StatusDotStatus; readonly label: string } {
   const held =
     wait.state === "held" || wait.connection_refused ? stuckOn(wait) : null;
   const state = t(labelOf(STATE_LABEL, wait.state) ?? "waits.unknown");
+  return {
+    dot: wait.state === "waiting" || wait.state === "waking" ? "run" : "idle",
+    label: held ? `${state} · ${t(held)}` : state,
+  };
+}
+
+export function WaitStatus({ wait }: { readonly wait: Wait }) {
+  const { t } = useI18n();
+  const { dot, label } = waitState(t, wait);
   return (
-    <StatusText
-      status={
-        wait.state === "waiting" || wait.state === "waking" ? "run" : "idle"
-      }
-      className="whitespace-normal"
-    >
-      {held ? `${state} · ${t(held)}` : state}
+    <StatusText status={dot} className="whitespace-normal">
+      {label}
     </StatusText>
   );
 }
 
 /** "12월 22일까지" while open; "12월 14일 · 기한이 지남" once ended. */
-export function WaitWhen({ wait }: { readonly wait: Wait }) {
-  const { t, locale } = useI18n();
+export function waitWhen(t: Translate, locale: Locale, wait: Wait): string {
   if (wait.ended_at === null) {
     return t("waits.until", { date: dayOf(wait.expires_at, locale) });
   }
   const reason = wait.end_reason && labelOf(END_LABEL, wait.end_reason);
   return [dayOf(wait.ended_at, locale), ...(reason ? [t(reason)] : [])].join(
     " · ",
+  );
+}
+
+export function WaitWhen({ wait }: { readonly wait: Wait }) {
+  const { t, locale } = useI18n();
+  return waitWhen(t, locale, wait);
+}
+
+/** What a turn went on from: "PR #498의 CI가 끝나 이어서 함". */
+export function wentOnFrom(
+  t: Translate,
+  { target }: Wait,
+  event: WaitEvent,
+): string {
+  const pr =
+    target.pull_request_number === null
+      ? t("waits.wentOn.newPr")
+      : t("waits.wentOn.pr", { number: target.pull_request_number });
+  return t(
+    event.push_failure !== null
+      ? "waits.wentOn.pushFailed"
+      : event.checks
+        ? "waits.wentOn.checks"
+        : event.review
+          ? "waits.wentOn.review"
+          : event.merged === null
+            ? "waits.wentOn.news"
+            : event.merged
+              ? "waits.wentOn.merged"
+              : "waits.wentOn.closed",
+    { pr },
   );
 }
 

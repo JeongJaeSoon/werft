@@ -1,0 +1,246 @@
+import { describe, expect, test } from "bun:test";
+import type { TurnSummary } from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import type { Watch } from "../components/watched-wait.tsx";
+import { json, me, memberPage, USER_ID } from "../test-support/fake-api.ts";
+import {
+  followUp,
+  wait,
+  waitEvent,
+  watchServer,
+} from "../test-support/fake-watches.ts";
+import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
+import { appHarness, type Routes } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const OTHER_ID = crypto.randomUUID();
+const SESSION = workSession("결제 웹훅 고치기", "idle");
+const PATH = `/sessions/${SESSION.id}`;
+const OTHERS = { kind: "user", user_id: OTHER_ID } as const;
+
+const turn = (id: string, over: Partial<TurnSummary> = {}): TurnSummary => ({
+  turn_id: id,
+  session_id: SESSION.id,
+  status: "completed",
+  message: `지시 ${id}`,
+  channel: "web",
+  created_by: { user_id: USER_ID, display_name: "Owner" },
+  requester: null,
+  routine: null,
+  slack_permalink: null,
+  slack_channel: null,
+  source_deleted_at: null,
+  terminal_reason: null,
+  prepended_turn_id: null,
+  checkpoint_revision: null,
+  context: null,
+  timing: null,
+  created_at: `2026-12-14T0${id}:30:00.000Z`,
+  started_at: null,
+  ended_at: null,
+  ...over,
+});
+
+const routes = (
+  list: (request: Request) => Response,
+  over: Routes = {},
+): Routes => ({
+  "GET /v1/auth/me": () => json(200, me()),
+  "GET /v1/members": () => json(200, memberPage({ items: [] })),
+  "GET /v1/watches": list,
+  [`GET ${PATH.replace("/sessions", "/v1/sessions")}`]: () =>
+    json(200, workSessionDetail(SESSION)),
+  [`GET /v1/sessions/${SESSION.id}/turns`]: () =>
+    json(200, {
+      items: [
+        turn("1"),
+        turn("4", {
+          created_by: null,
+          requester: {
+            kind: "agent",
+            id: crypto.randomUUID(),
+            auth_method: "wait",
+            carried: false,
+          },
+        }),
+      ],
+      next_cursor: null,
+    }),
+  [`GET /v1/sessions/${SESSION.id}/pending-requests`]: () =>
+    json(200, { answerable: true, items: [] }),
+  [`GET /v1/sessions/${SESSION.id}/events`]: (request: Request) =>
+    new Promise<Response>((_, reject) =>
+      request.signal.addEventListener("abort", () =>
+        reject(new DOMException("aborted", "AbortError")),
+      ),
+    ),
+  ...over,
+});
+
+/** The signed-in person as a member who manages no agent. */
+const member = () => {
+  const admin = me();
+  return json(200, {
+    ...admin,
+    user: admin.user && { ...admin.user, role: "member" },
+    principal: { ...admin.principal, role: "member", permissions: [] },
+  });
+};
+
+const cards = () => screen.findByRole("region", { name: "지켜보는 일" });
+
+/** The log's lines of what is watched: the state, then the words under it. */
+const logLines = async () => {
+  await screen.findByRole("tab", { name: "활동" });
+  return [
+    ...document.querySelectorAll<HTMLElement>("[data-slot=session-record-row]"),
+  ].map((row) => row.textContent ?? "");
+};
+
+describe("what a session watches", () => {
+  test("the chat ends with each open line: when it goes on, who asked and the ways out", async () => {
+    renderAt(
+      PATH,
+      routes(watchServer([followUp({}, SESSION.id), wait()])),
+    );
+    const [first, second] = within(await cards()).getAllByRole("article");
+    expect(first?.textContent).toContain("지켜보는 중");
+    expect(first?.textContent).toContain("다음 리마인드 12월 17일 09:00");
+    expect(first?.textContent).toContain("PR 리뷰가 달렸는지 본다");
+    expect(first?.textContent).toContain("요청한 사람 Owner · Slack 스레드");
+    expect(second?.textContent).toContain("PR #491 · CI가 끝나면");
+    expect(second?.textContent).toContain("12월 21일까지");
+    expect(
+      within(first as HTMLElement)
+        .getByRole("link", { name: "지켜보는 일" })
+        .getAttribute("href"),
+    ).toBe("/my-sessions?tab=watching");
+  });
+
+  test("turning a follow-up off asks first and ends it; without the right there is no button", async () => {
+    const mine = followUp({}, SESSION.id);
+    const theirs = followUp(
+      { asked_by: OTHERS, note: "배포를 본다" },
+      SESSION.id,
+    );
+    let open: Watch[] = [mine, theirs];
+    let ended: Watch[] = [];
+    const cancel = `POST /v1/agents/${mine.agent_id}/follow-ups/${mine.follow_up.id}/cancel`;
+    const { api } = renderAt(
+      PATH,
+      routes((request) => watchServer(open, ended)(request), {
+        "GET /v1/auth/me": member,
+        [cancel]: () => {
+          const off = {
+            ...mine.follow_up,
+            state: "cancelled" as const,
+            end_reason: "cancelled_by_person" as const,
+            ended_at: "2026-12-16T03:00:00.000Z",
+            note: null,
+          };
+          open = [theirs];
+          ended = [{ ...mine, follow_up: off }];
+          return json(200, {
+            follow_up: off,
+            receipt_id: crypto.randomUUID(),
+          });
+        },
+      }),
+    );
+    const box = await cards();
+    // The other person's line is another's to turn off, and in their list.
+    const other = within(box).getByRole("article", { name: "배포를 본다" });
+    expect(within(other).queryByRole("button")).toBeNull();
+    expect(within(other).queryByRole("link", { name: "지켜보는 일" })).toBeNull();
+
+    const user = await setupUser();
+    await user.click(within(box).getByRole("button", { name: /끄기/ }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "이 일을 더 지켜보지 않을까요?",
+    });
+    const posted = () => api.calls.filter((call) => call.method === "POST");
+    expect(posted()).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "끄기" }));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    // It stays, ended, under the note the server no longer has.
+    await waitFor(() =>
+      expect(
+        within(box).getByRole("article", { name: "PR 리뷰가 달렸는지 본다" })
+          .textContent,
+      ).toContain("꺼짐12월 16일 · 사람이 껐습니다"),
+    );
+    expect(within(box).queryByRole("button", { name: /끄기/ })).toBeNull();
+  });
+
+  test("the log says of each line its state, when it was set, when and why it ended, and its own asker", async () => {
+    renderAt(
+      `${PATH}?tab=activity`,
+      routes(
+        watchServer(
+          [
+            wait({
+              state: "held",
+              held_reason: "same_failure",
+              held_at: "2026-12-15T03:00:00.000Z",
+            }),
+          ],
+          [
+            wait({
+              state: "ended",
+              end_reason: "done",
+              ended_at: "2026-12-16T03:00:00.000Z",
+              created_at: "2026-12-14T05:00:00.000Z",
+              note: null,
+              asked_by: { kind: "slack_user" },
+              events: [
+                waitEvent({
+                  state: "delivered",
+                  turn_id: "4",
+                  checks: { failed_count: 1, failed: ["integration"] },
+                }),
+              ],
+            }),
+          ],
+        ),
+      ),
+    );
+    await waitFor(async () => {
+      const lines = await logLines();
+      expect(lines.some((line) => line.startsWith("지켜보는 중"))).toBe(true);
+    });
+    const lines = await logLines();
+    const of = (tag: string) => lines.filter((line) => line.startsWith(tag));
+    const [ended, held] = of("지켜보는 중");
+    expect(held).toContain("멈춤 · 같은 실패 세 번");
+    expect(held).toContain("12월 15일부터");
+    expect(held).toContain("건 때 12월 14일 12:00");
+    expect(held).toContain("Owner");
+    expect(ended).toContain("끝남");
+    expect(ended).toContain("12월 16일 · 할 일을 마침");
+    // Who asked is not a person Werft knows: nobody's name is put there.
+    expect(ended).not.toContain("Owner");
+    expect(of("이어서 함").join()).toContain("PR #491의 CI가 끝나 이어서 함");
+    // The chat's line for the same turn says it too.
+    expect(
+      [...document.querySelectorAll("[data-slot=session-inserted]")].map(
+        (line) => line.textContent,
+      ),
+    ).toEqual([expect.stringContaining("PR #491의 CI가 끝나 이어서 함")]);
+    expect(lines.join()).not.toContain("리마인드");
+  });
+
+  test("where the server refuses the list there is no card, no line and no word of it", async () => {
+    renderAt(
+      `${PATH}?tab=activity`,
+      routes(() =>
+        json(404, {
+          error: { code: "NOT_FOUND", message: "x", request_id: "r" },
+        }),
+      ),
+    );
+    await waitFor(async () => expect(await logLines()).not.toEqual([]));
+    expect(screen.queryByRole("region", { name: "지켜보는 일" })).toBeNull();
+    expect(document.body.textContent).not.toContain("지켜보는 중");
+  });
+});

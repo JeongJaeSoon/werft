@@ -1,10 +1,20 @@
 import type { SessionDetail, SessionTask } from "@werft-ai/contracts";
-import { Alert, formatDuration, formatTableDateTime, Text } from "@werft-ai/ui";
+import { useMinute } from "@werft-ai/react/components";
+import {
+  Alert,
+  formatDuration,
+  formatTableDateTime,
+  Section,
+  Text,
+} from "@werft-ai/ui";
 import { CalendarClock, CircleCheck } from "lucide-react";
+import type { ReactNode } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 type Reason = NonNullable<SessionTask["closed_reason"]>;
+
+const DAY_MS = 86_400_000;
 
 function reasonLine(t: Translate, reason: Reason | null): string {
   switch (reason) {
@@ -41,21 +51,30 @@ function closedByLine(t: Translate, task: SessionTask): string | null {
   }
 }
 
+const isClosed = (session: SessionDetail, task: SessionTask) =>
+  task.closed_reason !== null || session.admission_state === "closed";
+
+/** Closed with its work unfinished, which a person has to know. */
+const closedShort = (session: SessionDetail, task: SessionTask) =>
+  session.closed_unfinished === true || task.closed_reason === "failed";
+
 /**
- * A task's closing rules while it is open, as it was opened with them, and
- * when the server reckons its time rules come due; once closed, why and by
- * whom in the same place. Nothing for a session that is no task, nor while
- * a close drains: its reason is not written until it is closed.
+ * What a person has to know above a task's chat: that it closed as failed,
+ * the date a recovery decision is due by, or that within a day its workspace
+ * is set aside. The rest is in the details tab (`SessionTaskRules`) and under
+ * the chat's last line (`SessionTaskClosed`). For any session, also when the
+ * cleanup of unused ones deletes its conversation.
  */
-export function SessionTaskClosing({
+export function SessionTaskNotice({
   session,
 }: {
   readonly session: SessionDetail;
 }) {
   const { t, locale } = useI18n();
+  const now = useMinute(true);
   const task = session.task;
-  if (!task) return null;
-  if (task.closed_reason !== null || session.admission_state === "closed") {
+  if (task && isClosed(session, task)) {
+    if (!closedShort(session, task)) return null;
     const by = closedByLine(t, task);
     return (
       <Alert asChild icon={<CircleCheck strokeWidth={1.5} />}>
@@ -64,9 +83,7 @@ export function SessionTaskClosing({
             {/* A merge closes a failed one as completed: it is closed, not done. */}
             {reasonLine(
               t,
-              session.closed_unfinished && task.closed_reason === "completed"
-                ? null
-                : task.closed_reason,
+              task.closed_reason === "completed" ? null : task.closed_reason,
             )}
           </Text>
           {by ? (
@@ -78,7 +95,107 @@ export function SessionTaskClosing({
       </Alert>
     );
   }
-  if (session.admission_state === "closing") return null;
+  if (task && session.admission_state === "recovery_required") {
+    return (
+      <Alert asChild icon={<CalendarClock strokeWidth={1.5} />}>
+        <section aria-label={t("session.task.title")}>
+          <TaskRules session={session} task={task} />
+        </section>
+      </Alert>
+    );
+  }
+  const setAside = task?.estimated_close_at;
+  const lines = [
+    ...(setAside && Date.parse(setAside) - now < DAY_MS
+      ? [
+          t("session.task.soon.workspace", {
+            at: formatTableDateTime(setAside, locale),
+          }),
+        ]
+      : []),
+    ...(session.deleted_after
+      ? [
+          t("session.task.soon.deleted", {
+            at: formatTableDateTime(session.deleted_after, locale),
+          }),
+        ]
+      : []),
+  ];
+  if (lines.length === 0) return null;
+  return (
+    <Alert asChild icon={<CalendarClock strokeWidth={1.5} />}>
+      <section aria-label={t("session.task.soon")}>
+        {lines.map((line) => (
+          <Text key={line} as="p" className="m-0 text-foreground">
+            {line}
+          </Text>
+        ))}
+      </section>
+    </Alert>
+  );
+}
+
+/** Why a task closed and by whom, under the line that says it finished. */
+export function SessionTaskClosed({
+  session,
+}: {
+  readonly session: SessionDetail;
+}): ReactNode {
+  const { t } = useI18n();
+  const task = session.task;
+  if (!task || !isClosed(session, task) || closedShort(session, task))
+    return null;
+  // The line above says it finished; a reason that adds nothing is left out.
+  const why =
+    task.closed_reason === null || task.closed_reason === "completed"
+      ? null
+      : reasonLine(t, task.closed_reason);
+  const lines = [why, closedByLine(t, task)].filter((line) => line !== null);
+  return lines.length === 0 ? null : (
+    <Text
+      variant="meta"
+      data-slot="session-closed-why"
+      className="mt-0.5 text-center"
+    >
+      {lines.join(" ")}
+    </Text>
+  );
+}
+
+/**
+ * An open task's closing rules, as it was opened with them, in the details
+ * tab. Nothing for a session that is no task, for one whose notice says them
+ * already, nor while a close drains.
+ */
+export function SessionTaskRules({
+  session,
+}: {
+  readonly session: SessionDetail;
+}) {
+  const { t } = useI18n();
+  const task = session.task;
+  if (
+    !task ||
+    isClosed(session, task) ||
+    session.admission_state === "closing" ||
+    session.admission_state === "recovery_required"
+  )
+    return null;
+  return (
+    <Section title={t("session.task.title")}>
+      <TaskRules session={session} task={task} />
+    </Section>
+  );
+}
+
+function TaskRules({
+  session,
+  task,
+}: {
+  readonly session: SessionDetail;
+  readonly task: SessionTask;
+}) {
+  const { t, locale } = useI18n();
   const { closing, limits } = task;
   // The time rules close only a task waiting on a recovery decision, on its
   // full idle days; any other they set aside, the quiet rule doing so when
@@ -89,50 +206,46 @@ export function SessionTaskClosing({
     task.limits_reached &&
     closing.quiet_after_limit_days < closing.idle_days;
   return (
-    <Alert asChild icon={<CalendarClock strokeWidth={1.5} />}>
-      <section aria-label={t("session.task.title")}>
-        {task.estimated_close_at ? (
-          <Text as="p" className="m-0 text-foreground">
-            {t(
-              recovery
-                ? "session.task.estimate.recovery"
-                : "session.task.estimate",
-              { at: formatTableDateTime(task.estimated_close_at, locale) },
-            )}
-          </Text>
-        ) : null}
-        <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption">
+    <>
+      {task.estimated_close_at ? (
+        <Text as="p" className="m-0 text-foreground">
+          {t(
+            recovery
+              ? "session.task.estimate.recovery"
+              : "session.task.estimate",
+            { at: formatTableDateTime(task.estimated_close_at, locale) },
+          )}
+        </Text>
+      ) : null}
+      <ul className="m-0 flex list-none flex-col gap-0.5 p-0 text-caption">
+        <li>
+          {t(
+            recovery
+              ? "session.task.rule.idle.recovery"
+              : "session.task.rule.idle",
+            { days: closing.idle_days },
+          )}
+        </li>
+        {quiet ? (
           <li>
-            {t(
-              recovery
-                ? "session.task.rule.idle.recovery"
-                : "session.task.rule.idle",
-              { days: closing.idle_days },
-            )}
+            {t("session.task.rule.quiet", {
+              days: closing.quiet_after_limit_days,
+            })}
           </li>
-          {quiet ? (
-            <li>
-              {t("session.task.rule.quiet", {
-                days: closing.quiet_after_limit_days,
-              })}
-            </li>
-          ) : null}
-          {recovery ? null : <li>{t("session.task.rule.revive")}</li>}
-          {limits ? (
-            <li>
-              {t("session.task.limits", {
-                turns: limits.turns,
-                hours: limits.hours,
-                used: task.turns,
-                worked: formatDuration(task.worked_ms, locale) ?? "",
-              })}
-            </li>
-          ) : null}
-          {closing.event_rules ? (
-            <li>{t("session.task.rule.events")}</li>
-          ) : null}
-        </ul>
-      </section>
-    </Alert>
+        ) : null}
+        {recovery ? null : <li>{t("session.task.rule.revive")}</li>}
+        {limits ? (
+          <li>
+            {t("session.task.limits", {
+              turns: limits.turns,
+              hours: limits.hours,
+              used: task.turns,
+              worked: formatDuration(task.worked_ms, locale) ?? "",
+            })}
+          </li>
+        ) : null}
+        {closing.event_rules ? <li>{t("session.task.rule.events")}</li> : null}
+      </ul>
+    </>
   );
 }

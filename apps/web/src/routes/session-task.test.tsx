@@ -3,7 +3,7 @@ import type { SessionDetail, SessionTask } from "@werft-ai/contracts";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen } = await appHarness();
+const { cleanup, renderAt, screen, waitFor } = await appHarness();
 
 const SESSION_ID = "4c2e8f1a-7b3d-4e9a-8c1f-2d6b5a9e0f13";
 const AT = "2026-11-29T06:00:00.000Z";
@@ -50,8 +50,8 @@ const open: SessionTask = {
   closed_by: null,
 };
 
-function show(session: Partial<SessionDetail>) {
-  renderAt(`/sessions/${SESSION_ID}`, {
+function show(session: Partial<SessionDetail>, search = "?tab=info") {
+  renderAt(`/sessions/${SESSION_ID}${search}`, {
     "GET /v1/auth/me": () => json(200, me()),
     "GET /v1/connections": () => json(200, { items: [] }),
     [`GET /v1/sessions/${SESSION_ID}`]: () =>
@@ -189,7 +189,8 @@ describe("a task's closing rules and closed reason", () => {
     [
       "completed",
       "pull_request_event",
-      "작업을 마쳤습니다.",
+      // "세션을 마쳤습니다" above it says as much.
+      null,
       "PR이 병합되어 닫혔습니다.",
     ],
     [
@@ -210,10 +211,9 @@ describe("a task's closing rules and closed reason", () => {
       "작업을 취소했습니다.",
       "사람이 직접 닫았습니다.",
     ],
-    ["failed", "operator", "작업이 실패로 닫혔습니다.", "운영자가 닫았습니다."],
-    ["completed", null, "작업을 마쳤습니다.", null],
+    ["completed", null, null, null],
   ] as const)(
-    "a task closed %s by %s says so in the same place",
+    "a task closed %s by %s says why under the line that it finished, with no box above the chat",
     async (reason, by, line, byLine) => {
       show({
         admission_state: "closed",
@@ -226,13 +226,60 @@ describe("a task's closing rules and closed reason", () => {
           closed_by: by,
         },
       });
-      const box = await screen.findByRole("region", { name: "닫힌 이유" });
-      expect(box.textContent).toContain(line);
-      if (byLine) expect(box.textContent).toContain(byLine);
-      else expect(box.querySelectorAll("p")).toHaveLength(1);
+      const finished = await waitFor(() => {
+        const found = document.querySelector("[data-slot=session-finished]");
+        expect(found === null).toBe(false);
+        return found as HTMLElement;
+      });
+      expect(finished.textContent).toContain("세션을 마쳤습니다");
+      expect(finished.nextElementSibling?.textContent ?? null).toBe(
+        [line, byLine].filter((part) => part !== null).join(" ") || null,
+      );
+      expect(screen.queryByRole("region", { name: "닫힌 이유" })).toBeNull();
       expect(screen.queryByRole("region", { name: "닫는 조건" })).toBeNull();
     },
   );
+
+  test("a task closed as failed keeps its box above the chat", async () => {
+    show({
+      admission_state: "closed",
+      status: "stopped",
+      task: {
+        ...open,
+        estimated_close_at: null,
+        estimated_close_rule: null,
+        closed_reason: "failed",
+        closed_by: "operator",
+      },
+    });
+    const box = await screen.findByRole("region", { name: "닫힌 이유" });
+    expect(box.textContent).toBe(
+      "작업이 실패로 닫혔습니다.운영자가 닫았습니다.",
+    );
+  });
+
+  test("above the chat an open task says only what changes soon: its workspace within a day, or its conversation's deletion", async () => {
+    const soon = () => screen.queryByRole("region", { name: "곧 바뀌는 것" });
+    const at = (hours: number) =>
+      new Date(Date.now() + hours * 3_600_000).toISOString();
+    const shown = async (session: Partial<SessionDetail>) => {
+      show(session, "");
+      await screen.findByRole("tab", { name: "상세" });
+      const words = soon()?.textContent ?? null;
+      cleanup();
+      return words;
+    };
+    expect(
+      await shown({ task: { ...open, estimated_close_at: at(48) } }),
+    ).toBeNull();
+    expect(
+      await shown({ task: { ...open, estimated_close_at: at(23) } }),
+    ).toContain("쯤 작업 공간을 내려 둡니다.");
+    expect(await shown({ deleted_after: at(120) })).toContain(
+      "이 지나면 이 세션과 대화 기록이 지워집니다.",
+    );
+    expect(await shown({ deleted_after: null })).toBeNull();
+  });
 
   test.each([
     [

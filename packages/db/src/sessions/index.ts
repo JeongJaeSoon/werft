@@ -273,6 +273,7 @@ export {
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
+export { readTaskFields } from "./task-fields.ts";
 export { stopKeyedAfter } from "./stop-control.ts";
 export {
   lastTurnOf,

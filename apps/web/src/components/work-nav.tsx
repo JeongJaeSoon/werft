@@ -27,7 +27,7 @@ import { Bot, ChevronRight, Inbox, List } from "lucide-react";
 import { agentsQuery } from "../api/queries.ts";
 import { useCan, useHasPermission, useMe } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { AgentTile } from "./agent-avatar.tsx";
+import { AgentTile, HiddenAgentTile } from "./agent-avatar.tsx";
 import { listedAgentState, RosterStateDot } from "./agent-state.tsx";
 import { useInboxProposals } from "./inbox-proposals.ts";
 import { NewConversation } from "./new-conversation.tsx";
@@ -448,11 +448,19 @@ function SessionNavRow({
     (session.title_deleted_at
       ? t("session.sourceDeleted")
       : shortSessionId(session.id));
-  const agent = session.agent?.name;
+  const agent =
+    session.agent?.name ??
+    (session.agent_hidden ? t("sessionList.agentHidden") : undefined);
   return (
     <AppNavItem
       only="open"
-      icon={<AgentTile name={agent ?? ""} />}
+      icon={
+        session.agent_hidden ? (
+          <HiddenAgentTile />
+        ) : (
+          <AgentTile name={session.agent?.name ?? ""} />
+        )
+      }
       end={<SessionStateDot session={session} />}
       title={agent ? `${agent} · ${title}` : title}
       asChild={true}

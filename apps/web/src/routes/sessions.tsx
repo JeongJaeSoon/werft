@@ -75,7 +75,12 @@ import { useAgentStopOnSession } from "./session-agent-stop.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
-import { SessionTaskClosing } from "./session-task.tsx";
+import {
+  SessionTaskClosed,
+  SessionTaskNotice,
+  SessionTaskRules,
+} from "./session-task.tsx";
+import { useSessionWatching } from "./session-watching.tsx";
 
 export function loadError(error: unknown, onRetry: () => void) {
   if (isApiError(error, "FORBIDDEN")) {
@@ -742,6 +747,7 @@ export function SessionDetailScreen() {
   const unavailable = useUnavailable();
   const agentStop = useAgentStopOnSession(id);
   const budgetZero = useBudgetZeroOnSession(id);
+  const watching = useSessionWatching(id);
   const principal = useMe()?.principal;
   const phoneHeaderSlot = usePhoneHeaderSlot();
   return (
@@ -775,9 +781,12 @@ export function SessionDetailScreen() {
             {agentStop.notice}
             {budgetZero.notice}
             {session ? <AdminStopNotice session={session} /> : null}
-            {session ? <SessionTaskClosing session={session} /> : null}
+            {session ? <SessionTaskNotice session={session} /> : null}
           </>
         )}
+        info={(session) => <SessionTaskRules session={session} />}
+        finishedNote={(session) => <SessionTaskClosed session={session} />}
+        watching={watching}
         shareAction={(session, share) => (
           <SessionShareAction session={session} share={share} />
         )}
