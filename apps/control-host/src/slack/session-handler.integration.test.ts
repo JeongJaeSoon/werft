@@ -19773,7 +19773,7 @@ describe.each(ENGINES)("a thread its session has left on %s", (engine) => {
 
   test("a thread command answers only the people its session is shown to", async () => {
     const { fixture, view, post, session } = await work();
-    // Shared as a host of an earlier release writes it: the link still open.
+    // The share's row alone: the thread's link stays open.
     await db
       .insert(sessionShares)
       .values({

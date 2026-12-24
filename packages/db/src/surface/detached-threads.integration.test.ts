@@ -192,7 +192,7 @@ integration("a thread left while it is written to, on PostgreSQL", () => {
 
   test("passes and changes at once leave the thread told once", async () => {
     const { sessionId, linkId, workspaceId, share } = await threaded();
-    // Narrowed as a host of an earlier release leaves it.
+    // The share's row alone: the thread's link stays open.
     await db.insert(schema.sessionShares).values({
       sessionId,
       ownerId: workspaceId,

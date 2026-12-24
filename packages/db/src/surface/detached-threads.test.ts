@@ -172,7 +172,7 @@ async function share(scope: SessionShareScope, at: Work = work) {
   expect(result.outcome).toBe("changed");
 }
 
-/** The share as a host of an earlier release leaves it: the link untouched. */
+/** The share's row alone: the thread's link stays open. */
 const shareAlone = (scope: SessionShareScope, at: Work = work) =>
   client.query(
     `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
@@ -366,7 +366,7 @@ describe.each(NARROWED)("shown to %s", (scope) => {
     });
   });
 
-  test("a session narrowed before now is detached by the next pass, told once", async () => {
+  test("a narrowed session whose thread is still open is detached by the next pass, told once", async () => {
     await shareAlone(scope);
     await line("reply", `reply:${work.link}:1`);
     expect(await outbox().claim({ limit: 10, leaseMs: 30_000 })).toEqual([]);

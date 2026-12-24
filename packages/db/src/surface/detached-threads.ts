@@ -155,10 +155,9 @@ export function detachingShareStore(
 }
 
 /**
- * Detaches the threads no share change did: those of sessions narrowed before
- * a change detached them, by a host of an earlier release, or while their
- * thread was still learning its session. A link closed for longer takes
- * nothing more and is left.
+ * Detaches the threads of narrowed sessions that are still open, such as one
+ * that was still learning its session as the share changed. A link closed for
+ * longer takes nothing more and is left.
  */
 export const detachLinks = (db: Database): Promise<number> =>
   db.transaction((tx) =>
