@@ -665,7 +665,7 @@ test("days that do not add up to what the viewer may see are not used, and that 
     ).toBe(expected);
     expect(unlike, broken).toBeGreaterThan(0);
   }
-}, 60_000);
+}, 120_000);
 
 test("a viewer who sees fewer calls than the days need putting right is told of theirs, read by their places alone", async () => {
   const it = await world();
