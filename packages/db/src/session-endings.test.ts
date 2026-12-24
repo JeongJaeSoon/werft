@@ -457,7 +457,10 @@ for (const way of ["terminate", "close"] as const) {
         dms: 0,
         told: [],
       });
-      expect((await endingOf(receiptId)).nextLookAt).toBeNull();
+      expect(await endingOf(receiptId)).toMatchObject({
+        nextLookAt: null,
+        toldAt: null,
+      });
     });
 
     test("a worker left over reaches nothing outside, whichever way out it was given", async () => {

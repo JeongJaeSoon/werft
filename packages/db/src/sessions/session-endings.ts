@@ -42,7 +42,6 @@ import {
   retainedIfUnsaved,
 } from "./close-control.ts";
 import { closedSession } from "./closed-session.ts";
-import { CLOSE } from "./drain.ts";
 import { unconfirmedOf, unconfirmedWorkOf } from "./ending-rows.ts";
 import { sessionHidden } from "./hidden-session.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
@@ -282,7 +281,7 @@ async function closeAgain(
     .from(receipts)
     .where(eq(receipts.id, ending.receiptId))
     .for("update");
-  if (receipt?.operation !== CLOSE || receipt.status !== "failed") return false;
+  if (receipt?.status !== "failed") return false;
   const [since] = rowsOf<{ used: boolean }>(
     await tx.execute(sql`
       SELECT (

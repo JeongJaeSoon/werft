@@ -37,7 +37,13 @@ const RUNS = ["worker_claimed", "input_taken"] as const;
 const DIES = ["worker_claimed", "worker_gone"] as const;
 const FAILED = [...RUNS, "turn_failed", "worker_gone"] as const;
 const UNKNOWN = [...RUNS, "turn_unknown", "worker_gone"] as const;
-const NOT_STARTED = [...DIES, ...DIES, ...DIES] as const;
+const REVOKED = [
+  ...RUNS,
+  "turn_interrupted",
+  "execution_revoked",
+  "worker_gone",
+] as const;
+const NOT_STARTED =[...DIES, ...DIES, ...DIES] as const;
 
 const inScene = (
   steps: readonly LifecycleStep[],
@@ -140,6 +146,17 @@ describe.each([
       expect(text).toContain(`${CUT_OFF_INPUT_LINE}\n\nfirst input`);
     }));
 });
+
+test("a session left stopped after its one turn was interrupted says so, and waits for a start_fresh", () =>
+  inScene(REVOKED, async (tx, session) => {
+    const stopped = await stateOf(tx, session);
+    expect(stopped).toMatchObject({
+      admission: "stopped",
+      stopped_before_answer: { reason: "interrupted", outside_unknown: false },
+    });
+    expect(stopped.available_actions).toContain("start_fresh");
+    expect(stopped.available_actions).not.toContain("message");
+  }));
 
 describe.each([
   ["failed", ["turn_failed", "worker_gone"]],
