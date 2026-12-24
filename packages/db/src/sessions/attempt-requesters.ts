@@ -6,7 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import type { AttemptRequesters } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, lt, sql } from "drizzle-orm";
-import { heldRequesterKind } from "../access-control/index.ts";
+import { heldRequesterKind, storedRequester } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 
@@ -59,14 +59,12 @@ function askerOf(turn: AskedTurn): Asker {
 }
 
 /**
- * The kind of person who asked for a turn, for what its calls may carry: the
- * one place that says it. A way of asking that can be a guest's is told
- * apart here, and every credential path follows. A turn asked in Slack kept
- * it; of one asked in the console or with a personal key the person's linked
- * accounts say it. Null for the workspace's own people, its keys and
- * routines, and the agent.
+ * The kind of person who asked for a turn, for whether it may run: a turn
+ * asked in Slack kept it; of one asked in the console or with a personal key
+ * the person's linked accounts say it. Null for whoever the guest setting
+ * does not hold, the workspace's keys and routines, and the agent.
  */
-async function turnRequesterKindOf(
+export async function turnRequesterKindOf(
   db: Database,
   workspaceId: string | null,
   turn: AskedTurn,
@@ -86,6 +84,38 @@ async function unlinkedKindOf(
   if (workspaceId === null) return null;
   const held = await heldRequesterKind(db, workspaceId, asker);
   return held === "unconfirmed" || held === "unreadable" ? "unknown" : held;
+}
+
+/**
+ * turnRequesterKindOf for what the turn's calls may carry: the one place that
+ * says it, and every credential path follows.
+ */
+async function creditedRequesterKindOf(
+  db: Database,
+  workspaceId: string | null,
+  turn: AskedTurn,
+): Promise<TurnRequesterKind> {
+  return (
+    requesterSlackKindOf(turn.requesterAuth) ??
+    (await creditedUnlinkedKindOf(db, workspaceId, askerOf(turn)))
+  );
+}
+
+/**
+ * unlinkedKindOf for the same. An admin whose linked account is another
+ * organization's may use an agent, and is lent none of the workspace's
+ * credentials.
+ */
+async function creditedUnlinkedKindOf(
+  db: Database,
+  workspaceId: string | null,
+  asker: Asker,
+): Promise<TurnRequesterKind> {
+  if (workspaceId === null) return null;
+  const stored = await storedRequester(db, workspaceId, asker);
+  return stored?.kind === "external"
+    ? "external"
+    : unlinkedKindOf(db, workspaceId, asker);
 }
 
 const outside = (kind: TurnRequesterKind) =>
@@ -179,7 +209,8 @@ async function outsiderAskedBefore(
     others.set(asker.id, { ...asker, workspaceId: turn.workspaceId });
   }
   for (const { workspaceId, ...asker } of others.values()) {
-    if (outside(await unlinkedKindOf(db, workspaceId, asker))) return true;
+    const kind = await creditedUnlinkedKindOf(db, workspaceId, asker);
+    if (outside(kind)) return true;
   }
   return false;
 }
@@ -203,7 +234,8 @@ export async function carryingOnNeedsPerson(
       .leftJoin(agents, eq(agents.id, agentReleases.agentId))
       .where(eq(sessions.id, sessionId));
     const asker = { kind: root.requester_kind, id: root.requester_id };
-    const kind = await unlinkedKindOf(db, session?.workspaceId ?? null, asker);
+    const workspaceId = session?.workspaceId ?? null;
+    const kind = await creditedUnlinkedKindOf(db, workspaceId, asker);
     if (outside(kind)) return true;
   }
   return outsiderAskedBefore(db, sessionId, null);
@@ -302,7 +334,7 @@ export async function attemptRequestersOf(
       turn.requesterAuth,
     ]);
     const kind =
-      kinds.get(key) ?? turnRequesterKindOf(db, turn.workspaceId, turn);
+      kinds.get(key) ?? creditedRequesterKindOf(db, turn.workspaceId, turn);
     kinds.set(key, kind);
     return kind;
   };

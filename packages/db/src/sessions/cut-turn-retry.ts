@@ -6,6 +6,7 @@ import {
 import { launchRetryDelayMs, payloadHash } from "@werft-ai/platform";
 import { and, arrayContains, eq, gt, max, ne, sql } from "drizzle-orm";
 import {
+  guestTurnClosed,
   submittedSessionsInShare,
   turnSubmitter,
 } from "../access-control/index.ts";
@@ -14,6 +15,7 @@ import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
+import { turnRequesterKindOf } from "./attempt-requesters.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import {
   type CutTurnTrace,
@@ -338,6 +340,18 @@ export async function requesterStands(
     (kind === null && cut.actorId !== null)
   ) {
     return submitterStands(tx, session, agent?.id ?? null, cut);
+  }
+  // A turn that kept only how its request came in, and not who made it, is
+  // held to the guest setting by that; submitterStands holds those it names.
+  if (
+    workspaceId !== null &&
+    (await guestTurnClosed(
+      tx,
+      workspaceId,
+      await turnRequesterKindOf(tx, workspaceId, turn),
+    ))
+  ) {
+    return false;
   }
   if (kind === null || id === null) return kind === null;
   if (workspaceId === null || agent === undefined) return false;

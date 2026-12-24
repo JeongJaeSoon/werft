@@ -15,7 +15,10 @@ export type GuestStanding = {
   userId: string;
   /** The setting is on: the channels they are in are open to them. */
   admitted: boolean;
-  /** What a refusal names. Only `guest_disabled` says they are a guest. */
+  /**
+   * What a refusal names. Only `guest_disabled` says they are a guest, or of
+   * another organization: one word for both.
+   */
   reason: Extract<
     AuthorizationReason,
     "guest_disabled" | "slack_account_unconfirmed" | "slack_account_unreadable"
@@ -27,6 +30,7 @@ export type HeldKind = Exclude<LinkedSurfaceKind, "member">;
 
 const REASONS = {
   guest: "guest_disabled",
+  external: "guest_disabled",
   unconfirmed: "slack_account_unconfirmed",
   unreadable: "slack_account_unreadable",
 } as const satisfies Record<HeldKind, GuestStanding["reason"]>;
@@ -35,9 +39,10 @@ const MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
 
 /**
  * Whether someone their linked accounts say is `kind` is held to the guest
- * setting: a guest whatever their role, and one that cannot be told save an
- * admin, who may be the one to put the connection right. Null when they are
- * not. `role` is null for one who is no member now.
+ * setting: a guest whatever their role, and one of another organization or
+ * one that cannot be told save an admin, who may be the one to put the
+ * connection right. Null when they are not. `role` is null for one who is no
+ * member now.
  */
 export const heldKindOf = (
   kind: LinkedSurfaceKind,

@@ -2,6 +2,7 @@ import type * as schema from "@werft-ai/db";
 import {
   announceLapsedInputWaits,
   createPostgresConversationCalls,
+  createPostgresConversationRuntimeTokenStore,
   createPostgresLookAroundStops,
   createPostgresRoutinePausedLines,
   createPostgresRoutineProposalMessages,
@@ -72,6 +73,7 @@ import {
   type ReconcilerRun,
   runReconciler,
 } from "./reconcile.ts";
+import { runRuntimeExpiry } from "./runtime-expiry.ts";
 import {
   runSessionForkCopy,
   sessionForkCopyOver,
@@ -229,6 +231,11 @@ export async function reconcilerPass(
     logger,
     dryRun,
     release: () => releaseSharedTakeoverMarks(db),
+  });
+  await runRuntimeExpiry({
+    logger,
+    dryRun,
+    store: createPostgresConversationRuntimeTokenStore(db),
   });
   if (!dryRun) {
     await withDeletionRecords(logger, environment, (records) =>

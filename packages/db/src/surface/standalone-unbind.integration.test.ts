@@ -217,6 +217,43 @@ const settleWithin = async (
 };
 
 integration(
+  "a bind that waits for the session reads the share it changed to",
+  async () => {
+    const { route, routes } = await bound();
+    // Standalone again: the turn's bind is taken back, its effect not kept.
+    expect(await routes.settle(route, "failed", null, null)).toBe(true);
+    await db
+      .update(conversationTurns)
+      .set({ taskEffect: null })
+      .where(eq(conversationTurns.id, route.turnId));
+    // A share change's order: the session's row, then the share's.
+    const client = await pool.connect();
+    await client.query("BEGIN");
+    await client.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [
+      route.sessionId,
+    ]);
+    const binding = routes.bindStandalone(route);
+    while (
+      rowsOf(
+        await db.execute(sql`SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'`),
+      ).length === 0
+    ) {
+      await Bun.sleep(10);
+    }
+    await client.query(
+      "UPDATE session_shares SET scope = 'workspace' WHERE session_id = $1",
+      [route.sessionId],
+    );
+    await client.query("COMMIT");
+    client.release();
+    expect(await binding).toBe("gone");
+    expect(await linksOf(route.sessionId)).toBe(0);
+    expect((await sessionOf(route.sessionId))?.parent).toBe(null);
+  },
+);
+
+integration(
   "an unhanded end that finds the session held keeps the bind and does not wait",
   async () => {
     const { route, routes } = await bound();
