@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { PushRoot } from "@werft-ai/contracts";
 import {
   type AuthorStanding,
   attemptRequesterRefusal,
@@ -443,6 +444,56 @@ test("a run is refused for who took part while Slack has not said what a post's 
   );
   expect(await refusalOf(answered)).toBeNull();
 });
+
+test.each([
+  ["guest", "session_outside"],
+  ["member", "inside"],
+] as const)(
+  "a turn the agent goes on to by itself counts who wrote what the session's earlier turns were given: a %s",
+  async (standing, attemptRequesters) => {
+    const s = await stage();
+    const { sessionId } = await started(slackStart(s));
+    const given = await appended(
+      s,
+      sessionId,
+      taken(s, slackUser(WRITER, standing)),
+    );
+    const ran = { attemptId: randomUUID(), startedAt: new Date() };
+    await db
+      .update(turns)
+      .set({ ...ran, status: "completed" })
+      .where(eq(turns.id, (await rowOf(given)).id));
+    const { id: _, ...first } = await rowOf({ sessionId, sequence: 1 });
+    const root = {
+      requester_kind: first.requesterKind,
+      requester_id: first.requesterId,
+      requester_auth: first.requesterAuth,
+    } as PushRoot;
+    const attemptId = randomUUID();
+    await db.insert(turns).values({
+      ...first,
+      sequence: 3,
+      status: "running",
+      attemptId,
+      startedAt: new Date(),
+      requesterKind: "agent",
+      requesterId: s.agentId,
+      requesterAuth: {
+        method: "wait",
+        wait_id: randomUUID(),
+        root,
+        carried_from: { turn: "1", reason: "wait" },
+      },
+    });
+    expect(
+      (await requesters.attemptRequestersOf(db, { sessionId, attemptId }))
+        .attemptRequesters,
+    ).toBe(attemptRequesters);
+    expect(
+      await requesters.carryingOnNeedsPerson(db, { sessionId, root }),
+    ).toBe(standing === "guest");
+  },
+);
 
 describe("a post whose writer an older release did not keep", () => {
   const WRITTEN = slackUser(WRITER, "guest");
