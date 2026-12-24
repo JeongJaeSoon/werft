@@ -12,7 +12,9 @@ import {
 } from "../schema.ts";
 import {
   expression,
+  fromToldSession,
   linkedSessionNarrowed,
+  type OutboxRowName,
   sessionAdmission,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
@@ -22,6 +24,7 @@ import {
   closingReportMode,
 } from "./link-posting.ts";
 import { sessionNoticeLocale } from "./notice-locale.ts";
+import { channelReadByMembersNow } from "./slack-channel-left.ts";
 
 /** The dedupe key prefix of the line a detached thread is told once. */
 const DETACHED_KEY_PREFIX = "thread_detached:";
@@ -47,6 +50,41 @@ export const stillShared = (db: Database, row: SQL) => sql`(
     SELECT 1 FROM session_links l
     WHERE l.id = ${row}.session_link_id AND ${linkDetached()})
   END)`;
+
+// An approval wait's direct message names its person's Slack account, and any
+// other row the DM it goes to.
+const toDm = (row: SQL) =>
+  sql`(${row}.kind = 'approval_dm' OR ${row}.channel_id LIKE 'D%')`;
+
+/**
+ * What decides whether row `row`'s session, told of other channels, may speak
+ * where the row goes (`SurfaceToldPlace`); null for any other session's. A DM
+ * is its session's person's, or the person an approval wait's row is for.
+ */
+export const toldPlaceOf = (name: OutboxRowName) => {
+  const row = sql.raw(name);
+  return sql`(
+  SELECT json_build_object('workspaceId', ${row}.workspace_id,
+    'agentId', ${row}.agent_id, 'installationId', ${row}.installation_id,
+    'channelId', ${row}.channel_id, 'channels', ts.told_channel_ids,
+    'dm', ${toDm(row)}, 'personUserId',
+    CASE WHEN ${row}.kind = 'approval_dm' THEN split_part(${row}.dedupe_key, ':', 4)
+      ELSE ts.created_by_user_id::text END)
+  ${fromToldSession(name)})`;
+};
+
+/**
+ * The last word on outbox row `row` as its send begins: `stillShared`, and
+ * for a session told of other channels, a channel known to be read by members
+ * alone. Slack was asked just before; who came in since is caught here.
+ */
+export const maySendNow = (db: Database, name: OutboxRowName) => {
+  const row = sql.raw(name);
+  return sql`(${stillShared(db, row)}
+  AND (${toDm(row)} OR NOT EXISTS (
+    SELECT 1 ${fromToldSession(name)}
+      AND NOT ${channelReadByMembersNow(sql`${row}.installation_id`, sql`${row}.channel_id`)})))`;
+};
 
 /**
  * Detaches for good the channel threads of narrowed sessions, among the links
