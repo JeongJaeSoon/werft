@@ -1495,10 +1495,6 @@ export function startCredentialProxy(
       // upstream. The API keeps the call in flight until it is told the end.
       let reserved: EgressGrant | null = null;
       let mayHaveGone = false;
-      const granted = (grant: EgressGrant) => {
-        reserved = grant.reservedCall ? grant : null;
-        mayHaveGone = false;
-      };
       // Set once the ledger opened the call: renewals follow it, never lead.
       let opened = false;
       let ended = false;
@@ -1741,7 +1737,9 @@ export function startCredentialProxy(
           ]);
         }
         // Before the stall below, which leaves the call nothing to be sent with.
-        if (authorized.kind === "granted") granted(authorized.grant);
+        if (authorized.kind === "granted" && authorized.grant.reservedCall) {
+          reserved = authorized.grant;
+        }
         throwIfStalled(bodyStall, request.body);
         if (authorized.kind !== "granted") {
           release();
@@ -1891,7 +1889,6 @@ export function startCredentialProxy(
           const again = await inLine(lineWait(grade, waitMs), grade);
           if (again.kind !== "granted") return unauthorized(again);
           grant = again.grant;
-          granted(grant);
           grantedAt = performance.now();
           unsure = false;
           watchGrant(grant);
