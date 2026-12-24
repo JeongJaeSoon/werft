@@ -5,12 +5,15 @@ import {
   type BudgetAccountId,
   GITHUB_POLICY_CLOSED,
   GITHUB_STAND_IN_NAMES,
+  pushReceiptResultSchema,
+  type ReceiptActor,
 } from "@werft-ai/contracts";
 import { githubStandIn, SecretKey } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { recordSessionPush } from "../action/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -21,6 +24,7 @@ import {
   budgetLimits,
   memberships,
   memberTeamMembers,
+  receipts,
   sessionShares,
   sessions,
   turns,
@@ -33,7 +37,11 @@ import { testWorkerGateway } from "../testing/gateway.ts";
 import { teamPerson } from "../testing/people.ts";
 import { claimedSession, sampleAppCatalog } from "../testing/sessions.ts";
 import { TEST_MODEL } from "../testing/spec-pins.ts";
-import { githubLendRefusal, sessionLendsGitHub } from "./session-identity.ts";
+import {
+  githubLendRefusal,
+  sessionLendsGitHub,
+  sessionPushLendRefusal,
+} from "./session-identity.ts";
 
 describe("[보안] the App's name on a session's own requests", () => {
   let client: PGlite;
@@ -152,8 +160,10 @@ describe("[보안] the App's name on a session's own requests", () => {
       });
     await startedWith(true);
     expect(await lends()).toBe(true);
+    expect(await sessionPushLendRefusal(db, world)).toBeNull();
     await startedWith(false);
     expect(await lends()).toBe(false);
+    expect(await sessionPushLendRefusal(db, world)).toBe("not_lent");
   });
 
   test("the session gets its stand-ins and GitHub's API opens with it; off, neither, and only an allow opens it", async () => {
@@ -254,6 +264,84 @@ describe("[보안] the App's name on a session's own requests", () => {
     await db.delete(budgetAccounts);
     await setBudget(workspaceId, agentId, 0);
     expect(await refusal()).toBe("budget_spent");
+    expect(await sessionPushLendRefusal(db, world)).toBe("budget_spent");
+  });
+
+  test("a push of its own leaves a receipt of its turn, branch, commits and name, and one refused says why", async () => {
+    const actor: ReceiptActor = {
+      principal: { kind: "user", id: "asker", workspace_id: world.workspaceId },
+      actor_user_id: "asker",
+      agent_id: world.agentId,
+    } as never;
+    const push = {
+      ownerId: world.ownerId,
+      sessionId: world.sessionId,
+      turnId: "1",
+      actor,
+      requestId: randomUUID(),
+      repositoryId: "app",
+      command: { ref: "refs/heads/fix/it", commit: "b".repeat(40) },
+      policyApproval: null,
+      policyFields: null,
+    } as const;
+    await recordSessionPush(db, {
+      ...push,
+      outcome: {
+        state: "pushed",
+        previousCommit: "a".repeat(40),
+        remoteUrl: "https://github.com/acme/app.git",
+        remoteRef: "refs/heads/fix/it",
+      },
+      reason: null,
+    });
+    await recordSessionPush(db, {
+      ...push,
+      command: { ref: "refs/tags/v1", commit: "b".repeat(40) },
+      outcome: { state: "failed", refusal: "target_refused" },
+      reason: "never a tag",
+    });
+    const rows = await db
+      .select()
+      .from(receipts)
+      .where(eq(receipts.requestId, push.requestId))
+      .orderBy(asc(receipts.createdAt));
+    const named = {
+      operation: "push",
+      ownerId: world.ownerId,
+      actor,
+      targetRef: {
+        session_id: world.sessionId,
+        turn_id: "1",
+        request_id: push.requestId,
+      },
+    };
+    expect(rows).toMatchObject([
+      {
+        ...named,
+        status: "succeeded",
+        error: null,
+        result: {
+          identity: "github_app",
+          push_request_id: null,
+          repository_id: "app",
+          target_branch: "fix/it",
+          git_commit: "b".repeat(40),
+          previous_commit: "a".repeat(40),
+        },
+      },
+      {
+        ...named,
+        status: "failed",
+        error: { message: "never a tag" },
+        result: {
+          identity: "github_app",
+          refusal: "target_refused",
+          target_branch: "refs/tags/v1",
+          previous_commit: null,
+        },
+      },
+    ]);
+    for (const { result } of rows) pushReceiptResultSchema.parse(result);
   });
 
   test("whoever asked for the attempt's newest turn must still have the session, the turn running or over", async () => {

@@ -19,4 +19,8 @@ export {
   sessionReadsOnly,
   turnCarriesRoutine,
 } from "./routine-of-turn.ts";
-export { githubLendRefusal, sessionLendsGitHub } from "./session-identity.ts";
+export {
+  githubLendRefusal,
+  sessionLendsGitHub,
+  sessionPushLendRefusal,
+} from "./session-identity.ts";

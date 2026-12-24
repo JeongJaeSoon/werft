@@ -401,6 +401,9 @@ export const pushReceiptResultSchema = z.object({
   previous_commit: gitCommitShaSchema.nullable().optional(),
   approved_by: pushDeciderSchema.nullable().optional(),
   reason_code: pushReasonCodeSchema.nullable().optional(),
+  // A session's own `git push` only, which has no push request: in whose name
+  // it went.
+  identity: z.literal("github_app").optional(),
   // `attribution_mismatch` only: the commits that fail the check.
   mismatches: z
     .array(attributionMismatchSchema)

@@ -61,3 +61,20 @@ export async function githubLendRefusal(
   ]);
   return stands ? (spent ? "budget_spent" : null) : "access_lost";
 }
+
+/** Both of the above for a push, which knows its attempt alone. */
+export async function sessionPushLendRefusal(
+  db: Database,
+  attempt: { sessionId: string; attemptId: string },
+): Promise<GitHubLendRefusal | "not_lent" | null> {
+  const [agent] = await db
+    .select({ agentId: agents.id, workspaceId: agents.workspaceId })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+    .where(eq(sessions.id, attempt.sessionId));
+  return agent !== undefined &&
+    (await sessionLendsGitHub(db, attempt.sessionId))
+    ? githubLendRefusal(db, { ...attempt, ...agent })
+    : "not_lent";
+}

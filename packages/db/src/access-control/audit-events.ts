@@ -160,7 +160,7 @@ const receiptAgentId = sql<string | null>`coalesce(
 // The routine a call's or a push request's receipt names (the turn that asked
 // was a routine run's), as the uuid it was written as.
 const routineIdOf = sql<string | null>`CASE
-  WHEN ${inArray(receipts.operation, ["call_mcp", "request_push"])}
+  WHEN ${inArray(receipts.operation, ["call_mcp", "request_push", "push"])}
     AND ${receipts.result} ->> 'routine_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
   THEN ${receipts.result} ->> 'routine_id' END`;
 

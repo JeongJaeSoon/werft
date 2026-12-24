@@ -81,6 +81,7 @@ import {
   type JudgeConnections,
   type JudgmentEgressStore,
 } from "../achievements/index.ts";
+import { signBuiltinMcpGrant } from "../action/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
 import type {
@@ -572,6 +573,9 @@ export function createWorkerGateway(
     // a claim names it with no tools; a worker that announced `werft_mcp` is
     // given it either way.
     werftMcp?: { grantKey: Uint8Array; tools: readonly string[] };
+    // What the grants of a session's own `git push` are signed with. Absent,
+    // a push is refused.
+    gitPushGrantKey?: Uint8Array;
     // Absent, no attachment reaches a worker and its reports are dropped.
     attachments?: Pick<RepositoryAttachmentStore, "pending" | "settle">;
     // Absent, a worker fetches every attached repository at its branch tip,
@@ -2301,6 +2305,8 @@ export function createWorkerGateway(
         purpose: "provider" | "repository";
         /** repository only: another repository than the session's own. */
         repository_id?: string | undefined;
+        /** repository only: a push, which the API takes and checks itself. */
+        push?: true | undefined;
       } & ProxyAsks,
     ): Promise<EgressGrant> {
       if (request.purpose === "provider") {
@@ -2389,6 +2395,23 @@ export function createWorkerGateway(
         );
       };
       const other = request.repository_id;
+      if (request.push === true) {
+        const pushed = other ?? result.repository?.id;
+        if (deps.gitPushGrantKey === undefined || pushed == null) {
+          moved("session's repository");
+        }
+        // No credential of the repository's goes to the proxy for a push:
+        // the API judges the session and sends the commits on itself.
+        const bearer = signBuiltinMcpGrant(
+          deps.gitPushGrantKey,
+          { sessionId: result.sessionId, attemptId: result.attemptId },
+          now().getTime(),
+        );
+        return grant({
+          url: `/git-push/${pushed}`,
+          headers: [["authorization", `Bearer ${bearer}`]],
+        });
+      }
       // A session started without a repository reaches only the ones it
       // attached.
       if (result.repository === null) {
