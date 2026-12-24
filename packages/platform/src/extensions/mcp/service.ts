@@ -1121,17 +1121,26 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     /**
      * Reads the tools of every agent's connection that has no list since it
      * was made: one from before lists were kept, or whose read then failed.
-     * One that fails again is left for its manager to read.
+     * One that fails again is left for its manager to read. Until its list is
+     * read an agent's account offers no tools, so a start need not wait for
+     * this: it never rejects.
      */
     async readUnreadAgentTools(): Promise<void> {
-      for (const {
-        workspaceId,
-        serverId,
-        agentId,
-      } of await store.agentListsUnread()) {
-        const subject = { kind: "agent", agentId } as const;
-        const record = await store.get(workspaceId, serverId, subject);
-        if (record !== null) await readTools(record, { check: null, subject });
+      try {
+        for (const {
+          workspaceId,
+          serverId,
+          agentId,
+        } of await store.agentListsUnread()) {
+          const subject = { kind: "agent", agentId } as const;
+          const record = await store.get(workspaceId, serverId, subject);
+          if (record !== null)
+            await readTools(record, { check: null, subject });
+        }
+      } catch (error) {
+        deps.logger?.warn("Agents' MCP tool lists could not be read", {
+          error_name: error instanceof Error ? error.name : typeof error,
+        });
       }
     },
 

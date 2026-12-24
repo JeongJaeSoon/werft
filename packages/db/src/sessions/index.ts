@@ -379,12 +379,10 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export type { WorkerSources } from "./worker-sources.ts";
 export {
   readWorkerStartupTotals,
   type WorkerStartupTotals,
 } from "./worker-startup-totals.ts";
-export {
-  confirmExecutionGone,
-  type WorkerSources,
-} from "./worker-unit-of-work.ts";
+export { confirmExecutionGone } from "./worker-unit-of-work.ts";
 export type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";

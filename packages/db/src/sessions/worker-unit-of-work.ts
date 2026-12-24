@@ -182,7 +182,6 @@ import {
   logControlResult,
 } from "./control-observability.ts";
 import { recordCutOff } from "./cut-off-input.ts";
-import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
 import { egressReportCredentials } from "./egress-token-address.ts";
@@ -242,10 +241,7 @@ import {
 import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { parkAndRedraw } from "./park-and-redraw.ts";
-import {
-  type ContinuationSources,
-  settleContinuationInputs,
-} from "./parked-group.ts";
+import { settleContinuationInputs } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { type FollowSources, followActiveRelease } from "./release-follow.ts";
@@ -277,7 +273,7 @@ import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
-import { type HandoffSources, prepareTurnHandoff } from "./turn-handoff.ts";
+import { prepareTurnHandoff } from "./turn-handoff.ts";
 import {
   settleTurnInterrupts,
   turnInterruptPending,
@@ -285,6 +281,7 @@ import {
 import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import { leavesAtBoundary } from "./worker-change.ts";
+import type { WorkerSources } from "./worker-sources.ts";
 import {
   sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
@@ -1609,12 +1606,6 @@ async function issueCredentials(
     ...egressReportCredentials(input, attemptId, expiresAt),
   ]);
 }
-
-/** The surface's and the routines' parts a worker's side of a session reads through. */
-export type WorkerSources = HandoffSources &
-  ContinuationSources &
-  RoutinesParticipation &
-  FollowSources;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what

@@ -1370,18 +1370,12 @@ carryOperatorPrivateOnStart({
   },
   mcpServers: {
     rows: () => workspaceMcpStore.unjudged(),
-    carry: (workspaceId, serverId) =>
-      workspaceMcpStore.carryOperatorPrivate(workspaceId, serverId),
+    carry: workspaceMcpStore.carryOperatorPrivate,
   },
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
 });
-// Not awaited: until an agent's list is read its account offers no tools.
-workspaceMcp.readUnreadAgentTools().catch((error: unknown) => {
-  logger.warn("Agents' MCP tool lists could not be read at start", {
-    error_name: error instanceof Error ? error.name : typeof error,
-  });
-});
+void workspaceMcp.readUnreadAgentTools();
 const agentAdmins = createAgentAdminService({
   authorization,
   store: createPostgresAgentAdminStore(db),

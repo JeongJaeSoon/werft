@@ -227,7 +227,7 @@ export const turnSummarySchema = z.object({
     .optional()
     .meta({
       description:
-        "The MCP servers the turn called on another account than the person's own, in a session only they see, by name: `sign_in_again`, they are to sign in to their account again; `not_connected`, they connected none and a tool that writes was called on the agent's. `used` is the account it was called on. Absent when there is none, and from a server before the field.",
+        "MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write.",
     }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({

@@ -9927,14 +9927,14 @@ export interface components {
                 name: string;
                 /** @description Absent when `withheld` is true. */
                 input?: unknown;
-                /** @description Null when the turn's events hold no result for the call, and when `withheld` is true or `result_withheld` is there. */
+                /** @description Null when the turn's events hold no result for the call, and when `withheld` is true. */
                 result: {
                     is_error: boolean | null;
                     text: string;
                     /** @constant */
                     not_run?: true;
                 } | null;
-                /** @description In place of a result an audit read is never sent: one a person's own MCP connection may have brought back (`personal_connection`), read again from a file the engine kept it in included, or one of an MCP call with no record of whose connection it used (`connection_not_recorded`). */
+                /** @description Set when `result` is null because a person's own MCP connection brought it, or whose did was not recorded. */
                 result_withheld?: {
                     /** @enum {string} */
                     reason: "personal_connection" | "connection_not_recorded";
@@ -11238,7 +11238,7 @@ export interface components {
              * @enum {string}
              */
             workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
-            /** @description The MCP servers the turn called on another account than the person's own, in a session only they see, by name: `sign_in_again`, they are to sign in to their account again; `not_connected`, they connected none and a tool that writes was called on the agent's. `used` is the account it was called on. Absent when there is none, and from a server before the field. */
+            /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. */
             own_accounts_unused?: {
                 server: string;
                 /** @enum {string} */
@@ -11374,7 +11374,7 @@ export interface components {
              * @enum {string}
              */
             workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
-            /** @description The MCP servers the turn called on another account than the person's own, in a session only they see, by name: `sign_in_again`, they are to sign in to their account again; `not_connected`, they connected none and a tool that writes was called on the agent's. `used` is the account it was called on. Absent when there is none, and from a server before the field. */
+            /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. */
             own_accounts_unused?: {
                 server: string;
                 /** @enum {string} */
@@ -12274,7 +12274,7 @@ export interface components {
                      * @enum {string}
                      */
                     workspace_tools_skipped?: "shared_channel" | "requester" | "unconfirmed" | "earlier_requester" | "agent_turn";
-                    /** @description The MCP servers the turn called on another account than the person's own, in a session only they see, by name: `sign_in_again`, they are to sign in to their account again; `not_connected`, they connected none and a tool that writes was called on the agent's. `used` is the account it was called on. Absent when there is none, and from a server before the field. */
+                    /** @description MCP servers the turn called on the `used` account, not the person's own: theirs needs `sign_in_again`, or is `not_connected` and the call could write. */
                     own_accounts_unused?: {
                         server: string;
                         /** @enum {string} */

@@ -12,9 +12,9 @@ import {
   budgetRefusalLog,
   credentialRefused,
   isBudgetRefusal,
-  type PackagesOff,
-  packagesOffOf,
+  type Refused,
   refusalKindOf,
+  refusedFor,
 } from "./authorizer-refusals.ts";
 import {
   arrivingBody,
@@ -45,7 +45,6 @@ import {
   MAX_OBJECT_BODY_BYTES,
   PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
-  TURN_STOPPED,
   UNAUTHORIZED_IDLE_SECONDS,
 } from "./credential-constants.ts";
 import {
@@ -105,7 +104,6 @@ import { hostKey } from "./host-key.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import {
   bindSession,
-  MCP_SESSION_MOVED,
   sessionAccountHeaders,
   sessionNotFound,
   unbindSession,
@@ -147,7 +145,6 @@ import {
   DEFAULT_UNDECIDED_BACKOFF_MS,
   decidedWithin,
   grantBody,
-  hasReasonCode,
   heldGradeOf,
   holdClock,
   isUndecided,
@@ -157,7 +154,6 @@ import {
   lineHeaders,
   lineWait,
   lineWaited,
-  PROVIDER_REQUEST_TOO_LARGE,
   providerBusy,
   refusalBody,
   refusalOf,
@@ -384,22 +380,6 @@ export type CredentialProxyServer = {
   stop(): void;
 };
 
-type Refused = {
-  kind: "refused";
-  status: number;
-  budgetExceeded?: true;
-  // A person stopped the turn the call is for: an answer, not a fault.
-  turnStopped?: true;
-  // The MCP session was begun on another account than the call's now.
-  sessionMoved?: true;
-  // The session's agent has the public package registries off.
-  packagesOff?: PackagesOff;
-  said?: string;
-  // Larger than all its provider gives in a minute: no wait lets it go.
-  tooLarge?: true;
-  unreachable?: { reasonCode: string; retryAfterSeconds?: number };
-  unanswerable?: string;
-};
 export type Authorized =
   | { kind: "granted"; grant: EgressGrant }
   | Refused
@@ -578,22 +558,7 @@ export function startCredentialProxy(
         return { kind: "refused", status, budgetExceeded: true };
       }
       if (outage) return { kind: "refused", status, unreachable: outage };
-      if (status === 403 && hasReasonCode(refusal, TURN_STOPPED)) {
-        return { kind: "refused", status, turnStopped: true };
-      }
-      if (status === 403 && hasReasonCode(refusal, MCP_SESSION_MOVED)) {
-        return { kind: "refused", status, sessionMoved: true };
-      }
-      if (
-        status === 403 &&
-        hasReasonCode(refusal, PROVIDER_REQUEST_TOO_LARGE)
-      ) {
-        return { kind: "refused", status, tooLarge: true };
-      }
-      if (status === 403 && hasReasonCode(refusal, PACKAGES_OFF)) {
-        return { kind: "refused", status, packagesOff: packagesOffOf(refusal) };
-      }
-      return { kind: "refused", status, said: credentialRefused(refusal) };
+      return { kind: "refused", status, ...refusedFor(status, refusal) };
     }
     const grant = parseGrant(granted, authorizeUrl);
     if (grant === null) {
