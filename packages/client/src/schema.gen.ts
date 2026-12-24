@@ -3623,7 +3623,7 @@ export interface paths {
         };
         /**
          * The caller's linked accounts that are active or stale
-         * @description Each item's `expires_at` is its provider token's expiry, null when no token is kept (every Slack link). API keys are refused.
+         * @description Each item's `expires_at` is its provider token's expiry, null when no token is kept (every Slack link). `linkable_providers` names the services this workspace is set up to link, so a client can offer only those. API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -12381,6 +12381,8 @@ export interface components {
                 /** @description When the provider token kept for this account expires. Null when no token is kept or it does not expire; Slack links keep no token, so a Slack account is always null. Not the `expires_at` of the link start response, which is when that link request lapses. */
                 expires_at: string | null;
             }[];
+            /** @description The services this workspace is set up to link, whether or not the caller has linked an account there. A service that is missing needs an admin to finish its setup first. */
+            linkable_providers?: ("slack" | "github")[];
         };
         CreateInviteResponse: {
             /** Format: uuid */

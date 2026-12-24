@@ -8,8 +8,6 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   apiError,
   EMPTY_ACCOUNT,
-  GITHUB_SETTINGS,
-  githubSettings,
   json,
   keys,
   me,
@@ -771,9 +769,6 @@ describe("연동 계정 — GitHub", () => {
   };
   const AUTHORIZE_GITHUB =
     "https://github.com/login/oauth/authorize?client_id=Iv23lifake&state=s1";
-  const ready = {
-    [`GET ${GITHUB_SETTINGS}`]: () => json(200, githubSettings()),
-  };
   const githubRow = () =>
     screen
       .getByRole("heading", { name: "GitHub" })
@@ -786,8 +781,6 @@ describe("연동 계정 — GitHub", () => {
   test("사용자 연결이 준비됐으면 연결 버튼이 GitHub 동의 화면으로 보낸다", async () => {
     const { api, left } = renderAt("/account", {
       ...meOk,
-      ...ready,
-      "GET /v1/linked-accounts": () => json(200, { items: [] }),
       "POST /v1/linked-accounts/github/start": () =>
         json(200, {
           authorize_url: AUTHORIZE_GITHUB,
@@ -805,25 +798,26 @@ describe("연동 계정 — GitHub", () => {
     ).toBe(1);
   });
 
-  test("client secret이 없으면 버튼을 막고 어드민에게 맡긴다는 안내를 보인다", async () => {
-    renderAt("/account", {
+  test("서버가 연결할 수 없다고 하면 버튼을 막고 어드민에게 맡긴다는 안내를 보이며, GitHub 설정은 묻지 않는다", async () => {
+    const { api } = renderAt("/account", {
       ...meOk,
-      [`GET ${GITHUB_SETTINGS}`]: () =>
-        json(200, githubSettings({ client_secret_set: false })),
-      "GET /v1/linked-accounts": () => json(200, { items: [] }),
+      "GET /v1/linked-accounts": () =>
+        json(200, { items: [], linkable_providers: ["slack"] }),
     });
     expect(
       await screen.findByText("어드민이 사용자 연결을 켜야 합니다"),
     ).toBeDefined();
     const button = within(githubRow()).getByRole("button", { name: "연결" });
     expect(button.hasAttribute("disabled")).toBe(true);
+    expect(api.calls.some((c) => c.path.includes("github-settings"))).toBe(
+      false,
+    );
   });
 
   test("연결된 GitHub 계정은 login과 commit에 들어갈 줄을 보이고 해제한다", async () => {
     let items = [github];
     renderAt("/account", {
       ...meOk,
-      ...ready,
       "GET /v1/linked-accounts": () => json(200, { items }),
       [`DELETE /v1/linked-accounts/${GITHUB_LINK_ID}`]: () => {
         items = [{ ...github, status: "revoked" }];
@@ -867,7 +861,6 @@ describe("연동 계정 — GitHub", () => {
       "/settings/linked-accounts/github?code=c1&state=s1",
       {
         ...meOk,
-        ...ready,
         "POST /v1/linked-accounts/github/callback": () => {
           items = [github];
           return json(201, { linked_account: github, receipt_id: RECEIPT_ID });

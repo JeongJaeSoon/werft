@@ -257,6 +257,7 @@ export function HomeCost() {
   const { client } = useWerft();
   const operator = useHasPermission("usage.installation_read");
   const scope = operator ? "installation" : "me";
+  const title = t(operator ? "home.cost.title" : "home.cost.titleMine");
   const { since, until } = usagePeriod(30);
   const series = useQuery({
     queryKey: scopedKey(client, "home-usage-series", scope, since, until),
@@ -301,7 +302,7 @@ export function HomeCost() {
   return (
     <Section
       className="@container min-w-0"
-      title={t("home.cost.title")}
+      title={title}
       badge={<Text variant="meta">{t("home.cost.period")}</Text>}
       actions={
         <MoreLink asChild size="control" arrow>
@@ -338,7 +339,7 @@ export function HomeCost() {
               <CostLine
                 buckets={buckets}
                 unit={series.data.bucket}
-                label={t("home.cost.title")}
+                label={title}
                 usd={usd}
               />
             </>

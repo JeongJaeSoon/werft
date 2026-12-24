@@ -17549,6 +17549,17 @@
               ],
               "additionalProperties": false
             }
+          },
+          "linkable_providers": {
+            "description": "The services this workspace is set up to link, whether or not the caller has linked an account there. A service that is missing needs an admin to finish its setup first.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "slack",
+                "github"
+              ]
+            }
           }
         },
         "required": [
@@ -125280,7 +125291,7 @@
           "Linked accounts"
         ],
         "summary": "The caller's linked accounts that are active or stale",
-        "description": "Each item's `expires_at` is its provider token's expiry, null when no token is kept (every Slack link). API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "description": "Each item's `expires_at` is its provider token's expiry, null when no token is kept (every Slack link). `linkable_providers` names the services this workspace is set up to link, so a client can offer only those. API keys are refused.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
         "security": [
           {
             "cookieSession": []

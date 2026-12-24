@@ -24,13 +24,14 @@ import {
   RowList,
   RowListItem,
   SettingsSection,
+  StatusText,
   Text,
   Link as TextLink,
   type TileIcon,
 } from "@werft-ai/ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { linkedAccountsQuery, queryKeysOf } from "../api/queries.ts";
-import { refusalText, useMe, useRole } from "../auth/guard.tsx";
+import { refusalText, useRole } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import {
   GitHubTileMark,
@@ -42,10 +43,6 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
-import {
-  githubSettingsQuery,
-  userLinkReady,
-} from "./workspace-github-user-link.tsx";
 
 // The hash of the links that open this section.
 const SECTION_ID = "linked-accounts";
@@ -233,6 +230,10 @@ export function LinkedAccounts() {
       <RowList ref={listRef} variant="joined">
         <GitHubService
           accounts={accounts.isSuccess ? githubLive : undefined}
+          // An older API does not say; the start then answers why it cannot.
+          unset={
+            accounts.data?.linkable_providers?.includes("github") === false
+          }
           unlinking={unlink.isPending ? unlink.variables?.id : undefined}
           onUnlink={setConfirming}
           onOutcome={setOutcome}
@@ -251,11 +252,7 @@ export function LinkedAccounts() {
                   {t("linked.slack")}
                 </Heading>
                 {accounts.isSuccess ? (
-                  <Badge variant={live.length > 0 ? "green" : "gray"}>
-                    {t(
-                      live.length > 0 ? "linked.connected" : "linked.notLinked",
-                    )}
-                  </Badge>
+                  <LinkState linked={live.length > 0} />
                 ) : null}
               </span>
               <Text
@@ -271,6 +268,7 @@ export function LinkedAccounts() {
             {accounts.isSuccess && live.length === 0 ? (
               <RowAction
                 ref={startRef}
+                variant="default"
                 className="ml-auto"
                 aria-label={start.isPending ? undefined : t("linked.connect")}
                 // Not held after success: back from Slack (bfcache) must be
@@ -340,6 +338,17 @@ export function LinkedAccounts() {
   );
 }
 
+function LinkState({ linked }: { readonly linked: boolean }) {
+  const { t } = useI18n();
+  return (
+    <Text as="span" variant="meta">
+      <StatusText status={linked ? "done" : "idle"}>
+        {t(linked ? "linked.connected" : "linked.notLinked")}
+      </StatusText>
+    </Text>
+  );
+}
+
 /** The account as its row names it, in one line. */
 function accountName(account: LinkedAccount, t: Translate): string {
   if (account.provider === "github")
@@ -366,12 +375,15 @@ const noreplyOf = (account: LinkedAccount) =>
  */
 function GitHubService({
   accounts,
+  unset,
   unlinking,
   onUnlink,
   onOutcome,
 }: {
   /** Undefined until the list has loaded; its failure shows under Slack. */
   readonly accounts: readonly LinkedAccount[] | undefined;
+  /** An admin has not finished user linking. */
+  readonly unset: boolean;
   readonly unlinking: string | undefined;
   readonly onUnlink: (account: LinkedAccount) => void;
   readonly onOutcome: (outcome: Outcome | null) => void;
@@ -380,10 +392,6 @@ function GitHubService({
   const { client } = useWerft();
   const { leave } = useAppServices();
   const role = useRole();
-  const workspaceId = useMe()?.workspace?.id ?? "";
-  const settings = useQuery(githubSettingsQuery(client, workspaceId));
-  // A failed read leaves the button: the start answers why it cannot.
-  const unset = settings.isSuccess && !userLinkReady(settings.data);
   const start = useMutation<StartGitHubLinkResponse, ApiError>({
     mutationFn: () => unwrap(client.POST("/v1/linked-accounts/github/start")),
     onMutate: () => onOutcome(null),
@@ -399,11 +407,7 @@ function GitHubService({
         <RowLines>
           <span className="flex flex-wrap items-center gap-2">
             <Heading level={3}>GitHub</Heading>
-            {accounts !== undefined ? (
-              <Badge variant={linked ? "green" : "gray"}>
-                {t(linked ? "linked.connected" : "linked.notLinked")}
-              </Badge>
-            ) : null}
+            {accounts !== undefined ? <LinkState linked={linked} /> : null}
           </span>
           <Text
             as="span"
@@ -417,6 +421,7 @@ function GitHubService({
         </RowLines>
         {accounts !== undefined && !linked ? (
           <RowAction
+            variant="default"
             className="ml-auto"
             aria-label={
               start.isPending || unset ? undefined : t("linked.github.connect")
@@ -465,7 +470,6 @@ function GitHubService({
                 </Text>
               </RowLines>
               <RowAction
-                variant="danger"
                 aria-disabled={unlinking === account.id || undefined}
                 onClick={() => {
                   if (unlinking !== account.id) onUnlink(account);
@@ -558,7 +562,6 @@ function SlackAccounts({
             )}
           </RowLines>
           <RowAction
-            variant="danger"
             // Not `disabled` while it runs: Chrome takes focus off a disabled
             // button, and a refused unlink would leave the keyboard lost.
             aria-disabled={unlinking === account.id || undefined}

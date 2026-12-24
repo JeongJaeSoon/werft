@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import type {
   AgentListItem,
+  LinkedAccount,
   MemberView,
   SettingsConnection,
 } from "@werft-ai/contracts";
@@ -889,6 +890,22 @@ describe("현황", () => {
   // took gigabytes when one of these failed.
   const absent = (element: Element | null) =>
     expect(element === null).toBe(true);
+  const linkedTo = (
+    provider: LinkedAccount["provider"],
+    status: LinkedAccount["status"] = "active",
+  ): LinkedAccount => ({
+    id: crypto.randomUUID(),
+    user_id: USER_ID as LinkedAccount["user_id"],
+    provider,
+    external_tenant: "T0HANBIT",
+    external_user_id: "U0SEOYUN",
+    external_tenant_name: null,
+    external_user_name: null,
+    status,
+    verified_at: "2026-12-01T03:00:00.000Z",
+    revision: 1,
+    expires_at: null,
+  });
   const todoRows = async () =>
     within(await screen.findByRole("list", { name: "할 일" }))
       .getAllByRole("listitem")
@@ -1061,6 +1078,47 @@ describe("현황", () => {
         .getAttribute("href"),
     ).toBe("/inbox");
   });
+
+  test.each([
+    ["neither", [], ["slack", "github"], "Slack, GitHub"],
+    [
+      "one, the other unlinked again",
+      [linkedTo("slack"), linkedTo("github", "revoked")],
+      ["slack", "github"],
+      "GitHub",
+    ],
+    [
+      "both",
+      [linkedTo("slack"), linkedTo("github")],
+      ["slack", "github"],
+      null,
+    ],
+    ["neither, with nothing set up to link", [], [], null],
+  ])(
+    "accounts to link are one to-do: %s",
+    async (_what, items, linkable_providers, services) => {
+      const { api } = renderAt("/", {
+        ...routes(),
+        "GET /v1/linked-accounts": () =>
+          json(200, { items, linkable_providers }),
+      });
+      await waitFor(() =>
+        expect(
+          api.calls.some((call) => call.path === "/v1/linked-accounts"),
+        ).toBe(true),
+      );
+      await waitFor(async () =>
+        expect(await todoRows()).toEqual([
+          services === null
+            ? ["지금 볼 일이 없습니다.", null]
+            : [
+                `내 ${services} 계정을 아직 연결하지 않았습니다`,
+                "/account#linked-accounts",
+              ],
+        ]),
+      );
+    },
+  );
 
   test.each([
     [
@@ -1603,6 +1661,15 @@ describe("현황", () => {
       expect(await screen.findByText(text)).toBeTruthy();
     },
   );
+
+  test("a member's cost card says it is their own", async () => {
+    renderAt("/", {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    expect(await region("내가 쓴 30일 비용")).toBeTruthy();
+    absent(screen.queryByRole("region", { name: "30일 비용" }));
+  });
 
   test("a cost series that failed draws no amount", async () => {
     renderAt("/", {

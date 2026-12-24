@@ -34,6 +34,7 @@ export const homeKo = {
   "home.now.seatsFree": "기다리는 일 없음",
   "home.now.seatsLine": "{count}개 기다리는 중",
   "home.cost.title": "30일 비용",
+  "home.cost.titleMine": "내가 쓴 30일 비용",
   "home.cost.period": "최근 30일 · UTC 기준",
   "home.cost.toUsage": "사용량",
   "home.cost.byAgent": "에이전트별 비용과 세션 수",
@@ -72,6 +73,8 @@ export const homeKo = {
   "home.todo.keyExpires": "{when} 만료",
   "home.todo.keyLifetimeApplied": "최대 수명 적용 · {when} 만료",
   "home.todo.toKeys": "API 키 보기",
+  "home.todo.unlinked": "내 {services} 계정을 아직 연결하지 않았습니다",
+  "home.todo.toLink": "계정 연결하기",
   "home.todo.mine": "내가 받은 요청은 업무의 수신함에서 답합니다.",
   "home.todo.mineCount": "내가 받은 {count}건은 업무의 수신함에서 답합니다.",
   "home.todo.toInbox": "수신함 열기",
@@ -160,6 +163,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.now.seatsFree": "Nothing in line",
   "home.now.seatsLine": "{count} in line",
   "home.cost.title": "30-day cost",
+  "home.cost.titleMine": "My 30-day cost",
   "home.cost.period": "Last 30 days · UTC",
   "home.cost.toUsage": "Usage",
   "home.cost.byAgent": "Cost and sessions by agent",
@@ -199,6 +203,8 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.keyExpires": "expires {when}",
   "home.todo.keyLifetimeApplied": "maximum lifetime applied · expires {when}",
   "home.todo.toKeys": "View API keys",
+  "home.todo.unlinked": "Accounts you have not linked yet: {services}",
+  "home.todo.toLink": "Link accounts",
   "home.todo.mine":
     "The requests you received are answered in your Inbox, under Work.",
   "home.todo.mineCount":
@@ -292,6 +298,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.now.seatsFree": "待機中の作業なし",
   "home.now.seatsLine": "{count} 件が待機中",
   "home.cost.title": "30日間の費用",
+  "home.cost.titleMine": "自分の30日間の費用",
   "home.cost.period": "過去30日・UTC 基準",
   "home.cost.toUsage": "使用量",
   "home.cost.byAgent": "エージェント別の費用とセッション数",
@@ -333,6 +340,8 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.keyExpires": "{when}に期限切れ",
   "home.todo.keyLifetimeApplied": "最大有効期間を適用 · {when}に期限切れ",
   "home.todo.toKeys": "API キーを見る",
+  "home.todo.unlinked": "自分の {services} アカウントをまだ連携していません",
+  "home.todo.toLink": "アカウントを連携する",
   "home.todo.mine":
     "あなたに届いたリクエストは「業務」の受信トレイで回答します。",
   "home.todo.mineCount":
