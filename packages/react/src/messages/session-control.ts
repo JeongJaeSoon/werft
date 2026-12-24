@@ -1,5 +1,14 @@
-/** The session's control buttons and the dialogs that confirm them. */
+/**
+ * The session's control buttons, the dialogs that confirm them, and why a
+ * press on [Continue] or an approval was refused.
+ */
 export const sessionControlKo = {
+  "session.refused.note.source_edited":
+    "원래 글이 바뀌어 이어서 할 수 없습니다. 필요한 내용을 새로 보내세요.",
+  "session.refused.note.writer_unnamed":
+    "누가 쓴 글인지 알 수 없어 이어서 할 수 없습니다. 필요한 내용을 새로 보내세요.",
+  "session.refused.note.member_approval_only":
+    "이 승인은 구성원만 할 수 있습니다. 구성원에게 부탁하세요.",
   "session.control": "세션 제어",
   "session.control.interrupt": "지금 턴 멈추기",
   "session.control.pause": "일시 정지",
@@ -20,9 +29,17 @@ export const sessionControlKo = {
     "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
   "session.control.cancel": "취소",
   "session.control.sent": "요청을 보냈습니다. 바뀐 상태는 제목 옆에 보입니다.",
+  "session.refused.requester_inactive":
+    "요청자가 비활성화되어 이 세션은 더 받지 않습니다.",
 };
 
 export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
+  "session.refused.note.source_edited":
+    "The original message was edited, so it can't be continued. Send what you need as a new message.",
+  "session.refused.note.writer_unnamed":
+    "It isn't known who wrote this message, so it can't be continued. Send what you need as a new message.",
+  "session.refused.note.member_approval_only":
+    "Only a member can give this approval. Ask a member to approve it.",
   "session.control": "Session control",
   "session.control.interrupt": "Stop this turn",
   "session.control.pause": "Pause",
@@ -43,9 +60,17 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
     "Started over. The conversation so far is not carried over, and the work files are as they were. Send what you want done again.",
   "session.control.cancel": "Cancel",
   "session.control.sent": "Request sent. The new state shows beside the title.",
+  "session.refused.requester_inactive":
+    "The requester has been disabled, so this session takes nothing more.",
 };
 
 export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
+  "session.refused.note.source_edited":
+    "元のメッセージが編集されたため、続けられません。必要な内容を新しく送ってください。",
+  "session.refused.note.writer_unnamed":
+    "誰が書いたメッセージか分からないため、続けられません。必要な内容を新しく送ってください。",
+  "session.refused.note.member_approval_only":
+    "この承認はメンバーだけができます。メンバーに依頼してください。",
   "session.control": "セッション操作",
   "session.control.interrupt": "このターンを停止",
   "session.control.pause": "一時停止",
@@ -67,4 +92,6 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
   "session.control.cancel": "キャンセル",
   "session.control.sent":
     "リクエストを送信しました。変更後の状態はタイトルの横に表示されます。",
+  "session.refused.requester_inactive":
+    "依頼者が無効化されたため、このセッションはこれ以上受け付けません。",
 };

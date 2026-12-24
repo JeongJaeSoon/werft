@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ControlAcceptedResponse,
+  ENDED_ADMISSION_STATES,
   KILL_RECEIPT_OPERATIONS,
   type TerminateReceiptResult,
   TURN_AGENT_DELETED_REASON,
@@ -9,6 +10,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   CloseSessionInput,
+  EndedAdmissionState,
   PauseSessionInput,
   RecoveryDecisionInput,
   RenameSessionInput,
@@ -52,6 +54,7 @@ import {
 } from "./control-locks.ts";
 import { logControlResult } from "./control-observability.ts";
 import { drainOf, openDrainReceipt } from "./drain.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { pauseAtomic } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import {
@@ -404,11 +407,21 @@ export async function stopExecution(
 export function stoppedAdmission(
   session: Pick<SessionRow, "admissionState">,
   pendingKill: boolean,
-) {
-  if (session.admissionState === "recovery_required") return {};
+): {
+  workspaceStamp: null;
+  admissionState?: "stopping" | "stopped";
+  status?: "stopped";
+} {
+  // A stopped session comes back from its checkpoint, never from its volume.
+  const unsealed = { workspaceStamp: null };
+  if (session.admissionState === "recovery_required") return unsealed;
   return pendingKill
-    ? { admissionState: "stopping" as const }
-    : { admissionState: "stopped" as const, status: "stopped" as const };
+    ? { ...unsealed, admissionState: "stopping" as const }
+    : {
+        ...unsealed,
+        admissionState: "stopped" as const,
+        status: "stopped" as const,
+      };
 }
 
 /**
@@ -474,12 +487,13 @@ function roundedTimings(timings: ReadonlyMap<string, number>) {
  */
 export function createPostgresSessionControl(
   db: Database,
-  hold: SessionResumeParticipation,
+  hold: SessionResumeParticipation & OutsideStopParticipation,
   options: TerminateTelemetryOptions = {},
 ): SessionControl {
   if (
     typeof hold?.sessionHeld !== "function" ||
-    typeof hold.continuedSources !== "function"
+    typeof hold.continuedSources !== "function" ||
+    typeof hold.stoppedOutside !== "function"
   ) {
     throw new Error(
       "the controls need the part of the surface that holds a session",
@@ -618,6 +632,18 @@ export function createPostgresSessionControl(
             currentRevision: session.revision,
           };
         }
+        // A frozen session that has ended is listed only for its pull
+        // requests; nothing else is left to do to it.
+        if (
+          input.adminReason !== undefined &&
+          session.takeoverRequiredAt !== null &&
+          ENDED_ADMISSION_STATES.includes(session.admissionState)
+        ) {
+          return {
+            outcome: "rejected",
+            admissionState: session.admissionState as EndedAdmissionState,
+          };
+        }
         // A session on the legacy pod lifecycle (pod_id without an
         // execution) has no kill outbox and no epoch its worker honours.
         // Accepting would promise a kill nothing can deliver, so it is
@@ -723,6 +749,19 @@ export function createPostgresSessionControl(
           receipt_id: receiptId,
           receipt_status: pendingKill ? "accepted" : "succeeded",
         };
+        // One already on its way out was ended before this asked.
+        if (
+          !["closing", "closed", "stopping", "stopped"].includes(
+            session.admissionState,
+          )
+        ) {
+          await hold.stoppedOutside(tx, {
+            sessionId,
+            kind: "ended",
+            actorUserId: input.principal.actor?.userId ?? null,
+            key: receiptId,
+          });
+        }
         const unconfirmedTurnId = pendingKill
           ? null
           : await measure("earliest_unknown_turn_ms", () =>
@@ -772,11 +811,11 @@ export function createPostgresSessionControl(
     },
 
     pauseAtomic(input: PauseSessionInput) {
-      return pauseAtomic(db, input);
+      return pauseAtomic(db, input, hold);
     },
 
     async closeAtomic(input: CloseSessionInput) {
-      const result = await closeAtomic(db, input);
+      const result = await closeAtomic(db, { ...input, told: hold });
       if (
         result.outcome === "accepted" &&
         result.response.receipt_status === "succeeded"

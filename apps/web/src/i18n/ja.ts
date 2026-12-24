@@ -4,6 +4,7 @@ import { achievementsJa } from "./achievements.ts";
 import { agentAccessJa } from "./agent-access.ts";
 import { agentAdminsJa } from "./agent-admins.ts";
 import { agentBudgetJa } from "./agent-budget.ts";
+import { agentBudgetsJa } from "./agent-budgets.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
 import { agentDockerJa } from "./agent-docker.ts";
 import { agentEmergencyStopJa } from "./agent-emergency-stop.ts";
@@ -23,6 +24,7 @@ import { agentSkillsJa } from "./agent-skills.ts";
 import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
+import { auditViewJa } from "./audit-view.ts";
 import { authJa } from "./auth.ts";
 import { budgetTimeZoneJa } from "./budget-time-zone.ts";
 import { budgetZeroJa } from "./budget-zero.ts";
@@ -64,6 +66,7 @@ import { skillReviewJa } from "./skill-review.ts";
 import { slackChannelKindCheckJa } from "./slack-channel-kind-check.ts";
 import { teamsJa } from "./teams.ts";
 import { usageJa } from "./usage.ts";
+import { watchedWaitsJa } from "./watched-waits.ts";
 import { workspaceJa } from "./workspace.ts";
 import { workspaceMcpJa } from "./workspace-mcp.ts";
 
@@ -518,6 +521,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentOverviewJa,
   ...agentAdminsJa,
   ...agentBudgetJa,
+  ...agentBudgetsJa,
   ...permissionsJa,
   ...agentUsageJa,
   ...modelsJa,
@@ -536,6 +540,7 @@ export const ja: Record<MessageKey, string> = {
   ...budgetZeroJa,
   ...slackChannelKindCheckJa,
   ...auditLogJa,
+  ...auditViewJa,
   ...outputsJa,
   ...sessionTaskJa,
   ...agentEmergencyStopJa,
@@ -559,6 +564,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentAccessJa,
   ...agentConversationsJa,
   ...agentFollowUpsJa,
+  ...watchedWaitsJa,
   ...agentProposalsJa,
   ...agentRoutinesJa,
   ...agentMemoryJa,

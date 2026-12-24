@@ -29,22 +29,41 @@ export async function inputTexts(
   );
 }
 
+/** Whether Slack took the outbox row `o`: its text is in its thread. */
+export const TAKEN_BY_SLACK = sql`o.status = 'sent'`;
+
 /**
  * Reads conversation turns' answers again from where they point: today the
  * turn row itself. The one place a reader of an answer's text goes through;
- * a turn with none, or gone, is not in the map.
+ * a turn with none, or gone, is not in the map. `posted`: whether the answer
+ * went up in the turn's thread, as its reply or its proposal's card.
  */
 export async function turnAnswerTexts(
   tx: Database,
   turnIds: readonly ConversationTurnId[],
-): Promise<Map<ConversationTurnId, string>> {
+): Promise<Map<ConversationTurnId, { text: string; posted: boolean }>> {
   if (turnIds.length === 0) return new Map();
-  const rows = rowsOf<{ id: ConversationTurnId; answer: string | null }>(
+  const rows = rowsOf<{
+    id: ConversationTurnId;
+    answer: string | null;
+    posted: boolean;
+  }>(
+    // The keys are the surface's (conversationReplyDedupeKey and its like). A
+    // reply's may hold a line of the server's instead, so the text is compared.
     await tx.execute(sql`
-      SELECT id, answer_text AS answer FROM conversation_turns
-      WHERE id = ANY(${`{${turnIds.join(",")}}`}::uuid[])`),
+      SELECT ct.id, ct.answer_text AS answer, EXISTS (
+        SELECT 1 FROM slack_outbox o
+        WHERE o.dedupe_key IN ('conversation_reply:' || ct.id::text,
+            'task_proposal:' || ct.id::text, 'routine_proposal:' || ct.id::text,
+            'channel_introduction:' || ct.id::text)
+          AND ${TAKEN_BY_SLACK}
+          AND o.body ->> 'text' = ct.answer_text) AS posted
+      FROM conversation_turns ct
+      WHERE ct.id = ANY(${`{${turnIds.join(",")}}`}::uuid[])`),
   );
   return new Map(
-    rows.flatMap((row) => (row.answer === null ? [] : [[row.id, row.answer]])),
+    rows.flatMap(({ id, answer, posted }) =>
+      answer === null ? [] : [[id, { text: answer, posted }]],
+    ),
   );
 }

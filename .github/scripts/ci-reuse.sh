@@ -219,7 +219,8 @@ if [ "$TESTS" = true ]; then
   fi
 fi
 [ "$HELM" = true ] && step_passed helm-chart kubeconform && helm=true
-[ "$K8S" = true ] && step_passed k8s-smoke deploy/kind/smoke.sh && k8s=true
+[ "$K8S" = true ] && step_passed k8s-smoke deploy/kind/smoke.sh &&
+  step_passed k8s-smoke-levels deploy/kind/smoke.sh && k8s=true
 [ "$SDK_PACK" = true ] && step_passed sdk-pack-smoke "Install, type-check and run the sample in an empty project" && sdk_pack=true
 [ "$UI_PACK" = true ] && step_passed ui-pack "Install, type-check, build and render in an empty app" && ui_pack=true
 [ "$core" = true ] || none "PR #${number}'s run ${run_id} did not run and pass: ${missing}; reusing independent checks (helm=${helm} k8s=${k8s} sdk_pack=${sdk_pack} ui_pack=${ui_pack})"

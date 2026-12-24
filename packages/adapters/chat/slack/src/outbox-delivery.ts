@@ -29,6 +29,7 @@ import {
   type SlackBotSender,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
+import { slackGuardSource } from "./slack-guard-source.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
   SLACK_OUTBOX_MESSAGES,
@@ -36,7 +37,6 @@ import {
   sessionUrl,
   slackAgentSender,
   slackAiLabelSuffix,
-  slackGuardSource,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
   slackOutboxGuard,
@@ -355,7 +355,8 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const target = {
       channelId: claim.channelId,
       userId,
-      threadTs: claim.threadTs,
+      // "" is the channel itself; a post Slack falls back to keeps the thread.
+      threadTs: claim.body.alone_in_channel === true ? "" : claim.threadTs,
       text,
     };
     const presentation = slackOutboxPresentation(claim, guard, label);
@@ -437,7 +438,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // can be shown, and the guard's time grows with what it reads.
     const kept =
       row.body.blocks === undefined
-        ? guard(slackGuardSource(row.body.text))
+        ? guard(slackGuardSource(row.body.text, row.body.tail))
         : "";
     const claim =
       row.body.blocks !== undefined

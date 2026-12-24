@@ -9,9 +9,9 @@ ServiceAccount, the only one besides the scheduler's that mounts a token,
 may read these Deployments and nothing else.
 */}}
 {{- $fullname := include "ap.fullname" . }}
-{{- /* The egress proxy marks a turn's calls to its own lists' addresses; its Pod keeps Kubernetes' default grace. */}}
+{{- /* The egress proxy marks a turn's calls to its own lists' addresses, until its Pod's grace is over. */}}
 {{- $deployments := list (include "ap.apiHost" .) (printf "%s-reconciler" $fullname) (include "ap.proxyHost" .) }}
-{{- $graces := list (.Values.api.terminationGracePeriodSeconds | int) (.Values.reconciler.terminationGracePeriodSeconds | int) 30 }}
+{{- $graces := list (.Values.api.terminationGracePeriodSeconds | int) (.Values.reconciler.terminationGracePeriodSeconds | int) (.Values.egressProxy.terminationGracePeriodSeconds | int) }}
 {{- if .Values.scheduler.enabled }}
 {{- $deployments = append $deployments (printf "%s-scheduler" $fullname) }}
 {{- $graces = append $graces (.Values.scheduler.terminationGracePeriodSeconds | int) }}

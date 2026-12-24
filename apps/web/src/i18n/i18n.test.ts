@@ -33,6 +33,11 @@ import { agentAccessEn, agentAccessJa, agentAccessKo } from "./agent-access.ts";
 import { agentAdminsEn, agentAdminsJa, agentAdminsKo } from "./agent-admins.ts";
 import { agentBudgetEn, agentBudgetJa, agentBudgetKo } from "./agent-budget.ts";
 import {
+  agentBudgetsEn,
+  agentBudgetsJa,
+  agentBudgetsKo,
+} from "./agent-budgets.ts";
+import {
   agentConversationsEn,
   agentConversationsJa,
   agentConversationsKo,
@@ -91,6 +96,7 @@ import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
+import { auditViewEn, auditViewJa, auditViewKo } from "./audit-view.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
 import {
   budgetTimeZoneEn,
@@ -214,6 +220,11 @@ import {
 } from "./slack-channel-kind-check.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
+import {
+  watchedWaitsEn,
+  watchedWaitsJa,
+  watchedWaitsKo,
+} from "./watched-waits.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
 import {
   workspaceMcpEn,
@@ -465,6 +476,8 @@ describe("i18n", () => {
     "session.event.error.modelConnectionRemoved",
     "dm.notStarted.connection",
     "agent.routines.run.reason.provider_refused",
+    "waits.stuck.connection",
+    "waits.next.connection",
     "agent.followUps.reason.provider_refused",
     "workspace.webFetchHint",
     "networkAccess.error.credential_route_host",
@@ -594,6 +607,9 @@ describe("i18n", () => {
     ["ko", "작업 중"],
     ["en", "Working"],
     ["ja", "作業中"],
+    ["ko", "멤버"],
+    ["ko", "멤버로 바꾸기"],
+    ["ko", "비공개 채널을 끕니다. 워크스페이스 멤버 누구나 봅니다."],
   ] as const)("the old names catch the %s path %p", (locale, old) => {
     const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
       pattern.test(old),
@@ -608,8 +624,9 @@ describe("i18n", () => {
     ).toEqual([]);
   });
 
-  // The old running name is a bare word, so each lookahead exception and each
-  // word boundary has a sentence that must pass and a name that must not.
+  // The old running name and the old member word are bare words, so each
+  // exception and each word boundary has a sentence that must pass and a name
+  // that must not.
   test.each([
     ["ko", "작업 중 답글의 판단 기다림"],
     ["en", "Working through earlier requests."],
@@ -620,6 +637,9 @@ describe("i18n", () => {
     ["ja", "作業中のターンが途切れました。"],
     ["ja", "作業中の返信の判定待ち"],
     ["ja", "作業中のスレッドへの返信"],
+    ["ko", "비공개 채널의 지금 멤버"],
+    ["ko", "비활성 멤버십"],
+    ["ko", "/users-and-keys#5-멤버-내보내기와-인수"],
   ] as const)("the old names skip the %s sentence %p", (locale, text) => {
     expect(
       OLD_MENU_NAMES[locale].filter((pattern) => pattern.test(text)),
@@ -793,6 +813,7 @@ describe("i18n", () => {
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
+        agentBudgetsKo,
         budgetZeroKo,
         permissionsKo,
         agentUsageKo,
@@ -810,6 +831,7 @@ describe("i18n", () => {
         budgetTimeZoneKo,
         slackChannelKindCheckKo,
         auditLogKo,
+        auditViewKo,
         outputsKo,
         sessionTaskKo,
         agentEmergencyStopKo,
@@ -833,6 +855,7 @@ describe("i18n", () => {
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
+        watchedWaitsKo,
         agentProposalsKo,
         agentRoutinesKo,
         agentMemoryKo,
@@ -865,6 +888,7 @@ describe("i18n", () => {
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
+        agentBudgetsJa,
         budgetZeroJa,
         permissionsJa,
         agentUsageJa,
@@ -882,6 +906,7 @@ describe("i18n", () => {
         budgetTimeZoneJa,
         slackChannelKindCheckJa,
         auditLogJa,
+        auditViewJa,
         outputsJa,
         sessionTaskJa,
         agentEmergencyStopJa,
@@ -905,6 +930,7 @@ describe("i18n", () => {
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
+        watchedWaitsJa,
         agentProposalsJa,
         agentRoutinesJa,
         agentMemoryJa,
@@ -937,6 +963,7 @@ describe("i18n", () => {
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,
+        agentBudgetsEn,
         budgetZeroEn,
         permissionsEn,
         agentUsageEn,
@@ -954,6 +981,7 @@ describe("i18n", () => {
         budgetTimeZoneEn,
         slackChannelKindCheckEn,
         auditLogEn,
+        auditViewEn,
         outputsEn,
         sessionTaskEn,
         agentEmergencyStopEn,
@@ -977,6 +1005,7 @@ describe("i18n", () => {
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,
+        watchedWaitsEn,
         agentProposalsEn,
         agentRoutinesEn,
         agentMemoryEn,

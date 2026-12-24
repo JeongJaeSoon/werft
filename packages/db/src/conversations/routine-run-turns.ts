@@ -118,6 +118,13 @@ export function createPostgresRoutineRunTurns(
               AND attempt = ${input.attempt}`),
         );
         if (before !== undefined) return;
+        const [stands] = rowsOf(
+          await tx.execute(sql`
+            SELECT 1 FROM routines
+            WHERE id = ${input.routineId}::uuid
+              AND instructions = ${input.instructions}`),
+        );
+        if (stands === undefined) return;
         const turnId = crypto.randomUUID() as ConversationTurnId;
         await tx.execute(sql`
           INSERT INTO conversation_turns (id, workspace_id, agent_id,

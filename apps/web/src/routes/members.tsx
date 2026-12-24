@@ -69,6 +69,7 @@ import {
   useRole,
   WORKSPACE_ROLE_VALUES,
 } from "../auth/guard.tsx";
+import { MemberPhoto } from "../components/agent-avatar.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
@@ -634,6 +635,10 @@ function MemberTable({
                 }
               >
                 <span className="flex min-w-0 items-center gap-1.5">
+                  <MemberPhoto
+                    name={member.display_name}
+                    photo={member.photo_url}
+                  />
                   <Text
                     as="span"
                     weight="medium"
@@ -685,6 +690,19 @@ function MemberTable({
                       >
                         {t("members.edit.title")}
                       </RowMenuItem>
+                      {disabled ? (
+                        <RowMenuItem
+                          onSelect={() => {
+                            close();
+                            void navigate({
+                              to: "/members/$userId/frozen",
+                              params: { userId: member.user_id },
+                            });
+                          }}
+                        >
+                          {t("members.frozen.title")}
+                        </RowMenuItem>
+                      ) : null}
                       {/* A disabled member's keys were revoked with them. */}
                       {disabled ? null : (
                         <RowMenuItem
@@ -872,7 +890,18 @@ function MemberTable({
         title={t("members.disableTitle", {
           name: confirming?.display_name ?? "",
         })}
-        consequence={t("members.disableConsequence")}
+        consequence={(
+          [
+            "members.disableStops",
+            "members.disableFreezes",
+            "members.disableShared",
+            "members.disableUndo",
+          ] as const
+        ).map((key) => (
+          <span key={key} className="block">
+            {t(key)}
+          </span>
+        ))}
         confirmLabel={t("members.disable")}
         cancelLabel={t("common.cancel")}
         tone="danger"

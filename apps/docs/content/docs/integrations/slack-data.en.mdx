@@ -32,13 +32,15 @@ At an organization admin's request, an operator can delete the engagement record
 
 If an operator restores the server from an older backup, messages deleted in Slack and content purged as described above since that backup are deleted again, and an app removed since then is disconnected again ([Content deleted since the backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)).
 
-## Audit reads
+## Audit view
 
-The workspace's primary owner can read other people's conversations and sessions after recording a reason ([audit read](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)). An instruction deleted in Slack stays in the session record, and the primary owner can still read it in an audit read. Every other view shows it as empty. Werft does not store the text of DM and channel conversations, so once such a message is deleted in Slack an audit read only says that it was deleted. To leave what people wrote in Slack out of audit reads, the primary owner turns on Slack text hiding. Passages that an agent answer or a channel summary repeats, and text read by Slack MCP tools your organization added, still show.
+The workspace's primary owner can read other people's conversations and sessions after recording a reason ([Audit view](/run-server/self-hosting/users-and-keys#audit-view)). An instruction deleted in Slack stays in the session record, and the primary owner can still read it in Audit view. Every other view shows it as empty. Werft does not store the text of DM and channel conversations, so once such a message is deleted in Slack, Audit view only says that it was deleted. To leave what people wrote in Slack out of Audit view, the primary owner turns on Slack text hiding. Passages that an agent answer or a channel summary repeats, and text read by Slack MCP tools your organization added, still show.
 
 ## When the app is removed
 
 When the app is removed from a Slack workspace, or the Slack app is deleted in the console, Werft deletes what came from Slack through that install within 14 business days. Business days are counted in UTC and skip Saturdays and Sundays. Public holidays count. Deletion starts after 7 business days, and reinstalling the app before then cancels it. A `tokens_revoked` event for user tokens only is not a removal.
+
+If it is not finished after 14 business days, workspace admins see one line per install, in "To do" on the overview and on App integrations > Slack. The line names the agent, the Slack workspace ID and the deadline that passed, and nothing of what is to be deleted. Werft retries on its own, and the line goes once the deletion finishes. If it stays, tell whoever runs the server, who reads `werft_slack_uninstall_purges_overdue` in the [metrics](/run-server/self-hosting/reference/metrics) and the reconciler log.
 
 Deleted:
 

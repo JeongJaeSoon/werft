@@ -62,6 +62,7 @@ const TOOLS_SKIPPED = {
   requester: "session.record.toolsSkipped.requester",
   unconfirmed: "session.record.toolsSkipped.unconfirmed",
   earlier_requester: "session.record.toolsSkipped.earlierRequester",
+  agent_turn: "session.record.toolsSkipped.agentTurn",
 } as const satisfies Record<
   NonNullable<TurnSummary["workspace_tools_skipped"]>,
   string

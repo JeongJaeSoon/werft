@@ -553,6 +553,26 @@ describe("createWorkspaceMcpEgress", () => {
     }
   });
 
+  test("a turn no person started, in a session such a person took part in: refused with a reason of its own the agent is told", async () => {
+    const { decide, recorded, calls, credentialCalls } = egress({
+      requesterSlackKind: "member",
+      attemptRequesters: "session_outside",
+    });
+    for (const request of [call("search"), call(null, "tools/list")]) {
+      expect(await decide(fenced, request)).toMatchObject({
+        kind: "refused",
+        status: 403,
+        code: "CREDENTIAL_UNBOUND",
+        reasonCode: "session_outside_requester",
+      });
+    }
+    expect(recorded.map((record) => record.result.reason)).toEqual(
+      Array(2).fill("session_outside_requester"),
+    );
+    expect(calls).toEqual([]);
+    expect(credentialCalls).toEqual([]);
+  });
+
   test("a guest's own turn keeps its own reason, and no other words for the agent", async () => {
     for (const [requesterSlackKind, reason] of [
       ["guest", "mcp_place_external"],
@@ -566,6 +586,51 @@ describe("createWorkspaceMcpEgress", () => {
       const decision = await decide(fenced, call("search"));
       expect(decision).not.toHaveProperty("reasonCode");
       expect(recorded.map((record) => record.result.reason)).toEqual([reason]);
+    }
+  });
+
+  test("who the record of a refused call names", async () => {
+    const person = crypto.randomUUID();
+    const actor = {
+      principal: { kind: "user" as const, id: person },
+      actor_user_id: person,
+      agent_id: state.agentId,
+    };
+    const routine = {
+      routine_id: crypto.randomUUID(),
+      routine_run_id: crypto.randomUUID(),
+    };
+    for (const [current, reason, named, forRequester] of [
+      [
+        { attemptRequesters: "outside" },
+        "attempt_outside_requester",
+        false,
+        true,
+      ],
+      [
+        { attemptRequesters: "session_outside" },
+        "session_outside_requester",
+        false,
+        true,
+      ],
+      [
+        { attemptRequesters: "outside", requesterSlackKind: "guest" },
+        "mcp_place_external",
+        true,
+        true,
+      ],
+      [{ place: "external" }, "mcp_place_external", true, false],
+      [{ available: false }, "workspace_server_unavailable", true, false],
+    ] as const) {
+      const { decide, recorded } = egress({ ...current, actor, routine });
+      await decide(fenced, call("search"));
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]).toMatchObject({
+        turnId: state.turnId,
+        actor: named ? actor : null,
+        result: { agent_id: state.agentId, reason, ...routine },
+      });
+      expect("for_requester" in (recorded[0]?.result ?? {})).toBe(forRequester);
     }
   });
 

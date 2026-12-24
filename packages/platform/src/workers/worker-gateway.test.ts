@@ -122,10 +122,12 @@ function gateway(
   overrides: Partial<WorkerUnitOfWork>,
   clock: { now: Date } = { now: new Date("2026-09-22T00:00:00Z") },
   options: Partial<Parameters<typeof createWorkerGateway>[0]["options"]> = {},
+  holdUntil?: Parameters<typeof createWorkerGateway>[0]["holdUntil"],
 ) {
   const slept: number[] = [];
   const instance = createWorkerGateway({
     work: work(overrides),
+    holdUntil,
     catalog: { connections: {}, repositories: {} },
     checkpoints: acceptAllCheckpoints,
     options: {
@@ -146,6 +148,8 @@ function gateway(
 type Gateway = ReturnType<typeof gateway>["instance"];
 
 const TRACEPARENT = "00-49195af5635b4ac7af24c52c73de7491-b7ad6b7169203331-01";
+
+const SOON = new Date("2026-09-22T00:20:00.000Z");
 
 const GO = (at: Date) => ({
   turnId: "1",
@@ -169,7 +173,10 @@ function notified(stopWaiting?: AbortSignal) {
     waiters: [] as { sessionId: string; signal: AbortSignal; wake(): void }[],
     queued: false,
     /** What the next fenced reads say of a seat handover, one each. */
-    handover: [] as ({ handoverUnread: true } | { stopBackground: true })[],
+    handover: [] as (
+      | { handoverUnread: true }
+      | { stopBackground: true; workerChange?: true }
+    )[],
     listening: true,
     async napping(count: number) {
       for (let tries = 0; harness.naps.length < count; tries += 1) {
@@ -558,6 +565,33 @@ describe("WorkerGateway", () => {
     expect(slept).toEqual([]);
   });
 
+  test("nextInput tells the start lines of the session's repositories", async () => {
+    const tell = async (starts: string[]) => {
+      const instance = createWorkerGateway({
+        work: work({
+          startCommands: async () => starts,
+          async nextInputAtomic(input) {
+            return {
+              outcome: "ok",
+              input: null,
+              leaseExpiresAt: new Date(input.now.getTime() + 30_000),
+            };
+          },
+        }),
+        catalog: { connections: {}, repositories: {} },
+        checkpoints: acceptAllCheckpoints,
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      });
+      return instance.nextInput(principal, { ...scope });
+    };
+
+    expect((await tell(["bun dev"])).start_commands).toEqual(["bun dev"]);
+    expect(await tell([])).not.toHaveProperty("start_commands");
+  });
+
   test("nextInput stops waiting once stopWaiting aborts and answers with no input", async () => {
     const stop = new AbortController();
     let calls = 0;
@@ -673,6 +707,39 @@ describe("WorkerGateway", () => {
     expect(idle.slept).toHaveLength(10);
   });
 
+  test.each([
+    ["no input and a wait", false, SOON, SOON.toISOString()],
+    ["no input and no wait", false, null, undefined],
+    ["an input", true, SOON, undefined],
+  ])(
+    "a poll answered with %s tells the worker how long to stay, or nothing",
+    async (_, queued, until, told) => {
+      const asked: string[] = [];
+      const { instance } = gateway(
+        {
+          nextInputAtomic: async ({ now }) => ({
+            outcome: "ok",
+            input: queued ? GO(now) : null,
+            leaseExpiresAt: now,
+          }),
+        },
+        undefined,
+        undefined,
+        async (sessionId) => {
+          asked.push(sessionId);
+          return until;
+        },
+      );
+      const answer = await instance.nextInput(principal, {
+        ...scope,
+        wait_ms: 0,
+      });
+      expect(answer.input === null).toBe(!queued);
+      expect(answer.hold_until).toBe(told);
+      expect(asked).toEqual(queued ? [] : [scope.session_id]);
+    },
+  );
+
   test("a fence that stopped holding while the poll waited is refused, not waited out", async () => {
     let fencedReads = 0;
     const { instance } = gateway({
@@ -734,6 +801,20 @@ describe("WorkerGateway", () => {
       true,
       true,
     ]);
+  });
+
+  test("a worker asked to go for a new one is told so at once, and what for", async () => {
+    const poll = notified();
+    poll.handover.push({ stopBackground: true, workerChange: true });
+    expect(
+      await poll.instance.nextInput(principal, { ...scope, wait_ms: 20_000 }),
+    ).toEqual({
+      input: null,
+      lease_expires_at: "2026-09-22T00:00:30.000Z",
+      stop_background: true,
+      stop_background_for: "worker_change",
+    });
+    expect(poll.naps).toEqual([]);
   });
 
   test("a fenced read that found a seat handover's launch row held is made again at the poll's next wake, the short interval on, and tells the worker once the row is free", async () => {

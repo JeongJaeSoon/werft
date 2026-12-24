@@ -9,7 +9,6 @@ import type {
   EgressForwardBinding,
   EgressForwardMark,
   EgressForwardRead,
-  EgressRevokeEntrance,
 } from "./ports/egress-forward.ts";
 
 /**
@@ -35,6 +34,11 @@ export type EgressForwardAnswer =
       recheck?: true;
       /** Public web read opened it: the proxy dials no cloud-internal address. */
       web_read?: true;
+      /**
+       * The agent's API connections have keys for this address: each request
+       * is asked about, with the values of these headers.
+       */
+      connection?: { headers: string[] };
       /**
        * The address's entries, when one names methods or paths: only to a
        * proxy that holds them, which judges each request by them.
@@ -79,13 +83,15 @@ export type EgressForwardOutcome =
   /** Not judged: the installation's own hosts are not told yet. */
   | { kind: "unavailable"; reasonCode: "installation_hosts_pending" };
 
-/** A token asked about or bound from an address it was not bound to, revoked. */
-export type EgressForwardMove = {
+/** A token shown from an address it is not held to; that ask is refused. */
+export type EgressTokenElsewhere = {
   attemptId: string;
-  sessionId: string;
-  firstAddress: EgressClientAddress;
-  otherAddress: EgressClientAddress;
-} & EgressRevokeEntrance;
+  boundAddress: EgressClientAddress;
+  askingAddress: EgressClientAddress;
+};
+
+/** Pairs of attempt and asking address remembered as told, the oldest let go. */
+const TOLD_ELSEWHERE_MAX = 1_000;
 
 export type EgressForwardServiceDeps = {
   read: EgressForwardRead;
@@ -106,8 +112,8 @@ export type EgressForwardServiceDeps = {
     /** What opened it, when no row for the exact host did. */
     allowedBy?: string;
   }) => Promise<unknown>;
-  /** The security audit's line for a revocation; once per token. */
-  revoked: (move: EgressForwardMove) => void;
+  /** The operator's warning; once per attempt and asking address. */
+  shownElsewhere: (shown: EgressTokenElsewhere) => void;
   /** Whether a credential is carried to host:port for the workspace. */
   credentialRoute: (
     workspaceId: string,
@@ -194,28 +200,20 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     return { kind: "answer", answer: { decision: "deny", reason } };
   }
 
-  // Neither address can be told from the other, so the attempt loses its
-  // allowed addresses altogether.
-  async function revokeMoved(
-    tokenHash: Uint8Array,
-    first: EgressClientAddress,
-    other: EgressClientAddress,
-    entrance: EgressRevokeEntrance,
-  ): Promise<void> {
-    const revocation = await deps.binding.revoke({
-      tokenHash,
-      first,
-      entrance,
-    });
-    if (revocation.revoked) {
-      deps.revoked({
-        attemptId: revocation.attemptId,
-        sessionId: revocation.sessionId,
-        firstAddress: first,
-        otherAddress: other,
-        ...entrance,
-      });
+  // The worker's own bind says which address is the attempt's. An ask from
+  // another one is told to the operator, not on the session's list.
+  const told = new Set<string>();
+  function tellElsewhere(shown: EgressTokenElsewhere): void {
+    const pair = `${shown.attemptId} ${shown.askingAddress}`;
+    if (told.has(pair)) return;
+    if (told.size >= TOLD_ELSEWHERE_MAX) {
+      for (const oldest of told) {
+        told.delete(oldest);
+        break;
+      }
     }
+    told.add(pair);
+    deps.shownElsewhere(shown);
   }
 
   /**
@@ -244,6 +242,8 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       client: EgressClientAddress;
       /** The proxy holds an entry's methods and paths. */
       entryRules: boolean;
+      /** The proxy asks about each request to an API connection's address. */
+      apiConnections?: boolean;
     }): Promise<EgressForwardOutcome> {
       const { tokenHash, port, client } = question;
       const host = forwardHostOf(question.host);
@@ -256,24 +256,25 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         host: host ?? question.host,
         port,
         entryRules: question.entryRules,
+        apiConnections: question.apiConnections === true,
       });
       if (found.outcome === "invalid_token" || found.outcome === "stale") {
         return stale;
       }
-      // Before the row: a token asked about from a second address was taken
-      // off its worker, whatever it asks for.
-      const bound = await deps.binding.bind({ tokenHash, client });
+      // Before the row: a token asked about from an address it is not held to
+      // opens nothing, whatever it asks for.
+      const bound = await deps.binding.heldAt({ tokenHash, client });
       // Unbound, it waits for its worker's own bind: whoever asks first is
       // not told apart from the worker, so it opens nothing and is held to
       // no one.
       if (bound.outcome === "gone" || bound.outcome === "unbound") {
         return stale;
       }
-      if (bound.outcome === "moved") {
-        await revokeMoved(tokenHash, bound.first, client, {
-          via: "forward",
-          host: host ?? question.host,
-          port,
+      if (bound.outcome === "elsewhere") {
+        tellElsewhere({
+          attemptId: bound.attemptId,
+          boundAddress: bound.bound,
+          askingAddress: client,
         });
         return stale;
       }
@@ -291,7 +292,10 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       // nothing. Any other credential route keeps its address, as does a
       // model endpoint only a wildcard or public web read names.
       const own =
-        found.exact ?? (found.allowedBy === undefined ? found : undefined);
+        found.exact ??
+        (found.allowedBy === undefined && !found.connectionOnly
+          ? found
+          : undefined);
       const direct =
         own !== undefined &&
         (await deps.modelEndpoint(found.workspaceId, host, port));
@@ -353,6 +357,9 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
           ...(judged.allowedBy === ALLOWED_BY_PUBLIC_WEB_READ
             ? { web_read: true as const }
             : {}),
+          ...(found.connectionHeaders === undefined
+            ? {}
+            : { connection: { headers: found.connectionHeaders } }),
           // `find` names rules only to a proxy that said it holds them.
           ...(judged.rules === undefined
             ? {}
@@ -395,7 +402,7 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       if (found.outcome === "invalid_token" || found.outcome === "stale") {
         return "stale";
       }
-      const bound = await deps.binding.bind({ tokenHash, client });
+      const bound = await deps.binding.heldAt({ tokenHash, client });
       return bound.outcome === "held" ? "token" : markAt(client);
     },
 
@@ -408,9 +415,8 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
 
     /**
      * The worker's own bind, through the proxy that saw `client`, before its
-     * engine holds the token. One from a second address revokes the token as
-     * a question from one does: whoever bound it first is not the worker, or
-     * the worker's token is held elsewhere too.
+     * engine holds the token. One from another address is refused as a
+     * question from one is, and the address that bound first keeps it.
      */
     async start(question: {
       tokenHash: Uint8Array;
@@ -418,12 +424,15 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
     }): Promise<{ bound: true } | { bound: false; elsewhere: boolean }> {
       const found = await deps.binding.start(question);
       if (found.outcome === "held") return { bound: true };
-      if (found.outcome === "moved") {
-        await revokeMoved(question.tokenHash, found.first, question.client, {
-          via: "start_bind",
-        });
+      if (found.outcome !== "elsewhere") {
+        return { bound: false, elsewhere: false };
       }
-      return { bound: false, elsewhere: found.outcome === "moved" };
+      tellElsewhere({
+        attemptId: found.attemptId,
+        boundAddress: found.bound,
+        askingAddress: question.client,
+      });
+      return { bound: false, elsewhere: true };
     },
 
     /**

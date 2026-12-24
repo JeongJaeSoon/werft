@@ -15,14 +15,14 @@ const createApiApp = recordRouteErrors(
 const workspaceId = randomUUID();
 const connectionId = randomUUID();
 const agentId = randomUUID();
+/** The same four operations under the workspace and under one agent. */
 const base = "/v1/workspace/api-connections";
-const keyPath = `${base}/${connectionId}/key`;
-const agentPath = `${base}/${connectionId}/agents/${agentId}`;
+const levels = [
+  [null, base],
+  [agentId, `/v1/agents/${agentId}/api-connections`],
+] as const;
 const standIn = "fakevalue-for-tests";
-const keyRequest = {
-  subject: { kind: "workspace" },
-  fields: [{ field_no: 1, value: standIn }],
-};
+const keyRequest = { fields: [{ field_no: 1, value: standIn }] };
 const registration = {
   name: "Example API",
   hosts: [{ host: "api.example.invalid" }],
@@ -41,100 +41,158 @@ function app(overrides: Partial<ApiConnectionService> = {}) {
     registerRoutes: (router) =>
       registerApiConnectionRoutes(router, {
         create: async () => ({ id: connectionId }),
-        putKey: async (_caller, _id, { fields }) => ({
-          version: 1,
-          fields: fields.map(({ field_no, value }) => ({
-            field_no,
-            last4: value.slice(-4),
-          })),
-        }),
-        setEnabled: async (_caller, _id, _agentId, enabled) => ({ enabled }),
+        putKey: async () => ({ version: 1 }),
+        remove: async () => ({ id: connectionId }),
+        list: async () => ({ connections: [] }),
+        listForAgent: async () => ({ connections: [] }),
         ...overrides,
       }),
   });
 }
 
-function send(target: ReturnType<typeof app>, path: string, body: unknown) {
+function send(
+  target: ReturnType<typeof app>,
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  path: string,
+  body?: unknown,
+) {
   return target.request(path, {
-    method: path === base ? "POST" : "PUT",
+    method,
     headers: {
       Authorization: bearerFor(workspaceId),
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(body),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
 
-test("parses registrations, keys and agent switches through the management routes", async () => {
-  const target = app();
-  expect((await send(target, base, registration)).status).toBe(201);
-  const saved = await send(target, keyPath, {
-    ...keyRequest,
-    fields: [{ field_no: 1, value: "abcd1234" }],
+test("each operation reaches the service at the level its path names", async () => {
+  const asked: unknown[] = [];
+  const target = app({
+    create: async (_caller, level) => {
+      asked.push(["create", level]);
+      return { id: connectionId };
+    },
+    putKey: async (_caller, level, id) => {
+      asked.push(["putKey", level, id]);
+      return { version: 1 };
+    },
+    remove: async (_caller, level, id) => {
+      asked.push(["remove", level, id]);
+      return { id };
+    },
+    list: async () => {
+      asked.push(["list", null]);
+      return { connections: [] };
+    },
+    listForAgent: async (_caller, level) => {
+      asked.push(["list", level]);
+      return { connections: [] };
+    },
   });
-  expect(saved.status).toBe(200);
-  expect(await saved.json()).toEqual({
-    version: 1,
-    fields: [{ field_no: 1, last4: "1234" }],
-  });
-  expect(
-    await (await send(target, agentPath, { enabled: true })).json(),
-  ).toEqual({ enabled: true });
+  for (const [level, path] of levels) {
+    asked.length = 0;
+    const one = `${path}/${connectionId}`;
+    expect((await send(target, "GET", path)).status).toBe(200);
+    expect((await send(target, "POST", path, registration)).status).toBe(201);
+    const saved = await send(target, "PUT", `${one}/key`, keyRequest);
+    expect(await saved.json()).toEqual({ version: 1 });
+    expect((await send(target, "DELETE", one)).status).toBe(200);
+    expect(asked).toEqual([
+      ["list", level],
+      ["create", level],
+      ["putKey", level, connectionId],
+      ["remove", level, connectionId],
+    ]);
+  }
 });
 
-test("rejects personal credential scope even for a workspace admin without echoing input", async () => {
+test("[보안] rejects a malformed key request without echoing its input", async () => {
   let called = false;
   const target = app({
     putKey: async () => {
       called = true;
-      return { version: 1, fields: [] };
+      return { version: 1 };
     },
   });
-  const personal = await send(target, keyPath, {
-    ...keyRequest,
-    subject: { kind: "user", user_id: agentId },
-  });
-  expect(personal.status).toBe(400);
-  expect((await personal.text()).includes(standIn)).toBe(false);
-  const unexpected = await send(target, keyPath, {
-    ...keyRequest,
-    [standIn]: true,
-  });
-  expect(unexpected.status).toBe(400);
-  expect((await unexpected.text()).includes(standIn)).toBe(false);
-  const short = await send(target, keyPath, {
-    ...keyRequest,
-    fields: [{ field_no: 1, value: "abcd123" }],
-  });
-  expect(short.status).toBe(400);
+  for (const body of [
+    { ...keyRequest, subject: { kind: "workspace" } },
+    { ...keyRequest, [standIn]: true },
+    { fields: [{ field_no: 1, value: "abcd123" }] },
+  ]) {
+    for (const [, path] of levels) {
+      const refused = await send(
+        target,
+        "PUT",
+        `${path}/${connectionId}/key`,
+        body,
+      );
+      expect(refused.status).toBe(400);
+      expect((await refused.text()).includes(standIn)).toBe(false);
+    }
+  }
   expect(called).toBe(false);
 });
 
-test("rejects invalid header names and accepts only boolean switch states", async () => {
+test("rejects invalid header names and the removed agent switch route", async () => {
   const target = app();
   const invalid = {
     ...registration,
     fields: [{ ...registration.fields[0], param_name: "invalid header" }],
   };
-  expect((await send(target, base, invalid)).status).toBe(400);
-  expect((await send(target, agentPath, { enabled: "true" })).status).toBe(400);
+  for (const [, path] of levels) {
+    expect((await send(target, "POST", path, invalid)).status).toBe(400);
+  }
+  const removed = await send(
+    target,
+    "PUT",
+    `${base}/${connectionId}/agents/${agentId}`,
+    { enabled: true },
+  );
+  expect(removed.status).toBe(404);
 });
 
-test("returns documented errors for oversized requests, existing names and missing targets", async () => {
-  const fail =
-    (code: ConstructorParameters<typeof SessionServiceError>[0]) =>
-    async () => {
+test("returns documented errors for refused callers, oversized requests, existing names and missing targets", async () => {
+  const failing = (
+    code: ConstructorParameters<typeof SessionServiceError>[0],
+  ) => {
+    const fail = async () => {
       throw new SessionServiceError(code, "The test request failed");
     };
-  const target = app({
-    create: fail("ALREADY_EXISTS"),
-    putKey: fail("NOT_FOUND"),
-    setEnabled: fail("NOT_FOUND"),
-  });
-  expect((await send(target, base, registration)).status).toBe(409);
-  expect((await send(target, keyPath, keyRequest)).status).toBe(404);
-  expect((await send(target, agentPath, { enabled: false })).status).toBe(404);
+    return app({
+      create: fail,
+      putKey: fail,
+      remove: fail,
+      list: fail,
+      listForAgent: fail,
+    });
+  };
   const oversized = { content: "x".repeat(REQUEST_BODY_MAX_BYTES) };
-  for (const path of [base, keyPath, agentPath])
-    expect((await send(target, path, oversized)).status).toBe(413);
+  for (const [level, path] of levels) {
+    const one = `${path}/${connectionId}`;
+    const calls = [
+      ["GET", path, undefined],
+      ["POST", path, registration],
+      ["PUT", `${one}/key`, keyRequest],
+      ["DELETE", one, undefined],
+    ] as const;
+    for (const [code, status] of [
+      ["FORBIDDEN", 403],
+      ["NOT_FOUND", 404],
+    ] as const) {
+      const target = failing(code);
+      // The workspace's list and create name nothing that can be missing.
+      for (const [method, url, body] of level === null && status === 404
+        ? calls.slice(2)
+        : calls) {
+        expect((await send(target, method, url, body)).status).toBe(status);
+      }
+    }
+    const taken = failing("ALREADY_EXISTS");
+    expect((await send(taken, "POST", path, registration)).status).toBe(409);
+    expect((await send(app(), "POST", path, oversized)).status).toBe(413);
+    expect((await send(app(), "PUT", `${one}/key`, oversized)).status).toBe(
+      413,
+    );
+  }
 });

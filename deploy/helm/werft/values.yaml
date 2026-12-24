@@ -336,13 +336,16 @@ slack:
   extraEnv: {}
 
 # Workers reach the proxy only through its in-cluster Service, a ClusterIP
-# the chart fixes. The proxy binds an attempt's token to the source address
-# that first asked with it and revokes it when another address asks: a
-# NodePort or LoadBalancer in front of it for workers is safe only with
+# the chart fixes. The proxy binds an attempt's token to its worker's source
+# address at the start and refuses it from another: a NodePort or
+# LoadBalancer in front of it for workers is safe only with
 # externalTrafficPolicy: Local, since the SNAT of Cluster changes a worker's
-# source address from connection to connection and revokes healthy tokens.
+# source address from connection to connection.
 egressProxy:
   replicas: 2
+  # A stopping proxy lets the calls under way finish, for up to 120s. The
+  # preStop sleep (5s) plus that, and 15s to spare.
+  terminationGracePeriodSeconds: 140
   # The proxy solves its request body rooms from this memory at start,
   # leaving 512 MiB of headroom: the three rooms first, to 512 + 512 + 128
   # MiB; then one eighth of what they leave to the connections and the
@@ -459,7 +462,7 @@ upgrade:
 # it is over. waitSeconds with that grace stays inside helm's --timeout (5m
 # by default), which the hook is waited on for.
 cutTurnRetrySince:
-  waitSeconds: 180
+  waitSeconds: 120
 
 # After an install or upgrade with the scheduler, a hook Job
 # (templates/isolation-check-job.yaml) runs a Pod with the worker labels

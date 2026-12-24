@@ -108,7 +108,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "no_approver",
   // Written by a worker, not the control plane: background work it stopped
   // before an idle exit, by command name (stoppedBackgroundCommands), with
-  // `reason: "seat_handover"` when it was stopped early for a waiting person.
+  // `reason: "seat_handover"` when it was stopped early for a waiting person,
+  // `"worker_change"` when it was so that a new worker takes the next turn.
   "background_tasks_stopped",
   // Paths a restored checkpoint left out (unrestoredPathsOf).
   "workspace_paths_not_restored",
@@ -224,8 +225,12 @@ export const catalogMcpSkippedEventDataSchema = z
     server: z.string().min(1).max(32),
   })
   .strict();
-/** Where a request was asked, which decides who may answer it. */
+/**
+ * Where a request was asked, which decides who may answer it. A session its
+ * starter keeps to themselves is `private_session` wherever it was asked.
+ */
 export const APPROVAL_PLACE_VALUES = [
+  "private_session",
   "public_channel",
   "private_channel",
   "dm",

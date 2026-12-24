@@ -2,6 +2,7 @@ import {
   type AgentBudgetRead,
   type AgentBudgetStore,
   agentBudgetOf,
+  budgetTakesAgentWork,
   modelHasPrice,
   type SetAgentBudgetLimitResult,
 } from "@werft-ai/platform";
@@ -30,8 +31,17 @@ const liveAgentOf = (workspaceId: string, agentId: string) =>
     ne(agents.status, "archived"),
   );
 
+/**
+ * The part another domain has in an agent's budget being set: told in the
+ * set's transaction when the budget as set takes the agent's own work.
+ */
+export type AgentBudgetParticipation = {
+  budgetOpen(tx: Database, workspaceId: string, agentId: string): Promise<void>;
+};
+
 async function set(
   db: Database,
+  participation: AgentBudgetParticipation,
   input: Parameters<AgentBudgetStore["set"]>[0],
 ): Promise<SetAgentBudgetLimitResult> {
   if (!UUID.test(input.agentId)) return { outcome: "not_found" };
@@ -85,7 +95,10 @@ async function set(
         to: { cost_usd: limit.costUsd },
       },
     });
-    const after = await budgetLimitRowOf(tx, workspaceId, target);
+    const after = await readAgentBudget(tx, workspaceId, agentId);
+    if (budgetTakesAgentWork(after)) {
+      await participation.budgetOpen(tx, workspaceId, agentId);
+    }
     return { outcome: "set", limit, revision: after?.revision ?? null };
   });
 }
@@ -132,13 +145,8 @@ async function budgetIn(
   const target = { kind: "agent" as const, agentId: agent.id };
   const row = await budgetLimitRowOf(tx, workspaceId, target);
   const limit = agentBudgetOf(row?.limit ?? null);
-  const { costUsd, tokens, convertedCostUsd, ...usage } = await budgetUsageOf(
-    tx,
-    workspaceId,
-    target,
-    limit,
-    usageEstimated,
-  );
+  const { costUsd, tokens, convertedCostUsd, convertedInWorkspace, ...usage } =
+    await budgetUsageOf(tx, workspaceId, target, limit, usageEstimated);
   return {
     limit: { costUsd: limit.costUsd },
     revision: row?.revision ?? null,
@@ -152,6 +160,7 @@ async function budgetIn(
       costUsd: {
         spent: costUsd.spent,
         converted: convertedCostUsd,
+        convertedInWorkspace,
         reserved: costUsd.reserved,
         // Null is no limit, which an agent never has.
         agentStopped: costUsd.agentStopped !== false,
@@ -162,6 +171,16 @@ async function budgetIn(
   };
 }
 
+/** The live agent's limit and its use of it this budget month. */
+export async function readAgentBudget(
+  tx: Database,
+  workspaceId: string,
+  agentId: string,
+): Promise<AgentBudgetRead | null> {
+  const [agent] = await agentsRead(tx).where(liveAgentOf(workspaceId, agentId));
+  return agent ? budgetIn(tx, workspaceId, agent) : null;
+}
+
 // One snapshot, so the stops are judged on the limit shown beside them and
 // every agent of a page is read at the same moment.
 const ONE_SNAPSHOT = {
@@ -169,16 +188,17 @@ const ONE_SNAPSHOT = {
   accessMode: "read only",
 } as const;
 
-export function createPostgresAgentBudgetStore(db: Database): AgentBudgetStore {
+export function createPostgresAgentBudgetStore(
+  db: Database,
+  participation: AgentBudgetParticipation,
+): AgentBudgetStore {
   return {
     async get(workspaceId, agentId) {
       if (!UUID.test(workspaceId) || !UUID.test(agentId)) return null;
-      return db.transaction(async (tx) => {
-        const [agent] = await agentsRead(tx).where(
-          liveAgentOf(workspaceId, agentId.toLowerCase()),
-        );
-        return agent ? budgetIn(tx, workspaceId, agent) : null;
-      }, ONE_SNAPSHOT);
+      return db.transaction(
+        (tx) => readAgentBudget(tx, workspaceId, agentId.toLowerCase()),
+        ONE_SNAPSHOT,
+      );
     },
 
     async list(workspaceId, query) {
@@ -228,6 +248,6 @@ export function createPostgresAgentBudgetStore(db: Database): AgentBudgetStore {
       }, ONE_SNAPSHOT);
     },
 
-    set: (input) => set(db, input),
+    set: (input) => set(db, participation, input),
   };
 }

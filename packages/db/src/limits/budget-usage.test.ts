@@ -153,6 +153,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
       estimatedCallCount: 1,
       costUsd: { spent: 83.2, reserved: 0, agentStopped: true, stopped: false },
       convertedCostUsd: 0,
+      convertedInWorkspace: false,
       tokens: { spent: 1050, reserved: 0, agentStopped: null, stopped: null },
     });
   });
@@ -310,6 +311,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
       estimatedCallCount: 0,
       costUsd: { spent: 0, reserved: 0, agentStopped: false, stopped: false },
       convertedCostUsd: 0,
+      convertedInWorkspace: false,
       tokens: { spent: 0, reserved: 0, agentStopped: false, stopped: false },
     });
   });

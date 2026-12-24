@@ -230,6 +230,7 @@ describe("the admins' runtime tokens", () => {
         revoked_at: null,
         revoke_reason: null,
         held_turns: 1,
+        responding: true,
       },
     ]);
     const written = JSON.stringify(listed);
@@ -237,6 +238,17 @@ describe("the admins' runtime tokens", () => {
     expect(
       written.includes(Buffer.from(hashToken(runtime.token)).toString("hex")),
     ).toBe(false);
+  });
+
+  test("say a server that holds no turn and never asked is not responding", async () => {
+    const h = harness();
+    await h.enrolled("werft-conversation-runtime-0");
+
+    const listed = conversationRuntimeTokensSchema.parse(
+      await h.admin.list(signedIn()),
+    );
+
+    expect(listed.tokens.map((token) => token.responding)).toEqual([false]);
   });
 
   test("are a signed-in admin's alone: a member and an admin's API key are refused, and nothing changes", async () => {

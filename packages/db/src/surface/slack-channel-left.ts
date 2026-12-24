@@ -1,3 +1,7 @@
+import {
+  SLACK_MEMBER_CACHE_TTL_MS,
+  SLACK_PEOPLE_KINDS_MAX_AGE_MS,
+} from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 
 /**
@@ -58,3 +62,43 @@ export const channelInside = (
   WHERE sb.installation_id = ${installationId}
     AND sb.external_surface_id = ${channelId}
     AND sb.revoked_at IS NULL), false))`;
+
+/**
+ * True when everyone who reads the channel is known to be a member of the
+ * workspace's company: no list of who is in it (a void empties the list) or a
+ * person of no known kind is not that.
+ */
+export const channelReadByMembersOnly = (
+  installationId: SQL,
+  channelId: SQL,
+) => sql<boolean>`(${channelInside(installationId, channelId)}
+  AND (${channelId} LIKE 'D%' OR EXISTS (
+    SELECT 1 FROM slack_channel_member_cache mc
+    WHERE mc.installation_id = ${installationId}
+      AND mc.channel_id = ${channelId}
+      AND cardinality(mc.member_ids) > 0
+      AND NOT EXISTS (
+        SELECT 1 FROM unnest(mc.member_ids) AS m (id)
+        LEFT JOIN slack_people_kinds k
+          ON k.installation_id = mc.installation_id
+          AND k.slack_user_id = m.id
+        WHERE k.kind IS DISTINCT FROM 'member'))))`;
+
+/**
+ * `channelReadByMembersOnly` of a channel that is no DM, on words Slack gave
+ * lately enough to go by: the list and the kinds it is read on are no older
+ * than the guest check takes them.
+ */
+export const channelReadByMembersNow = (
+  installationId: SQL,
+  channelId: SQL,
+) => sql<boolean>`(${channelReadByMembersOnly(installationId, channelId)}
+  AND EXISTS (
+    SELECT 1 FROM slack_channel_member_cache fresh
+    JOIN slack_people_reads pr ON pr.installation_id = fresh.installation_id
+    WHERE fresh.installation_id = ${installationId}
+      AND fresh.channel_id = ${channelId}
+      AND fresh.fetched_at > statement_timestamp()
+        - make_interval(secs => ${SLACK_MEMBER_CACHE_TTL_MS / 1000})
+      AND pr.read_at > statement_timestamp()
+        - make_interval(secs => ${SLACK_PEOPLE_KINDS_MAX_AGE_MS / 1000})))`;

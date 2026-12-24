@@ -1,4 +1,7 @@
-import type { AuthorizationSubject } from "@werft-ai/contracts";
+import {
+  type AuthorizationSubject,
+  ROOTED_REQUESTER_METHODS,
+} from "@werft-ai/contracts";
 import {
   type CallerLimitDimension,
   callerLimitedMessage,
@@ -210,9 +213,10 @@ async function turnCaller(
       at = { id: turn.parked };
       continue;
     }
-    // A push follow-up keeps the requester of the turn that pushed, so it
-    // is limited on that turn's channel too.
-    const carried = pushCarriedFrom(turn?.auth);
+    // A push follow-up keeps the requester of the turn that pushed, and a
+    // woken turn that of the turn that armed the wait, so each is limited on
+    // that turn's channel too.
+    const carried = rootedCarriedFrom(turn?.auth);
     [at] =
       carried === null
         ? []
@@ -232,12 +236,13 @@ async function turnCaller(
   return { dimension, session, channelId };
 }
 
-function pushCarriedFrom(auth: unknown): number | null {
+function rootedCarriedFrom(auth: unknown): number | null {
   if (typeof auth !== "object" || auth === null) return null;
   const { method, carried_from: from } = auth as {
     method?: unknown;
     carried_from?: { turn?: unknown } | null;
   };
-  if (method !== "push_decision" || typeof from?.turn !== "string") return null;
-  return parseTurnSequence(from.turn);
+  return ROOTED_REQUESTER_METHODS.has(method) && typeof from?.turn === "string"
+    ? parseTurnSequence(from.turn)
+    : null;
 }

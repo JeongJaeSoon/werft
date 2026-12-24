@@ -15,7 +15,9 @@ const DOMAINS = {
   scope: [...SESSION_SHARE_SCOPE_VALUES, "unknown"],
   requesterKind: [...REQUESTER_KIND_VALUES, "unknown"],
   slackUserKind: [...SLACK_USER_KIND_VALUES, "unknown", null],
-  slackPlace: ["internal", "external", "unconfirmed", "stale"],
+  companyOnly: [false, true],
+  askedInside: [false, true],
+  turnOrigin: ["direct_message", "other"],
   preview: [false, true],
   conversation: [false, true],
   earlierBelowReadWrite: [false, true],
@@ -56,12 +58,18 @@ const rank = (access: MemoryAccess) => MEMORY_ACCESS_VALUES.indexOf(access);
 // decides, and the agent's setting and the ceiling cap whatever it says.
 function expected(place: MemoryTurnPlace): MemoryAccess {
   const cap = Math.min(rank(place.agentAccess), rank(place.ceiling));
-  if (cap === 0) return "off";
-  const readOnlyBecause = [
-    place.scope !== "workspace", // private, private_channel, people, team
+  const offBecause = [
+    cap === 0,
+    place.scope === "unknown",
     place.slackUserKind === "guest" || place.slackUserKind === "external",
     place.slackUserKind === "unknown",
-    place.slackPlace !== "internal", // shared with another organization
+    !place.companyOnly, // read by someone outside, or not known not to be
+    !place.askedInside, // asked by someone outside the agent, or by nobody known
+  ];
+  if (offBecause.some(Boolean)) return "off";
+  const readOnlyBecause = [
+    place.scope !== "workspace", // private, private_channel, people, team
+    place.turnOrigin === "direct_message",
     place.conversation,
     place.preview,
     place.requesterKind !== "user", // no person, an API key or a bot
@@ -75,8 +83,8 @@ const cells = [...everyPlace()].map((place) => [place] as [MemoryTurnPlace]);
 
 describe("the memory access a turn is handed", () => {
   test("every cell of the place table judges as the table says", () => {
-    // 3 x 3 x 6 x 6 x 5 x 4 x 2 x 2 x 2: the whole table, not a sample.
-    if (cells.length !== 51_840) throw new Error(`${cells.length} cells`);
+    // 3 x 3 x 6 x 6 x 5 x 2 x 2 x 2 x 2 x 2 x 2: the whole table, not a sample.
+    if (cells.length !== 103_680) throw new Error(`${cells.length} cells`);
     assertProperty(
       fc.property(
         placeArb,
@@ -91,10 +99,7 @@ describe("the memory access a turn is handed", () => {
       fc.property(placeArb, (place) => {
         const access = rank(turnMemoryAccess(place));
         return (
-          access <= rank(place.agentAccess) &&
-          access <= rank(place.ceiling) &&
-          (access === 0) ===
-            (place.agentAccess === "off" || place.ceiling === "off")
+          access <= rank(place.agentAccess) && access <= rank(place.ceiling)
         );
       }),
     );
@@ -120,7 +125,9 @@ describe("the memory access a turn is handed", () => {
           ceiling: "read_write",
           scope: "workspace",
           requesterKind: "user",
-          slackPlace: "internal",
+          companyOnly: true,
+          askedInside: true,
+          turnOrigin: "other",
           preview: false,
           conversation: false,
           earlierBelowReadWrite: false,

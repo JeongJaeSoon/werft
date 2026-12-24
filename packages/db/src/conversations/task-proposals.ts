@@ -462,6 +462,7 @@ export function createPostgresTaskProposalStore(
           started_session_id: string | null;
           start_reply_ts: string | null;
           sibling_session_id: string | null;
+          offered: string;
           sources_overflow: boolean;
           sources: StoredSourceSet | null;
           release_id: string | null;
@@ -476,6 +477,10 @@ export function createPostgresTaskProposalStore(
       >(
         await db.execute(sql`
           SELECT p.*, t.sources,
+            -- An introduction's card shows each task's goal; another's shows
+            -- the turn's answer alone.
+            CASE t.decision WHEN 'introduce' THEN p.draft ->> 'goal'
+              ELSE coalesce(t.answer_text, '') END AS offered,
             (SELECT q.started_session_id FROM task_proposals q
               WHERE q.turn_id = p.turn_id AND q.id <> p.id
                 AND q.started_session_id IS NOT NULL
@@ -523,6 +528,7 @@ export function createPostgresTaskProposalStore(
         turnId: row.turn_id,
         lookAround: null,
         draft: row.draft,
+        offered: row.offered,
         state: row.state,
         startedByUserId: row.started_by_user_id,
         startedSessionId: row.started_session_id,
@@ -550,6 +556,16 @@ export function createPostgresTaskProposalStore(
         UPDATE task_proposals SET pressed_at = now()
         WHERE id = ${input.proposalId}::uuid
           AND agent_id = ${input.agentId}::uuid AND state = 'open'`);
+    },
+
+    async gone(input) {
+      const rows = rowsOf(
+        await db.execute(sql`
+          SELECT 1 FROM task_proposals
+          WHERE id = ${input.proposalId}::uuid
+            AND agent_id = ${input.agentId}::uuid`),
+      );
+      return rows.length === 0;
     },
 
     async expireOnPress(input) {

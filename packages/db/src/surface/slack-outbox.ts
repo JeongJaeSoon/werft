@@ -169,7 +169,11 @@ import {
 } from "./link-posting.ts";
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
-import { slackTurnNoteColumns } from "./session-slack-place.ts";
+import { outsideRoutinesOf } from "./outside-routine-runs.ts";
+import {
+  slackTurnNoteColumns,
+  turnRequesterId,
+} from "./session-slack-place.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft, channelNotWaiting } from "./slack-channel-left.ts";
 import {
@@ -179,13 +183,13 @@ import {
 } from "./slack-channel-notices.ts";
 import {
   closeHeldOfFailedMirror,
-  inputMirrorThread,
-  mirrorFailed,
+  heldRowPlace,
   mirrorPosted,
 } from "./slack-input-holds.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
 import {
   introductionCardOf,
+  pressedCardOf,
   promptCardOf,
   proposalCardOf,
 } from "./slack-prompt-card.ts";
@@ -868,6 +872,18 @@ export function createPostgresSlackOutboxStore(
         ) {
           return "link_closed";
         }
+        // A turn deleted with its conversation's records has no more to say.
+        // Locked: a delete under way is waited for, a later one sees the row.
+        if (
+          input.conversationTurnId != null &&
+          rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_turns
+              WHERE id = ${input.conversationTurnId}::uuid FOR KEY SHARE`),
+          ).length === 0
+        ) {
+          return "duplicate";
+        }
         // A row of no session (an input's mirror) keeps its sources as given.
         const sources =
           input.sources == null
@@ -875,21 +891,10 @@ export function createPostgresSlackOutboxStore(
             : input.sessionId === null
               ? input.sources
               : await outboxSources(tx, input.sessionId, input.sources);
-        // A row bound for a web input's thread waits for its post, unless
-        // the thread is known, or its mirror failed for good. The share
-        // lock orders this against a settle, which locks the input before
-        // it frees or closes the rows held for it.
-        let place = {};
-        if (input.heldForInputId != null) {
-          await tx.execute(sql`
-            SELECT 1 FROM conversation_inputs
-            WHERE id = ${input.heldForInputId}::uuid FOR SHARE`);
-          const thread = await inputMirrorThread(tx, input.heldForInputId);
-          if (thread !== null) place = { ...thread, heldForInputId: null };
-          else if (await mirrorFailed(tx, input.heldForInputId)) {
-            place = { status: "failed", errorCode: "input_unplaced" };
-          }
-        }
+        const place =
+          input.heldForInputId == null
+            ? {}
+            : await heldRowPlace(tx, input.heldForInputId);
         const [row] = await tx
           .insert(t)
           .values({ ...rowOf(input), ...place, sources, id: randomUUID() })
@@ -1298,10 +1303,7 @@ export function createPostgresSlackOutboxStore(
           linkedAccounts,
           and(
             eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
-            eq(
-              linkedAccounts.userId,
-              sql`coalesce(${joinedTurns.actorId}, ${sessionLinks.createdBy})`,
-            ),
+            eq(linkedAccounts.userId, turnRequesterId),
             eq(linkedAccounts.provider, "slack"),
             eq(linkedAccounts.externalTenant, slackInstallations.teamId),
             eq(linkedAccounts.status, "active"),
@@ -1365,16 +1367,13 @@ export function createPostgresSlackOutboxStore(
           asc(joinedTurns.sequence),
         )
         .limit(limit);
-      const completed = rows.filter(
-        (row) => row.status === "completed" && row.attemptId !== null,
+      const said = await answersSaid(
+        db,
+        rows
+          .filter((row) => row.status === "completed" && row.attemptId !== null)
+          .map((row) => row.turnRowId),
       );
-      const said =
-        completed.length === 0
-          ? []
-          : await answersSaid(
-              db,
-              completed.map((row) => row.turnRowId),
-            );
+      const outside = await outsideRoutinesOf(db, rows);
       return rows.map(
         ({
           turnRowId,
@@ -1385,6 +1384,7 @@ export function createPostgresSlackOutboxStore(
         }): SurfaceUnansweredTurn => ({
           ...withoutNullNotes(row),
           ...(cutTurnRetry === null ? {} : { cutTurnRetry }),
+          ...outside.get(turnRowId),
           state: status === "completed" ? "completed" : "failed",
           events: said
             .filter((event) => event.turnId === turnRowId)
@@ -1972,12 +1972,10 @@ export function createPostgresSlackOutboxStore(
       // slackPromptDedupeKey: `<prefix>:<link id>:<request id>`.
       const [, , ...rest] = row.dedupeKey.split(":");
       if (rest.join(":") !== input.requestId) return null;
-      const { conversationScope, ...card } = row;
-      const drawn = await promptCardOf(db, {
-        ...card,
+      return pressedCardOf(db, {
+        ...row,
         sessionId: input.sessionId.toLowerCase(),
       });
-      return drawn === null ? null : { ...drawn, conversationScope };
     },
 
     async progressLink(sessionId) {
@@ -2642,8 +2640,8 @@ export function createPostgresSlackOutboxStore(
               status: "sent" as const,
               slackTs: outcome.slackTs,
               errorCode: null,
-              // A posted card shows its buttons until its request moves on.
-              settleRendered: sql`CASE WHEN ${t.kind} = 'input_notice' THEN 'open' ELSE ${t.settleRendered} END`,
+              // Its buttons show; one parked first is still due: old words.
+              settleRendered: sql`CASE WHEN ${t.kind} = 'input_notice' AND ${t.settleState} IS DISTINCT FROM 'due' THEN 'open' ELSE ${t.settleRendered} END`,
               // A push card is drawn once more at once: its requester may
               // have left the channel before it was posted.
               settleState: sql`CASE WHEN ${t.kind} = 'input_notice' AND ${t.dedupeKey} LIKE 'push:%' THEN 'due' ELSE ${t.settleState} END`,

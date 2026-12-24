@@ -260,6 +260,10 @@ export type AppendMessageResult =
   | { outcome: "already_queued" }
   /** A continuation of a lost turn that a later turn of the session follows. */
   | { outcome: "superseded" }
+  /** A continuation of a turn whose message was edited after the turn took it. */
+  | { outcome: "source_edited" }
+  /** A continuation asked for on the console, of a turn that names no person. */
+  | { outcome: "writer_unnamed" }
   /** A session the requester sees, of an agent they may not use. */
   | { outcome: "agent_private" }
   /** No admin has given the session's agent a budget. */
@@ -406,14 +410,28 @@ export interface SessionReader {
     ownerId: string,
     sessionIds: readonly string[],
   ): Promise<ReadonlySet<string> | null>;
-  // The stored instruction and end reason of the turns named, by turn id,
-  // for turns every other read shows without them.
-  auditDeletedTexts(
+  // Tool names and call counts of the turns named, by turn id.
+  auditToolCalls(
+    ownerId: string,
+    sessionId: string,
+    turnIds: readonly string[],
+  ): Promise<ReadonlyMap<string, { name: string; count: number }[]>>;
+  // The stored instruction, end reason and answer of the turns named, by turn
+  // id, also for a turn every other read shows without them.
+  auditStoredTexts(
     ownerId: string,
     sessionId: string,
     turnIds: readonly string[],
   ): Promise<
-    ReadonlyMap<string, { message: string; terminal_reason: string | null }>
+    ReadonlyMap<
+      string,
+      {
+        message: string;
+        terminal_reason: string | null;
+        answer: string | null;
+        answer_archived: boolean;
+      }
+    >
   >;
   // Of the turns named, those that carry answers: whether a person wrote any
   // in Slack. One whose surfaces do not say is left out.

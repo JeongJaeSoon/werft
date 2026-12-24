@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  AgentId,
-  AttemptId,
-  MemoryAccess,
-  MemoryDocumentId,
-  SessionId,
-  WorkspaceId,
+import {
+  type AgentId,
+  type AttemptId,
+  conversationTurnIdSchema,
+  conversationTurnScopeSchema,
+  type MemoryAccess,
+  type MemoryDocumentId,
+  type SessionId,
+  type WorkspaceId,
 } from "@werft-ai/contracts";
 import { MASKED } from "../text-checks.ts";
 import type {
@@ -50,6 +52,7 @@ function fakeStore(access: MemoryAccess = "read_write") {
   const store: MemoryStore = {
     sessionAgent: async (asked) =>
       asked === sessionId ? { workspaceId, agentId, access } : null,
+    nextAccess: async () => access,
     conversationAccess: async () => (access === "off" ? "off" : "read_only"),
     folder: async () => [
       {
@@ -192,13 +195,17 @@ describe("the memory service", () => {
   });
 
   test("a conversation turn reads the masked folder, and nothing while memory is off", async () => {
-    const files = await fakeStore().service.conversationFolder(
-      workspaceId,
-      agentId,
-    );
+    const turnId = conversationTurnIdSchema.parse(sessionId);
+    const scope = conversationTurnScopeSchema.parse({
+      workspace_id: workspaceId,
+      agent_id: agentId,
+      conversation_id: sessionId,
+      topic_id: sessionId,
+    });
+    const files = await fakeStore().service.conversationFolder(turnId, scope);
     expect(files?.[0]?.body).toContain(MASKED);
     expect(
-      await fakeStore("off").service.conversationFolder(workspaceId, agentId),
+      await fakeStore("off").service.conversationFolder(turnId, scope),
     ).toBeNull();
   });
 });

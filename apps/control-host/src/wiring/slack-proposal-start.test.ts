@@ -1,22 +1,25 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationDecision,
   type ConversationTopicId,
+  type ConversationTurnId,
   type LookAroundTargetKey,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
+import { sessionPinColumns } from "@werft-ai/db/testing/spec-pins";
 import { SessionServiceError, STARTER_WORDS_LABEL } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   lookAroundCardStage,
   PROPOSAL_DRAFT,
   PROPOSAL_MESSAGE,
+  PROPOSAL_WORDS,
   type ProposalPressStage,
   proposalPost,
   proposalPressStage,
@@ -226,7 +229,138 @@ describe("a proposal's [Start] through the API role's interactions", () => {
       },
     ]);
   });
+
+  test.each([{ reads: true }, { reads: false }])(
+    "a thread another message's work holds: the presser gets its link only if they may read it (may: $reads)",
+    async ({ reads }) => {
+      const stage = await proposalPressStage(db);
+      const { slackUserId } = await stage.member();
+      const wired = wiredProposalPresses(db, stage, (request) =>
+        request.action === "session.read" && !reads
+          ? ({
+              outcome: "deny",
+              reason_code: "role",
+              effective_scopes: [],
+            } as unknown as AuthorizationDecision)
+          : ({
+              outcome: "allow",
+              reason_code: "role",
+              effective_scopes: [],
+              policy_version: "test",
+            } as unknown as AuthorizationDecision),
+      );
+      const sessionId = randomUUID();
+      await db.insert(schema.sessions).values({
+        agentReleaseId: stage.releaseId,
+        ...sessionPinColumns(),
+        branch: `session/${sessionId}`,
+        id: sessionId,
+        ownerId: stage.workspaceId,
+        repoUrl: "https://example.invalid/app.git",
+        workspaceId: stage.workspaceId,
+      });
+      await db.execute(sql`
+      INSERT INTO session_links (id, workspace_id, owner_id, installation_id,
+        surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts,
+        agent_id, release_id, session_id)
+      SELECT ${randomUUID()}::uuid, b.workspace_id, b.workspace_id::text,
+        b.installation_id, b.id,
+        b.external_surface_id || ':' || ${stage.threadTs}::text,
+        b.external_surface_id, ${stage.threadTs}::text,
+        ${stage.threadTs}::text, b.agent_id, ${stage.releaseId},
+        ${sessionId}::uuid
+      FROM surface_bindings b WHERE b.agent_id = ${stage.agentId}::uuid`);
+
+      await wired.press(slackUserId);
+      expect(await wired.results(1)).toEqual(["proposal:refused"]);
+      expect(wired.created).toEqual([]);
+      expect(wired.ephemerals).toHaveLength(1);
+      const link = `https://console.example/sessions/${sessionId}`;
+      expect(wired.ephemerals[0]?.text.includes(link)).toBe(reads);
+    },
+  );
 });
+
+test.each(["thread", "look-around run"])(
+  "the name of the task a %s's proposal opens",
+  async (from) => {
+    const thread = await proposalPressStage(db);
+    const stage =
+      from === "thread"
+        ? thread
+        : await lookAroundCardStage(db, thread, "alone");
+    const wired = wiredProposalPresses(db, stage);
+    await wired.press((await stage.member()).slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+    const sessionId = wired.created[0]?.sessionId ?? "none";
+
+    const [link] = await db
+      .select()
+      .from(schema.sessionLinks)
+      .where(eq(schema.sessionLinks.sessionId, sessionId));
+    if (link === undefined) throw new Error("no link");
+    const outbox = schema.createPostgresSlackOutboxStore(db);
+    await outbox.enqueue({
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      appId: stage.slackAppId,
+      installationId: stage.installationId,
+      kind: "reply",
+      channelId: link.channelId,
+      threadTs: link.threadId,
+      surfaceUserId: null,
+      sessionId,
+      sessionLinkId: link.id,
+      body: { text: "Done." },
+      dedupeKey: `reply:${link.id}:1`,
+    });
+    const claim = (await outbox.claim({ limit: 100, leaseMs: 30_000 })).find(
+      (row) => row.sessionId === sessionId,
+    );
+    if (claim === undefined) throw new Error("no claim");
+    expect(await outbox.beginSend(claim)).toMatchObject({
+      taskTitle: PROPOSAL_WORDS,
+    });
+
+    const place = { teamId: "T0PRESS", channelId: link.channelId };
+    const read = {
+      turn: {
+        turnId: randomUUID() as ConversationTurnId,
+        workspaceId: stage.workspaceId,
+        agentId: stage.agentId,
+        conversationId: stage.conversationId,
+        topicId: stage.topicId,
+        requester: { kind: "agent" as const, id: stage.agentId },
+        installationId: stage.installationId,
+        place: { kind: "channel" as const, ...place, private: false },
+        thread: { ...place, ts: link.threadId },
+      },
+      viewer: null,
+    };
+    const tasks = schema.createPostgresConversationReadToolStore(db);
+    expect(await tasks.openTasks({ ...read, limit: 10 })).toMatchObject([
+      { title: PROPOSAL_WORDS },
+    ]);
+    expect(await tasks.threadTask({ ...read, events: 1 })).toMatchObject({
+      title: PROPOSAL_WORDS,
+    });
+
+    // Its first turn done, no model is asked for another.
+    const attemptId = randomUUID();
+    await db
+      .update(schema.turns)
+      .set({ status: "completed", attemptId })
+      .where(eq(schema.turns.sessionId, sessionId));
+    expect(
+      await schema.createPostgresSessionTitleStore(db).issueAtomic({
+        sessionId,
+        attemptId,
+        tokenHash: randomBytes(32),
+        ttlMs: 60_000,
+      }),
+    ).toEqual({ outcome: "skipped" });
+  },
+);
 
 describe("a look-around run's card [Start] through the API role's interactions", () => {
   const spawns = (wired: ReturnType<typeof wiredProposalPresses>) =>
@@ -284,7 +418,10 @@ describe("a look-around run's card [Start] through the API role's interactions",
       const { slackUserId } = await conversation.member();
       const before = wiredProposalPresses(db, conversation);
       await before.press(slackUserId);
-      expect(await before.results(1)).toEqual(["proposal:unavailable"]);
+      expect(await before.results(1)).toEqual(["proposal:refused"]);
+      expect(before.ephemerals).toEqual([
+        { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en.channelOff },
+      ]);
       expect(before.created).toEqual([]);
 
       const card = await lookAroundCardStage(db, conversation, "alone");
@@ -293,6 +430,50 @@ describe("a look-around run's card [Start] through the API role's interactions",
       expect(await wired.results(1)).toEqual(["proposal:started"]);
       expect(await requestThread(wired.created[0]?.sessionId)).toEqual([
         card.cardTs,
+      ]);
+    },
+  );
+
+  test("a presser with no language of their own is told why in the card's", async () => {
+    const stage = await proposalPressStage(db);
+    await client.exec(`SET session_replication_role = replica;
+      UPDATE agent_releases SET runtime_config_snapshot =
+        runtime_config_snapshot || '{"language": "ja"}'::jsonb
+        WHERE agent_id = '${stage.agentId}';
+      SET session_replication_role = origin`);
+    await switchTo(stage.agentId, "off");
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:refused"]);
+    expect(wired.ephemerals).toEqual([
+      { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.ja.channelOff },
+    ]);
+  });
+
+  test.each(["ko", "en", "ja"] as const)(
+    "a button's answer to a presser with no language of their own is in the card's (%s)",
+    async (locale) => {
+      const stage = await proposalPressStage(db);
+      await client.exec(`SET session_replication_role = replica;
+      UPDATE agent_releases SET runtime_config_snapshot =
+        runtime_config_snapshot || '{"language": "${locale}"}'::jsonb
+        WHERE agent_id = '${stage.agentId}';
+      SET session_replication_role = origin`);
+      const first = await stage.member();
+      const second = await stage.member();
+      const wired = wiredProposalPresses(db, stage);
+
+      await wired.press(first.slackUserId);
+      await wired.results(1);
+      await wired.press(second.slackUserId);
+      await wired.results(2);
+      expect(wired.ephemerals).toEqual([
+        {
+          userId: second.slackUserId,
+          text: SLACK_NOTICE_MESSAGES[locale].proposalAlreadyStarted,
+        },
       ]);
     },
   );
@@ -313,7 +494,7 @@ describe("a look-around run's card [Start] through the API role's interactions",
     ],
     [
       "the agent deleted",
-      "agentInactive",
+      "agentDeleted",
       (s: ProposalPressStage) =>
         sql`UPDATE agents SET status = 'archived' WHERE id = ${s.agentId}::uuid`,
     ],

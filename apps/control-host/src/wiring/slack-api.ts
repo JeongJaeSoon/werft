@@ -7,7 +7,9 @@
 import {
   createPostgresAgentStore,
   createPostgresChannelIntroductionStore,
+  createPostgresChannelMemberStore,
   createPostgresLinkedAccountStore,
+  createPostgresSessionPlaceChannels,
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackInstallStore,
@@ -36,6 +38,7 @@ import {
   type SecretKey,
   type SecretStore,
   type SessionPlaceObserver,
+  type SessionPlaceReaders,
   type SessionService,
   type SessionStartChannels,
   type SurfaceAppStore,
@@ -89,6 +92,7 @@ import {
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
+import { slackWaitTurner } from "./slack-wait-turn-off.ts";
 
 /**
  * Makes a secret store on each call, as the role did at every use: the stores
@@ -200,6 +204,8 @@ export function wireSlackChannelMembers(deps: {
   });
 }
 
+const GUESTS_WAIT_MS = 5_000;
+
 /**
  * Whether a channel holds a guest or a person of another organization, from
  * its cached member list and the install's people kinds, waiting a few
@@ -211,7 +217,7 @@ export function wireSlackChannelGuests(deps: {
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
   members: ChannelMemberStore;
-  channelMembers: Pick<SlackChannelMembers, "fill" | "idle">;
+  channelMembers: Pick<SlackChannelMembers, "fill">;
   installOf: SurfaceGuestPauseStore["installOf"];
   people: SurfacePeopleKindStore;
   logger: StructuredLogger;
@@ -237,7 +243,7 @@ export function wireSlackChannelGuests(deps: {
       : { storageUnavailable: deps.storageUnavailable }),
   });
   const settled = (question: SlackGuestQuestion) =>
-    guests.settledGuests(question, () => channelMembers.idle());
+    guests.guestsWithin(question, GUESTS_WAIT_MS);
   return {
     settled,
     async guestsIn(workspaceId, agentId, channelId) {
@@ -252,9 +258,14 @@ export function wireSlackChannelGuests(deps: {
 /**
  * Asks Slack, with the agent's own app, whether another organization shares
  * the channels a session's answers land in: for every turn the session takes
- * and for its MCP calls once that word has grown old.
+ * and for its MCP calls once that word has grown old; and whether a guest is
+ * in them, which `settle` waits for.
  */
 export function wireSlackSessionPlace(deps: {
+  db: Database;
+  /** The role's own member reader, which fills a channel's list. */
+  members: Pick<SlackChannelMembers, "fill">;
+  logger: Pick<StructuredLogger, "warn">;
   apiUrl: string;
   fetch?: typeof fetch;
   appStore: SurfaceAppStore;
@@ -263,17 +274,30 @@ export function wireSlackSessionPlace(deps: {
     SurfaceBindingStore,
     "recordExternalShared" | "unconfirmExternalShared"
   >;
-  channels: Param<typeof createSlackSessionPlaceObserver>["channels"];
-}): SessionPlaceObserver {
+}): SessionPlaceObserver & SessionPlaceReaders {
+  const slack = createSlackBotApi(slackApiOptions(deps));
   return createSlackSessionPlaceObserver({
-    channels: deps.channels,
+    channels: createPostgresSessionPlaceChannels(deps.db),
     sharing: createSlackChannelSharingReader({
       apps: deps.appStore,
       secrets: deps.secrets(),
-      slack: createSlackBotApi(slackApiOptions(deps)),
+      slack,
       bindings: deps.bindings,
     }),
     bindings: deps.bindings,
+    guests: createSlackChannelGuests({
+      members: createPostgresChannelMemberStore(deps.db),
+      fillMembers: (ref) => deps.members.fill(ref),
+      people: createPostgresSlackPeopleKindStore(deps.db),
+      slack,
+      botToken: (workspaceId, agentId) =>
+        agentSlackBotToken(
+          { apps: deps.appStore, secrets: deps.secrets() },
+          workspaceId,
+          agentId,
+        ),
+      logger: deps.logger,
+    }),
   });
 }
 
@@ -634,6 +658,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     docker: slackDockerBlocker({ ...deps, links }),
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
+    waits: slackWaitTurner({ ...deps, links }),
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),

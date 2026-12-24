@@ -57,12 +57,15 @@ const MAX_TOKEN_LENGTH = 512;
 // What the worker writes (runtime-core) and the gateway issues (worker-gateway.ts).
 const REPORT_USER = "werft";
 const REPORT_TOKEN_PREFIX = "wed_";
+const TRACE_PREFIX = "egress-trace-";
+const TRACE_PASSWORD = "none";
 
 /**
- * The `egress_report` token in a refused request's `Proxy-Authorization`:
- * the password of its Basic credentials, which an HTTP client builds from
- * the userinfo the worker put on its proxy variable
- * (runtime-core/src/egress-report.ts). Anything else, an operator's own proxy
+ * The `egress_report` token in a refused request's `Proxy-Authorization`,
+ * whose Basic credentials an HTTP client builds from the userinfo the worker
+ * put on its proxy variable (runtime-core/src/egress-report.ts): a trace id
+ * as the user name beside the word `none`, or either kind of token as the
+ * password of the user `werft`. Anything else, an operator's own proxy
  * credentials among them, is no token and is not sent on.
  */
 export function reportTokenOf(field: string | undefined): string | undefined {
@@ -76,10 +79,17 @@ export function reportTokenOf(field: string | undefined): string | undefined {
     return undefined;
   }
   const colon = decoded.indexOf(":");
-  if (colon < 0 || decoded.slice(0, colon) !== REPORT_USER) return undefined;
-  const token = decodeURIComponentOrNull(decoded.slice(colon + 1));
-  return token?.startsWith(REPORT_TOKEN_PREFIX) &&
-    token.length <= MAX_TOKEN_LENGTH
+  if (colon < 0) return undefined;
+  const user = decodeURIComponentOrNull(decoded.slice(0, colon));
+  const password = decodeURIComponentOrNull(decoded.slice(colon + 1));
+  const token =
+    user === REPORT_USER
+      ? password
+      : user?.startsWith(TRACE_PREFIX) && password === TRACE_PASSWORD
+        ? user
+        : null;
+  if (token === null || token.length > MAX_TOKEN_LENGTH) return undefined;
+  return token.startsWith(REPORT_TOKEN_PREFIX) || token.startsWith(TRACE_PREFIX)
     ? token
     : undefined;
 }

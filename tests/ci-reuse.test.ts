@@ -251,15 +251,22 @@ describe("ci-reuse.sh", () => {
     });
   });
 
-  test("the PR run's k8s-smoke is reused when it ran", () => {
-    answer({
-      pulls: pr(),
-      runs: runs(),
-      jobs: {
-        jobs: [...fullJobs(), job("k8s-smoke", "deploy/kind/smoke.sh")],
-      },
-    });
-    expect(run().outputs.k8s).toBe("true");
+  test("the PR run's k8s-smoke is reused when both its jobs ran", () => {
+    const smoke = ["k8s-smoke", "k8s-smoke-levels"].map((name) =>
+      job(name, "deploy/kind/smoke.sh"),
+    );
+    for (const [jobs, k8s] of [
+      [smoke, "true"],
+      [smoke.slice(0, 1), "false"],
+      [smoke.slice(1), "false"],
+    ] as const) {
+      answer({
+        pulls: pr(),
+        runs: runs(),
+        jobs: { jobs: [...fullJobs(), ...jobs] },
+      });
+      expect(run().outputs.k8s).toBe(k8s);
+    }
   });
 
   test("a ui-pack the PR plan left out still runs on the push, alone", () => {

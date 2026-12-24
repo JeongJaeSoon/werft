@@ -24,24 +24,10 @@ import {
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
+import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
 export const SLACK_TEXT_MAX = 40_000;
-
-/**
- * The most of a row's text the guard reads: more than the 50 sections of
- * 3,000 characters a post's blocks can show, so whatever goes out whole now
- * is read whole, while a longer text costs the guard no more.
- */
-export const SLACK_GUARD_TEXT_MAX = SLACK_TEXT_MAX * 4;
-
-/** The text cut to what the guard reads, never between a surrogate pair. */
-export function slackGuardSource(text: string): string {
-  if (text.length <= SLACK_GUARD_TEXT_MAX) return text;
-  const last = text.charCodeAt(SLACK_GUARD_TEXT_MAX - 1);
-  const pair = last >= 0xd800 && last <= 0xdbff;
-  return text.slice(0, SLACK_GUARD_TEXT_MAX - (pair ? 1 : 0));
-}
 
 export const SLACK_OUTBOX_MESSAGES: Readonly<
   Record<
@@ -205,9 +191,19 @@ export function slackOutboxText(
   const link = outboxLink(body) === "" ? "" : `\n\n${outboxLink(body)}`;
   const escaped = outboxEscaper(body, guard);
   // Converted before the cut: the loop below re-escapes pieces of this text.
-  const text = escaped(markdownToSlackMrkdwn(body.text));
-  const room = SLACK_TEXT_MAX - link.length - 1 - reserve;
+  let text = escaped(markdownToSlackMrkdwn(body.text));
+  let room = SLACK_TEXT_MAX - link.length - 1 - reserve;
   if (text.length <= room + 1) return text + link;
+  // Too long: the body is cut ahead of its last lines, which go whole.
+  let after = link;
+  if (body.tail !== undefined && body.text.endsWith(body.tail)) {
+    const tail = `\n\n${escaped(markdownToSlackMrkdwn(body.tail))}`;
+    text = escaped(
+      markdownToSlackMrkdwn(body.text.slice(0, -body.tail.length).trimEnd()),
+    );
+    room -= tail.length;
+    after = tail + link;
+  }
   let piece = text;
   let cut = room;
   while (piece.length > room) {
@@ -223,7 +219,7 @@ export function slackOutboxText(
     piece = escaped(text.slice(0, cut));
     cut -= piece.length - room;
   }
-  return `${piece}…${link}`;
+  return `${piece}…${after}`;
 }
 
 export function sessionUrl(consoleOrigin: string | null, sessionId: string) {
@@ -361,6 +357,19 @@ export function slackOutboxPresentation(
         locale: locale ?? DEFAULT_USER_LOCALE,
         bindingId,
         said: [line],
+      });
+      return { kind: "blocks", blocks, fallback: false };
+    }
+  }
+  // What the thread's agent waits for, as Werft's line with its [Turn off].
+  if (claim.kind === "failure_notice" && claim.body.wait_id !== undefined) {
+    const text = slackOutboxText(claim.body, guard);
+    const line = slackWerftNoticeLine(text, locale, guard);
+    if (line !== null) {
+      const blocks = slackWaitArmedBlocks({
+        locale: locale ?? DEFAULT_USER_LOCALE,
+        waitId: claim.body.wait_id,
+        line,
       });
       return { kind: "blocks", blocks, fallback: false };
     }

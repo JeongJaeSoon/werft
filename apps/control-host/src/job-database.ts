@@ -1,7 +1,11 @@
 import * as schema from "@werft-ai/db";
 import { CommitNoticeSender, sendNoticesAfterCommit } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
-import { type StructuredLogger, withheldParams } from "@werft-ai/observability";
+import {
+  logError,
+  type StructuredLogger,
+  sanitizeText,
+} from "@werft-ai/observability";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 
@@ -86,14 +90,33 @@ export async function withRoleDatabase<T>(
 }
 
 /**
- * What a command did not catch, on stderr with exit 1 as an uncaught throw
- * would, but without what the runtime prints of it: a failed query's
- * parameter values, and every property of the error beside them.
+ * What a command or a role's pass did not catch, on stderr with exit 1 as an
+ * uncaught throw would, but as a log record shows an error (logError), not as
+ * the runtime prints one: its stack and its code, then the text and code of
+ * each error under it, and no other property. A database's own error under
+ * it gives its code alone: its text may quote a value of the statement.
  */
 export function reportUncaught(error: unknown): void {
-  const text = error instanceof Error ? (error.stack ?? error.message) : error;
-  console.error(withheldParams(String(text)));
   process.exitCode = 1;
+  if (!(error instanceof Error)) {
+    console.error(sanitizeText(String(error)));
+    return;
+  }
+  // Each line once: a failed query's code is also its driver error's.
+  const lines = new Set<string>();
+  const seen = new Set<Error>();
+  const add = (e: unknown) => {
+    if (!(e instanceof Error) || seen.has(e)) return;
+    seen.add(e);
+    const { stack, kind, message, code } = logError(e, true);
+    if (e === error) lines.add(stack ?? message);
+    else if (!("severity" in e)) lines.add(`caused by ${kind}: ${message}`);
+    if (code !== undefined) lines.add(`code: ${code}`);
+    if (e instanceof AggregateError) e.errors.forEach(add);
+    add(e.cause);
+  };
+  add(error);
+  console.error([...lines].join("\n"));
 }
 
 /** Runs a command's entry point; what it throws is reportUncaught's. */

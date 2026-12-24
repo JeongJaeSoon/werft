@@ -3,10 +3,13 @@ export const auditLogKo = {
   "auditLog.nav": "감사 기록",
   "auditLog.title": "감사 기록",
   "auditLog.description":
-    "이 워크스페이스에서 누가 무엇을 하려 했고 어떻게 판정되었는지, 어떤 명령이 실행되었는지 보여 줍니다. 이 화면을 열고 내보낸 일도 기록에 남습니다.",
+    "이 워크스페이스에서 누가 무엇을 하려 했고 어떻게 판정되었는지, 어떤 명령이 실행되었는지 보여 줍니다. 감사 보기와 이 화면을 열고 내보낸 일도 기록에 남습니다.",
   "auditLog.denied": "기록을 볼 권한이 없어 보존 기간만 보입니다.",
   "auditLog.retention":
-    "보존 기간 안의 기록만 보입니다. 지금은 {start}부터입니다.",
+    "최근 {days}일의 기록이 보입니다. 기록은 지워지지 않습니다.",
+  "auditLog.reason.label": "사유 종류",
+  "auditLog.reason.all": "모든 종류",
+  "auditLog.exportHint": "NDJSON 파일로 받습니다. 남긴 사유도 함께 나갑니다.",
   "auditLog.period.label": "기간",
   "auditLog.period.all": "보존 기간 전체",
   "auditLog.period.day": "지난 24시간",
@@ -28,6 +31,7 @@ export const auditLogKo = {
   "auditLog.column.actor": "누가",
   "auditLog.column.action": "무엇을",
   "auditLog.column.target": "대상",
+  "auditLog.turn": "턴 {turn}의 도구 내용",
   "auditLog.column.server": "MCP 서버",
   "auditLog.column.tool": "도구",
   "auditLog.column.outcome": "결과",
@@ -62,11 +66,15 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.nav": "Audit log",
   "auditLog.title": "Audit log",
   "auditLog.description":
-    "Who tried to do what in this workspace, how it was decided, and which commands ran. Opening and exporting this page is recorded too.",
+    "Who tried to do what in this workspace, how it was decided, and which commands ran. Reads in Audit view, and opening and exporting this page, are recorded too.",
   "auditLog.denied":
     "You do not have permission to see the records, so only their retention setting is shown.",
   "auditLog.retention":
-    "Only records within the retention period are shown: from {start} now.",
+    "Records from the last {days} days are shown. Records are never deleted.",
+  "auditLog.reason.label": "Reason kind",
+  "auditLog.reason.all": "All kinds",
+  "auditLog.exportHint":
+    "Downloads an NDJSON file, with the reasons that were given.",
   "auditLog.period.label": "Period",
   "auditLog.period.all": "Whole retention period",
   "auditLog.period.day": "Last 24 hours",
@@ -88,6 +96,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.column.actor": "Who",
   "auditLog.column.action": "What",
   "auditLog.column.target": "Target",
+  "auditLog.turn": "Tool calls of turn {turn}",
   "auditLog.column.server": "MCP server",
   "auditLog.column.tool": "Tool",
   "auditLog.column.outcome": "Outcome",
@@ -124,11 +133,15 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.nav": "監査ログ",
   "auditLog.title": "監査ログ",
   "auditLog.description":
-    "このワークスペースで誰が何をしようとし、どう判定されたか、どのコマンドが実行されたかを表示します。この画面を開いたことやエクスポートしたことも記録されます。",
+    "このワークスペースで誰が何をしようとし、どう判定されたか、どのコマンドが実行されたかを表示します。監査閲覧と、この画面を開いたことやエクスポートしたことも記録されます。",
   "auditLog.denied":
     "記録を見る権限がないため、保存期間の設定だけを表示しています。",
   "auditLog.retention":
-    "保存期間内の記録だけが表示されます。現在は {start} からです。",
+    "直近{days}日の記録を表示します。記録は削除されません。",
+  "auditLog.reason.label": "理由の種類",
+  "auditLog.reason.all": "すべての種類",
+  "auditLog.exportHint":
+    "NDJSON ファイルをダウンロードします。残された理由も含まれます。",
   "auditLog.period.label": "期間",
   "auditLog.period.all": "保存期間すべて",
   "auditLog.period.day": "過去24時間",
@@ -150,6 +163,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.column.actor": "誰が",
   "auditLog.column.action": "何を",
   "auditLog.column.target": "対象",
+  "auditLog.turn": "ターン {turn} のツール内容",
   "auditLog.column.server": "MCP サーバー",
   "auditLog.column.tool": "ツール",
   "auditLog.column.outcome": "結果",

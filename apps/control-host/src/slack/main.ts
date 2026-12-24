@@ -42,7 +42,6 @@ import {
   createPostgresSecretStore,
   createPostgresSessionControl,
   createPostgresSessionLinkStore,
-  createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
   createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
@@ -492,6 +491,7 @@ export function slackSessionHandler(deps: {
     sessions,
     stops: createSessionStop({
       authorization,
+      fromThread: true,
       stops: createPostgresSessionStops(db),
       interrupts:
         deps.interrupts ??
@@ -573,7 +573,9 @@ function slackSessionServices(deps: {
       appStore: createPostgresSlackAppStore(db, deps.secretKey),
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
       bindings: createPostgresSurfaceBindingStore(db),
-      channels: createPostgresSessionPlaceChannels(db),
+      db,
+      members: channelMembers,
+      logger,
     }),
   });
   return {
@@ -596,7 +598,7 @@ type TaskRequester = Pick<
 > & {
   thread: Pick<
     PendingConversationTask["thread"],
-    "appId" | "teamId" | "channelId" | "threadTs"
+    "appId" | "teamId" | "channelId" | "threadTs" | "messageTs"
   >;
 };
 
@@ -634,7 +636,11 @@ export async function tellSlackRequester(
     const sent = await deps.slack.postEphemeral(token, {
       channelId: task.thread.channelId,
       userId: slackUserId,
-      threadTs: task.thread.threadTs,
+      // Asked in the channel itself: nobody has opened its thread yet.
+      threadTs:
+        task.thread.threadTs === task.thread.messageTs
+          ? ""
+          : task.thread.threadTs,
       ...slackWerftNoticeEphemeral(
         { text: SLACK_NOTICE_MESSAGES[locale][message], locale, ...link },
         task.thread.channelId,
@@ -798,6 +804,7 @@ export function slackRoutineRuns(deps: {
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
     }),
     placeOf: routineRunPlaces({
+      holdOf: store.holdOf,
       agents: createPostgresAgentStore(db),
       identities: createPostgresAgentIdentityStore(db),
       bindings,
@@ -866,6 +873,7 @@ export function slackMentionTurnEndings(deps: {
   now?: () => Date;
   statuses?: MentionTurnStatusStore;
   tasks: Parameters<typeof endMentionTurns>[0]["tasks"];
+  consoleOrigin?: string | null;
 }) {
   const { db } = deps;
   const statuses = deps.statuses ?? createPostgresMentionTurnStatuses(db);
@@ -880,6 +888,7 @@ export function slackMentionTurnEndings(deps: {
     db,
     deps.secretKey,
     deps.now,
+    deps.consoleOrigin,
   );
   const mentionTurns = createMentionConversationTurns({
     calls,
@@ -1069,6 +1078,7 @@ export async function main(
     );
     // Before the outbox: a turn that ended sets its thread back now.
     const mentions = await slackMentionTurnEndings({
+      consoleOrigin,
       db,
       secretKey,
       catalog,

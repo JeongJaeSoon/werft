@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { AUDIT_TOOL_CALLS_MAX_CHARS } from "@werft-ai/contracts";
 import type { Caller } from "../access-control/policy.ts";
 import { sessionReads } from "./session-reads.ts";
 
@@ -27,12 +28,12 @@ const deletedTurn = {
 };
 
 const LINK_ITEMS = [
-  turn("slack", LINK),
+  turn("slack", LINK, "a"),
   // A platform rerun of a Slack input: no link.
-  turn("slack", null),
-  turn("web", null),
+  turn("slack", null, "b"),
+  turn("web", null, "c"),
   // A link alone marks Slack words too.
-  turn("web", LINK),
+  turn("web", LINK, "d"),
 ];
 const FORK = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2f";
 
@@ -49,17 +50,32 @@ function auditRead(
       },
       reader: {
         listTurns: async () => ({ items, next_cursor: null }),
-        auditDeletedTexts: async (
+        auditStoredTexts: async (
           _owner: string,
           _session: string,
           ids: string[],
         ) =>
           new Map(
-            ids.map((id) => [
-              id,
-              { message: "deleted in Slack", terminal_reason: "because" },
-            ]),
+            ids.map((id) => {
+              const read = items.find((item) => item.turn_id === id);
+              return [
+                id,
+                read?.source_deleted_at
+                  ? {
+                      message: "deleted in Slack",
+                      terminal_reason: "because",
+                      answer: "answer",
+                    }
+                  : {
+                      message: read?.message,
+                      terminal_reason: null,
+                      answer: "answer",
+                    },
+              ];
+            }),
           ),
+        auditToolCalls: async () =>
+          new Map([["a", [{ name: "Bash", count: 2 }]]]),
         auditAnsweredInSlack: async () => new Map(answered),
         auditHiddenTitles: async (_owner: string, ids: string[]) => {
           asked.push(ids);
@@ -135,6 +151,81 @@ test("an audit read shows what Slack deleted, unless the setting hides it", asyn
   });
 });
 
+test("the agent's answer stays while Slack instructions are hidden", async () => {
+  const answer = await auditRead(new Set([SESSION]), [
+    ...LINK_ITEMS,
+    deletedTurn,
+  ]).read;
+  expect(
+    answer.turns.items.map((item) => [item.message_hidden, item.answer]),
+  ).toEqual([
+    [true, "answer"],
+    [true, "answer"],
+    [false, "answer"],
+    [true, "answer"],
+    [true, "answer"],
+  ]);
+});
+
+test("an audit read names each turn's tools and how often they ran", async () => {
+  const answer = await auditRead(null).read;
+  expect(answer.turns.items.map((item) => item.tools)).toEqual([
+    [{ name: "Bash", count: 2 }],
+    [],
+    [],
+    [],
+  ]);
+});
+
+test("a refused audit read reaches no answer and no tool call", async () => {
+  // A reader with no methods: any read would fail with another error.
+  const reads = sessionReads(
+    {
+      authorization: {
+        authorize: async () => ({
+          outcome: "deny",
+          reason_code: "justification_required",
+        }),
+      },
+      reader: {},
+    } as never,
+    {} as never,
+  );
+  const caller = { ownerId: "w", subject: {} } as never as Caller;
+  await expect(
+    reads.auditRead(caller, SESSION, { limit: 50 }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+test("a later page of an audit read is judged and recorded again", async () => {
+  const judged: string[] = [];
+  let outcome = "deny";
+  // A reader with no methods: a read past the refusal would fail otherwise.
+  const reads = sessionReads(
+    {
+      authorization: {
+        authorize: async () => {
+          judged.push(outcome);
+          return { outcome, reason_code: "justification_required" };
+        },
+      },
+      reader: {},
+    } as never,
+    {
+      detailOf: async () => {
+        throw new Error("read");
+      },
+    } as never,
+  );
+  const caller = { ownerId: "w", subject: {} } as never as Caller;
+  const later = () =>
+    reads.auditRead(caller, SESSION, { cursor: "next", limit: 50 });
+  await expect(later()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  outcome = "allow";
+  await expect(later()).rejects.toThrow("read");
+  expect(judged).toEqual(["deny", "allow"]);
+});
+
 test("where answers were typed decides over the turn's channel", async () => {
   const { read } = auditRead(
     new Set(),
@@ -160,4 +251,110 @@ test("with the setting off an audit read of a session shows it all", async () =>
   ]);
   expect(answer.title_hidden).toBe(false);
   expect(answer.session.title).toBe("from slack");
+});
+
+const frame = (
+  event: "tool_use" | "tool_result",
+  data: unknown,
+  deleted = false,
+) => ({
+  id: `${event}-${JSON.stringify(data).length}`,
+  event,
+  data: {
+    data,
+    ...(deleted && { source_deleted_at: "2026-12-07T05:00:00.000Z" }),
+  },
+});
+const call = (id: string, input: unknown, deleted = false) =>
+  frame(
+    "tool_use",
+    { type: "assistant", tool_call: { id, name: "Bash", input } },
+    deleted,
+  );
+const result = (id: string, text: string, deleted = false) =>
+  frame(
+    "tool_result",
+    { tool_result: { tool_call_id: id, is_error: false, text } },
+    deleted,
+  );
+
+function toolRead(frames: unknown[], outcome = "allow") {
+  const asked: unknown[] = [];
+  const reads = sessionReads(
+    {
+      authorization: {
+        authorize: async (request: { resource: unknown }) => {
+          asked.push(request.resource);
+          return { outcome, reason_code: "role" };
+        },
+      },
+      reader: {
+        readEvents: async () => ({ items: frames, more: false }),
+      },
+    } as never,
+    {} as never,
+  );
+  const caller = { ownerId: "w", subject: {} } as never as Caller;
+  return {
+    asked,
+    read: (turnId = "3") =>
+      reads.auditReadToolCalls(caller, SESSION, turnId, {
+        justification: "incident",
+      }),
+  };
+}
+
+test("a tool call read pairs each call with its result and records the turn", async () => {
+  const { asked, read } = toolRead([
+    call("a", { command: "ls" }),
+    result("a", "file.txt"),
+    call("b", {}),
+  ]);
+  expect(await read()).toEqual({
+    calls: [
+      {
+        tool_call_id: "a",
+        name: "Bash",
+        input: { command: "ls" },
+        result: { is_error: false, text: "file.txt" },
+      },
+      { tool_call_id: "b", name: "Bash", input: {}, result: null },
+    ],
+    withheld: false,
+    truncated: false,
+  });
+  expect(asked).toMatchObject([{ kind: "session", id: SESSION, turn_id: 3 }]);
+});
+
+test("a turn whose Slack instruction was deleted gives its calls by name alone", async () => {
+  const { read } = toolRead([
+    call("a", { command: "cat secret" }, true),
+    result("a", "the words", true),
+  ]);
+  expect(await read()).toEqual({
+    calls: [{ tool_call_id: "a", name: "Bash", result: null }],
+    withheld: true,
+    truncated: false,
+  });
+});
+
+test("a tool call read stops once inputs and results pass the size of one answer", async () => {
+  const { read } = toolRead([
+    call("a", {}),
+    result("a", "x".repeat(AUDIT_TOOL_CALLS_MAX_CHARS)),
+    call("b", {}),
+  ]);
+  const answer = await read();
+  expect(answer.truncated).toBe(true);
+  expect(answer.calls.map((one) => one.tool_call_id)).toEqual(["a"]);
+});
+
+test("a tool call read refused, or naming no turn, reads no event", async () => {
+  const refused = toolRead([], "deny");
+  await expect(refused.read()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const { asked, read } = toolRead([call("a", {})]);
+  for (const turnId of ["x", "0", "2147483648"]) {
+    await expect(read(turnId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+  expect(asked).toEqual([]);
 });

@@ -59,21 +59,65 @@ export const emailSchema = z.email().max(254);
 export const DISPLAY_NAME_MAX = 64;
 /** What a stored name reads as; a name written before the trim rule stays readable. */
 export const displayNameSchema = z.string().min(1).max(DISPLAY_NAME_MAX);
-/** A name a client sends: the ends trimmed, whitespace alone refused. */
+const NAME_BREAKS = /[\p{Cc}\p{Zl}\p{Zp}]+/gu;
+// The two joiners stay: emoji and several scripts are written with them.
+const NAME_HIDDEN = /(?![\u200C\u200D])[\p{Cf}\p{Cs}]/gu;
+const NAME_VISIBLE = /[^\p{Default_Ignorable_Code_Point}\p{White_Space}]/u;
+/**
+ * Whether a name reads as it is stored: no control character, line break or
+ * character that reorders or hides text, so it cannot pass for another
+ * person's name or add a line of its own where it is shown.
+ */
+export const isPlainDisplayName = (name: string): boolean =>
+  name.search(NAME_BREAKS) < 0 &&
+  name.search(NAME_HIDDEN) < 0 &&
+  NAME_VISIBLE.test(name);
+/**
+ * A name a client sends: the ends trimmed, then refused unless
+ * `isPlainDisplayName` holds.
+ */
 export const displayNameInputSchema = z
   .string()
   .trim()
   .min(1)
-  .max(DISPLAY_NAME_MAX);
+  .max(DISPLAY_NAME_MAX)
+  .refine(isPlainDisplayName, "must be visible text on one line");
 /**
- * A name derived from a provider's claim or an email address: trimmed and
- * cut to `DISPLAY_NAME_MAX` without splitting a surrogate pair. Empty when
- * nothing but whitespace was given.
+ * A name derived from a provider's claim or an email address, made to fit
+ * what `displayNameInputSchema` takes: hidden characters dropped, line breaks
+ * and control characters turned into spaces, trimmed, and cut to
+ * `DISPLAY_NAME_MAX` without splitting a surrogate pair. Empty when nothing
+ * visible is left.
  */
 export function clampDisplayName(name: string): string {
-  const cut = name.trim().slice(0, DISPLAY_NAME_MAX);
-  return (/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut).trimEnd();
+  const cut = name
+    .replace(NAME_BREAKS, " ")
+    .replace(NAME_HIDDEN, "")
+    .trim()
+    .slice(0, DISPLAY_NAME_MAX);
+  const whole = /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
+  return NAME_VISIBLE.test(whole) ? whole.trimEnd() : "";
 }
+
+export const PHOTO_CONTENT_TYPE_VALUES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+export type PhotoContentType = (typeof PHOTO_CONTENT_TYPE_VALUES)[number];
+/** Where a person's photo is read, on every row that names one. */
+export const photoUrlSchema = z.string().exactOptional().meta({
+  description:
+    "The path of the person's photo, `GET /v1/members/{user_id}/photo`. It changes when the photo does. Absent when they have none, and from an API older than this field.",
+});
+export const memberPhotoQuerySchema = z
+  .object({
+    v: z.string().max(64).optional().meta({
+      description:
+        "The photo's version, as `photo_url` carries it. It only keeps a browser from showing an older photo; the answer is always the current one.",
+    }),
+  })
+  .strict();
 
 /** Emails are compared lower-cased; store what this returns. */
 export function normalizeEmail(email: string): string {
@@ -135,8 +179,8 @@ const workspaceSettingsFields = (
    */
   audit_slack_text_hidden: z.boolean().default(false),
   /**
-   * Whether a Slack guest may call an agent at all. On, a guest still has
-   * to link their Slack account like anyone else.
+   * Whether a Slack guest may call an agent at all. Reads as off, whatever
+   * is stored, while this version keeps guest use closed.
    */
   slack_guest_enabled: z.boolean().default(false),
   /**
@@ -397,6 +441,7 @@ export const memberRowSchema = memberViewSchema
       description:
         "Whether the member is the workspace's primary owner: an admin, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
     }),
+    photo_url: photoUrlSchema,
     actions: memberActionsSchema,
     administered_agents: z.array(administeredAgentSchema).meta({
       description:
@@ -481,8 +526,8 @@ export const createInviteResponseSchema = z
   .object({
     invite_id: inviteIdSchema,
     invite_token: z.string().min(32).max(256),
-    /** The console path that accepts the invite; it carries the token. */
-    accept_path: z.string().startsWith("/invite/").max(512),
+    /** The console path that accepts the invite; its fragment is the token. */
+    accept_path: z.string().startsWith("/invite#token=").max(512),
     /** `accept_path` on CONSOLE_ORIGIN; null when that is unset. */
     accept_url: z.string().url().max(2048).nullable(),
     expires_at: timestampSchema,

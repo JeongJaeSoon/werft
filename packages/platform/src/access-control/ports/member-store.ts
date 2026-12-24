@@ -1,6 +1,5 @@
-import type { SessionStatus } from "@werft-ai/contracts";
+import type { AdmissionState, SessionStatus } from "@werft-ai/contracts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
-import type { Principal } from "../index.ts";
 import { refusals, type UnrecordedAllow } from "./decision-log.ts";
 import type { ActingManager, MemberRecord } from "./identity-store.ts";
 
@@ -53,13 +52,16 @@ export const accessRefusal = refusals<SetAccessResult["outcome"]>({
   primary_owner: "primary_owner",
 });
 
-export type TakeoverRecord = {
+export type FrozenSessionRecord = {
   sessionId: string;
   agentId: string | null;
   departedUserId: string;
   status: SessionStatus;
+  admissionState: AdmissionState;
+  revision: number;
   createdAt: Date;
-  takeoverRequiredAt: Date;
+  frozenAt: Date;
+  openPullRequests: { number: number; url: string }[];
 };
 
 export type DepartedRequesterSession = {
@@ -69,18 +71,12 @@ export type DepartedRequesterSession = {
   departedDisplayName: string;
 };
 
-export type TakeOverResult =
-  | { outcome: "taken_over"; receiptId: string }
-  | { outcome: "not_found" }
-  | { outcome: "not_awaiting" }
-  | { outcome: "actor_inactive" };
-
 export interface MemberStore {
   /**
    * Disabling, in one transaction with its receipt: the membership (or the
    * account) disabled, every web session of the user revoked, their personal
    * keys and linked accounts revoked, the turns they asked for stopped, and
-   * their open private sessions frozen (marked as awaiting takeover). Enabling
+   * their open private sessions frozen (with a freeze mark). Enabling
    * restores no key or stopped turn; it only releases the sessions still
    * waiting for them. The actor is re-checked as
    * a member manager under the same locks. `decision` is kept in that
@@ -95,12 +91,11 @@ export interface MemberStore {
     reason: string | null;
     receiptId: string;
   }): Promise<SetAccessResult>;
-  /** `total` counts every session the filter keeps, past `limit`. */
-  listAwaitingTakeover(
+  /** Longest frozen first; `total` counts them all, past `limit`. */
+  listFrozenSessions(
     workspaceId: string,
     limit: number,
-    filter?: { agentId?: string; sessionId?: string },
-  ): Promise<{ items: TakeoverRecord[]; total: number }>;
+  ): Promise<{ items: FrozenSessionRecord[]; total: number }>;
   /**
    * The agent's open sessions `viewer` may see whose requester is no longer a
    * live member, newest first; null when the workspace has no such agent.
@@ -112,12 +107,4 @@ export interface MemberStore {
     viewer: SessionViewer;
     limit: number;
   }): Promise<{ items: DepartedRequesterSession[]; total: number } | null>;
-  takeOver(input: {
-    principal: Principal;
-    workspaceId: string;
-    sessionId: string;
-    newRequesterId: string;
-    /** Kept on the receipt when the taker gave one. */
-    justification?: string | null;
-  }): Promise<TakeOverResult>;
 }

@@ -17,6 +17,7 @@ import { linkedAccounts, slackInstallations, workspaces } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { findLiveRole } from "./identity-reader.ts";
 import { actorStillMember } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 const columns = {
   id: linkedAccounts.id,
@@ -233,6 +234,7 @@ async function unlink(
       recordOf(revoked),
     );
     await insertPrincipalReceipt(tx, input.principal, audit.values);
+    await notifyPermissionChange(tx, input.workspaceId);
     return { outcome: "unlinked", receiptId: audit.receiptId };
   });
 }

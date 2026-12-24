@@ -154,6 +154,19 @@ export function createMemoryConversationRuntimeTokenStore(
       rows.delete(key);
       return { outcome: "removed", token: { ...row } };
     },
+    async forgetSilent(before) {
+      const held = await options.queue?.heldByToken();
+      const gone = [...rows].filter(
+        ([, row]) =>
+          row.enrolledVia === "kubernetes" &&
+          row.revokeReason !== "operator" &&
+          row.revokeReason !== "misuse" &&
+          (row.reportedAt ?? row.createdAt) < before &&
+          (held?.get(row.id) ?? 0) === 0,
+      );
+      for (const [key] of gone) rows.delete(key);
+      return gone.map(([, row]) => ({ ...row }));
+    },
     async list() {
       return [...rows.values()]
         .map((row) => ({ ...row }))

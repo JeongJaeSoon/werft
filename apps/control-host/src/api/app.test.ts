@@ -103,6 +103,14 @@ test("serves the API reference with same-origin test requests and no authenticat
   expect(body).toContain(
     `<link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,${Buffer.from(icon).toString("base64")}">`,
   );
+  expect(body.match(/rel="icon"/g)).toHaveLength(1);
+  // The link preview names the published site, never the server that answers.
+  const preview =
+    "https://jeongjaesoon.github.io/werft/werft-banner-1200x400.jpg";
+  expect(body.match(/content="https?:[^"]*"/g)).toEqual([
+    `content="${preview}"`,
+    `content="${preview}"`,
+  ]);
 
   const scalar = await app.request("/docs/scalar.js");
   expect(scalar.status).toBe(200);
@@ -1034,6 +1042,8 @@ describe("web console (WEB_DIST_DIR)", () => {
         expect(csp).toContain("script-src 'self'");
         expect(csp).toContain("frame-ancestors 'none'");
         expect(csp).not.toContain("unsafe-inline");
+        // A member's photo comes from this origin too, never from Google's.
+        expect(csp).toContain("img-src 'self' data:;");
         // The GitHub App manifest is a form POST to github.com, and only there.
         expect(csp).toContain("form-action 'self' https://github.com;");
       }

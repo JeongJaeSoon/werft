@@ -124,8 +124,11 @@ type Thread = {
     told?: number | null;
   } | null;
   requester?: "member" | "guest" | "external";
-  /** The kinds of the channel's members as the cache has them. */
-  members?: ("member" | "guest" | "external")[];
+  /**
+   * The kinds of the channel's members as the cache has them, one member by
+   * default; null is a person of no known kind, and [] a voided list.
+   */
+  members?: ("member" | "guest" | "external" | null)[];
   muted?: true;
 };
 
@@ -186,6 +189,16 @@ const PLACES: Record<string, Thread & { withheld: boolean }> = {
     members: ["member", "guest"],
     withheld: true,
   },
+  "a channel whose member list was just voided": {
+    ...REFUSED,
+    members: [],
+    withheld: true,
+  },
+  "a channel with a person of no known kind": {
+    ...REFUSED,
+    members: ["member", null],
+    withheld: true,
+  },
 };
 
 let client: PGlite;
@@ -226,7 +239,7 @@ beforeAll(async () => {
     });
     thread += 1;
     const ts = `900.${String(thread).padStart(6, "0")}`;
-    const channel = `C0D1${thread}`;
+    const channel = `${scene.binding?.kind === "dm" ? "D" : "C"}0D1${thread}`;
     const bindingId = randomUUID();
     const binding =
       scene.binding === undefined
@@ -246,9 +259,11 @@ beforeAll(async () => {
           ${told === null ? null : sql`now() - ${`${told} days`}::interval`},
           ${binding.kind === null ? "pending_approval" : "ready"})`);
     }
-    if (scene.members !== undefined) {
-      const ids = scene.members.map((_, i) => `U${thread}X${i}`);
-      for (const [i, kind] of scene.members.entries()) {
+    {
+      const members = scene.members ?? ["member"];
+      const ids = members.map((_, i) => `U${thread}X${i}`);
+      for (const [i, kind] of members.entries()) {
+        if (kind === null) continue;
         await db.execute(sql`
           INSERT INTO slack_people_kinds (installation_id, slack_user_id,
             kind, seen_at)

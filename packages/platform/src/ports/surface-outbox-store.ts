@@ -15,6 +15,7 @@ import type {
   TaskProposalId,
   TaskProposalState,
   UserLocale,
+  WaitId,
 } from "@werft-ai/contracts";
 import type { PushRequestDisplay } from "../action/ports/push-requests.ts";
 import type { StoredSourceSet } from "../conversations/index.ts";
@@ -256,9 +257,13 @@ export const SURFACE_PROGRESS_EDIT_INTERVAL_MS = 10_000;
  * What each progress edit an install begins adds to the wait before its next
  * one, from every replica, so its edits average one per this long; edits
  * begun side by side are paid for after. Slack takes about 50 chat.update a
- * minute per app and workspace (Tier 3).
+ * minute per app and workspace (Tier 3). It is the ceiling, not the pace: an
+ * edit held back by it is taken by a later pass, once woken or on the pass
+ * loop's interval.
  */
 export const SURFACE_PROGRESS_EDIT_SPACING_MS = 1_300;
+/** The longest a surface is taken to sit on a card edit before applying it. */
+export const SURFACE_CARD_SETTLE_WINDOW_MS = 5 * 60_000;
 /** A progress update a newer one overtook before it went: never sent. */
 export const SURFACE_PROGRESS_SUPERSEDED_CODE = "superseded";
 /**
@@ -333,6 +338,11 @@ export type SurfaceRoutineProposalCard = {
  */
 export type SurfaceOutboxBody = {
   text: string;
+  /**
+   * The last lines of `text`, Werft's own, kept whole where a long `text` is
+   * cut. `text` still holds them: a sender that reads no `tail` sends it all.
+   */
+  tail?: string;
   link_url?: string;
   locale?: UserLocale;
   mention_user_ids?: string[];
@@ -364,6 +374,8 @@ export type SurfaceOutboxBody = {
    * thread when Slack will not show it to them alone.
    */
   thread_if_refused?: true;
+  /** On a `notice`: its ephemeral goes to the channel, not under the thread. */
+  alone_in_channel?: true;
   /** On a `progress` row: the post it names is deleted, not edited. */
   remove_post?: true;
   /** On a `task_proposal` or `look_around_proposal`: the proposal its [Start] names. */
@@ -401,6 +413,8 @@ export type SurfaceOutboxBody = {
   routine_id?: string;
   /** On a `listen_change`: the binding its [Undo] names. */
   binding_id?: string;
+  /** On the `failure_notice` line of a wait just armed: the wait its [Turn off] names. */
+  wait_id?: WaitId;
   /**
    * On an `agent_admin_dm` that a repository file turned Docker on: the agent
    * its [Block] names and its link opens.
@@ -577,6 +591,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
   state: "completed" | "failed";
   /** The Slack account linked to whoever asked for the turn, if any. */
   requesterSlackUserId: string | null;
+  /**
+   * A wait woke the turn and it armed none after it: its reply is the result
+   * the person who asked waited for, and calls them.
+   */
+  endsWait?: boolean;
   /** Why a failed turn ended (`no_capacity`); null or absent when unsaid. */
   terminalReason?: string | null;
   /** The session is paused: a resume that found no room went back to it. */
@@ -593,6 +612,12 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * going. Null or absent for any other turn.
    */
   cutTurnRetry?: "again" | "gave_up" | null;
+  /**
+   * The routine a cut-off turn ran for, when it is not known to be a
+   * member's: its notice says so to whoever may go on from it. `name` is as
+   * a person wrote it, null when the routine is not found.
+   */
+  outsideRoutine?: { name: string | null; by: "guest" | "unconfirmed" };
   /**
    * A failed turn a budget account refused (recordBudgetAccountRefusal):
    * its notice says so in place of "try again". `first`: the session's first
@@ -617,7 +642,7 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     zero?: true;
   } | null;
   /**
-   * What the person who asked is to the agent, read when `budgetRefusal.zero`;
+   * What the person who asked is to the agent, read when `budgetRefusal`;
    * null for a guest, for someone who left, and in a channel shared with
    * another organization.
    */
@@ -638,7 +663,8 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * asked for it: `shared_channel`, its place is shared with another organization;
    * `requester`, a Slack guest or a person of another organization asked
    * for it; `unconfirmed`, Slack could not tell either; `earlier_requester`,
-   * such a person asked for another turn of the same work. Null or absent
+   * such a person asked for another turn of the same work; `agent_turn`, the
+   * same, where the agent carried on by itself. Null or absent
    * when none of its exchanges was refused so.
    */
   workspaceToolsSkipped?:
@@ -646,7 +672,13 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     | "requester"
     | "unconfirmed"
     | "earlier_requester"
+    | "agent_turn"
     | null;
+  /**
+   * A GitHub tool was refused in the turn because a guest, or someone who
+   * could not be confirmed, took part in its work; said under its answer.
+   */
+  githubRefused?: true | null;
   /**
    * The addresses off the lists that the egress refused in the turn, in any
    * of its attempts, each once, by first refusal; absent or null when none
@@ -879,6 +911,8 @@ export type SurfacePromptCard = {
   display: PendingRequestDisplay | ({ kind: "push" } & PushRequestDisplay);
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
+  /** More than its person sees the session. */
+  sessionShared?: boolean;
 };
 
 export type SurfaceOutboxSettle =
@@ -1171,6 +1205,8 @@ export interface SurfaceOutboxStore {
   /** Absent in stores without the card settle columns. */
   cards?: SurfaceCardSettleStore;
   /**
+   * `duplicate`: a row with its key is there, or the conversation turn it is
+   * of was deleted; nothing is written.
    * `link_closed`: the entry's link is closed, and the entry is not the
    * notice that one of that link's own rows went uncertain.
    * `whileHome`: insert only while that binding is the agent's live home

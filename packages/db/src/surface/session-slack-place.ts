@@ -2,15 +2,30 @@ import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { conversationChannelOf } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { sessionLinks, surfaceBindings } from "../schema.ts";
-import { turnAskedByOutsider, turnNoteColumns } from "../sessions/index.ts";
+import {
+  routineRuns,
+  routines,
+  sessionLinks,
+  surfaceBindings,
+  turns,
+} from "../schema.ts";
+import {
+  turnAskedByOutsider,
+  turnNoteColumns,
+  turnsJoined,
+} from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { turnEndsWait, wokenTurnAsker } from "../waits/index.ts";
+import {
+  channelReadByMembersNow,
+  channelReadByMembersOnly,
+} from "./slack-channel-left.ts";
 import { agentAccountOn } from "./surface-binding-record.ts";
 
 // Whether someone outside the company may read the outer statement's
 // `session_links` thread answering its `turns` row: a guest or a person of
-// another organization asked, or its channel is shared, of unknown kind or
-// sharing, or has a member the cache already names as one. No Slack read: a
-// guest the cache does not know yet goes unseen.
+// another organization asked, or its channel is of unknown kind, or not every
+// reader of it is known to be a member. No Slack read.
 const readOutside = sql`(
   coalesce(${turnAskedByOutsider}, false)
   OR NOT EXISTS (
@@ -20,24 +35,43 @@ const readOutside = sql`(
         OR (sb.surface_kind IS NOT NULL
           AND NOT sb.external_shared
           AND sb.external_shared_at IS NOT NULL)))
-  OR EXISTS (
-    SELECT 1 FROM slack_channel_member_cache mc
-    JOIN slack_people_kinds pk
-      ON pk.installation_id = mc.installation_id
-      AND pk.slack_user_id = ANY(mc.member_ids)
-    WHERE mc.installation_id = ${sessionLinks.installationId}
-      AND mc.channel_id = ${sessionLinks.channelId}
-      AND pk.kind IN ('guest', 'external'))
+  OR NOT ${channelReadByMembersOnly(
+    sql`${sessionLinks.installationId}`,
+    sql`${sessionLinks.channelId}`,
+  )}
 )`;
+
+/** Whether a person's name may be said in link `linkId`'s thread. */
+export async function companyOnlyThread(
+  tx: Database,
+  linkId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({
+      only: sql<boolean | null>`bool_and(NOT ${readOutside})`,
+    })
+    .from(sessionLinks)
+    .innerJoin(turns, eq(turns.sessionId, sessionLinks.sessionId))
+    .where(eq(sessionLinks.id, linkId));
+  return row?.only === true;
+}
 
 /**
  * `turnNoteColumns` of a Slack thread: `egressWithheld` when the refused
- * addresses are not to be named there.
+ * addresses are not to be named there, `endsWait` when the turn is the
+ * result of a wait.
  */
 export const slackTurnNoteColumns = {
+  endsWait: turnEndsWait,
   ...turnNoteColumns,
   egressWithheld: sql<true | null>`CASE WHEN ${readOutside} THEN true END`,
 };
+
+/**
+ * Whom a turn's reply calls: who sent it, or whose wait woke it, or else who
+ * opened the thread.
+ */
+export const turnRequesterId = sql`coalesce(${turnsJoined().actorId}, ${wokenTurnAsker}, ${sessionLinks.createdBy})`;
 
 /**
  * Where a session's answers land in Slack, as its channels' bindings last
@@ -57,11 +91,12 @@ export type SessionSlackPlace =
 export type SessionSlackChannel = {
   workspaceId: string;
   agentId: string;
+  installationId: string | null;
+  teamId: string | null;
   channelId: string | null;
   surfaceKind: string | null;
   externalShared: boolean;
   externalSharedAt: Date | null;
-  installationId: string | null;
   /** The channel's switch: `paused` is on, and stopped for a guest. */
   agentAccount: "on" | "off" | "paused";
 };
@@ -86,16 +121,39 @@ const placeOf = (
 const sharing = {
   workspaceId: surfaceBindings.workspaceId,
   agentId: surfaceBindings.agentId,
+  installationId: surfaceBindings.installationId,
+  teamId: sql<string | null>`(SELECT i.team_id FROM slack_installations i
+    WHERE i.id = ${surfaceBindings.installationId})`,
   channelId: surfaceBindings.externalSurfaceId,
   surfaceKind: surfaceBindings.surfaceKind,
   externalShared: surfaceBindings.externalShared,
   externalSharedAt: surfaceBindings.externalSharedAt,
-  installationId: surfaceBindings.installationId,
   agentAccount: sql<"on" | "off" | "paused">`CASE
     WHEN ${surfaceBindings.revokedAt} IS NOT NULL OR NOT ${agentAccountOn()}
       THEN 'off'
     WHEN ${surfaceBindings.agentAccountGuestPausedAt} IS NOT NULL THEN 'paused'
     ELSE 'on' END`,
+};
+
+/** The live binding of an agent's channel. */
+const bindingOf = async (
+  db: Database,
+  agentId: string,
+  channelId: string,
+): Promise<SessionSlackChannel | undefined> => {
+  const [binding] = await db
+    .select(sharing)
+    .from(surfaceBindings)
+    .where(
+      and(
+        eq(surfaceBindings.agentId, agentId),
+        eq(surfaceBindings.surface, "slack"),
+        eq(surfaceBindings.externalSurfaceId, channelId),
+        isNull(surfaceBindings.revokedAt),
+      ),
+    )
+    .limit(1);
+  return binding;
 };
 
 /**
@@ -129,21 +187,30 @@ export async function sessionSlackChannels(
             ),
           );
   if (input.channelId !== null) {
-    const [parent] = await db
-      .select(sharing)
-      .from(surfaceBindings)
-      .where(
-        and(
-          eq(surfaceBindings.agentId, input.agentId),
-          eq(surfaceBindings.surface, "slack"),
-          eq(surfaceBindings.externalSurfaceId, input.channelId),
-          isNull(surfaceBindings.revokedAt),
-        ),
-      )
-      .limit(1);
-    linked.push(parent);
+    linked.push(await bindingOf(db, input.agentId, input.channelId));
   }
   return linked;
+}
+
+/**
+ * `sessionSlackChannels`, and the channel of the routine whose run the session
+ * is: what a run proposes is posted there, in no thread of the session's.
+ */
+async function answerChannels(
+  db: Database,
+  input: Parameters<typeof sessionSlackChannels>[1],
+): Promise<(SessionSlackChannel | undefined)[]> {
+  const channels = await sessionSlackChannels(db, input);
+  if (input.sessionId === null) return channels;
+  const [routine] = await db
+    .select({ channelId: routines.channelId })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(eq(routineRuns.sessionId, input.sessionId))
+    .limit(1);
+  return routine === undefined
+    ? channels
+    : [...channels, await bindingOf(db, input.agentId, routine.channelId)];
 }
 
 /** The channels' places taken together: the widest audience decides. */
@@ -180,8 +247,8 @@ const channelInput = async <S extends string | null>(
 });
 
 /**
- * The Slack side of a session's place, for the workspace MCP egress, and the
- * channels to ask Slack about again.
+ * The Slack side of a session's place, for the workspace MCP egress and the
+ * agent's memory, and the channels to ask Slack about again.
  */
 export const slackSessionPlaceParticipation = {
   place: async (db: Database, input: PlaceInput): Promise<SessionSlackPlace> =>
@@ -190,7 +257,27 @@ export const slackSessionPlaceParticipation = {
     db: Database,
     input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },
   ): Promise<SessionSlackChannel[]> =>
-    (await sessionSlackChannels(db, await channelInput(db, input))).filter(
+    (await answerChannels(db, await channelInput(db, input))).filter(
       (channel): channel is SessionSlackChannel => channel !== undefined,
     ),
+  async companyOnly(
+    db: Database,
+    input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },
+  ): Promise<boolean> {
+    const channels = await answerChannels(db, await channelInput(db, input));
+    for (const channel of channels) {
+      if (placeOf(channel, Date.now()) !== "internal") return false;
+      if (channel?.surfaceKind === "dm") continue;
+      const [read] = rowsOf<{ only: boolean }>(
+        await db.execute(
+          sql`SELECT ${channelReadByMembersNow(
+            sql`${channel?.installationId}::uuid`,
+            sql`${channel?.channelId}::text`,
+          )} AS only`,
+        ),
+      );
+      if (read?.only !== true) return false;
+    }
+    return true;
+  },
 };

@@ -41,7 +41,7 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useHasPermission, useMe } from "../auth/guard.tsx";
 import {
   CursorListFailure,
   ListPagination,
@@ -57,6 +57,7 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { AuditTabs, CATEGORY } from "./audit-view.tsx";
 import { AuditRetention } from "./workspace-settings.tsx";
 
 /** Rows on one page of the list. */
@@ -83,6 +84,8 @@ export type Filter = {
   readonly agent: string | undefined;
   /** Only from a link: there is no list of actions to pick one from. */
   readonly action: string | undefined;
+  /** The kind of reason an audit read gave. */
+  readonly reason: string | undefined;
 };
 
 const ALL: Filter = {
@@ -92,6 +95,7 @@ const ALL: Filter = {
   actor: undefined,
   agent: undefined,
   action: undefined,
+  reason: undefined,
 };
 
 /** The filters the screen sends; the rest of the query is the server's. */
@@ -101,6 +105,7 @@ type AuditQuery = {
   actor_user_id?: string;
   agent_id?: string;
   action?: string;
+  justification_category?: string;
 };
 
 export function queryOf(filter: Filter): AuditQuery {
@@ -110,6 +115,7 @@ export function queryOf(filter: Filter): AuditQuery {
     ...(filter.actor ? { actor_user_id: filter.actor } : {}),
     ...(filter.agent ? { agent_id: filter.agent } : {}),
     ...(filter.action ? { action: filter.action } : {}),
+    ...(filter.reason ? { justification_category: filter.reason } : {}),
   };
 }
 
@@ -125,6 +131,7 @@ export type AuditLogSearch = {
   readonly actor_user_id?: string;
   readonly agent_id?: string;
   readonly action?: string;
+  readonly justification_category?: string;
 };
 
 /** A value the API would refuse is dropped, so a stale link still opens the list. */
@@ -145,8 +152,14 @@ export function auditLogSearch(
     search.action.length <= 128
       ? search.action
       : undefined;
+  const reason =
+    typeof search.justification_category === "string" &&
+    Object.hasOwn(CATEGORY, search.justification_category)
+      ? search.justification_category
+      : undefined;
   return {
     ...(period ? { period } : {}),
+    ...(reason ? { justification_category: reason } : {}),
     ...(kind ? { kind } : {}),
     ...(actor ? { actor_user_id: actor } : {}),
     ...(agent ? { agent_id: agent } : {}),
@@ -163,6 +176,7 @@ export function filterOf(search: AuditLogSearch, now: number): Filter {
     actor: search.actor_user_id,
     agent: search.agent_id,
     action: search.action,
+    reason: search.justification_category,
   };
 }
 
@@ -275,6 +289,7 @@ export function AuditLogScreen() {
       title={t("auditLog.title")}
       description={t(reads ? "auditLog.description" : "auditLog.denied")}
     >
+      <AuditTabs view={false} />
       {/* Another link opens the list afresh with its own filters. */}
       {reads ? <AuditLog key={JSON.stringify(search)} search={search} /> : null}
       <OutcomeLine outcome={outcome} />
@@ -284,7 +299,7 @@ export function AuditLogScreen() {
 }
 
 function AuditLog({ search }: { search: AuditLogSearch }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { client } = useWerft();
   const [filter, setFilter] = useState<Filter>(() =>
     filterOf(search, Date.now()),
@@ -412,6 +427,18 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
         filter.agent,
       ),
     },
+    {
+      id: "reason",
+      label: t("auditLog.reason.label"),
+      value: filter.reason ?? "all",
+      choices: [
+        { value: "all", label: t("auditLog.reason.all") },
+        ...Object.entries(CATEGORY).map(([value, label]) => ({
+          value,
+          label: t(label),
+        })),
+      ],
+    },
     ...(filter.action
       ? [
           {
@@ -436,6 +463,8 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
       });
     } else if (facet === "agent") {
       pick({ agent: value === "all" ? undefined : value });
+    } else if (facet === "reason") {
+      pick({ reason: value === "all" ? undefined : value });
     } else if (facet === "action") {
       pick({ action: value === "all" ? undefined : value });
     } else {
@@ -443,14 +472,13 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
     }
   };
   const retentionStart = pages.data?.pages[0]?.retention_start;
+  const retentionDays = useMe()?.workspace?.settings.audit_retention_days;
 
   return (
     <div className="flex flex-col gap-4">
       {retentionStart ? (
         <Text variant="meta">
-          {t("auditLog.retention", {
-            start: formatTableDateTime(retentionStart, locale),
-          })}
+          {t("auditLog.retention", { days: String(retentionDays ?? "") })}
         </Text>
       ) : null}
       <ListToolbar
@@ -596,11 +624,11 @@ function Line({
   readonly code?: boolean;
 }) {
   return code ? (
-    <Code className="block min-w-0 truncate" title={text}>
+    <Code className={LINE} title={text}>
       {text}
     </Code>
   ) : (
-    <Text as="span" className="block min-w-0 truncate" title={text}>
+    <Text as="span" className={LINE} title={text}>
       {text}
     </Text>
   );
@@ -613,6 +641,32 @@ export function continuesRequest(
 ): boolean {
   const id = rows[index]?.request_id;
   return index > 0 && id != null && rows[index - 1]?.request_id === id;
+}
+
+/**
+ * What the person gave for the act, whole and as typed. A row from before the
+ * kind and number were asked has the text alone.
+ */
+function Reason({ row }: { readonly row: AuditEvent }) {
+  const { t } = useI18n();
+  if (!row.justification) return null;
+  const category = row.justification_category;
+  const head = [
+    category && Object.hasOwn(CATEGORY, category)
+      ? t(CATEGORY[category as keyof typeof CATEGORY])
+      : category,
+    row.justification_reference,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <Text
+      variant="meta"
+      className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+    >
+      {head ? `${head}\n${row.justification}` : row.justification}
+    </Text>
+  );
 }
 
 function AuditTable({
@@ -727,13 +781,21 @@ function AuditTable({
                       </Text>
                     </div>
                   ) : (
-                    <Line
-                      text={
-                        row.target.id
-                          ? `${row.target.kind} ${short(row.target.id)}`
-                          : row.target.kind
-                      }
-                    />
+                    <div className="min-w-0">
+                      <Line
+                        text={
+                          row.target.id
+                            ? `${row.target.kind} ${short(row.target.id)}`
+                            : row.target.kind
+                        }
+                      />
+                      {row.turn_id === undefined ? null : (
+                        <Text variant="meta">
+                          {t("auditLog.turn", { turn: String(row.turn_id) })}
+                        </Text>
+                      )}
+                      <Reason row={row} />
+                    </div>
                   )}
                 </TableCell>
                 {/* A phone leaves out a cell with nothing to say. */}
@@ -805,7 +867,12 @@ function AuditTable({
 // Time | who | what | target | server | tool | outcome | request, each a
 // share of the width, so the table fills it however short the rows are.
 const SHARES = [1.9, 1.2, 1.3, 1.1, 0.9, 1.2, 1.1, 1];
-const AUDIT_CELL = `${PHONE_LINE} whitespace-normal`;
+// A flex item is as wide as its longest word unless told it may be narrower.
+const AUDIT_CELL = `${PHONE_LINE} whitespace-normal max-md:min-w-0`;
+
+// Cut to one line in a column; a phone card has the room to show all of it.
+const LINE =
+  "block min-w-0 truncate max-md:whitespace-normal max-md:[overflow-wrap:anywhere]";
 
 /** The export's last line, or null when the stream stopped before it. */
 export async function exportEnd(file: Blob): Promise<AuditExportEnd | null> {
@@ -961,6 +1028,7 @@ function ExportButton({
     <Button
       type="button"
       variant="outline"
+      title={t("auditLog.exportHint")}
       aria-disabled={busy || undefined}
       onClick={() => {
         if (!busy) void run();

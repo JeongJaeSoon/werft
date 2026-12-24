@@ -81,7 +81,7 @@ describe("app shell", () => {
     ["현황", "/"],
     ["에이전트 관리", "/agents"],
     ["세션 관리", "/sessions"],
-    ["사용량", "/operations"],
+    ["사용량", "/operations/usage"],
     ["성과", "/achievements"],
     ["구성원·팀", "/members"],
     ["감사 기록", "/audit-log"],
@@ -90,7 +90,7 @@ describe("app shell", () => {
   const MEMBER_ROWS = [
     ["에이전트 관리", "/agents"],
     ["세션 관리", "/sessions"],
-    ["사용량", "/operations"],
+    ["사용량", "/operations/usage"],
     ["성과", "/achievements"],
   ];
   for (const [role, signedInAs, expected] of [
@@ -110,6 +110,29 @@ describe("app shell", () => {
       ]);
     });
   }
+
+  test("an open console drops the admin rows once told its rights changed, with no reload", async () => {
+    let signedInAs = me();
+    let push = (_frame: string) => {};
+    renderAt("/agents", {
+      "GET /v1/auth/me": () => json(200, signedInAs),
+      "GET /v1/console/stream": () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              push = (frame) =>
+                controller.enqueue(new TextEncoder().encode(frame));
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    });
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await waitFor(() => expect(rows(nav)).toEqual(ADMIN_ROWS));
+    signedInAs = memberMe();
+    push("event: resync\ndata: {}\n\n");
+    await waitFor(() => expect(rows(nav)).toEqual(MEMBER_ROWS));
+  });
 
   test("the 현황 row draws the grid icon of the design, not a house", async () => {
     renderAt("/agents", signedIn);
@@ -321,11 +344,11 @@ describe("app shell", () => {
     const user = await setupUser();
     await user.click(
       within(region).getByRole("button", {
-        name: "Owner · 멤버",
+        name: "Owner · 구성원",
       }),
     );
     const menu = screen.getByRole("menu", {
-      name: "Owner · 멤버",
+      name: "Owner · 구성원",
     });
     expect(
       within(menu)
@@ -363,8 +386,8 @@ describe("app shell", () => {
     ["/", "현황"],
     ["/sessions", "세션 관리"],
     ["/agents", "에이전트 관리"],
-    ["/operations", "사용량·한도"],
-    ["/operations/limits", "사용량·한도"],
+    ["/operations", "사용량"],
+    ["/operations/limits", "사용량"],
     ["/achievements", "성과"],
   ] as const) {
     test(`${path} is a sidebar item's own page: ${title} is the first line, with no trail above it`, async () => {
@@ -491,7 +514,7 @@ describe("app shell", () => {
   for (const [path, title] of [
     ["/", "현황"],
     ["/sessions", "세션 관리"],
-    ["/operations/tools", "사용량·한도"],
+    ["/operations/tools", "사용량"],
     ["/account", "내 계정"],
     ["/settings/workspace", "일반"],
     ["/settings/workspace/", "일반"],
@@ -1158,9 +1181,9 @@ describe("my teams in the account menu", () => {
     const { menu } = await openMenu();
     await waitFor(() =>
       expect(items(menu)).toEqual([
-        ["고객지원 팀 · 멤버", `/teams?team=${teams[0]?.id}`],
+        ["고객지원 팀 · 구성원", `/teams?team=${teams[0]?.id}`],
         ["문서 팀 · 리드", `/teams?team=${teams[1]?.id}`],
-        ["플랫폼 팀 · 멤버", `/teams?team=${teams[2]?.id}`],
+        ["플랫폼 팀 · 구성원", `/teams?team=${teams[2]?.id}`],
         ["내 팀 1개 더", "/teams"],
         ["모든 팀 보기", "/teams"],
         ...ACCOUNT_ITEMS,
@@ -1176,7 +1199,7 @@ describe("my teams in the account menu", () => {
     const read = () => api.calls.some((call) => call.path === "/v1/my-teams");
     expect(read()).toBe(false);
     const { menu } = await openMenu();
-    await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 멤버" });
+    await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 구성원" });
     expect(read()).toBe(true);
   });
 
@@ -1204,9 +1227,9 @@ describe("my teams in the account menu", () => {
     const { menu } = await openMenu();
     await waitFor(() =>
       expect(items(menu)).toEqual([
-        ["고객지원 팀 · 멤버", `/teams?team=${teams[0]?.id}`],
+        ["고객지원 팀 · 구성원", `/teams?team=${teams[0]?.id}`],
         ["문서 팀 · 리드", `/teams?team=${teams[1]?.id}`],
-        ["플랫폼 팀 · 멤버", `/teams?team=${teams[2]?.id}`],
+        ["플랫폼 팀 · 구성원", `/teams?team=${teams[2]?.id}`],
         ["모든 팀 보기 · 5", "/teams"],
         ...ACCOUNT_ITEMS,
       ]),
@@ -1230,9 +1253,9 @@ describe("my teams in the account menu", () => {
     const { menu } = await openMenu();
     await waitFor(() =>
       expect(items(menu).map(([text]) => text)).toEqual([
-        "고객지원 팀 · 멤버",
+        "고객지원 팀 · 구성원",
         "문서 팀 · 리드",
-        "플랫폼 팀 · 멤버",
+        "플랫폼 팀 · 구성원",
         "내 팀 1개 더",
         "모든 팀 보기",
         ...ACCOUNT_ITEMS.map(([text]) => text),
@@ -1245,7 +1268,9 @@ describe("my teams in the account menu", () => {
     const { history } = renderAt("/agents", withTeams(teams));
     const { user, menu } = await openMenu();
     await user.click(
-      await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 멤버" }),
+      await within(menu).findByRole("menuitem", {
+        name: "고객지원 팀 · 구성원",
+      }),
     );
     expect(history.location.pathname).toBe("/teams");
     expect(history.location.search).toBe(`?team=${teams[0]?.id}`);

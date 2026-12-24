@@ -31,7 +31,7 @@ const ADMIN_ROWS = [
   ["현황지금 상태와 할 일", "/"],
   ["에이전트 관리설정, 권한, 루틴, Slack, GitHub", "/agents"],
   ["세션 관리모든 세션의 수, 목록은 볼 수 있는 것만", "/sessions"],
-  ["사용량비용, 지금 도는 것, 도구, 에이전트 예산", "/operations"],
+  ["사용량비용, 지금 도는 것, 도구, 에이전트 예산", "/operations/usage"],
   ["성과성과와 그 비용", "/achievements"],
   ["구성원·팀사람, 팀, 초대", "/members"],
   ["감사 기록누가 무엇을 바꿨는지", "/audit-log"],
@@ -64,7 +64,7 @@ describe("More", () => {
       expect(rows(section("관리"))).toEqual(ADMIN_ROWS.slice(1, 5)),
     );
     const account = within(section("내 계정"));
-    expect(account.getAllByText("멤버")).toHaveLength(1);
+    expect(account.getAllByText("구성원")).toHaveLength(1);
     expect(
       account.getByRole("link", { name: /^내 계정/ }).getAttribute("href"),
     ).toBe("/account");

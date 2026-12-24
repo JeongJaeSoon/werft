@@ -8,13 +8,14 @@ import type {
   WebFetchPreflightSettingStore,
   WebSearchSettingStore,
 } from "@werft-ai/platform";
-import { PRIMARY_OWNER_ACTIONS, roleHolds } from "@werft-ai/platform";
+import { guestUse, PRIMARY_OWNER_ACTIONS, roleHolds } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockedRole, lockPrimaryOwner } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 // Holds the actor's membership under a share lock: the same lock offboarding
 // takes, so a manager disabled mid-request cannot still write a setting.
@@ -49,12 +50,16 @@ export async function setJudgeIfUnset(
   return rowsOf<{ judge: unknown }>(result)[0];
 }
 
+/** Whether the guest setting of `w`, an alias of workspaces, was ever written. */
+export const guestsWereOn = sql`w.settings ? 'slack_guest_enabled'`;
+
 export function createPostgresSlackGuestSetting(
   db: Database,
 ): SlackGuestSetting & SlackGuestSettingStore {
   return {
     // Anything but a stored `true` is the default: off.
     async enabled(workspaceId) {
+      if (!guestUse.open) return false;
       const [row] = await db
         .select({
           enabled: sql<boolean>`coalesce(${workspaces.settings} -> 'slack_guest_enabled' = 'true'::jsonb, false)`,
@@ -71,10 +76,11 @@ export function createPostgresSlackGuestSetting(
         const rows = await tx
           .update(workspaces)
           .set({
-            settings: sql`jsonb_set(${workspaces.settings}, '{slack_guest_enabled}', to_jsonb(${enabled}::boolean))`,
+            settings: sql`jsonb_set(${workspaces.settings}, '{slack_guest_enabled}', to_jsonb(${enabled}::boolean), ${enabled}::boolean)`,
           })
           .where(eq(workspaces.id, workspaceId))
           .returning({ id: workspaces.id });
+        if (rows.length > 0) await notifyPermissionChange(tx, workspaceId);
         return rows.length > 0;
       });
     },

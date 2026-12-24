@@ -36,6 +36,7 @@ import { useCan, useHasPermission, useMe } from "../auth/guard.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { AgentTile } from "./agent-avatar.tsx";
 import { EmergencyStopWord, listedAgentState } from "./agent-state.tsx";
+import { useInboxProposals } from "./inbox-proposals.ts";
 import { NewConversation } from "./new-conversation.tsx";
 
 /** An emergency stop holds the agent, whatever else it is. */
@@ -275,24 +276,32 @@ function useDockerNoticeRead() {
   };
 }
 
-/** Every line the inbox lists: the requests the reader can answer and the setup asked of them. */
+/** Every line the inbox lists: the requests the reader can answer, their work that stopped and the setup asked of them. */
 export function useInboxCount() {
   const { client } = useWerft();
   const canRead = useCan("sessions:read");
   const requests = useQuery({
     ...answerablePendingRequestsQuery(client),
-    select: (page) => ({ count: page.items.length, more: page.more }),
+    select: ({ items, stopped_waits = [], more }) => ({
+      count: items.length + stopped_waits.length,
+      more,
+    }),
     enabled: canRead,
   }).data;
   const setup = useSetupRead();
   const docker = useDockerNoticeRead();
-  const known = setup.known && docker.known;
+  const proposals = useInboxProposals();
+  const known = setup.known && docker.known && proposals.known;
   // The list shows no line until the requests are read, so neither does the badge.
   if (requests === undefined) return undefined;
-  const count = requests.count + setup.setups.length + docker.notices.length;
-  // Nor does it say 0 while the setups are unread; a count stops short then.
+  const count =
+    requests.count +
+    proposals.items.length +
+    setup.setups.length +
+    docker.notices.length;
+  // Nor does it say 0 while the rest is unread; a count stops short then.
   if (!known && count === 0) return undefined;
-  return { count, more: requests.more || !known };
+  return { count, more: requests.more || proposals.more || !known };
 }
 
 /** The heading's link to a whole list: "전체 30 ›", named for what it opens. */

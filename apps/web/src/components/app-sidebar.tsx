@@ -18,7 +18,6 @@ import {
   AppNavSwitch,
   AppNavSwitchItem,
   AppNavTitle,
-  Avatar,
   cn,
   MenuItem,
   Text,
@@ -78,7 +77,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
-import { personInitials } from "./agent-avatar.tsx";
+import { MyAvatar } from "./agent-avatar.tsx";
 import { useEgressRequestAttention } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { MenuSearch } from "./menu-search.tsx";
@@ -96,7 +95,7 @@ type NavPath =
   | "/agents/ownerless"
   | "/dm"
   | "/teams"
-  | "/operations"
+  | "/operations/usage"
   | "/achievements"
   | "/achievements/rules"
   | "/members"
@@ -223,7 +222,12 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   admin.push(
     { to: "/agents", label: "nav.agents", icon: Bot },
     { to: "/sessions", label: "nav.sessions", icon: ListIcon },
-    { to: "/operations", label: "nav.operations", icon: Gauge },
+    {
+      to: "/operations/usage",
+      label: "nav.operations",
+      icon: Gauge,
+      match: "/operations",
+    },
     { to: "/achievements", label: "nav.achievements", icon: Trophy },
   );
   // Members, the audit log and settings are the workspace managers'. A
@@ -1160,14 +1164,7 @@ function UserMenu({
           event.preventDefault();
           setOpen(true);
         }}
-        icon={
-          <Avatar
-            tone={2}
-            initials={personInitials(
-              me?.user?.display_name ?? me?.workspace?.name ?? "",
-            )}
-          />
-        }
+        icon={<MyAvatar />}
         end={
           roleLabel ? (
             <span className="text-subtle-foreground">

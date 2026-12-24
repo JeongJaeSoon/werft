@@ -320,7 +320,7 @@ const asPerson = (id: string) => ({
 const agentTurn = () => ({ kind: "agent", id: world.agentId });
 
 describe("a look-around run's turn", () => {
-  test("may call only the tools the server marked read-only, whatever an admin allowed, in its turn and between turns after it; a person's turn after it may call the rest; an admin's block stays the admin's", async () => {
+  test("may call only the tools the server marked read-only, whatever an admin allowed, for as long as its worker lasts; a person's turn on a new worker may call the rest; an admin's block stays the admin's", async () => {
     const listedAt = new Date();
     await db
       .update(workspaceMcpServers)
@@ -381,7 +381,14 @@ describe("a look-around run's turn", () => {
     expect(await state()).toMatchObject(readsOnly);
     await runs(2, agentTurn());
     expect(await state()).toMatchObject(readsOnly);
+    // A person's turn on the worker that stayed, and between turns after it.
     await runs(3, { kind: "user", id: await person() });
+    expect(await state()).toMatchObject({ turnId: "3", ...readsOnly });
+    await turnsEnd();
+    expect(await state()).toMatchObject(readsOnly);
+
+    attemptId = crypto.randomUUID();
+    await runs(4, { kind: "user", id: await person() });
     const persons = {
       tools: ["mcp__tracker__create", "mcp__tracker__list"],
       toolBlocks: { mcp__tracker__delete: "admin" },

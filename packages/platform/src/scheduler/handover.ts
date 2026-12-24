@@ -121,7 +121,8 @@ function warmSeats(warm: number | undefined): number {
 /**
  * Which idle workers are asked to stop their background work and give
  * their slot up. Only once no slot is free, and only for a session a person
- * waits on (`WaitingSession.awaitedByPerson`): the slots already on their way
+ * waits on (`WaitingSession.awaitedByPerson`) or a routine's turn waits in
+ * (`awaitedByRoutine`): the slots already on their way
  * back and the warm seats go to the front of the line first, as
  * `planLaunches` orders it (a warm seat to a person first, with no wait), and
  * each such session still left waiting past `askAfterWaitMs` asks one
@@ -160,7 +161,7 @@ export function seatHandoversWanted<
   const served = new Set<string>(ahead.map((launch) => launch.sessionId));
   const left = facts.waiting.filter(
     (waits) =>
-      waits.awaitedByPerson === true &&
+      (waits.awaitedByPerson === true || waits.awaitedByRoutine === true) &&
       !served.has(waits.sessionId) &&
       !waits.returnedForRoom &&
       waits.waitedMs > facts.askAfterWaitMs,

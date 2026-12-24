@@ -7,6 +7,8 @@ export type InterruptTurnInput = {
   idempotencyKey: string;
   payloadHash: string;
   targetTurnId: string;
+  /** Asked for in the session's thread, which answers there itself. */
+  fromThread?: true;
 };
 
 export type InterruptTurnResult =

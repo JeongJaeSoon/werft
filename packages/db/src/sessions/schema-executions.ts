@@ -399,6 +399,10 @@ export const attempts = pgTable(
     // stays open across turns, so a later turn of the attempt may use it
     // unmarked. Null when none was let out, and on attempts from before it.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
+    // The queued turn this attempt's worker was last asked to leave to a new
+    // one (worker-change.ts): asked again about it, the worker stayed, and is
+    // handed it. Null when none was, and on attempts from before it.
+    stopAskedTurnId: bigint("stop_asked_turn_id", { mode: "number" }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
@@ -729,9 +733,9 @@ export const workerImagePackages = pgTable("worker_image_packages", {
 // worker's own calls, each egress purpose its egress proxy route (`mcp` only
 // for a session whose agent release names a server). `egress_report` carries
 // no credential: the forward proxy reads it to ask what the attempt may reach
-// and to name what it turned away (`egress_denials`), bound to its first asker's
-// address: another revokes it alone. All are issued, extended and revoked
-// together otherwise, and a token only ever works for its own purpose.
+// and to name what it turned away (`egress_denials`), held to the address its
+// worker bound: another is refused. All are issued, extended and revoked
+// together, and a token only ever works for its own purpose.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {

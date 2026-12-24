@@ -143,6 +143,8 @@ export type WorkspaceMcpRefusalRecord = RoutineRefusalRecord<{
   connection_owner?: WorkspaceMcpConnectionOwner;
   connection_auth_kind?: "none" | "oauth" | "bearer";
   reason: WorkspaceMcpRefusalReason;
+  /** The reason is who asked, not the place the session is in. */
+  for_requester?: true;
 }>;
 
 /**

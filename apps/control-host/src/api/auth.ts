@@ -98,7 +98,7 @@ export async function issueSetupToken(
   email: string,
 ): Promise<{ id: string; token: string; expiresAt: Date } | null> {
   const id = randomUUID();
-  const token = randomBytes(32).toString("base64url");
+  const token = `apb_${randomBytes(32).toString("base64url")}`;
   const issued = await store.issueSetupLink({
     id,
     tokenHash: hashWebSessionToken(token),
