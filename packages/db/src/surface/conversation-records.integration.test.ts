@@ -4,6 +4,7 @@ import {
   type ConversationId,
   conversationIdSchema,
   conversationInputIdSchema,
+  conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import {
   createTempDatabase,
@@ -17,11 +18,14 @@ import { createPostgresContextFragmentSource } from "../conversations/context-fr
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
 import { lockSlackSourceMark } from "../conversations/index.ts";
+import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { deletionBucket } from "../testing/deletion-bucket.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { deleteConversationRecords } from "./conversation-records.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -284,6 +288,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
         buffered: 1,
         turns: 0,
         posts: 0,
+        introductions: 0,
         marked: 1,
       },
       sessionsStopped: [holder.sessionId],
@@ -348,6 +353,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
           buffered: 1,
           turns: 0,
           posts: 0,
+          introductions: 0,
           marked: 1,
           by: "operator_cli",
         },
@@ -368,6 +374,7 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
         buffered: 0,
         turns: 0,
         posts: 0,
+        introductions: 0,
         marked: 0,
       },
       sessionsStopped: [],
@@ -554,6 +561,153 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
       ]),
     ).toBe(0);
   }, 30_000);
+
+  describe("and an answer being written", () => {
+    /** A decided turn of the conversation, and its answer as it is enqueued. */
+    async function answer(place: Channel) {
+      const installationId = randomUUID();
+      const appId = randomUUID();
+      const slackApp = `A0${appId.slice(0, 8).toUpperCase()}`;
+      await pool.query(
+        "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, $3, $4)",
+        [installationId, workspaceId, slackApp, TEAM],
+      );
+      // Not the agent's live app: it may have one of those alone.
+      await pool.query(
+        "INSERT INTO slack_apps (id, workspace_id, kind, state, redirect_url, app_id, client_id, agent_id) VALUES ($1, $2, 'agent', 'deleted', 'https://console.example/slack', $3, 'client', $4)",
+        [appId, workspaceId, slackApp, agentId],
+      );
+      const turnId = conversationTurnIdSchema.parse(randomUUID());
+      await pool.query(
+        `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, decision, decision_reason, answer_text, slack_installation_id, ended_at)
+         VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'slack_user', 'U0ASKER', 'reply', 'asked', 'answer', $6, now())`,
+        [
+          turnId,
+          workspaceId,
+          agentId,
+          place.conversationId,
+          place.topicId,
+          installationId,
+        ],
+      );
+      const enqueue = (on: Database) =>
+        createPostgresSlackOutboxStore(on).enqueue({
+          workspaceId,
+          agentId,
+          appId,
+          installationId,
+          kind: "conversation_reply",
+          channelId: place.channelId,
+          threadTs: "1793000000.000001",
+          surfaceUserId: null,
+          sessionId: null,
+          sessionLinkId: null,
+          body: { text: "answer" },
+          dedupeKey: `conversation_reply:${turnId}`,
+          conversationTurnId: turnId,
+        });
+      const left = () =>
+        count(
+          "SELECT count(*) AS n FROM slack_outbox WHERE conversation_turn_id = $1",
+          [turnId],
+        );
+      return { enqueue, left };
+    }
+    /** Until a connection waits on `pid`, or `work` ends without waiting. */
+    async function waitsOn(pid: number, work: Promise<unknown>) {
+      let ended = false;
+      work.then(
+        () => {
+          ended = true;
+        },
+        () => {
+          ended = true;
+        },
+      );
+      while (!ended) {
+        const waiting = await count(
+          "SELECT count(*) AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+          [pid],
+        );
+        if (waiting > 0) return true;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return false;
+    }
+    const connection = async () => {
+      const client = await pool.connect();
+      const { rows } = await client.query("SELECT pg_backend_pid() AS pid");
+      return { client, pid: Number(rows[0].pid) };
+    };
+
+    test("the delete waits for the one under way, and takes its row", async () => {
+      const place = await channel();
+      const { enqueue, left } = await answer(place);
+      const { client, pid } = await connection();
+      const written = Promise.withResolvers<void>();
+      const commit = Promise.withResolvers<void>();
+      const writing = drizzle(client, { schema }).transaction(async (tx) => {
+        const put = await enqueue(tx);
+        written.resolve();
+        await commit.promise;
+        return put;
+      });
+      try {
+        await Promise.race([written.promise, writing]);
+        const deleting = deleteConversationRecords(db, {
+          conversationId: idOf(place.conversationId),
+          by: adminEmail,
+        });
+        expect(await waitsOn(pid, deleting)).toBe(true);
+        commit.resolve();
+        expect(await writing).toBe("enqueued");
+        expect(await deleting).toMatchObject({
+          outcome: "deleted",
+          counts: { turns: 1, posts: 1 },
+        });
+      } finally {
+        commit.resolve();
+        await writing.catch(() => {});
+        client.release();
+      }
+      expect(await left()).toBe(0);
+    }, 30_000);
+
+    test("one that comes during the delete waits for it, and writes no row", async () => {
+      const place = await channel();
+      const { enqueue, left } = await answer(place);
+      const { client, pid } = await connection();
+      const reached = Promise.withResolvers<void>();
+      const commit = Promise.withResolvers<void>();
+      const { store } = deletionBucket();
+      // The record is written last, in the delete's transaction.
+      const deleting = deleteConversationRecords(
+        drizzle(client, { schema }),
+        { conversationId: idOf(place.conversationId), by: adminEmail },
+        {
+          ...store,
+          async write(record) {
+            reached.resolve();
+            await commit.promise;
+            return store.write(record);
+          },
+        },
+      );
+      try {
+        await Promise.race([reached.promise, deleting]);
+        const writing = enqueue(db);
+        expect(await waitsOn(pid, writing)).toBe(true);
+        commit.resolve();
+        expect(await deleting).toMatchObject({ counts: { turns: 1 } });
+        expect(await writing).toBe("duplicate");
+      } finally {
+        commit.resolve();
+        await deleting.catch(() => {});
+        client.release();
+      }
+      expect(await left()).toBe(0);
+    }, 30_000);
+  });
 
   test("a dry run counts and changes nothing", async () => {
     const place = await channel();
