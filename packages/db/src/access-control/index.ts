@@ -53,7 +53,10 @@ export {
 } from "./conversation-visibility.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
-export { heldRequesterKind } from "./linked-slack-accounts.ts";
+export {
+  heldRequesterKind,
+  personalKeyOwner,
+} from "./linked-slack-accounts.ts";
 export {
   lockTeamsForRule,
   teamKeepsAdmin,
@@ -82,7 +85,11 @@ export {
   NO_REQUESTER,
   type Requester,
 } from "./requester-locks.ts";
-export { routineHoldOf, routineRequesterAuth } from "./routine-writer.ts";
+export {
+  routineHoldOf,
+  routineRequesterAuth,
+  unkeptRoutineTurnKind,
+} from "./routine-writer.ts";
 export {
   approverCandidatePages,
   behindPrivateChannel,
@@ -105,7 +112,11 @@ export { lockSessionWriter, type SessionWrite } from "./session-writer.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { userDisplayName } from "./user-names.ts";
 export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
-export { lockManager, setJudgeIfUnset } from "./workspace-settings.ts";
+export {
+  createPostgresSlackGuestSetting,
+  lockManager,
+  setJudgeIfUnset,
+} from "./workspace-settings.ts";
 export {
   recordEgressStopRefusal,
   recordWorkspaceStopRefusal,

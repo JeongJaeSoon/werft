@@ -26,9 +26,13 @@ export async function requesterAuthOf(
   actor: RecordedActor | undefined,
   requester: Requester,
 ): Promise<RequesterAuth | null> {
-  // A routine's run came in on no credential; its kind and id say whose it is.
+  // A routine's run came in on no credential: it keeps whose word it was given.
   if (requester.routineId !== null) {
-    return routineRequesterAuth(db, requester.routineId);
+    return routineRequesterAuth(
+      db,
+      requester.routineId,
+      actor?.routineInstructions,
+    );
   }
   const installationId =
     actor?.principal.kind === "installation" ? actor.principal.id : null;

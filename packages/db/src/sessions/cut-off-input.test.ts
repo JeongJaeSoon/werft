@@ -645,6 +645,29 @@ describe("a cut-off input whose message was edited", () => {
     expect(await continueOf(sessionId, 1)).toBe("accepted");
   });
 
+  test("a message two turns took is judged from the first of them", async () => {
+    const { sessionId, workspaceId } = await cutOffFromPlace();
+    const hours = (ago: number) => new Date(Date.now() - ago * 3_600_000);
+    await db
+      .update(turns)
+      .set({ createdAt: hours(2) })
+      .where(eq(turns.sessionId, sessionId));
+    await send(sessionId, "second input", asker);
+    await db
+      .update(turns)
+      .set({
+        status: "failed",
+        terminalReason: "worker_ownership_lost",
+        sources: { direct: [PLACE], inherited: [] } as never,
+        endedAt: new Date(),
+      })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+    await markEdited(workspaceId, hours(1));
+    expect(await continueOf(sessionId, 2)).toBe("source_edited");
+    await sourceOfFirstTurn(sessionId, { ...PLACE, ts: "1700000000.999999" });
+    expect(await continueOf(sessionId, 2)).toBe("accepted");
+  });
+
   test("[Continue] is refused, and with no edit it is not", async () => {
     const { sessionId, workspaceId } = await cutOffFromPlace();
     await markEdited(workspaceId);

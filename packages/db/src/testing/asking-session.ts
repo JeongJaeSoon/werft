@@ -1,19 +1,22 @@
 // Test fixtures only: a session whose turn waits on a request, the people who
 // may press its card, and what Slack said each of them is.
 import { randomUUID } from "node:crypto";
-import type {
-  PostSessionAnswerRequest,
-  RegisterPendingRequest,
-  SlackUserKind,
-  WorkspaceRole,
+import {
+  INSTALLATION_SESSION_SCOPE_VALUES,
+  type PostSessionAnswerRequest,
+  type RegisterPendingRequest,
+  SLACK_SURFACE_ACTION_VALUES,
+  type SlackUserKind,
+  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
   type Caller,
   createAuthorizationPolicy,
   createPendingRequestService,
+  type LinkedSurfaceStanding,
   type SessionAccess,
   SessionServiceError,
-  storedKindOf,
+  storedStandingOf,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
@@ -158,6 +161,56 @@ export const seenBy = (db: Database, sessionId: string, caller: Caller) =>
     .set({ createdByUserId: idOf(caller) })
     .where(eq(sessions.id, sessionId));
 
+/** `caller` as a press of a card in the agent's Slack channel comes in. */
+export async function onSlack(
+  db: Database,
+  world: AskingWorld,
+  caller: Caller,
+  kind: SlackUserKind,
+): Promise<Caller> {
+  const { agentId } = await releaseAgent(db, world.releaseId);
+  const userId = idOf(caller);
+  const [linked] = await db
+    .select({ id: linkedAccounts.id, revision: linkedAccounts.revision })
+    .from(linkedAccounts)
+    .where(eq(linkedAccounts.userId, userId));
+  if (!linked) throw new Error("no linked account");
+  return {
+    ownerId: world.workspaceId,
+    actor: {
+      principal: { kind: "installation", id: world.installationId },
+      userId,
+      workspaceId: world.workspaceId,
+      apiKeyId: null,
+      agentId,
+      linkedAccount: linked,
+      slackUserKind: kind,
+    },
+    subject: {
+      principal: {
+        kind: "installation",
+        id: world.installationId,
+        owner_id: world.workspaceId,
+        workspace_id: world.workspaceId,
+        scopes: [...INSTALLATION_SESSION_SCOPE_VALUES],
+      },
+      actor_user_id: userId,
+      linked_account: linked,
+      surface: {
+        kind: "slack",
+        slack_user_kind: kind,
+        agent_id: agentId,
+        channel_id: "C0ASKING",
+        ceiling: {
+          actions: [...SLACK_SURFACE_ACTION_VALUES],
+          disclosure: "full",
+        },
+      },
+    },
+    requestId: randomUUID(),
+  };
+}
+
 /**
  * The answer as the web sends it, judged as the control host composes the
  * policy, with the workspace's guests let in unless `admitted` is false.
@@ -170,6 +223,8 @@ export async function answerAs(
   body: PostSessionAnswerRequest,
   options: {
     admitted?: boolean;
+    /** What the policy reads of the presser, when the write reads another. */
+    judgedAs?: LinkedSurfaceStanding;
     sessions?: (stored: SessionAccess) => SessionAccess;
   } = {},
 ): Promise<string> {
@@ -183,7 +238,8 @@ export async function answerAs(
       slackGuests: { enabled: async () => options.admitted ?? true },
       linkedSlack: {
         kindOf: async ({ workspaceId, userId }) =>
-          storedKindOf(await accounts.accountsOf(workspaceId, userId)),
+          options.judgedAs ??
+          storedStandingOf(await accounts.accountsOf(workspaceId, userId)),
       },
       decisions: createPostgresDecisionLog(db),
     }),

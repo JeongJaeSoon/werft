@@ -46,7 +46,7 @@ import { launchSession } from "../testing/launches.ts";
 import { person } from "../testing/people.ts";
 import { routineInput } from "../testing/routines.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
-import { claimedSession } from "../testing/sessions.ts";
+import { claimedSession, sendInput } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { CUT_OFF_INPUT_LINE, NEW_WORKER_LINE } from "./cut-off-input.ts";
 import { CUT_TURN_RUNS } from "./cut-turn-retry.ts";
@@ -923,6 +923,48 @@ async function askedBy(
     .where(eq(turns.sessionId, sessionId));
 }
 
+/** A routine of the session's agent, on. */
+async function routineIn(sessionId: string): Promise<string> {
+  const { workspaceId, agentId } = await agentOfSession(sessionId);
+  // One Slack app per agent: the second session posts through the first's.
+  const installed = async () =>
+    (
+      await db
+        .select({ installationId: schema.sessionLinks.installationId })
+        .from(schema.sessionLinks)
+        .where(eq(schema.sessionLinks.agentId, agentId))
+    )[0];
+  if ((await installed()) === undefined) {
+    await fixtureSessionThread(db, sessionId);
+  }
+  const link = await installed();
+  const routine = await createPostgresRoutineStore(db).create(
+    routineInput({
+      workspaceId,
+      agentId,
+      installationId: link?.installationId ?? "",
+      sessionId,
+    }),
+  );
+  return routine.id;
+}
+
+const routineRunBy = (requesterId: string, kind = "guest") => ({
+  requesterKind: "routine",
+  requesterId,
+  requesterAuth: { method: "routine", slack_user_kind: kind },
+});
+
+async function setGuests(sessionId: string, enabled: boolean) {
+  const { workspaceId } = await agentOfSession(sessionId);
+  await db
+    .update(schema.workspaces)
+    .set({
+      settings: sql`jsonb_set(settings, '{slack_guest_enabled}', to_jsonb(${enabled}::boolean))`,
+    })
+    .where(eq(schema.workspaces.id, workspaceId));
+}
+
 type Asker = {
   name: string;
   /** Who asked for the running turn, made in the session's workspace. */
@@ -1101,36 +1143,24 @@ const ASKERS: Asker[] = [
   {
     name: "a routine",
     async ask(sessionId) {
-      const { workspaceId, agentId } = await agentOfSession(sessionId);
-      // One Slack app per agent: the second session posts through the first's.
-      const installed = async () =>
-        (
-          await db
-            .select({ installationId: schema.sessionLinks.installationId })
-            .from(schema.sessionLinks)
-            .where(eq(schema.sessionLinks.agentId, agentId))
-        )[0];
-      if ((await installed()) === undefined) {
-        await fixtureSessionThread(db, sessionId);
-      }
-      const link = await installed();
-      const routine = await createPostgresRoutineStore(db).create(
-        routineInput({
-          workspaceId,
-          agentId,
-          installationId: link?.installationId ?? "",
-          sessionId,
-        }),
-      );
+      const routineId = await routineIn(sessionId);
       await askedBy(sessionId, {
         requesterKind: "routine",
-        requesterId: routine.id,
+        requesterId: routineId,
       });
       return () =>
         db
           .update(routines)
           .set({ state: "paused", pausedReason: "person" })
-          .where(eq(routines.id, routine.id));
+          .where(eq(routines.id, routineId));
+    },
+  },
+  {
+    name: "a routine that runs only under a setting",
+    async ask(sessionId) {
+      await setGuests(sessionId, true);
+      await askedBy(sessionId, routineRunBy(await routineIn(sessionId)));
+      return () => setGuests(sessionId, false);
     },
   },
   {
@@ -1167,6 +1197,73 @@ describe("whoever the cut-off turn ran for", () => {
       ]);
     });
   }
+
+  test("a session a routine opened: what goes on from its run is not handed out while the setting is off, a person's own message is", async () => {
+    const run = await firstRun();
+    const { sessionId } = run;
+    const { workspaceId } = await agentOfSession(sessionId);
+    const routineId = await routineIn(sessionId);
+    await askedBy(sessionId, routineRunBy(routineId));
+    await complete(run);
+    const waiting = async (
+      set: Partial<typeof turns.$inferInsert>,
+    ): Promise<number> => {
+      const sequence = (await turnsOf(sessionId)).length + 1;
+      const sender = await person(db, workspaceId, "admin");
+      await sendInput(
+        db,
+        { ...sender, ownerId: owner.ownerId },
+        sessionId,
+        `turn ${sequence}`,
+      );
+      await db
+        .update(turns)
+        .set({ actorId: null, requesterAuth: null, ...set })
+        .where(
+          and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)),
+        );
+      return sequence;
+    };
+    const statusOf = async (sequence: number) =>
+      (await turnsOf(sessionId))[sequence - 1]?.status;
+    // Saved by a member since: the run it had is still what it was given.
+    await db
+      .update(routines)
+      .set({ instructionsByKind: "member" })
+      .where(eq(routines.id, routineId));
+
+    const { requesterAuth, ...asked } = routineRunBy(routineId);
+    const goesOn = {
+      requesterKind: "agent",
+      requesterId: randomUUID(),
+      requesterAuth: {
+        method: "wait",
+        wait_id: randomUUID(),
+        root: {
+          requester_kind: asked.requesterKind,
+          requester_id: asked.requesterId,
+          requester_auth: requesterAuth,
+          via: [],
+        },
+      } as never,
+    };
+    await setGuests(sessionId, false);
+    for (const set of [{ ...asked, requesterAuth } as never, goesOn]) {
+      const sequence = await waiting(set);
+      const next = await gateway.nextInput(run.principal, run.scope);
+      expect(next.input).toBeNull();
+      expect(await statusOf(sequence)).toBe("cancelled");
+    }
+    const member = await person(db, workspaceId, "admin");
+    const own = await waiting({
+      requesterKind: "user",
+      requesterId: member.actor?.userId ?? "",
+    });
+    expect(
+      (await gateway.nextInput(run.principal, run.scope)).input?.message,
+    ).toContain(`turn ${own}`);
+    expect(await statusOf(own)).toBe("running");
+  });
 
   test("an archived agent runs nothing again, whoever asked", async () => {
     const run = await firstRun();

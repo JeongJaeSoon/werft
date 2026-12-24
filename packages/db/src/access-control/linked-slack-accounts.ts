@@ -4,7 +4,7 @@ import {
   heldKindOf,
   type LinkedSurfaceAccount,
   type LinkedSurfaceAccountStore,
-  storedKindOf,
+  storedStandingOf,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
@@ -83,6 +83,22 @@ export function createPostgresLinkedSlackAccountStore(
 }
 
 /**
+ * The person a personal key is of, for a turn from before such a key's named
+ * its person; null for any other key.
+ */
+export async function personalKeyOwner(
+  db: Database,
+  keyId: string | null,
+): Promise<string | null> {
+  if (keyId === null || !UUID.test(keyId)) return null;
+  const [key] = await db
+    .select({ userId: apiKeys.createdByUserId })
+    .from(apiKeys)
+    .where(and(eq(apiKeys.id, keyId), eq(apiKeys.kind, "personal")));
+  return key?.userId ?? null;
+}
+
+/**
  * What holds the person behind a console or API turn to the guest setting,
  * by what is stored: Slack is not asked in the middle of a write. `external`
  * for a person of another organization, whom no setting admits. Null for one
@@ -94,26 +110,20 @@ export async function heldRequesterKind(
   workspaceId: string,
   requester: { kind: string | null; id: string | null },
 ): Promise<HeldKind | "external" | null> {
-  let userId = requester.kind === "user" ? requester.id : null;
-  // A turn from before a personal key's named its person names the key.
-  if (requester.kind === "api_key" && UUID.test(requester.id ?? "")) {
-    const [key] = await db
-      .select({ userId: apiKeys.createdByUserId })
-      .from(apiKeys)
-      .where(
-        and(eq(apiKeys.id, requester.id ?? ""), eq(apiKeys.kind, "personal")),
-      );
-    userId = key?.userId ?? null;
-  }
+  const userId =
+    requester.kind === "user"
+      ? requester.id
+      : requester.kind === "api_key"
+        ? await personalKeyOwner(db, requester.id)
+        : null;
   if (userId === null || !UUID.test(userId)) return null;
-  const accounts = await createPostgresLinkedSlackAccountStore(db).accountsOf(
-    workspaceId,
-    userId,
+  const { kind, external } = storedStandingOf(
+    await createPostgresLinkedSlackAccountStore(db).accountsOf(
+      workspaceId,
+      userId,
+    ),
   );
-  const kind = storedKindOf(accounts);
-  if (kind !== "guest" && accounts.some((one) => one.kind === "external")) {
-    return "external";
-  }
+  if (kind !== "guest" && external) return "external";
   return kind === "member"
     ? null
     : heldKindOf(kind, await findLiveRole(db, userId, workspaceId));

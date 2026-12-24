@@ -203,6 +203,18 @@ export interface SessionShareStore {
    * an approval by such a person.
    */
   guestsAlone(ownerId: string, sessionId: string): Promise<boolean>;
+  /**
+   * Whether the turn the request was asked in is this one person's work alone,
+   * with every turn whose input it carries: false when anyone else's word is
+   * in it, or whose it is cannot be told. Asked only for an answer by a person
+   * of another organization.
+   */
+  requestAskedOnlyBy(
+    ownerId: string,
+    sessionId: string,
+    requestId: string,
+    userId: string,
+  ): Promise<boolean>;
   /** What the request asks for; null when not the session's. */
   requestKind(
     ownerId: string,

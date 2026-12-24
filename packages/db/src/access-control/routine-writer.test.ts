@@ -16,7 +16,10 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
-import { routineRequesterAuth } from "./routine-writer.ts";
+import {
+  routineRequesterAuth,
+  unkeptRoutineTurnKind,
+} from "./routine-writer.ts";
 
 const MAKER = randomUUID();
 const SAVER = randomUUID();
@@ -232,6 +235,36 @@ describe("what a routine keeps of who wrote its instructions", () => {
     ).toEqual([false, true]);
   });
 
+  test("with a key that names no one: a person's own key says nothing of them", async () => {
+    const withKey = (apiKeyKind: "personal" | "operator"): Principal => ({
+      ownerId: world.workspaceId,
+      actor: {
+        principal: { kind: "api_key", id: randomUUID() },
+        userId: null,
+        workspaceId: world.workspaceId,
+        apiKeyId: null,
+        apiKeyKind,
+      },
+    });
+    for (const [key, kind] of [
+      ["personal", "unknown"],
+      ["operator", "member"],
+    ] as const) {
+      const id = await made(withKey(key));
+      expect(await kept(id)).toEqual({ by: null, kind });
+    }
+  });
+
+  test("one that is over is not saved", async () => {
+    const id = await made(by(MAKER, "member"));
+    await db
+      .update(schema.routines)
+      .set({ state: "ended", nextRunAt: null })
+      .where(eq(schema.routines.id, id));
+    expect(await saved(id, by(SAVER, "guest"))).toBeNull();
+    expect(await kept(id)).toEqual({ by: MAKER, kind: "member" });
+  });
+
   test("another workspace's routine is not saved, nor one deleted", async () => {
     const id = await made(by(MAKER));
     expect(
@@ -274,7 +307,10 @@ describe("whether a routine waits for its instructions to be saved", () => {
     const id = await made(by(MAKER, "member"));
     await leaves(MAKER);
     expect(await store.holdOf(id)).toBeNull();
-    expect(await routineRequesterAuth(db, id)).toBeNull();
+    expect(await routineRequesterAuth(db, id)).toEqual({
+      method: "routine",
+      slack_user_kind: "member",
+    });
   });
 
   test("while the setting is on nothing waits, and a run still says whose word it is", async () => {
@@ -321,6 +357,40 @@ describe("a routine from before that was kept", () => {
     expect(await store.holdOf(id)).toBe("guest_instructions");
   });
 
+  test("a maker who left is what the app told last of them, with two apps in their team", async () => {
+    const id = await older(MAKER);
+    await leaves(MAKER);
+    const second = randomUUID();
+    await db.insert(schema.slackInstallations).values({
+      id: second,
+      workspaceId: world.workspaceId,
+      appId: "A0SECOND",
+      teamId,
+    });
+    const slackUserId = `U${MAKER.slice(0, 8).toUpperCase()}`;
+    for (const [first, last, hold] of [
+      ["member", "guest", "guest_instructions"],
+      ["guest", "member", null],
+    ] as const) {
+      await db.delete(slackPeopleKinds);
+      await db.insert(slackPeopleKinds).values([
+        {
+          installationId: world.installationId,
+          slackUserId,
+          kind: first,
+          seenAt: new Date(Date.now() - 60_000),
+        },
+        {
+          installationId: second,
+          slackUserId,
+          kind: last,
+          seenAt: new Date(),
+        },
+      ]);
+      expect(await store.holdOf(id)).toBe(hold);
+    }
+  });
+
   test("a maker who left told nothing waits where the setting was ever on", async () => {
     const id = await older(MAKER);
     await leaves(MAKER);
@@ -337,6 +407,27 @@ describe("a routine from before that was kept", () => {
     expect(await store.holdOf(id)).toBeNull();
     await guests(false);
     expect(await store.holdOf(id)).toBe("writer_unconfirmed");
+  });
+
+  test("a turn it started before stays its maker's, whoever saved it since", async () => {
+    const id = await older(MAKER);
+    const turnKind = (routineId: string | null) =>
+      unkeptRoutineTurnKind(db, world.workspaceId, routineId);
+    await told(SAVER, "member");
+    await saved(id, by(SAVER));
+    expect(await store.holdOf(id)).toBeNull();
+    expect(await turnKind(id)).toBe("unknown");
+    for (const kind of ["guest", "external", "member"] as const) {
+      await told(MAKER, kind);
+      expect(await turnKind(id)).toBe(kind);
+    }
+    // One whose routine is gone, or that names none, has no maker to ask of.
+    for (const gone of [randomUUID(), "no-id", null]) {
+      await guests(undefined);
+      expect(await turnKind(gone)).toBe("member");
+      await guests(false);
+      expect(await turnKind(gone)).toBe("unknown");
+    }
   });
 
   test("saving it makes it the saver's", async () => {

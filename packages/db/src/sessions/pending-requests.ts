@@ -72,6 +72,7 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
+import { requestAskedOnlyBy } from "./attempt-requesters.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
@@ -1191,12 +1192,26 @@ export function createPostgresPendingRequests(
         // the session row.
         if (
           answererKind !== "member" &&
-          ANSWER_APPROVES[pending.kind as PendingRequestKind] !== false &&
-          ((input.answer.kind === "permission" &&
-            input.answer.remember !== undefined) ||
-            !(await guestsAlone(tx, scope.principal, sessionId)))
+          ANSWER_APPROVES[pending.kind as PendingRequestKind] !== false
         ) {
-          return { outcome: "member_approval_only" };
+          if (
+            (input.answer.kind === "permission" &&
+              input.answer.remember !== undefined) ||
+            !(await guestsAlone(tx, scope.principal, sessionId))
+          ) {
+            return { outcome: "member_approval_only" };
+          }
+        } else if (
+          answererKind === "external" &&
+          !(await requestAskedOnlyBy(
+            tx,
+            scope.principal,
+            sessionId,
+            pending.requestId,
+            input.principal.actor?.userId ?? "",
+          ))
+        ) {
+          return { outcome: "role" };
         }
         if (isRequestStopReason(pending.settledReason)) {
           return {

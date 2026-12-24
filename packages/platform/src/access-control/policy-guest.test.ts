@@ -64,6 +64,10 @@ const PUBLICS = [JOINED, ELSEWHERE, UNKNOWN];
 
 type World = {
   kind?: LinkedSurfaceKind;
+  /** One of their accounts is another organization's. */
+  external?: boolean;
+  /** SessionShareStore.requestAskedOnlyBy; a store without it for null. */
+  mine?: boolean | null;
   enabled?: boolean;
   role?: WorkspaceRole;
   /** The caller is a personal key of the person's, or one no person made. */
@@ -133,7 +137,10 @@ function world(options: World = {}) {
     linkedSlack: {
       async kindOf({ userId }) {
         asked.push(userId);
-        return options.kind ?? "guest";
+        return {
+          kind: options.kind ?? "guest",
+          external: options.external === true,
+        };
       },
     },
     sessions: {
@@ -153,6 +160,16 @@ function world(options: World = {}) {
       ...(options.alone === null
         ? {}
         : { guestsAlone: async () => options.alone ?? true }),
+      ...(options.mine === null
+        ? {}
+        : {
+            requestAskedOnlyBy: async (
+              _owner: string,
+              _session: string,
+              request: string,
+              user: string,
+            ) => request === REQUEST && user === ME && (options.mine ?? false),
+          }),
       requestKind: async () =>
         options.asks === undefined ? "permission" : options.asks,
     },
@@ -520,6 +537,66 @@ describe("an approval, by whose work the session is", () => {
     for (const kind of ["unconfirmed", "unreadable"] as const) {
       expect(await press({ kind, alone: false })).toBe("member_approval_only");
       expect(await press({ kind })).toBe("ok");
+    }
+  });
+
+  // Whatever else is told of them, `unconfirmed` leaves an admin free.
+  const outside = [
+    { external: true, kind: "member" },
+    { external: true, kind: "unconfirmed" },
+  ] as const;
+
+  test("is refused by what the presser's linked account says, whatever their role", async () => {
+    for (const told of outside) {
+      for (const role of ["member", "admin"] as const) {
+        const others = { ...told, role, alone: false };
+        expect(await press(others)).toBe("member_approval_only");
+        expect(await press(others, {})).toBe("member_approval_only");
+        expect(await press({ ...told, role })).toBe("ok");
+        expect(await press({ ...told, role }, { ...card, lasting: true })).toBe(
+          "member_approval_only",
+        );
+      }
+    }
+  });
+
+  test("given on Slack, is judged again later by the linked account as well", async () => {
+    // As giverMayApprove asks: the press's channel is left out.
+    const { channel_id: _pressed, ...surface } = slack(
+      "member",
+      "C0JOINED",
+    ).surface;
+    const again = { ...slack("member", "C0JOINED"), surface };
+    const lasting = { ...card, lasting: true } as const;
+    expect(await press({ kind: "member" }, lasting, again)).toBe("ok");
+    expect(await press({ kind: "unconfirmed" }, lasting, again)).toBe("ok");
+    for (const now of [{ kind: "guest" }, outside[0]] as const) {
+      expect(await press(now, lasting, again)).toBe("member_approval_only");
+    }
+  });
+
+  test("the list offers no request it would refuse", async () => {
+    const { policy, subject } = world({ ...outside[0], role: "admin" });
+    // Asked one at a time, by the same decision a press gets.
+    expect(
+      await policy.answerableAmong?.(subject(), WORKSPACE, [
+        requestAt(session),
+      ]),
+    ).toBeNull();
+  });
+
+  test("a question is answered on the web by who asked for all of the work", async () => {
+    for (const told of outside) {
+      for (const role of ["member", "admin"] as const) {
+        const asked = { ...told, role, asks: "question" } as const;
+        expect(await press({ ...asked, mine: true })).toBe("ok");
+        expect(await press({ ...asked, mine: false })).toBe("role");
+        expect(await press({ ...asked, mine: null })).toBe("role");
+      }
+    }
+    // Nobody else is asked whose work it is.
+    for (const kind of ["guest", "member"] as const) {
+      expect(await press({ kind, asks: "question", mine: false })).toBe("ok");
     }
   });
 

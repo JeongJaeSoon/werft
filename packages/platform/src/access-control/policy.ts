@@ -52,7 +52,11 @@ import {
   channelCeilingScopes,
 } from "./channel-ceiling.ts";
 import { createChannelDoors } from "./channel-doors.ts";
-import { createGuestStanding, type GuestStanding } from "./guest-standing.ts";
+import {
+  createOutsiderStanding,
+  type GuestStanding,
+  type OutsiderStanding,
+} from "./guest-standing.ts";
 import {
   ASSIGNABLE_ACTIONS,
   permissionEffect,
@@ -174,6 +178,7 @@ export type SessionAccess = Pick<
       | "requestPlace"
       | "requestKind"
       | "guestsAlone"
+      | "requestAskedOnlyBy"
     >
   >;
 
@@ -429,10 +434,12 @@ export function createAuthorizationPolicy(
   const agents = deps.agents ?? noAgentAuthority;
   const slackGuests = deps.slackGuests ?? slackGuestsDisabled;
   const sessions = deps.sessions ?? workspaceWideSessions;
-  const guestOf = createGuestStanding({
+  const outsiderOf = createOutsiderStanding({
     setting: slackGuests,
     linked: deps.linkedSlack,
   });
+  const guestOf = async (...who: Parameters<typeof outsiderOf>) =>
+    (await outsiderOf(...who)).guest ?? null;
 
   async function agentOfResource(
     resource: AuthorizationResource,
@@ -516,16 +523,19 @@ export function createAuthorizationPolicy(
       : "role";
   }
   // An approval runs what it allows with the rights of the turn's own people,
-  // so ahead of every right to approve: someone held to the guest setting
-  // approves only where all of the work was asked for by such people, and
-  // never past the one call. A store that cannot say is a member's work.
+  // so ahead of every right to approve: someone held to the guest setting or
+  // of another organization, an admin too, approves only where all of the work
+  // was asked for by guests, and never past the one call. A store that cannot
+  // say is a member's work.
   async function onlyForMembers(
-    guest: GuestStanding | null,
+    outsider: OutsiderStanding,
     workspaceId: string,
     sessionId: string,
     lasting: boolean,
   ): Promise<boolean> {
-    if (guest === null) return false;
+    if (outsider.guest === undefined && outsider.externalUserId === undefined) {
+      return false;
+    }
     return (
       lasting || (await sessions.guestsAlone?.(workspaceId, sessionId)) !== true
     );
@@ -537,7 +547,7 @@ export function createAuthorizationPolicy(
   // judge it.
   async function mayApprove(
     reading: Extract<IdentityReading, { status: "ok" }>,
-    guest: GuestStanding | null,
+    outsider: OutsiderStanding,
     workspaceId: string,
     sessionId: string,
     requestId: string,
@@ -563,17 +573,29 @@ export function createAuthorizationPolicy(
     // No such request here, so nobody is its approver: a request registered
     // after this read is never let through on the session's terms.
     if (at == null) return "not_found";
-    if (guest !== null) {
+    const { guest, externalUserId } = outsider;
+    if (guest !== undefined || externalUserId !== undefined) {
       const kind = await sessions.requestKind?.(
         workspaceId,
         sessionId,
         requestId,
       );
-      if (
-        ANSWER_APPROVES[kind ?? "permission"] !== false &&
-        (await onlyForMembers(guest, workspaceId, sessionId, lasting))
+      if (ANSWER_APPROVES[kind ?? "permission"] !== false) {
+        if (await onlyForMembers(outsider, workspaceId, sessionId, lasting)) {
+          return "member_approval_only";
+        }
+      } else if (
+        externalUserId !== undefined &&
+        // An answer is input to the work, so another organization's person
+        // gives one to their own alone.
+        (await sessions.requestAskedOnlyBy?.(
+          workspaceId,
+          sessionId,
+          requestId,
+          externalUserId,
+        )) !== true
       ) {
-        return "member_approval_only";
+        return "role";
       }
     }
     const allowed = await approves(
@@ -876,10 +898,11 @@ export function createAuthorizationPolicy(
         : [];
     const effect = permissionEffect(action, sources);
     // Only what comes from Slack, and use of an agent, is held from a guest.
-    const guest =
+    const outsider =
       resource.kind === "conversation" || resource.kind === "session"
-        ? await guestOf(reading, surface)
-        : null;
+        ? await outsiderOf(reading, surface)
+        : {};
+    const guest = outsider.guest ?? null;
     if (resource.kind === "conversation") {
       let scopes = authorityScopes(reading);
       if (surface.kind === "slack") {
@@ -1074,7 +1097,7 @@ export function createAuthorizationPolicy(
     if (approvalCard && resource.id !== null) {
       const answer = await mayApprove(
         reading,
-        guest,
+        outsider,
         resource.owner_scope,
         resource.id,
         resource.pending_request_id as string,
@@ -1089,7 +1112,7 @@ export function createAuthorizationPolicy(
     } else if (
       action === "session.approve" &&
       resource.id !== null &&
-      (await onlyForMembers(guest, resource.owner_scope, resource.id, false))
+      (await onlyForMembers(outsider, resource.owner_scope, resource.id, false))
     ) {
       return ["member_approval_only", scopes];
     } else if (action === "session.approve" || action === "session.rename") {
@@ -1297,8 +1320,10 @@ export function createAuthorizationPolicy(
         }
         if (principal.kind !== "user") return none;
         // A place does not say which public channel it is: one at a time.
-        const guest = await guestOf(reading, subject.surface);
-        if (guest !== null) return guest.admitted ? null : none;
+        const outsider = await outsiderOf(reading, subject.surface);
+        if (outsider.guest?.admitted === false) return none;
+        // Whose work each is in decides as well: one at a time.
+        if (outsider.guest || outsider.externalUserId) return null;
         return await approvesEach(
           places,
           {

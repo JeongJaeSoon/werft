@@ -64,6 +64,7 @@ import {
 import {
   approvalPlaceOf,
   insertPrincipalReceipt,
+  requestAskedOnlyBy,
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
@@ -759,6 +760,8 @@ export function createPostgresSessionShareStore(
       sessionChannels(db, ownerId, sessionId, "public"),
 
     guestsAlone: (ownerId, sessionId) => guestsAlone(db, ownerId, sessionId),
+
+    requestAskedOnlyBy: (...request) => requestAskedOnlyBy(db, ...request),
 
     async requestKind(ownerId, sessionId, requestId) {
       if (!UUID.test(sessionId)) return null;

@@ -115,8 +115,8 @@ export const requesterAuthSchema = z.discriminatedUnion("method", [
     ...carried,
   }),
   z.object({ method: z.literal("unauthenticated"), ...carried }),
-  // Not a credential: a routine's run whose instructions are not known to be a
-  // member's word. A run of a member's routine keeps no credential.
+  // Not a credential: whose word a routine's run was given. A run from before
+  // it was kept has none.
   z.object({
     method: z.literal("routine"),
     /** Who wrote them to the workspace; absent when that could not be told. */

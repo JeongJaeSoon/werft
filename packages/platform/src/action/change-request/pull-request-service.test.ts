@@ -2156,6 +2156,48 @@ describe("a caller that may submit to the session", () => {
     expect(neither.calls).toEqual([]);
   });
 
+  test("a write refused because a member approves it is not asked for as a submitter; a read is", async () => {
+    const asked: string[] = [];
+    const authorization: AuthorizationPolicy = {
+      authorize: async ({ action }) => {
+        asked.push(action);
+        const submits = action === "session.submit";
+        return {
+          outcome: submits ? "allow" : "deny",
+          reason_code: submits ? "ok" : "member_approval_only",
+          effective_scopes: [],
+          policy_version: "test",
+          decision_id: crypto.randomUUID(),
+        };
+      },
+    };
+    const { service, calls, saved, setOpen } = harness({ authorization });
+    saved.push(pulled);
+    setOpen({ ...pulled, state: "open" });
+    for (const write of [
+      () => service.open(actor, SESSION, PUSH, { readBody: async () => ({}) }),
+      () =>
+        service.update(actor, SESSION, PUSH, {
+          readBody: async () => ({ title: "Ready" }),
+        }),
+      () =>
+        service.comment(actor, SESSION, PUSH, {
+          readBody: async () => ({ body: "Ready" }),
+        }),
+      () => service.setState(actor, SESSION, PUSH, "closed"),
+    ]) {
+      expect(await refusal(write())).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "member_approval_only" },
+      });
+    }
+    expect(asked).toEqual(Array(4).fill("session.approve"));
+    expect(calls).toEqual([]);
+
+    await service.read(actor, SESSION, PUSH);
+    expect(asked.slice(4)).toEqual(["session.approve", "session.submit"]);
+  });
+
   test("an agent key on another agent's session is FORBIDDEN before GitHub is asked", async () => {
     const other = createAuthorizationPolicy({
       identity: {

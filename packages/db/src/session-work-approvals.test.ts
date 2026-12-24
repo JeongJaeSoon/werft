@@ -14,6 +14,7 @@ import {
   answerAs,
   askingSession,
   askingWorld,
+  onSlack,
   PERMISSION,
   seenBy,
   toldPerson,
@@ -112,6 +113,47 @@ test("a lasting allow is judged apart from the one call", async () => {
   expect(await answered(at)).toBe(idOf(guest));
 });
 
+test("a presser who changed between the judgement and the write is refused, for the one call and a lasting allow", async () => {
+  const judgedAs = { kind: "member", external: false } as const;
+  const outsider = await toldPerson(db, world, "external");
+  const others = await askingSession(db, world, member, PERMISSION);
+  for (const by of [guest, outsider]) {
+    await seenBy(db, others.sessionId, by);
+    expect(await press(by, others, {}, { judgedAs })).toBe(REFUSED);
+  }
+  const theirs = await askingSession(db, world, guest, PERMISSION);
+  const lasting = { remember: "session" } as const;
+  expect(await press(guest, theirs, lasting, { judgedAs })).toBe(REFUSED);
+  expect(await answered(others)).toBeNull();
+  expect(await answered(theirs)).toBeNull();
+  expect(await press(guest, theirs, {}, { judgedAs })).toBe("ok");
+});
+
+test("who may not approve may not on the web or on Slack, an admin too, and each refusal is on record", async () => {
+  for (const role of ["member", "admin"] as const) {
+    const by = await toldPerson(db, world, "external", role);
+    // Not in work of their own either.
+    for (const asker of [member, by]) {
+      const at = await askingSession(db, world, asker, PERMISSION);
+      await seenBy(db, at.sessionId, by);
+      expect(await press(by, at)).toBe(REFUSED);
+      const clicked = await onSlack(db, world, by, "external");
+      expect(await press(clicked, at)).toBe("FORBIDDEN:external_user");
+      expect(await answered(at)).toBeNull();
+    }
+    expect((await refusals(by)).map(({ reason }) => reason).sort()).toEqual([
+      "external_user",
+      "external_user",
+      "member_approval_only",
+      "member_approval_only",
+    ]);
+  }
+  // The same click by a member goes through.
+  const at = await askingSession(db, world, member, PERMISSION);
+  const clicked = await onSlack(db, world, member, "member");
+  expect(await press(clicked, at)).toBe("ok");
+});
+
 test("work that became another's between the judgement and the write is refused, on record", async () => {
   const at = await askingSession(db, world, guest, PERMISSION);
   await sendInput(db, member, at.sessionId, "and this too");
@@ -165,6 +207,29 @@ describe("whose work a session is", () => {
     await sendInput(db, guest, at.sessionId, "more");
     expect(await alone(at)).toBe(true);
     await sendInput(db, member, at.sessionId, "and this too");
+    expect(await alone(at)).toBe(false);
+  });
+
+  test("the agent's own turn after theirs changes nothing, and is nobody's alone", async () => {
+    const at = await askingSession(db, world, guest, PERMISSION);
+    const [asked] = await db
+      .select({ sequence: schema.turns.sequence })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, at.sessionId));
+    await db.insert(schema.turns).values({
+      sessionId: at.sessionId,
+      sequence: (asked?.sequence ?? 0) + 1,
+      message: "",
+      status: "queued",
+      requesterKind: "agent",
+      requesterId: crypto.randomUUID(),
+    });
+    expect(await alone(at)).toBe(true);
+    await askedBy(at, {
+      requesterKind: "agent",
+      requesterId: crypto.randomUUID(),
+      requesterAuth: null,
+    });
     expect(await alone(at)).toBe(false);
   });
 

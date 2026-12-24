@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
@@ -21,7 +21,10 @@ import { slackPeopleKinds } from "../surface/schema-slack-people.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
-import { attemptRequestersOf } from "./attempt-requesters.ts";
+import {
+  attemptRequestersOf,
+  routineTurnClosed,
+} from "./attempt-requesters.ts";
 
 // Who asked for the turns an attempt has run: every turn of it, not the
 // last, and the turn a call lands in beside them.
@@ -437,6 +440,57 @@ describe("a routine's run", () => {
       }
     });
   }
+
+  const setGuests = (enabled: boolean) =>
+    db.update(schema.workspaces).set({
+      settings: sql`jsonb_set(settings, '{slack_guest_enabled}', to_jsonb(${enabled}::boolean))`,
+    });
+
+  test("one from before that was kept counts as its routine's maker, for what goes on from it too", async () => {
+    // The routine is gone, so its maker is who one could be by the setting.
+    await setGuests(false);
+    for (const next of [after["the run"], woken, pushDecided]) {
+      const run = routines();
+      await turn(1, { attemptId: earlier, ...run });
+      await turn(2, { status: "running", ...next(run) });
+      expect(await read()).toMatchObject({
+        requesterSlackKind: "unknown",
+        attemptRequesters: "outside",
+      });
+    }
+  });
+
+  test("and what goes on from it is closed while the setting is off, unless a member wrote the instructions", async () => {
+    const closed = (asked: Root) =>
+      routineTurnClosed(db, world.workspaceId, asked);
+    const member = {
+      ...routines(),
+      requesterAuth: { method: "routine", slack_user_kind: "member" },
+    };
+    const goingOn = (run: Root): Root[] => [
+      run,
+      woken(run),
+      pushDecided(run),
+      // A push asked for in a turn that a wait woke.
+      pushDecided(woken(run)),
+    ];
+    for (const enabled of [false, true]) {
+      await setGuests(enabled);
+      for (const kind of ["guest", "external", "unknown"] as const) {
+        for (const asked of goingOn(routineBy(kind))) {
+          expect([kind, await closed(asked)]).toEqual([kind, !enabled]);
+        }
+      }
+      for (const asked of [
+        ...goingOn(member),
+        person("member"),
+        person("guest"),
+        agentsOwn(),
+      ]) {
+        expect(await closed(asked)).toBe(false);
+      }
+    }
+  });
 });
 
 describe("a turn given an earlier turn's input before its own", () => {

@@ -1,4 +1,5 @@
 import {
+  type AuthorizationReason,
   type CommentPullRequestRequest,
   type CommentPullRequestResponse,
   DEFAULT_PULL_REQUEST_COMMENT_MARKER,
@@ -233,6 +234,12 @@ export function createPullRequestService(
     // a session the caller cannot see is NOT_FOUND.
     const forbidden = (error: unknown) =>
       error instanceof SessionServiceError && error.code === "FORBIDDEN";
+    const forMembersOnly = (error: unknown) =>
+      (
+        (error as SessionServiceError).details as
+          | { reason_code?: AuthorizationReason }
+          | undefined
+      )?.reason_code === "member_approval_only";
     // A preview session's pull requests are written only by a person signed
     // in on the web who manages its agent now, as its answers are.
     const previewHeld = async () => {
@@ -269,6 +276,8 @@ export function createPullRequestService(
         );
       } catch (error) {
         if (!forbidden(error)) throw error;
+        // Nor may one refused as no member write what a member alone approves.
+        if (operation !== null && forMembersOnly(error)) throw error;
         // The share may let this caller submit without approving.
         try {
           await requirePermitted(

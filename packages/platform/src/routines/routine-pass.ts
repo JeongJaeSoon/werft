@@ -359,7 +359,12 @@ export type RoutinePassDeps = {
 export function routineRunCaller(
   routine: Pick<
     RoutineRecord,
-    "id" | "workspaceId" | "agentId" | "installationId" | "channelId"
+    | "id"
+    | "workspaceId"
+    | "agentId"
+    | "installationId"
+    | "channelId"
+    | "instructions"
   >,
   place: Pick<RoutineRunPlace, "bindingId" | "channelKind" | "ceiling">,
   requestId: string,
@@ -395,6 +400,7 @@ export function routineRunCaller(
       apiKeyId: null,
       agentId: routine.agentId,
       routineId: routine.id,
+      routineInstructions: routine.instructions,
     },
     subject,
     requestId,
@@ -741,6 +747,7 @@ export async function runRoutinePass(
           conversation,
         ),
         message: await message(),
+        instructions: routine.instructions,
         now: now(),
         usableUntil: run.scheduledAt + ROUTINE_RUN_GRACE_MS,
       });

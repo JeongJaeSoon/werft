@@ -44,9 +44,15 @@ export type LinkedSurfaceKind =
   | "unconfirmed"
   | "unreadable";
 
+/** `external`: told to be another organization's by any of those teams. */
+export type LinkedSurfaceStanding = {
+  kind: LinkedSurfaceKind;
+  external: boolean;
+};
+
 export interface LinkedSurfaceKindCheckable {
   kindOf(input: {
     workspaceId: string;
     userId: string;
-  }): Promise<LinkedSurfaceKind>;
+  }): Promise<LinkedSurfaceStanding>;
 }
