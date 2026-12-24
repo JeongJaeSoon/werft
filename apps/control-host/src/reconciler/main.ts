@@ -1,5 +1,6 @@
 import type * as schema from "@werft-ai/db";
 import {
+  addUpModelCallDays,
   announceLapsedInputWaits,
   createPostgresConversationCalls,
   createPostgresConversationRuntimeTokenStore,
@@ -27,6 +28,7 @@ import {
   purgeEndedAuthAttemptWindows,
   purgeExpiredSlackChannelMembers,
   purgeFailedSlackInboundPayloads,
+  purgeGitHubWebhookDeliveries,
   purgeJudgmentBuffer,
   purgeUnknownSlackSourceMarks,
   reconcileAgentOwnership,
@@ -69,7 +71,7 @@ import {
 import { runConversationCallReconciler } from "./conversation-calls.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
 import { runJudgmentExchangeSettle } from "./judgment-exchanges.ts";
-import { runUnreportedModelCalls } from "./model-calls.ts";
+import { runModelCallDays, runUnreportedModelCalls } from "./model-calls.ts";
 import { runPendingDeletionRecords } from "./pending-deletion-records.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
@@ -283,6 +285,11 @@ export async function reconcilerPass(
       });
     }
   }
+  await runModelCallDays({
+    dryRun,
+    logger,
+    addUp: (options) => addUpModelCallDays(db, options),
+  });
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({
     logger,
@@ -384,6 +391,8 @@ export function reconcileOnce(
         ...options,
         budgetMs: AUTH_ATTEMPT_PURGE_BUDGET_MS,
       }),
+    purgeGitHubWebhookDeliveries: (options) =>
+      purgeGitHubWebhookDeliveries(db, options),
     syncHandOffClosing: (options) => syncHandOffClosing(db, options),
     applyTaskTimeRules: (limit) =>
       createPostgresTaskCloses(db).applyTimeRules(limit),

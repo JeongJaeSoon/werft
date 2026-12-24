@@ -1,7 +1,7 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import { Badge, Code, IntegrationHeader, Link, Skeleton } from "@werft-ai/ui";
 import { type ReactNode, useId } from "react";
-import { SlackTileMark } from "../../../components/brand-marks.tsx";
+import { SlackMark } from "../../../components/brand-marks.tsx";
 import { LoadFailure } from "../../../components/load-failure.tsx";
 import { useI18n } from "../../../i18n/i18n.tsx";
 import type { SlackApp } from "./actions.ts";
@@ -121,7 +121,7 @@ export function SlackHeader({
       className={SECTION_TARGET}
     >
       <IntegrationHeader
-        icon={SlackTileMark}
+        icon={SlackMark}
         title="Slack"
         titleId={titleId}
         status={

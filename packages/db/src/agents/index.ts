@@ -5,6 +5,7 @@ export {
   managingTeamName,
 } from "./agent-row.ts";
 export { lockAgent, lockAgentToChange, releaseSuperseded } from "./agents.ts";
+export { agentsByUse, agentsNamedTo, usingAgent } from "./agents-using.ts";
 export { awaitingBudget } from "./awaiting-budget.ts";
 export {
   type ConversationGate,

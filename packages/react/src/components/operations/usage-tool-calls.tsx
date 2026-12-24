@@ -18,18 +18,17 @@ import { type JSX, useState } from "react";
 import type { UsageToolCallsMessages } from "./messages.ts";
 import { Box, Value } from "./placeholders.tsx";
 import { UsageCard } from "./usage-card.tsx";
+import { hourLabel, monthDay } from "./usage-trend.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 type Day = NonNullable<UsageToolsResponse["per_day"]>[number];
+type Hour = NonNullable<UsageToolsResponse["per_hour"]>[number];
 
 export type UsageToolCallsView = "chart" | "table";
 
-// A BarChart's height with its x labels. The table's box (max-h-55) is this
+// A BarChart's height with its x labels. The table's box (max-h-55.5) is this
 // plus the figure's line, so switching views keeps the card's height.
-const CHART_HEIGHT = "calc(var(--spacing) * 45)";
-
-const monthDay = (date: string) =>
-  `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+const CHART_HEIGHT = "calc(var(--spacing) * 45.5)";
 
 // GET /v1/usage/series?bucket=auto answers a period of up to 31 days a day
 // at a time, and a longer one in weeks.
@@ -90,15 +89,19 @@ const bucketLabel = (bucket: ToolCallsBucket) =>
 export interface UsageToolCallsCardProps {
   /** GET /v1/usage/tools `per_day`, oldest first; undefined while read. */
   readonly perDay: readonly Day[] | undefined;
+  /** The same answer's `per_hour`, drawn in place of the days when it came. */
+  readonly perHour?: readonly Hour[] | undefined;
   readonly messages?: Partial<UsageToolCallsMessages> | undefined;
 }
 
 /**
  * Every tool's calls over the period: the calls and failures above a bar a
- * day (a week past 31 days), or the same buckets in a table, newest first.
+ * day (an hour over 24 hours, a week past 31 days), or the same buckets in a
+ * table, newest first.
  */
 export function UsageToolCallsCard({
   perDay,
+  perHour,
   messages: override,
 }: UsageToolCallsCardProps): JSX.Element {
   const { messages, format } = useOperationsMessages(
@@ -107,15 +110,28 @@ export function UsageToolCallsCard({
   );
   const [view, setView] = useState<UsageToolCallsView>("chart");
   const days = perDay ?? [];
-  const calls = days.reduce((sum, day) => sum + day.calls, 0);
-  const failed = days.reduce((sum, day) => sum + day.failed, 0);
-  const { week, buckets } = toolCallBuckets(days);
+  const { week, buckets } = perHour
+    ? {
+        week: false,
+        buckets: perHour.map(({ since, ...counts }) => ({
+          first: since,
+          last: since,
+          days: 1,
+          ...counts,
+        })),
+      }
+    : toolCallBuckets(days);
+  const calls = buckets.reduce((sum, bucket) => sum + bucket.calls, 0);
+  const failed = buckets.reduce((sum, bucket) => sum + bucket.failed, 0);
   const byFirst = new Map(buckets.map((bucket) => [bucket.first, bucket]));
   const labelOf = (first: string) => {
+    if (perHour) return hourLabel(first);
     const bucket = byFirst.get(first);
     return bucket ? bucketLabel(bucket) : monthDay(first);
   };
-  const label = messages.chart(days.length, week);
+  const label = perHour
+    ? messages.chartHours(perHour.length)
+    : messages.chart(days.length, week);
   return (
     <UsageCard
       card="toolCalls"
@@ -193,7 +209,7 @@ export function UsageToolCallsCard({
           aria-label={label}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box takes focus so a keyboard can scroll it
           tabIndex={0}
-          className="max-h-55 min-w-0 overflow-y-auto overscroll-y-contain px-4 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
+          className="max-h-55.5 min-w-0 overflow-y-auto overscroll-y-contain px-4 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
         >
           <GridTable
             aria-label={label}
@@ -208,7 +224,7 @@ export function UsageToolCallsCard({
           >
             <GridTableHeader className="sticky top-0 z-10">
               <GridTableColumnHeader>
-                {week ? messages.week : messages.day}
+                {perHour ? messages.hour : week ? messages.week : messages.day}
               </GridTableColumnHeader>
               {week ? (
                 <GridTableColumnHeader>{messages.days}</GridTableColumnHeader>
@@ -218,7 +234,7 @@ export function UsageToolCallsCard({
             {[...buckets].reverse().map((bucket) => (
               <GridTableRow key={bucket.first}>
                 <GridTableCell className="tabular-nums">
-                  {bucketLabel(bucket)}
+                  {labelOf(bucket.first)}
                 </GridTableCell>
                 {week ? (
                   <GridTableCell className="tabular-nums">

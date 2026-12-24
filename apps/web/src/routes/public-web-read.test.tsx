@@ -14,7 +14,7 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 
 const AGENT_TAB = `/agents/${AGENT_ID}?tab=permissions`;
 const AGENT_API = `/v1/agents/${AGENT_ID}/public-web-read`;
-const WORKSPACE_PAGE = "/settings/workspace/network-access";
+const WORKSPACE_PAGE = "/settings/workspace/network-access?tab=web";
 const WORKSPACE_API = `/v1/workspaces/${WORKSPACE_ID}/public-web-read`;
 
 const described = (toggle: HTMLElement) =>

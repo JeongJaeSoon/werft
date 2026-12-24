@@ -120,6 +120,27 @@ export function createModelCallRecordsDropped() {
   };
 }
 
+export const MODEL_CALL_DAYS_UNLIKE_METRIC = `${METRIC_PREFIX}_model_call_days_unlike_total`;
+
+/** How often a read of a month found its days added up unlike its calls. */
+export function createModelCallDaysUnlike() {
+  let reads = 0;
+  return {
+    add() {
+      reads += 1;
+    },
+    render() {
+      const name = MODEL_CALL_DAYS_UNLIKE_METRIC;
+      return [
+        `# HELP ${name} Reads of the model calls whose days added up did not match the calls, since this api process started. Each was answered from the calls themselves. A few just after a day is added up are of a call written late, and stop with the reconciler's next pass.`,
+        `# TYPE ${name} counter`,
+        `${name} ${reads}`,
+        "",
+      ].join("\n");
+    },
+  };
+}
+
 /** Counts the status of every answer `fetch` gives. */
 export function countingAnswers<Rest extends unknown[]>(
   counter: Pick<SlackEventResponses, "count">,
@@ -146,14 +167,17 @@ export function apiCounters(logger: Pick<StructuredLogger, "info">) {
   const slackEventResponses = createSlackEventResponses();
   const authorizerRefusals = createEgressAuthorizerRefusals(logger);
   const modelCallRecordsDropped = createModelCallRecordsDropped();
+  const modelCallDaysUnlike = createModelCallDaysUnlike();
   return {
     slackEventResponses,
     authorizerRefusals,
     modelCallRecordsDropped,
+    modelCallDaysUnlike,
     render: () =>
       slackEventResponses.render() +
       authorizerRefusals.render() +
-      modelCallRecordsDropped.render(),
+      modelCallRecordsDropped.render() +
+      modelCallDaysUnlike.render(),
   };
 }
 

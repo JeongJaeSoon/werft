@@ -176,7 +176,7 @@ From this release, the writer of each Slack message a turn is given is kept. Run
 - Upgrade api before web, the slack role, the conversation runtime and the workers.
 - The server commands for work the console and the API can do are gone. A script that calls one now exits with a non-zero code, so change it before upgrading. The [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md#v0618) lists what to use instead.
 - Model call records (`model_calls`) start to accumulate. Each takes about 800 bytes and they have no retention period, so check the free disk space of PostgreSQL.
-- Once a look-around has read a channel even once, do not go back to an earlier image.
+- Once an agent has read another channel even once (in a conversation or a look-around), do not go back to an earlier image.
 
 ### Upgrading past `v0.6.16`
 
@@ -262,6 +262,15 @@ Upgrade in this order.
 2. Back up and upgrade with the [steps](#단계) above. Bring the server, workers and console to the same release.
 3. In **Access by member**, check the results for a few admins and members.
 4. If only the permission document is wrong, follow [Undo a change](/roles-and-permissions#undo). Once you have saved assignments, do not roll back to `v0.6.15` or earlier. Those releases do not know about assignments and would not apply your denials.
+
+<a id="턴-시간이-60분으로-고정되는-릴리스" />
+#### Release that fixes the turn time at 60 minutes
+
+From this release a turn lasts up to 60 minutes and this cannot be changed. The turn time row is gone from the session rules. A turn past 60 minutes stops before its next tool, and a new turn carries it on.
+
+- If you had saved a turn time other than 60 minutes, running workers are replaced once after the upgrade. Idle workers go at once, and busy ones go after the turn they are on.
+- The saved value is not deleted. If you roll back to the previous release, it is used again.
+- Upgrade the API before the console. The new console cannot save a workspace name or login rule through the previous release's API.
 
 <a id="v0615-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.15`

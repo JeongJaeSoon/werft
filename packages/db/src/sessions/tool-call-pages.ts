@@ -174,3 +174,45 @@ export async function toolCallDays(
     failed: Number(row.failed),
   }));
 }
+
+/**
+ * As toolCallDays, per UTC hour. No table holds hours, so it reads the calls
+ * one by one: for a period of a day at most.
+ */
+export async function toolCallHours(
+  db: Database,
+  filter: UsageSummaryFilter,
+  options: { name?: string; since: Date; until: Date; agentId?: string },
+): Promise<{ since: Date; calls: number; failed: number }[]> {
+  const scope = scopeOf(filter, options.agentId);
+  const named =
+    options.name === undefined ? sql`true` : sql`c.name = ${options.name}`;
+  const hourOf = (at: SQL) => sql`date_trunc('hour', ${at}, 'UTC')`;
+  const result = await db.execute(sql`
+    WITH hours AS (
+      SELECT generate_series(${hourOf(stamp(options.since))},
+        ${hourOf(sql`${stamp(options.until)} - interval '1 microsecond'`)},
+        interval '1 hour') AS hour
+    ),
+    counted AS (
+      SELECT ${hourOf(sql`c.created_at`)} AS hour, count(*) AS calls,
+        count(*) FILTER (WHERE c.outcome = 'failed') AS failed
+      FROM tool_calls c JOIN sessions s ON s.id = c.session_id
+      WHERE ${named} AND c.created_at >= ${stamp(options.since)}
+        AND c.created_at < ${stamp(options.until)} AND ${scope.sessions}
+      GROUP BY 1
+    )
+    SELECT hours.hour, coalesce(counted.calls, 0) AS calls,
+      coalesce(counted.failed, 0) AS failed
+    FROM hours LEFT JOIN counted USING (hour)
+    ORDER BY hours.hour`);
+  return rowsOf<{
+    hour: Date | string;
+    calls: string | number;
+    failed: string | number;
+  }>(result).map((row) => ({
+    since: new Date(row.hour),
+    calls: Number(row.calls),
+    failed: Number(row.failed),
+  }));
+}

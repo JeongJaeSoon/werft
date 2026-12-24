@@ -169,6 +169,27 @@ export function sanitizeFields(
   return sanitized;
 }
 
+/**
+ * A query string, without its `?`, as a request record keeps it: each name
+ * before an `=` stays and everything else is `***`, a part without one whole.
+ * Unreadable, all of it goes. Masking twice changes nothing.
+ */
+export function maskedQuery(query: string): string {
+  try {
+    decodeURIComponent(query);
+  } catch {
+    return "***";
+  }
+  return query
+    .split("&")
+    .map((pair) => {
+      const at = pair.indexOf("=");
+      if (at >= 0) return `${pair.slice(0, at)}=***`;
+      return pair === "" ? "" : "***";
+    })
+    .join("&");
+}
+
 /** Any value as a session event shows it: `sanitizeFields` with every body kept. */
 export function redactValue<T>(value: T): T {
   return sanitizeValue(value, true) as T;

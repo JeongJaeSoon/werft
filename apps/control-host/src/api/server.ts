@@ -13,7 +13,6 @@ import {
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
-  createPostgresAuditLogReader,
   createPostgresAuditRetention,
   createPostgresAuthAttemptStore,
   createPostgresCallerLimitGate,
@@ -31,6 +30,7 @@ import {
   createPostgresGitHubPackagesStore,
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
+  createPostgresGitHubWebhookDeliveryStore,
   createPostgresGitHubWebhookSettingsStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
@@ -118,7 +118,6 @@ import {
   createAgentService,
   createAgentUsageService,
   createApiKeyService,
-  createAuditLogService,
   createCatalogRegistry,
   createConversationRuntimeTurns,
   createDecisionsClient,
@@ -251,6 +250,7 @@ import {
   createInternalApiApp,
   isStorageUnavailable,
 } from "./app.ts";
+import { registerAuditLogRoutesOn } from "./audit-log-wiring.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedAgentDeps,
@@ -370,7 +370,6 @@ import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-c
 import { registerAgentIdentityRoutes } from "./routes/access-control/agent-identities.ts";
 import { registerAgentUsageRoutes } from "./routes/access-control/agent-usage.ts";
 import { registerApiKeyRoutes } from "./routes/access-control/api-keys.ts";
-import { registerAuditLogRoutes } from "./routes/access-control/audit-log.ts";
 import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
@@ -460,7 +459,6 @@ import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
-import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
 import { PostgresSessionNotifier } from "./session-notifier.ts";
@@ -481,6 +479,7 @@ import {
 } from "./storage-counter-check.ts";
 import { installedToolCatalogView } from "./tool-catalogs.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
+import { wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
 // The sessions API is storage-backed, so a process without a database would
@@ -1427,9 +1426,11 @@ const { store: githubWebhookSettingsStore } = carryOverGitHubWebhookSettings({
   retryMs: CATALOG_READ_RETRY_MS,
 });
 const githubWebhookUrl = githubWebhookUrlFrom(githubWebhookSettingsStore);
+const githubWebhookDeliveries = createPostgresGitHubWebhookDeliveryStore(db);
 const githubWebhookSettingsAdmin = createGitHubWebhookSettingsAdmin({
   authorization,
   store: githubWebhookSettingsStore,
+  deliveries: githubWebhookDeliveries,
   apps: () => listGitHubWebhookApps(db, secretKey),
   setHook: wireGitHubAppHookConfig({ logger }),
   warn: (message, fields) => logger.warn(message, fields ?? {}),
@@ -2032,8 +2033,7 @@ const authorizerListener =
                     db,
                     logger,
                     sessionBudget: installationConfig.sessionBudget,
-                    modelCallRecordsDropped:
-                      counters.modelCallRecordsDropped.add,
+                    counters,
                   }),
                   ...(githubMcpGrantKey === null
                     ? {}
@@ -2184,6 +2184,11 @@ const app = createApiApp({
             woken,
           });
         },
+        log: githubWebhookDeliveries,
+        logFailed: (error) =>
+          logger.warn("A GitHub webhook delivery was not logged", {
+            error: String(error),
+          }),
       }),
       logger,
     });
@@ -2201,13 +2206,7 @@ const app = createApiApp({
       slackGuests,
       webFetchPreflight: createPostgresWebFetchPreflightSetting(db),
     });
-    registerAuditLogRoutes(
-      router,
-      createAuditLogService({
-        authorization,
-        reader: createPostgresAuditLogReader(db),
-      }),
-    );
+    registerAuditLogRoutesOn(db, router, authorization);
     registerSlackSecretRoutes(router, slackSecrets);
     registerGitHubAppRoutes(router, githubApps, logger);
     registerGitHubRepositoryRoutes(router, githubRepositories);
@@ -2233,7 +2232,7 @@ const app = createApiApp({
     registerPauseRoutes(router, sessions);
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
-    registerUsageRoutes(router, usage);
+    wireUsageRoutes(router, usage, { db, authorization, catalog, counters });
     registerInstallationSettingsRoutes(router, settingsDocument);
     registerSettingsConsoleRoutes(router, settingsConsole);
     registerLoginProviderRoutes(router, providerAdmin);

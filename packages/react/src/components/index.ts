@@ -68,10 +68,10 @@ export {
   type UsageInitiatorSplitMessages,
   type UsageKpisMessages,
   type UsageOutcomesMessages,
-  type UsageTokenMixMessages,
   type UsageTotalsMessages,
   type UsageTrendMessages,
 } from "./operations/messages.ts";
+export * from "./operations/model-calls/index.ts";
 export {
   OperationsHead,
   type OperationsHeadProps,
@@ -182,10 +182,6 @@ export {
   type UsageOutcomesProps,
 } from "./operations/usage-outcomes.tsx";
 export {
-  UsageTokenMix,
-  type UsageTokenMixProps,
-} from "./operations/usage-token-mix.tsx";
-export {
   UsageToolCallsCard,
   type UsageToolCallsCardProps,
   type UsageToolCallsView,
@@ -204,6 +200,7 @@ export {
 export { ReceiptLink, type ReceiptLinkProps } from "./receipt/receipt-link.tsx";
 export {
   RECEIPT_OPERATION_LABEL,
+  RECEIPT_OPERATION_LABELS,
   type ReceiptError,
   ReceiptSummary,
   type ReceiptSummaryProps,
