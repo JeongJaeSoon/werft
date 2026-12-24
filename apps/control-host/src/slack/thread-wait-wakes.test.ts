@@ -3,9 +3,11 @@
 // and report are the real ones. GitHub's answers and Slack's are stand-ins.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type {
-  ConversationRuntimeId,
-  ConversationTurnLeaseId,
+import {
+  type ConversationRuntimeId,
+  type ConversationTurnLeaseId,
+  SLACK_NOTICE_MESSAGES,
+  USER_LOCALE_VALUES,
 } from "@werft-ai/contracts";
 import {
   CONVERSATION_WAIT_TOOL,
@@ -17,6 +19,7 @@ import {
   FOLLOW_UP_TEAM,
   followUpHeld,
   followUpPost,
+  followUpTurn,
 } from "@werft-ai/db/testing/follow-ups";
 import { checksSeen } from "@werft-ai/db/testing/waits";
 import {
@@ -733,11 +736,76 @@ describe("[보안] a turn may wait only", () => {
   });
 });
 
+test.each(USER_LOCALE_VALUES)(
+  "a DM waits for nothing: however often its turn tries, the person reads once, in their language (%s), where they can ask for it",
+  async (locale) => {
+    await w.client.query("UPDATE users SET locale = $1 WHERE id = $2", [
+      locale,
+      w.person.userId,
+    ]);
+    const { workspaceId, agentId } = w.world;
+    const store = schema.createPostgresConversationStore(w.db);
+    const dm = await store.findOrCreateConversation({
+      kind: "dm",
+      workspaceId,
+      agentId,
+      personUserId: w.person.userId,
+    });
+    const topic = await store.findOrCreateThreadTopic(dm.id, {
+      teamId: FOLLOW_UP_TEAM,
+      channelId: "D0ASKER",
+      threadTs: w.nextTs(),
+    });
+    const turnId = await followUpTurn(
+      w.db,
+      { ...w.world, conversationId: dm.id },
+      topic.id,
+    );
+    await w.client.query(
+      `UPDATE conversation_turns SET requester_kind = 'user', requester_id = $2,
+         slack_installation_id = $3 WHERE id = $1`,
+      [turnId, w.person.userId, w.place.installationId],
+    );
+    const { holder } = await followUpHeld(w.db, turnId);
+    for (const args of [ARGS, { ...ARGS, for: "pr_merged" as const }]) {
+      expect(await callTool({ ...holder, turnId }, args)).toEqual({
+        outcome: "refused",
+        reason: "dm_not_supported",
+      });
+    }
+    expect(await waits()).toEqual([]);
+    const { rows } = await w.client.query(
+      "SELECT channel_id, body ->> 'text' AS text FROM slack_outbox",
+    );
+    expect(rows).toEqual([
+      {
+        channel_id: "D0ASKER",
+        text: SLACK_NOTICE_MESSAGES[locale].waitNotInDm,
+      },
+    ]);
+  },
+);
+
 describe("a thread's wait ends with what it rests on", () => {
   const ended = expect.objectContaining({
     state: "ended",
     end_reason: "place_gone",
     note: null,
+  });
+
+  test("the agent's app is closed: its note goes with it, and nothing wakes", async () => {
+    await waitingThread();
+    await reads();
+    await schema.closeSlackApp(w.db, {
+      workspaceId: w.world.workspaceId,
+      slackAppId: randomUUID(),
+      appId: null,
+      agentId: w.world.agentId,
+      closedBy: null,
+    });
+    expect(await waits()).toEqual([ended]);
+    expect(await pass()).toEqual(QUIET);
+    expect(await turnCount()).toBe(0);
   });
 
   test("[보안] the post that asked is deleted: its note goes, and a turn it woke but did not start does not run", async () => {

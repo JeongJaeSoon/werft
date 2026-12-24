@@ -10,6 +10,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { dbNow } from "../db-clock.ts";
 import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
@@ -27,6 +28,13 @@ import {
   sessions,
 } from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
+import {
+  FOLLOW_UP_CHANNEL,
+  FOLLOW_UP_TEAM,
+  followUpPlace,
+  followUpThread,
+  followUpTurn,
+} from "../testing/follow-ups.ts";
 import { idOf, person } from "../testing/people.ts";
 import { TEST_CONNECTION_ID } from "../testing/spec-pins.ts";
 import {
@@ -275,6 +283,38 @@ describe("the waits a scope lists", () => {
         expect(await told(viewerOf(who, [randomUUID()]))).toEqual(NOTHING);
       }
     });
+
+    test.each(["public_channel", "private_channel"] as const)(
+      "one armed in a thread is told to who sees its conversation: %s",
+      async (kind) => {
+        const conversation = await createPostgresConversationStore(
+          db,
+        ).findOrCreateConversation({
+          kind: "channel",
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+          teamId: FOLLOW_UP_TEAM,
+          channelId: FOLLOW_UP_CHANNEL,
+        });
+        const place = { ...world, conversationId: conversation.id };
+        await followUpPlace(db, place, { kind });
+        const topicId = await followUpThread(db, place, "1700000000.000100");
+        const open = await armedWait(db, world, {
+          place: {
+            topicId,
+            armedTurnId: await followUpTurn(db, place, topicId),
+            sourceTs: "1700000000.000100",
+          },
+        });
+        const seen = { open: [open], ended: [], counts: { open: 1, ended: 0 } };
+        const { member } = await others();
+        const outside = kind === "public_channel" ? seen : NOTHING;
+        for (const who of [world.asker, member]) {
+          expect(await told(viewerOf(who))).toEqual(outside);
+          expect(await told(viewerOf(who, [conversation.id]))).toEqual(seen);
+        }
+      },
+    );
 
     test("what one who may not see them is told is the same with and without them: rows, cursors and counts", async () => {
       await armedWait(db, {

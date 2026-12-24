@@ -217,7 +217,7 @@ export async function followUpHeld(
   const [turn] = rowsOf<{
     workspace_id: string;
     agent_id: string;
-    channel_id: string;
+    channel_id: string | null;
   }>(
     await db.execute(sql`
       SELECT t.workspace_id, t.agent_id, c.channel_id
@@ -233,7 +233,8 @@ export async function followUpHeld(
       WHERE agent_id = ${turn.agent_id}::uuid
         AND external_surface_id = ${turn.channel_id}`),
   );
-  if (bound === undefined) {
+  // A DM's conversation names no channel to bind.
+  if (bound === undefined && turn.channel_id !== null) {
     // An app id of its own: another world's install may hold the shared one.
     await db.execute(sql`
       INSERT INTO slack_installations (id, workspace_id, app_id, team_id)

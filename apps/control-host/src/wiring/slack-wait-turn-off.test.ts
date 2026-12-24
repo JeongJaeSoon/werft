@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { UserId, WaitId } from "@werft-ai/contracts";
-import { createPostgresWaitListStore, type Database } from "@werft-ai/db";
+import {
+  createPostgresConversationStore,
+  createPostgresWaitListStore,
+  type Database,
+} from "@werft-ai/db";
+import {
+  FOLLOW_UP_CHANNEL,
+  FOLLOW_UP_TEAM,
+  followUpThread,
+  followUpTurn,
+} from "@werft-ai/db/testing/follow-ups";
 import { fixtureSessionThread } from "@werft-ai/db/testing/session-thread";
 import {
   armedWait,
@@ -125,6 +135,36 @@ test("the person who asked turns it off once, from its own channel", async () =>
   expect(await press()).toBe("turned_off");
   expect(await stateOf()).toBe("ended");
   expect(await press()).toBe("already_ended");
+});
+
+test("one armed in a thread is turned off there by the person who asked, while they may see its conversation", async () => {
+  const { id: conversationId } = await createPostgresConversationStore(
+    db,
+  ).findOrCreateConversation({
+    kind: "channel",
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    teamId: FOLLOW_UP_TEAM,
+    channelId: FOLLOW_UP_CHANNEL,
+  });
+  const place = { ...world, conversationId };
+  const sourceTs = "1700000000.000200";
+  const topicId = await followUpThread(db, place, sourceTs);
+  const armedTurnId = await followUpTurn(db, place, topicId);
+  waitId = await armedWait(db, world, {
+    place: { topicId, armedTurnId, sourceTs },
+  });
+  const there = { teamId: FOLLOW_UP_TEAM, channelId: FOLLOW_UP_CHANNEL };
+  expect(await press()).toBe("unavailable");
+  expect(await press(there)).toBe("refused");
+  expect(await stateOf()).toBe("waiting");
+  allowed.push("conversation.view");
+  const asker = presser;
+  presser = linked(crypto.randomUUID());
+  expect(await press(there)).toBe("refused");
+  presser = asker;
+  expect(await press(there)).toBe("turned_off");
+  expect(await stateOf()).toBe("ended");
 });
 
 test("anyone else there does not, nor an account with no link", async () => {
