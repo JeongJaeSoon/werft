@@ -251,6 +251,7 @@ export async function startTaskProposal(
       | "startAtomic"
       | "notePress"
       | "expireOnPress"
+      | "gone"
       | "recordSession"
       | "reopen"
       | "claimStartPost"
@@ -337,6 +338,10 @@ export async function startTaskProposal(
   };
 
   const proposal = await deps.store.startable(key);
+  // Pressing again brings none of it back.
+  if (proposal === null && (await deps.store.gone(key))) {
+    return not("expired", "gone");
+  }
   if (proposal === null || proposal.workspaceId !== press.workspaceId) {
     return not("unavailable", "unknown_proposal");
   }
