@@ -78,6 +78,7 @@ const REASON_LABEL = {
   waits_for_person: "agent.followUps.reason.waits_for_person",
   server_down: "agent.followUps.reason.server_down",
   thread_quiet: "agent.followUps.reason.thread_quiet",
+  restarted: "agent.followUps.reason.restarted",
 } as const satisfies Record<NonNullable<FollowUp["end_reason"]>, MessageKey>;
 
 // Fixed: Slack's answer to a press of [Turn off] links here.

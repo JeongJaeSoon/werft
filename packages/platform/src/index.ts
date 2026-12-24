@@ -230,6 +230,7 @@ export * from "./routines/routine-stop.ts";
 export * from "./waits/ports/session-restart-store.ts";
 export * from "./waits/ports/wait-arm-store.ts";
 export * from "./waits/ports/wait-list-store.ts";
+export * from "./waits/session-restarts.ts";
 export * from "./waits/wait-github-read.ts";
 export * from "./waits/wait-pass.ts";
 export * from "./waits/wait-rules.ts";

@@ -25,6 +25,9 @@ export const watchedWaitsKo = {
   "waits.end.place_gone": "세션이 닫힘",
   "waits.end.asker_gone": "요청한 사람의 권한이 없어짐",
   "waits.end.needs_person": "구성원이 글을 쓰면 이어 감",
+  "waits.end.restarted": "세션을 새로 시작함",
+  "waits.next.restarted":
+    "세션을 새로 시작해 끝났습니다. 그 세션의 '여기서 새로 시작함' 줄에서 다시 걸 수 있습니다.",
   "waits.cause.budget": "월 예산이 모자라 이어 가지 못함",
   "waits.cause.session_limit": "세션 한도에 닿아 이어 가지 못함",
   "waits.cause.unknown_price": "모델 단가를 몰라 이어 가지 못함",
@@ -134,6 +137,9 @@ export const watchedWaitsEn: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.end.place_gone": "Session closed",
   "waits.end.asker_gone": "The person who asked lost access",
   "waits.end.needs_person": "Goes on once a member writes",
+  "waits.end.restarted": "Session started over",
+  "waits.next.restarted":
+    "It ended when the session started over. You can wait for it again from the “Started over here” line in that session.",
   "waits.cause.budget": "monthly budget ran short",
   "waits.cause.session_limit": "session limit reached",
   "waits.cause.unknown_price": "model price unknown",
@@ -245,6 +251,9 @@ export const watchedWaitsJa: Record<keyof typeof watchedWaitsKo, string> = {
   "waits.end.place_gone": "セッションが閉じられた",
   "waits.end.asker_gone": "依頼した人の権限がなくなった",
   "waits.end.needs_person": "メンバーが書き込むと続ける",
+  "waits.end.restarted": "セッションをやり直した",
+  "waits.next.restarted":
+    "セッションを最初からやり直したため終わりました。そのセッションの「ここで最初からやり直しました」の行から、もう一度待つことができます。",
   "waits.cause.budget": "月間予算が足りず続けられなかった",
   "waits.cause.session_limit": "セッションの上限に達し続けられなかった",
   "waits.cause.unknown_price": "モデルの単価がわからず続けられなかった",

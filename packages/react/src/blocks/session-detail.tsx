@@ -7,6 +7,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   BUDGET_ACCOUNT_EVENT_MESSAGES,
+  CLOSING_ADMISSION_STATES,
   ENDED_SESSION_STATUSES,
   isCutOffTurnReason,
   TURN_WORKER_DRAINED_REASON,
@@ -64,6 +65,7 @@ import {
   useSession,
   useSessionEgressDenials,
   useSessionEvents,
+  useSessionRestarts,
   useSessionShare,
   useSessionTurns,
   useSessionUsage,
@@ -96,6 +98,7 @@ import {
   SessionStepList,
 } from "./session-progress.tsx";
 import { SessionRecord } from "./session-record.tsx";
+import { RestartLine } from "./session-restart-line.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import { useBlockText } from "./text.ts";
 
@@ -253,6 +256,9 @@ export function SessionDetail({
   const pending = usePendingRequests(id, readable);
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
+  const restarts = useSessionRestarts(id, readable);
+  // When the reader's own restart was: its line in the chat takes the focus.
+  const [landedOn, setLandedOn] = useState<string | null>(null);
   // Only those who may read them ask: each read is kept in the audit log.
   const egressDenials = useSessionEgressDenials(
     id,
@@ -444,6 +450,20 @@ export function SessionDetail({
               ? {}
               : { noApproverAction: () => noApproverAction(detail) })}
             turns={turns.data?.items}
+            restarts={restarts.data?.items}
+            restartLine={(restart) => (
+              <RestartLine
+                sessionId={id}
+                restart={restart}
+                canRearm={
+                  restarts.data?.can_rearm === true &&
+                  unavailable?.send === undefined &&
+                  !CLOSING_ADMISSION_STATES.includes(detail.admission_state)
+                }
+                landed={restart.at === landedOn}
+                refusal={refusal}
+              />
+            )}
             agentName={detail.agent?.name}
             routine={
               detail.routine_source
@@ -677,6 +697,12 @@ export function SessionDetail({
             session={detail}
             unavailable={unavailable}
             refusal={refusal}
+            onRestarted={() => {
+              setSheetOpen(false);
+              void restarts
+                .refetch()
+                .then(({ data }) => setLandedOn(data?.items[0]?.at ?? null));
+            }}
           />
         </div>
       </TabsContent>

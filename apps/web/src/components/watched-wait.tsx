@@ -75,6 +75,7 @@ const END_LABEL = {
   place_gone: "waits.end.place_gone",
   asker_gone: "waits.end.asker_gone",
   needs_person: "waits.end.needs_person",
+  restarted: "waits.end.restarted",
 } as const satisfies Record<WaitEndReason, MessageKey>;
 
 const RESULT_LABEL = {
@@ -114,6 +115,7 @@ const NEXT_LABEL = {
   place_gone: "waits.next.place_gone",
   asker_gone: "waits.next.asker_gone",
   needs_person: "waits.next.needs_person",
+  restarted: "waits.next.restarted",
   refused_budget: "waits.next.refused.budget",
   refused_session_limit: "waits.next.refused.session_limit",
   refused_unknown_price: "waits.next.refused.unknown_price",

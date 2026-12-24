@@ -4,7 +4,7 @@ import {
   paginationQuerySchema,
   sessionIdSchema,
 } from "../shared/ids.ts";
-import { waitIdSchema } from "./wait-words.ts";
+import { REARM_TYPE_VALUES, waitIdSchema } from "./wait-words.ts";
 
 // Apart from the responses, which ship in the client bundle.
 
@@ -31,3 +31,12 @@ export const listWatchesQuerySchema = paginationQuerySchema
 export type ListWatchesQuery = z.infer<typeof listWatchesQuerySchema>;
 
 export const waitParamsSchema = z.object({ wait_id: waitIdSchema });
+
+/** One item of a restart, as GET /v1/sessions/{id}/restarts names it. */
+export const rearmSessionWaitRequestSchema = z.strictObject({
+  type: z.enum(REARM_TYPE_VALUES),
+  id: z.guid(),
+});
+export type RearmSessionWaitRequest = z.infer<
+  typeof rearmSessionWaitRequestSchema
+>;

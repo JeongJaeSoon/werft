@@ -21,10 +21,6 @@ export const sessionControlKo = {
     "세션이 닫히고 다시 열 수 없습니다. 기다리는 메시지와 요청이 취소됩니다. 결과를 알 수 없는 턴은 그대로 남고, 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
   "session.control.terminate.confirm": "세션 끝내기",
   "session.control.restart": "새로 시작",
-  "session.control.restart.title": "앞 대화를 잊고 새로 시작할까요?",
-  "session.control.restart.consequence":
-    "하던 턴을 멈추고 기다리는 메시지와 요청을 처리하지 않습니다. 다음 메시지부터 앞 대화를 이어받지 않습니다. 작업 파일은 커밋하지 않은 것까지 그대로 둡니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
-  "session.control.restart.confirm": "새로 시작",
   "session.control.restart.done":
     "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
   "session.control.cancel": "취소",
@@ -52,10 +48,6 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
     "The session is closed and cannot be reopened. Waiting messages and requests are cancelled. A turn whose result is unknown stays as it is, and nothing already done outside (commits, pushes) is undone.",
   "session.control.terminate.confirm": "End session",
   "session.control.restart": "Start over",
-  "session.control.restart.title": "Start over and forget the conversation?",
-  "session.control.restart.consequence":
-    "The running turn is stopped, and waiting messages and requests are not processed. From the next message on, the session does not remember the conversation so far. The work files stay as they are, uncommitted ones included. Nothing already done outside (commits, pushes) is undone.",
-  "session.control.restart.confirm": "Start over",
   "session.control.restart.done":
     "Started over. The conversation so far is not carried over, and the work files are as they were. Send what you want done again.",
   "session.control.cancel": "Cancel",
@@ -83,11 +75,6 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
     "セッションは閉じられ、再び開くことはできません。待機中のメッセージとリクエストは取り消されます。結果が不明なターンはそのまま残り、すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
   "session.control.terminate.confirm": "セッションを終了",
   "session.control.restart": "最初からやり直す",
-  "session.control.restart.title":
-    "これまでの会話を忘れて最初からやり直しますか？",
-  "session.control.restart.consequence":
-    "実行中のターンを停止し、待機中のメッセージとリクエストは処理しません。次のメッセージからは、これまでの会話を引き継ぎません。作業ファイルは、コミットしていないものも含めてそのまま残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
-  "session.control.restart.confirm": "最初からやり直す",
   "session.control.restart.done":
     "最初からやり直します。これまでの会話は引き継がず、作業ファイルはそのままです。やりたいことをもう一度送ってください。",
   "session.control.cancel": "キャンセル",

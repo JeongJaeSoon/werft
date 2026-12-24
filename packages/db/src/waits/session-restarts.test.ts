@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionId, WaitId, WebSessionId } from "@werft-ai/contracts";
+import type {
+  RearmBlock,
+  SessionId,
+  WaitId,
+  WebSessionId,
+} from "@werft-ai/contracts";
 import type { Caller, RearmOutcome } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -399,7 +404,8 @@ describe("armed again", () => {
 });
 
 describe("what may not be armed again says why", () => {
-  const blocked = (block: string) => ({ outcome: "blocked", block });
+  const blocked = (block: RearmBlock) =>
+    ({ outcome: "blocked", block }) as const;
   const outcomeOf = (state: "closed" | "merged") =>
     db.insert(sessionOutcomes).values({
       id: randomUUID(),
