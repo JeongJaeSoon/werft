@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import { type MemoryTurnPlace, turnMemoryAccess } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, lt, type SQL, sql } from "drizzle-orm";
+import { behindPrivateChannel } from "../access-control/index.ts";
 import { agentIdOfRelease, memoryLevelsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns } from "../schema.ts";
@@ -20,6 +21,32 @@ const turnOriginOf = (sessionId: SQL, sequence: SQL) =>
     WHERE o.session_id = ${sessionId} AND o.sequence <= ${sequence}
       AND o.slack_message->>'channel_id' LIKE 'D%')
     THEN 'direct_message' ELSE 'other' END`;
+
+/**
+ * Whether a session the forked `session` came from, or that one from, is
+ * behind a private channel's door now or handed out a turn below read-write
+ * up to the checkpoint that was copied: what such a turn let in is in the
+ * fork's transcript. Every turn of a source whose checkpoint names none
+ * counts.
+ */
+const sourceBelowReadWrite = (sessionId: string) => sql`EXISTS (
+  WITH RECURSIVE source(id, revision) AS (
+    SELECT forked_from_session_id, forked_from_revision FROM sessions
+    WHERE id = ${sessionId}
+    UNION
+    SELECT s.forked_from_session_id, s.forked_from_revision
+    FROM source JOIN sessions s ON s.id = source.id
+  )
+  SELECT 1 FROM source JOIN ${sessions} ON ${sessions.id} = source.id
+  WHERE ${behindPrivateChannel}
+  UNION ALL
+  SELECT 1 FROM source JOIN turns e ON e.session_id = source.id
+  WHERE e.started_at IS NOT NULL
+    AND e.memory_access IS DISTINCT FROM 'read_write'
+    AND e.sequence <= COALESCE((SELECT c.sequence FROM checkpoints cp
+      JOIN turns c ON c.id = cp.turn_id
+      WHERE cp.session_id = source.id AND cp.revision = source.revision),
+      e.sequence))`;
 
 /**
  * What a memory harvest reads of the turn that ends it: how the turn was
@@ -175,6 +202,7 @@ export async function memoryAccessNow(
     agent_access: MemoryAccess | null;
     ceiling: MemoryAccess;
     scope: string | null;
+    behind: boolean;
     turn_origin: MemoryTurnPlace["turnOrigin"];
     earlier_below: boolean;
   }>(
@@ -183,15 +211,21 @@ export async function memoryAccessNow(
         ${memoryLevelsOf(sql`handed.agent_id`, session.workspaceId)},
         (SELECT sh.scope FROM session_shares sh
           WHERE sh.session_id = ${session.id}) AS scope,
+        (SELECT ${behindPrivateChannel} FROM ${sessions}
+          WHERE ${sessions.id} = ${session.id}) AS behind,
         ${turnOriginOf(sql`${session.id}`, sql`${turn.sequence}`)} AS turn_origin,
         EXISTS (SELECT 1 FROM turns e
           WHERE e.session_id = ${session.id} AND e.id <> ${turn.id}
             AND e.started_at IS NOT NULL
-            AND e.memory_access IS DISTINCT FROM 'read_write') AS earlier_below
+            AND e.memory_access IS DISTINCT FROM 'read_write')
+          OR ${sourceBelowReadWrite(session.id)} AS earlier_below
       FROM (SELECT ${agentIdOfRelease(session.agentReleaseId)} AS agent_id) handed`),
   );
   if (!row || row.agent_id === null || row.agent_access === null) return "off";
-  const scope = row.scope ?? "workspace";
+  const shared = row.scope ?? "workspace";
+  // The door the session is read through, as every read of it judges.
+  const scope =
+    shared === "workspace" && row.behind ? "private_channel" : shared;
   const agent = { workspaceId: session.workspaceId, agentId: row.agent_id };
   const asked = await turnRequestersOf(tx, {
     sessionId: session.id,
