@@ -13,6 +13,8 @@ import { agents, attempts, routines, sessions, turns } from "../schema.ts";
 import { type TestWorker, testWorkerGateway } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
 import { linkedPerson, type ToldOfPerson } from "../testing/linked-person.ts";
+import { linkSlackAccount } from "../testing/linked-slack.ts";
+import { idOf, person } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { claimedSession, claimLaunch } from "../testing/sessions.ts";
 import {
@@ -145,7 +147,24 @@ const byKey = async (told: ToldOfPerson) => ({
   requesterId: await linkedPerson(db, world, told),
   requesterAuth: { method: "personal_key", api_key_id: randomUUID() },
 });
+/** An admin whose linked account is another organization's. */
+const outsideAdmin = async () => {
+  const { workspaceId, agentId } = world;
+  const userId = idOf(await person(db, workspaceId, "admin"));
+  await linkSlackAccount(db, {
+    workspaceId,
+    agentId,
+    userId,
+    kind: "external",
+  });
+  return {
+    requesterKind: "user",
+    requesterId: userId,
+    requesterAuth: { method: "web_session", web_session_id: randomUUID() },
+  };
+};
 const REQUESTERS = {
+  "another organization's admin": outsideAdmin,
   guest: () => slack("guest"),
   member: () => slack("member"),
   unconfirmed: () => slack(),
@@ -273,6 +292,7 @@ describe("a turn with fewer limits than the attempt", () => {
     [["look-around", "guest"], "guest"],
     [["a guest's wait"], "member"],
     [["guest"], "a member's wait"],
+    [["another organization's admin"], "a member on the console"],
   ] as [Asker[], Asker][]) {
     test(`${before.join(", ")}, then ${next}: the worker is asked to go, and the turn waits`, async () => {
       await ran(...before);
@@ -316,6 +336,8 @@ describe("a turn with every limit the attempt has", () => {
     [["look-around"], "the agent"],
     [["guest"], "a guest's wait"],
     [["member"], "a guest's wait"],
+    [["another organization's admin"], "another organization's admin"],
+    [["guest"], "another organization's admin"],
   ] as [Asker[], Asker][]) {
     test(`${before.join(", ")}, then ${next}: it is handed over`, async () => {
       await ran(...before);
