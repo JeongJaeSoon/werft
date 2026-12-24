@@ -579,7 +579,7 @@ describe("the read tools' store on PostgreSQL", () => {
       ).toBeLessThanOrEqual(Date.now());
     });
 
-    test("a decision written, or a turn ended with none, wakes the Slack role to post it; one on an ended turn wakes no one", async () => {
+    test("a turn ended with no decision wakes the Slack role to post its line; a decision written, whose turn is still leased, and an end on an ended turn wake no one", async () => {
       const woken: string[] = [];
       const unlisten = await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
         woken.push(payload);
@@ -592,14 +592,13 @@ describe("the read tools' store on PostgreSQL", () => {
       try {
         const turn = await leased(open, { sources: [read] });
         await decide(turn, DECISIONS[0] as ConversationDecision);
-        expect(await heard()).toEqual(["turn_ended"]);
         await decide(turn, DECISIONS[3] as ConversationDecision);
         await end(turn.turnId);
-        expect(await heard()).toEqual(["turn_ended"]);
+        expect(await heard()).toEqual([]);
         const none = await leased();
         await end(none.turnId);
         await end(none.turnId);
-        expect(await heard()).toEqual(["turn_ended", "turn_ended"]);
+        expect(await heard()).toEqual(["turn_ended"]);
       } finally {
         await unlisten();
       }

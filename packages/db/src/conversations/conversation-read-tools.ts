@@ -35,7 +35,6 @@ import {
   sessionCleanedUp,
   shareScopeOf,
 } from "../sessions/index.ts";
-import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   recordIntroductionDrafts,
@@ -301,8 +300,8 @@ export function createPostgresConversationReadToolStore(
           if (state === "decided" && decision.tool === "report_channel") {
             await recordChannelFindings(tx, turnId, decision.findings);
           }
-          // The thread's answer, or its status set back, is the Slack role's.
-          await wakeSlack(tx, "turn_ended");
+          // The Slack role acts on it once the turn's queue row ends, which
+          // wakes it: a pass before that finds the turn still leased.
           return { outcome: "recorded" as const, state };
         });
         if (recorded !== null) return recorded;
