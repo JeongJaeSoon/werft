@@ -502,6 +502,7 @@ test("[보안] a turn that runs stops, and its thread is told, when an administr
     channelId: SLACK_CHANNEL,
     ts: POST,
     kind: "mention",
+    conversationTurnId: await conversationTurn(s),
   });
   const turn = await running(
     s,
