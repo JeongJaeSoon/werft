@@ -996,7 +996,7 @@ describe("the conversation runtime's routes", () => {
 
   describe("a turn whose answer never reached the runtime, its connection cut", () => {
     const FIRST = CONVERSATION_TURN_FIRST_BEAT_LEASE_MS;
-    const expired = { outcome: "failed", reason: "lease_expired" };
+    const expired = { outcome: "failed", reason: "lease_expired" } as const;
 
     /** A poll through a proxy that goes once `bytes` of the answer passed it. */
     async function cutPoll(h: ReturnType<typeof harness>, takes?: string[]) {
