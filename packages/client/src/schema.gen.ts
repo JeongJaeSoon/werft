@@ -13091,8 +13091,7 @@ export interface components {
                 turn_id: string | null;
                 requester_kind: string | null;
                 requester_id: string | null;
-                /** Format: uuid */
-                connection_id: string;
+                connection_id: string | null;
                 connection_name: string | null;
                 /** @enum {string} */
                 key_level: "workspace" | "agent" | "none";
@@ -13112,8 +13111,7 @@ export interface components {
             }[];
             next_cursor: string | null;
             unseen?: {
-                /** Format: uuid */
-                connection_id: string;
+                connection_id: string | null;
                 connection_name: string | null;
                 host: string;
                 port: number;

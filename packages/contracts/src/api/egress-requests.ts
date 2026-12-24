@@ -32,7 +32,8 @@ export const egressRequestSchema = z.object({
   turn_id: turnIdSchema.nullable(),
   requester_kind: z.string().nullable(),
   requester_id: z.string().nullable(),
-  connection_id: z.uuid(),
+  /** Null for a request that names no connection. */
+  connection_id: z.uuid().nullable(),
   /** Null once the connection is deleted. */
   connection_name: z.string().nullable(),
   key_level: z.enum(EGRESS_REQUEST_KEY_LEVELS),
@@ -63,7 +64,8 @@ export const listEgressRequestsQuerySchema = paginationQuerySchema.extend({
  * connection and address: no session, person, path or time.
  */
 export const egressRequestUnseenSchema = z.object({
-  connection_id: z.uuid(),
+  /** Null for requests that name no connection. */
+  connection_id: z.uuid().nullable(),
   /** Null once the connection is deleted. */
   connection_name: z.string().nullable(),
   host: z.string(),

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type EgressAccessRoute,
+  listEgressRequestsResponseSchema,
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -43,6 +44,8 @@ const ws = { a: "", b: "" };
 const people = { admin: "", agentAdmin: "", member: "", adminB: "" };
 const agentsOf = { a1: "", a2: "", b1: "" };
 const sessionsOf = { a1First: "", a1Second: "", a2: "", loose: "" };
+/** What the Slack account linked to every person here is. */
+let linkedKind: "member" | "guest";
 
 function caller(
   workspaceId: string,
@@ -272,8 +275,13 @@ beforeEach(async () => {
     { turn: 1, host: "only-b.example.com", first: 9, last: 9 },
   ]);
 
+  linkedKind = "member";
   accesses = createEgressAccessReadService({
     authorization: createAuthorizationPolicy({
+      slackGuests: { enabled: async () => true },
+      linkedSlack: {
+        kindOf: async () => ({ kind: linkedKind, external: false }),
+      },
       identity: createDatabaseIdentityReader(db),
       agents: createDatabaseAgentAuthority(db),
       decisions: createPostgresDecisionLog(db),
@@ -524,6 +532,44 @@ describe("the requests to API connections' addresses", () => {
       }
     },
   );
+
+  test("[보안] a session closed to guests is no line to a guest who administers, only a total", async () => {
+    await pool.query(
+      "UPDATE sessions SET closed_to_guests = true WHERE id = $1",
+      [sessionsOf.a1First],
+    );
+    for (const reader of [admin(), agentAdmin()]) {
+      expect((await listed(reader)).lines).toEqual([at(2), at(1)]);
+    }
+    linkedKind = "guest";
+    for (const reader of [admin(), agentAdmin()]) {
+      expect(await listed(reader)).toEqual({
+        lines: [at(2)],
+        unseen: [[connection, 1]],
+      });
+    }
+  });
+
+  test("a row that names no connection is listed and totalled", async () => {
+    await pool.exec(
+      "ALTER TABLE egress_requests ALTER COLUMN connection_id DROP NOT NULL",
+    );
+    await pool.query(
+      "UPDATE egress_requests SET connection_id = NULL WHERE session_id = $1",
+      [sessionsOf.a1First],
+    );
+    const list = () =>
+      accesses.listAgentEgressRequests(admin(), agentsOf.a1, { limit: 50 });
+    expect(
+      listEgressRequestsResponseSchema.parse(await list()).items.at(-1),
+    ).toMatchObject({ connection_id: null, connection_name: null });
+    await sharedAs(sessionsOf.a1First, "private");
+    expect(
+      listEgressRequestsResponseSchema.parse(await list()).unseen,
+    ).toMatchObject([
+      { connection_id: null, connection_name: null, requests: 1 },
+    ]);
+  });
 
   test("[보안] the DM's own person reads its line, and the next read follows a changed share", async () => {
     await dmOf(sessionsOf.a1First, people.admin);
