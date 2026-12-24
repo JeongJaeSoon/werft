@@ -38,7 +38,12 @@ import {
   startFakeGitHub,
   testCaller,
 } from "@werft-ai/testkit";
-import { commitAll, runTestGit } from "@werft-ai/testkit/git-http";
+import {
+  commitAll,
+  type GitHttpServer,
+  runTestGit,
+  startGitHttpServer,
+} from "@werft-ai/testkit/git-http";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { routeGitPush } from "./git-push.ts";
@@ -52,7 +57,7 @@ let github: FakeGitHub;
 let database: PGlite;
 let pushedBranches: AgentPushedBranches;
 let root: string;
-const servers: Array<{ stop(force?: boolean): void }> = [];
+const servers: GitHttpServer[] = [];
 
 beforeAll(async () => {
   github = await startFakeGitHub({
@@ -69,7 +74,7 @@ beforeAll(async () => {
   );
 });
 afterAll(async () => {
-  for (const server of servers) server.stop(true);
+  for (const server of servers) await server.stop();
   await github.stop();
   await database.close();
   await rm(root, { force: true, recursive: true });
@@ -384,10 +389,8 @@ async function session(
     deps,
   );
   const grantKey = randomBytes(32);
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: routeGitPush(
+  const server = await startGitHttpServer({
+    intercept: routeGitPush(
       { push, grantKey, logger },
       async () => new Response("not a push", { status: 418 }),
     ),
@@ -395,7 +398,7 @@ async function session(
   servers.push(server);
   const authorization = () =>
     `Bearer ${signBuiltinMcpGrant(grantKey, { sessionId, attemptId }, Date.now())}`;
-  const url = `http://127.0.0.1:${server.port}/git-push/app`;
+  const url = `${server.origin}/git-push/app`;
 
   return {
     settings,

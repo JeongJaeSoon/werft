@@ -1,18 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { createConnectionRequests } from "./connection-request.ts";
 import { plainReply } from "./proxy-words.ts";
 
 describe("a refusal by an API connection", () => {
   let answer = () => Response.json({ decision: "deny", reason: "method" });
-  const authorizer = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch: () => answer(),
-  });
-  afterAll(() => authorizer.stop(true));
+  const authorizer = startFakeEgressAuthorizer(() => answer());
+  afterAll(() => authorizer.stop());
   const log = () => {};
   const requests = createConnectionRequests({
-    authorizerUrl: authorizer.url.href,
+    authorizerUrl: authorizer.url,
     token: crypto.randomUUID(),
     logger: { debug: log, info: log, warn: log, error: log },
   });
