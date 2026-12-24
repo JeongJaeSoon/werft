@@ -60,6 +60,40 @@ export const connectionOf = (
     eq(workspaceMcpConnections.subject, subject),
   );
 
+/** The server row of the workspace, locked, or null. */
+export async function heldServer(
+  tx: Database,
+  workspaceId: string,
+  serverId: string,
+) {
+  const [row] = await tx
+    .select()
+    .from(workspaceMcpServers)
+    .where(
+      and(
+        eq(workspaceMcpServers.workspaceId, workspaceId.toLowerCase()),
+        eq(workspaceMcpServers.id, serverId.toLowerCase()),
+        notDeleted(workspaceMcpServers),
+      ),
+    )
+    .for("update");
+  return row ?? null;
+}
+
+/** `subject`'s connection row, locked, or null. */
+export async function lockedConnection(
+  tx: Database,
+  serverId: string,
+  subject: string,
+) {
+  const [row] = await tx
+    .select()
+    .from(workspaceMcpConnections)
+    .where(connectionOf(serverId, subject))
+    .for("update");
+  return row ?? null;
+}
+
 const creator = alias(users, "workspace_mcp_creator");
 const connector = alias(users, "workspace_mcp_connector");
 
