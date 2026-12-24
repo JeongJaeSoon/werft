@@ -15,7 +15,16 @@ import {
   SessionServiceError,
   validatePermissionPolicy,
 } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -159,40 +168,67 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
       return new Set(teams.map((t) => t.id));
     },
     async directory(workspaceId) {
-      const people = await db
+      const everyone = await db
         .select({
           id: users.id,
           name: users.displayName,
+          email: users.email,
           role: memberships.role,
           primaryOwner: sql<boolean>`${workspaces.primaryOwnerUserId} = ${users.id}`,
+          live: sql<boolean>`${memberships.disabledAt} is null and ${users.disabledAt} is null`,
         })
         .from(memberships)
         .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
         .innerJoin(users, eq(users.id, memberships.userId))
-        .where(
-          and(
-            eq(memberships.workspaceId, workspaceId),
-            isNull(memberships.disabledAt),
-            isNull(users.disabledAt),
-          ),
-        )
+        .where(eq(memberships.workspaceId, workspaceId))
         .orderBy(asc(users.displayName), asc(users.id));
+      const people = everyone.filter((person) => person.live);
       const teams = await db
         .select({ id: memberTeams.id, name: memberTeams.name })
         .from(memberTeams)
         .where(liveTeams(workspaceId))
         .orderBy(asc(memberTeams.name), asc(memberTeams.id));
       const { current, previous } = await latest(db, workspaceId);
+      const assigned = (kind: "user" | "team") =>
+        current.policy.assignments
+          .filter(({ target }) => target.kind === kind)
+          .map(({ target }) => target.id);
+      const assignedUsers = new Set(assigned("user"));
+      const archived = await db
+        .select({ id: memberTeams.id, name: memberTeams.name })
+        .from(memberTeams)
+        .where(
+          and(
+            eq(memberTeams.workspaceId, workspaceId),
+            isNotNull(memberTeams.archivedAt),
+            inArray(memberTeams.id, assigned("team")),
+          ),
+        )
+        .orderBy(asc(memberTeams.name), asc(memberTeams.id));
       return {
         ...current,
         previous,
-        users: people.map(({ id, name, role, primaryOwner }) => ({
+        users: people.map(({ id, name, email, role, primaryOwner }) => ({
           id,
           name,
+          email,
           ...(primaryOwner ? { primary_owner: true as const } : {}),
           role: workspaceRoleSchema.parse(role),
         })),
         teams,
+        inactive_targets: [
+          ...everyone
+            .filter(({ id, live }) => !live && assignedUsers.has(id))
+            .map(({ id, name, email }) => ({
+              target: { kind: "user" as const, id },
+              name,
+              email,
+            })),
+          ...archived.map(({ id, name }) => ({
+            target: { kind: "team" as const, id },
+            name,
+          })),
+        ],
       };
     },
     replace(actor, next) {

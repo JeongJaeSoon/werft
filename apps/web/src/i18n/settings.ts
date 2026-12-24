@@ -83,13 +83,13 @@ export const settingsKo = {
 
   "settings.connections.title": "AI 모델",
   "settings.connections.description":
-    "이 설치의 모든 워크스페이스가 쓰는, 에이전트가 모델을 부르는 주소와 키, 그리고 연결마다 사용할 모델입니다. 콘솔에서 넣은 키는 암호화해 저장하고 끝 네 글자만 보입니다.",
+    "에이전트가 쓰는 AI 모델의 연결과 단가입니다. 이 설치의 모든 워크스페이스가 함께 씁니다.",
   "settings.connections.add": "연결 추가",
   "settings.prices.title": "모델 단가",
   "settings.prices.description":
-    "100만 토큰당 기본 구간 단가입니다. 캐시 쓰기는 단기와 장기로 나뉩니다. —는 가격표에 따로 적힌 단가가 없는 칸이며, 무료가 아니라 입력 단가를 바탕으로 계산합니다. 줄을 누르면 그 밖의 요금을 봅니다.",
+    "토큰 100만 개당 값입니다. —는 가격표에 따로 적힌 단가가 없는 칸으로, 무료가 아니라 입력 단가를 바탕으로 계산합니다. 줄을 누르면 그 밖의 요금을 봅니다.",
   "settings.prices.search": "모델 검색",
-  "settings.prices.provider": "제공사",
+  "settings.prices.provider": "제공 회사",
   "settings.prices.series": "시리즈",
   "settings.prices.all": "{name} 전체",
   "settings.prices.other": "기타",
@@ -132,7 +132,6 @@ export const settingsKo = {
   "settings.connections.authKind": "인증 방식",
   "settings.connections.changeCredential": "{kind} 설정",
   "settings.connections.changeCredentialFor": "{id}의 {kind} 설정",
-  "settings.connections.menuFor": "{id} 메뉴",
   "settings.connections.authKind.api_key": "API 키",
   "settings.connections.authKind.bearer": "Bearer 토큰",
   "settings.connections.key": "키 값",
@@ -146,11 +145,9 @@ export const settingsKo = {
   "home.setup.toConnections": "AI 모델",
   "settings.connections.models": "모델",
   "settings.connections.noModels": "모델 없음",
-  "settings.models.set": "모델",
-  "settings.models.setFor": "{id}의 모델 목록",
   "settings.models.title": "사용할 모델",
   "settings.models.description":
-    "공급자가 알려 준 모델 가운데 에이전트 카드가 이 연결에서 쓸 모델을 고릅니다. 저장해야 바뀌며, 뺀 모델로 도는 세션은 돌던 턴을 마친 뒤 다음 턴부터 멈춥니다. 보낸 메시지는 지워지지 않고 기다리며, 그 모델을 다시 켠 뒤 메시지를 한 번 더 보내야 기다리던 메시지부터 실행됩니다. 새로 고른 모델의 비용은 목록을 저장한 뒤 연결 메뉴의 '모델별 비용'에서 바꿉니다.",
+    "공급자가 알려 준 모델 가운데 에이전트 카드가 이 연결에서 쓸 모델을 고릅니다. 저장해야 바뀌며, 뺀 모델로 도는 세션은 돌던 턴을 마친 뒤 다음 턴부터 멈춥니다. 보낸 메시지는 지워지지 않고 기다리며, 그 모델을 다시 켠 뒤 메시지를 한 번 더 보내야 기다리던 메시지부터 실행됩니다. 새로 고른 모델의 비용은 목록을 저장한 뒤 연결의 [관리]를 눌러 '모델별 비용'에서 바꿉니다.",
   "settings.models.connection": "연결",
   "settings.models.list": "모델",
   "settings.models.refresh": "목록 새로고침",
@@ -189,9 +186,7 @@ export const settingsKo = {
   "settings.models.save": "모델 저장",
   "settings.models.saving": "저장하는 중…",
   "settings.done.models": "{id}의 모델 {count}개를 저장했습니다.",
-  "settings.connections.adminZeroed": "관리자가 0원으로 바꿈 {count}개",
   "settings.billing.set": "모델별 비용",
-  "settings.billing.setFor": "{id}의 모델별 비용",
   "settings.billing.title": "모델별 비용",
   "settings.billing.description":
     "모델마다 호출을 토큰당으로 셀지 0원으로 둘지 정합니다. Claude·OpenAI 가격표와 길이 구간 가격표에 없는 모델에는 단가를 넣을 수 있습니다. 바꾼 값은 그 모델의 다음 호출부터 적용됩니다. 이미 받은 세션의 '과금 없음' 표시는 세션을 받을 때의 값을 그대로 씁니다.",
@@ -319,11 +314,11 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
 
   "settings.connections.title": "AI models",
   "settings.connections.description":
-    "Where agents reach a model, and with which key, for every workspace on this installation, and the models in use on each. A key entered here is stored encrypted; only its last four characters show.",
+    "The AI model connections agents use, and their prices. Shared by every workspace on this installation.",
   "settings.connections.add": "Add connection",
   "settings.prices.title": "Model prices",
   "settings.prices.description":
-    "Standard rates per million tokens. Cache writes are split into short and long. — means the price table gives no rate of its own: it is not free, it is worked out from the input rate. Press a row for other charges.",
+    "Prices per million tokens. — means the price table gives no rate of its own: it is not free, it is worked out from the input rate. Press a row for other charges.",
   "settings.prices.search": "Search models",
   "settings.prices.provider": "Provider",
   "settings.prices.series": "Series",
@@ -369,7 +364,6 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind": "Authentication",
   "settings.connections.changeCredential": "Set {kind}",
   "settings.connections.changeCredentialFor": "Set {kind} for {id}",
-  "settings.connections.menuFor": "Menu for {id}",
   "settings.connections.authKind.api_key": "API key",
   "settings.connections.authKind.bearer": "Bearer token",
   "settings.connections.key": "Key",
@@ -384,11 +378,9 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "home.setup.toConnections": "AI models",
   "settings.connections.models": "Models",
   "settings.connections.noModels": "No models",
-  "settings.models.set": "Models",
-  "settings.models.setFor": "Models of {id}",
   "settings.models.title": "Models in use",
   "settings.models.description":
-    "Pick, from the models the provider lists, the ones an agent's card may use on this connection. Nothing changes until you save; a session on a model taken off finishes the turn it is running and starts no other. Its messages are kept and wait: after the model is turned back on, they run, oldest first, only once one more message is sent. To change the cost of a newly picked model, save the list, then use 'Cost per model' in the connection's menu.",
+    "Pick, from the models the provider lists, the ones an agent's card may use on this connection. Nothing changes until you save; a session on a model taken off finishes the turn it is running and starts no other. Its messages are kept and wait: after the model is turned back on, they run, oldest first, only once one more message is sent. To change the cost of a newly picked model, save the list, then press Manage on the connection and use 'Cost per model'.",
   "settings.models.connection": "Connection",
   "settings.models.list": "Models",
   "settings.models.refresh": "Refresh list",
@@ -427,9 +419,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.models.save": "Save models",
   "settings.models.saving": "Saving…",
   "settings.done.models": "Saved {count} models for {id}.",
-  "settings.connections.adminZeroed": "Set to no cost by an admin: {count}",
   "settings.billing.set": "Cost per model",
-  "settings.billing.setFor": "Cost per model for {id}",
   "settings.billing.title": "Cost per model",
   "settings.billing.description":
     "Choose for each model whether its calls are counted per token or cost nothing. A model not in the Claude or OpenAI price tables or the length-tier price table can take rates you enter. A change applies from that model's next call. A session already accepted keeps the “Not billed” mark it was accepted with.",
@@ -558,11 +548,11 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
 
   "settings.connections.title": "AI モデル",
   "settings.connections.description":
-    "このインストールのすべてのワークスペースが使う、エージェントがモデルを呼ぶアドレスとキー、そして接続ごとに使用するモデルです。コンソールで入れたキーは暗号化して保存し、末尾 4 文字だけ表示します。",
+    "エージェントが使う AI モデルの接続と単価です。このインストールのすべてのワークスペースで共有します。",
   "settings.connections.add": "接続を追加",
   "settings.prices.title": "モデル単価",
   "settings.prices.description":
-    "100万トークンあたりの基本区間の単価です。キャッシュ書き込みは短期と長期に分かれます。—は単価表に個別の単価がない欄で、無料ではなく入力単価をもとに計算します。行を押すとその他の料金を確認できます。",
+    "100万トークンあたりの価格です。—は単価表に個別の単価がない欄で、無料ではなく入力単価をもとに計算します。行を押すとその他の料金を確認できます。",
   "settings.prices.search": "モデルを検索",
   "settings.prices.provider": "提供元",
   "settings.prices.series": "シリーズ",
@@ -607,7 +597,6 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind": "認証方式",
   "settings.connections.changeCredential": "{kind}を設定",
   "settings.connections.changeCredentialFor": "{id} の{kind}を設定",
-  "settings.connections.menuFor": "{id} のメニュー",
   "settings.connections.authKind.api_key": "API キー",
   "settings.connections.authKind.bearer": "Bearer トークン",
   "settings.connections.key": "キーの値",
@@ -622,11 +611,9 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "home.setup.toConnections": "AI モデル",
   "settings.connections.models": "モデル",
   "settings.connections.noModels": "モデルなし",
-  "settings.models.set": "モデル",
-  "settings.models.setFor": "{id} のモデル一覧",
   "settings.models.title": "使用するモデル",
   "settings.models.description":
-    "プロバイダーが示したモデルから、エージェントのカードがこの接続で使うモデルを選びます。保存するまで変わりません。外したモデルで動くセッションは、実行中のターンを終えたあと、次のターンから止まります。送ったメッセージは消えずに待機し、そのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に実行されます。新しく選んだモデルの費用は、一覧を保存したあと接続メニューの「モデルごとの費用」で変更します。",
+    "プロバイダーが示したモデルから、エージェントのカードがこの接続で使うモデルを選びます。保存するまで変わりません。外したモデルで動くセッションは、実行中のターンを終えたあと、次のターンから止まります。送ったメッセージは消えずに待機し、そのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に実行されます。新しく選んだモデルの費用は、一覧を保存したあと、接続の［管理］を押して「モデルごとの費用」で変更します。",
   "settings.models.connection": "接続",
   "settings.models.list": "モデル",
   "settings.models.refresh": "一覧を更新",
@@ -665,9 +652,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.models.save": "モデルを保存",
   "settings.models.saving": "保存中…",
   "settings.done.models": "{id} のモデル {count} 件を保存しました。",
-  "settings.connections.adminZeroed": "管理者が0円に変更: {count} 件",
   "settings.billing.set": "モデルごとの費用",
-  "settings.billing.setFor": "{id} のモデルごとの費用",
   "settings.billing.title": "モデルごとの費用",
   "settings.billing.description":
     "モデルごとに、呼び出しをトークン単位で数えるか0円にするかを決めます。Claude・OpenAI の単価表と長さ区間の単価表にないモデルには単価を入力できます。変更はそのモデルの次の呼び出しから適用されます。受け付け済みのセッションの「課金なし」表示は、受け付けたときの値のままです。",

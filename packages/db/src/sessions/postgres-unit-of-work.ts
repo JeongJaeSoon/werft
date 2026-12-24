@@ -211,7 +211,7 @@ import {
   lockForkSource,
   openFork,
 } from "./session-forks.ts";
-import { sharedToDm } from "./session-projections.ts";
+import { sharedToDm, toldColumns } from "./session-projections.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
@@ -611,7 +611,7 @@ export function createPostgresSessionUnitOfWork(
           unmetered: input.unmetered ?? false,
           agentReleaseId: input.agentReleaseId,
           preview: input.preview === true,
-          closedToGuests: input.closedToGuests === true,
+          ...toldColumns(input.closedToGuests),
           ...((await newSessionPin(tx, input.agentReleaseId, model)) ?? {}),
           permissionWaitOverride: input.permissionWait ?? null,
           workspaceId: actor?.workspaceId ?? null,

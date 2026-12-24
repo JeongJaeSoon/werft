@@ -15,6 +15,8 @@ Werft はリポジトリの資格情報を worker に渡さない。clone は wo
 2. **組織・アカウントへインストール**: **組織を追加** から対象の組織または個人アカウントにインストールする。既存 App を接続した場合は、GitHub の App 設定で **Setup URL** を `<CONSOLE_ORIGIN>/settings/workspace/integrations/github` に合わせる。
 3. **機能上限を設定**: **エージェントが使える機能** のスイッチを切り替える。変更は即座に保存され、App の権限が不足している場合は行に **GitHub で権限を追加** が表示される。
 
+**エージェントが使うリポジトリ** の表には、リポジトリごとに使っているエージェントと最終使用の時刻が表示される。名前と数に入るのは、自分が見られるエージェントだけである。リポジトリの既定ブランチや担当 App は **リポジトリを管理** で変える。
+
 コンソールから新規 App を作るにはサーバーに `CONSOLE_ORIGIN`（例: `https://werft.internal.example`）が必要である（[単一サーバー設置](/run-server/self-hosting/single-server)）。GitHub が passkey 確認（sudo mode）を求めて空のフォームへ遷移した場合は、確認後にコンソールへ戻って **GitHub で作成** をもう一度押す。
 
 | スイッチ | 既定値 | 必要な App 権限 |
@@ -299,11 +301,25 @@ commit 作成者は常に GitHub App bot（`<App slug>[bot]`）になる。自�
 
 App インストールで読むスキルリポジトリの更新を数秒以内に検知するには webhook を設定する。
 
-1. 管理者が **設定 > 連携・ツール > アプリ連携 > GitHub** の **Webhook 入口アドレス** に、GitHub から到達できる API の `https` アドレスを保存する。Webhook URL は `<保存したアドレス>/v1/github/webhook` でインストール全体に共通である。
+1. 管理者が **設定 > 連携・ツール > アプリ連携 > GitHub** の **GitHub の通知を受け取るアドレス** に、GitHub から到達できる API の `https` アドレスを保存する。Webhook URL は `<保存したアドレス>/v1/github/webhook` でインストール全体に共通である。
 2. 保存すると webhook secret を持つ作成用 App の GitHub Webhook URL が自動更新される。失敗した App は **再試行** で再送する。
 3. 鍵だけで登録した既存 App は、GitHub 設定（General → Webhook）で Active・Webhook URL・Secret と Push イベントを有効にし、同じ secret を管理者が登録する。この登録画面は準備中で、それまでは例外として、管理者が admin のログインセッションで `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` を呼ぶ。
 
 `POST /v1/github/webhook` は `X-Hub-Signature-256` 署名を検証して `202` を返す（署名不一致 `401`、64 KiB 超 `413`、App ごとの分あたり上限超過 `429`）。
+
+#### 通知が届いているか確認する [#webhook-deliveries]
+
+**GitHub の通知を受け取るアドレス** の下に、App ごとに通知が届いているかが表示される。
+
+| 状態 | 意味 |
+| --- | --- |
+| **受信なし** | 直近7日間に届いた通知がない。App の Webhook が有効で URL が正しいかを GitHub で確認する |
+| **正常** | 最後の通知を処理した |
+| **失敗** | 最後の通知を処理できなかったか、その後に署名が一致しないリクエストが届いた。表示された原因を直してから、GitHub の App 設定の Advanced で再送する |
+
+署名が一致しないリクエストは、直近24時間の回数と最後の時刻だけを表示する。回数が増え続ける場合は、App の webhook secret が Werft に保存した値と同じかを確認する。
+
+Werft は通知の時刻、イベント名、リポジトリ、結果だけを7日間残す。ワークスペースごとに直近1,000件まで残し、超えると成功した記録から消す。本文、署名、送信元の IP は残さない。64 KiB を超えるリクエストや署名ヘッダーのないリクエストは記録しない。
 
 ## ローカルスタックで
 

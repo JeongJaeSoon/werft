@@ -135,7 +135,7 @@ CONNECT トンネルは TLS のみ通します。proxy は `200 Connection Estab
 
 セッションのツールは worker のローカル中継（`127.0.0.1`）に token なしで要求を送ります。中継は `GET`・`HEAD /packages/…` だけを受け付け（ほかは `404`）、worker メモリにある attempt 専用の `wek_` token を `Authorization: Bearer` として付けて proxy に送ります。レジストリの許可とセッションの確認は要求ごとに proxy と API が行います。proxy は以前の worker が使う URL userinfo（Basic）とパスセグメント `/packages/<registry>/_token/<token>/<パス>`（proxy が除去して転送しログ未記録）も受け付けます（ヘッダーとパスの同時指定は `401`）。API が grant でレジストリのアドレスを公開と表示するため、proxy はそのアドレス一つを公開の規則で判定します（プライベートアドレスに解決されると `403 egress denied`）。エージェント単位の切替はエージェントの **設定** タブの「パッケージレジストリ」（`PATCH /v1/agents/{id}` の `packages_enabled`、新規エージェント既定オフ）で行います。切替は `update_agent` receipt（`packages_enabled`・`packages_enabled_before`）に記録されます。
 
-redirect は `packages` route とリポジトリ route の Git LFS オブジェクト（例: `github-cloud.githubusercontent.com:443`）に限り、インストール設定[パッケージのダウンロード先](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)のパブリック `host:port` へ最大 `5` 回まで資格情報なしでサーバー側追跡します（超過・リスト外・プライベートアドレス・非 HTTP・userinfo 含有は `502`、`304` はそのまま返却）。API がこの一覧を grant ごとに載せて送ります。proxy は自分の一覧を持たないため、一覧を載せない grant ではどこにも追跡しません。
+redirect は `packages` route とリポジトリ route の Git LFS オブジェクト（例: `github-cloud.githubusercontent.com:443`）に限り、インストール設定[パッケージファイルの追加の取得先](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)のパブリック `host:port` へ最大 `5` 回まで資格情報なしでサーバー側追跡します（超過・リスト外・プライベートアドレス・非 HTTP・userinfo 含有は `502`、`304` はそのまま返却）。API がこの一覧を grant ごとに載せて送ります。proxy は自分の一覧を持たないため、一覧を載せない grant ではどこにも追跡しません。
 
 スイッチがオフ、エージェントが停止・削除済み、またはエージェントなしセッションの場合、authorizer は `packages_off` で拒否し（`x-werft-refusal` ヘッダー付与）、proxy は `Credential route packages off` ログ（`registry`・`agent_id`・`cause`: `switched_off`・`agent_paused`・`agent_deleted`・`no_agent`）を残します（receipt 非作成、API ログ `Egress authorization refused` に記録）。
 
@@ -150,7 +150,7 @@ redirect は `packages` route とリポジトリ route の Git LFS オブジェ�
 <a id="새-버전-대기-기간과-lockfile-보호" />
 #### 新バージョン待機期間と lockfile 保護
 
-公開レジストリ（npm・RubyGems・Go・PyPI。GitHub Packages と Go checksum DB は除外）の新バージョンは [セッションルール](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)の「新しいパッケージ版の保留」（`packages_min_release_age_days`、既定 `7`、`0` で無効）の日数が経過するまで保留されます。保留中バージョンの取得は `403` で拒否され、proxy ログ `Credential route release held`・`Credential route releases withheld` と失敗 `fetch_package` receipt に記録されます。
+公開レジストリ（npm・RubyGems・Go・PyPI。GitHub Packages と Go checksum DB は除外）の新バージョンは [セッションルール](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)の「新しいパッケージ版を待つ期間」（`packages_min_release_age_days`、既定 `7`、`0` で無効）の日数が経過するまで保留されます。保留中バージョンの取得は `403` で拒否され、proxy ログ `Credential route release held`・`Credential route releases withheld` と失敗 `fetch_package` receipt に記録されます。
 
 - **npm**: 完全なパッケージ文書（`64` MiB 超は `502`）から保留中バージョンと `time` を除き、`dist-tags` を残存最新（`latest` は prerelease 除外）へ書き換えて新しい `ETag` を生成します。tarball は `Last-Modified` または公開時刻を検査して保留中なら `403` を返します（公開時刻不明時は `502`）。Bun（`User-Agent: Bun/`）向け応答では `https://registry.npmjs.org/` を指す `dist.tarball` を除去して route 経由に誘導します。セッションでは `bun install --frozen-lockfile` を使い、`bun add` 後に `bun.lock` へ route URL（`http://127.0.0.1:<port>/packages/npm/…`）が残っていないか確認します。
 - **RubyGems**: compact index（`/info/<gem>`）から `created_at` 基準で保留行と時刻なし行を除外し、`ETag`・`Repr-Digest`・`Digest` を再計算します。`.gem` は `Last-Modified` または `/info` 時刻で検査して `403` を返します（lockfile に保留バージョンが固定されていると Bundler は `the author of <gem> (<バージョン>) has removed it` で停止）。
@@ -239,16 +239,16 @@ claim 済みコンテナが stale の場合、scheduler は直ちに破棄せず
 | `isolation_network` | egress proxy アドレスまたは credential ポート変更 | あり（turn 時間 + `5` 分） |
 | `retracted_image` | 運用者が該当 worker イメージを[撤回](/run-server/self-hosting/reference/configuration) | あり（turn 時間 + `5` 分） |
 | `isolation_settings` | 同一契約バージョンでの bucket・region・容量など他設定変更 | なし（turn 完了まで待機） |
-| `worker_limits` | コンソールの turn 時間またはモデル要求再試行の変更 | なし（turn 完了まで待機） |
+| `worker_limits` | コンソールのモデル要求再試行の変更 | なし（turn 完了まで待機） |
 
 上の表で期限のない理由と、新しい worker イメージへの移行では、実行中の turn がなくても最後の turn が checkpoint に入っていない worker（バックグラウンドのビルドが動いている worker など）には手順 1 の要求を書き込みません。要求を書き込むと worker がバックグラウンド作業を直ちに止め、保存を一度だけ試みるためです。この worker は届いた turn をそのまま受け取り、自分で保存して終了すると次の launch が新しいイメージで起動します。turn が届くと、その turn の実行中に要求を書き込み、turn が終わった後に交換します。worker は待機 worker の待ち時間（`worker_idle_sec`）とバックグラウンド待ち `30` 分が過ぎると自分でバックグラウンド作業を止め、保存して終了するため、既定値（`120` 秒）ではバージョンを上げた後も、バックグラウンドのビルドが動いていた worker は最大で約 32 分、旧イメージのまま残ります。保存が失敗し続け、最後の turn が終わった時点からその時間 + `5` 分が過ぎても残っていれば、その時点で交換します。この時間は pass がいま読んだ `worker_idle_sec` の値で数えるため、worker の起動後に値を変えた場合はその分だけずれます。待っている worker の数は pass 要約の `replacement_waiting_count` に、worker ごとにログ `Claimed execution left to checkpoint before its replacement` に残ります。期限のある理由では、この worker も直ちに交換します。
 
 複数理由が重なる場合、セキュリティ事由が 1 つでもあれば最初の `drain_requested_at` を起点に期限が適用されます。期限の turn 時間は `worker_launches.resources` の固定値（なければコンテナ・Pod env `WORKER_MAX_TURN_SEC`、読めなければ最大 `604800` 秒）+ `5` 分です。ログには `reasons`、`deadline_ms`（期限なしは `null`）、`draining_for_ms` が残ります。期限なし drain が長引く場合は対象 `session_id` の停止を確認したうえで[terminate](/sessions/close#terminate)（`POST /v1/sessions/{id}/terminate`、scope `sessions:control`）により即時終了できます（進行中 turn は `outcome_unknown`）。
 
 <a id="turn-시간과-재시도를-바꿀-때" />
-### turn 時間と再試行を変更するとき
+### モデル要求の再試行を変更するとき
 
-turn 時間とモデル要求再試行は Webコンソールの**設定 > システム設定 > セッションルール**で管理します（レガシー env `MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES` は migrate も読みません）。どちらも隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。
+モデル要求の再試行は Web コンソールの**設定 > システム設定 > セッションルール**で管理します（レガシー env `PROVIDER_MAX_RETRIES` は migrate も読みません）。この値は隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。turn 時間は `3600` 秒で決まっていて、同じ場所に一緒に固定されます。
 
 コンソール値を変えると別値で予約済みの launch は次のように扱われます（ログ `Execution resource runs other worker limits`）。
 

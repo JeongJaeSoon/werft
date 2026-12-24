@@ -148,9 +148,9 @@ export const githubKo = {
   "github.newApp.webhookFailed":
     "App을 저장했지만 webhook URL을 GitHub에 넣지 못했습니다",
   "github.newApp.webhookFailedHint":
-    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 다시 시도하거나, 설치를 이어간 뒤 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장하세요.",
+    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 다시 시도하거나, 설치를 이어간 뒤 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장하세요.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
+    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 'GitHub 알림을 받는 주소'를 비웠다가 다시 저장해 달라고 하세요.",
   "github.newApp.install": "GitHub에 설치하기",
   "github.newApp.retryFailed": "다시 시도했지만 이번에도 넣지 못했습니다.",
   "github.install.done": "GitHub 설치를 연결했습니다.",
@@ -189,9 +189,9 @@ export const githubKo = {
   "github.repos.title": "에이전트가 쓰는 저장소",
   "github.repos.hint":
     "설치마다 GitHub가 허용한 저장소와, 브랜치와 저장소를 맡을 App을 정합니다.",
-  "github.repos.counts": "에이전트가 고른 저장소 {count}개",
-  "github.repos.countsOutside":
-    "에이전트가 고른 저장소 {count}개 · 설치 밖 {outside}개",
+  "github.repos.empty": "에이전트가 고른 저장소가 없습니다.",
+  "github.repos.lastUsed": "마지막 사용",
+  "github.repos.neverUsed": "없음",
   "github.repos.manage": "저장소 관리",
   "github.sheet.title": "저장소",
   "github.sheet.close": "닫기",
@@ -293,10 +293,11 @@ export const githubKo = {
   "github.permissions.name.issues": "Issues",
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
-  "github.webhook.title": "웹훅 입구 주소",
+  "github.webhook.title": "GitHub 알림을 받는 주소",
   "github.webhook.hint":
-    "GitHub App의 push webhook이 들어올 이 서버의 https 주소입니다. 저장하면 webhook secret이 저장된 GitHub App의 webhook URL을 GitHub에서 이 주소로 바꿉니다. 비우면 새로 만드는 App은 webhook 없이 만들고, Git 스킬은 하루 한 번 확인과 지금 확인으로만 새 버전을 찾습니다. 이 설치의 모든 워크스페이스에 적용됩니다.",
-  "github.webhook.label": "입구의 https 주소",
+    "저장소에 새 변경이 올라오면 GitHub가 이 주소(웹훅)로 알립니다. 비우면 스킬 저장소의 새 버전을 하루 한 번만 확인합니다.",
+  "github.webhook.label": "https 주소",
+  "github.webhook.scope": "이 설치의 모든 워크스페이스에 적용됩니다.",
   "github.webhook.invalid":
     "https 주소여야 하고 ?·#·계정 정보는 넣을 수 없습니다. 경로(/werft 등)는 넣을 수 있습니다.",
   "github.webhook.preview": "GitHub App의 webhook URL",
@@ -311,11 +312,11 @@ export const githubKo = {
     "다른 워크스페이스에 연결된 App도 함께 바뀝니다. 그 워크스페이스에 webhook이 들어오는 주소도 이 주소가 됩니다.",
   "github.webhook.save": "저장",
   "github.webhook.clear": "비우기",
-  "github.webhook.saved": "웹훅 입구 주소를 저장했습니다.",
+  "github.webhook.saved": "GitHub 알림을 받는 주소를 저장했습니다.",
   "github.webhook.savedApps":
-    "웹훅 입구 주소를 저장하고 GitHub App {count}개의 webhook URL을 바꿨습니다.",
+    "GitHub 알림을 받는 주소를 저장하고 GitHub App {count}개의 webhook URL을 바꿨습니다.",
   "github.webhook.cleared":
-    "웹훅 입구 주소를 비웠습니다. GitHub App에 걸린 webhook URL은 바꾸지 않았습니다.",
+    "GitHub 알림을 받는 주소를 비웠습니다. GitHub App에 걸린 webhook URL은 바꾸지 않았습니다.",
   "github.webhook.failedTitle": "webhook URL을 바꾸지 못한 App이 있습니다",
   "github.webhook.failedHint":
     "주소는 저장되었습니다. 아래 App에는 GitHub에 예전 URL이 남아 있습니다.",
@@ -486,9 +487,9 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp.webhookFailed":
     "Saved the App, but its webhook URL could not be set on GitHub",
   "github.newApp.webhookFailedHint":
-    "GitHub keeps the webhook URL the App was made with. Retry, or go on to install and later clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
+    "GitHub keeps the webhook URL the App was made with. Retry, or go on to install and later clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
+    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the address that receives GitHub events in Settings > Connections & tools > App integrations > GitHub.",
   "github.newApp.install": "Install on GitHub",
   "github.newApp.retryFailed":
     "Retried, and it could not be set this time either.",
@@ -529,9 +530,9 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.repos.title": "Repositories agents use",
   "github.repos.hint":
     "The repositories GitHub allows on each installation, and which App handles their branches.",
-  "github.repos.counts": "{count} repositories picked by agents",
-  "github.repos.countsOutside":
-    "{count} repositories picked by agents · {outside} outside installations",
+  "github.repos.empty": "No agent has picked a repository.",
+  "github.repos.lastUsed": "Last used",
+  "github.repos.neverUsed": "Never",
   "github.repos.manage": "Manage repositories",
   "github.sheet.title": "Repositories",
   "github.sheet.close": "Close",
@@ -635,10 +636,11 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.permissions.name.issues": "Issues",
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
-  "github.webhook.title": "Webhook entrance",
+  "github.webhook.title": "Address that receives GitHub events",
   "github.webhook.hint":
-    "The https address of this server where GitHub Apps' push webhooks enter. Saving changes the webhook URL on GitHub of every GitHub App whose webhook secret is stored. Left empty, new Apps are made without a webhook and Git skills find new versions only with the daily check and Check now. It applies to every workspace of this installation.",
-  "github.webhook.label": "Entrance https address",
+    "GitHub tells this address (a webhook) when a repository gets a new change. Left empty, skill repositories are checked for new versions once a day.",
+  "github.webhook.label": "https address",
+  "github.webhook.scope": "It applies to every workspace of this installation.",
   "github.webhook.invalid":
     "It must be an https address without ?, # or account details. A path (such as /werft) is allowed.",
   "github.webhook.preview": "GitHub Apps' webhook URL",
@@ -653,11 +655,11 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "Apps connected in other workspaces change too. Their webhooks then enter at this address for those workspaces as well.",
   "github.webhook.save": "Save",
   "github.webhook.clear": "Clear",
-  "github.webhook.saved": "Saved the webhook entrance.",
+  "github.webhook.saved": "Saved the address that receives GitHub events.",
   "github.webhook.savedApps":
-    "Saved the webhook entrance and changed the webhook URL of {count} GitHub Apps.",
+    "Saved the address that receives GitHub events and changed the webhook URL of {count} GitHub Apps.",
   "github.webhook.cleared":
-    "Cleared the webhook entrance. The webhook URLs set on the GitHub Apps were left as they are.",
+    "Cleared the address that receives GitHub events. The webhook URLs set on the GitHub Apps were left as they are.",
   "github.webhook.failedTitle": "Some Apps' webhook URL was not changed",
   "github.webhook.failedHint":
     "The address is saved. GitHub still has the old URL for the Apps below.",
@@ -828,9 +830,9 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.webhookFailed":
     "App を保存しましたが、webhook URL を GitHub に設定できませんでした",
   "github.newApp.webhookFailedHint":
-    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで 設定 > 連携・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存してください。",
   "github.newApp.webhookFailedHintMember":
-    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の「GitHub の通知を受け取るアドレス」を空にしてからもう一度保存するよう依頼してください。",
   "github.newApp.install": "GitHub にインストール",
   "github.newApp.retryFailed": "再試行しましたが、今回も設定できませんでした。",
   "github.install.done": "GitHub のインストールを接続しました。",
@@ -870,9 +872,9 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.repos.title": "エージェントが使うリポジトリ",
   "github.repos.hint":
     "インストールごとに GitHub が許可したリポジトリと、ブランチとリポジトリを担当する App を決めます。",
-  "github.repos.counts": "エージェントが選んだリポジトリ {count} 件",
-  "github.repos.countsOutside":
-    "エージェントが選んだリポジトリ {count} 件 · インストール外 {outside} 件",
+  "github.repos.empty": "エージェントが選んだリポジトリはありません。",
+  "github.repos.lastUsed": "最終使用",
+  "github.repos.neverUsed": "なし",
   "github.repos.manage": "リポジトリを管理",
   "github.sheet.title": "リポジトリ",
   "github.sheet.close": "閉じる",
@@ -976,10 +978,12 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.permissions.name.issues": "Issues",
   "github.permissions.name.workflows": "Workflows",
   "github.permissions.name.administration": "Administration",
-  "github.webhook.title": "Webhook の入口アドレス",
+  "github.webhook.title": "GitHub の通知を受け取るアドレス",
   "github.webhook.hint":
-    "GitHub App の push webhook が届く、このサーバーの https アドレスです。保存すると、webhook secret が保存された GitHub App の webhook URL を GitHub 上でこのアドレスに変えます。空にすると、新しく作る App は webhook なしで作成され、Git スキルは 1 日 1 回の確認と今すぐ確認でのみ新しいバージョンを見つけます。このインストールのすべてのワークスペースに適用されます。",
-  "github.webhook.label": "入口の https アドレス",
+    "リポジトリに新しい変更が入ると、GitHub がこのアドレス(Webhook)に知らせます。空にすると、スキルリポジトリの新しいバージョンは 1 日 1 回だけ確認します。",
+  "github.webhook.label": "https アドレス",
+  "github.webhook.scope":
+    "このインストールのすべてのワークスペースに適用されます。",
   "github.webhook.invalid":
     "https アドレスで、?・#・アカウント情報は入れられません。パス(/werft など)は入れられます。",
   "github.webhook.preview": "GitHub App の webhook URL",
@@ -995,11 +999,11 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "ほかのワークスペースに接続された App も一緒に変わります。そのワークスペースの webhook もこのアドレスに届くようになります。",
   "github.webhook.save": "保存",
   "github.webhook.clear": "空にする",
-  "github.webhook.saved": "Webhook の入口アドレスを保存しました。",
+  "github.webhook.saved": "GitHub の通知を受け取るアドレスを保存しました。",
   "github.webhook.savedApps":
-    "Webhook の入口アドレスを保存し、GitHub App {count} 個の webhook URL を変えました。",
+    "GitHub の通知を受け取るアドレスを保存し、GitHub App {count} 個の webhook URL を変えました。",
   "github.webhook.cleared":
-    "Webhook の入口アドレスを空にしました。GitHub App に設定された webhook URL は変えていません。",
+    "GitHub の通知を受け取るアドレスを空にしました。GitHub App に設定された webhook URL は変えていません。",
   "github.webhook.failedTitle": "webhook URL を変えられなかった App があります",
   "github.webhook.failedHint":
     "アドレスは保存されました。下の App は GitHub に古い URL が残っています。",

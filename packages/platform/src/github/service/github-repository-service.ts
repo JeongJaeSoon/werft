@@ -722,13 +722,15 @@ export function createGitHubRepositoryService(deps: {
       workspaceId: string,
       query: GitHubRepositoryPageQuery,
     ): Promise<ListGitHubRepositoriesResponse> {
-      await managed(caller, workspaceId);
-      const [{ role, ...page }, rows, counts, pinsOf] = await Promise.all([
-        installationPage(workspaceId, query, ["author", "reviewer"]),
-        store.listActive(),
-        store.agentCounts(),
-        pinTable(),
-      ]);
+      const { userId } = await managed(caller, workspaceId);
+      const [{ role, ...page }, rows, using, lastUses, pinsOf] =
+        await Promise.all([
+          installationPage(workspaceId, query, ["author", "reviewer"]),
+          store.listActive(),
+          store.agentsUsing(workspaceId, userId),
+          store.lastUses(workspaceId),
+          pinTable(),
+        ]);
       const views = (await rowViews(workspaceId, rows)).map((row) =>
         deps.pins === null ? row : { ...row, pins: pinsOf(row.id) },
       );
@@ -741,13 +743,18 @@ export function createGitHubRepositoryService(deps: {
             agent_count:
               picked.catalog_id === null
                 ? 0
-                : (counts.get(picked.catalog_id)?.[role] ?? 0),
+                : (using.get(picked.catalog_id)?.[role].length ?? 0),
           };
         }),
-        catalog: views.map((row) => ({
-          ...row,
-          agent_count: counts.get(row.id)?.author ?? 0,
-        })),
+        catalog: views.map((row) => {
+          const agents = using.get(row.id)?.author ?? [];
+          return {
+            ...row,
+            agent_count: agents.length,
+            agents,
+            last_used_at: lastUses.get(row.id)?.toISOString() ?? null,
+          };
+        }),
       };
     },
 
