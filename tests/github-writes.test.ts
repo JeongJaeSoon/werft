@@ -417,11 +417,9 @@ describe("what a caller writes to GitHub", () => {
       const { actor, services: made } = person("web", who, "admin");
       for (const [name, method] of methods) {
         if (method === "platform" || !("admin" in method)) continue;
-        expect([
-          who,
-          name,
-          await outcomeOf(method.admin(made, actor)),
-        ]).toEqual([who, name, expected]);
+        expect([who, name, await outcomeOf(method.admin(made, actor))]).toEqual(
+          [who, name, expected],
+        );
       }
     }
   });
