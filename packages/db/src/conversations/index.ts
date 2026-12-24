@@ -91,10 +91,13 @@ export {
   deleteInstallEngagements,
   postEngaged,
 } from "./engagements.ts";
+export { rearmFollowUp, restartedFollowUps } from "./follow-up-restart.ts";
 export {
   dropFollowUpsOfAgent,
+  dropFollowUpsOfRestart,
   dropFollowUpsOfSource,
   followUpSourceOfTurn,
+  forgetFollowUpNotes,
 } from "./follow-up-wake.ts";
 export { createPostgresFollowUpStore } from "./follow-ups.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";

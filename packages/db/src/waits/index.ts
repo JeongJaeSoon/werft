@@ -1,6 +1,8 @@
+export { createPostgresSessionRestartStore } from "./session-restarts.ts";
 export { createPostgresStoppedWaitStore } from "./stopped-waits.ts";
 export { createPostgresWaitArmStore } from "./wait-arm.ts";
 export { createPostgresWaitListStore } from "./wait-list.ts";
+export { endWaitsOfRestart, forgetWaitNotes } from "./wait-restart.ts";
 export {
   armWait,
   cancelWait,

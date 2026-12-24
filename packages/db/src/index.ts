@@ -17,6 +17,10 @@ import {
 } from "./agents/agent-budget.ts";
 import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
+import {
+  dropFollowUpsOfRestart,
+  forgetFollowUpNotes,
+} from "./conversations/follow-up-wake.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import {
@@ -93,9 +97,12 @@ import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { slackWaitNotices } from "./surface/wait-notices.ts";
 import {
+  createPostgresSessionRestartStore as createSessionRestartStoreWith,
   createPostgresStoppedWaitStore as createStoppedWaitStoreWith,
   createPostgresWaitArmStore as createWaitArmStoreWith,
   createPostgresWaitReadStore as createWaitReadStoreWith,
+  endWaitsOfRestart,
+  forgetWaitNotes,
   recheckBudgetHeldWaits,
   runWaitWakes as runWaitWakesWith,
   type WaitWakeParts,
@@ -594,9 +601,26 @@ const workerSources = {
 export const createPostgresSessionShareStore = (db: Database) =>
   detachingShareStore(db, createSessionShareStore);
 
-/** The requester's stops: cancelled input changes the thread's status. */
+/**
+ * The requester's stops: cancelled input changes the thread's status, and a
+ * restart ends the session's waits and its thread's follow-up.
+ */
 export const createPostgresSessionStops = (db: Database) =>
-  createSessionStopsWith(db, slackSessionStopParticipation);
+  createSessionStopsWith(db, {
+    ...slackSessionStopParticipation,
+    async contextRestarted(tx, restart) {
+      await endWaitsOfRestart(tx, restart);
+      await dropFollowUpsOfRestart(tx, restart);
+    },
+  });
+
+/** A session's restarts, and what each ended armed again. */
+export const createPostgresSessionRestartStore = (db: Database) =>
+  createSessionRestartStoreWith(db, slackWaitNotices);
+
+/** Deletes the notes restarts left once no one may arm their wait again. */
+export const forgetRestartedNotes = async (db: Database) =>
+  (await forgetWaitNotes(db)) + (await forgetFollowUpNotes(db));
 
 /** The workspace MCP egress, judging a session's place by its Slack threads. */
 export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>

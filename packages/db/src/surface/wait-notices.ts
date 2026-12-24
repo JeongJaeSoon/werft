@@ -96,7 +96,7 @@ async function readBy(
         installationId: sql`${link.installationId}::uuid`,
         channelId: sql`${link.channelId}::text`,
         slackUserId: sql`${asker}::text`,
-        judgedKind: sql`${requesterSlackKindOf(armedBy?.auth)}::text`,
+        judgedKind: sql`${requesterSlackKindOf(wait.askerRoot?.requester_auth ?? armedBy?.auth)}::text`,
       })} AS judged`,
     ),
   );

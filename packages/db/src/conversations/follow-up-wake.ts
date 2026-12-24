@@ -39,6 +39,7 @@ import {
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import { followUpChain } from "./follow-up-chain.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
+import { threadWorkAdmission, threadWorkSession } from "./session-work.ts";
 import { followUpClosedToAsker } from "./turn-asker.ts";
 import { conversationTurnHoldsPlace } from "./turn-sources.ts";
 
@@ -65,8 +66,9 @@ export const followUpSourceOfTurn = (turnId: SQL) => sql<string | null>`(
   SELECT woke.source_ts FROM conversation_follow_ups woke
   WHERE woke.woken_turn_id = ${turnId})`;
 
-const dropped = (reason: FollowUpDropReason) =>
-  sql`state = 'dropped', note = NULL, ended_at = now(), held_at = NULL, end_reason = ${reason}`;
+const dropped = (reason: FollowUpDropReason, at: SQL = sql`now()`) =>
+  sql`state = 'dropped', ended_at = ${at}, held_at = NULL, end_reason = ${reason}
+    ${reason === "restarted" ? sql`` : sql`, note = NULL`}`;
 
 /** What a follow-up's end does to its try that has not started. */
 export const CANCELLED_TRY = "interrupted";
@@ -147,6 +149,7 @@ async function dropOpen(
   tx: Database,
   which: SQL,
   reason: FollowUpDropReason,
+  at?: SQL,
 ): Promise<number> {
   const open = rowsOf<Opened>(
     await tx.execute(sql`
@@ -164,9 +167,60 @@ async function dropOpen(
   }
   const ids = `{${open.map((followUp) => followUp.id).join(",")}}`;
   await tx.execute(sql`
-    UPDATE conversation_follow_ups SET ${dropped(reason)}
+    UPDATE conversation_follow_ups SET ${dropped(reason, at)}
     WHERE id = ANY(${ids}::uuid[])`);
   return open.length;
+}
+
+/**
+ * Deletes the notes a restart left for whoever sets their follow-up again.
+ * Before the open ones are dropped: one being set again holds its old row,
+ * so it is waited for here and the new one is among those open after.
+ */
+const forgetKeptNotes = (tx: Database, which: SQL) =>
+  tx.execute(sql`
+    UPDATE conversation_follow_ups f SET note = NULL
+    WHERE f.state = 'dropped' AND f.note IS NOT NULL AND ${which}`);
+
+/** Whether follow-up `f` is of the thread the session is the work of. */
+export const ofSessionThread = (sessionId: string) => sql`(
+  (f.agent_id, f.topic_id) IN (
+    SELECT tp.agent_id, tp.id FROM session_links l
+    JOIN conversation_topics tp ON tp.agent_id = l.agent_id
+      AND tp.slack_channel_id = l.channel_id
+      AND tp.slack_thread_ts = l.thread_id
+    WHERE l.session_id = ${sessionId}::uuid)
+  AND ${threadWorkSession(sql`f.agent_id`, sql`f.topic_id`)} = ${sessionId}::uuid)`;
+
+/**
+ * Ends the open follow-up of the session's own thread as its person starts
+ * the session over, at the time of the restart; under the session's lock.
+ */
+export async function dropFollowUpsOfRestart(
+  tx: Database,
+  { sessionId, now }: { sessionId: string; now: Date },
+): Promise<void> {
+  await dropOpen(
+    tx,
+    ofSessionThread(sessionId),
+    "restarted",
+    sql`${now.toISOString()}::timestamptz`,
+  );
+}
+
+/**
+ * Deletes the kept notes that no one may use any more: their time has come,
+ * or the thread's session closed. Answers how many.
+ */
+export async function forgetFollowUpNotes(db: Database): Promise<number> {
+  return rowsOf(
+    await db.execute(sql`
+      UPDATE conversation_follow_ups f SET note = NULL
+      WHERE f.state = 'dropped' AND f.note IS NOT NULL
+        AND (f.due_at <= now()
+          OR ${threadWorkAdmission(sql`f.agent_id`, sql`f.topic_id`)} = 'closed')
+      RETURNING f.id`),
+  ).length;
 }
 
 /**
@@ -179,18 +233,16 @@ export async function dropFollowUpsOfSource(
   tx: Database,
   mark: { workspaceId: string; teamId: string; channelId: string; ts: string },
 ): Promise<void> {
-  await dropOpen(
-    tx,
-    sql`f.workspace_id = ${mark.workspaceId}::uuid
+  const resting = sql`f.workspace_id = ${mark.workspaceId}::uuid
       AND EXISTS (SELECT 1 FROM conversations c
         WHERE c.id = f.conversation_id AND c.team_id = ${mark.teamId}
           AND c.channel_id = ${mark.channelId})
       AND (f.source_ts = ${mark.ts} OR EXISTS (
         SELECT 1 FROM conversation_turns ct
         WHERE ct.id = f.armed_turn_id AND ct.sources IS NOT NULL
-          AND ${conversationTurnHoldsPlace(mark)}))`,
-    "source_deleted",
-  );
+          AND ${conversationTurnHoldsPlace(mark)}))`;
+  await forgetKeptNotes(tx, resting);
+  await dropOpen(tx, resting, "source_deleted");
 }
 
 /**
@@ -203,12 +255,10 @@ export async function dropFollowUpsOfAgent(
   tx: Database,
   agent: { workspaceId: string; agentId: string },
 ): Promise<number> {
-  return dropOpen(
-    tx,
-    sql`f.workspace_id = ${agent.workspaceId}::uuid
-      AND f.agent_id = ${agent.agentId}::uuid`,
-    "channel_unreachable",
-  );
+  const theirs = sql`f.workspace_id = ${agent.workspaceId}::uuid
+      AND f.agent_id = ${agent.agentId}::uuid`;
+  await forgetKeptNotes(tx, theirs);
+  return dropOpen(tx, theirs, "channel_unreachable");
 }
 
 /** What a follow-up rests on: all its arming turn read, and the post at `ts` it answered. */
@@ -241,6 +291,7 @@ type Seen = {
   armed_turn_id: string;
   asked_by_kind: string;
   asked_by_id: string;
+  rearmed_from: string | null;
   source_ts: string;
   kind: string;
   channel_state: string;
@@ -270,7 +321,7 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     const [seen] = rowsOf<Seen>(
       await tx.execute(sql`
         SELECT f.agent_id, f.conversation_id, f.topic_id, f.armed_turn_id,
-          f.asked_by_kind, f.asked_by_id, f.source_ts, c.kind, c.channel_state, c.team_id, c.channel_id,
+          f.asked_by_kind, f.asked_by_id, f.rearmed_from, f.source_ts, c.kind, c.channel_state, c.team_id, c.channel_id,
           tp.slack_thread_ts AS thread_ts
         FROM conversation_follow_ups f
         JOIN conversations c ON c.id = f.conversation_id
@@ -435,7 +486,8 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
       );
       if (at === undefined) throw new Error("the clock read no row");
       const reason = followUpHold({
-        armedBy: at.woken ? "woken" : "person",
+        // One set again after a restart was set by who pressed for it.
+        armedBy: at.woken && seen.rearmed_from === null ? "woken" : "person",
         ...(await followUpChain(tx, {
           agentId: seen.agent_id,
           topicId: seen.topic_id,

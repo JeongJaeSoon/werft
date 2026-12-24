@@ -1,6 +1,7 @@
 import {
   type ConversationTopicId,
   type ConversationTurnId,
+  type PushRoot,
   type SessionId,
   TASK_INTERPRETATION_TEXT_MAX,
   WAIT_END_REASON_VALUES,
@@ -42,8 +43,9 @@ import { sqlList } from "../schema-shared.ts";
  * without being copied. The place is a session or a conversation topic, each
  * with the turn that armed it last. One open row stands for a place and a target:
  * arming it again changes the row. The note, the agent's own words, is kept
- * only while the row is open, and the baseline holds the numbers seen at
- * arming, never text.
+ * only while the row is open, or till its end date once a restart of the
+ * session ended it, and the baseline holds the numbers seen at arming, never
+ * text.
  */
 export const agentWaits = pgTable(
   "agent_waits",
@@ -94,6 +96,12 @@ export const agentWaits = pgTable(
       .defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     endReason: text("end_reason").$type<WaitEndReason>(),
+    // The wait a restart ended that a person armed again as this one. No
+    // foreign key: a session's cleanup takes both rows.
+    rearmedFrom: uuid("rearmed_from").$type<WaitId>(),
+    // That person as a turn's requester, whose request it carries on in place
+    // of its arming turn's, until a turn arms it again.
+    askerRoot: jsonb("asker_root").$type<PushRoot>(),
   },
   (table) => [
     foreignKey({
@@ -146,6 +154,13 @@ export const agentWaits = pgTable(
     index("agent_waits_next_check_idx")
       .on(table.nextCheckAt)
       .where(sql`${table.state} <> 'ended'`),
+    // Armed again once, however often the button is pressed.
+    uniqueIndex("agent_waits_rearmed_from_uniq")
+      .on(table.rearmedFrom)
+      .where(sql`${table.rearmedFrom} IS NOT NULL`),
+    index("agent_waits_kept_note_idx")
+      .on(table.expiresAt)
+      .where(sql`${table.state} = 'ended' AND ${table.note} IS NOT NULL`),
     index("agent_waits_session_idx").on(table.sessionId),
     index("agent_waits_topic_idx").on(table.topicId),
     index("agent_waits_armed_turn_idx").on(table.armedTurnId),
@@ -225,11 +240,12 @@ export const agentWaits = pgTable(
       sql`(${table.heldReason} IS NULL) = (${table.heldAt} IS NULL)
         AND (${table.state} <> 'held' OR ${table.heldReason} IS NOT NULL)`,
     ),
-    // Ended says how and when, and keeps no note; an open row says neither.
+    // Ended says how and when, and keeps no note but one a restart ended, for
+    // whoever arms it again; an open row says neither.
     check(
       "agent_waits_ended_check",
       sql`CASE ${table.state}
-        WHEN 'ended' THEN ${table.endReason} IS NOT NULL AND ${table.endedAt} IS NOT NULL AND ${table.note} IS NULL
+        WHEN 'ended' THEN ${table.endReason} IS NOT NULL AND ${table.endedAt} IS NOT NULL AND (${table.note} IS NULL OR ${table.endReason} = 'restarted')
         ELSE ${table.endReason} IS NULL AND ${table.endedAt} IS NULL
       END`,
     ),

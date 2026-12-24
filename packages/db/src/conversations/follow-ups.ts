@@ -90,7 +90,7 @@ function recordOf(row: FollowUpRow): FollowUpRecord {
 
 // Sets and cancels in one thread wait on each other, so a set that finds the
 // pending one replaces it rather than meeting the unique index.
-const lockThread = (topicId: string) =>
+export const lockFollowUpThread = (topicId: string) =>
   sql`SELECT pg_advisory_xact_lock(hashtextextended(${`conversation_follow_ups:${topicId}`}, 0))`;
 
 function cancelTarget(target: FollowUpCancelInput["target"]) {
@@ -335,15 +335,15 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
             FOR SHARE OF b`),
           );
           if (bound === undefined) return { outcome: "unbound" };
-          await tx.execute(lockThread(turn.topic_id));
+          await tx.execute(lockFollowUpThread(turn.topic_id));
           // A person cancelled the follow-up that woke this turn while it
-          // ran: their cancel ends the chain, so the turn sets no next one.
+          // ran, or started its thread's session over: that ends the chain,
+          // so the turn sets no next one.
           const [shut] = rowsOf(
             await tx.execute(sql`
             SELECT 1 FROM conversation_follow_ups
             WHERE woken_turn_id = ${input.armedTurnId}::uuid
-              AND state = 'cancelled'
-              AND end_reason = 'cancelled_by_person'
+              AND end_reason IN ('cancelled_by_person', 'restarted')
             LIMIT 1`),
           );
           if (shut !== undefined) return { outcome: "cancelled_by_person" };
@@ -410,7 +410,7 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
     cancelAtomic: (input) =>
       db.transaction(async (tx) => {
         if (!("id" in input.target)) {
-          await tx.execute(lockThread(input.target.topicId));
+          await tx.execute(lockFollowUpThread(input.target.topicId));
         }
         const cancelled = await cancelOpen(tx, input);
         return (

@@ -103,7 +103,8 @@ function waitItem(wait: WaitListed): WaitItem {
       thread_ts: thread.ts,
       url: slackMessageUrl(thread.channelId, thread.ts),
     },
-    note: wait.note,
+    // One a restart ended has its note yet, for whoever arms it again.
+    note: wait.state === "ended" ? null : wait.note,
     events: wait.events.map(eventItem),
   };
 }

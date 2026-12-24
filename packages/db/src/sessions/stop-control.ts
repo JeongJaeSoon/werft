@@ -3,7 +3,16 @@ import type {
   StopQueuedInput,
   StopQueuedResult,
 } from "@werft-ai/platform";
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  max,
+  sql,
+} from "drizzle-orm";
 import { lockSessionWriter } from "../access-control/index.ts";
 import {
   OPEN_TURN_STATUSES,
@@ -11,7 +20,12 @@ import {
 } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { sessionStops, type sessions, turns } from "../schema.ts";
+import {
+  pendingRequests,
+  sessionStops,
+  type sessions,
+  turns,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { requestContextRestart } from "./context-restart.ts";
 import { lockSessionForControl } from "./control-locks.ts";
@@ -49,15 +63,31 @@ export async function stopKeyedAfter(
   return row?.ts ?? null;
 }
 
+/** What hangs on a session's context outside of it. */
+export type ContextRestartParticipation = {
+  /**
+   * Ends what the session waited for, in the transaction of the restart, as
+   * of `now`: what comes in later wakes no turn of the context given up.
+   */
+  contextRestarted(
+    tx: Database,
+    restart: { sessionId: string; now: Date },
+  ): Promise<void>;
+};
+
 /**
  * The requester's stops, with the part of the surface the session works on.
  * Refused without it, before any statement.
  */
 export function createPostgresSessionStops(
   db: Database,
-  participation: Pick<SessionStopParticipation, "queuedInputCancelled">,
+  participation: Pick<SessionStopParticipation, "queuedInputCancelled"> &
+    ContextRestartParticipation,
 ): SessionStops {
-  if (typeof participation?.queuedInputCancelled !== "function") {
+  if (
+    typeof participation?.queuedInputCancelled !== "function" ||
+    typeof participation.contextRestarted !== "function"
+  ) {
     throw new Error("a stop of a session needs its surface's part");
   }
   return {
@@ -177,7 +207,21 @@ export function createPostgresSessionStops(
         if (cancelled.length > 0) {
           await participation.queuedInputCancelled(tx, sessionId);
         }
+        let restarted: Partial<typeof sessionStops.$inferInsert> = {};
         if (input.restart && !closed) {
+          restarted = {
+            throughTurn: await lastTurnOf(tx, sessionId),
+            byUserId: writer.requester?.userId ?? null,
+            requestsCancelled: await tx.$count(
+              pendingRequests,
+              and(
+                eq(pendingRequests.sessionId, sessionId),
+                isNull(pendingRequests.settledAt),
+              ),
+            ),
+            // The time what it ended has too, which is how each finds the other.
+            createdAt: now,
+          };
           // A turn carrying on a parked one would carry it into the new
           // context: it goes as well, though it is no input to count.
           await cancelQueuedInput(tx, {
@@ -190,6 +234,7 @@ export function createPostgresSessionStops(
             now,
           });
           await requestContextRestart(tx, session, now);
+          await participation.contextRestarted(tx, { sessionId, now });
         }
         const result = {
           cancelled: cancelled.length,
@@ -201,6 +246,7 @@ export function createPostgresSessionStops(
           idempotencyKey: input.idempotencyKey,
           kind,
           ...result,
+          ...restarted,
         });
         return { outcome: "cancelled", ...result, closed };
       });
@@ -209,6 +255,14 @@ export function createPostgresSessionStops(
 }
 
 type SessionRow = typeof sessions.$inferSelect;
+
+async function lastTurnOf(tx: Database, sessionId: string): Promise<number> {
+  const [last] = await tx
+    .select({ sequence: max(turns.sequence) })
+    .from(turns)
+    .where(eq(turns.sessionId, sessionId));
+  return last?.sequence ?? 0;
+}
 
 async function anyTurnStarted(
   tx: Database,

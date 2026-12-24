@@ -126,6 +126,24 @@ async function armingTurnOf(db: Database, wait: SessionWait) {
   return turn;
 }
 
+/**
+ * Whose request a wake carries on: the arming turn's, or that of the person
+ * who armed the wait again after a restart.
+ */
+const rootOfWait = (
+  wait: SessionWait,
+  armedBy: Parameters<typeof requesterRootOf>[0],
+): PushRoot => wait.askerRoot ?? requesterRootOf(armedBy);
+
+/** That person's user id, from the place of the arming turn. */
+const askerUserIdOf = (
+  wait: SessionWait,
+  place: Awaited<ReturnType<typeof turnRowPlace>>,
+): string | null =>
+  wait.askerRoot === null
+    ? (place?.requesterUserId ?? null)
+    : wait.askerRoot.requester_id;
+
 async function agentActive(tx: Database, agentId: string): Promise<boolean> {
   const [agent] = await tx
     .select({ status: agents.status })
@@ -136,7 +154,7 @@ async function agentActive(tx: Database, agentId: string): Promise<boolean> {
 
 /**
  * Whether the person who asked could have the agent carry on now: the root
- * of the turn that armed the wait, as a cut-off turn's requester is judged,
+ * of the wait (`rootOfWait`), as a cut-off turn's requester is judged,
  * and as the caller limits would take an input of theirs. No one stands
  * while the agent is paused, which says nothing of them. `root` is who they
  * are now, for the turn that carries their request on.
@@ -151,7 +169,7 @@ async function askerStands(
   const { root, judged } = await askerNow(
     tx,
     session.workspaceId,
-    requesterRootOf(armedBy),
+    rootOfWait(wait, armedBy),
     parts,
   );
   const stands = await requesterStands(
@@ -174,7 +192,7 @@ async function askerStands(
     tx,
     session.id,
     String(armedBy.sequence),
-    place?.requesterUserId ?? null,
+    askerUserIdOf(wait, place),
   );
   return { stands: refused === null ? "yes" : "no", root };
 }
@@ -498,18 +516,20 @@ export function createPostgresWaitReadStore(
       (owner, id) => shares.privateChannels(owner, id),
       armedBy.id,
     );
+    const userId = askerUserIdOf(wait, place);
     const claimed = {
       id: wait.id,
       workspaceId: wait.workspaceId,
       agentId: wait.agentId,
       sessionId,
       leasedUntil,
-      asker: place?.requesterUserId
-        ? {
-            userId: place.requesterUserId,
-            channelIds: place.channels.map(({ channelId }) => channelId),
-          }
-        : null,
+      asker:
+        place && userId
+          ? {
+              userId,
+              channelIds: place.channels.map(({ channelId }) => channelId),
+            }
+          : null,
     };
     const { stands } = await askerStands(db, wait, session, armedBy, parts);
     if (stands === "no") await endLeased(claimed, "asker_gone");
@@ -637,7 +657,8 @@ const wokenTurnUnfinished = sql`EXISTS (
  * Whether the session (`s`) cannot take the turn now: it is not active, a
  * person has to act on it first, or its last turn was cut off. A person's
  * input taken back before it ran says nothing: the turn before it does. A
- * woken turn taken back, or a line a stop emptied, is a stop.
+ * woken turn taken back, or a line a stop emptied, is a stop. What a restart
+ * stopped is not: a person asked for the session to go on without it.
  */
 const workStopped = sql<boolean>`(s.admission_state <> 'active'
   OR s.takeover_required_at IS NOT NULL OR s.source_deleted_at IS NOT NULL
@@ -645,6 +666,8 @@ const workStopped = sql<boolean>`(s.admission_state <> 'active'
   OR coalesce((
     SELECT t.status IN ('interrupted', 'outcome_unknown', 'cancelled')
     FROM turns t WHERE t.session_id = s.id
+      AND (s.context_restart_requested_at IS NULL
+        OR t.created_at > s.context_restart_requested_at)
       AND (t.status <> 'cancelled' OR t.terminal_reason = 'stop_requested'
         OR t.requester_auth ->> 'method' = 'wait')
     ORDER BY t.sequence DESC LIMIT 1), false))`;
@@ -774,7 +797,8 @@ type WokenTurn = {
 
 /**
  * The turn the wait last woke, or the one that went on with it: a woken turn
- * may arm a wait of its own beside the one that woke it.
+ * may arm a wait of its own beside the one that woke it. The turn that armed
+ * one a person armed again after a restart is no part of it.
  */
 async function lastWokenTurn(
   tx: Database,
@@ -789,7 +813,8 @@ async function lastWokenTurn(
       WHERE t.session_id = ${wait.place.sessionId}::uuid
         AND t.requester_auth ->> 'method' = 'wait'
         AND (t.requester_auth ->> 'wait_id' = ${wait.id}
-          OR t.sequence = ${wait.place.armedTurnSequence})
+          OR (${wait.askerRoot === null}
+            AND t.sequence = ${wait.place.armedTurnSequence}))
       ORDER BY t.sequence DESC LIMIT 1`),
   );
   return turn && { ...turn, createdAt: new Date(turn.created_at) };
@@ -979,7 +1004,7 @@ async function resumeHeld(
     if (lifted === undefined) return null;
   }
   if (heldReason === "budget" || heldReason === "session_limit") {
-    const armedBy = requesterRootOf(await armingTurnOf(tx, wait));
+    const armedBy = rootOfWait(wait, await armingTurnOf(tx, wait));
     const { root } = await askerNow(tx, wait.workspaceId, armedBy, parts);
     const { sessionId } = wait.place;
     if (

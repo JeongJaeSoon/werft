@@ -73,8 +73,30 @@ export const WAIT_END_REASON_VALUES = [
   // What it waited for came, in work someone not known to be a member took
   // part in: a person has to write for it to go on.
   "needs_person",
+  // A person started its session over. The one end a person may take back:
+  // the wait is armed again as it was, and is theirs from then on.
+  "restarted",
 ] as const;
 export type WaitEndReason = (typeof WAIT_END_REASON_VALUES)[number];
+
+/** What starting a session over ends, that a person may arm again. */
+export const REARM_TYPE_VALUES = ["wait", "follow_up"] as const;
+export type RearmType = (typeof REARM_TYPE_VALUES)[number];
+
+/** Why what a restart ended may not be armed again. */
+export const REARM_BLOCK_VALUES = [
+  // Someone did already.
+  "rearmed",
+  // Its end date, or the time it was set for, has come.
+  "past",
+  // Its pull request was closed, or merged under a wait for anything else.
+  "pull_request_closed",
+  // The same thing is waited for already.
+  "taken",
+  // Its note is gone: a message it rested on was deleted, or its Slack app.
+  "note_deleted",
+] as const;
+export type RearmBlock = (typeof REARM_BLOCK_VALUES)[number];
 
 /** The holds and ends the person who asked must hear of: they may have to act. */
 export type WaitStopReason =

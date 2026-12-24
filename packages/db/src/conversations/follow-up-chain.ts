@@ -11,7 +11,7 @@ import { rowsOf } from "../statement-rows.ts";
 /**
  * A thread's chain of woken turns: when a person last posted there, as a
  * task's clock reads its thread (any post the inbox took in that is not a
- * bot's), and the last turns follow-ups woke after that post, oldest first.
+ * bot's) or set a follow-up again after a restart, and the last turns follow-ups woke after that post, oldest first.
  * No more turns are read than the rule counts. A try the line ended untaken
  * never ran and is none of them.
  */
@@ -28,7 +28,11 @@ export async function followUpChain(
   }>(
     await db.execute(sql`
       WITH person AS (
-        SELECT max(e.received_at) AS at
+        SELECT greatest(max(e.received_at), (
+          SELECT max(again.created_at) FROM conversation_follow_ups again
+          WHERE again.agent_id = ${agentId}::uuid
+            AND again.topic_id = ${topicId}::uuid
+            AND again.rearmed_from IS NOT NULL)) AS at
         FROM conversation_topics tp
         JOIN slack_apps sa ON sa.agent_id = ${agentId}::uuid
         JOIN slack_inbound_events e ON e.team_id = tp.slack_team_id

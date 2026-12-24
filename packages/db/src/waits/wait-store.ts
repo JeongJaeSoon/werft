@@ -3,6 +3,7 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
   InboundDropReason,
+  PushRoot,
   SessionId,
   WaitEndReason,
   WaitHeldReason,
@@ -66,6 +67,10 @@ export type WaitRecord = {
   createdAt: Date;
   endedAt: Date | null;
   endReason: WaitEndReason | null;
+  /** The wait a restart ended that a person armed again as this one. */
+  rearmedFrom: WaitId | null;
+  /** That person, whose request it carries on until a turn arms it again. */
+  askerRoot: PushRoot | null;
 };
 
 /** A wait on a pull request, armed in a session. */
@@ -117,6 +122,8 @@ export type WaitRow = {
   created_at: Date | string;
   ended_at: Date | string | null;
   end_reason: WaitEndReason | null;
+  rearmed_from: WaitId | null;
+  asker_root: PushRoot | null;
 };
 
 const at = (value: Date | string) => new Date(value);
@@ -180,6 +187,8 @@ export function recordOf(row: WaitRow): WaitRecord {
     createdAt: at(row.created_at),
     endedAt: atOrNull(row.ended_at),
     endReason: row.end_reason,
+    rearmedFrom: row.rearmed_from,
+    askerRoot: row.asker_root,
   };
 }
 
@@ -208,6 +217,8 @@ export type WaitArmInput = {
   failureShapes?: readonly string[];
   nextCheckAt: Date | null;
   now: Date;
+  /** Given by a person arming again a wait a restart ended. */
+  rearmed?: { from: WaitId; askerRoot: PushRoot };
 };
 
 /**
@@ -244,7 +255,7 @@ export async function armWait(
         armed_turn_sequence, topic_id, armed_turn_id, target_kind, repository_id,
         pull_request_number, push_intent_id, push_branch, slack_thread_key, baseline, note, state,
         asked_by_kind, asked_by_id, failure_shapes, expires_at, next_check_at,
-        created_at)
+        created_at, rearmed_from, asker_root)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${session}::uuid, ${sequence}::integer,
         ${topic}::uuid,
@@ -255,7 +266,9 @@ export async function armWait(
         ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, 'waiting',
         ${input.askedBy.kind}, ${input.askedBy.id},
         ${textArrayLiteral(input.failureShapes ?? [])}, ${timestamp(input.expiresAt)},
-        ${timestampOrNull(input.nextCheckAt)}, ${timestamp(input.now)})
+        ${timestampOrNull(input.nextCheckAt)}, ${timestamp(input.now)},
+        ${input.rearmed?.from ?? null}::uuid,
+        ${input.rearmed ? JSON.stringify(input.rearmed.askerRoot) : null}::jsonb)
       ON CONFLICT ${conflict}
       DO UPDATE SET
         armed_turn_sequence = EXCLUDED.armed_turn_sequence,
@@ -268,7 +281,8 @@ export async function armWait(
         asked_by_kind = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_kind ELSE EXCLUDED.asked_by_kind END,
         asked_by_id = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_id ELSE EXCLUDED.asked_by_id END,
         expires_at = CASE WHEN ${input.byWokenTurn} THEN agent_waits.expires_at ELSE EXCLUDED.expires_at END,
-        next_check_at = EXCLUDED.next_check_at
+        next_check_at = EXCLUDED.next_check_at,
+        asker_root = EXCLUDED.asker_root
       WHERE agent_waits.workspace_id = EXCLUDED.workspace_id
       RETURNING *`),
   );
@@ -337,9 +351,11 @@ function moveColumns(move: WaitMove): SQL {
         held_at = ${timestamp(move.now)},
         next_check_at = ${timestampOrNull(move.nextCheckAt)}`;
     case "ended":
-      // The note is the agent's words and lasts while the wait is open.
+      // The note is the agent's words and lasts while the wait is open; one a
+      // restart ended keeps it for whoever arms it again.
       return sql`state = 'ended', end_reason = ${move.reason},
-        ended_at = ${timestamp(move.now)}, note = NULL, next_check_at = NULL`;
+        ended_at = ${timestamp(move.now)}, next_check_at = NULL
+        ${move.reason === "restarted" ? sql`` : sql`, note = NULL`}`;
   }
 }
 

@@ -1480,6 +1480,13 @@ export const sessionStops = pgTable(
     cancelled: integer().notNull(),
     // The turn sequence the stop interrupted; null when none was running.
     runningTurnId: text("running_turn_id"),
+    // What the conversation shows where a restart was made: the last turn
+    // before it, who asked (null for an agent's key), and how many requests
+    // waiting for an answer went with it. The turn is null on a stop, and on
+    // a restart that closed the session instead.
+    throughTurn: integer("through_turn"),
+    byUserId: uuid("by_user_id"),
+    requestsCancelled: integer("requests_cancelled").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

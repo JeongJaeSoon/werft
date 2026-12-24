@@ -156,6 +156,8 @@ describe("agent waits", () => {
         createdAt: NOW,
         endedAt: null,
         endReason: null,
+        rearmedFrom: null,
+        askerRoot: null,
       });
     });
 

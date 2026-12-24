@@ -9,6 +9,7 @@ type FollowUpAsker = {
   armed_turn_id: string;
   asked_by_kind: string;
   asked_by_id: string;
+  rearmed_from: string | null;
 };
 
 /**
@@ -52,13 +53,17 @@ export async function turnClosedToAsker(
   );
 }
 
-/** The same of a follow-up, by either of whom it is for. */
+/**
+ * The same of a follow-up, by either of whom it is for. One a person set
+ * again after a restart is theirs alone.
+ */
 export const followUpClosedToAsker = async (
   db: Database,
   workspaceId: string,
   followUp: FollowUpAsker,
 ): Promise<boolean> =>
-  (await turnClosedToAsker(db, followUp.armed_turn_id)) ||
+  (followUp.rearmed_from === null &&
+    (await turnClosedToAsker(db, followUp.armed_turn_id))) ||
   guestTurnClosed(
     db,
     workspaceId,

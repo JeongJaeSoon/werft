@@ -3802,6 +3802,13 @@
       "when": 1798135421107,
       "tag": "0717_wait_line_redraw",
       "breakpoints": true
+    },
+    {
+      "idx": 718,
+      "version": "7",
+      "when": 1798135862735,
+      "tag": "0718_restart_ends_waits",
+      "breakpoints": true
     }
   ]
 }
