@@ -38,6 +38,7 @@ import {
   slackTaskOrigin,
 } from "../testing/slack-acceptance.ts";
 import { TEST_MODEL } from "../testing/spec-pins.ts";
+import { armedWait } from "../testing/waits.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 import {
   createPostgresSlackSourceMarkStore,
@@ -461,16 +462,33 @@ test("[보안] a turn that runs stops with the message that asked for it, and go
   ).toMatchObject([{ error: { code: "SOURCE_DELETED" } }]);
 });
 
-test("a session with nothing left to do is stopped without a word", async () => {
+test.each([
+  ["with nothing left to do is stopped without a word", null, []],
+  ["parked on a person's answer is stopped and told", "parked", [DELETED]],
+  ["that waits for something outside is stopped and told", "waits", [DELETED]],
+] as const)("a session %s", async (_what, left, told) => {
   const s = await slackAcceptanceStage(db);
   const turn = await running(s, slackStart(s));
   await db
     .update(schema.turns)
     .set({ status: "completed", endedAt: new Date() })
     .where(eq(schema.turns.sessionId, turn.sessionId));
+  if (left === "parked") {
+    await db
+      .update(schema.sessions)
+      .set({ admissionState: "paused", pauseReason: "awaiting_input" })
+      .where(eq(schema.sessions.id, turn.sessionId));
+  }
+  if (left === "waits") {
+    await armedWait(db, {
+      ...s,
+      sessionId: turn.sessionId,
+      asker: { ownerId: s.workspaceId, actor: { userId: randomUUID() } },
+    } as never);
+  }
   await createPostgresSlackSourceMarkStore(db).markDeleted(mentionMark(s));
   expect(await interruptsOf(turn.sessionId)).toEqual([]);
-  expect(await toldIn(turn.sessionId)).toEqual([]);
+  expect(await toldIn(turn.sessionId)).toEqual([...told]);
 });
 
 test("the line of a deleted source is said in every language", () => {

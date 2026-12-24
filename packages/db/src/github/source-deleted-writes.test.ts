@@ -5,9 +5,11 @@ import { createGitHubGate, type GitHubConnections } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresPushRequests } from "../action/push-requests.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { receipts, sessions } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { createPostgresGitHubGateStore } from "./github-settings.ts";
 
 const REPOSITORY = { url: "https://github.com/acme/app.git", branch: "main" };
@@ -55,6 +57,13 @@ test.each(["push", "pull_request"] as const)(
       gate.grant({ sessionId, purpose, actor: null }),
     ).rejects.toMatchObject({ reasonCode: "session_stopped" });
     expect(asked).toBe(0);
+    // Nor is another push asked for.
+    expect(
+      await createPostgresPushRequests(
+        db,
+        slackSessionThreadNotices,
+      ).findSession("owner-a", sessionId),
+    ).toMatchObject({ stopped: true });
     expect(
       await db
         .select({ status: receipts.status, result: receipts.result })
