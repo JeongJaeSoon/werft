@@ -1,5 +1,7 @@
 {{- if .Values.slack.enabled }}
 {{- $health := list "bun" "run" "apps/control-host/src/main.ts" "slack" "--health" -}}
+{{- /* A restart does not end the wait for the API's recorded deletions. */ -}}
+{{- $alive := list "bun" "run" "apps/control-host/src/main.ts" "slack" "--alive" -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -51,7 +53,7 @@ spec:
           # PASS_LOOP_ROLES.slack); 30s on top for startup.
           startupProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ toJson $alive }}
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 10
@@ -63,7 +65,7 @@ spec:
             failureThreshold: 3
           livenessProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ toJson $alive }}
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3

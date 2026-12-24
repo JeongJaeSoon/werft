@@ -179,6 +179,7 @@ describe("database schema", () => {
       "conversations",
       "credential_bindings",
       "deleted_sources",
+      "deletion_replay",
       "edited_sources",
       "egress_access_reporters",
       "egress_accesses",

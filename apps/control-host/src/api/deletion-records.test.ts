@@ -13,6 +13,7 @@ import {
   DELETION_RECORD_WRITE_MS,
   deletionRecordStore,
   deletionRecordsAtStart,
+  keepDeletionsReplayed,
   withDeletionRecords,
 } from "./deletion-records.ts";
 import { createStartupWait } from "./startup-wait.ts";
@@ -223,6 +224,78 @@ describe("the deletion records when the api starts", () => {
       ],
     ]);
     expect(log.text()).toContain(key);
+  });
+
+  const replayedAt = async () =>
+    (
+      await client.query<{ at: string }>(
+        "SELECT replayed_at::text AS at FROM deletion_replay",
+      )
+    ).rows[0]?.at;
+  const forgotten = () => client.exec("DELETE FROM deletion_replay");
+  const until = async (holds: () => boolean | Promise<boolean>) => {
+    const deadline = Date.now() + 10_000;
+    while (!(await holds())) {
+      if (Date.now() > deadline) throw new Error("it never came");
+      await Bun.sleep(5);
+    }
+  };
+
+  test.each([
+    ["with records in the store", async () => bucket()],
+    ["with the object store disabled", async () => undefined],
+  ])("%s, the start lets the other roles begin", async (_, objects) => {
+    await forgotten();
+    await start(await objects(), logged());
+    expect(await schema.deletionsReplayed(db)).toBe(true);
+  });
+
+  test("a start that cannot carry them out leaves the other roles waiting", async () => {
+    await forgotten();
+    const list = () => Promise.reject(new Error("denied"));
+    await expect(
+      start({ ...(await bucket()), list }, logged()),
+    ).rejects.toThrow("denied");
+    expect(await schema.deletionsReplayed(db)).toBe(false);
+  });
+
+  test("while it runs, the api carries them out again once the database server is another, tries again after a failure, and otherwise leaves the store alone", async () => {
+    const s3 = await bucket();
+    const log = logged();
+    let lists = 0;
+    let away = false;
+    const records = await start(
+      {
+        ...s3,
+        list: async (prefix) => {
+          lists += 1;
+          if (away) throw new Error("the store is away");
+          return s3.list(prefix);
+        },
+      },
+      log,
+    );
+    const stop = keepDeletionsReplayed({ db, records, logger: log.logger }, 5);
+    try {
+      const marked = await replayedAt();
+      await Bun.sleep(100);
+      expect(lists).toBe(1);
+      expect(await replayedAt()).toBe(marked as string);
+
+      away = true;
+      await client.exec("UPDATE deletion_replay SET served_by = 'another'");
+      await until(() => lists >= 3);
+      expect(await schema.deletionsReplayed(db)).toBe(false);
+      expect(log.lines()).toContainEqual([
+        "error",
+        "The recorded deletions could not be carried out again; slack, scheduler and reconciler wait until they are",
+      ]);
+
+      away = false;
+      await until(() => schema.deletionsReplayed(db));
+    } finally {
+      stop();
+    }
   });
 
   test("a listing the store refuses stops the start", async () => {

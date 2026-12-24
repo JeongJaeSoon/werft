@@ -1,4 +1,6 @@
 {{- $health := list "bun" "run" "apps/control-host/src/main.ts" "reconciler" "--health" -}}
+{{- /* A restart does not end the wait for the API's recorded deletions. */ -}}
+{{- $alive := list "bun" "run" "apps/control-host/src/main.ts" "reconciler" "--alive" -}}
 # Records intent in the database only; it touches no worker.
 apiVersion: apps/v1
 kind: Deployment
@@ -41,7 +43,7 @@ spec:
           # PASS_LOOP_ROLES.reconciler); 30s on top for startup.
           startupProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ toJson $alive }}
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 10
@@ -53,7 +55,7 @@ spec:
             failureThreshold: 3
           livenessProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ toJson $alive }}
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3

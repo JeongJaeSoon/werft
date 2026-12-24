@@ -1,5 +1,7 @@
 {{- if .Values.scheduler.enabled }}
 {{- $health := list "bun" "run" "apps/control-host/src/main.ts" "scheduler" "--health" -}}
+{{- /* A restart does not end the wait for the API's recorded deletions. */ -}}
+{{- $alive := list "bun" "run" "apps/control-host/src/main.ts" "scheduler" "--alive" -}}
 {{- $workers := include "ap.workerNamespaces" . | fromJson }}
 {{- $docker := include "ap.dockerNamespaces" . | fromJson }}
 {{- $workerNamespaces := compact (list $workers.current $workers.previous $docker.current $docker.previous) }}
@@ -166,7 +168,7 @@ spec:
           # PASS_LOOP_ROLES.scheduler); 30s on top for startup.
           startupProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ toJson $alive }}
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 22
@@ -178,7 +180,7 @@ spec:
             failureThreshold: 3
           livenessProbe:
             exec:
-              command: {{ toJson $health }}
+              command: {{ toJson $alive }}
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 3

@@ -49,6 +49,7 @@ Each pass is serialized by a PostgreSQL session advisory lock (`scheduler:pass`)
 | `0` | Healthy (`lastSuccessAt`) | Pass completed cleanly |
 | `75` | Lock skipped | Another pass holds the lock (neither success nor failure; repeats make health stale) |
 | `76` | Degraded (`lastDegradedAt`) | Pass finished but sessions remain in backoff (`launch_backoff_count`), quarantine (`launch_quarantined_count`), or replacement exhaustion (`replacement_exhausted_count`) (`completed degraded`, resets failure streak) |
+| `77` | Waiting (`waiting`) | Did nothing, as the API has not yet [carried out the recorded deletions on the database](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) (neither success nor failure; checks again after 1 second). Same for `slack` and `reconciler` |
 | `1` | Failed | Any other error |
 
 On SIGTERM, an active scheduler pass stops reserving at its next safe point and is killed if still running after `30` seconds. Stopping the scheduler does not stop running workers; slots return only after a pass confirms worker absence. Each pass runs in four steps:

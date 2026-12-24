@@ -279,7 +279,10 @@ import { conversationRuntimeConfigFromEnv } from "./conversation-runtime.ts";
 import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
-import { deletionRecordsAtStart } from "./deletion-records.ts";
+import {
+  deletionRecordsAtStart,
+  keepDeletionsReplayed,
+} from "./deletion-records.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -697,6 +700,7 @@ const deletionRecords = await deletionRecordsAtStart({
   startupWait,
   logger,
 });
+keepDeletionsReplayed({ db, records: deletionRecords, logger });
 const checkpoints = createApiCheckpoints(
   db,
   checkpointStorage,

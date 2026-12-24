@@ -2,6 +2,9 @@ import {
   applyDeletionRecords,
   type Database,
   deletionRecordNotWritten,
+  deletionsReplayed,
+  markDeletionsReplayed,
+  servedBy,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
@@ -128,6 +131,43 @@ export const purgeFailure = (purge: string, error: unknown) =>
     ? `${purge} stopped until its next run: a deletion record could not be written, so what is left stays past its day`
     : `${purge} failed`;
 
+const SKIPPED = {
+  unreadable:
+    "A deletion record could not be read by this release and was not applied; what it deleted may be back",
+  other_workspace:
+    "A deletion record names another workspace than the one its target is in and was not applied",
+} as const;
+
+/**
+ * Carries out every recorded deletion that the database lacks, then says so
+ * in it, which the slack, scheduler and reconciler roles wait for.
+ */
+async function replayDeletions(
+  db: Database,
+  records: Pick<DeletionRecordStore, "list" | "read"> | "disabled",
+  logger: Pick<StructuredLogger, "error" | "warn">,
+): Promise<void> {
+  // Before the listing: a database put in this one's place meanwhile may lack
+  // more than the listed records, and is not marked.
+  const since = await servedBy(db);
+  if (records !== "disabled") {
+    const applied = await applyDeletionRecords(
+      db,
+      records,
+      await records.list(),
+      (key, why) =>
+        logger[why === "unreadable" ? "warn" : "error"](SKIPPED[why], { key }),
+    );
+    if (applied > 0) {
+      logger.warn(
+        "Deletions that this database did not have were carried out again, as after a restore from an older backup",
+        { records: applied },
+      );
+    }
+  }
+  await markDeletionsReplayed(db, since);
+}
+
 /**
  * The deletion records for this API, once every deletion they hold that the
  * database lacks is carried out again: a database restored from an older
@@ -139,7 +179,7 @@ export async function deletionRecordsAtStart(deps: {
   objects: Parameters<typeof deletionRecordStore>[0] | undefined;
   db: Database;
   startupWait: StartupWait;
-  logger: Pick<StructuredLogger, "warn">;
+  logger: Pick<StructuredLogger, "error" | "warn">;
 }): Promise<DeletionRecords> {
   const { db, logger, objects } = deps;
   if (objects === undefined) {
@@ -147,26 +187,68 @@ export async function deletionRecordsAtStart(deps: {
       "The object store is disabled, so deletions leave no record: restoring a backup brings back what was deleted after it",
       {},
     );
+    await replayDeletions(db, "disabled", logger);
     return "disabled";
   }
   const records = deletionRecordStore(objects, logger);
   const wait = <T>(step: () => Promise<T>) =>
     deps.startupWait("object store", step, isObjectStoreUnreachable);
-  const applied = await applyDeletionRecords(
+  await replayDeletions(
     db,
-    { read: (key) => wait(() => records.read(key)) },
-    await wait(records.list),
-    (key) =>
-      logger.warn(
-        "A deletion record could not be read by this release and was not applied; what it deleted may be back",
-        { key },
-      ),
+    {
+      list: () => wait(records.list),
+      read: (key) => wait(() => records.read(key)),
+    },
+    logger,
   );
-  if (applied > 0) {
-    logger.warn(
-      "Deletions that this database did not have were carried out again, as after a restore from an older backup",
-      { records: applied },
-    );
-  }
   return records;
+}
+
+const REPLAY_CHECK_MS = 5_000;
+
+/**
+ * Looks at the records again whenever another database server process answers
+ * than the one last marked: it may serve an older copy, and the roles stand
+ * still until it is marked. A look that fails is made again at the next check.
+ * Until the answer is called, or the process ends.
+ */
+export function keepDeletionsReplayed(
+  deps: {
+    db: Database;
+    records: DeletionRecords;
+    logger: Pick<StructuredLogger, "error" | "warn">;
+  },
+  everyMs = REPLAY_CHECK_MS,
+): () => void {
+  const { db, logger, records } = deps;
+  const check = async () => {
+    // A database that does not answer is told by all that reads it.
+    const due = await deletionsReplayed(db).then(
+      (replayed) => !replayed,
+      () => false,
+    );
+    if (due) {
+      logger.warn(
+        "The database server was started or replaced since the recorded deletions were last carried out; looking at them again",
+        {},
+      );
+      await replayDeletions(db, records, logger).catch((error: unknown) =>
+        logger.error(
+          "The recorded deletions could not be carried out again; slack, scheduler and reconciler wait until they are",
+          error instanceof Error ? { error } : {},
+        ),
+      );
+    }
+    next();
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const next = () => {
+    if (!stopped) timer = setTimeout(check, everyMs).unref();
+  };
+  next();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
 }

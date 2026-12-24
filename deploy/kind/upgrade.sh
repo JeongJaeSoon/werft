@@ -1064,5 +1064,73 @@ k logs "$worker_s4" --tail=60 | grep -E 'worker\.(gateway|failed|stopping)' || t
 [ "$(get "/v1/sessions/${s4}/usage" | jq .cost.reported_turn_count)" = 2 ] || fail "S4's two turns were not reported once each"
 pass
 
+# A restored database, started without the api: until the api has carried out
+# the recorded deletions on it, slack, scheduler and reconciler run no pass,
+# and no probe restarts them for it. The row the api leaves is what a restore
+# makes stale; a Slack message waiting to be sent is what may not go out.
+# Last, as the workers lose their api.
+step restored
+roles="slack scheduler reconciler"
+sql() { k exec deploy/postgres -- psql -U postgres -d sessions -v ON_ERROR_STOP=1 -qAtc "$1"; }
+role_status() { k exec "deploy/${fullname}-$1" -- cat "/tmp/$1-status.json"; }
+restarts() {
+  k get pods -l "app.kubernetes.io/component in (${roles// /,})" -o json |
+    jq '[.items[].status.containerStatuses[]?.restartCount] | add'
+}
+api_replicas="$(k get "deploy/${fullname}-api" -o jsonpath='{.spec.replicas}')"
+for component in api $roles; do k scale "deploy/${fullname}-${component}" --replicas=0; done
+for component in api $roles; do
+  k wait --for=delete pod -l "app.kubernetes.io/component=${component}" --timeout=180s
+done
+[ "$(sql "UPDATE deletion_replay SET served_by = 'the backed up server' RETURNING 1")" = 1 ] ||
+  fail "the api had not said that the recorded deletions were carried out"
+sql "SET session_replication_role = replica;
+  INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key)
+  SELECT gen_random_uuid(), id, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'reply', 'C0RESTORED', '', '{\"text\":\"deleted since the backup\"}', 'kind-restored'
+  FROM workspaces LIMIT 1"
+unsent="SELECT count(*) FROM slack_outbox WHERE dedupe_key = 'kind-restored' AND status = 'pending' AND attempts = 0 AND claim_token IS NULL"
+for component in $roles; do k scale "deploy/${fullname}-${component}" --replicas=1; done
+for component in $roles; do
+  for _ in $(seq 1 60); do
+    waiting="$(role_status "$component" 2>/dev/null | jq -r '.waiting.since // empty' || true)"
+    [ -z "$waiting" ] || break
+    sleep 2
+  done
+  [ -n "$waiting" ] || fail "${component} does not wait for the api: $(role_status "$component")"
+done
+# Past the 100 s a startup probe of slack and reconciler allows.
+sleep 130
+for component in $roles; do
+  status="$(role_status "$component")"
+  echo "${component}: $(jq -c '{passes, waiting}' <<<"$status")"
+  jq -e '.passes == 0 and .waiting != null' <<<"$status" >/dev/null || fail "${component} ran a pass before the api"
+  if reason="$(k exec "deploy/${fullname}-${component}" -- bun run apps/control-host/src/main.ts "$component" --health 2>&1)"; then
+    fail "${component} says it is healthy while it waits"
+  fi
+  grep -qF "waiting for the api to carry out the recorded deletions" <<<"$reason" || fail "${component} does not say why: ${reason}"
+done
+[ "$(restarts)" = 0 ] || fail "a role was restarted while it waited"
+[ "$(sql "$unsent")" = 1 ] || fail "the slack role took up a message before the api"
+k scale "deploy/${fullname}-api" --replicas="$api_replicas"
+rollout
+k rollout status "deploy/${fullname}-slack" --timeout=600s
+for _ in $(seq 1 30); do [ "$(sql "$unsent")" = 0 ] && break; sleep 2; done
+[ "$(sql "$unsent")" = 0 ] || fail "the slack role did not go on after the api"
+echo "the three waited 130 s without a restart and went on once the api was ready"
+# An api that goes away again does not stop them.
+k scale "deploy/${fullname}-api" --replicas=0
+k wait --for=delete pod -l app.kubernetes.io/component=api --timeout=180s
+for component in $roles; do role_status "$component" | jq .passes >"$work/passes-${component}"; done
+sleep 30
+for component in $roles; do
+  status="$(role_status "$component")"
+  jq -e --argjson before "$(cat "$work/passes-${component}")" '.passes > $before and .waiting == null' <<<"$status" >/dev/null ||
+    fail "${component} stopped with the api: ${status}"
+done
+k scale "deploy/${fullname}-api" --replicas="$api_replicas"
+k rollout status "deploy/${fullname}-api" --timeout=600s
+[ "$(restarts)" = 0 ] || fail "a role was restarted while the api was away"
+pass
+
 echo
 echo "k8s-upgrade: every step passed"

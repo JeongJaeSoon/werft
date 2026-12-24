@@ -244,12 +244,14 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | コンポーネント | readiness | liveness | startup |
 | --- | --- | --- | --- |
 | api | `GET /readyz` | `GET /healthz` | `GET /healthz`（`5` 秒 × `24`） |
-| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | 同一 | `10` 秒 × `22` |
-| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | 同一 | `10` 秒 × `10` |
-| slack | `bun run apps/control-host/src/main.ts slack --health` | 同一 | `10` 秒 × `10` |
+| scheduler | `bun run apps/control-host/src/main.ts scheduler --health` | `--health` の代わりに `--alive` | `10` 秒 × `22` |
+| reconciler | `bun run apps/control-host/src/main.ts reconciler --health` | `--health` の代わりに `--alive` | `10` 秒 × `10` |
+| slack | `bun run apps/control-host/src/main.ts slack --health` | `--health` の代わりに `--alive` | `10` 秒 × `10` |
 | egress-proxy | `bun run /app/src/healthcheck.ts` | 同一 | なし |
 
 `/healthz` は HTTP 応答のみ確認し `/readyz` は DB・schema・設定を確認するため、DB の一時障害では `api` Pod を再起動せずトラフィックからのみ外します。
+
+`--alive` は `--health` と同じですが、API が[記録された削除を適用し直す](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)のを待っている間も通ります。startup も `--alive` を使います。そのため、待っている Pod は `Ready` にならないだけで、再起動しません。
 
 ## chart リソース [#chart-리소스]
 

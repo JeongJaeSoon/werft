@@ -235,6 +235,15 @@ function check(
       if (m.kind === "Deployment" && !(c.readinessProbe && c.livenessProbe)) {
         fail(m, `${where}: readiness and liveness probes`);
       }
+      // A role that waits for the api is not Ready, and a restart ends no wait.
+      if (["slack", "scheduler", "reconciler"].includes(componentOf(m) ?? "")) {
+        const asked = [c.startupProbe, c.livenessProbe, c.readinessProbe].map(
+          (probe) => probe?.exec?.command?.at(-1),
+        );
+        if (asked.join(" ") !== "--alive --alive --health") {
+          fail(m, `${where}: probes ask ${asked.join(", ")}`);
+        }
+      }
     }
   }
   if (workloads < 5) {

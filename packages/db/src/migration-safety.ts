@@ -136,6 +136,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "checkpoint_output_totals",
     "conversation_repository_read_tallies",
     "conversation_runtime_reports",
+    "deletion_replay",
     "execution_seats",
     "github_webhook_settings",
     "installation_config",
