@@ -78,7 +78,12 @@ import {
   cleanTitle,
   stripEngineSignatures,
 } from "./pull-request-text.ts";
-import { mayDecidePush, type PushActor, receiptBy } from "./push-decision.ts";
+import {
+  mayDecidePush,
+  type PushActor,
+  receiptBy,
+  requireGitHubWrite,
+} from "./push-decision.ts";
 
 /** `mergeable_state` values GitHub merges from; anything else is not sent. */
 const MERGEABLE_STATES: ReadonlySet<string> = new Set([
@@ -238,11 +243,13 @@ export function createPullRequestService(
       id: sessionId,
       push_request_id: String(pushRequestId),
     } as const;
-    // Naming the push asks to write for it; a read only submits.
-    const submitted =
+    const requireSubmit = () =>
       operation === null
-        ? ({ kind: "session", id: sessionId } as const)
-        : session;
+        ? requirePermitted(authorization, actor.caller, "session.submit", {
+            kind: "session",
+            id: sessionId,
+          })
+        : requireGitHubWrite(authorization, actor, sessionId);
     const scopeRefusal = mayDecidePush(actor.principal);
     // As for a push decision, the session's share decides who may act on it;
     // a session the caller cannot see is NOT_FOUND.
@@ -296,12 +303,7 @@ export function createPullRequestService(
         if (operation !== null && refusedFor(error, MEMBERS_ONLY)) throw error;
         // The share may let this caller submit without approving.
         try {
-          await requirePermitted(
-            authorization,
-            actor.caller,
-            "session.submit",
-            submitted,
-          );
+          await requireSubmit();
         } catch (submitError) {
           throw forbidden(submitError) ? error : submitError;
         }
@@ -322,12 +324,7 @@ export function createPullRequestService(
     // submit to the session (an agent key included) may open it. A key whose
     // person may not write it signed in is told why as they are there.
     try {
-      await requirePermitted(
-        authorization,
-        actor.caller,
-        "session.submit",
-        submitted,
-      );
+      await requireSubmit();
     } catch (error) {
       const said = operation !== null && refusedFor(error, ABOUT_THE_PERSON);
       if (forbidden(error) && !said) await refuse(scopeRefusal);

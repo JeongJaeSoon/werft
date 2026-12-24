@@ -652,35 +652,35 @@ describe("an approval, by whose work the session is", () => {
     expect(await press({ role: "admin" }, {})).toBe("ok");
   });
 
-  test("a message that names a push is judged as the pull request it writes, by key and signed in alike", async () => {
-    const submit = (options: World, extra: Record<string, string> = {}) =>
+  test("what is written to GitHub is judged so too, by key and signed in alike", async () => {
+    const submit = (options: World, extra: Record<string, true> = {}) =>
       world({ enabled: true, ...options }).reason(
         "session.submit",
         "session",
         session,
         extra,
       );
-    const push = { push_request_id: id() };
+    const write = { github_write: true } as const;
     for (const key of [true, false]) {
       for (const role of ["member", "admin"] as const) {
         for (const told of [{ kind: "guest" }, ...outside] as const) {
           const others = { ...told, key, role, alone: false };
-          expect(await submit(others, push)).toBe("member_approval_only");
-          // Nothing but a pull request is judged so, nor one of their own work.
+          expect(await submit(others, write)).toBe("member_approval_only");
+          // No other message is judged so, nor a write of their own work.
           expect(await submit(others)).toBe("ok");
-          expect(await submit({ ...others, alone: true }, push)).toBe("ok");
+          expect(await submit({ ...others, alone: true }, write)).toBe("ok");
         }
         const member = { kind: "member", key, role, alone: false } as const;
-        expect(await submit(member, push)).toBe("ok");
+        expect(await submit(member, write)).toBe("ok");
       }
     }
     for (const kind of ["unconfirmed", "unreadable"] as const) {
-      expect(await submit({ kind, key: true, alone: false }, push)).toBe(
+      expect(await submit({ kind, key: true, alone: false }, write)).toBe(
         "member_approval_only",
       );
     }
     // A key no person made has no account to judge.
-    expect(await submit({ key: "personless", alone: false }, push)).toBe("ok");
+    expect(await submit({ key: "personless", alone: false }, write)).toBe("ok");
   });
 
   test("leaves a session that cannot be seen hidden, and stopping the turn open", async () => {

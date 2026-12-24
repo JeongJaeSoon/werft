@@ -874,10 +874,11 @@ export const authorizationResourceSchema = z
     release_id: agentReleaseIdSchema.optional(),
     /**
      * The push request a `session.approve` decides: on a private channel's
-     * session, the channel's members decide a push whose requester left. On a
-     * `session.submit`, the push a pull request is written for.
+     * session, the channel's members decide a push whose requester left.
      */
     push_request_id: z.string().min(1).optional(),
+    /** The `session.submit` writes to GitHub, not only to the session. */
+    github_write: z.literal(true).optional(),
     /**
      * The permission or question request a `session.approve` answers: the
      * same rule as a push's, for a requester who left a private channel.
@@ -888,7 +889,11 @@ export const authorizationResourceSchema = z
   })
   .strict()
   .superRefine((resource, ctx) => {
-    for (const key of ["push_request_id", "pending_request_id"] as const) {
+    for (const key of [
+      "push_request_id",
+      "pending_request_id",
+      "github_write",
+    ] as const) {
       if (
         resource[key] !== undefined &&
         (resource.kind !== "session" || resource.id === null)
@@ -896,7 +901,7 @@ export const authorizationResourceSchema = z
         ctx.addIssue({
           code: "custom",
           path: [key],
-          message: "a request is decided on its session",
+          message: "decided on its session",
         });
       }
     }

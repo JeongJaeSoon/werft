@@ -389,6 +389,15 @@ describe("authorize contract", () => {
     ).toBe(false);
   });
 
+  test("only an identified session is told of a write to GitHub", () => {
+    const write = { owner_scope: "owner-a", github_write: true };
+    const valid = (resource: object) =>
+      authorizationResourceSchema.safeParse({ ...write, ...resource }).success;
+    expect(valid({ kind: "session", id: "s-1" })).toBe(true);
+    expect(valid({ kind: "session", id: null })).toBe(false);
+    expect(valid({ kind: "agent", id: "a-1" })).toBe(false);
+  });
+
   test("only a resource not yet identified is told its agent", () => {
     const resource = {
       kind: "session",
