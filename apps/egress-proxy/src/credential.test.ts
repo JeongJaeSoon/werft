@@ -1716,12 +1716,26 @@ describe("startCredentialProxy", () => {
     expect(new Set(exchanges).size).toBe(exchanges.length);
     // Its account was held when the token was issued: no ledger open.
     expect(auth.ledgered).toEqual([]);
-    expect(auth.reported).toHaveLength(1);
-    const [report] = auth.reported;
+    // The answered call with what it used, then each refused one once, unsent.
+    expect(auth.reported.map((r) => r.exchange_id)).toEqual(
+      exchanges as string[],
+    );
+    expect(auth.provider.map((p) => p.status)).toEqual([
+      null,
+      "unsent",
+      "unsent",
+      "unsent",
+    ]);
+    const [report, ...unsent] = auth.reported;
     expect(report?.conversation_call_id).toBe("call-1");
-    expect(report?.exchange_id).toBe(exchanges[0] as string);
     expect(report?.session_id).toBeUndefined();
     expect(report?.usage).toMatchObject({ input_tokens: 9, output_tokens: 3 });
+    for (const refused of unsent) {
+      expect(refused.usage).toMatchObject({
+        input_tokens: 0,
+        output_tokens: 0,
+      });
+    }
   });
 
   test("a conversation call answered with an empty usage is reported as estimated from its request, not as nothing used", async () => {

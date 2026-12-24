@@ -47,7 +47,8 @@ import { slackMentionTurnEndings, taskProposalOpenForMs } from "./main.ts";
 // Built here so no literal reads as a credential.
 const AUTHORIZER_BEARER = ["web", "turn", "authorizer"].join("-");
 
-const MODEL = "claude-haiku-5";
+// A priced model: the egress authorizer reserves the turn's call at its price.
+const MODEL = TEST_MODEL;
 const release = {
   id: "release-1",
   connection_id: "anthropic",
@@ -518,7 +519,7 @@ function egressAuthorizer() {
         body: JSON.stringify(body),
       }),
     );
-    expect(response.status).toBe(200);
+    if (response.status !== 200) throw new Error(await response.text());
     return response.json() as Promise<{ conversation_call_id: string }>;
   };
 }
@@ -545,7 +546,7 @@ test("a web input's try whose model call was never sent is tried again 10 s afte
     const exchange = randomUUID();
     const call = await post(
       EGRESS_AUTHORIZER_PATH,
-      { token: first.token, purpose: "provider" },
+      { token: first.provider.auth.token, purpose: "provider" },
       { [EGRESS_EXCHANGE_ID_HEADER]: exchange },
     );
     if (reported) {
@@ -600,7 +601,7 @@ test("a web input's try whose model call was never sent is tried again 10 s afte
     const { rows } = await client.query(
       `SELECT c.state, c.cost_usd, r.state AS reservation
        FROM conversation_calls c
-       JOIN budget_reservations r ON r.call_id = c.id
+       JOIN budget_reservations r ON r.call_id = c.id::text
        WHERE c.id = $1`,
       [call.conversation_call_id],
     );
@@ -614,12 +615,12 @@ test("a web input's try whose model call was never sent is tried again 10 s afte
     {
       tries: 2,
       after: 2,
-      call: { state: "settled", cost_usd: 0, reservation: "settled" },
+      call: { state: "settled", cost_usd: "0.000000", reservation: "settled" },
     },
     {
       tries: 1,
       after: 1,
-      call: expect.objectContaining({ state: "in_flight" }),
+      call: { state: "in_flight", cost_usd: null, reservation: "reserved" },
     },
   ]);
 });
