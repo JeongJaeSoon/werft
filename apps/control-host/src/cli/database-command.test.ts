@@ -101,6 +101,38 @@ describe("a failed query no command caught", () => {
     expect(stderr.mock.calls.at(-1)).toEqual([`thrown bare: ${REDACTED}`]);
   });
 
+  test("the errors under one are on stderr from runReported by their text and code, a database's by its code alone", async () => {
+    const [fake] = fakeSecrets();
+    const value = fake?.value ?? "";
+    const planted = `planted-${crypto.randomUUID()}`;
+    const refused = (port: number) =>
+      Object.assign(new Error(`connect refused :${port} ${value}`), {
+        code: "ECONNREFUSED",
+      });
+    const looped = new Error("pass failed", {
+      cause: new AggregateError(
+        [refused(1), refused(2), await failedQuery(planted)],
+        "no address answered",
+      ),
+    });
+    (looped.cause as Error).cause = looped;
+    await runReported(async () => {
+      throw looped;
+    });
+    const [, under] = printed().split("\ncaused by AggregateError: ");
+    expect(under).toBe(
+      [
+        "no address answered",
+        `caused by Error: connect refused :1 ${REDACTED}`,
+        "code: ECONNREFUSED",
+        `caused by Error: connect refused :2 ${REDACTED}`,
+        `caused by DrizzleQueryError: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}`,
+        "code: 22P02",
+      ].join("\n"),
+    );
+    expect(printed()).toStartWith("Error: pass failed\n");
+  });
+
   test.each([
     "./forget-lost-checkpoints.ts",
     "./demo-accounts.ts",
