@@ -140,6 +140,7 @@ function harness(
     getRepository: unused,
     itemState: unused,
     getBranchHead: unused,
+    hasBranch: unused,
     readTree: unused,
     readBlob: unused,
     findPullRequestForBranch: async () => null,
@@ -316,6 +317,7 @@ function harness(
       listPullRequestSources: async () => [],
       failHeadMoved: async () => {},
       schedule: unused,
+      scheduleTarget: unused,
       findSource: async (_owner, sessionId, pushRequestId) =>
         sources.find(
           (entry) =>

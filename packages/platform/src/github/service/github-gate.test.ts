@@ -107,6 +107,7 @@ function fakeApi(): GitHubApi {
     getRepository: unused,
     itemState: unused,
     getBranchHead: unused,
+    hasBranch: unused,
     readTree: unused,
     readBlob: unused,
     findPullRequestForBranch: unused,

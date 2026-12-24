@@ -96,6 +96,9 @@ function app(
     itemState: async () => {
       throw new Error("not used");
     },
+    hasBranch: async () => {
+      throw new Error("not used");
+    },
     getBranchHead: async () => {
       throw new Error("not used");
     },
@@ -265,6 +268,7 @@ function app(
         if (options.schedule === undefined) throw new Error("not used");
         return options.schedule;
       },
+      scheduleTarget: async () => null,
       findSource: async (ownerId, sessionId, pushRequestId) =>
         ownerId === "owner-a" && sessionId === SESSION && pushRequestId === PUSH
           ? source

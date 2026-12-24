@@ -181,7 +181,7 @@ REST와 GraphQL에 붙는 token은 세션이 쓸 수 있는 저장소의 내용�
 서버가 push를 먼저 받아 push 요청과 같은 검사를 하고, 통과한 commit만 App의 이름으로 GitHub에 보낸다. 검사하지 못한 push는 보내지 않는다. 거절한 까닭은 `git push`의 출력에 한 줄로 보인다.
 
 - 브랜치만 push한다. 기본 브랜치, 저장소에 정한 브랜치, 태그, 브랜치 삭제는 거절한다. 그 밖의 브랜치 이름은 막지 않으므로 지킬 브랜치는 [ruleset](#default-branch-protection)으로 보호한다.
-- 강제로 덮어쓰지 않는다. 원격 브랜치에 새 commit이 있으면 `--force`를 붙여도 거절한다.
+- 강제로 덮어쓰지 않는다. 원격 브랜치의 commit이 사라지는 push는 `--force`, `--force-with-lease`, `+` refspec 중 무엇을 써도 어느 브랜치든 거절한다. 원격 브랜치를 받아 그 위에서 다시 push한다.
 - **push 규칙**이 `allow`일 때만 나간다.
 - workflow 파일을 바꾼 push는 **workflow 파일 수정과 CI 결과 보기**가 켜져 있을 때만 그 권한이 있는 token으로 나간다.
 - 한 번에 보내는 새 내용은 `32` MiB까지다. 더 크면 내장 도구 `request_push`를 쓴다. Git LFS 파일은 올리지 못한다.
@@ -200,7 +200,10 @@ REST와 GraphQL에 붙는 token은 세션이 쓸 수 있는 저장소의 내용�
 | `catalog_changed` | `CATALOG_MISMATCH` | 요청 뒤 저장소 URL·인증이 바뀌었거나 삭제됐다 |
 | `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | 고정한 checkpoint를 읽거나 검증하지 못했다 |
 | `lease_expired` | `LEASE_EXPIRED` | push가 끝나지 않은 채 lease가 만료됐다 |
-| `push_failed` | `BACKEND_UNAVAILABLE` | 토큰 발급 실패, 원격 거절, 네트워크 오류, 또는 `Workflows` 권한 없는 workflow 파일 변경 |
+| `remote_rejected` | `BACKEND_UNAVAILABLE` | GitHub가 push를 받지 않았다(보관한 저장소, 브랜치 규칙, App의 쓰기 권한) |
+| `push_failed` | `BACKEND_UNAVAILABLE` | 토큰 발급 실패, 네트워크 오류, 또는 `Workflows` 권한 없는 workflow 파일 변경 |
+
+턴이 끝난 뒤 push나 PR이 실패하면 시킨 자리에서 까닭과 할 수 있는 일을 한 번 알린다. 세션의 대화에 한 줄이 남고, Slack에서 시켰으면 그 스레드에도 글이 간다. 세션의 결과물에서도 같은 까닭을 보고, 다음 턴의 에이전트도 그 실패를 알고 시작한다.
 
 상세 오류는 API 로그의 `Push refused`·`Push failed` 줄에서 `push_request_id`로 찾는다.
 
@@ -217,6 +220,12 @@ push 요청에 PR 생성을 예약하면(`POST …/pull-request?schedule=true`, 
 | `uncertain` | 조회 실패(3회)나 후보 PR이 둘 이상이라 자동 선택하지 않았다 |
 | `failed` | PR 생성에 실패했다(`pr_error` 확인) |
 | `cancelled` | push가 실패해 PR을 열지 않았다 |
+
+PR은 저장소에 정한 브랜치로 연다. 합칠 브랜치를 사람이 말했을 때만 그 브랜치로 열고(`base`), 말하지 않으면 에이전트가 되묻지 않는다.
+
+- 말한 브랜치가 저장소에 없으면 PR을 만들지 않고 없다고 답한다(`base_not_found`). 다른 브랜치로 대신 열지 않는다. PR을 여는 때에 브랜치가 없어졌어도 같다.
+- 이미 다른 브랜치로 열린 PR이 있으면 그 PR을 바꾸지 않고, PR 번호와 주소, 지금 대상 브랜치를 답한다(`base_differs`).
+- 아직 예약만 되어 있으면 마지막에 말한 브랜치로 연다. 제목과 본문은 처음 예약한 것을 쓴다.
 
 ## 세션 도중 저장소 붙이기
 

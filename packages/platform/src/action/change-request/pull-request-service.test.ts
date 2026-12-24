@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   GET_PULL_REQUEST_BODY_MAX_BYTES,
   type GitHubRefusal,
+  type OpenPullRequestRequest,
   type Principal,
   type PullRequest,
 } from "@werft-ai/contracts";
@@ -157,6 +158,8 @@ function harness(
     prErrorDetails: null,
   };
   const failed: Array<Record<string, unknown>> = [];
+  const scheduled: OpenPullRequestRequest[] = [];
+  const branches = new Set(["develop", "release"]);
   const store: PullRequestStore = {
     previewAgent: async () => options.previewAgent ?? null,
     isFrozenSession: async () =>
@@ -170,9 +173,21 @@ function harness(
       source.prError = "head_moved";
       source.prErrorDetails = details;
     },
-    schedule: async () => {
-      throw new Error("not used");
+    schedule: async ({ content }) => {
+      scheduled.push(content);
+      return {
+        kind: "scheduled",
+        pushRequestId: PUSH,
+        pushIntentId: null,
+        receiptId: "receipt-scheduled",
+      };
     },
+    scheduleTarget: async () => ({
+      id: PUSH,
+      sessionId: SESSION,
+      repositoryId: "app",
+      targetBranch: HEAD,
+    }),
     findSource: async (_owner, session, push) => {
       sourceReads.push(session);
       return session === SESSION && push === PUSH ? source : null;
@@ -251,6 +266,10 @@ function harness(
   const forge: GitHubApi = {
     maxBodyLength: options.maxBodyLength ?? 65_536,
     ...repository.reads,
+    hasBranch: async (branch) => {
+      fail();
+      return branches.has(branch);
+    },
     dispatchWorkflow: unused,
     itemState: unused,
     getWorkflowRun: unused,
@@ -466,6 +485,7 @@ function harness(
       compareFails = true;
     },
     failed,
+    scheduled,
     setOpen: (
       pull: Omit<ForgePullRequest, "mergedAt" | "closedAt" | "headSha">,
       headSha = "a".repeat(40),
@@ -536,6 +556,106 @@ async function refusal(promise: Promise<unknown>) {
   const { code, details } = error as SessionServiceError;
   return { code, details };
 }
+
+describe("the branch a person names to merge into", () => {
+  const asking = (base?: string) => ({
+    readBody: async () => (base === undefined ? {} : { base }),
+  });
+  const pull = (base: string) => ({
+    number: 3,
+    url: "https://github.com/acme/app/pull/3",
+    state: "open" as const,
+    head: HEAD,
+    base,
+  });
+  type Harness = ReturnType<typeof harness>;
+  const ways: Array<[string, (h: Harness, base?: string) => Promise<unknown>]> =
+    [
+      ["open", (h, base) => h.service.open(actor, SESSION, PUSH, asking(base))],
+      [
+        "schedule",
+        (h, base) =>
+          h.service.schedule(
+            actor,
+            SESSION,
+            { pushRequestId: PUSH },
+            asking(base),
+          ),
+      ],
+    ];
+
+  test("is where the pull request goes, and with none named the registered one", async () => {
+    for (const [base, into] of [
+      ["release", "release"],
+      [undefined, "develop"],
+    ] as const) {
+      const h = harness();
+      await h.service.open(actor, SESSION, PUSH, asking(base));
+      expect(h.created.map((made) => made.base)).toEqual([into]);
+      expect(h.saved.map((made) => made.base)).toEqual([into]);
+    }
+  });
+
+  for (const [way, ask] of ways) {
+    test(`${way}: one the repository does not have is refused, and nothing opens or is held`, async () => {
+      const h = harness();
+      expect(await refusal(ask(h, "gone"))).toMatchObject({
+        code: "NOT_FOUND",
+        details: { refusal: "base_not_found", base: "gone" },
+      });
+      expect(h.created).toEqual([]);
+      expect(h.scheduled).toEqual([]);
+      expect(h.receipts.at(-1)?.result).toMatchObject({
+        verdict: "refuse",
+        refusal: "base_not_found",
+      });
+    });
+
+    test(`${way}: when GitHub does not say whether it is there, nothing opens or is held`, async () => {
+      const h = harness();
+      h.failForge();
+      expect((await refusal(ask(h, "release"))).details).toMatchObject({
+        refusal: "forge_failed",
+      });
+      expect(h.created).toEqual([]);
+      expect(h.scheduled).toEqual([]);
+    });
+
+    test(`${way}: an open pull request into another is left alone and named`, async () => {
+      const h = harness();
+      h.setOpen(pull("develop"));
+      expect((await refusal(ask(h, "release"))).details).toMatchObject({
+        refusal: "base_differs",
+        number: 3,
+        url: pull("develop").url,
+        base: "develop",
+      });
+      expect(h.created).toEqual([]);
+      expect(h.scheduled).toEqual([]);
+      expect(h.writes).toEqual([]);
+      // Into the same one, or with none named, it is answered as before.
+      await ask(h, "develop");
+      await ask(h);
+      expect(h.created).toEqual([]);
+    });
+  }
+
+  test("a recorded pull request is judged by where GitHub has it now", async () => {
+    const h = harness();
+    await h.service.open(actor, SESSION, PUSH, asking());
+    const other = h.service.open(actor, SESSION, PUSH, asking("release"));
+    expect((await refusal(other)).details).toMatchObject({
+      refusal: "base_differs",
+      number: 7,
+      base: "develop",
+    });
+    // Someone moved it on GitHub.
+    h.setOpen({ ...pull("release"), number: 7 });
+    expect(
+      await h.service.open(actor, SESSION, PUSH, asking("release")),
+    ).toMatchObject({ created: false, pull_request: { number: 7 } });
+  });
+});
 
 describe("opening a pull request", () => {
   test("a session the caller cannot see is NOT_FOUND, and neither the store nor the forge is touched", async () => {
@@ -2445,11 +2565,7 @@ describe("a caller that may submit to the session", () => {
         setUp({ kind: "member" }),
         setUp({ kind: "guest" }, { person: false }),
       ]) {
-        // The harness schedules nothing: that write is past its judgement.
-        expect(await answers(h.writes)).toEqual({
-          ...every("ok"),
-          schedule: "went on",
-        });
+        expect(await answers(h.writes)).toEqual(every("ok"));
         expect(h.calls).toContain("state 7 closed");
       }
     });

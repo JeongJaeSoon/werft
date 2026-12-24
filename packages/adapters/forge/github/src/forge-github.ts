@@ -341,6 +341,25 @@ export function createGitHubConnection(
         }
         return { commitSha: data.commit.sha, treeSha };
       },
+      async hasBranch(branch) {
+        try {
+          const { data } = await quiet("branch read", () =>
+            client.request("GET /repos/{owner}/{repo}/branches/{branch}", {
+              ...target,
+              branch,
+              headers,
+            }),
+          );
+          // GitHub answers a renamed branch under its new name, and a name
+          // like `..` with whatever that path is.
+          return data.name === branch;
+        } catch (error) {
+          if (error instanceof GitHubCallError && error.status === 404) {
+            return false;
+          }
+          throw error;
+        }
+      },
       async readTree(treeSha) {
         const { data } = await quiet("tree read", () =>
           client.request("GET /repos/{owner}/{repo}/git/trees/{tree_sha}", {

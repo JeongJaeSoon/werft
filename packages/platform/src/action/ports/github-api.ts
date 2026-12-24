@@ -94,6 +94,8 @@ export interface GitHubApi {
   getBranchHead(
     branch: string,
   ): Promise<{ commitSha: string; treeSha: string }>;
+  /** Whether the repository has a branch of exactly this name. */
+  hasBranch(branch: string): Promise<boolean>;
   /** One level of a tree, never recursive. `truncated`: GitHub cut the list. */
   readTree(
     treeSha: string,

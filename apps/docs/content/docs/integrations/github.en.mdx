@@ -183,7 +183,7 @@ The token attached to REST and GraphQL reads the contents and pull requests of t
 The server takes the push first, runs the same checks as for a push request, and sends only the commits that pass to GitHub in the App's name. A push that could not be checked is not sent. The output of `git push` shows the reason for a refusal in one line.
 
 - Only branches are pushed. The default branch, the branch set for the repository, tags and branch deletions are refused. No other branch name is blocked, so protect the branches you care about with a [ruleset](#default-branch-protection).
-- Nothing is overwritten by force. If the remote branch has new commits, the push is refused even with `--force`.
+- Nothing is overwritten by force. A push that would drop commits of the remote branch is refused on any branch, whether it uses `--force`, `--force-with-lease` or a `+` refspec. Fetch the remote branch, build on it and push again.
 - It goes out only while **Push policy** is `allow`.
 - A push that changes workflow files goes out with a token that may do so only when **Edit workflow files and view CI results** is on.
 - One push carries up to `32` MiB of new content. For more, use the built-in tool `request_push`. Git LFS files cannot be uploaded.
@@ -202,7 +202,10 @@ The API fast-forward pushes the pinned commit to `refs/heads/agent/<session-id>`
 | `catalog_changed` | `CATALOG_MISMATCH` | Repository URL or auth changed or was removed after the request |
 | `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | The pinned checkpoint could not be read or verified |
 | `lease_expired` | `LEASE_EXPIRED` | The push lease expired before completion |
-| `push_failed` | `BACKEND_UNAVAILABLE` | Token error, remote rejection, network failure, or workflow edit without `Workflows` permission |
+| `remote_rejected` | `BACKEND_UNAVAILABLE` | GitHub did not take the push (an archived repository, a branch rule, or the App's write permission) |
+| `push_failed` | `BACKEND_UNAVAILABLE` | Token error, network failure, or workflow edit without `Workflows` permission |
+
+When a push or a PR fails after the turn has ended, the person is told why and what to do, once, where they asked. A line stays in the session's conversation, and a request made in Slack is answered in its thread as well. The session's outputs show the same reason, and the agent starts its next turn knowing of the failure.
 
 Check `Push refused` and `Push failed` lines in API logs using `push_request_id` for detailed diagnostics.
 
@@ -219,6 +222,12 @@ When a PR request is attached to a push (`POST …/pull-request?schedule=true`, 
 | `uncertain` | Lookup failed (3 times) or multiple matching PRs exist |
 | `failed` | Opening failed (see `pr_error`) |
 | `cancelled` | Push failed so no PR was opened |
+
+A PR opens into the branch set for the repository. It opens into another branch (`base`) only when the person said which one; when nobody did, the agent does not ask.
+
+- If the repository does not have the named branch, no PR is opened and the answer says so (`base_not_found`). It is not opened into another branch instead. The same holds if the branch is gone by the time the PR would open.
+- If a PR is already open into another branch, it is left as it is, and the answer gives its number, address and current target branch (`base_differs`).
+- While a PR is only scheduled, the branch named last counts. The title and body stay those of the first call.
 
 ## Attaching a repository mid-session
 

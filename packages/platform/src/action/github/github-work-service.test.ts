@@ -66,6 +66,9 @@ function harness(
     getRepository: async () => {
       throw new Error("not used");
     },
+    hasBranch: async () => {
+      throw new Error("not used");
+    },
     getBranchHead: async () => {
       throw new Error("not used");
     },

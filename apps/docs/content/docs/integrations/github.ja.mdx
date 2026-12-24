@@ -183,7 +183,7 @@ REST と GraphQL に付く token は、セッションが使えるリポジト�
 サーバーが先に push を受け取り、push リクエストと同じ検査をして、通った commit だけを App の名前で GitHub に送ります。検査できなかった push は送りません。拒否した理由は `git push` の出力に 1 行で表示されます。
 
 - push するのはブランチだけです。既定ブランチ、リポジトリに指定したブランチ、タグ、ブランチの削除は拒否します。そのほかのブランチ名は止めないため、守りたいブランチは [ruleset](#default-branch-protection) で保護してください。
-- 強制的に上書きすることはありません。リモートブランチに新しい commit があれば、`--force` を付けても拒否します。
+- 強制的に上書きすることはありません。リモートブランチの commit が消える push は、`--force`、`--force-with-lease`、`+` refspec のどれを使っても、どのブランチでも拒否します。リモートブランチを取り込み、その上でもう一度 push してください。
 - **push ルール** が `allow` のときだけ送られます。
 - workflow ファイルを変更した push は、**workflow ファイルの編集と CI 結果の閲覧** がオンのときだけ、その権限を持つ token で送られます。
 - 1 回に送れる新しい内容は `32` MiB までです。それより大きい場合は内蔵ツール `request_push` を使います。Git LFS のファイルはアップロードできません。
@@ -202,7 +202,10 @@ REST と GraphQL に付く token は、セッションが使えるリポジト�
 | `catalog_changed` | `CATALOG_MISMATCH` | リクエスト後にリポジトリ URL・認証が変更または削除された |
 | `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | 固定した checkpoint を読めない、または検証できない |
 | `lease_expired` | `LEASE_EXPIRED` | push が終わらないまま lease が切れた |
-| `push_failed` | `BACKEND_UNAVAILABLE` | トークン発行失敗、リモート拒否、通信障害、または `Workflows` 権限なしの workflow 変更 |
+| `remote_rejected` | `BACKEND_UNAVAILABLE` | GitHub が push を受け付けなかった（アーカイブされたリポジトリ、ブランチのルール、App の書き込み権限） |
+| `push_failed` | `BACKEND_UNAVAILABLE` | トークン発行失敗、通信障害、または `Workflows` 権限なしの workflow 変更 |
+
+ターンが終わった後に push や PR が失敗すると、頼んだ場所で理由とできることを一度だけ知らせる。セッションの会話に 1 行が残り、Slack で頼んだ場合はそのスレッドにも投稿する。セッションの成果物でも同じ理由を確認でき、次のターンのエージェントもその失敗を知って始める。
 
 詳細は API ログの `Push refused`・`Push failed` 行を `push_request_id` で確認する。
 
@@ -219,6 +222,12 @@ push リクエストに PR 作成を予約すると（`POST …/pull-request?sch
 | `uncertain` | 検索に 3 回失敗したか、一致する PR が複数ある |
 | `failed` | PR 作成に失敗した（`pr_error` を確認） |
 | `cancelled` | push が失敗したため PR を開かなかった |
+
+PR は、リポジトリに指定したブランチに向けて開く。マージ先のブランチを人が指定したときだけそのブランチに向けて開き（`base`）、指定がなければエージェントは聞き返さない。
+
+- 指定したブランチがリポジトリになければ、PR を作らず、ないと答える（`base_not_found`）。代わりに別のブランチに向けて開くことはない。PR を開く時点でブランチがなくなっていた場合も同じである。
+- すでに別のブランチに向けて開いた PR があれば、その PR は変えず、番号、URL、今のマージ先ブランチを答える（`base_differs`）。
+- まだ予約だけの間は、最後に指定したブランチに向けて開く。タイトルと本文は最初の予約のものを使う。
 
 ## セッションの途中でリポジトリを付ける
 

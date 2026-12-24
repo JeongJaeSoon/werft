@@ -6,7 +6,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "push",
     },
-    "description": "Request a push to GitHub from the checkpoint saved when the reply ends. \`git push\` from the workspace also reaches GitHub, at once and in the GitHub App's name, where this session may push: any branch but the default one, never a tag, a deletion or a forced update; a push it refuses says why, and one too large for it goes this way. A pull request opens only from a push requested here. The branch is agent/<session-id>, or agent/<session-id>-<branch> when \`branch\` is given. \`repository_id\` names the repository to push to: an attached repository, or, omitted, the session's own. \`source_ref\` names the local branch of the workspace (for example \`guard-docs\`) whose latest commit is pushed; without it the commit the workspace is on is pushed. Only commits are pushed, never uncommitted edits. The commits are made in the workspace itself, on a local branch such as one made with \`git switch -c <branch> <repository_id>/<branch>\` (\`origin/<branch>\` for the session's own repository); \`git worktree\` asks a person in a permission mode that asks at all, and a worktree or clone inside the workspace that git does not ignore is a nested repository the checkpoint refuses, which ends the push as \`turn_ended_without_checkpoint\`. One call pushes one repository. A branch that shares no history with the target's default branch is refused as \`unrelated_history\`; an existing target branch gives \`non_fast_forward\` instead. Once two pushes are asked for, every one needs its \`source_ref\`: a call refused as \`source_ref_required\` names the target that lacks one in \`details.target_branch\`. The answer is \`deferred\` with \`push_intent_id\`: the platform makes the push request from the checkpoint saved when the reply ends, and \`open_pull_request\` accepts that \`push_intent_id\` at once, before the push has gone through. The agent's push policy allows or refuses the push, and its pull request opens once the push succeeds. A call outside a running turn is refused as \`no_running_turn\`.",
+    "description": "Request a push to GitHub from the checkpoint saved when the reply ends. \`git push\` from the workspace also reaches GitHub, at once and in the GitHub App's name, where this session may push: any branch but the default one, never a tag, a deletion or a forced update; a push it refuses says why, and one too large for it goes this way. A pull request opens only from a push requested here. The branch is agent/<session-id>, or agent/<session-id>-<branch> when \`branch\` is given. \`repository_id\` names the repository to push to: an attached repository, or, omitted, the session's own. \`source_ref\` names the local branch of the workspace (for example \`guard-docs\`) whose latest commit is pushed; without it the commit the workspace is on is pushed. Only commits are pushed, never uncommitted edits. The commits are made in the workspace itself, on a local branch such as one made with \`git switch -c <branch> <repository_id>/<branch>\` (\`origin/<branch>\` for the session's own repository); \`git worktree\` asks a person in a permission mode that asks at all, and a worktree or clone inside the workspace that git does not ignore is a nested repository the checkpoint refuses, which ends the push as \`turn_ended_without_checkpoint\`. One call pushes one repository. A branch that shares no history with the target's default branch is refused as \`unrelated_history\`; an existing target branch gives \`non_fast_forward\` instead. Once two pushes are asked for, every one needs its \`source_ref\`: a call refused as \`source_ref_required\` names the target that lacks one in \`details.target_branch\`. The answer is \`deferred\` with \`push_intent_id\`: the platform makes the push request from the checkpoint saved when the reply ends, and \`open_pull_request\` accepts that \`push_intent_id\` at once, before the push has gone through. Nothing is on GitHub while the reply is written: the push is scheduled, and the platform shows the person how it ended. When it did not go through, the person is told why where they asked, once, and so is the session's next turn. The agent's push policy allows or refuses the push, and its pull request opens once the push succeeds. A call outside a running turn is refused as \`no_running_turn\`.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -133,6 +133,13 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                       "default": null,
                     },
                     "pr_url": {
+                      "default": null,
+                      "type": [
+                        "string",
+                        "null",
+                      ],
+                    },
+                    "push_error": {
                       "default": null,
                       "type": [
                         "string",
@@ -398,6 +405,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     "push_receipt_id",
                     "origin",
                     "flow",
+                    "push_error",
                     "pr_state",
                     "pr_error",
                     "pr_number",
@@ -510,11 +518,16 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "pull_request.write",
     },
-    "description": "Open, or return the already open, pull request from the branch and commit of a pushed push request (\`push_request_id\`), or schedule it with \`push_intent_id\` (or a push request that is not pushed yet): \`scheduled\` means the platform opens it once the push finishes, with the content of the first call. A push request that was rejected or failed is refused with \`not_pushed\` and its state. A pull request already open for the branch on another commit than the pushed one is refused with \`head_moved\` and not adopted. Content fields: \`title\`; \`summary\` (what changed and why, a few sentences); \`changes\` (one change per item); \`rationale\` (the reason for the change); \`testing\` (how it was checked); \`notes\` (what a reviewer needs to know); \`related\` (issues: \`number\`, optional \`repository_id\`, \`closes\` to close it on merge). \`body\` is the legacy single text and cannot be combined with the fields above. The CI of the pull request is read with \`get_ci_status\`.",
+    "description": "Open, or return the already open, pull request from the branch and commit of a pushed push request (\`push_request_id\`), or schedule it with \`push_intent_id\` (or a push request that is not pushed yet): \`scheduled\` means the platform opens it once the push finishes, with the content of the first call, and shows the person how it ended; it is not open yet. \`base\` is the branch to merge into, given only when the person said which one. Without it the pull request goes into the branch registered for the repository, or stays on the one it is open into. A \`base\` the repository does not have is refused with \`base_not_found\`, and one other than the branch an open pull request is into with \`base_differs\`, its \`number\`, \`url\` and \`base\` in \`details\`; neither opens or changes a pull request. On a scheduled one the last \`base\` given counts. A push request that was rejected or failed is refused with \`not_pushed\` and its state. A pull request already open for the branch on another commit than the pushed one is refused with \`head_moved\` and not adopted. Content fields: \`title\`; \`summary\` (what changed and why, a few sentences); \`changes\` (one change per item); \`rationale\` (the reason for the change); \`testing\` (how it was checked); \`notes\` (what a reviewer needs to know); \`related\` (issues: \`number\`, optional \`repository_id\`, \`closes\` to close it on merge). \`body\` is the legacy single text and cannot be combined with the fields above. The CI of the pull request is read with \`get_ci_status\`.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
       "properties": {
+        "base": {
+          "maxLength": 255,
+          "minLength": 1,
+          "type": "string",
+        },
         "body": {
           "maxLength": 60000,
           "type": "string",
@@ -987,6 +1000,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                             "no_push_credential",
                             "lease_expired",
                             "push_failed",
+                            "remote_rejected",
                             "github_settings_unsupported",
                             "github_refused",
                             "repository_not_allowed",
