@@ -1,5 +1,14 @@
 import { TURN_PERMISSION_REVOKED_REASON } from "@werft-ai/contracts";
-import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -15,19 +24,64 @@ import { turnInterruptPending } from "./turn-interrupts.ts";
 
 const SUBMITTER_KINDS = ["user", "api_key"];
 
+const askedBySubmitter = or(
+  inArray(turns.requesterKind, SUBMITTER_KINDS),
+  // One that carries on what a person or a key asked for.
+  inArray(
+    sql`${turns.requesterAuth} #>> '{root,requester_kind}'`,
+    SUBMITTER_KINDS,
+  ),
+  and(isNull(turns.requesterKind), isNotNull(turns.actorId)),
+);
+
 const submitted = and(
   isNotNull(turns.attemptId),
   inArray(turns.status, OPEN_TURN_STATUSES),
-  or(
-    inArray(turns.requesterKind, SUBMITTER_KINDS),
-    // One that carries on what a person or a key asked for.
-    inArray(
-      sql`${turns.requesterAuth} #>> '{root,requester_kind}'`,
-      SUBMITTER_KINDS,
-    ),
-    and(isNull(turns.requesterKind), isNotNull(turns.actorId)),
-  ),
+  askedBySubmitter,
 );
+
+/**
+ * Whether the person or key behind the attempt's newest turn could still ask
+ * for it, for a credential lent before `interruptRevokedTurns` reaches the
+ * turn or after it ended. True for a turn no person or key asked for.
+ */
+export async function attemptAskerStands(
+  db: Database,
+  attempt: {
+    sessionId: string;
+    attemptId: string;
+    workspaceId: string;
+    agentId: string;
+  },
+): Promise<boolean> {
+  const [turn] = await db
+    .select({
+      actorId: turns.actorId,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+      bySubmitter: sql<boolean | null>`${askedBySubmitter}`,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, attempt.sessionId),
+        eq(turns.attemptId, attempt.attemptId),
+      ),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  return (
+    turn === undefined ||
+    turn.bySubmitter !== true ||
+    submitterStands(
+      db,
+      { id: attempt.sessionId, workspaceId: attempt.workspaceId },
+      attempt.agentId,
+      turn,
+    )
+  );
+}
 
 /**
  * Interrupts the running turns whose person or key could not ask for them

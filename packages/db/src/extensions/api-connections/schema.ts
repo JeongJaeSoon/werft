@@ -258,8 +258,13 @@ export const egressRequests = pgTable(
     turnId: bigint("turn_id", { mode: "number" }).references(() => turns.id),
     requesterKind: text("requester_kind"),
     requesterId: text("requester_id"),
-    /** No foreign key: the row outlives the connection. */
-    connectionId: uuid("connection_id").notNull(),
+    /**
+     * No foreign key: the row outlives the connection. Null for a request to
+     * api.github.com that no connection carried.
+     */
+    connectionId: uuid("connection_id"),
+    /** Whose name it went out in, when not a connection's: `github_app`. */
+    identity: text(),
     /** Whose key went out, `workspace` or `agent:<id>`; null when none did. */
     keySubject: text("key_subject"),
     keyVersion: integer("key_version"),
@@ -282,6 +287,10 @@ export const egressRequests = pgTable(
     check(
       "egress_requests_value_check",
       sql`(${table.keySubject} IS NULL) = (${table.keyVersion} IS NULL) AND ${table.port} BETWEEN 1 AND 65535 AND char_length(${table.host}) <= 253 AND octet_length(${table.path}) <= 2048`,
+    ),
+    check(
+      "egress_requests_identity_check",
+      sql`${table.identity} IS NULL OR (${table.identity} = 'github_app' AND ${table.connectionId} IS NULL)`,
     ),
     index("egress_requests_agent_idx").on(
       table.workspaceId,

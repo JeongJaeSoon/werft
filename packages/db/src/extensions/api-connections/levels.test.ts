@@ -568,13 +568,17 @@ describe("a workspace's and an agent's API connections", () => {
       path: "/",
       allowedAt: new Date(at),
     });
-    await db
-      .insert(egressRequests)
-      .values([
-        request("workspace", "2026-12-01T00:00:00.000Z"),
-        request("workspace", "2026-12-02T00:00:00.000Z"),
-        request(null, "2026-12-03T00:00:00.000Z"),
-      ]);
+    await db.insert(egressRequests).values([
+      request("workspace", "2026-12-01T00:00:00.000Z"),
+      request("workspace", "2026-12-02T00:00:00.000Z"),
+      request(null, "2026-12-03T00:00:00.000Z"),
+      // One in the App's name: no connection's use.
+      {
+        ...request(null, "2026-12-04T00:00:00.000Z"),
+        connectionId: null,
+        identity: "github_app" as const,
+      },
+    ]);
 
     const workspace = await listApiConnections(db, workspaceId);
     expect(workspace.connections).toEqual([

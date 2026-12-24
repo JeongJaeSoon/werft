@@ -212,6 +212,7 @@ export * from "./github/github-pins.ts";
 export * from "./github/github-settings.ts";
 export * from "./github/github-webhook-settings.ts";
 export * from "./github/mcp-egress.ts";
+export * from "./github/session-identity.ts";
 export * from "./inbound/index.ts";
 export * from "./limits/budget-accounts.ts";
 export * from "./limits/budget-alerts.ts";
