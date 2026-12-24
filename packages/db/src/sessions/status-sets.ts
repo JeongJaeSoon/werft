@@ -1,8 +1,6 @@
-import {
-  type AdmissionState,
-  type TurnStatus,
-  UNFINISHED_TURN_STATUSES,
-} from "@werft-ai/contracts";
+import { type TurnStatus, UNFINISHED_TURN_STATUSES } from "@werft-ai/contracts";
+
+export { CLOSING_ADMISSION_STATES } from "@werft-ai/contracts";
 
 /**
  * The terminals a worker reached by running the turn: each changed the
@@ -32,9 +30,3 @@ export const UNSETTLED_TURN_STATUSES = [
   ...UNFINISHED_TURN_STATUSES,
   "outcome_unknown",
 ] as const satisfies readonly TurnStatus[];
-
-/** The admissions of a session that is closing or closed. */
-export const CLOSING_ADMISSION_STATES = [
-  "closing",
-  "closed",
-] as const satisfies readonly AdmissionState[];

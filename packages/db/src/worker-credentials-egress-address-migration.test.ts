@@ -43,9 +43,6 @@ describe("the egress address index", () => {
     ]);
   });
 
-  // The table keeps revoked rows and every claim writes to it, and it is not
-  // on GROWING_TABLES (older migrations fail that list), so this is what keeps
-  // the build from blocking those writes.
   test("the index is built CONCURRENTLY, after dropping what a failed build left", () => {
     const text = readFileSync(join(MIGRATIONS_FOLDER, `${TAG}.sql`), "utf8");
     expect(text.split("\n")[0]).toBe("-- migrate:no-transaction");

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { AgentDetail, SessionDetail } from "@werft-ai/contracts";
+import { ENDED_ADMISSION_STATES } from "@werft-ai/core";
 import { useSession, useSessionControl, useWerft } from "@werft-ai/react";
 import type { SessionActionProps } from "@werft-ai/react/blocks";
 import {
@@ -16,8 +17,6 @@ import { FormError } from "../components/auth-page.tsx";
 import { errorKey, isolatedLine, useI18n } from "../i18n/i18n.tsx";
 import { SessionStopBand } from "./session-stop-band.tsx";
 
-const ENDED = new Set(["stopping", "stopped", "closing", "closed"]);
-
 /**
  * `held`: the session's agent is emergency-stopped, so the session takes no
  * message or resume. `lifted`: the agent is on again and the session is still
@@ -32,7 +31,7 @@ export function agentStopOnSession(
   agent: AgentDetail | undefined,
 ): "held" | "lifted" | null {
   if (!session || !agent || agent.agent.status === "archived") return null;
-  if (ENDED.has(session.admission_state)) return null;
+  if (ENDED_ADMISSION_STATES.includes(session.admission_state)) return null;
   if (agent.agent.emergency_stop) return "held";
   return session.admission_state === "paused" &&
     session.pause_reason === "emergency_stopped" &&
@@ -140,7 +139,10 @@ export function useAgentStopOnSession(id: string): {
       ? t(paused ? "agent.estop.sessionOff" : "agent.estop.sessionOffOpen")
       : why;
   const now = Date.now();
-  if (session?.agent?.archived && !ENDED.has(session.admission_state)) {
+  if (
+    session?.agent?.archived &&
+    !ENDED_ADMISSION_STATES.includes(session.admission_state)
+  ) {
     const deleted = t("session.agentDeleted");
     return {
       notice: (
