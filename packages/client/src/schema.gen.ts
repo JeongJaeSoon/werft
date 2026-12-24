@@ -7661,6 +7661,10 @@ export interface paths {
          *
          *     `history` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting `i * minute_sec` seconds after `from`, the last entry the current minute. `sessions_in_line` counts as `GET /v1/limits` does, `execution_slots_used` is the slots held, and `execution_slot_limit` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in. A server older than it leaves `history` out.
          *
+         *     `agents` lists every agent with a session running, waiting for an answer or idle, or with something waiting in a line now: the longest wait first, then the most sessions running or waiting for an answer. Its `sessions` counts every session, whoever may read it; a server older than it leaves `sessions` out and lists only the agents that wait.
+         *
+         *     `seat_sessions` names the sessions holding a slot now, the slot held longest first, and only those the caller may read. It never says that others were left out. A server older than it leaves it out.
+         *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["getExecutionQueueFlow"];
@@ -7875,6 +7879,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/usage/seat-time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How long workers held execution seats, by team and isolation
+         * @description Adds up the time the workspace's session workers held an execution seat within `[since, until)`, one row per managing team and isolation level, most time first. A seat held for one hour is 3600 `seat_seconds`. A seat taken before `since`, given back after `until` or still held counts only the part inside the period. The time is never turned into money and never counts against a budget.
+         *
+         *     `team` is the team that manages the session's agent now, so an agent that moved takes its past seats along. It is null for sessions of no agent, whose `agent_count` is 0. `isolation_level` is the level the worker ran at, which can be lower than the agent's setting. `agent_count` is how many agents held those seats: an agent whose workers ran at two levels counts once in each row. `team_id` and `agent_id` keep that team's and that agent's seats.
+         *
+         *     Cleaning up a session removes its seat records too, so a period longer than the installation keeps unused sessions reads lower than what was used.
+         *
+         *     `since` and `until` work as in `GET /v1/usage/summary`, and the period spans at most 366 days. The workspace's admins alone read it: anyone else gets 403, for their own team's agents too. It names no session and changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["getUsageSeatTime"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/usage/tools": {
         parameters: {
             query?: never;
@@ -7908,13 +7940,39 @@ export interface paths {
         };
         /**
          * Recent or slowest calls of one tool, and its calls per day
-         * @description Lists the calls of the tool `name` whose `tool_use` event was stored in `[since, until)`, with the scopes, period and `agent_id` of `GET /v1/usage/tools`; the period spans at most 366 days. `sort=recent` (the default) lists the latest `occurred_at` first, `sort=slowest` the longest `duration_ms` first with untimed calls last; ties go to the later event. Read the next page with `next_cursor`, which is null on the last page; a cursor from the other sort is 400.
+         * @description Lists the calls of the tool `name` whose `tool_use` event was stored in `[since, until)`, with the scopes, period and `agent_id` of `GET /v1/usage/tools`; the period spans at most 366 days. `sort=recent` (the default) lists the latest `occurred_at` first, `sort=slowest` the longest `duration_ms` first with untimed calls last; ties go to the later event. Read the next page with `next_cursor`, which is null on the last page; a cursor from the other sort is 400. `outcome` lists only the calls that ended so (`outcome=failed` for the failed ones); keep it the same from page to page. A server older than the parameter ignores it and lists every call.
          *
-         *     `calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included. Calls show up within one reconciler pass of being stored. It changes nothing.
+         *     `calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included, whatever `outcome` asks for. Calls show up within one reconciler pass of being stored. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
         get: operations["getUsageToolCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/usage/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The sessions that cost the most in a period
+         * @description Lists the sessions created in `[since, until)` that cost the most, largest `cost_usd` first. The scopes, period, `team_id` and `agent_id` work as in `GET /v1/usage/breakdown`, and the period spans at most 366 days. `limit` is how many sessions to list at most: 10 by default, up to 50. There is no next page.
+         *
+         *     A session is listed only when the caller may both open it and read what it cost, which goes for the workspace's admins too. The others are left out of the list but still count in the period's total, so its costs may add up to less than that. A session with no recorded cost is not listed.
+         *
+         *     `cost_usd`, `token_count` and `run_seconds` cover the whole life of the session, even past `until`. `cost_complete` is false while a turn has no reported cost, or when a call used a model with no price: the session then cost more than `cost_usd`. `title` is null for a session without a title or whose title is withheld, `agent` for a session of no agent or, with `agent_hidden` true as in `GET /v1/sessions`, of an agent the caller is not told of, and `created_by` when no person started it, as with a routine. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
+         */
+        get: operations["getUsageSessions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -8476,6 +8534,26 @@ export interface components {
             /** Format: uuid */
             agent_id?: string;
         };
+        UsageSeatTimeQuery: {
+            since: string;
+            until?: string;
+            /** Format: uuid */
+            team_id?: string;
+            /** Format: uuid */
+            agent_id?: string;
+        };
+        UsageSessionsQuery: {
+            /** @enum {string} */
+            scope: "installation" | "me";
+            since: string;
+            until?: string;
+            /** Format: uuid */
+            team_id?: string;
+            /** Format: uuid */
+            agent_id?: string;
+            /** @default 10 */
+            limit: number;
+        };
         UsageToolsQuery: {
             /** @enum {string} */
             scope: "installation" | "me";
@@ -8496,6 +8574,8 @@ export interface components {
              * @enum {string}
              */
             sort: "recent" | "slowest";
+            /** @enum {string} */
+            outcome?: "ok" | "failed" | "unknown";
             /** @default 20 */
             limit: number;
             cursor?: string;
@@ -15387,6 +15467,11 @@ export interface components {
                     slug: string;
                     name: string;
                 } | null;
+                sessions?: {
+                    running: number;
+                    needs_input: number;
+                    idle: number;
+                };
                 seat_line: {
                     waiting: number;
                     oldest_wait_sec: number;
@@ -15395,6 +15480,25 @@ export interface components {
                     waiting: number;
                     oldest_wait_sec: number;
                 } | null;
+            }[];
+            seat_sessions?: {
+                /** Format: uuid */
+                session_id: string;
+                title: string | null;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                created_by: {
+                    /** Format: uuid */
+                    user_id: string;
+                    display_name: string;
+                } | null;
+                /** @enum {string} */
+                status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
+                /** Format: date-time */
+                held_since: string;
             }[];
         };
         UsageSummaryResponse: {
@@ -15770,6 +15874,59 @@ export interface components {
                 cost_usd: string;
                 cost_complete: boolean;
             };
+        };
+        UsageSeatTimeResponse: {
+            period: {
+                /** Format: date-time */
+                since: string;
+                /** Format: date-time */
+                until: string;
+            };
+            /** Format: date-time */
+            refreshed_at: string;
+            rows: {
+                team: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                /** @enum {string} */
+                isolation_level: "reduced" | "standard" | "highest";
+                agent_count: number;
+                seat_seconds: number;
+            }[];
+        };
+        UsageSessionsResponse: {
+            period: {
+                /** Format: date-time */
+                since: string;
+                /** Format: date-time */
+                until: string;
+            };
+            /** Format: date-time */
+            refreshed_at: string;
+            sessions: {
+                /** Format: uuid */
+                session_id: string;
+                title: string | null;
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                agent_hidden: boolean;
+                created_by: {
+                    /** Format: uuid */
+                    user_id: string;
+                    display_name: string;
+                } | null;
+                /** Format: date-time */
+                created_at: string;
+                cost_usd: string;
+                cost_complete: boolean;
+                token_count: number;
+                run_seconds: number;
+            }[];
         };
         UsageToolsResponse: {
             tools: {
@@ -76538,7 +76695,39 @@ export interface operations {
                      *       "window_sec": 3600,
                      *       "refreshed_at": "2026-10-11T08:15:43.000Z",
                      *       "ended_turns": 42,
-                     *       "claim_wait_p95_ms": 8150
+                     *       "claim_wait_p95_ms": 8150,
+                     *       "agents": [
+                     *         {
+                     *           "agent": {
+                     *             "id": "0197e6a0-0000-7000-8000-0000000000a1",
+                     *             "slug": "reviewer",
+                     *             "name": "Reviewer"
+                     *           },
+                     *           "sessions": {
+                     *             "running": 1,
+                     *             "needs_input": 4,
+                     *             "idle": 14
+                     *           },
+                     *           "seat_line": {
+                     *             "waiting": 2,
+                     *             "oldest_wait_sec": 95
+                     *           },
+                     *           "model_line": null
+                     *         }
+                     *       ],
+                     *       "seat_sessions": [
+                     *         {
+                     *           "session_id": "0197e6a0-0000-7000-8000-000000000001",
+                     *           "title": "Summarize the week's pull requests",
+                     *           "agent": {
+                     *             "id": "0197e6a0-0000-7000-8000-0000000000a1",
+                     *             "name": "Reviewer"
+                     *           },
+                     *           "created_by": null,
+                     *           "status": "running",
+                     *           "held_since": "2026-10-11T08:03:10.000Z"
+                     *         }
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["ExecutionQueueFlow"];
@@ -77589,6 +77778,123 @@ export interface operations {
             };
         };
     };
+    getUsageSeatTime: {
+        parameters: {
+            query: {
+                /** @description Start of the period, inclusive: a date (`2026-10-01`, that day's 00:00 UTC) or a timestamp with an offset, moved to UTC. */
+                since: string;
+                /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
+                until?: string;
+                team_id?: string;
+                /** @description Counts only the sessions of this agent, on any of its settings. */
+                agent_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Seat time per team and isolation level. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "period": {
+                     *         "since": "2026-10-01T00:00:00.000Z",
+                     *         "until": "2026-10-08T00:00:00.000Z"
+                     *       },
+                     *       "refreshed_at": "2026-10-08T00:00:00.000Z",
+                     *       "rows": [
+                     *         {
+                     *           "team": {
+                     *             "id": "019a0000-0000-7000-8000-0000000000d1",
+                     *             "name": "Platform"
+                     *           },
+                     *           "isolation_level": "standard",
+                     *           "agent_count": 3,
+                     *           "seat_seconds": 151200
+                     *         },
+                     *         {
+                     *           "team": null,
+                     *           "isolation_level": "highest",
+                     *           "agent_count": 0,
+                     *           "seat_seconds": 5400
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UsageSeatTimeResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     getUsageTools: {
         parameters: {
             query: {
@@ -77753,6 +78059,7 @@ export interface operations {
                 agent_id?: string;
                 /** @description `recent` lists the latest call first, `slowest` the longest first. */
                 sort?: "recent" | "slowest";
+                outcome?: "ok" | "failed" | "unknown";
                 /** @description How many items a page holds at most. */
                 limit?: number;
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
@@ -77808,6 +78115,127 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["UsageToolCallsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getUsageSessions: {
+        parameters: {
+            query: {
+                /** @description Whose sessions to count. The description says who may read each scope. */
+                scope: "installation" | "me";
+                /** @description Start of the period, inclusive: a date (`2026-10-01`, that day's 00:00 UTC) or a timestamp with an offset, moved to UTC. */
+                since: string;
+                /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
+                until?: string;
+                team_id?: string;
+                /** @description Counts only the sessions of this agent, on any of its settings. */
+                agent_id?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The costliest sessions the caller may read. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "period": {
+                     *         "since": "2026-10-01T00:00:00.000Z",
+                     *         "until": "2026-10-08T00:00:00.000Z"
+                     *       },
+                     *       "refreshed_at": "2026-10-08T00:00:00.000Z",
+                     *       "sessions": [
+                     *         {
+                     *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *           "title": "Fix the flaky login test",
+                     *           "agent": {
+                     *             "id": "019a0000-0000-7000-8000-0000000000a1",
+                     *             "name": "Reviewer"
+                     *           },
+                     *           "agent_hidden": false,
+                     *           "created_by": null,
+                     *           "created_at": "2026-10-04T09:14:03.120Z",
+                     *           "cost_usd": "14.820000",
+                     *           "cost_complete": true,
+                     *           "token_count": 812400,
+                     *           "run_seconds": 9660
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["UsageSessionsResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */

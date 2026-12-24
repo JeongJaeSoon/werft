@@ -96,6 +96,7 @@ export {
   sessionCostSeenBy,
   sessionCostsSeen,
   sessionRelationIs,
+  sessionStarter,
   sessionVisibilityBranches,
   sessionVisibleTo,
   submittedSessionsInShare,

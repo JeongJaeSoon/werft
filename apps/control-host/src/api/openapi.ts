@@ -568,8 +568,12 @@ import {
   usageOutcomesResponseSchema,
   usagePeopleQuerySchema,
   usagePeopleResponseSchema,
+  usageSeatTimeQuerySchema,
+  usageSeatTimeResponseSchema,
   usageSeriesQuerySchema,
   usageSeriesResponseSchema,
+  usageSessionsQuerySchema,
+  usageSessionsResponseSchema,
   usageSummaryQuerySchema,
   usageSummaryResponseSchema,
   usageToolCallsParamsSchema,
@@ -667,6 +671,8 @@ const requestComponents = {
   UsageBreakdownQuery: usageBreakdownQuerySchema,
   UsageAgentCostsQuery: usageAgentCostsQuerySchema,
   UsagePeopleQuery: usagePeopleQuerySchema,
+  UsageSeatTimeQuery: usageSeatTimeQuerySchema,
+  UsageSessionsQuery: usageSessionsQuerySchema,
   UsageToolsQuery: usageToolsQuerySchema,
   UsageToolCallsQuery: usageToolCallsQuerySchema,
   PostSessionMessageRequest: postSessionMessageRequestSchema,
@@ -984,6 +990,8 @@ const responseComponents = {
   UsageBreakdownResponse: usageBreakdownResponseSchema,
   UsageAgentCostsResponse: usageAgentCostsResponseSchema,
   UsagePeopleResponse: usagePeopleResponseSchema,
+  UsageSeatTimeResponse: usageSeatTimeResponseSchema,
+  UsageSessionsResponse: usageSessionsResponseSchema,
   UsageToolsResponse: usageToolsResponseSchema,
   UsageToolCallsResponse: usageToolCallsResponseSchema,
   SessionUsageResponse: sessionUsageResponseSchema,
@@ -13152,7 +13160,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getExecutionQueueFlow",
     tag: "Limits & receipts",
     summary: "How the execution queue moved over the last hour",
-    description: `Only the workspace's admins, signed in, read it, as \`GET /v1/limits\`: any other member gets 403. Every owner's turns count; the window is the ${EXECUTION_QUEUE_WINDOW_SEC} seconds before \`refreshed_at\`.\n\n\`ended_turns\` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n\`claim_wait_p95_ms\` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: \`GET /v1/limits\` gives how many wait (\`usage.queued_input_count\`, \`usage.sessions_in_line\`).\n\nEach figure is null, not 0, when no turn is behind it.\n\n\`history\` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting \`i * minute_sec\` seconds after \`from\`, the last entry the current minute. \`sessions_in_line\` counts as \`GET /v1/limits\` does, \`execution_slots_used\` is the slots held, and \`execution_slot_limit\` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in. A server older than it leaves \`history\` out.`,
+    description: `Only the workspace's admins, signed in, read it, as \`GET /v1/limits\`: any other member gets 403. Every owner's turns count; the window is the ${EXECUTION_QUEUE_WINDOW_SEC} seconds before \`refreshed_at\`.\n\n\`ended_turns\` counts the turns that ended in the window after a worker took them; an input cancelled before any worker took it is not counted.\n\n\`claim_wait_p95_ms\` is the 95th percentile, over the turns a worker took in the window, of the time from when each turn joined the line to when a worker took it. A turn carried on from another (after a park or a stop) joins at the place of the input it runs ahead of. A turn still waiting is in neither figure: \`GET /v1/limits\` gives how many wait (\`usage.queued_input_count\`, \`usage.sessions_in_line\`).\n\nEach figure is null, not 0, when no turn is behind it.\n\n\`history\` is what the scheduler sampled once a minute, on the database's clock, over the last day: entry i of each series is the minute starting \`i * minute_sec\` seconds after \`from\`, the last entry the current minute. \`sessions_in_line\` counts as \`GET /v1/limits\` does, \`execution_slots_used\` is the slots held, and \`execution_slot_limit\` the limit that pass ran under. A minute no scheduling pass finished is null in every series and is never filled in. A server older than it leaves \`history\` out.\n\n\`agents\` lists every agent with a session running, waiting for an answer or idle, or with something waiting in a line now: the longest wait first, then the most sessions running or waiting for an answer. Its \`sessions\` counts every session, whoever may read it; a server older than it leaves \`sessions\` out and lists only the agents that wait.\n\n\`seat_sessions\` names the sessions holding a slot now, the slot held longest first, and only those the caller may read. It never says that others were left out. A server older than it leaves it out.`,
     auth: "session",
     success: {
       status: 200,
@@ -13163,6 +13171,31 @@ export const API_ROUTE_DECLARATIONS = [
         refreshed_at: "2026-10-11T08:15:43.000Z",
         ended_turns: 42,
         claim_wait_p95_ms: 8150,
+        agents: [
+          {
+            agent: {
+              id: "0197e6a0-0000-7000-8000-0000000000a1",
+              slug: "reviewer",
+              name: "Reviewer",
+            },
+            sessions: { running: 1, needs_input: 4, idle: 14 },
+            seat_line: { waiting: 2, oldest_wait_sec: 95 },
+            model_line: null,
+          },
+        ],
+        seat_sessions: [
+          {
+            session_id: "0197e6a0-0000-7000-8000-000000000001",
+            title: "Summarize the week's pull requests",
+            agent: {
+              id: "0197e6a0-0000-7000-8000-0000000000a1",
+              name: "Reviewer",
+            },
+            created_by: null,
+            status: "running",
+            held_since: "2026-10-11T08:03:10.000Z",
+          },
+        ],
       },
     },
     errors: [401, 403, 503],
@@ -13547,6 +13580,48 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/usage/seat-time",
+    operationId: "getUsageSeatTime",
+    tag: "Limits & receipts",
+    summary: "How long workers held execution seats, by team and isolation",
+    description:
+      "Adds up the time the workspace's session workers held an execution seat within `[since, until)`, one row per managing team and isolation level, most time first. A seat held for one hour is 3600 `seat_seconds`. A seat taken before `since`, given back after `until` or still held counts only the part inside the period. The time is never turned into money and never counts against a budget.\n\n`team` is the team that manages the session's agent now, so an agent that moved takes its past seats along. It is null for sessions of no agent, whose `agent_count` is 0. `isolation_level` is the level the worker ran at, which can be lower than the agent's setting. `agent_count` is how many agents held those seats: an agent whose workers ran at two levels counts once in each row. `team_id` and `agent_id` keep that team's and that agent's seats.\n\nCleaning up a session removes its seat records too, so a period longer than the installation keeps unused sessions reads lower than what was used.\n\n`since` and `until` work as in `GET /v1/usage/summary`, and the period spans at most 366 days. The workspace's admins alone read it: anyone else gets 403, for their own team's agents too. It names no session and changes nothing.",
+    scope: "read",
+    auth: "session",
+    query: "UsageSeatTimeQuery",
+    success: {
+      status: 200,
+      schema: "UsageSeatTimeResponse",
+      description: "Seat time per team and isolation level.",
+      example: {
+        period: {
+          since: "2026-10-01T00:00:00.000Z",
+          until: "2026-10-08T00:00:00.000Z",
+        },
+        refreshed_at: "2026-10-08T00:00:00.000Z",
+        rows: [
+          {
+            team: {
+              id: "019a0000-0000-7000-8000-0000000000d1",
+              name: "Platform",
+            },
+            isolation_level: "standard",
+            agent_count: 3,
+            seat_seconds: 151200,
+          },
+          {
+            team: null,
+            isolation_level: "highest",
+            agent_count: 0,
+            seat_seconds: 5400,
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 503],
+  },
+  {
+    method: "get",
     path: "/v1/usage/tools",
     operationId: "getUsageTools",
     tag: "Limits & receipts",
@@ -13627,7 +13702,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Recent or slowest calls of one tool, and its calls per day",
     description:
-      "Lists the calls of the tool `name` whose `tool_use` event was stored in `[since, until)`, with the scopes, period and `agent_id` of `GET /v1/usage/tools`; the period spans at most 366 days. `sort=recent` (the default) lists the latest `occurred_at` first, `sort=slowest` the longest `duration_ms` first with untimed calls last; ties go to the later event. Read the next page with `next_cursor`, which is null on the last page; a cursor from the other sort is 400.\n\n`calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included. Calls show up within one reconciler pass of being stored. It changes nothing.",
+      "Lists the calls of the tool `name` whose `tool_use` event was stored in `[since, until)`, with the scopes, period and `agent_id` of `GET /v1/usage/tools`; the period spans at most 366 days. `sort=recent` (the default) lists the latest `occurred_at` first, `sort=slowest` the longest `duration_ms` first with untimed calls last; ties go to the later event. Read the next page with `next_cursor`, which is null on the last page; a cursor from the other sort is 400. `outcome` lists only the calls that ended so (`outcome=failed` for the failed ones); keep it the same from page to page. A server older than the parameter ignores it and lists every call.\n\n`calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included, whatever `outcome` asks for. Calls show up within one reconciler pass of being stored. It changes nothing.",
     scope: "read",
     auth: "session",
     query: "UsageToolCallsQuery",
@@ -13659,6 +13734,48 @@ export const API_ROUTE_DECLARATIONS = [
         per_day: [
           { date: "2026-10-23", calls: 0 },
           { date: "2026-10-24", calls: 2 },
+        ],
+      },
+    },
+    errors: [400, 401, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/usage/sessions",
+    operationId: "getUsageSessions",
+    tag: "Limits & receipts",
+    summary: "The sessions that cost the most in a period",
+    description:
+      "Lists the sessions created in `[since, until)` that cost the most, largest `cost_usd` first. The scopes, period, `team_id` and `agent_id` work as in `GET /v1/usage/breakdown`, and the period spans at most 366 days. `limit` is how many sessions to list at most: 10 by default, up to 50. There is no next page.\n\nA session is listed only when the caller may both open it and read what it cost, which goes for the workspace's admins too. The others are left out of the list but still count in the period's total, so its costs may add up to less than that. A session with no recorded cost is not listed.\n\n`cost_usd`, `token_count` and `run_seconds` cover the whole life of the session, even past `until`. `cost_complete` is false while a turn has no reported cost, or when a call used a model with no price: the session then cost more than `cost_usd`. `title` is null for a session without a title or whose title is withheld, `agent` for a session of no agent or, with `agent_hidden` true as in `GET /v1/sessions`, of an agent the caller is not told of, and `created_by` when no person started it, as with a routine. It changes nothing.",
+    scope: "read",
+    auth: "session",
+    query: "UsageSessionsQuery",
+    success: {
+      status: 200,
+      schema: "UsageSessionsResponse",
+      description: "The costliest sessions the caller may read.",
+      example: {
+        period: {
+          since: "2026-10-01T00:00:00.000Z",
+          until: "2026-10-08T00:00:00.000Z",
+        },
+        refreshed_at: "2026-10-08T00:00:00.000Z",
+        sessions: [
+          {
+            session_id: EXAMPLE_SESSION_ID,
+            title: "Fix the flaky login test",
+            agent: {
+              id: "019a0000-0000-7000-8000-0000000000a1",
+              name: "Reviewer",
+            },
+            agent_hidden: false,
+            created_by: null,
+            created_at: "2026-10-04T09:14:03.120Z",
+            cost_usd: "14.820000",
+            cost_complete: true,
+            token_count: 812400,
+            run_seconds: 9660,
+          },
         ],
       },
     },

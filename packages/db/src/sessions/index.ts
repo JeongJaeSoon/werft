@@ -38,7 +38,7 @@ export {
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
-export { executionQueueFlow, withModelLine } from "./execution-queue.ts";
+export { executionQueueFlow, seatSessions } from "./execution-queue.ts";
 export {
   attemptHolds,
   attemptStartedAt,
