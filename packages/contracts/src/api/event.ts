@@ -224,8 +224,12 @@ export const catalogMcpSkippedEventDataSchema = z
     server: z.string().min(1).max(32),
   })
   .strict();
-/** Where a request was asked, which decides who may answer it. */
+/**
+ * Where a request was asked, which decides who may answer it. A session its
+ * starter keeps to themselves is `private_session` wherever it was asked.
+ */
 export const APPROVAL_PLACE_VALUES = [
+  "private_session",
   "public_channel",
   "private_channel",
   "dm",

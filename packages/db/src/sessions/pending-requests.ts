@@ -1156,7 +1156,8 @@ export function createPostgresPendingRequests(
         ) {
           return { outcome: "role" };
         }
-        // The place and the person of the turn that asked do not change.
+        // Under the session row, which a share change takes first: who may
+        // answer goes by how the session is shared now.
         const asked = await requestPlace(
           tx,
           async () => [],
@@ -1168,7 +1169,10 @@ export function createPostgresPendingRequests(
         if (
           (await lockApprover(tx, input.principal, requester, asked)) !== "ok"
         ) {
-          return { outcome: "role" };
+          // To anyone else a private session's request does not exist.
+          return asked.place === "private_session"
+            ? { outcome: "not_found" }
+            : { outcome: "role" };
         }
         const [pending] = await tx
           .select()

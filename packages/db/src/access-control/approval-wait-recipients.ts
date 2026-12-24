@@ -53,7 +53,8 @@ export const approvalWaitRecipientHolds = (
  * SQL: the outbox row `row` is an approval wait's direct message
  * (`approval_dm`), and its person (the fourth part of its key) may still be
  * told: see `approvalWaitRecipientHolds`. Told as the requester, they need
- * not administer the agent.
+ * not administer the agent. Of a session made private since the row was
+ * written, only whose it is (`RequestPlace.holderUserId`) is told.
  */
 export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
   approvalWaitRecipientHolds(db, {
@@ -61,6 +62,10 @@ export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
     agentId: sql`${row}.agent_id`,
     userId: sql`split_part(${row}.dedupe_key, ':', 4)::uuid`,
     slackUserId: sql`${row}.channel_id`,
+    additionalCheck: sql`AND NOT EXISTS (
+      SELECT 1 FROM session_shares sh JOIN sessions s ON s.id = sh.session_id
+      WHERE sh.session_id = ${row}.session_id AND sh.scope = 'private'
+        AND s.created_by_user_id IS DISTINCT FROM m.user_id)`,
     asRequester: sql`${row}.body->>'approver_as' = 'requester'`,
   });
 

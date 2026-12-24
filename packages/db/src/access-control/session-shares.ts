@@ -463,7 +463,11 @@ async function setShare(
     // takes it (requester-locks.ts), so an input is judged wholly before or
     // wholly after this change, a first one with no share row included.
     const [session] = await tx
-      .select({ id: sessions.id, preview: sessions.preview })
+      .select({
+        id: sessions.id,
+        preview: sessions.preview,
+        createdByUserId: sessions.createdByUserId,
+      })
       .from(sessions)
       .where(
         and(
@@ -489,6 +493,14 @@ async function setShare(
     // team carries on in a new session instead.
     if (fixed?.scope === "private" && input.scope !== "private") {
       return { outcome: "private_fixed" };
+    }
+    // Nobody would see it or answer its requests. One already so stays.
+    if (
+      input.scope === "private" &&
+      fixed?.scope !== "private" &&
+      session.createdByUserId === null
+    ) {
+      return { outcome: "no_starter" };
     }
     if (teamIds.length > 0) {
       const teams = await tx
@@ -949,6 +961,7 @@ type PlaceRow = {
   ownerId: string;
   sessionId: string;
   workspaceId: string | null;
+  shareScope: SessionShareScope;
   channel: string | null;
   creatorUserId: string | null;
   creatorApiKeyId: string | null;
@@ -979,6 +992,7 @@ function placeQuery(db: Database, where: SQL, turnRowId = false) {
       sessionId: sessions.id,
       ...(turnRowId ? { turnRowId: turns.id } : {}),
       workspaceId: sessions.workspaceId,
+      shareScope: sql<SessionShareScope>`${shareScope}`,
       // Where this turn was asked; older turns kept none.
       channel: sql<
         string | null
@@ -1037,6 +1051,18 @@ function placeQuery(db: Database, where: SQL, turnRowId = false) {
 
 const placeRows = (db: Database, where: SQL) => placeQuery(db, where).limit(1);
 
+/** The place and its people as the approver table reads them, channels aside. */
+function placeRead(row: PlaceRow): Omit<RequestPlace, "channels"> {
+  const place = approvalPlaceOf(row);
+  return {
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    place,
+    requesterUserId: requesterOfPlace(row),
+    ...(place === "private_session" && { holderUserId: row.creatorUserId }),
+  };
+}
+
 async function placeOf(
   row: PlaceRow | undefined,
   channels: (
@@ -1045,14 +1071,11 @@ async function placeOf(
   ) => Promise<PrivateChannelPlace[]>,
 ): Promise<RequestPlace | null> {
   if (row === undefined) return null;
-  const place = approvalPlaceOf(row);
+  const at = placeRead(row);
   return {
-    workspaceId: row.workspaceId,
-    agentId: row.agentId,
-    place,
-    requesterUserId: requesterOfPlace(row),
+    ...at,
     channels:
-      place === "private_channel"
+      at.place === "private_channel"
         ? await channels(row.ownerId, row.sessionId)
         : [],
   };
@@ -1131,10 +1154,7 @@ export async function turnPlacesWithoutChannels(
   return (await placeQuery(db, where(sql`${turns.id}`), true)).map((row) => ({
     sessionId: row.sessionId,
     turnRowId: row.turnRowId as number,
-    workspaceId: row.workspaceId,
-    agentId: row.agentId,
-    place: approvalPlaceOf(row),
-    requesterUserId: requesterOfPlace(row),
+    ...placeRead(row),
     channels: [],
   }));
 }
