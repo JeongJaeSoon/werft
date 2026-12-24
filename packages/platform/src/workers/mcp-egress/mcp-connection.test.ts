@@ -62,6 +62,7 @@ const state: WorkspaceMcpSessionState = {
   attemptRequesters: "inside",
   actor: null,
   routine: null,
+  answersIn: ["public_channel"],
 };
 
 type Guests = "absent" | "present" | "unknown";

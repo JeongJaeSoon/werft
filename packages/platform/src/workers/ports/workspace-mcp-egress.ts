@@ -141,6 +141,16 @@ export type WorkspaceMcpSessionState = WorkspaceMcpCallableTools & {
   actor: ReceiptActor | null;
   /** The routine whose work the running turn is, for receipts only. */
   routine: McpRoutine | null;
+  /**
+   * Where the running turn's answer goes, for receipts only: the kind of each
+   * Slack channel, `unknown` for one not kept, or `web` or `api` for none.
+   */
+  answersIn: readonly string[];
+  /**
+   * Who had the running turn run again after it ended unknown, null when that
+   * was not kept; absent when nobody had.
+   */
+  recoveredBy?: ReceiptActor | null | undefined;
 };
 
 export type WorkspaceMcpRefusalRecord = RoutineRefusalRecord<{
@@ -202,6 +212,9 @@ export type WorkspaceMcpCallRecord = {
     connection_owner: WorkspaceMcpConnectionOwner;
     connection_auth_kind: "none" | "oauth" | "bearer";
     tool: string;
+    /** `answersIn` when the call went out. */
+    place: readonly string[];
+    recovered_by?: ReceiptActor | null;
   } & Partial<McpRoutine>;
 };
 

@@ -14,7 +14,10 @@ import {
   attemptTurnsOf,
   turnsWithNext,
 } from "./attempt-requesters.ts";
-import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
+import type {
+  SessionPlaceChannel,
+  SessionPlaceParticipation,
+} from "./workspace-mcp-egress.ts";
 
 /**
  * Who sees what a session's MCP calls bring back: the Slack channels it
@@ -28,16 +31,14 @@ import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
  */
 export async function sessionMcpAudience(
   db: Database,
-  participation: Pick<SessionPlaceParticipation, "channelsAnsweredNow">,
+  answered: readonly SessionPlaceChannel[],
   input: {
     sessionId: string;
     agentId: string;
-    parentConversationId: string | null;
     routine: boolean;
     askedInside: () => Promise<boolean>;
   },
 ): Promise<WorkspaceMcpAudience> {
-  const answered = await participation.channelsAnsweredNow(db, input);
   const channels = answered.filter((channel) => channel.surfaceKind !== "dm");
   if (channels.length > 0) {
     return {
@@ -102,10 +103,14 @@ export function nextTurnMcpPlace(
       sequence === undefined
         ? null
         : await causeOfTurn(db, { sessionId, turn: { sequence } });
-    const audience = await sessionMcpAudience(db, participation, {
+    const answered = await participation.channelsAnsweredNow(db, {
       sessionId,
       agentId: agent.agentId,
       parentConversationId: session.parentConversationId,
+    });
+    const audience = await sessionMcpAudience(db, answered, {
+      sessionId,
+      agentId: agent.agentId,
       routine: cause?.kind === "routine",
       askedInside: async () =>
         turns !== null &&

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   type ControlAcceptedResponse,
   CUT_OFF_TURN_REASONS,
+  type ReceiptActor,
   type RecoveryDecisionResult as RecoveryDecisionReceiptResult,
   type RecoveryDecisionRequest,
   type ResumeReceiptResult,
@@ -452,6 +453,7 @@ export function decideRecoveryAtomic(
         session,
         decision.target_turn_id ?? null,
         decision.reason,
+        receiptActorOf(input.principal),
         now,
       );
       if (started.outcome !== "reset") return started;
@@ -783,6 +785,7 @@ async function rerunUnknownTurn(
   sessionId: string,
   sequence: number,
   reason: string,
+  by: ReceiptActor | null,
   now: Date,
 ): Promise<number | { refused: CallerLimitDimension }> {
   const [old] = await tx
@@ -846,7 +849,11 @@ async function rerunUnknownTurn(
       usageTeamId: old.usageTeamId,
       requesterKind: old.requesterKind,
       requesterId: old.requesterId,
-      requesterAuth: old.requesterAuth,
+      // A turn that kept no credential stays one: who recovered it is none.
+      requesterAuth:
+        old.requesterAuth !== null && typeof old.requesterAuth === "object"
+          ? { ...old.requesterAuth, recovered_by: by }
+          : old.requesterAuth,
       // The Slack message is not carried, so its channel is kept here.
       callerChannel: old.callerChannel ?? old.slackMessage?.channel_id ?? null,
       callerLimitDigest: old.callerLimitDigest,
@@ -875,6 +882,7 @@ async function startFresh(
   session: SessionRow,
   targetTurnId: string | null,
   reason: string,
+  by: ReceiptActor | null,
   now: Date,
 ): Promise<
   | { outcome: "reset"; reset: ContextReset; refused?: CallerLimitDimension }
@@ -892,6 +900,7 @@ async function startFresh(
       session.id,
       sequence,
       reason,
+      by,
       now,
     );
     if (typeof rerun !== "number") refused ??= rerun.refused;

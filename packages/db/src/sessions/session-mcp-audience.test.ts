@@ -10,7 +10,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
-import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
+import {
+  createPostgresSessionControl,
+  createPostgresWorkspaceMcpEgressStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -831,6 +834,93 @@ describe("the tools the session's next turn is listed", () => {
   });
 });
 
+describe("what a call's receipt says of the turn", () => {
+  test("where its answer goes: each kind of channel, one whose kind was not kept, or none", async () => {
+    const answersIn = async () => (await state()).answersIn;
+    expect(await answersIn()).toEqual(["public_channel"]);
+    await setChannel({ surfaceKind: "private_channel" });
+    expect(await answersIn()).toEqual(["private_channel"]);
+    await setChannel({ surfaceKind: null, status: "partial" });
+    expect(await answersIn()).toEqual(["unknown"]);
+    await setChannel({
+      surfaceKind: "dm",
+      externalSurfaceId: null,
+      home: false,
+    });
+    expect(await answersIn()).toEqual(["dm"]);
+    await leaveSlack();
+    expect(await answersIn()).toEqual(["web"]);
+    await turn(1, {
+      status: "running",
+      requesterKind: "api_key",
+      requesterId: randomUUID(),
+    });
+    expect(await answersIn()).toEqual(["api"]);
+  });
+
+  test("who had it run again after it ended unknown, on it and on what it caused, not on the next person's", async () => {
+    const auth = { method: "web_session", web_session_id: randomUUID() };
+    await turn(1, { ...asked(insider), requesterAuth: auth });
+    expect((await state()).recoveredBy).toBeUndefined();
+    await turn(1, { status: "outcome_unknown" });
+    await db
+      .update(sessions)
+      .set({ admissionState: "recovery_required", status: "failed" })
+      .where(eq(sessions.id, world.sessionId));
+    const [session] = await db
+      .select({ ownerId: sessions.ownerId, revision: sessions.revision })
+      .from(sessions)
+      .where(eq(sessions.id, world.sessionId));
+    if (session === undefined) throw new Error("no session");
+    const presser = await person(db, world.workspaceId, "admin");
+    const decided = await createPostgresSessionControl(db).decideRecoveryAtomic(
+      {
+        principal: { ...presser, ownerId: session.ownerId },
+        sessionId: world.sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        decision: {
+          decision: "start_fresh",
+          expected_revision: session.revision,
+          reason: "again",
+        },
+        now: new Date(),
+      },
+    );
+    expect(decided.outcome).toBe("accepted");
+    await db
+      .update(turns)
+      .set({ status: "running", attemptId: attempt })
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 2)));
+    const by = expect.objectContaining({ actor_user_id: idOf(presser) });
+    expect(await state()).toMatchObject({ turnId: "2", recoveredBy: by });
+
+    const [again] = await db
+      .select({ requesterAuth: turns.requesterAuth })
+      .from(turns)
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 2)));
+    await turn(2, {});
+    await turn(3, {
+      status: "running",
+      ...agentsOwn(),
+      requesterAuth: {
+        method: "wait",
+        wait_id: randomUUID(),
+        root: {
+          requester_kind: "user",
+          requester_id: insider,
+          requester_auth: again?.requesterAuth,
+          via: [],
+        },
+      },
+    });
+    expect((await state()).recoveredBy).toEqual(by);
+    await turn(3, {});
+    await turn(4, { status: "running", ...asked(insider) });
+    expect((await state()).recoveredBy).toBeUndefined();
+  });
+});
+
 test("a call on the agent's connection is recorded while that connection stands, whatever the workspace's does", async () => {
   await connect(agentSubject(), 4);
   const attemptId = randomUUID();
@@ -870,6 +960,7 @@ test("a call on the agent's connection is recorded while that connection stands,
         connection_owner: "agent",
         connection_auth_kind: "bearer",
         tool: "create",
+        place: read.answersIn,
       },
     });
     return { id, outcome };
@@ -895,5 +986,6 @@ test("a call on the agent's connection is recorded while that connection stands,
     connection_owner: "agent",
     connection_auth_kind: "bearer",
     connection_generation: 4,
+    place: ["public_channel"],
   });
 });

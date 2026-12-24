@@ -51,6 +51,7 @@ import {
   attemptAskedInside,
   attemptRequestersOf,
   attemptTurnsOf,
+  recovererOf,
 } from "./attempt-requesters.ts";
 import { holdAttemptFence } from "./fence.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
@@ -464,6 +465,7 @@ export function createPostgresWorkspaceMcpEgressStore(
         parentConversationId: session.parentConversationId,
       };
       const place = await participation.place(db, where);
+      const answered = await participation.channelsAnsweredNow(db, where);
       const agentConnection = await agentConnectionOf(
         db,
         started.id,
@@ -508,7 +510,7 @@ export function createPostgresWorkspaceMcpEgressStore(
         audience:
           agentConnection === null
             ? null
-            : await sessionMcpAudience(db, participation, {
+            : await sessionMcpAudience(db, answered, {
                 ...where,
                 routine: cause?.kind === "routine",
                 askedInside: () =>
@@ -531,6 +533,17 @@ export function createPostgresWorkspaceMcpEgressStore(
           cause,
         ),
         routine: routine.routine_id === undefined ? null : routine,
+        answersIn:
+          answered.length === 0
+            ? [cause?.kind === "api_key" ? "api" : "web"]
+            : [
+                ...new Set(
+                  answered.map(({ surfaceKind }) => surfaceKind ?? "unknown"),
+                ),
+              ].sort(),
+        recoveredBy: recovererOf(
+          ran.own.find((turn) => turn.status === "running"),
+        ),
       };
     },
 

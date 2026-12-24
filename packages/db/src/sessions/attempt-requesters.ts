@@ -1,5 +1,6 @@
 import {
   type PushRoot,
+  type ReceiptActor,
   ROOTED_REQUESTER_METHODS,
   requesterAuthSchema,
   type SlackUserKind,
@@ -86,6 +87,20 @@ function askerOf(turn: AskedTurn): Asker {
         requesterId: root.requester_id,
         requesterAuth: root.requester_auth ?? null,
       });
+}
+
+/**
+ * Who had a turn that ended unknown run again as this one, or as its `root`:
+ * null when that was not kept, undefined when nobody had.
+ */
+export function recovererOf(
+  turn: Pick<AskedTurn, "requesterAuth"> | undefined,
+): ReceiptActor | null | undefined {
+  const { data } = requesterAuthSchema.safeParse(turn?.requesterAuth);
+  if (data?.recovered_by !== undefined) return data.recovered_by;
+  return data?.method === "push_decision" || data?.method === "wait"
+    ? recovererOf({ requesterAuth: data.root?.requester_auth ?? null })
+    : undefined;
 }
 
 /**

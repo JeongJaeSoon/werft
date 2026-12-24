@@ -40,6 +40,7 @@ const state: WorkspaceMcpSessionState = {
     agent_id: "agent-1",
   },
   routine: null,
+  answersIn: ["web"],
 };
 
 function storeOf(over: Partial<WorkspaceMcpSessionState> | null = {}) {

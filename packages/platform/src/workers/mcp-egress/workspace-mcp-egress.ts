@@ -357,6 +357,10 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           workspace_server_id: state.serverId,
           ...usedConnectionResult(chosen),
           tool,
+          place: state.answersIn,
+          ...(state.recoveredBy === undefined
+            ? {}
+            : { recovered_by: state.recoveredBy }),
           ...state.routine,
         },
       });

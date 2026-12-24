@@ -194,6 +194,7 @@ describe("a workspace MCP call's record", () => {
           connection_owner: "workspace",
           connection_auth_kind: "bearer",
           tool: "create",
+          place: ["web"],
         },
       }),
     ).toBe("fenced");

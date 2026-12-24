@@ -422,6 +422,7 @@ describe("the MCP egress route of a workspace server", () => {
     attemptRequesters: "inside",
     actor: null,
     routine: null,
+    answersIn: ["web"],
   };
 
   function routed(
@@ -604,6 +605,7 @@ describe("a workspace server's own refusal, reported by the egress proxy", () =>
     attemptRequesters: "inside",
     actor: null,
     routine: null,
+    answersIn: ["web"],
   };
 
   // `docs` is in SESSION's snapshot only; OTHER has no workspace server.
