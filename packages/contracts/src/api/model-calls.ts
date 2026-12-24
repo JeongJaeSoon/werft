@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+import {
+  DEFAULT_USER_LOCALE,
+  userLocaleSchema,
+} from "../access-control/auth.ts";
 import { conversationKindSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
@@ -54,24 +58,50 @@ const nameSchema = z.string().min(1).max(FILTER_VALUE_MAX);
  * no figure, choice, list or file.
  */
 const scopeSchema = z.object({
-  scope: z.enum(["me", "all"]),
-  period: z.enum(PERIOD_VALUES),
+  scope: z
+    .enum(["me", "all"])
+    .describe("Whose calls to read. The description says who reads each."),
+  period: z.enum(PERIOD_VALUES).describe("How far back to read, up to now."),
 });
+const timeSchema = timestampSchema.transform((at) => new Date(at));
 const rangeSchema = z.object({
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
+  from: timeSchema
+    .optional()
+    .describe("Picks a part of the period, from this time, with `to`."),
+  to: timeSchema.optional().describe("Up to and not at this time."),
 });
 const filterSchema = z.object({
-  result: manyOf(z.enum(MODEL_CALL_RESULT_VALUES)),
-  model: manyOf(nameSchema),
-  agent_id: manyOf(agentIdSchema),
-  connection_id: manyOf(nameSchema),
-  kind: manyOf(z.enum(MODEL_CALL_KIND_VALUES)),
-  slow: z.stringbool().optional(),
-  session_id: sessionIdSchema.optional(),
-  conversation_id: z.uuid().optional(),
-  // In the name of its model, connection, agent, session or channel.
-  q: z.string().trim().min(1).max(FILTER_VALUE_MAX).optional(),
+  result: manyOf(z.enum(MODEL_CALL_RESULT_VALUES)).describe(
+    "Only the calls with one of these results.",
+  ),
+  model: manyOf(nameSchema).describe("Only the calls of these models."),
+  agent_id: manyOf(agentIdSchema).describe("Only the calls of these agents."),
+  connection_id: manyOf(nameSchema).describe(
+    "Only the calls over these model connections.",
+  ),
+  kind: manyOf(z.enum(MODEL_CALL_KIND_VALUES)).describe(
+    "Only the calls made for one of these.",
+  ),
+  slow: z
+    .stringbool()
+    .optional()
+    .describe("`true` keeps the calls that took ten seconds or more."),
+  session_id: sessionIdSchema
+    .optional()
+    .describe("Only the calls of this session."),
+  conversation_id: z
+    .uuid()
+    .optional()
+    .describe("Only the calls of this conversation."),
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(FILTER_VALUE_MAX)
+    .optional()
+    .describe(
+      "Only the calls with this text in the name of their model, connection, agent, session or channel.",
+    ),
 });
 
 /** Those that may be repeated in the query, for any of their values. */
@@ -116,6 +146,16 @@ export const modelCallSummaryQuerySchema = scopeSchema
   .extend(rangeSchema.shape)
   .extend(filterSchema.shape)
   .superRefine(wholeRange);
+/** GET /v1/usage/model-calls/file: what the summary counts, as CSV. */
+export const modelCallFileQuerySchema = scopeSchema
+  .extend(rangeSchema.shape)
+  .extend(filterSchema.shape)
+  .extend({
+    language: userLocaleSchema
+      .default(DEFAULT_USER_LOCALE)
+      .describe("The language of its headings, results and kinds."),
+  })
+  .superRefine(wholeRange);
 export const modelCallConnectionsQuerySchema = scopeSchema
   .omit({ scope: true })
   .extend(rangeSchema.shape)
@@ -133,14 +173,22 @@ export const modelCallListQuerySchema = scopeSchema
   .extend(rangeSchema.shape)
   .extend(filterSchema.shape)
   .extend({
-    sort: z.enum(MODEL_CALL_SORT_VALUES).default("recent"),
+    sort: z
+      .enum(MODEL_CALL_SORT_VALUES)
+      .default("recent")
+      .describe("What the calls are listed by, the latest or largest first."),
     limit: z.coerce.number().int().min(1).max(MODEL_CALL_PAGE_MAX).default(50),
     cursor: opaqueCursorSchema.max(512).optional(),
   })
   .superRefine(wholeRange);
 
 export const modelCallFindQuerySchema = z.object({
-  number: z.string().trim().min(1).max(FILTER_VALUE_MAX),
+  number: z
+    .string()
+    .trim()
+    .min(1)
+    .max(FILTER_VALUE_MAX)
+    .describe("The number, whole."),
   limit: z.coerce.number().int().min(1).max(MODEL_CALL_PAGE_MAX).default(50),
   cursor: opaqueCursorSchema.max(512).optional(),
 });

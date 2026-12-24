@@ -80,7 +80,17 @@ function periodOf(
     daily:
       daily && from.getTime() % DAY_MS === 0 && to.getTime() % DAY_MS === 0,
   };
-  return { whole, picked, buckets: 1 };
+  if (from >= whole.since && to <= whole.until) {
+    return { whole, picked, buckets: 1 };
+  }
+  // A time kept in an address, that the period has left behind since.
+  const since = Math.floor(from.getTime() / width) * width;
+  const end = Math.ceil(to.getTime() / width) * width;
+  return {
+    whole: { since: new Date(since), until: new Date(end), daily },
+    picked,
+    buckets: 1,
+  };
 }
 
 const told = ({ since, until }: ModelCallPeriod) => ({
@@ -488,16 +498,19 @@ export function createModelCallService(deps: {
       return { items: await callsOf(rows), next_cursor: next };
     },
 
-    /** Each call of the period and what it cost, a chunk at a time. */
+    /**
+     * Each call of the period and what it cost, a chunk at a time. Whose they
+     * may be is asked anew for each: a right lost meanwhile ends there.
+     */
     async *exportModelCalls(
       actor: Caller,
       query: ModelCallSummaryQuery,
     ): AsyncGenerator<{ call: ModelCall; costUsd: string | null }[]> {
-      const { reader } = await readerFor(actor, query.scope);
       const { picked } = periodOf(query, now());
       const filter = filterOf(query);
       let after: string | undefined;
       do {
+        const { reader } = await readerFor(actor, query.scope);
         const { rows, next } = await store.chunk(reader, picked, filter, {
           limit: FILE_CHUNK,
           ...(after !== undefined && { after }),

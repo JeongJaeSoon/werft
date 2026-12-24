@@ -304,6 +304,7 @@ import {
   memoryHeldRevisionParamsSchema,
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
+  modelCallIdParamsSchema,
   myLoginMethodParamsSchema,
   openPullRequestQuerySchema,
   openPullRequestRequestSchema,
@@ -619,6 +620,11 @@ import {
   RESPONSE_HEADERS,
   SECURITY_SCHEME_DESCRIPTIONS,
 } from "./openapi-docs.ts";
+import {
+  MODEL_CALL_REQUEST_COMPONENTS,
+  MODEL_CALL_RESPONSE_COMPONENTS,
+  MODEL_CALL_ROUTE_DECLARATIONS,
+} from "./openapi-model-calls.ts";
 
 const OPENAPI_VERSION = "0.1.0-alpha";
 
@@ -669,6 +675,7 @@ const requestComponents = {
   UsagePeopleQuery: usagePeopleQuerySchema,
   UsageToolsQuery: usageToolsQuerySchema,
   UsageToolCallsQuery: usageToolCallsQuerySchema,
+  ...MODEL_CALL_REQUEST_COMPONENTS,
   PostSessionMessageRequest: postSessionMessageRequestSchema,
   ListTurnsQuery: listTurnsQuerySchema,
   ListSessionCheckpointsQuery: listSessionCheckpointsQuerySchema,
@@ -986,6 +993,7 @@ const responseComponents = {
   UsagePeopleResponse: usagePeopleResponseSchema,
   UsageToolsResponse: usageToolsResponseSchema,
   UsageToolCallsResponse: usageToolCallsResponseSchema,
+  ...MODEL_CALL_RESPONSE_COMPONENTS,
   SessionUsageResponse: sessionUsageResponseSchema,
   ListSessionOutputsResponse: listSessionOutputsResponseSchema,
   ListSessionCheckpointsResponse: listSessionCheckpointsResponseSchema,
@@ -1372,8 +1380,9 @@ export type RouteDeclaration = {
         // Parsed with `schema` by openapi.test.ts.
         example?: unknown;
       }
-    // A file download: the body is the file's bytes, not JSON.
-    | { status: 200; download: true; description: string }
+    // A file download: the body is the file's bytes, not JSON. `text/csv` is
+    // written as it is read, so its size is not told first.
+    | { status: 200; download: true | "text/csv"; description: string }
     // A picture a page draws: the body is its bytes, in one of these formats.
     | { status: 200; image: readonly string[]; description: string }
     | { status: 204; description?: string }
@@ -13696,6 +13705,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [401, 404, 503],
   },
+  ...MODEL_CALL_ROUTE_DECLARATIONS,
 ] as const satisfies readonly RouteDeclaration[];
 
 export const OPENAPI_COMPONENT_SCHEMAS: Record<ComponentName, z.ZodType> = {
@@ -14132,6 +14142,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/usage/tools/{name}/calls") {
     return usageToolCallsParamsSchema;
   }
+  if (path === "/v1/usage/model-calls/{id}") return modelCallIdParamsSchema;
   if (
     path.startsWith("/v1/auth/providers/{id}/") ||
     path.startsWith("/v1/login-providers/{id}")
@@ -14292,19 +14303,23 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
                     "Always `attachment`, with the file's name as `filename*` (RFC 6266, UTF-8) and an ASCII `filename` fallback.",
                   schema: { type: "string" },
                 },
-                "Content-Length": {
-                  description: "The file's size in bytes.",
-                  schema: { type: "integer" },
-                },
-              },
-              content: {
-                "application/octet-stream": {
-                  schema: {
-                    type: "string",
-                    contentMediaType: "application/octet-stream",
+                ...(success.download === true && {
+                  "Content-Length": {
+                    description: "The file's size in bytes.",
+                    schema: { type: "integer" },
                   },
-                },
+                }),
               },
+              content: Object.fromEntries(
+                [
+                  success.download === true
+                    ? "application/octet-stream"
+                    : success.download,
+                ].map((contentMediaType) => [
+                  contentMediaType,
+                  { schema: { type: "string", contentMediaType } },
+                ]),
+              ),
             }
           : "image" in success
             ? {
