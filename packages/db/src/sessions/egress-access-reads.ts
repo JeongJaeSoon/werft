@@ -2,6 +2,7 @@ import type { EgressRequestLine } from "@werft-ai/contracts";
 import type { EgressAccessReadStore } from "@werft-ai/platform";
 import { and, asc, count, desc, eq, isNull, like, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { sessionVisibleTo } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -15,8 +16,10 @@ import {
   apiConnections,
   egressAccesses,
   egressRequests,
+  sessions,
   turns,
 } from "../schema.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { sessionAgentOf } from "./egress-denials.ts";
 
 const iso = (value: Date) => value.toISOString();
@@ -30,6 +33,7 @@ export function createPostgresEgressAccessRead(
     async requests({
       workspaceId,
       agentId,
+      viewer,
       connection_id,
       key_level,
       requester_id,
@@ -43,6 +47,27 @@ export function createPostgresEgressAccessRead(
         return null;
       }
       const cursor = after ? decodeCreatedAtCursor(after) : null;
+      const named = and(
+        eq(apiConnections.workspaceId, egressRequests.workspaceId),
+        eq(apiConnections.id, egressRequests.connectionId),
+      );
+      const asked = and(
+        eq(egressRequests.workspaceId, workspaceId),
+        agentId === undefined ? undefined : eq(egressRequests.agentId, agentId),
+        connection_id
+          ? eq(egressRequests.connectionId, connection_id)
+          : undefined,
+        key_level === undefined
+          ? undefined
+          : key_level === "none"
+            ? isNull(egressRequests.keySubject)
+            : key_level === "workspace"
+              ? eq(egressRequests.keySubject, "workspace")
+              : like(egressRequests.keySubject, "agent:%"),
+      );
+      // What the sessions screen would show the viewer. A line is kept out
+      // unless this is true, and counted where it is not.
+      const viewable = sql`(${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`;
       const rows = await db
         .select({
           row: egressRequests,
@@ -51,30 +76,13 @@ export function createPostgresEgressAccessRead(
           cursorAt: sql<string>`${egressRequests.allowedAt}::text`,
         })
         .from(egressRequests)
+        .innerJoin(sessions, eq(sessions.id, egressRequests.sessionId))
         .leftJoin(turns, eq(turns.id, egressRequests.turnId))
-        .leftJoin(
-          apiConnections,
-          and(
-            eq(apiConnections.workspaceId, egressRequests.workspaceId),
-            eq(apiConnections.id, egressRequests.connectionId),
-          ),
-        )
+        .leftJoin(apiConnections, named)
         .where(
           and(
-            eq(egressRequests.workspaceId, workspaceId),
-            agentId === undefined
-              ? undefined
-              : eq(egressRequests.agentId, agentId),
-            connection_id
-              ? eq(egressRequests.connectionId, connection_id)
-              : undefined,
-            key_level === undefined
-              ? undefined
-              : key_level === "none"
-                ? isNull(egressRequests.keySubject)
-                : key_level === "workspace"
-                  ? eq(egressRequests.keySubject, "workspace")
-                  : like(egressRequests.keySubject, "agent:%"),
+            asked,
+            viewable,
             requester_id
               ? eq(egressRequests.requesterId, requester_id)
               : undefined,
@@ -86,6 +94,37 @@ export function createPostgresEgressAccessRead(
         .orderBy(desc(egressRequests.allowedAt), desc(egressRequests.id))
         .limit(limit + 1)
         .catch(rethrowCursorCastError);
+      const unseen =
+        after || requester_id
+          ? undefined
+          : await db
+              .select({
+                connection_id: egressRequests.connectionId,
+                connection_name: apiConnections.name,
+                host: egressRequests.host,
+                port: egressRequests.port,
+                requests: count(),
+                failed:
+                  sql<number>`count(*) FILTER (WHERE ${egressRequests.status} >= 400 OR ${egressRequests.endReason} IN ('echo_cut', 'upstream_failed'))`.mapWith(
+                    Number,
+                  ),
+                last_used_on: sql<string>`to_char(max(${egressRequests.allowedAt}) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
+              })
+              .from(egressRequests)
+              .innerJoin(sessions, eq(sessions.id, egressRequests.sessionId))
+              .leftJoin(apiConnections, named)
+              .where(and(asked, sql`${viewable} IS NOT TRUE`))
+              .groupBy(
+                egressRequests.connectionId,
+                apiConnections.name,
+                egressRequests.host,
+                egressRequests.port,
+              )
+              .orderBy(
+                asc(egressRequests.connectionId),
+                asc(egressRequests.host),
+                asc(egressRequests.port),
+              );
       const page = rows.slice(0, limit);
       const last = page.at(-1);
       return {
@@ -124,6 +163,7 @@ export function createPostgresEgressAccessRead(
                 id: last.row.id,
               })
             : null,
+        ...(unseen && { unseen }),
       };
     },
 

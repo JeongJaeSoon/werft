@@ -8,6 +8,7 @@ import {
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   egressAccesses,
+  egressDenials,
   egressRequests,
   memberships,
   sessions,
@@ -369,6 +370,30 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       decision: "deny",
       reason: "keyless",
     });
+    // Kept on the session's refused destinations, with no key or stand-in.
+    const refused = await db
+      .select()
+      .from(egressDenials)
+      .where(eq(egressDenials.sessionId, sessionId));
+    // Beside the forward route's own refusal, above.
+    expect(refused.filter((row) => row.connectionReason !== null)).toMatchObject([
+      {
+        host: "keys.example.com",
+        port: 443,
+        method: "POST",
+        reason: null,
+        connectionReason: "keyless",
+      },
+    ]);
+    const onRows = JSON.stringify([
+      refused,
+      await db
+        .select()
+        .from(egressRequests)
+        .where(eq(egressRequests.sessionId, sessionId)),
+    ]);
+    expect(onRows).not.toContain(value);
+    expect(onRows).not.toContain(standIn);
     await fixtureEgressEntry(db, {
       workspaceId: TEST_OWNER,
       host: "keys.example.com",

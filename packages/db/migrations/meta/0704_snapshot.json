@@ -1,6 +1,6 @@
 {
-  "id": "bdfa62f5-4cb2-4f7f-abb1-db5efe506ecd",
-  "prevId": "b2932c2c-58d6-4319-acc9-ee91d2af6e35",
+  "id": "af2a9a05-8e6f-4921-bf71-150f4651adb7",
+  "prevId": "bdfa62f5-4cb2-4f7f-abb1-db5efe506ecd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12002,6 +12002,27 @@
         }
       },
       "indexes": {
+        "egress_requests_workspace_idx": {
+          "name": "egress_requests_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "allowed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "egress_requests_agent_idx": {
           "name": "egress_requests_agent_idx",
           "columns": [
@@ -21852,6 +21873,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "workspace_stamp": {
+          "name": "workspace_stamp",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "workspace_retained_until": {
           "name": "workspace_retained_until",
           "type": "timestamp with time zone",
@@ -22233,12 +22260,6 @@
         "task_closed_at": {
           "name": "task_closed_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "workspace_stamp": {
-          "name": "workspace_stamp",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         }
@@ -27525,6 +27546,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "connection_reason": {
+          "name": "connection_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "method": {
           "name": "method",
           "type": "text",
@@ -27670,6 +27697,10 @@
         "egress_denials_reason_check": {
           "name": "egress_denials_reason_check",
           "value": "(\"egress_denials\".\"reason\" IS NULL OR \"egress_denials\".\"reason\" IN ('blocked', 'method', 'path', 'traversal', 'rule_error', 'websocket', 'tls_handshake_failed', 'web_search_off')) AND (\"egress_denials\".\"method\" IS NULL OR \"egress_denials\".\"method\" ~ '^[A-Za-z]{1,32}$') AND (\"egress_denials\".\"hint\" IS NULL OR \"egress_denials\".\"hint\" IN ('git_fetch'))"
+        },
+        "egress_denials_connection_reason_check": {
+          "name": "egress_denials_connection_reason_check",
+          "value": "\"egress_denials\".\"connection_reason\" IS NULL OR (\"egress_denials\".\"reason\" IS NULL AND \"egress_denials\".\"connection_reason\" IN ('not_connected', 'foreign_key', 'keyless', 'look_around', 'two_connections', 'place', 'no_key', 'key_unusable'))"
         },
         "egress_denials_port_check": {
           "name": "egress_denials_port_check",

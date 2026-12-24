@@ -2,10 +2,12 @@ import {
   CHECKPOINT_CHANGE_FILES_MAX,
   CHECKPOINT_CHANGE_PATH_MAX,
   EGRESS_ACCESS_ROUTES,
+  EGRESS_CONNECTION_DENIAL_REASONS,
   EGRESS_DENIAL_HINTS,
   EGRESS_DENIAL_REASONS,
   EGRESS_PURPOSE_VALUES,
   type EgressAccessRoute,
+  type EgressConnectionDenialReason,
   type EgressDenialHint,
   type EgressDenialReason,
   ENDED_ATTEMPT_STATES,
@@ -808,7 +810,14 @@ export const egressDenials = pgTable(
     // Why, for a request to an address the workspace allows that was refused
     // all the same (EGRESS_DENIAL_REASONS); null for one off the lists, and
     // on rows from before it.
-    reason: text().$type<Exclude<EgressDenialReason, "not_listed">>(),
+    reason:
+      text().$type<
+        Exclude<EgressDenialReason, "not_listed" | EgressConnectionDenialReason>
+      >(),
+    // Why, for an API connection's request, in the words an api from before
+    // them would refuse its own answer over; `reason` is then null.
+    connectionReason:
+      text("connection_reason").$type<EgressConnectionDenialReason>(),
     // The method refused, of a request the proxy read; never its path.
     method: text(),
     // What the refused request's path said that an admin can act on.
@@ -829,7 +838,19 @@ export const egressDenials = pgTable(
   (table) => [
     check(
       "egress_denials_reason_check",
-      sql`(${table.reason} IS NULL OR ${table.reason} IN (${sqlLiterals(EGRESS_DENIAL_REASONS.filter((reason) => reason !== "not_listed"))})) AND (${table.method} IS NULL OR ${table.method} ~ '^[A-Za-z]{1,32}$') AND (${table.hint} IS NULL OR ${table.hint} IN (${sqlLiterals(EGRESS_DENIAL_HINTS)}))`,
+      sql`(${table.reason} IS NULL OR ${table.reason} IN (${sqlLiterals(
+        EGRESS_DENIAL_REASONS.filter(
+          (reason) =>
+            reason !== "not_listed" &&
+            !(EGRESS_CONNECTION_DENIAL_REASONS as readonly string[]).includes(
+              reason,
+            ),
+        ),
+      )})) AND (${table.method} IS NULL OR ${table.method} ~ '^[A-Za-z]{1,32}$') AND (${table.hint} IS NULL OR ${table.hint} IN (${sqlLiterals(EGRESS_DENIAL_HINTS)}))`,
+    ),
+    check(
+      "egress_denials_connection_reason_check",
+      sql`${table.connectionReason} IS NULL OR (${table.reason} IS NULL AND ${table.connectionReason} IN (${sqlLiterals(EGRESS_CONNECTION_DENIAL_REASONS)}))`,
     ),
     // What makes a refusal the same one come again. Nulls match nulls: a
     // refusal outside a turn, of no known method, off the lists.

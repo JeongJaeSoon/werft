@@ -59,6 +59,7 @@ function setUp(options: {
   callerOf?: (tokenHash: Uint8Array) => Partial<ApiConnectionCaller>;
   holds?: string;
   record?: () => Promise<string>;
+  refused?: () => Promise<void>;
   /** Whether an allowed address opens the host by itself. */
   allowed?: boolean;
   /** Whether a block row covers the address. */
@@ -68,7 +69,14 @@ function setUp(options: {
 }) {
   const rows: ApiConnectionRequestRecord[] = [];
   const read: string[] = [];
+  const kept: Array<Parameters<ApiConnectionRequestStore["refused"]>[1]> = [];
+  const lost: unknown[] = [];
   const store: ApiConnectionRequestStore = {
+    refused:
+      options.refused ??
+      (async (_caller, refusal) => {
+        kept.push(refusal);
+      }),
     blocked: options.blocked ?? (async () => false),
     caller: async (tokenHash) =>
       options.caller === null
@@ -94,6 +102,7 @@ function setUp(options: {
     holds: async () => options.holds ?? "token",
     observePlace: { observe: options.observe ?? (async () => undefined) },
     placeWaitMs: 50,
+    refusalNotKept: (error) => lost.push(error),
   });
   const ask = (
     headers: Record<string, string>,
@@ -115,8 +124,107 @@ function setUp(options: {
       recordedPath: request.recorded ?? request.path ?? "/v1/things",
       headers,
     });
-  return { ask, rows, read };
+  return { ask, rows, read, kept, lost };
 }
+
+test("each refusal is kept for the session's list under its own word, and a session that is gone keeps none", async () => {
+  const bearer = field();
+  const header = field({ placement: "header", paramName: "x-api-key" });
+  const sent = { authorization: `Bearer ${standInOf(bearer)}` };
+  const keys = { workspace: new Map([[1, realValue()]]) };
+  const shut = field({ opensAddress: false });
+  const shutSent = { authorization: `Bearer ${standInOf(shut)}` };
+  const limited = field({ methods: ["GET"], pathPatterns: ["^/v1/"] });
+  const limitedSent = { authorization: `Bearer ${standInOf(limited)}` };
+  type Case = [
+    Parameters<typeof setUp>[0],
+    Record<string, string>,
+    { methods?: string[]; path?: string },
+    Parameters<ApiConnectionRequestStore["refused"]>[1]["reason"],
+  ];
+  const cases: Case[] = [
+    [{ fields: [] }, sent, {}, "not_connected"],
+    [
+      { fields: [bearer] },
+      { authorization: "Bearer [REDACTED]" },
+      {},
+      "foreign_key",
+    ],
+    [
+      { fields: [bearer, header] },
+      { ...sent, "x-api-key": standInOf(header) },
+      {},
+      "two_connections",
+    ],
+    [
+      { fields: [bearer], keys, blocked: async () => true },
+      sent,
+      {},
+      "blocked",
+    ],
+    [{ fields: [shut] }, {}, {}, "keyless"],
+    // An address no allowed address covers, as the lists' own refusals say it.
+    [{ fields: [shut] }, shutSent, {}, undefined],
+    [{ fields: [limited] }, limitedSent, {}, "method"],
+    [
+      { fields: [limited] },
+      limitedSent,
+      { methods: ["GET"], path: "/v2/things" },
+      "path",
+    ],
+    [
+      { fields: [limited] },
+      limitedSent,
+      { methods: ["GET"], path: "/v1/../v2" },
+      "traversal",
+    ],
+    [{ fields: [bearer], caller: { readOnly: true } }, sent, {}, "look_around"],
+    [{ fields: [bearer], caller: { place: "external" } }, sent, {}, "place"],
+    [{ fields: [bearer] }, sent, {}, "no_key"],
+    [
+      { fields: [bearer], keys: { workspace: new Map() } },
+      sent,
+      {},
+      "key_unusable",
+    ],
+  ];
+  for (const [options, headers, request, reason] of cases) {
+    const { ask, kept } = setUp(options);
+    expect((await ask(headers, request)).decision).toBe("deny");
+    expect(kept).toStrictEqual([
+      {
+        host: "api.example.invalid",
+        port: 443,
+        method: request.methods?.[0] ?? "POST",
+        reason,
+      },
+    ]);
+  }
+  for (const gone of [{ holds: "address" }, { caller: null }]) {
+    const { ask, kept } = setUp({ fields: [bearer], ...gone });
+    await ask(sent);
+    expect(kept).toEqual([]);
+  }
+  const allowed = setUp({ fields: [bearer], keys });
+  await allowed.ask(sent);
+  expect(allowed.kept).toEqual([]);
+});
+
+test("[보안] a refusal that cannot be kept is refused all the same, and said so", async () => {
+  const full = new Error("no row");
+  const { ask, lost, read } = setUp({
+    fields: [field()],
+    refused: async () => {
+      throw full;
+    },
+  });
+  expect(await ask({ authorization: "Bearer [REDACTED]" })).toEqual({
+    decision: "deny",
+    reason: "foreign_key",
+  });
+  expect(lost).toEqual([full]);
+  expect(read).toEqual([]);
+});
 
 test("a stand-in becomes its connection's key, the agent's or the workspace's, and the row names which", async () => {
   const bearer = field({ agentId: caller.agentId });

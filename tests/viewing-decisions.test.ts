@@ -94,6 +94,12 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",
+  "/v1/workspace/egress-requests": [
+    [`${DB}/sessions/egress-access-reads.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/{id}/egress-requests": [
+    [`${DB}/sessions/egress-access-reads.ts`, "sessionVisibleTo("],
+  ],
 };
 
 const NAMES = new Set([

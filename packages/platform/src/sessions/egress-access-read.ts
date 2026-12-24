@@ -1,6 +1,7 @@
 import type {
   EgressAccessSummary,
   EgressRequestLine,
+  EgressRequestUnseen,
   ListEgressAccessesQuery,
   ListEgressAccessSummariesResponse,
   ListEgressRequestsQuery,
@@ -16,8 +17,14 @@ import {
   wouldAllow,
 } from "../access-control/index.ts";
 import { egressRecordsOf } from "./egress-denial-read.ts";
+import type { SessionViewer } from "./ports/session-share-store.ts";
+import { viewerFor } from "./session-viewer.ts";
 
 type Page<T> = { items: T[]; nextCursor: string | null };
+
+type RequestPage = Page<EgressRequestLine> & {
+  unseen?: EgressRequestUnseen[];
+};
 
 export interface EgressAccessReadStore {
   /** The agent of the session's release; null for a session without one. */
@@ -42,16 +49,19 @@ export interface EgressAccessReadStore {
     limit: number;
   }): Promise<Page<EgressAccessSummary> | null>;
   /**
-   * The workspace's requests to API connections' addresses, the latest first.
-   * With `agentId`, that agent's alone, and null when it is no live agent of
-   * the workspace.
+   * The workspace's requests to API connections' addresses, the latest first:
+   * the lines of the sessions `viewer` may view, and without a cursor or a
+   * `requester_id` the totals of the others. With `agentId`, that agent's
+   * alone, and null when it is no live agent of the workspace. Whatever shows
+   * or exports these requests reads them here.
    */
   requests(
     input: {
       workspaceId: string;
       agentId?: string;
+      viewer: SessionViewer;
     } & ListEgressRequestsQuery,
-  ): Promise<Page<EgressRequestLine> | null>;
+  ): Promise<RequestPage | null>;
 }
 
 /**
@@ -75,11 +85,22 @@ export function createEgressAccessReadService(deps: {
     if (page === null) throw NOT_FOUND();
     return { items: page.items, next_cursor: page.nextCursor };
   };
-  const requestPage = (
-    page: Page<EgressRequestLine> | null,
-  ): ListEgressRequestsResponse => {
+  const requestPage = async (
+    caller: Caller,
+    of: ListEgressRequestsQuery & { agentId?: string },
+  ): Promise<ListEgressRequestsResponse> => {
+    const { viewer } = await viewerFor(authorization, caller);
+    const page = await store.requests({
+      ...of,
+      workspaceId: caller.ownerId,
+      viewer,
+    });
     if (page === null) throw NOT_FOUND();
-    return { items: page.items, next_cursor: page.nextCursor };
+    return {
+      items: page.items,
+      next_cursor: page.nextCursor,
+      ...(page.unseen && { unseen: page.unseen }),
+    };
   };
   return {
     /** Every agent's requests: the workspace's admins only. */
@@ -91,9 +112,7 @@ export function createEgressAccessReadService(deps: {
         kind: "workspace",
         id: caller.ownerId,
       });
-      return requestPage(
-        await store.requests({ ...query, workspaceId: caller.ownerId }),
-      );
+      return requestPage(caller, query);
     },
 
     /** One agent's requests: the workspace's admins and the agent's admins. */
@@ -107,13 +126,7 @@ export function createEgressAccessReadService(deps: {
         kind: "agent",
         id: agentId,
       });
-      return requestPage(
-        await store.requests({
-          ...query,
-          workspaceId: caller.ownerId,
-          agentId,
-        }),
-      );
+      return requestPage(caller, { ...query, agentId });
     },
 
     async listSessionEgressAccesses(

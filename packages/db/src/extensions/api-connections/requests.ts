@@ -3,6 +3,7 @@ import {
   ALLOWED_BY_PUBLIC_WEB_READ,
   brandedAgentIdSchema,
   brandedWorkspaceIdSchema,
+  egressDenialMethodSchema,
 } from "@werft-ai/contracts";
 import type { ApiConnectionRequestStore, SecretKey } from "@werft-ai/platform";
 import { egressHostsOpening } from "@werft-ai/system";
@@ -19,6 +20,7 @@ import {
 import {
   attemptRequestersOf,
   createPostgresEgressForwardRead,
+  keepEgressDenial,
   placedFor,
   type SessionPlaceParticipation,
 } from "../../sessions/index.ts";
@@ -175,6 +177,19 @@ export function createPostgresApiConnectionRequestStore(
         ...pathKept(row.path),
       });
       return id;
+    },
+
+    async refused(caller, { host, port, method, reason }) {
+      await keepEgressDenial(db, {
+        sessionId: caller.sessionId,
+        attemptId: caller.attemptId,
+        turnId: caller.turnId,
+        host,
+        port,
+        reason,
+        // A method a row cannot hold is left out rather than the refusal.
+        method: egressDenialMethodSchema.safeParse(method).data,
+      });
     },
   };
 }

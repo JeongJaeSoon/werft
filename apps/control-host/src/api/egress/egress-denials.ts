@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import {
   type ApiErrorCode,
+  EGRESS_CONNECTION_DENIAL_REASONS,
   egressDenialHintSchema,
   egressDenialMethodSchema,
   egressDenialReasonSchema,
@@ -37,7 +38,11 @@ const reportSchema = z
     // Of a request to an address the workspace allows, which the proxy
     // read and refused all the same; left out, the destination is off the
     // lists. Its path is never sent: `hint` is all that is said of it.
-    reason: egressDenialReasonSchema.exclude(["not_listed"]).optional(),
+    // A connection's reasons are kept where its request is judged, never
+    // taken from a report.
+    reason: egressDenialReasonSchema
+      .exclude(["not_listed", ...EGRESS_CONNECTION_DENIAL_REASONS])
+      .optional(),
     method: egressDenialMethodSchema.optional(),
     hint: egressDenialHintSchema.optional(),
   })

@@ -408,6 +408,11 @@ export function routeEgressReports(
       secretKey: masterKey,
       observePlace: deps.observePlace,
       holds: (question) => service.mark(question),
+      refusalNotKept: (error) =>
+        logger.warn("Egress denial not recorded", {
+          // The name only: a driver's message can carry a statement's values.
+          error: error instanceof Error ? error.name : "unknown",
+        }),
     }),
     logger,
     token,

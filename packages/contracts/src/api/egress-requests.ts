@@ -58,9 +58,35 @@ export const listEgressRequestsQuerySchema = paginationQuerySchema.extend({
   requester_id: z.string().min(1).max(256).optional(),
 });
 
-export const listEgressRequestsResponseSchema = pageSchema(egressRequestSchema);
+/**
+ * Requests of sessions the reader may not view, told only as a total for each
+ * connection and address: no session, person, path or time.
+ */
+export const egressRequestUnseenSchema = z.object({
+  connection_id: z.uuid(),
+  /** Null once the connection is deleted. */
+  connection_name: z.string().nullable(),
+  host: z.string(),
+  port: z.number().int().min(1).max(65535),
+  requests: z.number().int().min(1),
+  /** Answered 400 or higher, cut for an echoed key, or not reached. */
+  failed: z.number().int().nonnegative(),
+  /** The UTC date of the latest one. */
+  last_used_on: z.iso.date(),
+});
+
+export const listEgressRequestsResponseSchema = pageSchema(
+  egressRequestSchema,
+).extend({
+  /**
+   * On the first page only, and left out of a list narrowed by
+   * `requester_id`, which would tell whose they are.
+   */
+  unseen: z.array(egressRequestUnseenSchema).optional(),
+});
 
 export type EgressRequestLine = z.infer<typeof egressRequestSchema>;
+export type EgressRequestUnseen = z.infer<typeof egressRequestUnseenSchema>;
 export type ListEgressRequestsQuery = z.infer<
   typeof listEgressRequestsQuerySchema
 >;

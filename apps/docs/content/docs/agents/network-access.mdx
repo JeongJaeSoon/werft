@@ -165,6 +165,14 @@ Slack에서 시킨 턴이 허용 주소 밖의 연결이 막힌 채 끝나면, �
 | `websocket` | 풀어 보는 주소에서 websocket 같은 연결 바꾸기를 요청함 |
 | `tls_handshake_failed` | 도구가 Werft 인증서로 TLS를 끝내지 않음(인증서를 믿지 않았을 수 있음) |
 | `web_search_off` | 웹 검색이 꺼진 에이전트의 모델 요청에 웹 검색 도구가 들어 있었음. 호스트는 모델 연결의 것 |
+| `not_connected` | API 연결의 주소인데 켜진 연결이 없음 |
+| `foreign_key` | API 연결의 키 자리에 Werft가 이 세션에 준 값이 아닌 값이 있었음 |
+| `keyless` | Werft가 준 키를 실은 요청만 여는 주소 |
+| `look_around` | 둘러보기 실행에서는 API 연결의 키를 쓰지 않음 |
+| `two_connections` | 한 요청에 두 연결의 키가 있었음 |
+| `place` | 게스트나 외부 조직이 있을 수 있는 곳이라 키를 쓰지 않음 |
+| `no_key` | 그 연결에 저장된 키가 없음 |
+| `key_unusable` | 저장된 키를 쓸 수 없음 |
 
 `hints`의 `git_fetch`는 POST로 경로 끝이 `/git-upload-pack`인 요청, 곧 git clone·fetch가 막혔다는 뜻이다. 경로 대신 이 안내 종류만 남긴다. 콘솔은 "git 받기가 막혔습니다. 전체 메서드로 바꾸거나 문서의 받기만 예를 쓰세요."와 [git 받기만 열기](#git-fetch-only) 링크를 보인다.
 
