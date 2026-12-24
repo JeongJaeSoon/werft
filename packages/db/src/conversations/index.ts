@@ -40,6 +40,7 @@ export {
 } from "./conversation-store.ts";
 export { listedTurns } from "./conversation-turn-list.ts";
 export {
+  clearInstallTurnInputs,
   conversationRuntimeReport,
   countedTries,
   dropUnansweredInputsOf,

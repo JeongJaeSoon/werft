@@ -5,6 +5,7 @@ import type {
 import { type SQL, sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
+  clearInstallTurnInputs,
   deleteChannelSummary,
   deleteInstallEngagements,
   dropBufferedInputs,
@@ -176,25 +177,11 @@ async function purgeConversationRecords(
       RETURNING id`),
   ).length;
 
-  const installTurns = sql`
-    SELECT id FROM conversation_turns
-    WHERE slack_installation_id = ${b.installation_id}::uuid
-      ${madeBy("created_at", upTo)}`;
-  const sealedInputs = rowsOf(
-    await tx.execute(sql`
-      UPDATE conversation_turn_queue
-      SET turn_nonce = NULL, turn_ciphertext = NULL,
-        input_kept_until = NULL, input_unanswered_at = NULL
-      WHERE turn_id IN (${installTurns}) AND state <> 'queued'
-        AND turn_nonce IS NOT NULL
-      RETURNING turn_id`),
-  ).length;
-  // A queued turn may not be emptied; the queue ends it on its own.
-  const queued = rowsOf(
-    await tx.execute(sql`
-      SELECT 1 FROM conversation_turn_queue
-      WHERE turn_id IN (${installTurns}) AND state = 'queued' LIMIT 1`),
-  ).length;
+  const { sealedInputs, queued } = await clearInstallTurnInputs(
+    tx,
+    b.installation_id,
+    upTo,
+  );
 
   return {
     counts: {
