@@ -395,10 +395,44 @@ describe("the requests to API connections' addresses", () => {
         accesses.listAgentEgressRequests(adminB(), agentsOf.a1, { limit: 50 }),
       ),
     ).toBe("NOT_FOUND");
-    expect(
-      (await accesses.listWorkspaceEgressRequests(adminB(), { limit: 50 }))
-        .items,
-    ).toEqual([]);
+    const elsewhere = await accesses.listWorkspaceEgressRequests(adminB(), {
+      limit: 50,
+    });
+    expect(elsewhere.items).toEqual([]);
+    expect(elsewhere.unseen).toEqual([]);
+  });
+
+  test("[보안] a row of another workspace is no line and no total, though its session is one the reader views", async () => {
+    // Only the row's workspace keeps it out: the session is in this one.
+    await requested(sessionsOf.a1Second, ws.b, agentsOf.a1, {
+      minute: 9,
+      connectionId: other,
+      keySubject: "workspace",
+      requester: "person-2",
+    });
+    expect(await listed(admin())).toEqual({
+      lines: [at(2), at(1)],
+      unseen: [],
+    });
+    await sharedAs(sessionsOf.a1Second, "private");
+    expect(await listed(admin())).toEqual({
+      lines: [at(1)],
+      unseen: [[other, 1]],
+    });
+  });
+
+  test("[보안] a listed path shows the names of its query alone, whatever the row holds", async () => {
+    await pool.query(
+      "UPDATE egress_requests SET path = '/v1/items?q=***&left-over' WHERE session_id = $1",
+      [sessionsOf.a1First],
+    );
+    const page = await accesses.listWorkspaceEgressRequests(admin(), {
+      limit: 50,
+    });
+    expect(page.items.map((item) => item.path)).toContain(
+      "/v1/items?q=***&***",
+    );
+    expect(JSON.stringify(page)).not.toContain("left-over");
   });
 
   test("the filters name a connection, whose key went out and who asked", async () => {
@@ -615,6 +649,11 @@ describe("the requests to API connections' addresses", () => {
         [status, endReason, at(minute)],
       );
     }
+    // Every one but the last has been told how it ended.
+    await pool.query(
+      "UPDATE egress_requests SET ended_at = now() WHERE allowed_at < $1 AND session_id = $2",
+      [at(8), sessionsOf.a1First],
+    );
     await sharedAs(sessionsOf.a1First, "private");
     await sharedAs(sessionsOf.a2, "private");
     const total = {
@@ -624,6 +663,7 @@ describe("the requests to API connections' addresses", () => {
       port: 443,
       requests: 6,
       failed: 3,
+      unknown_end: 1,
       last_used_on: "2026-12-08",
     };
     expect(
@@ -636,7 +676,7 @@ describe("the requests to API connections' addresses", () => {
     expect(
       (await accesses.listWorkspaceEgressRequests(admin(), { limit: 50 }))
         .unseen,
-    ).toEqual([{ ...total, requests: 7 }]);
+    ).toEqual([{ ...total, requests: 7, unknown_end: 2 }]);
   });
 
   test("[보안] pages hold the reader's lines alone: hidden ones neither shorten a page nor leave a next one", async () => {

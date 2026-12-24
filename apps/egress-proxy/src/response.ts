@@ -63,6 +63,11 @@ export type ResponseRewriter = {
    * the upstream closing, which only that close ends.
    */
   readonly complete: boolean;
+  /**
+   * The head said where the body ends and not all of it has come. False for
+   * a body delimited by the upstream closing.
+   */
+  readonly cutShort: boolean;
   /** Something has been handed to the client (a head, interim or final). */
   readonly started: boolean;
   /**
@@ -205,6 +210,9 @@ export function createResponseRewriter(
     },
     get complete() {
       return body?.complete ?? false;
+    },
+    get cutShort() {
+      return body !== null && !body.complete;
     },
     get done() {
       return done;

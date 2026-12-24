@@ -71,8 +71,13 @@ export const egressRequestUnseenSchema = z.object({
   host: z.string(),
   port: z.number().int().min(1).max(65535),
   requests: z.number().int().min(1),
-  /** Answered 400 or higher, cut for an echoed key, or not reached. */
+  /**
+   * Answered 400 or higher, cut for an echoed key, or cut off or not reached
+   * on the upstream's side.
+   */
   failed: z.number().int().nonnegative(),
+  /** How it ended has not been told, so neither failed nor done. */
+  unknown_end: z.number().int().nonnegative(),
   /** The UTC date of the latest one. */
   last_used_on: z.iso.date(),
 });

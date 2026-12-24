@@ -21085,6 +21085,11 @@
                   "minimum": 0,
                   "maximum": 9007199254740991
                 },
+                "unknown_end": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
                 "last_used_on": {
                   "type": "string",
                   "format": "date",
@@ -21098,6 +21103,7 @@
                 "port",
                 "requests",
                 "failed",
+                "unknown_end",
                 "last_used_on"
               ],
               "additionalProperties": false

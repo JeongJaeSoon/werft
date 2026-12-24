@@ -438,6 +438,77 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
     });
   });
 
+  test("[보안] an end fills the row it names and no other, and an unknown id fills none", async () => {
+    const secretKey = SecretKey.fromHex(
+      randomBytes(32).toString("hex"),
+      "test",
+    );
+    const { sessionId } = await forwarding();
+    const { standIn } = await connected(sessionId, secretKey);
+    const serve = listener(recordingLogger().logger, secretKey);
+    const asked = async () => {
+      const answered = await serve(
+        post("/connection-request", {
+          token: WORKER_TOKEN,
+          host: "keys.example.com",
+          port: 443,
+          client: "10.0.3.2",
+          methods: ["GET"],
+          path: "/v1/things",
+          raw_path: "/v1/things",
+          recorded_path: "/v1/things",
+          headers: { authorization: `Bearer ${standIn}` },
+        }),
+      );
+      return ((await answered.json()) as { request_id: string }).request_id;
+    };
+    const first = await asked();
+    const second = await asked();
+    const third = await asked();
+    const told = async (requestId: string) => {
+      const answered = await serve(
+        post("/egress-request-ends", {
+          ends: [
+            {
+              request_id: requestId,
+              status: 201,
+              bytes_sent: 7,
+              bytes_received: 9,
+              end_reason: "done",
+              age_ms: 0,
+            },
+          ],
+        }),
+      );
+      expect(answered.status).toBe(204);
+    };
+    const open = {
+      endedAt: null,
+      status: null,
+      bytesSent: null,
+      bytesReceived: null,
+      endReason: null,
+    };
+    const rows = async () => {
+      const kept = await db
+        .select()
+        .from(egressRequests)
+        .where(eq(egressRequests.sessionId, sessionId));
+      return new Map(kept.map((row) => [row.id, row]));
+    };
+
+    await told(crypto.randomUUID());
+    for (const id of [first, second, third]) {
+      expect((await rows()).get(id)).toMatchObject(open);
+    }
+
+    await told(second);
+    const after = await rows();
+    expect(after.get(second)).toMatchObject({ status: 201, endReason: "done" });
+    expect(after.get(first)).toMatchObject(open);
+    expect(after.get(third)).toMatchObject(open);
+  });
+
   test("entries for the address still decide it: an allow keeps its network, a block keeps it closed", async () => {
     const secretKey = SecretKey.fromHex(
       randomBytes(32).toString("hex"),

@@ -13117,6 +13117,7 @@ export interface components {
                 port: number;
                 requests: number;
                 failed: number;
+                unknown_end: number;
                 /** Format: date */
                 last_used_on: string;
             }[];
