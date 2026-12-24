@@ -315,6 +315,7 @@ describe("모델 연결", () => {
 
     const fresh = rowOf(table, "fresh");
     expect(fresh.textContent).toContain("값 필요");
+    expect(fresh.textContent).not.toContain("•");
     // The state column says it as the members table does: a dot and a name,
     // not a badge.
     const states = [stored, fresh].map((row) => {

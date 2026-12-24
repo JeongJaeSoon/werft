@@ -160,6 +160,7 @@ describe("모델별 비용", () => {
         rowText(screen.getByRole("table", { name: "연결", hidden: true })),
       ).toContain("청구 없음"),
     );
+    screen.getByText(/^환산한 비용은 청구되지 않는 연결/);
 
     const { costs: after, dialog: reopened } = await openCharges();
     expect(after.slice(0, 2)).toEqual(["claude-sonnet-5", "정가 대신 $0"]);

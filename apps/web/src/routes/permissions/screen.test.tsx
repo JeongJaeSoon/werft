@@ -709,8 +709,8 @@ test(
       ["Reviewers", "—", "Quiet", "허용 1", "활성"],
       ["Lee", "lee@example.com", "—", "—", "비활성"],
     ]);
-    await press("Reviewers");
-    expect(lines().map(({ picked }) => picked)).toEqual([null, "true", null]);
+    await press("Lee");
+    expect(lines().map(({ picked }) => picked)).toEqual([null, null, "true"]);
     const only = screen.getByRole("combobox", { name: "구성원·팀" });
     await user.selectOptions(only, "team");
     expect(lines().map(({ name }) => name)).toEqual(["Reviewers"]);
