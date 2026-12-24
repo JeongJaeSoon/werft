@@ -1,5 +1,6 @@
 import {
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import type { EgressPurpose } from "@werft-ai/platform";
@@ -94,7 +95,8 @@ export function egressTurnStopped(
     case "failed":
       return (
         turn.terminalReason === TURN_EMERGENCY_STOPPED_REASON ||
-        turn.terminalReason === TURN_AGENT_DELETED_REASON
+        turn.terminalReason === TURN_AGENT_DELETED_REASON ||
+        turn.terminalReason === TURN_CONVERSATION_HIDDEN_REASON
       );
     case "queued":
     case "running":

@@ -105,6 +105,7 @@ export type TurnEventMessageKey =
   | "session.event.inputWaitExpired"
   | "session.event.inputWaitHeld"
   | "session.event.agentDeleted"
+  | "session.event.conversationHidden"
   | "session.event.permissionRevoked"
   | "session.event.heavyTokenUsePaused"
   | "session.event.init"

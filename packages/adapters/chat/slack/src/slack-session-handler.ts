@@ -59,7 +59,7 @@ import {
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
-import { tellHiddenWork } from "./slack-hidden-work.ts";
+import { adminHiddenLineKey, tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
   SLACK_CLOSED_WORK_MENTION_RECHECK_MS,
@@ -1956,7 +1956,30 @@ export function createSlackSessionHandler(
         found.openedByTs === event.ts ? {} : await replyJudgment(),
       );
     }
-    // Before any stop, judgment or turn: a hidden session's thread hears none.
+    // Before any stop, judgment or turn: a hidden thread hears none. Where an
+    // admin hid it, a person is asked to write in a new one, without why.
+    const adminHiding = await deps.boundReplies.hiddenByAdmin({
+      installationId: agent.installationId,
+      channelId: event.channel,
+      threadTs,
+    });
+    if (adminHiding !== null) {
+      deps.logger.info("Slack input to a hidden thread", ids);
+      if (fromBot) return;
+      await deps.notices.recordInThread({
+        ...agent,
+        slackAppId: claim.slackAppId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+        threadTs,
+        sessionId: null,
+        sessionLinkId: null,
+        notice: { message: "writeInNewThread" },
+        onceKey: adminHiddenLineKey(adminHiding),
+        readerSlackUserId: event.user,
+      });
+      return;
+    }
     const hidden = await deps.boundReplies.hiddenWork(
       agent.installationId,
       surfaceRef,

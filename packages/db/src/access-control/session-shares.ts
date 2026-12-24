@@ -69,7 +69,9 @@ import {
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
+  sessionCleanupHid,
   sessionFrozen,
+  sessionHiddenByAdmin,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -252,6 +254,10 @@ export function sessionVisibleTo(
       ELSE ${conversationVisibleTo(viewer, at)} END)`,
   );
 }
+
+/** `sessionVisibleTo` of a session neither the cleanup nor an admin hid. */
+export const sessionShownTo = (db: Database, viewer: SessionViewer): SQL =>
+  sql`(${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`;
 
 /** Whether `viewer` sees the conversation with the id `at`. */
 export const conversationVisibleTo = (viewer: SessionViewer, at: SQL): SQL =>
@@ -1014,8 +1020,10 @@ async function auditTargetsPage(
           FROM ${sessions}
           WHERE ${sessions.ownerId} = ${input.ownerId}
             AND ${sessions.createdByUserId} = ${input.userId}::uuid
-            AND NOT ${sessionCleanedUp(sessions.id)}
-            AND (${sessions.takeoverRequiredAt} IS NOT NULL OR ${seen} IS NOT TRUE)
+            AND NOT ${sessionCleanupHid(sessions.id)}
+            -- One an admin hid is read here alone, whoever could see it.
+            AND (${sessions.takeoverRequiredAt} IS NOT NULL OR ${seen} IS NOT TRUE
+              OR ${sessionHiddenByAdmin(sessions.id)})
         ) t
         ${cursor ? sql`WHERE (t.at, t.id) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)` : sql``}
         ORDER BY t.at DESC, t.id DESC

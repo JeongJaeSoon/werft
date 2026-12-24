@@ -124,7 +124,7 @@ describe("what a read of channels takes from Slack's answer", () => {
     }
   });
 
-  test("a found post names its channel and author where Slack did", async () => {
+  test("a found post names its channel, author and thread where Slack did", async () => {
     const post = {
       team_id: "T1",
       channel_id: "C0OPS",
@@ -136,6 +136,11 @@ describe("what a read of channels takes from Slack's answer", () => {
         messages: [
           { ...post, channel_name: "ops", author_user_id: "U1" },
           { ...post, is_author_bot: true },
+          {
+            ...post,
+            permalink:
+              "https://acme.slack.com/archives/C0OPS/p1001?thread_ts=90.5&cid=C0OPS",
+          },
         ],
       },
     }).searchPublicMessages("xoxb-fixture", { query: "words", pass: "given" });
@@ -148,6 +153,7 @@ describe("what a read of channels takes from Slack's answer", () => {
     expect(found).toStrictEqual([
       { ...read, channelName: "ops", user: "U1" },
       { ...read, subtype: "bot_message" },
+      { ...read, threadTs: "90.5" },
     ]);
   });
 });

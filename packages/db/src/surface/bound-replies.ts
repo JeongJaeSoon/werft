@@ -2,6 +2,7 @@ import {
   type ConversationInputId,
   type ConversationJudgmentId,
   type ConversationTurnId,
+  formatSurfaceRef,
   receiptIdSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -19,6 +20,7 @@ import {
   lockSlackSourceMark,
   postEngaged,
   sessionWorkClosed,
+  threadHidingOf,
   threadWorkSession,
   withdrawUntakenTurn,
 } from "../conversations/index.ts";
@@ -30,6 +32,7 @@ import {
   hiddenSession,
   lastTurnOf,
   sessionAdmission,
+  sessionHidingOf,
   stopKeyedAfter,
   stoppedWork,
 } from "../sessions/index.ts";
@@ -163,6 +166,39 @@ async function claimHeld(tx: Database, fence: SurfaceInboundFence) {
 }
 
 /**
+ * The thread's last link, as its readers find it: the open one, else the
+ * newest closed one. Null when that is revoked or holds no session.
+ */
+async function lastLinkOf(
+  db: Database,
+  installationId: string,
+  surfaceRef: string,
+) {
+  const [link] = await db
+    .select({
+      id: sessionLinks.id,
+      sessionId: sessionLinks.sessionId,
+      closedAt: sessionLinks.closedAt,
+      revokedAt: sessionLinks.revokedAt,
+    })
+    .from(sessionLinks)
+    .where(
+      and(
+        eq(sessionLinks.installationId, installationId.toLowerCase()),
+        eq(sessionLinks.surfaceRef, surfaceRef),
+      ),
+    )
+    .orderBy(
+      sql`${sessionLinks.closedAt} IS NULL DESC`,
+      desc(sessionLinks.createdAt),
+      desc(sessionLinks.id),
+    )
+    .limit(1);
+  if (!link || link.revokedAt !== null || link.sessionId === null) return null;
+  return { ...link, sessionId: link.sessionId };
+}
+
+/**
  * A bound thread's replies once the rollout is on, over PostgreSQL. A reply of
  * work going on is held in the buffer for its `m1_to_task` judgment; the turn
  * that takes it then takes the held row. The held row keeps a judgment record
@@ -184,33 +220,26 @@ export function createPostgresBoundReplyStore(db: Database): BoundReplyStore {
       };
     },
 
+    async hiddenByAdmin({ installationId, channelId, threadTs }) {
+      if (!UUID.test(installationId)) return null;
+      const thread = await threadHidingOf(db, {
+        installationId,
+        channelId,
+        threadTs,
+      });
+      if (thread !== null) return thread;
+      const link = await lastLinkOf(
+        db,
+        installationId,
+        formatSurfaceRef(channelId, threadTs),
+      );
+      return link === null ? null : await sessionHidingOf(db, link.sessionId);
+    },
+
     async hiddenWork(installationId, surfaceRef) {
       if (!UUID.test(installationId)) return null;
-      // The thread's last link, as its readers find it: the open one, else
-      // the newest closed one.
-      const [link] = await db
-        .select({
-          id: sessionLinks.id,
-          sessionId: sessionLinks.sessionId,
-          closedAt: sessionLinks.closedAt,
-          revokedAt: sessionLinks.revokedAt,
-        })
-        .from(sessionLinks)
-        .where(
-          and(
-            eq(sessionLinks.installationId, installationId.toLowerCase()),
-            eq(sessionLinks.surfaceRef, surfaceRef),
-          ),
-        )
-        .orderBy(
-          sql`${sessionLinks.closedAt} IS NULL DESC`,
-          desc(sessionLinks.createdAt),
-          desc(sessionLinks.id),
-        )
-        .limit(1);
-      if (!link || link.revokedAt !== null || link.sessionId === null) {
-        return null;
-      }
+      const link = await lastLinkOf(db, installationId, surfaceRef);
+      if (link === null) return null;
       const hidden = await hiddenSession(db, link.sessionId);
       return (
         hidden && {

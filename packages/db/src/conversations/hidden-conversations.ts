@@ -1,0 +1,243 @@
+import { type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+// What an admin hid is left out where it is read, never changed: every read
+// of a conversation's words, by a person or an agent, asks one of these. The
+// audit view alone does not.
+
+/** Where a Slack thread is, as columns or values. */
+type ThreadAt = {
+  workspaceId: SQL;
+  teamId: SQL;
+  channelId: SQL;
+  threadTs: SQL;
+};
+
+/** Whether an admin hid the thread. False for one with no Slack thread. */
+export const threadHidden = (at: ThreadAt): SQL =>
+  sql`EXISTS (SELECT 1 FROM hidden_conversations hc
+    WHERE hc.workspace_id = ${at.workspaceId}
+      AND hc.slack_team_id = ${at.teamId}
+      AND hc.slack_channel_id = ${at.channelId}
+      AND hc.slack_thread_ts = ${at.threadTs})`;
+
+/**
+ * Whether an admin hid the topic of the `conversation_topics` row `topic`: by
+ * its Slack thread, which hides every agent's topic there, or by itself.
+ */
+export const topicHidden = (topic: "t" | "tp"): SQL => {
+  const tp = sql.raw(topic);
+  return sql`(EXISTS (SELECT 1 FROM hidden_conversations hc
+      WHERE hc.topic_id = ${tp}.id)
+    OR ${threadHidden({
+      workspaceId: sql`${tp}.workspace_id`,
+      teamId: sql`${tp}.slack_team_id`,
+      channelId: sql`${tp}.slack_channel_id`,
+      threadTs: sql`${tp}.slack_thread_ts`,
+    })})`;
+};
+
+/** `topicHidden` of the topic with this id. */
+export const topicIdHidden = (topicId: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM conversation_topics tp
+    WHERE tp.id = ${topicId} AND ${topicHidden("tp")})`;
+
+/**
+ * Whether summary line `l` came, in part or whole, from a thread an admin
+ * hid. A source whose thread was not kept is told by its input's topic; one
+ * whose input is gone too may be of any thread begun before it, so a hidden
+ * one takes the line.
+ */
+export const summaryLineHidden = sql`EXISTS (
+  SELECT 1 FROM channel_summary_line_sources hs
+  JOIN hidden_conversations hc ON hc.workspace_id = hs.workspace_id
+    AND hc.slack_team_id = hs.team_id AND hc.slack_channel_id = hs.channel_id
+  WHERE hs.line_id = l.id
+    AND CASE WHEN hc.slack_thread_ts = hs.ts THEN true
+      ELSE hc.slack_thread_ts = COALESCE(hs.thread_ts,
+        (SELECT tp.slack_thread_ts FROM conversation_inputs i
+          JOIN conversation_topics tp ON tp.id = i.topic_id
+          WHERE i.id = hs.input_id),
+        CASE WHEN hc.slack_thread_ts::numeric < hs.ts::numeric
+          THEN hc.slack_thread_ts END) END)`;
+
+/**
+ * Whether judgment `judgment` was of a thread an admin hid: by its turn's
+ * topic, or by a message it read.
+ */
+export const judgmentHidden = (
+  judgment: "j" | "conversation_judgments",
+): SQL => {
+  const j = sql.raw(judgment);
+  return sql`(${topicIdHidden(sql`(SELECT jt.topic_id FROM conversation_turns jt WHERE jt.id = ${j}.turn_id)`)}
+    OR EXISTS (SELECT 1 FROM hidden_conversations hc
+      WHERE hc.workspace_id = ${j}.workspace_id
+        AND hc.slack_team_id = ${j}.slack_team_id
+        AND hc.slack_channel_id = ${j}.slack_channel_id
+        AND (hc.slack_thread_ts = ANY(${j}.refs)
+          OR hc.slack_thread_ts = ${j}.target_ts
+          OR EXISTS (SELECT 1 FROM conversation_inputs i
+            JOIN conversation_topics tp ON tp.id = i.topic_id
+            WHERE i.agent_id = ${j}.agent_id
+              AND i.slack_team_id = ${j}.slack_team_id
+              AND i.slack_channel_id = ${j}.slack_channel_id
+              AND i.slack_ts = ANY(${j}.refs)
+              AND tp.slack_thread_ts = hc.slack_thread_ts))))`;
+};
+
+/**
+ * The ids of the topics the `hidden_conversations` row `hidden` hides: its
+ * own and, in its Slack thread, each agent's.
+ */
+export const topicsOf = (hidden: "hc"): SQL => {
+  const hc = sql.raw(hidden);
+  // By agent, as the thread's index is.
+  return sql`SELECT ${hc}.topic_id WHERE ${hc}.topic_id IS NOT NULL
+    UNION SELECT tp.id FROM agents a
+    JOIN conversation_topics tp ON tp.agent_id = a.id
+      AND tp.slack_team_id = ${hc}.slack_team_id
+      AND tp.slack_channel_id = ${hc}.slack_channel_id
+      AND tp.slack_thread_ts = ${hc}.slack_thread_ts
+    WHERE a.workspace_id = ${hc}.workspace_id`;
+};
+
+/** The model exchanges of the turns of the workspace's hidden topics. */
+export const hiddenExchanges = (workspaceId: string): SQL =>
+  sql`SELECT cc.exchange_id FROM hidden_conversations hc
+    JOIN conversation_calls cc ON cc.topic_id IN (${topicsOf("hc")})
+    WHERE hc.workspace_id = ${workspaceId}::uuid
+      AND cc.exchange_id IS NOT NULL`;
+
+/**
+ * `topicHidden` as it is now: a caller that holds the topic's row first waits
+ * for a hide under way.
+ */
+export async function topicHiddenNow(
+  tx: Database,
+  topicId: string,
+): Promise<boolean> {
+  const [row] = rowsOf<{ hidden: boolean }>(
+    await tx.execute(
+      sql`SELECT ${topicIdHidden(sql`${topicId}::uuid`)} AS hidden`,
+    ),
+  );
+  return row?.hidden === true;
+}
+
+/**
+ * `topicHiddenNow` with the topic's row taken: until the transaction ends no
+ * hide of it is made, so work begun here is found by the hide that follows.
+ */
+export async function lockedTopicHidden(
+  tx: Database,
+  topicId: string,
+): Promise<boolean> {
+  await tx.execute(
+    sql`SELECT 1 FROM conversation_topics WHERE id = ${topicId}::uuid FOR KEY SHARE`,
+  );
+  return topicHiddenNow(tx, topicId);
+}
+
+/**
+ * Holds the thread against a hide of it (`shared`), or against all that joins
+ * it (the hide itself), until the transaction ends. A thread may have no row
+ * of its own to take.
+ */
+export async function lockThreadHiding(
+  tx: Database,
+  at: { teamId: string; channelId: string; threadTs: string },
+  mode: "shared" | "exclusive",
+): Promise<void> {
+  const key = sql`hashtextextended(${`hidden_thread:${at.teamId}:${at.channelId}:${at.threadTs}`}, 0)`;
+  await tx.execute(
+    mode === "shared"
+      ? sql`SELECT pg_advisory_xact_lock_shared(${key})`
+      : sql`SELECT pg_advisory_xact_lock(${key})`,
+  );
+}
+
+/** A Slack thread, as a post in it is known: by the install that heard it. */
+type InstalledThread = {
+  installationId: string;
+  channelId: string;
+  threadTs: string;
+};
+
+/** The id of the hiding of the thread; null when no admin hid it. */
+export async function threadHidingOf(
+  db: Database,
+  { installationId, channelId, threadTs }: InstalledThread,
+): Promise<string | null> {
+  const [row] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT hc.id::text AS id FROM slack_installations i
+      JOIN hidden_conversations hc ON hc.workspace_id = i.workspace_id
+        AND hc.slack_team_id = i.team_id
+      WHERE i.id = ${installationId}::uuid
+        AND hc.slack_channel_id = ${channelId}
+        AND hc.slack_thread_ts = ${threadTs}`),
+  );
+  return row?.id ?? null;
+}
+
+/**
+ * `threadHidingOf` with the thread held until the transaction ends: what
+ * joins it here is found by a hide that follows, or finds one made before.
+ */
+export async function lockedThreadHiding(
+  tx: Database,
+  thread: InstalledThread,
+): Promise<string | null> {
+  const [install] = rowsOf<{ team_id: string }>(
+    await tx.execute(sql`
+      SELECT team_id FROM slack_installations
+      WHERE id = ${thread.installationId}::uuid`),
+  );
+  if (install === undefined) return null;
+  await lockThreadHiding(tx, { teamId: install.team_id, ...thread }, "shared");
+  return threadHidingOf(tx, thread);
+}
+
+/** A Slack message, with the thread it is in when that is known. */
+type MessageAt = {
+  teamId: string;
+  channelId: string;
+  ts: string;
+  threadTs?: string | undefined;
+};
+
+/**
+ * Those of `messages` in a thread an admin hid. A thread's first message has
+ * the thread's own ts; another is told by its `threadTs`, else by the topic
+ * an agent took it into.
+ */
+export async function inHiddenThreads<M extends MessageAt>(
+  db: Database,
+  workspaceId: string,
+  messages: readonly M[],
+): Promise<M[]> {
+  if (messages.length === 0) return [];
+  const rows = rowsOf<{ n: number }>(
+    await db.execute(sql`
+      SELECT m.n FROM (VALUES ${sql.join(
+        messages.map(
+          (message, n) =>
+            sql`(${n}::int, ${message.teamId}::text, ${message.channelId}::text, ${message.ts}::text, ${message.threadTs ?? null}::text)`,
+        ),
+        sql`, `,
+      )}) AS m (n, team_id, channel_id, ts, thread_ts)
+      JOIN hidden_conversations hc ON hc.workspace_id = ${workspaceId}::uuid
+        AND hc.slack_team_id = m.team_id AND hc.slack_channel_id = m.channel_id
+      WHERE hc.slack_thread_ts IN (m.ts, m.thread_ts)
+        OR EXISTS (
+          SELECT 1 FROM conversation_inputs i
+          JOIN conversation_topics tp ON tp.id = i.topic_id
+          WHERE i.workspace_id = hc.workspace_id
+            AND i.slack_team_id = m.team_id
+            AND i.slack_channel_id = m.channel_id AND i.slack_ts = m.ts
+            AND tp.slack_thread_ts = hc.slack_thread_ts)`),
+  );
+  const hidden = new Set(rows.map((row) => row.n));
+  return messages.filter((_, n) => hidden.has(n));
+}

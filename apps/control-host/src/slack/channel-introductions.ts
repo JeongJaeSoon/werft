@@ -12,6 +12,7 @@ import {
   createPostgresChannelIntroductionTurns,
   createPostgresChannelMemberStore,
   createPostgresConversationCalls,
+  createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
@@ -306,6 +307,7 @@ export function slackChannelIntroductions(deps: {
     botToken,
     logger: deps.logger,
   });
+  const reads = createPostgresConversationReadToolStore(db);
   const calls = createPostgresConversationCalls(db);
   const endTurn = createConversationCalls({ store: calls, catalog }).endTurn;
   const queue = createPostgresConversationTurnQueue(db, deps.secretKey);
@@ -316,7 +318,20 @@ export function slackChannelIntroductions(deps: {
       const token = await botToken(intro.workspaceId, intro.agentId);
       if (token === null) return null;
       try {
-        return await readIntroductionChannel(slack, token, intro);
+        const read = await readIntroductionChannel(slack, token, intro);
+        const { teamId, channelId } = intro;
+        const withheld = new Set(
+          (
+            await reads.withheldAmong(
+              intro.workspaceId,
+              read.messages.map(({ ts }) => ({ teamId, channelId, ts })),
+            )
+          ).map(({ ts }) => ts),
+        );
+        return {
+          ...read,
+          messages: read.messages.filter(({ ts }) => !withheld.has(ts)),
+        };
       } catch (error) {
         deps.logger.warn("Slack channel not read for its introduction", {
           agent_id: intro.agentId,

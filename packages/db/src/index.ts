@@ -82,6 +82,7 @@ import { detachingShareStore } from "./surface/detached-threads.ts";
 import {
   emergencyStopBindingOf,
   emergencyStopHolds,
+  sessionHeld,
 } from "./surface/emergency-stop-hold.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
@@ -426,14 +427,14 @@ export const createPostgresWorkerPendingStore = (db: Database) =>
 
 /** The push requests: an ended push tells the thread. */
 export const createPostgresPushRequests = (db: Database) =>
-  createPushRequestsWith(db, slackSessionThreadNotices, emergencyStopHolds);
+  createPushRequestsWith(db, slackSessionThreadNotices, sessionHeld);
 
 /** The push intents: an ended intent tells the thread. */
 export const createPostgresPushIntents = (db: Database) =>
-  createPushIntentsWith(db, slackSessionThreadNotices, emergencyStopHolds);
+  createPushIntentsWith(db, slackSessionThreadNotices, sessionHeld);
 
 export const createPostgresGitHubGateStore = (db: Database) =>
-  createGitHubGateStoreWith(db, emergencyStopHolds);
+  createGitHubGateStoreWith(db, sessionHeld);
 
 /** The exchange ledger, settling a call cut before its answer as the reconciler does. */
 export const createProviderExchangeLedger = (

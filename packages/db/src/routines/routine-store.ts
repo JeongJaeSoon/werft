@@ -61,6 +61,7 @@ import {
   lastTurnStatus,
   principalReceipt,
   routineTurnStatuses,
+  sessionCleanedUp,
   sessionProviderTokens,
   turnAwaitsInput,
 } from "../sessions/index.ts";
@@ -721,7 +722,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   AND s.source_deleted_at IS NOT NULL) AS source_deleted,
               EXISTS (SELECT 1 FROM ${sessions}
                 WHERE ${sessions.id} = u.session_id
-                  AND ${sessionVisibleTo(db, page.viewer)}) AS session_visible,
+                  AND ${sessionVisibleTo(db, page.viewer)}
+                  AND NOT ${sessionCleanedUp(sessions.id)}) AS session_visible,
               CASE WHEN u.state = 'open'
                 THEN ${sessionProviderTokens(sql`u.session_id`)}
               END AS session_tokens_now,

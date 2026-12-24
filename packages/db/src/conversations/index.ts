@@ -96,6 +96,14 @@ export {
   followUpSourceOfTurn,
 } from "./follow-up-wake.ts";
 export { createPostgresFollowUpStore } from "./follow-ups.ts";
+export {
+  hiddenExchanges,
+  judgmentHidden,
+  lockedThreadHiding,
+  lockedTopicHidden,
+  threadHidden,
+  threadHidingOf,
+} from "./hidden-conversations.ts";
 export { linkInputAlias, linkIntroductionThread } from "./input-aliases.ts";
 export { inputTexts } from "./input-texts.ts";
 export { batchWaitingUntil } from "./judgment-batches.ts";

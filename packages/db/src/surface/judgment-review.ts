@@ -12,9 +12,9 @@ import type {
   StoredTaskProposal,
   TaskProposalTallyRow,
 } from "@werft-ai/platform";
-import { and, desc, eq, gt, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, ne, not, sql } from "drizzle-orm";
 import { channelKindOf, conversationsSeenBy } from "../access-control/index.ts";
-import { turnProposal } from "../conversations/index.ts";
+import { judgmentHidden, turnProposal } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -66,6 +66,7 @@ export function createPostgresJudgmentReviewStore(
       isNotNull(conversationJudgments.outcome),
       ne(conversationJudgments.outcome, "voided"),
       gt(conversationJudgments.judgedAt, input.since),
+      not(judgmentHidden("conversation_judgments")),
     );
 
   return {
@@ -251,6 +252,7 @@ export function createPostgresJudgmentReviewStore(
             AND j.agent_id = ${input.agentId}::uuid
             AND j.conversation_id IN ${conversationsSeenBy(input)}
             AND j.outcome = 'judged'
+            AND NOT ${judgmentHidden("j")}
             AND j.judged_at > ${input.since.toISOString()}::timestamptz
             AND j.judged_at <= ${input.settledBefore.toISOString()}::timestamptz
             AND (j.decision = 'quiet' OR (j.target_ts IS NOT NULL

@@ -35,6 +35,7 @@ import type { Database } from "../queries.ts";
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { topicHidden, topicIdHidden } from "./hidden-conversations.ts";
 import {
   lookAroundPlace,
   lookAroundStartable,
@@ -246,6 +247,7 @@ const listable = (
       : sql`p.state = 'open'`
   }
   AND (p.source_kind = 'conversation' OR l.conversation_id IS NOT NULL)
+  AND NOT ${topicIdHidden(sql`p.topic_id`)}
   AND ${insideAgent(db, workspaceId, userId, sql`p.agent_id`)}`;
 
 // One of `placedProposals` as `viewer` may see it: its conversation theirs to
@@ -534,7 +536,8 @@ export function createPostgresTaskProposalStore(
               AND sb.external_surface_id = tp.slack_channel_id
             ORDER BY sb.created_at DESC LIMIT 1) b ON true
           WHERE p.id = ${input.proposalId}::uuid
-            AND p.agent_id = ${input.agentId}::uuid`),
+            AND p.agent_id = ${input.agentId}::uuid
+            AND NOT ${topicHidden("tp")}`),
       );
       if (row === undefined) return lookAroundStartable(db, input);
       if (

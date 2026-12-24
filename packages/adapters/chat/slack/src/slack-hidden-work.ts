@@ -29,6 +29,14 @@ export function hiddenWorkNotice(
   };
 }
 
+/**
+ * The once-key of the line a thread an admin hid is told: once a hiding, by
+ * whichever of its agents hears a post first. The outbox lets a row of this
+ * key alone go to a hidden thread (packages/db hidden-threads.ts).
+ */
+export const adminHiddenLineKey = (hiddenId: string): string =>
+  `hidden_thread:${hiddenId}`;
+
 /** The earliest of a post's ts and those of the posts it goes with. */
 export function earliestTs(ts: string, others: readonly string[]): string {
   return others.reduce(

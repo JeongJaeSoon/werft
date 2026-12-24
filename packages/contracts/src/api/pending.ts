@@ -66,11 +66,12 @@ const pendingRequestBase = {
       "agent_emergency_stopped",
       "workspace_emergency_stopped",
       "agent_deleted",
+      "conversation_hidden",
     ])
     .optional()
     .meta({
       description:
-        "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), or the agent's deletion (`agent_deleted`), cancelled the request, and it takes no answer again, turned on again or not.",
+        "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`), the agent's deletion (`agent_deleted`), or an admin hiding its conversation (`conversation_hidden`) cancelled the request, and it takes no answer again, whatever is undone later.",
     }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;

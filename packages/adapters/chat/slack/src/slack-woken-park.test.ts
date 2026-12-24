@@ -168,6 +168,7 @@ async function mention(
     boundReplies: {
       stoppedWork: async () => parked,
       hiddenWork: async () => null,
+      hiddenByAdmin: async () => null,
       heldSince: async () => null,
       holdFrom: async () => undefined,
       deletedPosts: async () => [],

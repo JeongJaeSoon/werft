@@ -28,6 +28,7 @@ import {
   slackDmTurnedOff,
 } from "../surface/index.ts";
 import { insertWebInputTurn, webInputBodyHash } from "./conversation-turns.ts";
+import { topicHidden, topicHiddenNow } from "./hidden-conversations.ts";
 import { inputTexts } from "./input-texts.ts";
 import { noteProposalReply } from "./task-proposals.ts";
 
@@ -148,6 +149,7 @@ export async function unmirroredWebInputs(
           AND la.external_tenant = p.team_id AND la.status = 'active'
         WHERE i.slack_mirror = 'pending' AND i.slack_ts IS NULL
           AND i.requester_kind = 'user'
+          AND NOT ${topicHidden("tp")}
           AND NOT EXISTS (
             SELECT 1 FROM slack_outbox so
             WHERE so.dedupe_key = 'input_mirror:' || i.id::text)
@@ -466,7 +468,9 @@ export function createPostgresConversationInputStore(
               AND agent_id = ${agentId}::uuid
             FOR UPDATE`),
         );
-        if (topic === undefined) return { outcome: "topic_not_found" };
+        if (topic === undefined || (await topicHiddenNow(tx, topic.id))) {
+          return { outcome: "topic_not_found" };
+        }
         topicId = topic.id;
       }
       // The text goes to the input's turn row, which the input row points at;

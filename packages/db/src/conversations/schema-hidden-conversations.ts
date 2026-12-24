@@ -1,0 +1,152 @@
+import {
+  CONVERSATION_DELETE_REASON_VALUES,
+  CONVERSATION_HIDE_REASON_VALUES,
+  CONVERSATION_HIDE_REQUEST_STATE_VALUES,
+  type ConversationDeleteReason,
+  type ConversationHideReason,
+  type ConversationHideRequestState,
+  type ConversationTopicId,
+  HIDDEN_CONVERSATION_REASON_VALUES,
+  HIDDEN_CONVERSATION_STATE_VALUES,
+  type HiddenConversationReason,
+  type HiddenConversationState,
+  type SessionId,
+} from "@werft-ai/contracts";
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  check,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { sqlList } from "../schema-shared.ts";
+
+/**
+ * A conversation an admin hid: one Slack thread or DM topic with the sessions
+ * opened from it, or one session no thread holds. The row is the hiding:
+ * bringing the conversation back deletes it, and a deletion carried out keeps
+ * it, so what is written in the thread later stays out as well. No words of
+ * the conversation, and no foreign keys: it outlives what it names.
+ *
+ * A Slack thread is named by its place, so every agent's topic in it is
+ * hidden, one made later too. topic_id is the topic it was hidden from, and
+ * the only name of a topic kept on the web alone. session_id is the session
+ * that stands for it.
+ */
+export const hiddenConversations = pgTable(
+  "hidden_conversations",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    sessionId: uuid("session_id").$type<SessionId>(),
+    topicId: uuid("topic_id").$type<ConversationTopicId>(),
+    slackTeamId: text("slack_team_id"),
+    slackChannelId: text("slack_channel_id"),
+    slackThreadTs: text("slack_thread_ts"),
+    state: text().$type<HiddenConversationState>().notNull(),
+    reason: text().$type<HiddenConversationReason>().notNull(),
+    /** Null once hidden again after a restore, whose record names no one. */
+    hiddenByUserId: uuid("hidden_by_user_id"),
+    hiddenAt: timestamp("hidden_at", { withTimezone: true }).notNull(),
+    /** Whether who hid it could see it: if not, the primary owner restores it. */
+    hiderSaw: boolean("hider_saw").notNull(),
+    deleteReason: text("delete_reason").$type<ConversationDeleteReason>(),
+    deleteByUserId: uuid("delete_by_user_id"),
+    deleteAfter: timestamp("delete_after", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("hidden_conversations_thread_uniq")
+      .on(
+        table.workspaceId,
+        table.slackTeamId,
+        table.slackChannelId,
+        table.slackThreadTs,
+      )
+      .where(sql`${table.slackThreadTs} IS NOT NULL`),
+    uniqueIndex("hidden_conversations_topic_uniq")
+      .on(table.topicId)
+      .where(sql`${table.topicId} IS NOT NULL`),
+    // For the sessions no thread or topic names.
+    uniqueIndex("hidden_conversations_session_uniq")
+      .on(table.sessionId)
+      .where(sql`${table.topicId} IS NULL AND ${table.slackThreadTs} IS NULL`),
+    index("hidden_conversations_workspace_idx").on(
+      table.workspaceId,
+      table.hiddenAt,
+      table.id,
+    ),
+    // The deletions whose days may have run out, and those cut short.
+    index("hidden_conversations_delete_after_idx")
+      .on(table.deleteAfter)
+      .where(sql`${table.state} IN ('delete_scheduled', 'deleting')`),
+    check(
+      "hidden_conversations_value_check",
+      sql`${table.state} IN (${sql.raw(sqlList(HIDDEN_CONVERSATION_STATE_VALUES))})
+        AND ${table.reason} IN (${sql.raw(sqlList(HIDDEN_CONVERSATION_REASON_VALUES))})
+        AND (${table.deleteReason} IS NULL
+          OR ${table.deleteReason} IN (${sql.raw(sqlList(CONVERSATION_DELETE_REASON_VALUES))}))`,
+    ),
+    check(
+      "hidden_conversations_names_check",
+      sql`num_nonnulls(${table.sessionId}, ${table.topicId}) > 0
+        AND num_nonnulls(${table.slackTeamId}, ${table.slackChannelId}, ${table.slackThreadTs}) IN (0, 3)`,
+    ),
+    check(
+      "hidden_conversations_state_check",
+      sql`num_nonnulls(${table.deleteReason}, ${table.deleteAfter})
+          = CASE WHEN ${table.state} = 'hidden' THEN 0 ELSE 2 END
+        AND (${table.state} <> 'hidden' OR ${table.deleteByUserId} IS NULL)
+        AND (${table.state} = 'deleted') = (${table.deletedAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * A person's request to have a conversation of theirs hidden. Ids, times and
+ * the reason they chose alone; the row stays as what became of it.
+ */
+export const conversationHideRequests = pgTable(
+  "conversation_hide_requests",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    sessionId: uuid("session_id").$type<SessionId>(),
+    topicId: uuid("topic_id").$type<ConversationTopicId>(),
+    state: text().$type<ConversationHideRequestState>().notNull(),
+    /** Null when they chose none. */
+    reason: text().$type<ConversationHideReason>(),
+    requestedByUserId: uuid("requested_by_user_id").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    /** Null when hidden again after a restore, as `hiddenByUserId` is. */
+    settledByUserId: uuid("settled_by_user_id"),
+  },
+  (table) => [
+    // One request waits for a conversation at a time.
+    uniqueIndex("conversation_hide_requests_topic_uniq")
+      .on(table.topicId)
+      .where(sql`${table.topicId} IS NOT NULL AND ${table.state} = 'waiting'`),
+    uniqueIndex("conversation_hide_requests_session_uniq")
+      .on(table.sessionId)
+      .where(
+        sql`${table.sessionId} IS NOT NULL AND ${table.state} = 'waiting'`,
+      ),
+    index("conversation_hide_requests_waiting_idx")
+      .on(table.workspaceId, table.requestedAt, table.id)
+      .where(sql`${table.state} = 'waiting'`),
+    check(
+      "conversation_hide_requests_value_check",
+      sql`${table.state} IN (${sql.raw(sqlList(CONVERSATION_HIDE_REQUEST_STATE_VALUES))})
+        AND (${table.reason} IS NULL
+          OR ${table.reason} IN (${sql.raw(sqlList(CONVERSATION_HIDE_REASON_VALUES))}))
+        AND num_nonnulls(${table.sessionId}, ${table.topicId}) > 0
+        AND (${table.state} = 'waiting') = (${table.settledAt} IS NULL)
+        AND (${table.settledAt} IS NOT NULL OR ${table.settledByUserId} IS NULL)`,
+    ),
+  ],
+);

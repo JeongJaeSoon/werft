@@ -13,6 +13,7 @@ import {
   conversationVisibleTo,
   sessionVisibleTo,
 } from "../access-control/index.ts";
+import { hiddenExchanges } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, modelCalls, sessions } from "../schema.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
@@ -222,7 +223,7 @@ const planned = <T>(db: Database, statement: SQL, shared = true) =>
  */
 async function seenOnly(
   db: Database,
-  { viewer }: ModelCallReader,
+  { viewer, workspaceId }: ModelCallReader,
   read: SQL,
   { calls = sql`${modelCalls} c`, shared = true } = {},
 ): Promise<SQL> {
@@ -245,8 +246,13 @@ async function seenOnly(
       WHERE ${conversationVisibleTo(viewer, sql`place`)}`,
     shared,
   );
+  // A conversation is hidden a thread at a time, so its calls are told apart.
+  const hidden = rowsOf<{ exchange_id: string }>(
+    await db.execute(hiddenExchanges(workspaceId)),
+  ).map((row) => row.exchange_id);
   return sql`${read} AND COALESCE(c.session_id, c.conversation_id)
-    = ANY(${listed(places.map(({ place }) => place))})`;
+    = ANY(${listed(places.map(({ place }) => place))})
+    AND c.exchange_id <> ALL(${sql.param(hidden)}::text[])`;
 }
 
 // To ten milliseconds, so that a period's calls share few enough waits to be

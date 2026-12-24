@@ -205,6 +205,7 @@ export const sessionsKo = {
   "session.pending.closedWorkspaceEmergencyStop":
     "워크스페이스가 긴급 정지되어 취소됨",
   "session.pending.closedAgentDeleted": "에이전트가 삭제되어 취소됨",
+  "session.pending.closedConversationHidden": "어드민이 대화를 숨겨 취소됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -480,6 +481,8 @@ export const sessionsKo = {
   "session.event.heavyTokenUsePaused":
     "토큰을 많이 써서 일시 정지했습니다. 계속하려면 메시지를 남겨 주세요.",
   "session.event.agentDeleted": "에이전트가 삭제되어 이 작업을 멈췄습니다.",
+  "session.event.conversationHidden":
+    "어드민이 이 대화를 숨겨 작업을 멈췄습니다. 글을 쓰면 이어집니다.",
   "session.event.permissionRevoked":
     "이 작업을 요청한 사람이나 API 키의 권한이 거둬져 멈췄습니다.",
   "session.event.noApproverChannel":
@@ -682,6 +685,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Cancelled because the workspace was emergency-stopped",
   "session.pending.closedAgentDeleted":
     "Cancelled because the agent was deleted",
+  "session.pending.closedConversationHidden":
+    "Cancelled because an admin hid the conversation",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -966,6 +971,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Paused because this work has used a lot of tokens. Send a message to keep going.",
   "session.event.agentDeleted":
     "This work stopped because the agent was deleted.",
+  "session.event.conversationHidden":
+    "This work stopped because an admin hid the conversation. Write a message to go on.",
   "session.event.permissionRevoked":
     "This work stopped because the person or API key that asked for it lost permission.",
   "session.event.noApproverChannel":
@@ -1162,6 +1169,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.closedWorkspaceEmergencyStop":
     "ワークスペースが緊急停止されたため取り消し",
   "session.pending.closedAgentDeleted": "エージェントが削除されたため取り消し",
+  "session.pending.closedConversationHidden":
+    "管理者が会話を非表示にしたため取り消し",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
@@ -1439,6 +1448,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。",
   "session.event.agentDeleted":
     "エージェントが削除されたため、この作業を停止しました。",
+  "session.event.conversationHidden":
+    "管理者がこの会話を非表示にしたため、作業を停止しました。メッセージを書くと続きます。",
   "session.event.permissionRevoked":
     "この作業を依頼した人またはAPIキーの権限が取り消されたため、停止しました。",
   "session.event.noApproverChannel":

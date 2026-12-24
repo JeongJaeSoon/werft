@@ -230,10 +230,13 @@ export interface ConversationReadToolStore {
    * before it is handed on; false when the turn is no longer running.
    */
   markInternalRead(turnId: ConversationTurnId): Promise<boolean>;
-  /** The places among `places` Slack or an admin deleted. */
-  deletedAmong(
+  /**
+   * The places among `places` no agent reads any more: Slack or an admin
+   * deleted the post, or an admin hid the thread it is in.
+   */
+  withheldAmong(
     workspaceId: string,
-    places: readonly SourcePlace[],
+    places: readonly PostPlace[],
   ): Promise<SourcePlace[]>;
   /**
    * The conversation's ended turns, newest first, or with `topicOnly` those of
@@ -304,8 +307,13 @@ export interface ConversationReadToolStore {
 }
 
 /** One message of a thread, its author judged where it may be heard. */
+/** Where a post is, with the thread it is in when that is known. */
+export type PostPlace = SourcePlace & { threadTs?: string | undefined };
+
 export type ConversationThreadMessage = {
   ts: string;
+  /** Its thread's ts, where Slack said it. */
+  threadTs?: string | undefined;
   author:
     | { kind: "person"; slackUserId: string }
     /** Its Slack bot id and its own user, as far as Slack gave them. */

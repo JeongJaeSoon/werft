@@ -263,6 +263,10 @@ export async function heardPosts(
   for (const post of posts) {
     if (post.subtype !== undefined && NOT_WRITTEN.has(post.subtype)) continue;
     const text = unescapeSlackText(post.text);
+    const at = {
+      ts: post.ts,
+      ...(post.threadTs === undefined ? {} : { threadTs: post.threadTs }),
+    };
     const byApp = post.botId !== undefined || post.subtype === "bot_message";
     const botUser =
       post.botId === undefined || post.user === undefined
@@ -270,7 +274,7 @@ export async function heardPosts(
         : await ask.botUserOf(post.botId);
     if (byApp && (post.user === undefined || post.user === botUser)) {
       messages.push({
-        ts: post.ts,
+        ...at,
         author: {
           kind: "bot",
           botId: post.botId ?? null,
@@ -290,7 +294,7 @@ export async function heardPosts(
       continue;
     }
     messages.push({
-      ts: post.ts,
+      ...at,
       author: { kind: "person", slackUserId: post.user },
       text,
     });

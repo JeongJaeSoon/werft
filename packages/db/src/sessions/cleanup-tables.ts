@@ -32,6 +32,8 @@ export const SESSION_TABLES_ON_PURGE = {
   checkpoints: "purge",
   control_intents: "purge",
   conversation_engagements: "keep",
+  // Who asked to have it hidden and what became of it: ids and times.
+  conversation_hide_requests: "keep",
   // Kept because conversation_judgments points at it; the copy of a turn's
   // text an old web input holds is emptied.
   conversation_inputs: "keep",
@@ -47,6 +49,9 @@ export const SESSION_TABLES_ON_PURGE = {
   events: "purge",
   executions: "purge",
   github_workflow_dispatches: "keep",
+  // That it is hidden stays true of what the purge leaves.
+  hidden_conversations: "keep",
+  hidden_sessions: "keep",
   // What set the agent moving, with no text; its turn is kept too.
   inbound_events: "keep",
   // Operator notice: its session ids are a JSON array, not a key.

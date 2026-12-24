@@ -27,7 +27,11 @@ import {
   receipts,
   sessions,
 } from "../schema.ts";
-import { insertPrincipalReceipt, receiptFromRow } from "../sessions/index.ts";
+import {
+  insertPrincipalReceipt,
+  receiptFromRow,
+  sessionCleanedUp,
+} from "../sessions/index.ts";
 import { TxSignal } from "../tx-abort.ts";
 import {
   createPostgresCatalogRepositoryStore,
@@ -590,7 +594,7 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
       // take a place among the latest.
       const visibleSession = and(
         inArray(receipts.operation, [...SESSION_OPERATIONS]),
-        sql`EXISTS (SELECT 1 FROM ${sessions} JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId} WHERE ${sessions.id}::text = ${receipts.targetRef} ->> 'session_id' AND ${agentReleases.agentId} = ${id} AND ${sessionVisibleTo(db, viewer)})`,
+        sql`EXISTS (SELECT 1 FROM ${sessions} JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId} WHERE ${sessions.id}::text = ${receipts.targetRef} ->> 'session_id' AND ${agentReleases.agentId} = ${id} AND ${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`,
       );
       const rows = await db
         .select()

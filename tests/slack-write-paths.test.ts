@@ -59,6 +59,8 @@ test("each outbox row that names no session is one of these", () => {
     [`${slack}/slack-outbox.ts`]: 1,
     [`${slack}/slack-outbox-enqueue.ts`]: 2,
     [`${slack}/slack-publish-notice.ts`]: 2,
+    // Asks for a new thread, and says nothing of the hidden one.
+    [`${slack}/slack-session-handler.ts`]: 1,
     [`${slack}/slack-shared-work.ts`]: 1,
     [`${slack}/slack-thread-claim.ts`]: 1,
     [`${slack}/slack-thread-commands.ts`]: 1,

@@ -591,7 +591,7 @@ export interface SlackChannelHistoryApi {
 }
 
 /** A message `assistant.search.context` found, in a public channel. */
-export type SlackFoundMessage = SlackThreadMessage & {
+export type SlackFoundMessage = SlackChannelMessage & {
   teamId: string;
   channelId: string;
   channelName?: string;
@@ -962,12 +962,23 @@ const searchAnswer = z.object({
           author_user_id: slackId.optional(),
           is_author_bot: z.boolean().optional(),
           content: z.string().optional(),
+          permalink: z.string().max(2048).optional(),
         }),
       )
       .max(1000)
       .default([]),
   }),
 });
+
+/** The thread a found message is a reply in: its link alone says it. */
+function threadOfPermalink(permalink: string | undefined): {
+  threadTs?: string;
+} {
+  const threadTs = /[?&]thread_ts=([0-9]{1,20}\.[0-9]{1,20})(?:&|$)/.exec(
+    permalink ?? "",
+  )?.[1];
+  return threadTs === undefined ? {} : { threadTs };
+}
 
 const channelAboutAnswer = z.object({
   channel: z.object({
@@ -1072,6 +1083,7 @@ export function createSlackBotApi(
           ? {}
           : { user: found.author_user_id }),
         ...(found.is_author_bot ? { subtype: "bot_message" } : {}),
+        ...threadOfPermalink(found.permalink),
       }));
     },
 

@@ -36,6 +36,7 @@ import {
   sessionCleanedUp,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { topicHidden } from "./hidden-conversations.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
 import { answerChannelsRead } from "./turn-channel-reads.ts";
@@ -305,6 +306,14 @@ type TopicHead = {
 const microsOf = (at: SQL) =>
   sql`floor(extract(epoch FROM ${at}) * 1000000)::bigint`;
 
+// The conversation's topics `tp`, but not one an admin hid.
+const shownTopic = (input: {
+  workspaceId: string;
+  conversationId: ConversationId;
+}) => sql`tp.workspace_id = ${input.workspaceId}::uuid
+  AND tp.conversation_id = ${input.conversationId}::uuid
+  AND NOT ${topicHidden("tp")}`;
+
 /** Those of `topicIds` that are the conversation's. */
 async function topicHeads(
   db: Database,
@@ -327,8 +336,7 @@ async function topicHeads(
       FROM conversation_topics tp
       ${OWN_TOPIC}
       WHERE tp.id = ANY(${`{${topicIds.join(",")}}`}::uuid[])
-        AND tp.workspace_id = ${input.workspaceId}::uuid
-        AND tp.conversation_id = ${input.conversationId}::uuid`),
+        AND ${shownTopic(input)}`),
   );
 }
 
@@ -608,8 +616,7 @@ export function createPostgresDirectMessageReadStore(
               WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
               ORDER BY ct.created_at DESC, ct.id DESC LIMIT 1
             ) lt ON true
-            WHERE tp.workspace_id = ${input.workspaceId}::uuid
-              AND tp.conversation_id = ${input.conversationId}::uuid
+            WHERE ${shownTopic(input)}
               ${
                 cursor === null
                   ? sql``
@@ -691,8 +698,7 @@ export function createPostgresDirectMessageReadStore(
         await db.execute(sql`
           WITH own_topics AS (
             SELECT tp.* FROM conversation_topics tp
-            WHERE tp.workspace_id = ${input.workspaceId}::uuid
-              AND tp.conversation_id = ${input.conversationId}::uuid
+            WHERE ${shownTopic(input)}
           ), placed AS (
             SELECT i.topic_id, i.id AS key, ${microsOf(sql`i.received_at`)} AS us
             FROM own_topics tp

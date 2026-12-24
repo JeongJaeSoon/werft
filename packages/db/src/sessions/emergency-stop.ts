@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import {
@@ -8,6 +9,7 @@ import {
   publicStatus,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
   REQUEST_CANCELLED_BY_AGENT_STOP,
+  REQUEST_CANCELLED_BY_HIDING,
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   type RequestStopReason,
   receiptActorOf,
@@ -54,11 +56,15 @@ import { settleTurnInterrupts } from "./turn-interrupts.ts";
 export const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
 
 /**
- * What stops the sessions: an emergency stop someone may end, or the deletion
- * of their agent, which no one ends. A deletion pauses for no reason of the
- * platform's, since a pause reason names what a resume waits for.
+ * What stops the sessions: an emergency stop someone may end, the deletion
+ * of their agent, which no one ends, or an admin hiding their conversation.
+ * The last two pause for no reason of the platform's, since a pause reason
+ * names what a resume waits for.
  */
-type StopCause = typeof EMERGENCY_STOPPED | typeof TURN_AGENT_DELETED_REASON;
+type StopCause =
+  | typeof EMERGENCY_STOPPED
+  | typeof TURN_AGENT_DELETED_REASON
+  | typeof TURN_CONVERSATION_HIDDEN_REASON;
 const CAUSES = {
   [EMERGENCY_STOPPED]: {
     by: "emergency stop",
@@ -69,6 +75,11 @@ const CAUSES = {
     by: "agent deletion",
     pauseReason: null,
     cut: "cut off by the deletion of its agent",
+  },
+  [TURN_CONVERSATION_HIDDEN_REASON]: {
+    by: "hiding of its conversation",
+    pauseReason: null,
+    cut: "cut off by an admin hiding its conversation",
   },
 } as const;
 type StopInput = { now: Date; attempt: number; cause?: StopCause };
@@ -139,19 +150,21 @@ export async function stopSessionsWork(
 /**
  * A session that joins the channel while its agent is stopped there (made
  * as the stop ran, linked after it) is stopped as it joins, as the stop
- * would have. The caller holds the channel's lock, as the stop does.
+ * would have. The caller holds the channel's lock, as the stop does. The
+ * same, for `cause`, of one that joins a thread an admin hid.
  * Refused without the surface's part, before any statement.
  */
 export async function stopJoiningSession(
   tx: Database,
   sessionId: string,
   participation: SessionStopParticipation,
+  cause?: StopCause,
 ): Promise<void> {
   refuseWithoutSurface(participation);
   await stopSession(
     tx,
     sessionId,
-    { now: await dbNow(tx), attempt: 0 },
+    { now: await dbNow(tx), attempt: 0, ...(cause ? { cause } : {}) },
     participation,
   );
 }
@@ -178,6 +191,7 @@ const REQUEST_STOPPED_BY: Record<RequestStopReason, string> = {
   [REQUEST_CANCELLED_BY_AGENT_STOP]: "an emergency stop of its agent",
   [REQUEST_CANCELLED_BY_WORKSPACE_STOP]: "an emergency stop of its workspace",
   [REQUEST_CANCELLED_BY_AGENT_DELETION]: "the deletion of its agent",
+  [REQUEST_CANCELLED_BY_HIDING]: "an admin hiding its conversation",
 };
 const cancelledByStop = (reason: RequestStopReason) => ({
   code: "REQUEST_STALE",
@@ -350,7 +364,11 @@ async function stopSession(
   // and what waited for its resume never runs.
   if (from === "paused") {
     await stopExecution(tx, session, { now, by });
-    if (session.pauseReason !== pauseReason) {
+    // An emergency stop's pause outlasts a hiding, which may be undone first.
+    const keeps =
+      cause === TURN_CONVERSATION_HIDDEN_REASON &&
+      session.pauseReason === EMERGENCY_STOPPED;
+    if (session.pauseReason !== pauseReason && !keeps) {
       await tx
         .update(sessions)
         .set({

@@ -52,6 +52,13 @@ export const TURN_EMERGENCY_STOPPED_REASON = "emergency_stopped";
 export const TURN_AGENT_DELETED_REASON = "agent_deleted";
 
 /**
+ * The terminal reason of a turn, running or still queued, that ended as an
+ * admin hid its conversation. Brought back, nothing starts by itself: the
+ * session goes on from its last checkpoint with the next message.
+ */
+export const TURN_CONVERSATION_HIDDEN_REASON = "conversation_hidden";
+
+/**
  * The terminal reason of a turn, running or still queued, that whoever asked
  * for it could not ask for now: their permission, key or link was taken back.
  */

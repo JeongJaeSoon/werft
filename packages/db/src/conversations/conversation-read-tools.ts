@@ -50,6 +50,7 @@ import {
   lockedDeletedSource,
   servedTitle,
 } from "./deleted-sources.ts";
+import { inHiddenThreads, topicIdHidden } from "./hidden-conversations.ts";
 import {
   ANSWER_DELETED,
   answersForLaterTurns,
@@ -448,8 +449,9 @@ export function createPostgresConversationReadToolStore(
       return marked.length > 0;
     },
 
-    async deletedAmong(workspaceId, places) {
+    async withheldAmong(workspaceId, places) {
       if (places.length === 0) return [];
+      const hidden = await inHiddenThreads(db, workspaceId, places);
       // No mark lock: a read that misses a delete under way withholds the
       // message on the next one, and the turn's sources hold it from now.
       const rows = rowsOf<{ team_id: string; channel_id: string; ts: string }>(
@@ -464,13 +466,20 @@ export function createPostgresConversationReadToolStore(
               sql`, `,
             )})`),
       );
-      return rows.map(
-        (row): SourcePlace => ({
-          teamId: row.team_id,
-          channelId: row.channel_id,
-          ts: row.ts,
-        }),
-      );
+      return [
+        ...hidden.map(({ teamId, channelId, ts }) => ({
+          teamId,
+          channelId,
+          ts,
+        })),
+        ...rows.map(
+          (row): SourcePlace => ({
+            teamId: row.team_id,
+            channelId: row.channel_id,
+            ts: row.ts,
+          }),
+        ),
+      ];
     },
 
     endedTurns({ turn, topicOnly, limit }) {
@@ -499,6 +508,7 @@ export function createPostgresConversationReadToolStore(
               AND NOT EXISTS (SELECT 1 FROM look_around_channels lc
                 WHERE lc.turn_id = ct.id)
               ${topicOnly ? sql`AND ct.topic_id = ${turn.topicId}::uuid` : sql``}
+              AND NOT ${topicIdHidden(sql`ct.topic_id`)}
               -- Past its list, a deleted source would not be seen.
               AND NOT COALESCE(ct.sources ? 'overflow', false)
               AND ${directSourceDeletedAt(allSources("ct.sources"), sql`ct.workspace_id`)} IS NULL

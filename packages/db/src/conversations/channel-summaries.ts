@@ -21,6 +21,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
+import { summaryLineHidden } from "./hidden-conversations.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
 const placeKey = (place: ChannelSummaryPlace) =>
@@ -152,11 +153,11 @@ async function copySources(
 ): Promise<void> {
   await tx.execute(sql`
     INSERT INTO channel_summary_line_sources (
-      line_id, input_id, workspace_id, team_id, channel_id, ts,
+      line_id, input_id, workspace_id, team_id, channel_id, ts, thread_ts,
       speaker_kind, speaker_id, edited_at
     )
     SELECT DISTINCT ON (input_id) ${lineId}::uuid, input_id, workspace_id,
-      team_id, channel_id, ts, speaker_kind, speaker_id, edited_at
+      team_id, channel_id, ts, thread_ts, speaker_kind, speaker_id, edited_at
     FROM channel_summary_line_sources
     WHERE line_id IN (${uuids(from)})
     -- Of two reads of one message, the older text's: an edit removes it.
@@ -238,6 +239,7 @@ export async function deleteChannelSummary(
 type ResolvedSource = {
   inputId: ConversationInputId;
   ts: string;
+  threadTs: string | null;
   speakerKind: string;
   speakerId: string;
   editedAt: Date | null;
@@ -322,11 +324,14 @@ async function resolveSources(
   const inputs = rowsOf<{
     id: ConversationInputId;
     slack_ts: string;
+    thread_ts: string | null;
     requester_kind: string;
     requester_id: string;
   }>(
     await tx.execute(sql`
-      SELECT id, slack_ts, requester_kind, requester_id
+      SELECT id, slack_ts, requester_kind, requester_id,
+        (SELECT tp.slack_thread_ts FROM conversation_topics tp
+          WHERE tp.id = topic_id) AS thread_ts
       FROM conversation_inputs
       WHERE workspace_id = ${place.workspaceId}::uuid
         AND agent_id = ${agentId}::uuid
@@ -338,12 +343,14 @@ async function resolveSources(
   const summed = rowsOf<{
     input_id: ConversationInputId;
     ts: string;
+    thread_ts: string | null;
     speaker_kind: string;
     speaker_id: string;
     edited_at: Date | string | null;
   }>(
     await tx.execute(sql`
-      SELECT DISTINCT ON (ts) input_id, ts, speaker_kind, speaker_id, edited_at
+      SELECT DISTINCT ON (ts) input_id, ts, thread_ts, speaker_kind,
+        speaker_id, edited_at
       FROM channel_summary_line_sources
       WHERE (workspace_id, team_id, channel_id) = ${placeKey(place)}
         AND (${either("input_id", "ts")})
@@ -361,6 +368,7 @@ async function resolveSources(
         return {
           inputId: input.id,
           ts: input.slack_ts,
+          threadTs: input.thread_ts,
           speakerKind: input.requester_kind,
           speakerId: input.requester_id,
           editedAt: key.editedAt ?? null,
@@ -374,6 +382,7 @@ async function resolveSources(
         return {
           inputId: key.inputId ?? messageKeyId(place, key.place.ts),
           ts: key.place.ts,
+          threadTs: null,
           speakerKind: UNKNOWN_SPEAKER.kind,
           speakerId: UNKNOWN_SPEAKER.id,
           editedAt: key.editedAt ?? null,
@@ -382,6 +391,7 @@ async function resolveSources(
       return {
         inputId: source.input_id,
         ts: source.ts,
+        threadTs: source.thread_ts,
         speakerKind: source.speaker_kind,
         speakerId: source.speaker_id,
         editedAt:
@@ -533,11 +543,11 @@ export async function appendChannelSummaryLines(
     for (const source of line.sources) {
       await tx.execute(sql`
         INSERT INTO channel_summary_line_sources (
-          line_id, input_id, workspace_id, team_id, channel_id, ts,
+          line_id, input_id, workspace_id, team_id, channel_id, ts, thread_ts,
           speaker_kind, speaker_id, edited_at
         ) VALUES (
           ${id}::uuid, ${source.inputId}::uuid, ${place.workspaceId}::uuid,
-          ${place.teamId}, ${place.channelId}, ${source.ts},
+          ${place.teamId}, ${place.channelId}, ${source.ts}, ${source.threadTs},
           ${source.speakerKind}, ${source.speakerId},
           ${source.editedAt === null ? null : source.editedAt.toISOString()}::timestamptz
         )
@@ -565,7 +575,8 @@ export type ChannelSummaryHistoryPrune = {
  * Replaces current lines of the channel's summary with one line whose sources
  * are all of theirs, as one version, if it is at `expectedVersion`, in the
  * caller's transaction. A line no longer current (folded, reverted, or removed
- * for a deleted or edited source) is `line_not_found`.
+ * for a deleted or edited source), or from a hidden thread, is
+ * `line_not_found`.
  */
 export async function foldChannelSummaryLines(
   tx: Database,
@@ -611,6 +622,7 @@ export async function foldChannelSummaryLines(
       SELECT l.id FROM channel_summary_lines l
       WHERE (l.workspace_id, l.team_id, l.channel_id) = ${placeKey(place)}
         AND l.id IN (${uuids(lineIds)}) AND l.to_version IS NULL
+        AND NOT ${summaryLineHidden}
       ORDER BY l.written_at, l.ordinal`),
   );
   const missing = lineIds.find((id) => !live.some((row) => row.id === id));
@@ -868,6 +880,7 @@ export function createPostgresChannelSummaryStore(
                  (s.workspace_id, s.team_id, s.channel_id)
             AND l.from_version <= ${asOf}
             AND (l.to_version IS NULL OR l.to_version > ${asOf})
+            AND NOT ${summaryLineHidden}
           WHERE (s.workspace_id, s.team_id, s.channel_id) = ${placeKey(place)}
           ORDER BY l.written_at, l.ordinal`),
       );

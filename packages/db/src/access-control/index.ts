@@ -105,6 +105,7 @@ export {
   sessionCostSeenBy,
   sessionCostsSeen,
   sessionRelationIs,
+  sessionShownTo,
   sessionStarter,
   sessionVisibilityBranches,
   sessionVisibleTo,

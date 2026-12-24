@@ -851,6 +851,7 @@ const CLOSED_BY = {
   agent_emergency_stopped: "session.pending.closedEmergencyStop",
   workspace_emergency_stopped: "session.pending.closedWorkspaceEmergencyStop",
   agent_deleted: "session.pending.closedAgentDeleted",
+  conversation_hidden: "session.pending.closedConversationHidden",
 } as const satisfies Record<
   NonNullable<PendingRequest["closed_reason"]>,
   string

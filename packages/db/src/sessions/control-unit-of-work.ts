@@ -5,6 +5,7 @@ import {
   KILL_RECEIPT_OPERATIONS,
   type TerminateReceiptResult,
   TURN_AGENT_DELETED_REASON,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_PERMISSION_REVOKED_REASON,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -163,13 +164,15 @@ type StopBy =
   | "execution revocation"
   | "source deletion"
   | "emergency stop"
-  | "agent deletion";
+  | "agent deletion"
+  | "hiding of its conversation";
 
 /** The reason a queued turn is cancelled with, where it is not `terminated`. */
 const CANCELLED_REASONS: Partial<
   Record<StopBy | "permission revocation", string>
 > = {
   "agent deletion": TURN_AGENT_DELETED_REASON,
+  "hiding of its conversation": TURN_CONVERSATION_HIDDEN_REASON,
   "permission revocation": TURN_PERMISSION_REVOKED_REASON,
 };
 

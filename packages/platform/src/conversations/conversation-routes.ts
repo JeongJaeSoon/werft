@@ -85,7 +85,7 @@ export interface ConversationRouteStore {
    * running beside this one, whatever has changed since.
    */
   handed(route: PendingConversationRoute): Promise<boolean>;
-  /** A message the turn read is marked deleted. */
+  /** A message the turn read is marked deleted, or an admin hid its thread. */
   sourceDeleted(route: PendingConversationRoute): Promise<boolean>;
   /** The request as the turn's runtime was given it; null once it is gone. */
   requestText(turnId: ConversationTurnId): Promise<string | null>;

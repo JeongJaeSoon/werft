@@ -9,6 +9,7 @@ import {
   type SlackNoticeVersionEntry,
   slackOutboxChannelRefused,
   slackOutboxDmThreadRefused,
+  TURN_CONVERSATION_HIDDEN_REASON,
   TURN_EMERGENCY_STOPPED_REASON,
   type UserLocale,
   withStoredNeutralFields,
@@ -165,6 +166,7 @@ import {
   toldPlaceOf,
 } from "./detached-threads.ts";
 import { ofDeletedAgentsTurn, stopCovers } from "./emergency-stop-hold.ts";
+import { postOfHidden } from "./hidden-threads.ts";
 import {
   AFTER_TURN_CLOSED_LINK_GRACE,
   closingReportMode,
@@ -2347,6 +2349,7 @@ export function createPostgresSlackOutboxStore(
             dedupeKey: t.dedupeKey,
             installationId: t.installationId,
             conversationTurnId: t.conversationTurnId,
+            hidden: sql<boolean>`${postOfHidden(outboxRow('"slack_outbox"'))}`,
           })
           .from(t)
           .where(
@@ -2360,6 +2363,25 @@ export function createPostgresSlackOutboxStore(
           )
           .for("update");
         if (row === undefined) return false;
+        // Hidden by an admin since it was written: it never goes out.
+        if (row.hidden) {
+          const [ended] = await tx
+            .update(t)
+            .set({
+              status: "failed",
+              errorCode: TURN_CONVERSATION_HIDDEN_REASON,
+              ...released,
+            })
+            .where(eq(t.id, fence.id))
+            .returning({ inputId: t.inputId });
+          if (ended?.inputId) {
+            await closeHeldOfFailedMirror(
+              tx,
+              ended.inputId as ConversationInputId,
+            );
+          }
+          return false;
+        }
         const muted = await beginMuted(tx, fence.id, row);
         if (muted === false) return false;
         // Read again under the message's lock, as a claim made beside

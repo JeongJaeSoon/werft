@@ -136,6 +136,16 @@ export interface BoundReplyStore {
     surfaceRef: string,
   ): Promise<HiddenWork | null>;
   /**
+   * What names the hiding, when an admin hid the thread or the work of its
+   * last link; null when neither is hidden. Nothing of a post there reaches
+   * the session or a conversation turn.
+   */
+  hiddenByAdmin(thread: {
+    installationId: string;
+    channelId: string;
+    threadTs: string;
+  }): Promise<string | null>;
+  /**
    * Marks the thread line of a stop (its outbox row, by `dedupeKey`) with
    * where the replies the stop leaves unheard begin (`ts`) and the session's
    * last turn then (`turns`), when the row has no mark, a mark of an earlier

@@ -21,13 +21,14 @@ import {
 } from "../cursors.ts";
 import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { auditSlackTextHidden, sessionCleanedUp } from "../sessions/index.ts";
+import { auditSlackTextHidden, sessionCleanupHid } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   cameInLate,
   mentionOf,
   retryLineWritten,
 } from "../surface/ports/mentions-waiting.ts";
+import { topicIdHidden } from "./hidden-conversations.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { turnProposal } from "./task-proposals.ts";
 import { turnChannelReads } from "./turn-channel-reads.ts";
@@ -58,7 +59,8 @@ export const listedTurns = (workspaceId: string) => sql`
 const agentTurns = (workspaceId: string, agentId: string) => sql`
   ${listedTurns(workspaceId)}
   AND ct.agent_id = ${agentId}::uuid
-  AND c.agent_id = ${agentId}::uuid`;
+  AND c.agent_id = ${agentId}::uuid
+  AND NOT ${topicIdHidden(sql`ct.topic_id`)}`;
 
 const olderThan = (cursor: string | undefined) => {
   if (cursor === undefined) return sql``;
@@ -306,7 +308,8 @@ export function createPostgresConversationTurnListStore(
           WHERE ct.id IN (${ids}) AND ct.task_effect = 'routed'
             AND ct.routed_session_id IS NOT NULL
         ) found
-        WHERE NOT ${sessionCleanedUp(sql`found.session_id`)}
+        -- The audit view alone reads this, one an admin hid as well.
+        WHERE NOT ${sessionCleanupHid(sql`found.session_id`)}
         ORDER BY found.turn_id, found.session_id`),
     );
     for (const row of rows) {
