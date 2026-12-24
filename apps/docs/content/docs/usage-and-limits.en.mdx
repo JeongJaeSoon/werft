@@ -110,13 +110,13 @@ When no response server has been there for over two minutes (a server that died 
 
 ### Running now
 
-**Usage > Running now** starts with the number of sessions in progress, waiting for an answer and idle. Admins see the whole installation. Other members see their own sessions. Only admins with whole-installation usage access see the cards below.
+**Usage > Running now** starts with the number of sessions in progress, waiting for an answer and idle. Admins see the whole installation. Other members see the sessions they can view. Only admins with whole-installation usage access see the cards below.
 
 | Card | What it shows |
 | --- | --- |
 | Execution seats | Seats in use out of all seats, and a chart of the seats in use and the sessions in line, recorded every minute. Pick 1 hour or 24 hours, or read the values with **Show as a table**. Minutes when the scheduler did not run are blank |
 | The line | Sessions in line now, the longest line, work that ended in the last hour, how long 95% of the work waited, and what the seat count comes from |
-| Sessions holding a seat now | Each session with its agent, who requested it, how long it has held the seat, and its status. Sessions you cannot view are not listed, and the card does not say whether any were left out |
+| Sessions holding a seat now | Each session with its agent, who requested it, how long it has held the seat, and its status. Sessions you cannot view are not listed. They still count in **Execution seats** and **Now, by agent**, so there can be fewer rows than those figures |
 | Storage | The size of the stored input and outputs |
 | Now, by agent | For each agent, the sessions in progress, waiting for an answer and idle, and the work in line. The line for a seat and the line for model calls are counted apart, each with its longest wait. Work started without an agent is one **No agent** row |
 

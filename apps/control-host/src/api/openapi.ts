@@ -13746,7 +13746,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "The sessions that cost the most in a period",
     description:
-      "Lists the sessions created in `[since, until)` that cost the most, largest `cost_usd` first. The scopes, period, `team_id` and `agent_id` work as in `GET /v1/usage/breakdown`, and the period spans at most 366 days. `limit` is how many sessions to list at most: 10 by default, up to 50. There is no next page.\n\nA session is listed only when the caller may both open it and read what it cost, which goes for the workspace's admins too. The response never says whether other sessions were left out, so its costs may add up to less than the period's total. A session with no recorded cost is not listed.\n\n`cost_usd`, `token_count` and `run_seconds` cover the whole life of the session, even past `until`. `cost_complete` is false while a turn has no reported cost, or when a call used a model with no price: the session then cost more than `cost_usd`. `title` is null for a session without a title or whose title is withheld, `agent` for a session of no agent, and `created_by` when no person started it, as with a routine. It changes nothing.",
+      "Lists the sessions created in `[since, until)` that cost the most, largest `cost_usd` first. The scopes, period, `team_id` and `agent_id` work as in `GET /v1/usage/breakdown`, and the period spans at most 366 days. `limit` is how many sessions to list at most: 10 by default, up to 50. There is no next page.\n\nA session is listed only when the caller may both open it and read what it cost, which goes for the workspace's admins too. The others are left out of the list but still count in the period's total, so its costs may add up to less than that. A session with no recorded cost is not listed.\n\n`cost_usd`, `token_count` and `run_seconds` cover the whole life of the session, even past `until`. `cost_complete` is false while a turn has no reported cost, or when a call used a model with no price: the session then cost more than `cost_usd`. `title` is null for a session without a title or whose title is withheld, `agent` for a session of no agent or, with `agent_hidden` true as in `GET /v1/sessions`, of an agent the caller is not told of, and `created_by` when no person started it, as with a routine. It changes nothing.",
     scope: "read",
     auth: "session",
     query: "UsageSessionsQuery",
@@ -13768,6 +13768,7 @@ export const API_ROUTE_DECLARATIONS = [
               id: "019a0000-0000-7000-8000-0000000000a1",
               name: "Reviewer",
             },
+            agent_hidden: false,
             created_by: null,
             created_at: "2026-10-04T09:14:03.120Z",
             cost_usd: "14.820000",

@@ -90,9 +90,10 @@ export function NowFigures({
     counts.data && !counts.isError
       ? viewerSessionCounts(counts.data.counts)
       : undefined;
-  // Every owner's sessions for the installation's operator; anyone else their
-  // own. An older server sends the operator none, and theirs are said to be
-  // theirs. While that read is out or failed, their own would pass for all.
+  // Every owner's sessions for the installation's operator; for anyone else
+  // the ones they may view. An older server sends the operator none, and the
+  // figures are then said to be of what they may view. While that read is out
+  // or failed, those would pass for all.
   const all = limits.isError ? undefined : limits.data?.usage.sessions;
   const olderServer = operator && !limits.isError && !!limits.data && !all;
   const figures = !operator || olderServer ? own : all;

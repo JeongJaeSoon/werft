@@ -206,6 +206,7 @@ export function SeatSessionsCard({
                       <SessionStatusLabel
                         status={session.status}
                         label={status}
+                        appearance="dot"
                       />
                     </TableCell>
                   </TableRow>
@@ -271,6 +272,11 @@ export function StorageCard({ limits }: StorageCardProps): JSX.Element {
 export interface AgentsNowCardProps {
   /** `GET /v1/execution-queue` `agents`; undefined while it is read. */
   readonly agents: readonly ExecutionQueueAgent[] | undefined;
+  /**
+   * False for an api from before the counts: it lists the waiting agents
+   * alone, so none listed does not say that none works.
+   */
+  readonly counted: boolean;
   /** The host's link to an agent's page with its name as the text. */
   readonly agentLink: (
     id: string,
@@ -284,6 +290,7 @@ export interface AgentsNowCardProps {
  */
 export function AgentsNowCard({
   agents,
+  counted,
   agentLink,
 }: AgentsNowCardProps): JSX.Element {
   const { locale } = useWerft();
@@ -310,12 +317,7 @@ export function AgentsNowCard({
     <UsageCard
       card="agentsNow"
       title={messages.title}
-      // An api from before the counts lists the waiting agents only.
-      note={
-        agents?.some((row) => row.sessions === undefined)
-          ? undefined
-          : messages.note
-      }
+      note={counted ? messages.note : undefined}
     >
       <TableContainer label={messages.title}>
         <Table compact stackOnPhone aria-busy={agents === undefined}>
@@ -337,7 +339,11 @@ export function AgentsNowCard({
             </TableRow>
           </TableHeader>
           <TableBody>
-            <Rows items={agents} columns={5} empty={messages.empty}>
+            <Rows
+              items={agents}
+              columns={5}
+              empty={counted ? messages.empty : messages.emptyLine}
+            >
               {(row) => {
                 const { agent, sessions } = row;
                 const lines = waits(row);

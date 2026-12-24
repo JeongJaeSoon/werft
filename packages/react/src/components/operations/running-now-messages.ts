@@ -58,6 +58,8 @@ export interface RunningNowMessages {
     /** A count an older server does not send. */
     readonly unknown: string;
     readonly empty: string;
+    /** `empty` of an older server, which lists the waiting agents alone. */
+    readonly emptyLine: string;
     readonly note: string;
   };
 }
@@ -118,6 +120,7 @@ export const RUNNING_NOW_MESSAGES: Readonly<
       noAgent: "에이전트 없음",
       unknown: "모름",
       empty: "지금 일하거나 기다리는 에이전트가 없습니다.",
+      emptyLine: "지금 줄 선 에이전트가 없습니다.",
       note: "지금 이 순간의 수입니다. 모두 더하면 맨 위의 숫자와 같습니다.",
     },
   },
@@ -174,6 +177,7 @@ export const RUNNING_NOW_MESSAGES: Readonly<
       noAgent: "No agent",
       unknown: "Unknown",
       empty: "No agent is working or waiting now.",
+      emptyLine: "No agent is in line now.",
       note: "Counts at this moment. They add up to the figures at the top.",
     },
   },
@@ -230,6 +234,7 @@ export const RUNNING_NOW_MESSAGES: Readonly<
       noAgent: "エージェントなし",
       unknown: "不明",
       empty: "現在動いている、または待機中のエージェントはありません。",
+      emptyLine: "現在列に並んでいるエージェントはありません。",
       note: "現時点の数です。合計は一番上の数字と同じです。",
     },
   },

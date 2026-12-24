@@ -30,6 +30,8 @@ export interface CostCardsMessages {
     readonly startedAt: string;
     /** A cost that some of the session's use is missing from. */
     readonly atLeast: (cost: string) => string;
+    /** The session list's words for an agent the viewer is not told of. */
+    readonly hiddenAgent: string;
     readonly empty: string;
     readonly note: string;
   };
@@ -81,6 +83,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         runTime: "실행 시간",
         startedAt: "시작한 날",
         atLeast: (cost) => `${cost} 이상`,
+        hiddenAgent: "볼 수 없는 에이전트",
         empty: "보여 줄 세션이 없습니다.",
         note: "이 기간에 시작한 세션의 비용을 처음부터 지금까지 셉니다. 비용이 아직 보고되지 않은 작업이나 단가가 없는 모델 호출이 있으면 '이상'으로 적습니다.",
       },
@@ -135,6 +138,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         runTime: "Run time",
         startedAt: "Started",
         atLeast: (cost) => `At least ${cost}`,
+        hiddenAgent: "Agent you can't view",
         empty: "There are no sessions to show.",
         note: 'Sessions started in this period, each with its cost from its start to now. "At least" marks a session with work whose cost is not reported yet, or with calls on a model without a price.',
       },
@@ -187,6 +191,7 @@ export const COST_CARDS_MESSAGES: Readonly<Record<Locale, CostCardsMessages>> =
         runTime: "実行時間",
         startedAt: "開始日",
         atLeast: (cost) => `${cost}以上`,
+        hiddenAgent: "表示できないエージェント",
         empty: "表示するセッションはありません。",
         note: "この期間に開始したセッションの費用を、開始から現在まで数えます。費用がまだ報告されていない作業や単価のないモデルの呼び出しがあれば「以上」と表示します。",
       },

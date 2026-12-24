@@ -177,6 +177,26 @@ const noSessions = (): InstallationSessionCounts => ({
 });
 let installationSessions = noSessions();
 
+// A policy that finds the caller a guest with channels of their own, and the
+// viewer a read across sessions must then be given whole.
+const doors = {
+  agentIds: [AGENT],
+  conversationIds: [crypto.randomUUID()],
+  guest: { publicIn: [crypto.randomUUID()], dms: true },
+};
+const behindDoors = {
+  ...createAuthorizationPolicy(),
+  privateChannelsOf: async () => ({ ...doors, pending: false }),
+};
+const doorsViewer = {
+  userId: USER,
+  apiKeyId: null,
+  keyAgentId: null,
+  agentIds: doors.agentIds,
+  privateChannels: doors.conversationIds,
+  guest: doors.guest,
+};
+
 function service(
   session: SessionUsageRecord | null = record,
   incompleteTurnCount = 0,
@@ -359,6 +379,7 @@ function service(
               sessionId: SESSION,
               title: null,
               agent: null,
+              agentHidden: true,
               createdBy: { userId: USER, displayName: "Alice" },
               createdAt: readAt,
               costUsd: "1.500000",
@@ -834,7 +855,9 @@ describe("usage service", () => {
       status: "running" as const,
     };
     heldSeats = [session, bare];
-    const body = await service().getExecutionQueueFlow(user("admin"));
+    const body = await service(record, 0, behindDoors).getExecutionQueueFlow(
+      user("admin"),
+    );
     heldSeats = [];
     expect(executionQueueFlowSchema.parse(body).seat_sessions).toEqual([
       {
@@ -854,18 +877,7 @@ describe("usage service", () => {
         held_since: readAt.toISOString(),
       },
     ]);
-    expect(seatsAsked).toEqual([
-      {
-        ownerId: WORKSPACE,
-        viewer: {
-          userId: USER,
-          apiKeyId: null,
-          keyAgentId: null,
-          agentIds: [],
-          privateChannels: [],
-        },
-      },
-    ]);
+    expect(seatsAsked).toEqual([{ ownerId: WORKSPACE, viewer: doorsViewer }]);
   });
 
   test("the execution queue carries each agent's sessions and lines as read, in its order", async () => {
@@ -2017,7 +2029,7 @@ describe("usage service", () => {
 
   test("the costliest sessions: a member's own, an admin's workspace, each read as the caller", async () => {
     const read = (caller: Caller, query: object) =>
-      service().getUsageSessions(
+      service(record, 0, behindDoors).getUsageSessions(
         caller,
         usageSessionsQuerySchema.parse({ since: "2026-10-01", ...query }),
       );
@@ -2043,6 +2055,7 @@ describe("usage service", () => {
           session_id: SESSION,
           title: null,
           agent: null,
+          agent_hidden: true,
           created_by: { user_id: USER, display_name: "Alice" },
           created_at: readAt.toISOString(),
           cost_usd: "1.500000",
@@ -2057,7 +2070,7 @@ describe("usage service", () => {
     const options = {
       period: { since },
       ownerId: WORKSPACE,
-      viewer: expect.objectContaining({ userId: USER }),
+      viewer: doorsViewer,
     };
     expect(sessionsAsked).toEqual([
       [

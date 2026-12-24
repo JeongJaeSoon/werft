@@ -579,8 +579,8 @@ export const usageSessionsQuerySchema = usagePeriodQuerySchema
 
 /**
  * The sessions of the period that cost the most, largest cost first. Only
- * sessions the caller may read, and whose cost they may read, are listed, and
- * nothing in the answer says that others were left out.
+ * sessions the caller may read, and whose cost they may read, are listed. The
+ * others still count in the period's totals.
  */
 export const usageSessionsResponseSchema = z
   .object({
@@ -599,6 +599,9 @@ export const usageSessionsResponseSchema = z
               .object({ id: agentIdSchema, name: z.string() })
               .strict()
               .nullable(),
+            // True when it has an agent GET /v1/sessions does not name to the
+            // caller either; `agent` is then null.
+            agent_hidden: z.boolean(),
             // Null when no person started it, as a routine's run.
             created_by: z
               .object({ user_id: userIdSchema, display_name: z.string() })

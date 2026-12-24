@@ -43,6 +43,7 @@ describe("비용이 큰 세션", () => {
     session_id: crypto.randomUUID(),
     title: "분기 정산 표 대조",
     agent: { id: crypto.randomUUID(), name: "문의 분류" },
+    agent_hidden: false,
     created_by: { user_id: crypto.randomUUID(), display_name: "이준우" },
     created_at: "2026-12-09T03:00:00.000Z",
     cost_usd: "14.820000",
@@ -83,6 +84,25 @@ describe("비용이 큰 세션", () => {
       "$14.82 이상",
     ]);
     expect(rows[1]?.[0]).toStartWith("0a1b2c3d");
+  });
+
+  test("이름을 받지 못한 에이전트는 세션 목록과 같은 말로 적고, 에이전트 없는 세션과 가른다", () => {
+    for (const [locale, words] of [
+      ["ko", "볼 수 없는 에이전트"],
+      ["en", "Agent you can't view"],
+      ["ja", "表示できないエージェント"],
+    ] as const) {
+      const view = show(
+        <CostliestSessionsCard
+          sessions={[{ ...session, agent: null, agent_hidden: true }]}
+        />,
+        locale,
+      );
+      const cell = view.getByRole("table").querySelectorAll("td")[1];
+      expect(cell?.textContent).toBe(words);
+      expect(cell?.className).toContain("text-subtle-foreground");
+      view.unmount();
+    }
   });
 
   test("보여 줄 세션이 없어도 빠진 세션이 있다고 하지 않고, 실패면 표 대신 실패를 둔다", () => {

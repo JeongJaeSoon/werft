@@ -869,6 +869,7 @@ export function createUsageService(deps: {
           session_id: session.sessionId,
           title: session.title,
           agent: session.agent,
+          agent_hidden: session.agentHidden,
           created_by:
             session.createdBy === null
               ? null

@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SessionViewer, UsageSummaryFilter } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
   agents,
+  deletedSources,
   memberTeams,
   providerUsage,
   sessionShares,
@@ -101,6 +102,10 @@ async function session(
   return id;
 }
 
+/** A session that cost nothing is not listed: later tests read past these. */
+const unlist = (...ids: string[]) =>
+  db.update(sessions).set({ costUsd: 0 }).where(inArray(sessions.id, ids));
+
 const viewerOf = (userId: string): SessionViewer => ({
   userId,
   apiKeyId: null,
@@ -157,7 +162,7 @@ test("each reader is listed only what they may open and price, and the limit giv
     "shared with everyone",
     "a colleague's own",
   ]);
-  // Opens the shared one, and is not told what it cost.
+  // Neither starts nor manages the shared one, so its cost is not theirs.
   expect(await titles(outsider)).toEqual(["the outsider's own"]);
   // Two are asked for and two come, the dearer hidden ones taking no place.
   expect(await titles(colleague, { limit: 2 })).toHaveLength(2);
@@ -186,6 +191,67 @@ test("a person's own scope and a narrowing keep the others out", async () => {
       filter: { ...own, narrow: { ownerId: ws, agentId: agent.id } },
     }),
   ).toEqual(["private, dearest", "shared with everyone"]);
+});
+
+test("the agent reads as it does in the session list", async () => {
+  const id = await session("both readers' to price", 99, {
+    share: "workspace",
+  });
+  const bare = await session("of no agent", 98, {
+    noAgent: true,
+    share: "workspace",
+  });
+  const agentOf = async (userId: string, sessionId: string) => {
+    const row = (await read(userId)).find((one) => one.sessionId === sessionId);
+    if (!row) throw new Error("the session was not listed");
+    return { agent: row.agent, agentHidden: row.agentHidden };
+  };
+  const [named] = await db
+    .select({ name: agents.name })
+    .from(agents)
+    .where(eq(agents.id, agent.id));
+  const seen = {
+    agent: { id: agent.id, name: String(named?.name) },
+    agentHidden: false,
+  };
+  expect(await agentOf(maker, id)).toEqual({ agent: null, agentHidden: true });
+  expect(await agentOf(colleague, id)).toEqual(seen);
+  expect(await agentOf(admin, id)).toEqual(seen);
+  for (const reader of [maker, admin])
+    expect(await agentOf(reader, bare)).toEqual({
+      agent: null,
+      agentHidden: false,
+    });
+  await unlist(id, bare);
+});
+
+test("a derived title goes with the message it came from", async () => {
+  const source = { team_id: "T0COST", channel_id: "C0COST", ts: "7.0" };
+  const id = await session("from a message", 97, { share: "workspace" });
+  await db.insert(turns).values({
+    sessionId: id,
+    sequence: 1,
+    message: "go",
+    status: "completed",
+    actorId: maker,
+    sources: { direct: [source], inherited: [] },
+  });
+  await db
+    .update(sessions)
+    .set({ titleSource: "derived" })
+    .where(eq(sessions.id, id));
+  const title = async () =>
+    (await read(maker)).find((row) => row.sessionId === id)?.title;
+  expect(await title()).toBe("from a message");
+  await db.insert(deletedSources).values({
+    workspaceId: ws,
+    teamId: source.team_id,
+    channelId: source.channel_id,
+    ts: source.ts,
+    deletedAt: sql`now()`,
+  });
+  expect(await title()).toBeNull();
+  await unlist(id);
 });
 
 test("a session's run time and starter come with it, and an unreported turn leaves its cost open", async () => {

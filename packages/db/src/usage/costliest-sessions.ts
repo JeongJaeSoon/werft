@@ -1,6 +1,7 @@
 import type { UsageReader } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import {
+  agentsNamedInSessions,
   sessionCostSeenBy,
   sessionStarter,
   sessionVisibleTo,
@@ -93,6 +94,13 @@ export async function readCostliestSessions(
   );
   const [first] = rows;
   if (!first) throw new Error("usage sessions read returned no row");
+  const agentIds = [
+    ...new Set(rows.flatMap((row) => (row.agent_id ? [row.agent_id] : []))),
+  ];
+  const named =
+    agentIds.length === 0
+      ? new Set<string>()
+      : await agentsNamedInSessions(db, options.viewer, agentIds);
   return {
     readAt: new Date(first.read_at),
     until: new Date(first.until),
@@ -104,9 +112,10 @@ export async function readCostliestSessions(
               sessionId: row.session_id,
               title: row.title,
               agent:
-                row.agent_id === null
-                  ? null
-                  : { id: row.agent_id, name: String(row.agent_name) },
+                row.agent_id !== null && named.has(row.agent_id)
+                  ? { id: row.agent_id, name: String(row.agent_name) }
+                  : null,
+              agentHidden: row.agent_id !== null && !named.has(row.agent_id),
               createdBy:
                 row.user_id === null
                   ? null

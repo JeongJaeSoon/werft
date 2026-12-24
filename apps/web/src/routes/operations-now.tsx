@@ -121,6 +121,8 @@ function InstallationNow() {
           <UsageCell span={12}>
             <AgentsNowCard
               agents={flow?.agents}
+              // The two came in one release.
+              counted={flow === undefined || flow.seat_sessions !== undefined}
               agentLink={(id, link) => (
                 <Link
                   to="/agents/$id"

@@ -120,8 +120,8 @@ export const executionQueueFlowSchema = z
     agents: z.array(executionQueueAgentSchema).optional(),
     /**
      * The sessions holding a slot that the caller may read, the one that has
-     * held its slot longest first. It never says that others were left out.
-     * Absent from an older server.
+     * held its slot longest first. The others still count in `agents`. Absent
+     * from an older server.
      */
     seat_sessions: z.array(seatSessionSchema).optional(),
   })

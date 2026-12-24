@@ -14,6 +14,7 @@ import type {
   ToolCallSort,
   ToolDetailMessages,
 } from "./messages.ts";
+import { Value } from "./placeholders.tsx";
 import { ToolCalls } from "./tool-calls.tsx";
 import type { UsageTool, UsageToolCall } from "./tools.ts";
 import { useOperationsMessages } from "./use-messages.ts";
@@ -33,6 +34,8 @@ const monthDay = (date: string) =>
 export interface ToolDetailProps {
   /** The tool's `GET /v1/usage/tools` row. */
   readonly tool: UsageTool;
+  /** `tool` is another period's while its own row is read: no figure shows. */
+  readonly loading?: boolean | undefined;
   /** What the tool does, such as "셸 명령". It is not an API field. */
   readonly note?: string | undefined;
   /** `GET /v1/usage/tools/{name}/calls` `per_day`; undefined while it is read. */
@@ -56,6 +59,7 @@ export interface ToolDetailProps {
  */
 export function ToolDetail({
   tool,
+  loading = false,
   note,
   perDay,
   calls,
@@ -96,7 +100,10 @@ export function ToolDetail({
           { label: messages.median, value: format.elapsed(tool.median_ms) },
           { label: messages.max, value: format.elapsed(tool.max_ms) },
           { label: messages.total, value: format.elapsed(tool.total_ms) },
-        ]}
+        ].map(({ label, value }) => ({
+          label,
+          value: <Value loading={loading}>{value}</Value>,
+        }))}
       />
       {error ?? (
         <>

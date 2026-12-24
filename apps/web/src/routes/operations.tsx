@@ -867,6 +867,9 @@ export function OperationsToolsScreen() {
   const [callPick, setCallPick] = useState<ToolCallPick>("failed");
   const [callSort, setCallSort] = useState<ToolCallSort>("recent");
   const beside = useMediaQuery(APP_NAV_BESIDE, true);
+  // The answer before a filter changed keeps the cards and the panel in place,
+  // their figures drawn as loading: they are not the picked period's.
+  const loading = tools.isPending || tools.isPlaceholderData;
   const rows = tools.data?.tools;
   // A period or an agent without the picked tool closes its panel.
   const tool = rows?.find((row) => row.name === picked);
@@ -906,24 +909,30 @@ export function OperationsToolsScreen() {
         onDaysChange={filters.setDays}
       />
       <div
-        aria-busy={tools.isPending || undefined}
+        aria-busy={loading || undefined}
         className="@container flex min-w-0 flex-col gap-4"
       >
         {tools.isError || rows?.length === 0 ? null : (
-          <Findings data={tools.data} />
+          <Findings data={loading ? undefined : tools.data} />
         )}
         {tools.isError || rows?.length === 0 ? null : tools.data &&
           tools.data.per_day === undefined ? (
           // An API from before per_day: its sentence over the listed tools.
           <ToolsSummary
-            tools={rows}
+            tools={loading ? undefined : rows}
             period={t("operations.recent", { days: filters.days })}
           />
         ) : (
-          <UsageToolCallsCard perDay={tools.data?.per_day} />
+          <UsageToolCallsCard
+            perDay={loading ? undefined : tools.data?.per_day}
+          />
         )}
         <ToolTable
-          tools={rows && findTools(sortTools(rows, sort), query)}
+          tools={
+            loading || !rows
+              ? undefined
+              : findTools(sortTools(rows, sort), query)
+          }
           sort={sort}
           onOpen={(name) => {
             setPicked(name);
@@ -975,9 +984,12 @@ export function OperationsToolsScreen() {
             title={tool.name}
             closeLabel={t("common.close")}
             className={beside ? "w-110" : undefined}
+            // A drawer beside the page stays open on Escape by itself.
+            onEscapeKeyDown={() => setPicked(undefined)}
           >
             <ToolDetail
               tool={tool}
+              loading={loading}
               note={describe(tool.name)}
               perDay={calls.data?.per_day}
               calls={calls.isPlaceholderData ? undefined : calls.data?.calls}

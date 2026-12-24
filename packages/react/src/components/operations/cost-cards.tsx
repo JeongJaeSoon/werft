@@ -187,7 +187,11 @@ export function CostliestSessionsCard({
             <TableBody>
               <Rows items={sessions} columns={7} empty={messages.empty}>
                 {(session) => {
-                  const agent = session.agent?.name ?? words.noAgent;
+                  const agent =
+                    session.agent?.name ??
+                    (session.agent_hidden
+                      ? messages.hiddenAgent
+                      : words.noAgent);
                   const usd = format.usd(session.cost_usd);
                   const cost = session.cost_complete
                     ? usd
@@ -204,7 +208,13 @@ export function CostliestSessionsCard({
                             session.title ?? shortSessionId(session.session_id),
                         })}
                       </TableCell>
-                      <TableCell>{agent}</TableCell>
+                      <TableCell
+                        className={
+                          session.agent ? undefined : "text-subtle-foreground"
+                        }
+                      >
+                        {agent}
+                      </TableCell>
                       <TableCell>
                         {session.created_by?.display_name ?? words.byAgent}
                       </TableCell>

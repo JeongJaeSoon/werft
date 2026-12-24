@@ -120,6 +120,12 @@ describe("에이전트 예산 탭", () => {
         .getByRole("link", { name: "문서 지기" })
         .getAttribute("href"),
     ).toBe(`/agents/${ok.agent_id}?tab=settings#set-budget`);
+    // The state is a pill, coloured only where something has stopped.
+    expect(
+      [...budgets.querySelectorAll('[data-slot="badge"]')].map(
+        (pill) => pill.className.match(/tone-(\w+)-bg/)?.[1],
+      ),
+    ).toEqual(["caution", "danger", "caution", "neutral", "neutral"]);
     // The bar warns from the percent that stops what the agent does by itself.
     expect(
       [...budgets.querySelectorAll('[data-slot="meter-mark"]')].map((mark) =>

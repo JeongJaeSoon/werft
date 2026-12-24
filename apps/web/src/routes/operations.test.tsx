@@ -327,6 +327,7 @@ const TOP_SESSION = {
   session_id: crypto.randomUUID(),
   title: "분기 정산 표 대조",
   agent: { id: crypto.randomUUID(), name: "slack-helper" },
+  agent_hidden: false,
   created_by: null,
   created_at: "2026-10-20T03:00:00.000Z",
   cost_usd: "14.820000",
@@ -695,6 +696,23 @@ describe("사용량", () => {
     ).toBeTruthy();
   });
 
+  test("도구 활동 탭: 옆에 열린 판은 초점이 판에 있든 페이지에 있든 Esc로 닫힌다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/tools", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...usageRoutes,
+    });
+    for (const outside of [false, true]) {
+      const { user, detail } = await openTool("Bash");
+      if (outside) screen.getByRole("button", { name: "Read" }).focus();
+      expect(detail.contains(document.activeElement)).toBe(!outside);
+      await user.keyboard("{Escape}");
+      await waitFor(() =>
+        expect(screen.queryByRole("complementary")).toBeNull(),
+      );
+    }
+  });
+
   test("도구 활동 탭: MCP 도구는 API의 설명을 쓰고, 모르는 도구의 소개는 비워 둔다", async () => {
     setSystemTime(NOW);
     const mcp = {
@@ -747,6 +765,36 @@ describe("사용량", () => {
         expect(screen.queryByRole("complementary")).toBeNull(),
       );
       expect(asked()).toBe(before);
+    });
+
+    test("새 답이 올 때까지 앞 기간의 숫자 대신 불러오는 중으로 보이고, 판은 열린 채다", async () => {
+      setSystemTime(NOW);
+      const answer = Promise.withResolvers<Response>();
+      renderAt("/operations/tools", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...usageRoutes,
+        "GET /v1/usage/tools": (request: Request) =>
+          isWeek(request) ? answer.promise : json(200, TOOLS),
+      });
+      const { user, detail } = await openTool("Bash");
+      await within(detail).findByText("Bash 리뷰");
+      const page = screen.getByRole("main");
+      expect(page.textContent).toContain("Bash");
+      await user.click(screen.getByRole("button", { name: "7일" }));
+      // The findings and the table name it; the panel is outside the page.
+      await waitFor(() => expect(page.textContent).not.toContain("Bash"));
+      expect(page.querySelector("table")?.getAttribute("aria-busy")).toBe(
+        "true",
+      );
+      expect(
+        page.querySelector("table")?.closest("div[aria-busy=true]"),
+      ).toBeTruthy();
+      expect(within(detail).queryByText("1,840번")).toBeNull();
+      expect(document.body.contains(detail)).toBe(true);
+      answer.resolve(json(200, TOOLS));
+      await within(detail).findByText("1,840번");
+      expect(page.textContent).toContain("Bash");
+      expect(page.querySelector("div[aria-busy=true]")).toBeNull();
     });
 
     test("앞 기간의 그래프와 호출을 새 기간의 것으로 두지 않고, 읽지 못하면 다시 시도를 둔다", async () => {

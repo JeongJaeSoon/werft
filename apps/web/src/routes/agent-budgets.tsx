@@ -21,7 +21,6 @@ import {
   linkVariants,
   Meter,
   Skeleton,
-  StatusText,
   Table,
   TableBody,
   TableCell,
@@ -48,6 +47,13 @@ type AgentBudgetRow = ListAgentBudgetsResponse["items"][number];
 const PAGE = 100;
 /** The rows shown before every agent is asked for. */
 const SHOWN = 20;
+/** Coloured only where an agent has stopped spending the team's budget. */
+const STATE_BADGE = {
+  ok: "gray",
+  own: "amber",
+  stop: "red",
+  zero: "amber",
+} as const satisfies Record<keyof typeof BUDGET_STATE, string>;
 
 /** Every page: the table is ordered by state and the chart adds them all up. */
 async function readBudgets(client: ApiClient): Promise<AgentBudgetRow[]> {
@@ -327,7 +333,6 @@ function BudgetRow({
   const { spent, billed, converted = 0 } = agent.usage.cost_usd;
   const percent = budgetPercentOf(spent, limit);
   const state = budgetStateOf(agent.limit, agent.usage);
-  const { key, status } = BUDGET_STATE[state];
   const team = agent.team?.name ?? "—";
   const day =
     state === "zero" || state === "stop"
@@ -414,7 +419,7 @@ function BudgetRow({
         )}
       </TableCell>
       <TableCell variant="nowrap" keepOnPhone>
-        <StatusText status={status}>{t(key)}</StatusText>
+        <Badge variant={STATE_BADGE[state]}>{t(BUDGET_STATE[state].key)}</Badge>
       </TableCell>
       <TableCell className="text-muted-foreground">{runsOut}</TableCell>
     </TableRow>

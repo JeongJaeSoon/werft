@@ -376,6 +376,8 @@ export type UsageSessionRecord = {
   /** Null for none, or withheld. */
   title: string | null;
   agent: { id: string; name: string } | null;
+  /** It has an agent the session list does not name to the viewer either. */
+  agentHidden: boolean;
   /** Null when no person started it. */
   createdBy: { userId: string; displayName: string } | null;
   createdAt: Date;

@@ -216,6 +216,8 @@ describe("SeatSessionsCard", () => {
       "0.0초",
       "작업: 답변 대기",
     ]);
+    // A dot and its word, as in the session list, not a pill.
+    expect(view.container.querySelector(".werft-status")).toBeNull();
     expect(
       view.getAllByRole("link").map((link) => link.getAttribute("href")),
     ).toEqual([`/sessions/${first.session_id}`, `/sessions/${own.session_id}`]);
@@ -281,9 +283,13 @@ describe("AgentsNowCard", () => {
       model_line: null,
       ...over,
     }) as ExecutionQueueAgent;
-  const card = (agents: readonly ExecutionQueueAgent[] | undefined) => (
+  const card = (
+    agents: readonly ExecutionQueueAgent[] | undefined,
+    counted = true,
+  ) => (
     <AgentsNowCard
       agents={agents}
+      counted={counted}
       agentLink={(id, link) => (
         <a href={`/agents/${id}`} className={link.className}>
           {link.children}
@@ -320,12 +326,15 @@ describe("AgentsNowCard", () => {
 
   test("an api that sends no counts reads as unknown, not zero, and claims no sum", () => {
     const view = withPlatform(
-      card([
-        agent("Triage", {
-          sessions: undefined,
-          seat_line: { waiting: 1, oldest_wait_sec: 4 },
-        }),
-      ]),
+      card(
+        [
+          agent("Triage", {
+            sessions: undefined,
+            seat_line: { waiting: 1, oldest_wait_sec: 4 },
+          }),
+        ],
+        false,
+      ),
     );
     expect(rows(view.container)[0]?.slice(1, 4)).toEqual([
       "모름",
@@ -335,13 +344,16 @@ describe("AgentsNowCard", () => {
     expect(view.queryByText(/맨 위의 숫자와 같습니다/)).toBeNull();
   });
 
-  test("says nothing runs or waits rather than an empty table, in every language", () => {
-    for (const [locale, words] of [
-      ["ko", "지금 일하거나 기다리는 에이전트가 없습니다."],
-      ["en", "No agent is working or waiting now."],
-      ["ja", "現在動いている、または待機中のエージェントはありません。"],
+  test("says nothing runs or waits, or of an api without counts that nothing waits, in every language", () => {
+    for (const [locale, words, counted] of [
+      ["ko", "지금 일하거나 기다리는 에이전트가 없습니다.", true],
+      ["en", "No agent is working or waiting now.", true],
+      ["ja", "現在動いている、または待機中のエージェントはありません。", true],
+      ["ko", "지금 줄 선 에이전트가 없습니다.", false],
+      ["en", "No agent is in line now.", false],
+      ["ja", "現在列に並んでいるエージェントはありません。", false],
     ] as const) {
-      const view = withPlatform(card([]), locale);
+      const view = withPlatform(card([], counted), locale);
       const table = view.getByRole("table");
       expect(within(table).getByText(words)).toBeTruthy();
       expect(table.getAttribute("aria-busy")).toBe("false");

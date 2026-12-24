@@ -183,7 +183,7 @@ describe("지금 도는 것", () => {
     ).toBeTruthy();
   });
 
-  test("구성원은 자기 세션의 세 숫자만 보고, 설치의 자리와 줄을 읽지도 않는다", async () => {
+  test("구성원은 볼 수 있는 세션의 세 숫자만 보고, 설치의 자리와 줄을 읽지도 않는다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt(
       "/operations",
@@ -215,6 +215,22 @@ describe("지금 도는 것", () => {
     );
     await screen.findByText("95%가 8.2초 안에 시작");
     expect(cards()).toEqual(["줄", "보관 용량"]);
+  });
+
+  test("에이전트별 세션 수를 보내지 않는 옛 api면 줄이 비어도 일하는 에이전트가 없다고 하지 않는다", async () => {
+    setSystemTime(NOW);
+    const { seat_sessions: _, ...older } = FLOW;
+    renderAt(
+      "/operations",
+      reader(() => json(200, { ...older, agents: [] })),
+      "ko",
+      "warn",
+    );
+    expect(
+      await screen.findByText("지금 줄 선 에이전트가 없습니다."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/일하거나 기다리는 에이전트/)).toBeNull();
+    expect(screen.queryByText(/맨 위의 숫자와 같습니다/)).toBeNull();
   });
 
   test("이 읽기가 없던 옛 api(404)면 보관 용량만 남고 실패라고 하지 않는다", async () => {
