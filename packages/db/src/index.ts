@@ -215,6 +215,7 @@ export * from "./extensions/mcp/workspace-mcp.ts";
 export { createPostgresSkillGitSourceStore } from "./extensions/skills/skill-git-sources.ts";
 export { createPostgresSkillRepositoryStore } from "./extensions/skills/skill-repositories.ts";
 export * from "./github/agent-github.ts";
+export * from "./github/agent-pushed-branches.ts";
 export * from "./github/catalog-repositories.ts";
 export * from "./github/github-app-manifest-states.ts";
 export * from "./github/github-apps.ts";

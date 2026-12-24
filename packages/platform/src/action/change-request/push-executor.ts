@@ -9,6 +9,7 @@ import {
 import { messageOf } from "@werft-ai/runtime-core";
 import { repositoryBinding, type SessionCatalog } from "../../catalog/index.ts";
 import type { PushBundlesResult } from "../../checkpoints/index.ts";
+import type { AgentPushedBranches } from "../../github/ports/agent-pushed-branches.ts";
 import type { GitHubGate } from "../../github/ports/github-gate.ts";
 import { startPolling } from "../../polling.ts";
 import type { CommitAttributionLedger } from "../ports/commit-attributions.ts";
@@ -60,6 +61,7 @@ export function createPushExecutor(deps: {
   bundles: PushBundleSource;
   pusher: Pushable;
   attributions?: CommitAttributionLedger;
+  branches: Pick<AgentPushedBranches, "markPushed">;
   logger: PushExecutorLogger;
   leaseMs?: number;
   maxAttempts?: number;

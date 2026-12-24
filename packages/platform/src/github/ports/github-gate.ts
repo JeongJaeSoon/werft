@@ -18,6 +18,7 @@ import type {
   GitHubApi,
   GitHubRateLimit,
 } from "../../action/ports/github-api.ts";
+import type { AgentPushedBranches } from "./agent-pushed-branches.ts";
 
 export type GitHubPermissions = Readonly<Record<string, "read" | "write">>;
 
@@ -134,10 +135,12 @@ export type GitHubWorkContext = {
 export const AGENT_DELETED_REFUSAL =
   "The agent was deleted, so its sessions can no longer write to GitHub";
 
-export const githubRefusalMessage = (reason: GitHubRefusal): string =>
-  reason === "agent_deleted"
-    ? AGENT_DELETED_REFUSAL
+export const githubRefusalMessage = (reason: GitHubRefusal): string => {
+  if (reason === "agent_deleted") return AGENT_DELETED_REFUSAL;
+  return reason === "pushed_ref_refused"
+    ? "An agent has pushed to this branch, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub"
     : `GitHub work refused: ${reason}`;
+};
 
 /** A refusal before any GitHub call; its receipt is already written. */
 export class GitHubGateError extends Error {
@@ -402,7 +405,8 @@ export type GitHubGateReceipt = {
   | { sessionId: null; workspaceId: string }
 );
 
-export interface GitHubGateStore {
+export interface GitHubGateStore
+  extends Pick<AgentPushedBranches, "holdForRun"> {
   context(sessionId: string): Promise<GitHubSessionContext | null>;
   findDispatch(
     repositoryId: string,

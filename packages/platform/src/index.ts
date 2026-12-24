@@ -238,6 +238,7 @@ export * from "./extensions/ports/skill-git-source-store.ts";
 export * from "./extensions/ports/skill-repository-store.ts";
 export * from "./access-control/ports/decision-log.ts";
 export * from "./scheduler/ports/execution-backend.ts";
+export * from "./github/ports/agent-pushed-branches.ts";
 export * from "./github/ports/github-app-store.ts";
 export * from "./github/ports/github-gate.ts";
 export * from "./github/ports/github-mcp.ts";

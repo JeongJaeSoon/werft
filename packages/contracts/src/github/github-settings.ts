@@ -148,6 +148,8 @@ export const GITHUB_REFUSAL_VALUES = [
   "app_required",
   "workflow_not_allowed",
   "agent_ref_refused",
+  // An agent has pushed to the branch: no agent starts a workflow on it.
+  "pushed_ref_refused",
   "run_ref_unprovable",
   "actions_off",
   // The session's release carries GitHub settings this server cannot apply.
@@ -181,6 +183,7 @@ const GITHUB_POLICY_REFUSALS: ReadonlySet<GitHubRefusal> = new Set([
   "review_off",
   "workflow_not_allowed",
   "agent_ref_refused",
+  "pushed_ref_refused",
   "run_ref_unprovable",
   "not_own_pull_request",
   "agent_deleted",

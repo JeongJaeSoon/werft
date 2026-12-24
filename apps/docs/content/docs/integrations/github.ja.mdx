@@ -171,7 +171,7 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 | PR の作成・編集・コメント・レビュー・マージ | App | サーバー（内蔵 `github` ツール） | receipt | 機能スイッチ、ツール権限、人の承認 |
 | REST の読み取り（`gh api`、`gh pr view`） | App、読み取り専用 token | egress プロキシ | リクエストごとに 1 行 | `GET`・`HEAD` 以外のメソッド |
 | GraphQL（`POST /graphql`） | App、読み取り専用 token | egress プロキシ | リクエストごとに 1 行 | 書き込み権限のない token だけが付きます |
-| Actions の実行・再実行 | App | サーバー（内蔵 `github` ツール） | receipt | **workflow の直接実行** スイッチ、許可した workflow |
+| Actions の実行・再実行 | App | サーバー（内蔵 `github` ツール） | receipt | **workflow の直接実行** スイッチ、許可した workflow、[エージェントが push したブランチ](#git-push) |
 
 ほかの種類のセッションは次のとおりです。
 
@@ -191,6 +191,7 @@ REST と GraphQL に付く token は、セッションが使えるリポジト�
 - 強制的に上書きすることはありません。リモートブランチの commit が消える push は、`--force`、`--force-with-lease`、`+` refspec のどれを使っても、どのブランチでも拒否します。リモートブランチを取り込み、その上でもう一度 push してください。
 - **push ルール** が `allow` のときだけ送られます。
 - workflow ファイルを変更した push は、**workflow ファイルの編集と CI 結果の閲覧** がオンのときだけ、その権限を持つ token で送られます。
+- エージェントが一度でも push したブランチでは、どのエージェントも workflow を実行・再実行しません（`pushed_ref_refused`）。実行が必要な場合は、人が GitHub で直接実行します。エージェントが workflow を実行したブランチには `1` 分間 push できないため、少し待ってからもう一度 push してください。
 - 1 回に送れる新しい内容は `32` MiB までです。それより大きい場合は内蔵ツール `request_push` を使います。ブランチは 1 回に `50` 個まで送れます。それより多い場合は分けて push してください。Git LFS のファイルはアップロードできません。
 - ブランチごとに `push` receipt が残ります。セッション、ターン、ブランチ、前後の commit と `identity: github_app` が記録されます。
 

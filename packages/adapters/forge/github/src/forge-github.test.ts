@@ -852,6 +852,7 @@ describe("session writes under a stopped installation", () => {
             }),
             recordReceipt: async () => "github-receipt",
             findDispatch: async () => null,
+            holdForRun: async () => true,
             ownPullRequest: async () => null,
           },
         });

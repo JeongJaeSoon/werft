@@ -229,6 +229,7 @@ function app(
         ceilingRevision: 0,
       }),
       findDispatch: async () => null,
+      holdForRun: async () => true,
       ownPullRequest: async () => null,
       recordReceipt: async (receipt) => {
         gateReceipts.push(receipt);

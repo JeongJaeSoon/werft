@@ -27,6 +27,7 @@ import type {
 } from "../ports/github-app-store.ts";
 import {
   AGENT_DELETED_REFUSAL,
+  GitHubCallError,
   type GitHubConnection,
   type GitHubConnections,
   type GitHubDispatchRecord,
@@ -104,7 +105,11 @@ function fakeApi(): GitHubApi {
   };
   return {
     maxBodyLength: 65_536,
-    getRepository: unused,
+    getRepository: async () => ({
+      id: 1,
+      defaultBranch: "main",
+      private: true,
+    }),
     itemState: unused,
     getBranchHead: unused,
     hasBranch: unused,
@@ -249,6 +254,8 @@ function harness(
     author?: ReturnType<typeof fakeConnection> | null;
     reviewer?: ReturnType<typeof fakeConnection> | null;
     dispatches?: GitHubDispatchRecord[];
+    /** The branches an agent has pushed to. */
+    pushedBranches?: string[] | "unreadable";
     catalog?: SessionCatalog;
     registered?: Partial<
       Record<GitHubAppRole, readonly RegisteredGitHubConnection[]>
@@ -309,6 +316,7 @@ function harness(
   const receipts: GitHubGateReceipt[] = [];
   const asked: Array<{ repositoryId: string; role: GitHubAppRole }> = [];
   const ownPullRequestReads: string[] = [];
+  const held: Array<[repository: number, branch: string]> = [];
   const store: GitHubGateStore = {
     context: async (sessionId): Promise<GitHubSessionContext | null> =>
       sessionId !== SESSION
@@ -339,6 +347,11 @@ function harness(
         (record) =>
           record.repositoryId === repositoryId && record.runId === runId,
       ) ?? null,
+    holdForRun: async (repository, branch) => {
+      if (options.pushedBranches === "unreadable") throw new Error("down");
+      held.push([repository, branch]);
+      return !options.pushedBranches?.includes(branch);
+    },
     recordReceipt: async (receipt) => {
       receipts.push(receipt);
       return `receipt-${receipts.length}`;
@@ -393,6 +406,7 @@ function harness(
     reviewer,
     ghes,
     ownPullRequestReads,
+    held,
   };
 }
 
@@ -956,6 +970,71 @@ describe("refusals", () => {
       status: "failed",
       result: { reason_code: "app_permission_missing" },
     });
+  });
+
+  describe("a branch an agent has pushed to", () => {
+    const runs = [
+      { purpose: "dispatch", workflow: { file: "ci.yml", ref: "release/1" } },
+      { purpose: "rerun", runId: 7 },
+    ] as const;
+    const allowed = {
+      github: settings({
+        features: features({ actions: true }),
+        actions_allow: [{ workflow: "ci.yml", ref: "release/*" }],
+      }),
+      ceiling: ALL_ON,
+      dispatches: [
+        { runId: 7, repositoryId: "app", workflow: "ci.yml", ref: "release/1" },
+      ],
+    };
+
+    for (const work of runs) {
+      test(`takes no ${work.purpose}, and the refusal says why and who can start it`, async () => {
+        const { grant, receipts } = harness({
+          ...allowed,
+          pushedBranches: ["release/1"],
+        });
+        const error = await grant(work).catch((caught: unknown) => caught);
+        expect(error).toMatchObject({ reasonCode: "pushed_ref_refused" });
+        const { message } = error as Error;
+        expect(message).toContain("An agent has pushed to this branch");
+        expect(message).toContain("ask a person to start it on GitHub");
+        expect(receipts.at(-1)).toMatchObject({
+          operation: `${work.purpose}_workflow`,
+          status: "failed",
+          result: { reason_code: "pushed_ref_refused", ref: "release/1" },
+          error: { code: "GITHUB_REFUSED", message },
+        });
+      });
+
+      test(`is looked for by the repository's own number ahead of a ${work.purpose}, and unread stops it`, async () => {
+        const other = harness({ ...allowed, pushedBranches: ["release/2"] });
+        expect(await other.grant(work)).not.toBeNull();
+        expect(other.held).toEqual([[1, "release/1"]]);
+        const unread = harness({ ...allowed, pushedBranches: "unreadable" });
+        await expect(unread.grant(work)).rejects.toThrow("down");
+      });
+
+      test(`GitHub not naming the repository stops a ${work.purpose}, with a receipt`, async () => {
+        const author = fakeConnection("author");
+        author.connection.api = () => ({
+          ...fakeApi(),
+          getRepository: async () => {
+            throw new GitHubCallError("repository lookup", 502, null);
+          },
+        });
+        const { grant, receipts, held } = harness({ ...allowed, author });
+        await expect(grant(work)).rejects.toBeInstanceOf(
+          GitHubUnavailableError,
+        );
+        expect(held).toEqual([]);
+        expect(receipts.at(-1)).toMatchObject({
+          operation: `${work.purpose}_workflow`,
+          status: "failed",
+          result: { status: 502 },
+        });
+      });
+    }
   });
 
   test("a refusal receipt names the operation of the work: dispatch_workflow, rerun_workflow, mint_github_token", async () => {

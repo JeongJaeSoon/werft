@@ -33,6 +33,7 @@ import {
   CONVERSATION_READ_PERMISSIONS,
   type GitHubAgentContext,
   type GitHubAgentContextReader,
+  GitHubCallError,
   type GitHubConfigRead,
   type GitHubConfigReadGate,
   type GitHubConnections,
@@ -484,6 +485,7 @@ export function createGitHubGate(deps: {
         }
       }
 
+      let branchToRun: string | null = null;
       let allowedBy: GitHubGrant["allowedBy"] = null;
       if (work.purpose === "dispatch" || work.purpose === "rerun") {
         let target = work.workflow;
@@ -522,6 +524,7 @@ export function createGitHubGate(deps: {
           return await refuse("workflow_not_allowed");
         }
         fields.allowed_by = allowedBy;
+        branchToRun = target.ref;
       }
 
       const repo = repoRefOf(entry.url);
@@ -654,12 +657,32 @@ export function createGitHubGate(deps: {
           "mint_github_token",
         );
       }
+      const api = connection.api(repo, gitCredential);
+      // Last, with nothing but the request that starts the run after it: a
+      // push after an approval, and one side by side with this, count too.
+      if (branchToRun !== null) {
+        const { id } = await api.getRepository().catch(async (error) => {
+          if (!(error instanceof GitHubCallError)) throw error;
+          throw new GitHubUnavailableError(
+            "GitHub did not say which repository it is",
+            await receipt(
+              "failed",
+              { role: needs.role, status: error.status },
+              null,
+              operation,
+            ),
+          );
+        });
+        if (!(await store.holdForRun(id, branchToRun))) {
+          return await refuse("pushed_ref_refused");
+        }
+      }
       return {
         role: needs.role,
         repo,
         permissions: needs.permissions,
         gitCredential,
-        api: connection.api(repo, gitCredential),
+        api,
         unit: () => connection.quotaKey(repo),
         allowedBy,
         ...(work.purpose !== "push" || features.workflows

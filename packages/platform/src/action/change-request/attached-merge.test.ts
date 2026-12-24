@@ -270,6 +270,7 @@ function harness(
         ceilingRevision: 1,
       }),
       findDispatch: async () => null,
+      holdForRun: async () => true,
       recordReceipt: async (receipt) => {
         gateReceipts.push(receipt);
         return `gate-receipt-${gateReceipts.length}`;

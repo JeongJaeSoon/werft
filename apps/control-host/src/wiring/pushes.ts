@@ -1,4 +1,5 @@
 import {
+  createPostgresAgentPushedBranches,
   createPostgresPullRequestDrain,
   type Database,
   recordSessionPush,
@@ -41,7 +42,8 @@ export function wirePushes(
 ) {
   const { db, logger, gate, attributions } = deps;
   const pusher = wireGitPusher(deps.git);
-  const executor = createPushExecutor({ ...deps, pusher }).start();
+  const branches = createPostgresAgentPushedBranches(db);
+  const executor = createPushExecutor({ ...deps, pusher, branches }).start();
   // Makes push requests as the stored actor and approves nothing.
   const intentRunner = createPushIntentRunner({
     store: deps.intents,
@@ -59,7 +61,7 @@ export function wirePushes(
     pushRequests: deps.pushRequests,
     lendRefusal: (attempt) => sessionPushLendRefusal(db, attempt),
     record: (pushed) => recordSessionPush(db, pushed),
-    sender: createPushSender({ gate, pusher, attributions, logger }),
+    sender: createPushSender({ gate, pusher, attributions, branches, logger }),
     receiver: pusher,
     logger,
   });

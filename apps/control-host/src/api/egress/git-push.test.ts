@@ -3,18 +3,22 @@ import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { PGlite } from "@electric-sql/pglite";
 import {
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
   type GitHubCeiling,
 } from "@werft-ai/contracts";
+import { createPostgresAgentPushedBranches } from "@werft-ai/db";
 import { connectionsOf, createGitPusher } from "@werft-ai/forge-github";
 import {
+  type AgentPushedBranches,
   createGitHubGate,
   createPushExecutor,
   createPushRequestService,
   createPushSender,
   createSessionPush,
+  GitHubGateError,
   type GitHubMcpSessionState,
   type PushOutcome,
   type PushRequestStore,
@@ -28,6 +32,8 @@ import type { AttributionExpectation } from "@werft-ai/runtime-core";
 import { defaultGitRunner, type GitCommandRunner } from "@werft-ai/system";
 import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
 import { commitAll, runTestGit } from "@werft-ai/testkit/git-http";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import { routeGitPush } from "./git-push.ts";
 
 const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -36,6 +42,8 @@ const privateKey = keys.privateKey
   .toString();
 
 let github: FakeGitHub;
+let database: PGlite;
+let pushedBranches: AgentPushedBranches;
 let root: string;
 const servers: Array<{ stop(force?: boolean): void }> = [];
 
@@ -48,10 +56,15 @@ beforeAll(async () => {
       .toString(),
   });
   root = await mkdtemp(join(tmpdir(), "git-push-test-"));
+  database = await migratedPGlite();
+  pushedBranches = createPostgresAgentPushedBranches(
+    drizzle(database) as never,
+  );
 });
 afterAll(async () => {
   for (const server of servers) server.stop(true);
   await github.stop();
+  await database.close();
   await rm(root, { force: true, recursive: true });
 });
 
@@ -76,6 +89,8 @@ type Session = {
   git: GitCommandRunner;
   /** Fails what the session is judged on. */
   unjudged: boolean;
+  /** Fails the record of the branches agents pushed to. */
+  unrecorded: boolean;
 };
 
 type Push = ReturnType<typeof createSessionPush>;
@@ -147,6 +162,7 @@ async function session(
     base: "main",
     git: defaultGitRunner,
     unjudged: false,
+    unrecorded: false,
     ...change,
   };
   const directory = join(root, name);
@@ -211,9 +227,16 @@ async function session(
   const entry = catalog.repositories.app;
   if (entry === undefined) throw new Error("no repository");
   const release = { id: crypto.randomUUID() };
+  const connect = connectionsOf(catalog);
   const gate = createGitHubGate({
     catalog,
-    connections: connectionsOf(catalog),
+    // The fake serves on localhost; workflows run on github.com only.
+    connections: (id, role) => {
+      const found = connect(id, role);
+      return found?.kind === "fixed"
+        ? { ...found, connection: { ...found.connection, githubCom: true } }
+        : found;
+    },
     store: {
       context: async () => ({
         ownerId: "owner-a",
@@ -226,10 +249,14 @@ async function session(
         release,
         policy: releasePolicy({
           repositories: ["app"],
-          features: { ...GITHUB_FEATURES_NONE, workflows: settings.workflows },
-          actions_allow: [],
+          features: {
+            ...GITHUB_FEATURES_NONE,
+            workflows: settings.workflows,
+            actions: true,
+          },
+          actions_allow: [{ workflow: "ci.yml", ref: "release/*" }],
         }),
-        ceiling: settings.ceiling,
+        ceiling: { ...settings.ceiling, actions: true },
         repositoryCeiling: {
           repository_ids: ["app"],
           github_app_repositories: "listed" as const,
@@ -237,10 +264,20 @@ async function session(
         ceilingRevision: 0,
       }),
       findDispatch: async () => null,
+      holdForRun: async (...branch) => {
+        if (settings.unrecorded) throw new Error("down");
+        return await pushedBranches.holdForRun(...branch);
+      },
       ownPullRequest: async () => null,
       recordReceipt: async () => crypto.randomUUID(),
     },
   });
+  const branches = {
+    markPushed: async (repository: number, branch: string) => {
+      if (settings.unrecorded) throw new Error("down");
+      await pushedBranches.markPushed(repository, branch);
+    },
+  };
   const attributions = {
     record: async () => {},
     recordTurnCoAuthor: async () => {},
@@ -321,7 +358,7 @@ async function session(
     record: async (record) => {
       records.push(record);
     },
-    sender: createPushSender({ gate, pusher, attributions, logger }),
+    sender: createPushSender({ gate, pusher, attributions, branches, logger }),
     receiver: pusher,
     logger,
     tempRoot: spool,
@@ -446,6 +483,29 @@ async function session(
       );
       return await response.text();
     },
+    /** What `ci.yml` on `ref` is started with; refused, why. */
+    grantRun: (ref: string, by = sessionId) =>
+      gate.grant({
+        sessionId: by,
+        purpose: "dispatch",
+        workflow: { file: "ci.yml", ref },
+      }),
+    /** Starts `ci.yml` on `ref`, as the workflow tool does. */
+    async startRun(ref: string, by = sessionId) {
+      try {
+        const grant = await this.grantRun(ref, by);
+        await grant?.api.dispatchWorkflow({
+          workflow: "ci.yml",
+          ref,
+          inputs: {},
+        });
+        return "started";
+      } catch (error) {
+        return error instanceof GitHubGateError ? error.reasonCode : "failed";
+      }
+    },
+    runs: () =>
+      github.workflowRuns("acme", name).map(({ head_branch }) => head_branch),
     /** The same commit through a push request, the platform's other way. */
     async pushRequest(branch: string): Promise<PushOutcome | undefined> {
       const bundle = await bundleOf("main");
@@ -479,6 +539,7 @@ async function session(
         },
         pusher,
         attributions,
+        branches,
         logger,
         tempRoot: spool,
       });
@@ -1288,6 +1349,72 @@ describe("[보안] a session's own git push", () => {
       }
       expect(holding.state.most).toBe(4);
     }, 30_000);
+  });
+
+  describe("a branch a session has pushed to runs no workflow", () => {
+    test("whichever session asks, while one nobody pushed to runs", async () => {
+      const own = await session();
+      await github.seedBranch(
+        "acme",
+        own.name,
+        "release/people",
+        await own.bundleOf("main"),
+      );
+      await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush("HEAD:refs/heads/release/one")).code).toBe(0);
+      const other = crypto.randomUUID();
+      expect(await own.startRun("release/one")).toBe("pushed_ref_refused");
+      expect(await own.startRun("release/one", other)).toBe(
+        "pushed_ref_refused",
+      );
+      expect(await own.startRun("release/people", other)).toBe("started");
+      expect(own.runs()).toEqual(["release/people"]);
+    });
+
+    test("when how the push ended is not known", async () => {
+      const own = await session({
+        git: async (args, options) => {
+          const result = await defaultGitRunner(args, options);
+          return args.includes("push")
+            ? { exitCode: 128, stdout: "", stderr: "" }
+            : result;
+        },
+      });
+      const commit = await own.commit({ "a.txt": "a\n" });
+      expect((await own.gitPush("HEAD:refs/heads/release/one")).code).not.toBe(
+        0,
+      );
+      expect((await own.remote())["refs/heads/release/one"]).toBe(commit);
+      expect(await own.startRun("release/one")).toBe("pushed_ref_refused");
+    });
+
+    test("and with no record to be had, neither a run nor a push goes", async () => {
+      const own = await session({ unrecorded: true });
+      await own.commit({ "a.txt": "a\n" });
+      const pushed = await own.gitPush("HEAD:refs/heads/release/one");
+      expect(pushed.code).not.toBe(0);
+      expect(pushed.said).toContain("could not be checked");
+      expect(own.sentTo()).toEqual([]);
+      expect(await own.startRun("release/people")).toBe("failed");
+      expect(own.runs()).toEqual([]);
+    });
+
+    test("a run let through keeps a push off its branch until it has started, and the push ends the next one", async () => {
+      const own = await session();
+      await own.commit({ "a.txt": "a\n" });
+      const push = () => own.gitPush("HEAD:refs/heads/release/one");
+      await own.grantRun("release/one");
+      expect((await push()).said).toContain("could not be checked");
+      expect(own.sentTo()).toEqual([]);
+      // Another branch is not kept waiting.
+      expect((await own.gitPush("HEAD:refs/heads/release/two")).code).toBe(0);
+      await database.exec(
+        "UPDATE agent_pushed_branches SET run_starts_before = now() - interval '1 second'",
+      );
+      expect((await push()).code).toBe(0);
+      expect(await own.startRun("release/one")).toBe("pushed_ref_refused");
+      expect(own.runs()).toEqual([]);
+    });
   });
 
   describe("goes nowhere, asked for its refs or sent alone, when", () => {

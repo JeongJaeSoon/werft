@@ -7,6 +7,7 @@ import {
   type CatalogRepository,
   repositoryUpstreamOf,
 } from "../../catalog/index.ts";
+import type { AgentPushedBranches } from "../../github/ports/agent-pushed-branches.ts";
 import {
   type GitHubGate,
   GitHubGateError,
@@ -43,6 +44,7 @@ export function createPushSender(deps: {
    * attribution (a host that never recorded any).
    */
   attributions?: CommitAttributionLedger;
+  branches: Pick<AgentPushedBranches, "markPushed">;
   logger: Pick<PushExecutorLogger, "warn">;
 }) {
   /** The credential a push to the repository goes with, or why there is none. */
@@ -113,7 +115,7 @@ export function createPushSender(deps: {
       return refuse(allowed.refusal, allowed.reasonCode);
     }
     const { grant, headers } = allowed;
-    const { defaultBranch } = await grant.api.getRepository();
+    const { id, defaultBranch } = await grant.api.getRepository();
     if (branch === defaultBranch) return refuse("default_branch");
     const pushed = await deps.pusher.push({
       ...push,
@@ -129,6 +131,11 @@ export function createPushSender(deps: {
       remoteUrl: repository.url,
       ref: remote.remoteRef,
       headers,
+      stillAllowed: async () => {
+        if (!(await push.stillAllowed())) return false;
+        await deps.branches.markPushed(id, branch);
+        return true;
+      },
     });
     if (pushed.status === "pushed") {
       return {

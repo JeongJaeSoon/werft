@@ -312,6 +312,32 @@ export const githubWorkflowDispatches = pgTable(
   ],
 );
 
+/**
+ * The branches an agent has pushed to (`pushed_at`), which run no workflow
+ * for an agent, and those a run may be starting on, which take no push until
+ * `run_starts_before`. Names no session and is never deleted: the rule
+ * outlives both.
+ */
+export const agentPushedBranches = pgTable(
+  "agent_pushed_branches",
+  {
+    /** GitHub's own number, which a rename or a new registration keeps. */
+    githubRepositoryId: bigint("github_repository_id", {
+      mode: "number",
+    }).notNull(),
+    /** Without `refs/heads/`. */
+    branch: text().notNull(),
+    pushedAt: timestamp("pushed_at", { withTimezone: true }),
+    runStartsBefore: timestamp("run_starts_before", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      name: "agent_pushed_branches_pkey",
+      columns: [table.githubRepositoryId, table.branch],
+    }),
+  ],
+);
+
 // What an agent's GitHub work may reach, read at every use and in no version:
 // sessions with `github_policy_source = 'agent'` follow a change at once.
 // `agents.github_enabled` stays the switch. No row: the agent's sessions run

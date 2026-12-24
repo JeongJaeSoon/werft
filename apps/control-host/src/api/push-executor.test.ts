@@ -197,6 +197,7 @@ async function run(
         ceilingRevision: 0,
       }),
       findDispatch: async () => null,
+      holdForRun: async () => true,
       ownPullRequest: async () => null,
       recordReceipt: async (receipt) => {
         receipts.push(receipt);
@@ -234,6 +235,7 @@ async function run(
     store,
     catalog,
     gate,
+    branches: { markPushed: async () => {} },
     bundles: {
       async spoolPushBundles({ directory }) {
         const files: string[] = [];
