@@ -2,12 +2,11 @@ import { z } from "zod";
 
 // What is left of user variables, which a workspace or an agent registered and
 // a session's engine process received as environment: the name rules (also the
-// rules for an API connection's environment names), the table's constants and
-// what reads what older builds stored. The platform sets its own names
+// rules for an API connection's environment names) and what reads the cards
+// older builds stored. The platform sets its own names
 // (credentials, proxy, git, loader), so a user name may not collide with them.
 
 export const ENV_VARIABLE_NAME_PATTERN = "^[A-Z][A-Z0-9_]{0,63}$";
-export const ENV_VARIABLE_VALUE_MAX_BYTES = 48 * 1024;
 
 /** Set by the platform itself: credentials, settings, git, loaders. */
 export const ENV_RESERVED_PREFIXES = [
@@ -131,8 +130,6 @@ export function envNameProblem(name: string): EnvNameProblem | null {
   }
   return null;
 }
-
-export const ENV_VARIABLE_KIND_VALUES = ["plain", "secret"] as const;
 
 /**
  * The names a card said it took, `capabilities.env`. Read and stored, since a

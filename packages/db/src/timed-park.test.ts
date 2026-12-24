@@ -5,12 +5,11 @@ import {
   type RegisterPendingRequest,
 } from "@werft-ai/contracts";
 import {
-  createAuthorizationPolicy,
+  type Caller,
   createPendingRequestService,
   type SessionCatalog,
   type TimedParkSettings,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -38,6 +37,8 @@ import {
 import { parkTurnRequests } from "./sessions/pending-requests.ts";
 import { NOT_NOW_RETRY_MS, parkDueRequests } from "./sessions/timed-park.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
+import { newWorkspaceAdmin } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
@@ -47,7 +48,6 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
  * the system park once it is due. Nothing turns it off.
  */
 
-const OWNER = testCaller("00000000-0000-4000-8000-00000000002c");
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -88,10 +88,12 @@ async function leaveRemovedSwitchRow(value: boolean | null) {
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
+let owner: Caller;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
+  owner = await newWorkspaceAdmin(db);
 });
 
 afterEach(async () => {
@@ -114,7 +116,7 @@ function gatewayWith(timedPark: TimedParkSettings | null) {
 /** A turn of a claimed session, and how to register a request in it. */
 async function askingTurn(timedPark: TimedParkSettings | null = ON) {
   const gateway = gatewayWith(timedPark);
-  const worker = await claimedSession(db, gateway, OWNER);
+  const worker = await claimedSession(db, gateway, owner);
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   const scope = { ...worker.scope, turn_id: next.input.turn_id };
@@ -412,9 +414,9 @@ describe("the pass over due requests", () => {
     const sibling = await turn.register();
     await due(requestId);
     await createPendingRequestService({
-      authorization: createAuthorizationPolicy(),
+      authorization: databasePolicy(db),
       store: createPostgresPendingRequests(db),
-    }).answer(OWNER, turn.sessionId, {
+    }).answer(owner, turn.sessionId, {
       idempotencyKey: crypto.randomUUID(),
       body: {
         request_id: sibling.requestId,
@@ -551,9 +553,9 @@ describe("a parked request answered after the thirty minutes a live wait lasts",
     // The pass over expired parks finds nothing to deny.
     expect(await expireParkedGroups(db, PASS)).toEqual([]);
     await createPendingRequestService({
-      authorization: createAuthorizationPolicy(),
+      authorization: databasePolicy(db),
       store: createPostgresPendingRequests(db),
-    }).answer(OWNER, turn.sessionId, {
+    }).answer(owner, turn.sessionId, {
       idempotencyKey: crypto.randomUUID(),
       body: { request_id: requestId, kind: "permission", decision: "allow" },
     });
@@ -586,7 +588,7 @@ describe("a person resuming the platform's park", () => {
       .where(eq(sessions.id, turn.sessionId));
     if (!paused) throw new Error("no session");
     await createPostgresSessionControl(db).resumeAtomic({
-      principal: OWNER,
+      principal: owner,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
       now: new Date(),
@@ -624,7 +626,7 @@ describe("a person resuming the platform's park", () => {
         .where(eq(sessions.id, turn.sessionId));
       if (!paused) throw new Error("no session");
       const resumed = await createPostgresSessionControl(db).resumeAtomic({
-        principal: OWNER,
+        principal: owner,
         idempotencyKey: crypto.randomUUID(),
         payloadHash: crypto.randomUUID(),
         now: new Date(),
@@ -717,7 +719,7 @@ describe("a full slot limit and a turn that waits on a person (the scheduler sto
     const { requestId } = await turn.register();
     const unparkable = await askingTurn();
     await unparkable.register({ checkpoint: false });
-    await claimedSession(db, gatewayWith(ON), OWNER);
+    await claimedSession(db, gatewayWith(ON), owner);
 
     expect(await waits()).toEqual({
       parking: 0,
@@ -1032,7 +1034,7 @@ describe("a timed park nobody answers before it expires", () => {
       .where(eq(sessions.id, parked.sessionId));
     if (!before) throw new Error("no session");
     const taken = await createPostgresSessionControl(db).pauseAtomic({
-      principal: OWNER,
+      principal: owner,
       sessionId: parked.sessionId,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),

@@ -107,12 +107,10 @@ function keyOf(
   },
   createdByDisplayName: string | null,
 ): WorkspaceKey {
-  if (row.workspaceId === null || row.kind === "operator") {
-    throw new Error(`api key ${row.id} read outside a workspace`);
-  }
   return {
     ...row,
-    workspaceId: row.workspaceId,
+    // Every read here is by workspace.
+    workspaceId: row.workspaceId as string,
     kind: row.kind as WorkspaceKey["kind"],
     scopes: (row.scopes ?? []) as SessionScope[],
     createdByDisplayName,

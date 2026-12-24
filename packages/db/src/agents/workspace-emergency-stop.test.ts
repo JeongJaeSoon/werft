@@ -633,10 +633,9 @@ describe("an admin stops the whole workspace", () => {
       ),
     ).toEqual([[requestId, "workspace_emergency_stopped"]]);
 
-    // Answered as its agent's stop's tests answer: the session's owner.
     const answer = () =>
       display.answerAtomic({
-        principal: { ...OWNER, requestId: randomUUID() },
+        principal: { ...w.admin, ownerId: OWNER.ownerId },
         sessionId: worker.sessionId,
         idempotencyKey: randomUUID(),
         payloadHash: randomUUID(),
