@@ -1,4 +1,4 @@
-import type { AgentId, WorkspaceMcpStart } from "@werft-ai/contracts";
+import type { AgentId, UserId, WorkspaceMcpStart } from "@werft-ai/contracts";
 import {
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
@@ -151,11 +151,19 @@ async function sessionRideOf(
 const agentSubjectOf = (agentId: string) =>
   workspaceMcpSubjectRef({ kind: "agent", agentId: agentId as AgentId });
 
-/** Where the turn a session takes next runs, for whose account it may use. */
-export type SessionMcpPlaceOf = (agent: {
-  workspaceId: string;
-  agentId: string;
-}) => Promise<McpAccountPlace>;
+type OfAgent = { workspaceId: string; agentId: string };
+
+/** The turn a session takes next, for whose account its calls may use. */
+export type SessionMcpTurn = {
+  /** Who holds the session: the one person whose own account it might use. */
+  holderId: string | null;
+  placeOf(agent: OfAgent): Promise<McpAccountPlace>;
+  /** Of these servers, those a call in it may use that person's account on. */
+  ownAccountOn(
+    agent: OfAgent,
+    servers: readonly { id: string; name: string }[],
+  ): Promise<readonly string[]>;
+};
 
 /**
  * The servers (`rows`) as the account a call to each would use now is listed
@@ -163,11 +171,16 @@ export type SessionMcpPlaceOf = (agent: {
  */
 async function listedToAccounts(
   db: Database,
-  agent: { workspaceId: string; agentId: string },
+  agent: OfAgent,
   rows: readonly RideRow[],
-  placeOf: SessionMcpPlaceOf,
+  turn: SessionMcpTurn,
 ): Promise<RideRow[]> {
   const agentSubject = agentSubjectOf(agent.agentId);
+  const holderId = turn.holderId as UserId | null;
+  const ownSubject =
+    holderId === null
+      ? null
+      : workspaceMcpSubjectRef({ kind: "user", userId: holderId });
   const held = await db
     .select({
       serverId: workspaceMcpConnections.serverId,
@@ -183,30 +196,49 @@ async function listedToAccounts(
           workspaceMcpConnections.serverId,
           rows.map((row) => row.id),
         ),
-        inArray(workspaceMcpConnections.subject, [SUBJECT, agentSubject]),
+        inArray(workspaceMcpConnections.subject, [
+          SUBJECT,
+          agentSubject,
+          ...(ownSubject === null ? [] : [ownSubject]),
+        ]),
         ne(workspaceMcpConnections.state, "none"),
       ),
     );
   const place: McpAccountPlace = held.some((row) => row.subject !== SUBJECT)
-    ? await placeOf(agent)
+    ? await turn.placeOf(agent)
     : { kind: "wide_web" };
+  // One to be signed in to again is as none, as for a call.
+  const own = held.filter(
+    (row) => row.subject === ownSubject && row.state === "active",
+  );
+  const ownOn =
+    place.kind === "personal" && own.length > 0
+      ? await turn.ownAccountOn(
+          agent,
+          rows.filter((row) => own.some(({ serverId }) => serverId === row.id)),
+        )
+      : [];
   return rows.flatMap((row) => {
     const connectionOf = (subject: string) =>
       held.find((one) => one.serverId === row.id && one.subject === subject);
     const agents = connectionOf(agentSubject);
+    const persons = ownOn.includes(row.id)
+      ? own.find(({ serverId }) => serverId === row.id)
+      : undefined;
     const choice = chooseMcpAccount({
       place,
       personalChosen: false,
       connections: {
-        user: null,
+        user: persons === undefined ? null : holderId,
         agent: agents === undefined ? null : (agent.agentId as AgentId),
         workspace: connectionOf(SUBJECT) !== undefined,
       },
     });
     if (choice.outcome === "refused") return [];
-    return choice.account.kind === "agent" && agents !== undefined
-      ? [listedTo(row, agents)]
-      : [row];
+    const used = { user: persons, agent: agents, workspace: undefined }[
+      choice.account.kind
+    ];
+    return [used === undefined ? row : listedTo(row, used)];
   });
 }
 
@@ -222,18 +254,18 @@ async function listedToAccounts(
  * agent uses none. Without `lock`, as a turn boundary reads it after the
  * session row: a change landing after the read reaches the next boundary.
  *
- * With `placeOf`, asked only when the agent has a connection of its own, each
- * server comes with the tools it lists to the account a call there would use,
- * and one with no account to use is left out. Without it, with the tools the
- * workspace's account is listed: a session about to be made has no turn yet
- * to choose by.
+ * With `nextTurn`, asked only when the agent or the session's holder has a
+ * connection of their own, each server comes with the tools it lists to the
+ * account a call there would use, and one with no account to use is left out.
+ * Without it, with the tools the workspace's account is listed: a session
+ * about to be made has no turn yet to choose by.
  */
 export async function captureWorkspaceMcpStart(
   tx: Database,
   releaseId: string,
   allowed: readonly string[] | null = null,
   lock = true,
-  placeOf?: SessionMcpPlaceOf,
+  nextTurn?: SessionMcpTurn,
 ): Promise<WorkspaceMcpStart | null> {
   const read = tx
     .select({
@@ -278,9 +310,9 @@ export async function captureWorkspaceMcpStart(
   if (some === undefined) return null;
   const agent = { workspaceId: some.workspaceId, agentId: some.agentId };
   const listed =
-    placeOf === undefined
+    nextTurn === undefined
       ? kept
-      : await listedToAccounts(tx, agent, kept, placeOf);
+      : await listedToAccounts(tx, agent, kept, nextTurn);
   if (listed.length === 0) return null;
   const ride = await sessionRideOf(tx, agent, listed);
   return {

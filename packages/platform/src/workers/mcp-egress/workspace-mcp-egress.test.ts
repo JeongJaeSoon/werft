@@ -31,6 +31,7 @@ const state: WorkspaceMcpSessionState = {
   connection: { state: "active", generation: 3 },
   authKind: "bearer",
   agentConnection: null,
+  personConnection: null,
   audience: null,
   network: null,
   tools: ["mcp__docs__search"],

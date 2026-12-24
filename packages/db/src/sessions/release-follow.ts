@@ -20,7 +20,7 @@ import {
 import { dbNow } from "../db-clock.ts";
 import {
   createPostgresExtensionBundleStore,
-  type SessionMcpPlaceOf,
+  type SessionMcpTurn,
 } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -34,10 +34,7 @@ import {
 import type { SessionRow } from "./fence.ts";
 import { earlierConfigs, pinnedExtensionsOf } from "./legacy-configs.ts";
 import { recordEvent } from "./session-events.ts";
-import {
-  nextTurnMcpPlace,
-  type SessionPlaceNow,
-} from "./session-mcp-audience.ts";
+import { nextMcpTurn, type SessionPlaceNow } from "./session-mcp-audience.ts";
 import {
   type SessionSpecPin,
   sessionPinFromRelease,
@@ -165,10 +162,10 @@ async function previewMcpStart(
   tx: Database,
   session: SessionRow,
   releaseId: string,
-  placeOf: SessionMcpPlaceOf,
+  nextTurn: SessionMcpTurn,
 ): Promise<SessionRow | null> {
   if (await hasRun(tx, session.id)) return null;
-  const starts = await sessionStartsNow(tx, session, releaseId, placeOf);
+  const starts = await sessionStartsNow(tx, session, releaseId, nextTurn);
   if (
     starts === null ||
     starts === "caller_limited" ||
@@ -246,11 +243,11 @@ export async function followActiveRelease(
   attemptId?: string,
 ): Promise<SessionRow | null> {
   if (session.agentReleaseId === null) return null;
-  const placeOf = nextTurnMcpPlace(tx, sources, session, attemptId);
+  const nextTurn = nextMcpTurn(tx, sources, session, attemptId);
   if (session.preview) {
     return host.releaseMovedOnly === true || attemptId !== undefined
       ? null
-      : previewMcpStart(tx, session, session.agentReleaseId, placeOf);
+      : previewMcpStart(tx, session, session.agentReleaseId, nextTurn);
   }
   const [active] = await tx
     .select({
@@ -302,7 +299,7 @@ export async function followActiveRelease(
   const starts =
     typeof placed === "string"
       ? null
-      : await sessionStartsNow(tx, session, active.id, placeOf);
+      : await sessionStartsNow(tx, session, active.id, nextTurn);
   const startsMove =
     typeof starts === "object" && starts !== null
       ? startsMoveFrom(session, starts)

@@ -98,7 +98,8 @@ export async function mcpAccountPlaceOf(
 /**
  * Whose connection an exchange with the server uses now, or null when there
  * is none for it. One that has to be signed in again is still the one: the
- * call is refused on it, never moved to another's.
+ * call is refused on it, never moved to another's. A person's own is the
+ * exception: until they sign in again it is as if they had none.
  */
 export async function usedMcpConnection(
   state: Pick<
@@ -108,27 +109,38 @@ export async function usedMcpConnection(
     | "connection"
     | "authKind"
     | "agentConnection"
+    | "personConnection"
     | "audience"
     | keyof WorkspaceMcpCallableTools
   >,
   deps: WorkspaceMcpConnectionDeps,
 ): Promise<WorkspaceMcpUsedConnection | null> {
-  const { connection, agentConnection } = state;
+  const { connection, agentConnection, personConnection } = state;
   const agentId = state.agentId as AgentId;
   const choice = chooseMcpAccount({
     place: await mcpAccountPlaceOf(
-      agentConnection === null ? null : state.audience,
+      agentConnection === null && personConnection === null
+        ? null
+        : state.audience,
       (channel) => guestsOf(state, channel, deps),
     ),
     personalChosen: false,
     connections: {
-      // No call uses a person's own connection yet.
-      user: null,
+      user: personConnection?.userId ?? null,
       agent: agentConnection === null ? null : agentId,
       workspace: connection !== null && connection.state !== "none",
     },
   });
   if (choice.outcome === "refused") return null;
+  if (choice.account.kind === "user" && personConnection !== null) {
+    const { userId, ...own } = personConnection;
+    return {
+      subject: { kind: "user", userId },
+      owner: "user",
+      state: "active",
+      ...own,
+    };
+  }
   if (choice.account.kind === "agent" && agentConnection !== null) {
     return {
       subject: { kind: "agent", agentId },
@@ -159,5 +171,8 @@ export async function usedMcpConnection(
 export const usedConnectionResult = (used: WorkspaceMcpUsedConnection) => ({
   connection_generation: used.generation,
   connection_owner: used.owner,
+  ...(used.subject.kind === "user"
+    ? { connection_user_id: used.subject.userId }
+    : {}),
   connection_auth_kind: used.authKind,
 });

@@ -13,7 +13,7 @@ export {
 } from "./bundles/extension-bundles.ts";
 export {
   captureWorkspaceMcpStart,
-  type SessionMcpPlaceOf,
+  type SessionMcpTurn,
   workspaceMcpTurnedOff,
 } from "./mcp/agent-workspace-mcp.ts";
 export { isRetiredCatalogServer } from "./mcp/retired-catalog.ts";

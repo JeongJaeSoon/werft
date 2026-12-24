@@ -19,6 +19,7 @@ export {
   chooseMcpAccount,
   type McpAccountPlace,
   type McpChannelGuests,
+  ownAccountMode,
 } from "./mcp/account-choice.ts";
 export {
   decideMcpCall,

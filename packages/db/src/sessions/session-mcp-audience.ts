@@ -1,16 +1,33 @@
 import {
+  permissionModeOf,
+  specSourceSchema,
+  type UserId,
+} from "@werft-ai/contracts";
+import {
   mcpAccountPlaceOf,
+  ownAccountMode,
   type WorkspaceMcpAudience,
   type WorkspaceMcpAudienceChannel,
+  workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { liveMember, sessionStarter } from "../access-control/index.ts";
 import { audienceLimited } from "../agents/index.ts";
-import type { SessionMcpPlaceOf } from "../extensions/index.ts";
+import type { SessionMcpTurn } from "../extensions/index.ts";
 import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
-import { agents, sessionShares } from "../schema.ts";
 import {
+  agents,
+  pendingRequests,
+  permissionGrants,
+  sessionShares,
+  sessions,
+  workspaceMcpConnections,
+} from "../schema.ts";
+import {
+  type AttemptTurns,
   attemptAskedInside,
+  attemptAskedOnlyBy,
   attemptTurnsOf,
   turnsWithNext,
 } from "./attempt-requesters.ts";
@@ -71,55 +88,168 @@ export async function sessionMcpAudience(
   return { kind: insideAgent ? "team_web" : "wide_web" };
 }
 
+/**
+ * The person whose own MCP accounts the calls of a personal session's turns
+ * (`ran`, an attempt's) may use: whoever started it and still holds it, a
+ * member now, while every word its turns act on is theirs
+ * (`attemptAskedOnlyBy`) and its engine has each call judged or asked of them
+ * (`ownAccountMode`). Null for anyone else's, a preview, and when any of that
+ * cannot be told. Whose the place is, the caller asks first
+ * (`sessionMcpAudience`).
+ */
+export async function ownAccountHolder(
+  db: Database,
+  workspaceId: string,
+  sessionId: string,
+  ran: AttemptTurns,
+): Promise<string | null> {
+  const [session] = await db
+    .select({ userId: sessions.createdByUserId, spec: sessions.specSource })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        eq(sessions.preview, false),
+        isNull(sessions.takeoverRequiredAt),
+        sql`${sessionStarter} = ${sessions.createdByUserId}`,
+        liveMember(db, workspaceId, sessions.createdByUserId),
+      ),
+    );
+  if (session === undefined || session.userId === null) return null;
+  const { userId } = session;
+  const spec = specSourceSchema.safeParse(session.spec);
+  return spec.success &&
+    ownAccountMode(permissionModeOf(spec.data)) &&
+    (await attemptAskedOnlyBy(db, { workspaceId, userId }, sessionId, ran))
+    ? userId
+    : null;
+}
+
+/**
+ * Whether an allow this attempt still acts on for one of the server's tools,
+ * kept for the session or carried from a parked turn, was given before
+ * `subject` connected the server as it is now: it was not for that account.
+ */
+export async function allowedBeforeConnecting(
+  db: Database,
+  of: {
+    sessionId: string;
+    attemptId: string;
+    server: { id: string; name: string };
+    subject: string;
+  },
+): Promise<boolean> {
+  const [row] = await db
+    .select({ requestId: pendingRequests.requestId })
+    .from(pendingRequests)
+    .innerJoin(
+      workspaceMcpConnections,
+      and(
+        eq(workspaceMcpConnections.serverId, of.server.id),
+        eq(workspaceMcpConnections.subject, of.subject),
+      ),
+    )
+    .leftJoin(
+      permissionGrants,
+      eq(permissionGrants.requestId, pendingRequests.requestId),
+    )
+    .where(
+      and(
+        eq(pendingRequests.sessionId, of.sessionId),
+        sql`starts_with(${pendingRequests.tool}, ${`mcp__${of.server.name}__`})`,
+        sql`${pendingRequests.answer} ->> 'decision' = 'allow'`,
+        lte(pendingRequests.answeredAt, workspaceMcpConnections.connectedAt),
+        or(
+          eq(permissionGrants.attemptId, of.attemptId),
+          and(
+            eq(pendingRequests.attemptId, of.attemptId),
+            isNotNull(pendingRequests.sessionAllowSubject),
+          ),
+        ),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
 export type SessionPlaceNow = Pick<
   SessionPlaceParticipation,
   "channelsAnsweredNow" | "readByMembersOnly"
 >;
 
 /**
- * Where the calls of the session's next turn are made, for the tools it is
- * listed: judged as a call in that turn is (`sessionMcpAudience`), with the
- * turns the attempt that takes it has run (`attemptId`, none for a new one).
- * Of a channel's guests it goes by what was last heard, asking Slack nothing;
- * not known is a guest, as for a call.
+ * Where the calls of the session's next turn are made and whether they may use
+ * its holder's own account, for the tools it is listed: judged as a call in
+ * that turn is (`sessionMcpAudience`, `ownAccountHolder`), with the turns the
+ * attempt that takes it has run (`attemptId`, none for a new one). Of a
+ * channel's guests it goes by what was last heard, asking Slack nothing; not
+ * known is a guest, as for a call.
  */
-export function nextTurnMcpPlace(
+export function nextMcpTurn(
   db: Database,
   participation: SessionPlaceNow,
-  session: { id: string; parentConversationId: string | null },
+  session: {
+    id: string;
+    parentConversationId: string | null;
+    createdByUserId: string | null;
+  },
   attemptId?: string,
-): SessionMcpPlaceOf {
+): SessionMcpTurn {
   const sessionId = session.id;
-  return async (agent) => {
-    const turns = await turnsWithNext(
+  const next = async () =>
+    turnsWithNext(
       db,
       sessionId,
       attemptId === undefined
         ? { own: [], counted: [] }
         : await attemptTurnsOf(db, { sessionId, attemptId }),
     );
-    const sequence = turns?.own.at(-1)?.sequence;
-    const cause =
-      sequence === undefined
-        ? null
-        : await causeOfTurn(db, { sessionId, turn: { sequence } });
-    const answered = await participation.channelsAnsweredNow(db, {
-      sessionId,
-      agentId: agent.agentId,
-      parentConversationId: session.parentConversationId,
-    });
-    const audience = await sessionMcpAudience(db, answered, {
-      sessionId,
-      agentId: agent.agentId,
-      routine: cause?.kind === "routine",
-      askedInside: async () =>
-        turns !== null &&
-        (await attemptAskedInside(db, agent, sessionId, turns)),
-    });
-    return mcpAccountPlaceOf(audience, async (channel) =>
-      (await participation.readByMembersOnly(db, channel))
-        ? "absent"
-        : "unknown",
-    );
+  return {
+    holderId: session.createdByUserId,
+    async placeOf(agent) {
+      const turns = await next();
+      const sequence = turns?.own.at(-1)?.sequence;
+      const cause =
+        sequence === undefined
+          ? null
+          : await causeOfTurn(db, { sessionId, turn: { sequence } });
+      const answered = await participation.channelsAnsweredNow(db, {
+        sessionId,
+        agentId: agent.agentId,
+        parentConversationId: session.parentConversationId,
+      });
+      const audience = await sessionMcpAudience(db, answered, {
+        sessionId,
+        agentId: agent.agentId,
+        routine: cause?.kind === "routine",
+        askedInside: async () =>
+          turns !== null &&
+          (await attemptAskedInside(db, agent, sessionId, turns)),
+      });
+      return mcpAccountPlaceOf(audience, async (channel) =>
+        (await participation.readByMembersOnly(db, channel))
+          ? "absent"
+          : "unknown",
+      );
+    },
+    async ownAccountOn(agent, servers) {
+      const turns = await next();
+      const holder =
+        turns === null
+          ? null
+          : await ownAccountHolder(db, agent.workspaceId, sessionId, turns);
+      if (holder === null) return [];
+      if (attemptId === undefined) return servers.map(({ id }) => id);
+      const subject = userSubjectOf(holder);
+      const fits: string[] = [];
+      for (const server of servers) {
+        const at = { sessionId, attemptId, server, subject };
+        if (!(await allowedBeforeConnecting(db, at))) fits.push(server.id);
+      }
+      return fits;
+    },
   };
 }
+
+export const userSubjectOf = (userId: string) =>
+  workspaceMcpSubjectRef({ kind: "user", userId: userId as UserId });

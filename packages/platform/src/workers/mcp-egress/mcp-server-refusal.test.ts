@@ -27,6 +27,7 @@ const state: WorkspaceMcpSessionState = {
   connection: { state: "active", generation: 4 },
   authKind: "oauth",
   agentConnection: null,
+  personConnection: null,
   audience: null,
   tools: ["mcp__linear__create_issue"],
   toolBlocks: {},

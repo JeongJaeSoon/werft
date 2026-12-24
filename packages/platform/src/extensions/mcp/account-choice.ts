@@ -28,6 +28,14 @@ export type McpAccountPlace =
   | { kind: "wide_web" }
   | { kind: "personal"; insideAgent: boolean };
 
+/**
+ * Whether a person's own account may go out in a session of this permission
+ * mode: only where its engine's classifier judges each call, or the person is
+ * asked. `plan`, `bypassPermissions` or a mode not known has neither.
+ */
+export const ownAccountMode = (mode: unknown): boolean =>
+  mode === "auto" || mode === "default";
+
 /** The connections the server has: the person's, the agent's, the workspace's. */
 export type McpServerConnections = {
   user: UserId | null;

@@ -1,4 +1,4 @@
-import type { ReceiptActor, SlackUserKind } from "@werft-ai/contracts";
+import type { ReceiptActor, SlackUserKind, UserId } from "@werft-ai/contracts";
 import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
 import type {
   AttemptRequesterRefusal,
@@ -35,8 +35,8 @@ export type WorkspaceMcpRefusalReason =
   // Slack never said whether it is.
   | AttemptRequesterRefusal;
 
-/** Whose connection a call went out on: the workspace's, or the agent's own. */
-export type WorkspaceMcpConnectionOwner = "workspace" | "agent";
+/** Whose connection a call went out on: the workspace's, or the agent's or the person's own. */
+export type WorkspaceMcpConnectionOwner = "workspace" | "agent" | "user";
 
 /**
  * A channel a session's answers land in, and the switch its agent's admins
@@ -119,7 +119,18 @@ export type WorkspaceMcpSessionState = WorkspaceMcpCallableTools & {
         authKind: "oauth" | "bearer";
       } & WorkspaceMcpCallableTools)
     | null;
-  /** Null when the agent has no connection of its own: nothing to choose. */
+  /**
+   * The own connection of the person who holds the session, once the running
+   * attempt's calls may use it; null otherwise, whatever they connected.
+   */
+  personConnection:
+    | ({
+        userId: UserId;
+        generation: number;
+        authKind: "oauth" | "bearer";
+      } & WorkspaceMcpCallableTools)
+    | null;
+  /** Null when neither has a connection of their own: nothing to choose. */
   audience: WorkspaceMcpAudience | null;
   /** The turn the attempt is running, by its public id; null between turns. */
   turnId: string | null;
@@ -210,6 +221,8 @@ export type WorkspaceMcpCallRecord = {
     workspace_server_id: string;
     connection_generation: number;
     connection_owner: WorkspaceMcpConnectionOwner;
+    /** Whose, of a person's own. */
+    connection_user_id?: UserId;
     connection_auth_kind: "none" | "oauth" | "bearer";
     tool: string;
     /** `answersIn` when the call went out. */

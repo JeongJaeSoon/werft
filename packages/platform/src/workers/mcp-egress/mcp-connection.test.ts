@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { parseUserId } from "@werft-ai/contracts";
 import type { WorkspaceMcpSubject } from "../../extensions/index.ts";
 import type {
   WorkspaceMcpAudience,
@@ -52,6 +53,7 @@ const state: WorkspaceMcpSessionState = {
     tools: ["mcp__docs__search"],
     toolBlocks: {},
   },
+  personConnection: null,
   audience: inChannels(channel()),
   network: null,
   tools: ["mcp__docs__search"],
@@ -245,6 +247,46 @@ describe("whose connection a workspace MCP call goes out on", () => {
       const at = world({ audience });
       expect([audience, await at.goesOutOn()]).toEqual([audience, account]);
       expect(at.asked).toEqual([]);
+    }
+  });
+
+  test("the person's own goes first where only they see the answer, needs no other's, and is the receipt's", async () => {
+    const userId = parseUserId(crypto.randomUUID());
+    const personConnection = {
+      userId,
+      generation: 5,
+      authKind: "oauth" as const,
+      tools: state.tools,
+      toolBlocks: {},
+    };
+    for (const over of [
+      {},
+      { agentConnection: null },
+      {
+        agentConnection: null,
+        connection: { state: "none" as const, generation: 0 },
+      },
+    ]) {
+      const audience = { kind: "personal", insideAgent: false } as const;
+      const at = world({ personConnection, audience, ...over });
+      expect(await at.goesOutOn()).toBe("user");
+      expect(at.subjects).toEqual([{ kind: "user", userId }]);
+      expect(at.calls[0]?.result).toMatchObject({
+        connection_owner: "user",
+        connection_user_id: userId,
+        connection_auth_kind: "oauth",
+        connection_generation: 5,
+      });
+    }
+    for (const [audience, account] of [
+      [inChannels(channel()), "agent"],
+      [{ kind: "team_web" }, "agent"],
+      [{ kind: "wide_web" }, "workspace"],
+      [{ ...inChannels(channel()), routine: true } as never, "agent"],
+    ] as const) {
+      const at = world({ personConnection, audience });
+      expect(await at.goesOutOn()).toBe(account);
+      expect(at.calls[0]?.result.connection_user_id).toBeUndefined();
     }
   });
 

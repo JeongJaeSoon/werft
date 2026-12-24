@@ -7,7 +7,21 @@ import {
   type McpAccountPlace,
   type McpChannelGuests,
   type McpServerConnections,
+  ownAccountMode,
 } from "./account-choice.ts";
+
+test.each([
+  ["auto", true],
+  ["default", true],
+  ["plan", false],
+  ["bypassPermissions", false],
+  ["acceptEdits", false],
+  ["dontAsk", false],
+  ["a mode of a later release", false],
+  [undefined, false],
+])("a person's own account in permission mode %s: %p", (mode, may) => {
+  expect(ownAccountMode(mode)).toBe(may);
+});
 
 const userId = parseUserId(randomUUID());
 const agentId = parseAgentId(randomUUID());

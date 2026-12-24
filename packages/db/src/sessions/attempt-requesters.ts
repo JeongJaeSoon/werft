@@ -89,6 +89,13 @@ function askerOf(turn: AskedTurn): Asker {
       });
 }
 
+/** A turn of the agent's own that names no `root` whose request it carries. */
+const isAgentsOwn = ({ requesterKind, requesterAuth }: AskedTurn) =>
+  requesterKind === "agent" &&
+  !ROOTED_REQUESTER_METHODS.has(
+    (requesterAuth as { method?: unknown } | null)?.method,
+  );
+
 /**
  * Who had a turn that ended unknown run again as this one, or as its `root`:
  * null when that was not kept, undefined when nobody had.
@@ -384,13 +391,7 @@ export async function askedInsideAgent(
     ) {
       byRoutine = true;
     } else if (voice.by === "asker") {
-      const { requesterKind, requesterAuth } = voice.turn;
-      if (
-        requesterKind !== "agent" ||
-        ROOTED_REQUESTER_METHODS.has(
-          (requesterAuth as { method?: unknown } | null)?.method,
-        )
-      ) {
+      if (!isAgentsOwn(voice.turn)) {
         named.push({ ...askerOf(voice.turn), team: null });
       }
     } else if (voice.by === "answerer") {
@@ -761,31 +762,129 @@ export async function turnsWithNext(
 }
 
 /**
- * Whether everyone whose words an attempt's calls act on is inside the agent
- * now (`askedInsideAgent`): of the turns `attemptRequestersOf` counts, the
- * session's earlier ones too while the attempt is on a turn that came to it by
- * itself or that a routine asked for, no person having written it. Before its
- * first turn, of the one it takes next. A routine's run is the agent's own.
- * False when that cannot be told.
+ * The turns whose words an attempt's calls act on: those
+ * `attemptRequestersOf` counts, the session's earlier ones too while the
+ * attempt is on a turn that came to it by itself or that a routine asked for,
+ * no person having written it. Before its first turn, those of the one it
+ * takes next. Null when that cannot be told.
+ */
+async function judgedTurns(
+  db: Database,
+  sessionId: string,
+  { own, counted }: AttemptTurns,
+): Promise<readonly CountedTurn[] | null> {
+  const latest = own.at(-1);
+  if (latest === undefined) {
+    const next = await turnsWithNext(db, sessionId, { own, counted });
+    return next === null ? null : judgedTurns(db, sessionId, next);
+  }
+  return wentOnByItself(latest, own) || askerOf(latest).kind === "routine"
+    ? [...counted, ...(await ranBefore(db, sessionId, latest.sequence))]
+    : counted;
+}
+
+/**
+ * Whether everyone whose words an attempt's calls act on (`judgedTurns`) is
+ * inside the agent now (`askedInsideAgent`). A routine's run is the agent's
+ * own. False when that cannot be told.
  */
 export async function attemptAskedInside(
   db: Database,
   agent: { workspaceId: string; agentId: string },
   sessionId: string,
-  { own, counted }: AttemptTurns,
+  ran: AttemptTurns,
 ): Promise<boolean> {
-  const latest = own.at(-1);
-  if (latest === undefined) {
-    const next = await turnsWithNext(db, sessionId, { own, counted });
-    return next !== null && attemptAskedInside(db, agent, sessionId, next);
+  const judged = await judgedTurns(db, sessionId, ran);
+  return (
+    judged !== null &&
+    askedInsideAgent(db, agent, judged, { routinesAsAgent: true })
+  );
+}
+
+/**
+ * Whether every word an attempt's calls act on (`judgedTurns`) is this one
+ * person's: each turn asked for by them in the console or in Slack, not with a
+ * key or through another agent, and whatever else it was given written, answered
+ * or recovered by them. The agent's own turns and words are nobody's. A Slack
+ * person is the member they were then, by the account linked to them now.
+ * False when any of that cannot be told, or nobody is known to have asked.
+ */
+export async function attemptAskedOnlyBy(
+  db: Database,
+  person: { workspaceId: string; userId: string },
+  sessionId: string,
+  ran: AttemptTurns,
+): Promise<boolean> {
+  const userId = person.userId.toLowerCase();
+  const isTheirs = (id: string | null) => id?.toLowerCase() === userId;
+  const judged = await judgedTurns(db, sessionId, ran);
+  if (judged === null) return false;
+  let asked = false;
+  const slack: { id: string; team: string }[] = [];
+  for (const voice of await voicesOf(db, judged)) {
+    if (voice.by === "asker") {
+      if (isAgentsOwn(voice.turn)) continue;
+      if (!askedInPersonBy(voice.turn, userId)) return false;
+      asked = true;
+    } else if (voice.by === "answerer") {
+      if (!isTheirs(voice.userId)) return false;
+    } else if (voice.turnId !== null) {
+      return false;
+    } else if (voice.author.kind === "user") {
+      if (!isTheirs(voice.author.id)) return false;
+    } else if (voice.author.kind !== "agent") {
+      const { author } = voice;
+      if (author.kind !== "slack_user" || author.standing !== "member") {
+        return false;
+      }
+      slack.push({ id: author.id, team: author.team_id });
+    }
   }
-  const earlier =
-    wentOnByItself(latest, own) || askerOf(latest).kind === "routine"
-      ? await ranBefore(db, sessionId, latest.sequence)
-      : [];
-  return askedInsideAgent(db, agent, [...counted, ...earlier], {
-    routinesAsAgent: true,
-  });
+  if (!asked || slack.length === 0) return asked;
+  const [linked] = rowsOf<{ theirs: boolean | null }>(
+    await db.execute(sql`
+      SELECT bool_and(EXISTS (SELECT 1 FROM linked_accounts la
+        WHERE la.workspace_id = ${person.workspaceId}::uuid
+          AND la.provider = 'slack' AND la.status <> 'revoked'
+          AND la.external_user_id = who.id AND la.external_tenant = who.team
+          AND la.user_id = ${userId}::uuid)) AS theirs
+      FROM unnest(${sql.param(slack.map(({ id }) => id))}::text[],
+        ${sql.param(slack.map(({ team }) => team))}::text[]) AS who (id, team)`),
+  );
+  return linked?.theirs === true;
+}
+
+/** That a turn, or its `root`, is what this person asked for themselves. */
+function askedInPersonBy(turn: AskedTurn, userId: string): boolean {
+  const { data } = requesterAuthSchema.safeParse(turn.requesterAuth);
+  if (data === undefined || (data.via ?? []).length > 0) return false;
+  const by = data.recovered_by;
+  if (
+    by !== undefined &&
+    (by?.principal.kind !== "user" || by.principal.id.toLowerCase() !== userId)
+  ) {
+    return false;
+  }
+  if (data.method === "push_decision" || data.method === "wait") {
+    const { root } = data;
+    return (
+      root !== undefined &&
+      root.via.length === 0 &&
+      askedInPersonBy(
+        {
+          requesterKind: root.requester_kind,
+          requesterId: root.requester_id,
+          requesterAuth: root.requester_auth ?? null,
+        },
+        userId,
+      )
+    );
+  }
+  return (
+    turn.requesterKind === "user" &&
+    turn.requesterId?.toLowerCase() === userId &&
+    (data.method === "web_session" || data.method === "slack_link")
+  );
 }
 
 /** Who asked for `own`, an attempt's turns in order, and what they carry. */

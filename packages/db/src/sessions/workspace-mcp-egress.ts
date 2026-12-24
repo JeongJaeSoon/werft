@@ -3,6 +3,7 @@ import {
   canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
+  type UserId,
   type WorkspaceMcpLeftOut,
   type WorkspaceMcpStart,
   workspaceMcpStartSchema,
@@ -56,7 +57,12 @@ import {
 import { holdAttemptFence } from "./fence.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
-import { sessionMcpAudience } from "./session-mcp-audience.ts";
+import {
+  allowedBeforeConnecting,
+  ownAccountHolder,
+  sessionMcpAudience,
+  userSubjectOf,
+} from "./session-mcp-audience.ts";
 
 /** A stored snapshot this image cannot read names no server. */
 function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
@@ -286,11 +292,19 @@ export async function sessionPlaceChannelsOf(
 const agentSubjectOf = (agentId: string) =>
   workspaceMcpSubjectRef({ kind: "agent", agentId: agentId as AgentId });
 
-/** The agent's own connection to the server; null when it has none. */
-async function agentConnectionOf(
+/** The subject of the connection a call's receipt names. */
+function usedSubjectOf(used: WorkspaceMcpCallRecord["result"]): string {
+  if (used.connection_owner === "workspace") return SUBJECT;
+  if (used.connection_owner === "agent") return agentSubjectOf(used.agent_id);
+  if (used.connection_user_id === undefined) throw new Error("whose account?");
+  return userSubjectOf(used.connection_user_id);
+}
+
+/** An agent's or a person's own connection to the server; null for none. */
+async function ownConnectionOf(
   db: Database,
   serverId: string,
-  agentId: string,
+  subject: string,
 ) {
   const [row] = await db
     .select({
@@ -303,7 +317,7 @@ async function agentConnectionOf(
     .where(
       and(
         eq(workspaceMcpConnections.serverId, serverId),
-        eq(workspaceMcpConnections.subject, agentSubjectOf(agentId)),
+        eq(workspaceMcpConnections.subject, subject),
       ),
     )
     .limit(1);
@@ -466,11 +480,50 @@ export function createPostgresWorkspaceMcpEgressStore(
       };
       const place = await participation.place(db, where);
       const answered = await participation.channelsAnsweredNow(db, where);
-      const agentConnection = await agentConnectionOf(
+      const agentConnection = await ownConnectionOf(
         db,
         started.id,
-        release.agentId,
+        agentSubjectOf(release.agentId),
       );
+      const holderId = session.createdByUserId;
+      const holderConnection =
+        holderId === null
+          ? null
+          : await ownConnectionOf(db, started.id, userSubjectOf(holderId));
+      const audience =
+        agentConnection === null && holderConnection === null
+          ? null
+          : await sessionMcpAudience(db, answered, {
+              ...where,
+              routine: cause?.kind === "routine",
+              askedInside: () =>
+                attemptAskedInside(
+                  db,
+                  { workspaceId, agentId: release.agentId },
+                  input.sessionId,
+                  ran,
+                ),
+            });
+      // One to be signed in to again is as none (`usedMcpConnection`).
+      const persons =
+        holderId !== null &&
+        holderConnection?.state === "active" &&
+        audience?.kind === "personal" &&
+        (await ownAccountHolder(db, workspaceId, input.sessionId, ran)) ===
+          holderId &&
+        !(await allowedBeforeConnecting(db, {
+          ...input,
+          server: started,
+          subject: userSubjectOf(holderId),
+        }))
+          ? { userId: holderId as UserId, ...holderConnection }
+          : null;
+      const callableOn = (own: NonNullable<typeof holderConnection>) =>
+        callableTools(
+          started,
+          row === undefined ? undefined : listedTo(row, own),
+          by,
+        );
       return {
         ownerId: session.ownerId,
         workspaceId: session.workspaceId,
@@ -499,28 +552,18 @@ export function createPostgresWorkspaceMcpEgressStore(
                 state: agentConnection.state,
                 generation: agentConnection.generation,
                 authKind: agentConnection.authKind,
-                ...callableTools(
-                  started,
-                  row === undefined
-                    ? undefined
-                    : listedTo(row, agentConnection),
-                  by,
-                ),
+                ...callableOn(agentConnection),
               },
-        audience:
-          agentConnection === null
+        personConnection:
+          persons === null
             ? null
-            : await sessionMcpAudience(db, answered, {
-                ...where,
-                routine: cause?.kind === "routine",
-                askedInside: () =>
-                  attemptAskedInside(
-                    db,
-                    { workspaceId, agentId: release.agentId },
-                    input.sessionId,
-                    ran,
-                  ),
-              }),
+            : {
+                userId: persons.userId,
+                generation: persons.generation,
+                authKind: persons.authKind,
+                ...callableOn(persons),
+              },
+        audience,
         ...callableTools(started, row, by),
         turnId,
         place,
@@ -577,12 +620,7 @@ export function createPostgresWorkspaceMcpEgressStore(
                 workspaceMcpConnections.serverId,
                 record.result.workspace_server_id,
               ),
-              eq(
-                workspaceMcpConnections.subject,
-                record.result.connection_owner === "agent"
-                  ? agentSubjectOf(record.result.agent_id)
-                  : SUBJECT,
-              ),
+              eq(workspaceMcpConnections.subject, usedSubjectOf(record.result)),
               eq(workspaceMcpConnections.state, "active"),
               eq(
                 workspaceMcpConnections.generation,

@@ -46,7 +46,7 @@ import { conversationTurnOf } from "../testing/memory-scenes.ts";
 import { idOf, person, teamPerson } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { queuedSession } from "../testing/sessions.ts";
-import { nextTurnMcpPlace } from "./session-mcp-audience.ts";
+import { nextMcpTurn } from "./session-mcp-audience.ts";
 
 // What the egress reads to choose whose connection a session's call uses: the
 // agent's own connection, and the channels or share the session's answers
@@ -703,6 +703,7 @@ describe("the tools the session's next turn is listed", () => {
       .select({
         id: sessions.id,
         parentConversationId: sessions.parentConversationId,
+        createdByUserId: sessions.createdByUserId,
         releaseId: sessions.agentReleaseId,
       })
       .from(sessions)
@@ -713,7 +714,7 @@ describe("the tools the session's next turn is listed", () => {
       session.releaseId,
       null,
       false,
-      nextTurnMcpPlace(db, slackSessionPlaceParticipation, session),
+      nextMcpTurn(db, slackSessionPlaceParticipation, session),
     );
     return start?.servers.map(({ tools }) => tools) ?? null;
   }
