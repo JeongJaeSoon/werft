@@ -61,7 +61,7 @@ In the web console, a request card shows its kind (approval or question), how lo
 - **Auto-pause (park)**: After 5 minutes without an answer—or immediately when no execution slot is free and another session is waiting—the session pauses (`pause_reason: awaiting_input`) and releases its worker. Notices post to the linked Slack thread (or the requester's Slack DM) and web chat.
 - **Expiry (default 7 days)**: When `on_expiry` is `hold` (parked), an expired request keeps the session paused (`expired: true`, omitted from `pending_request_count`) and still accepts late answers without `409`. When `on_expiry` is `carry_on` (unparked), expiry declines and continues. After expiry, a human message (web or Slack thread; response includes `resumed: true`) or `resume` treats the request as declined and continues (API keys and Slack bots do not wake it). Once a human takes over the pause or the session resumes, late answers return `409 REQUEST_EXPIRED`.
 - **Non-parkable requests**: Requests without an approval checkpoint expire as declined after 30 minutes (`409 REQUEST_EXPIRED`).
-- **Calls blocked by `auto` mode**: A request for a call that `auto` mode blocked parks and expires by the same rules. If you allow it after the session parked, the call runs once when the agent makes the same call again in the turn that continues; if the agent does not make it again, nothing runs. If the person who allowed it can no longer approve, or the agent's permission settings changed in the meantime, the call does not run in that turn. If you deny it or it expires, an identical call is refused without asking again until the turn that continues ends.
+- **Calls blocked by `auto` mode**: A request for a call that `auto` mode blocked parks and expires by the same rules. If you allow it after the session parked, the call runs once when the agent makes the same call again in the turn that continues; if the agent does not make it again, nothing runs. If the agent's permission settings changed in the meantime, the call does not run in that turn. If you deny it, it expires, or the person who allowed it can no longer approve by then, an identical call is refused without asking again until a person sends a new message.
 - **Queued messages while parked**: Messages sent during `awaiting_input` queue as turns (receipt `accepted`; `waitForTurn` throws `TurnBlockedError`). When answered or woken, turns run in order: pre-park queued messages → answered turn → post-park queued messages. After a human takes over the pause, messages return `409 SESSION_PAUSED`.
 
 ### Allow for session (`remember: "session"`)
@@ -204,11 +204,60 @@ Reference: [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control
 
 ### Start over (`restart`)
 
-`restart` clears only the conversation context while keeping all workspace files (including uncommitted changes); running turns stop and queued messages/requests are dropped. Choose **Start over** from the ⋯ (**More actions**) menu on the **Details** tab of the web console's session screen, or call [`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) with an empty body.
+`restart` clears only the conversation context while keeping all workspace files (including uncommitted changes); running turns stop and queued messages/requests are dropped. Press **Start over** on the **Details** tab of the web console's session screen, or call [`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) with an empty body.
 
 ```bash
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
 ```
+
+## Wait for a pull request and carry on [#waits]
+
+When you ask for work that depends on something happening on GitHub, such as "fix CI until it passes" or "address the review when it comes", the agent sets a wait and ends its turn. The Werft server watches GitHub and starts a new turn in the same session once it happens. Nobody has to call the agent again.
+
+An agent can wait for these three things only.
+
+| Waits for | Carries on when |
+|---|---|
+| CI | Every check on the pull request's newest commit has finished, passed or failed |
+| Review | A person who can write to the repository leaves a new review. Reviews by bots do not count |
+| Merge | The pull request is merged or closed |
+
+An agent can also wait for a pull request it opens in the same turn. The push goes out and the pull request opens after the turn ends, so the console shows **Opening a PR** until it has a number. When the agent pushes a new commit to an open pull request, it waits for that commit's CI. If the push fails or the pull request cannot be opened, the agent gets the reason and carries on from there.
+
+To set a wait:
+
+- The turn must come from a person or a routine. A turn sent with an agent API key or by a Slack bot cannot set one.
+- The agent needs a [monthly budget](/usage-and-limits) above 0. The turns that carry the work on are paid from it.
+- The repository must be the session's own, or one the agent's GitHub settings allow. Waiting for CI also needs **Edit workflow files and see CI results** turned on in those settings.
+
+A turn that carries the work on runs with the permissions of the person who first asked. Each time, the server checks again that this person can still give the agent work.
+
+### When a wait stops or ends
+
+| Reason | To carry on |
+|---|---|
+| The same failure came three times in a row, or three of the turns it started failed | Write in the session or its Slack thread |
+| The turns it started were stopped by a budget or the session's limit | Raise the budget or limit, then write in the session or its Slack thread |
+| The agent's budget for this month ran short | An admin raises the monthly budget, or the next month starts |
+| The session was stopped, or waits for a person's answer | Resume the session, or answer |
+| The provider refuses the model connection's key or model | It carries on by itself once an admin fixes the [model connection](/run-server/self-hosting/model-connections) |
+| The end date passed. It is seven days unless you name another | Ask again |
+| The person who asked can no longer give this agent work | Someone who can asks again |
+| What it waited for happened, in a session a guest or an unconfirmed person took part in | A member writes in the session or its Slack thread |
+| The turn that was pushing stopped or failed, so its push was canceled | Ask again |
+| Someone pressed **Turn off** | Ask again |
+
+Nothing carries on while the workspace is under an emergency stop or the agent is stopped. Once the stop is lifted, the server looks at what happened in the meantime and carries on from there.
+
+### See and turn off waits
+
+- **Slack thread**: The thread gets a message when a wait is set and when it stops. Only the person who asked can press **Turn off** on it. A muted thread gets a message only when the work stopped because of repeated failures, the budget, the end date, or lost access, or when it carries on only once a member writes.
+- **Web console**: **Watching** on the agent's **Conversations** tab shows the status and end date of each wait. Expand a row to see what has come in. The person who asked and the agent's admins can press **Turn off**. A wait set in a direct message is shown only to that person, and one set in a private channel only to the channel's current members.
+- **Inbox**: When work stops in a session with no Slack thread, the person who asked finds the reason under **Inbox** › **Stopped work**. It leaves the list once they press **Open session**.
+
+The console calls [`GET /v1/watches`](/reference/http-api/agents/listWatches) and [`POST /v1/waits/{wait_id}/cancel`](/reference/http-api/agents/cancelWait). Both take a web sign-in only and refuse API keys.
+
+The worker of a session that waits for CI stays up to 30 minutes past its usual idle time, so the work carries on with everything still installed. It leaves at once when another session needs its slot. A worker that waits for a review or a merge leaves as usual.
 
 ## Sessions auto-paused for heavy token use
 

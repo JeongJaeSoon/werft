@@ -6,14 +6,14 @@ import type {
 } from "@werft-ai/contracts";
 import { administeredAgentsQuery, queryKeysOf } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { shortSessionId, statusDot } from "@werft-ai/react/components";
+import { shortSessionId } from "@werft-ai/react/components";
 import type { CommandSearchItem } from "@werft-ai/ui";
 import { useRole } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { dmOn } from "../routes/dm-state.ts";
 import { AgentTile } from "./agent-avatar.tsx";
 import { useSearchTerm } from "./search-term.ts";
-import { Dot, sessionStatusLabel } from "./work-nav.tsx";
+import { SessionStateDot } from "./session-state.tsx";
 
 /** Rows of each group the server answers. */
 const GROUP_ROWS = 4;
@@ -117,11 +117,7 @@ export function useFoundRows(
         (session.title_deleted_at ? t("session.sourceDeleted") : short),
       sub: agent ? `${agent} · ${short}` : short,
       icon: <AgentTile name={agent ?? ""} />,
-      end: (
-        <Dot status={statusDot("session", session.status)}>
-          {t(sessionStatusLabel(session.status))}
-        </Dot>
-      ),
+      end: <SessionStateDot session={session} />,
       matched: true,
     });
   }

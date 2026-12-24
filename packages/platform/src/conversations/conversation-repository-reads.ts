@@ -37,6 +37,7 @@ import {
   READ_TOOL_DATA_NOTE,
 } from "./conversation-read-tools.ts";
 import type {
+  ChannelReader,
   ConversationReadToolStore,
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
@@ -136,7 +137,7 @@ export function turnChannelSharingNow(deps: {
 }) {
   const sharingNow = channelSharingNow(deps);
   return async (
-    turn: ConversationToolTurn,
+    turn: ChannelReader,
   ): Promise<SlackChannelSharing | null | "unbound"> => {
     const binding = await deps.store.channelBinding(turn);
     if (binding === null) return "unbound";

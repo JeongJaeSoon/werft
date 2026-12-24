@@ -18,6 +18,7 @@ import { HomeHero } from "@/components/home-hero";
 import { LocaleRedirect } from "@/components/locale-redirect";
 import { getMDXComponents } from "@/components/mdx";
 import { MovedRedirect } from "@/components/moved-redirect";
+import mascot from "@/images/werft-mascot-480.webp";
 import {
   i18n,
   isLocale,
@@ -96,6 +97,16 @@ export default async function Page(props: Props) {
       <DocsBody>
         {fallback ? (
           <Callout type="info">{messages[lang].untranslated}</Callout>
+        ) : null}
+        {isHome ? (
+          // On a phone it stands in the empty end of the title's line.
+          <img
+            src={mascot.src}
+            alt=""
+            width={mascot.width}
+            height={mascot.height}
+            className="not-prose float-right ml-4 size-36 max-md:-mt-2 max-md:ml-2 max-md:size-12"
+          />
         ) : null}
         <div lang={contentLang}>
           <MDX

@@ -12,10 +12,16 @@ import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
 } from "../access-control/index.ts";
-import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
+import type {
+  DeliveredAnswer,
+  WorkerPendingStore,
+} from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
-import { APPROVER_CHANGED_MESSAGE } from "./answer-recheck.ts";
+import {
+  APPROVER_CHANGED_MESSAGE,
+  REFUSED_CALL_APPROVER_CHANGED_MESSAGE,
+} from "./answer-recheck.ts";
 import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
 import { createWorkerGateway } from "./worker-gateway.ts";
 
@@ -107,8 +113,15 @@ function wired(
     refusedCall?: true;
     /** The stored answer, an allow kept for the session when left out. */
     stored?: PostSessionAnswerRequest;
+    /** Why the policy says no. */
+    reason?: string;
+    /** What the store says of the allow a poll hands over. */
+    allow?: DeliveredAnswer["allow"];
+    /** What the store answers when a no is to be kept. */
+    withdraw?: "lease_expired";
   } = {},
 ) {
+  const withdrawn: string[] = [];
   const reads: { allow: string; grantRequestId: string }[] = [];
   const unjudged: unknown[] = [];
   const stored: PostSessionAnswerRequest = options.stored ?? {
@@ -124,7 +137,8 @@ function wired(
       if (options.failure !== undefined) throw options.failure;
       return {
         outcome: options.outcome ?? "allow",
-        reason_code: options.outcome === "deny" ? "not_found" : "ok",
+        reason_code:
+          options.reason ?? (options.outcome === "deny" ? "not_found" : "ok"),
         effective_scopes: [],
         policy_version: "test",
         decision_id: "44444444-4444-4444-8444-444444444444",
@@ -133,6 +147,11 @@ function wired(
   } as unknown as AuthorizationPolicy;
   const pending = {
     pendingControlDue: async () => true,
+    withdrawAllowAtomic: async ({ requestId }: { requestId: string }) => {
+      if (options.withdraw !== undefined) return { outcome: options.withdraw };
+      withdrawn.push(requestId);
+      return { outcome: "ok" };
+    },
     sessionAllowAtomic: async (input: {
       allow: string;
       grantRequestId: string;
@@ -167,7 +186,10 @@ function wired(
           answer: stored,
           inputHash: HASH,
           answerSurface: "slack",
-          allow: { ownerScope: "owner-a", subject: SLACK_SUBJECT },
+          allow: options.allow ?? {
+            ownerScope: "owner-a",
+            subject: SLACK_SUBJECT,
+          },
         },
       ],
     }),
@@ -268,7 +290,7 @@ function wired(
       tool_call_id: "toolu_2",
       input_hash: HASH,
     });
-  return { claim, poll, check, allowCheck, asked, reads, unjudged };
+  return { claim, poll, check, allowCheck, asked, reads, unjudged, withdrawn };
 }
 
 describe("an answer remembered for the session, across worker versions", () => {
@@ -338,6 +360,58 @@ describe("an answer remembered for the session, across worker versions", () => {
       ]);
     },
   );
+
+  const REFUSED_CALL = {
+    ownerScope: "owner-a",
+    subject: SLACK_SUBJECT,
+    refusedCall: true,
+  };
+
+  test.each([
+    ["the policy's no is kept on record", { outcome: "deny" }, ["req_1"]],
+    [
+      "a policy that failed keeps none",
+      { outcome: "deny", reason: "error" },
+      [],
+    ],
+    [
+      "a policy that cannot be read keeps none",
+      { failure: new Error("storage") },
+      [],
+    ],
+    ["no policy to ask keeps none", { authorization: false }, []],
+    [
+      "a giver that cannot be read keeps none",
+      { allow: { ...REFUSED_CALL, subject: { sort: "unknown" } } },
+      [],
+    ],
+    [
+      "one refused before is refused with no policy asked, whatever it says now",
+      { allow: { ...REFUSED_CALL, withdrawn: true } },
+      [],
+    ],
+  ] as const)(
+    "an allow of a call auto mode refused goes out as a denial that asks for no new one: %s",
+    async (_, options, kept) => {
+      const { poll, withdrawn, asked } = wired({
+        allow: REFUSED_CALL,
+        ...options,
+      });
+      const response = pendingControlResponseSchema.parse(await poll(BOUND));
+      expect(response.answers[0]?.answer).toMatchObject({
+        decision: "deny",
+        reason: REFUSED_CALL_APPROVER_CHANGED_MESSAGE,
+      });
+      expect(withdrawn).toEqual([...kept]);
+      if ("allow" in options) expect(asked).toEqual([]);
+    },
+  );
+
+  test("the no of an ordinary allow is not kept: its call asks again", async () => {
+    const { poll, withdrawn } = wired({ outcome: "deny" });
+    await poll(BOUND);
+    expect(withdrawn).toEqual([]);
+  });
 
   test("a denial keeps its own words when whoever gave it may no longer approve", async () => {
     const stored = {
@@ -441,13 +515,14 @@ describe("a session allow judged again before a call it covers", () => {
     const { surface, ...rest } = SLACK_SUBJECT;
     const { channel_id: _channel, ...unclicked } = surface;
     expect(asked[0]).toEqual({
-      subject: { ...rest, surface: unclicked },
+      subject: { ...rest, surface: { ...unclicked, judged_again: true } },
       action: "session.approve",
       resource: {
         kind: "session",
         id: SESSION,
         owner_scope: "owner-a",
         pending_request_id: "req_1",
+        lasting: true,
       },
       request_id: "toolu_2",
     });
@@ -525,6 +600,36 @@ describe("an allow the worker holds, judged again on /allow-check", () => {
       resource: { pending_request_id: "req_1" },
       request_id: "toolu_2",
     });
+  });
+
+  test.each([
+    ["the policy's no on a grant is kept", "grant", { outcome: "deny" }, true],
+    ["not one on a session allow", "session", { outcome: "deny" }, false],
+    [
+      "not a policy that failed",
+      "grant",
+      { outcome: "deny", reason: "error" },
+      false,
+    ],
+    ["not a request that is no such allow", "grant", { grant: null }, false],
+    [
+      "not a giver that cannot be read",
+      "grant",
+      { grant: { ownerScope: "owner-a", subject: null } },
+      false,
+    ],
+  ] as const)("%s", async (_, allow, options, kept) => {
+    const { allowCheck, withdrawn } = wired(options);
+    expect(await allowCheck(allow)).toEqual({ allowed: false });
+    expect(withdrawn).toEqual(kept ? ["req_1"] : []);
+  });
+
+  test("a no that cannot be kept, the lease gone, is not given", async () => {
+    const { allowCheck } = wired({
+      outcome: "deny",
+      withdraw: "lease_expired",
+    });
+    await expect(allowCheck("grant")).rejects.toMatchObject({ status: 409 });
   });
 
   test("a grant whose giver no longer passes allows nothing", async () => {

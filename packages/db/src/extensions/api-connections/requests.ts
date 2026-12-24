@@ -8,7 +8,7 @@ import {
 import type { ApiConnectionRequestStore, SecretKey } from "@werft-ai/platform";
 import { egressHostsOpening } from "@werft-ai/system";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
-import { attemptReadsOnly, causeOfTurn } from "../../github/index.ts";
+import { attemptReadsOnly } from "../../github/index.ts";
 import type { Database } from "../../queries.ts";
 import {
   egressBundleEntries,
@@ -59,7 +59,6 @@ export function createPostgresApiConnectionRequestStore(
       const [turn] = await db
         .select({
           id: turns.id,
-          sequence: turns.sequence,
           requesterKind: turns.requesterKind,
           requesterId: turns.requesterId,
         })
@@ -89,18 +88,7 @@ export function createPostgresApiConnectionRequestStore(
           agentId,
           parentConversationId: session?.parentConversationId ?? null,
         }),
-        readOnly: await attemptReadsOnly(db, {
-          sessionId,
-          attemptId,
-          agentId,
-          running:
-            turn === undefined
-              ? undefined
-              : await causeOfTurn(db, {
-                  sessionId,
-                  turn: { sequence: turn.sequence },
-                }),
-        }),
+        readOnly: await attemptReadsOnly(db, { sessionId, attemptId, agentId }),
       };
     },
 

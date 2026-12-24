@@ -1,32 +1,65 @@
 import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { conversationChannelOf } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { sessionLinks, surfaceBindings, turns } from "../schema.ts";
-import { turnAskedByOutsider, turnNoteColumns } from "../sessions/index.ts";
-import { channelReadByMembersOnly } from "./slack-channel-left.ts";
+import {
+  routineRuns,
+  routines,
+  sessionLinks,
+  surfaceBindings,
+  turns,
+} from "../schema.ts";
+import {
+  linkedSessionNarrowed,
+  turnAskedByOutsider,
+  turnNoteColumns,
+  turnsJoined,
+} from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { turnEndsWait, wokenTurnAsker } from "../waits/index.ts";
+import { linkDetached } from "./detached-threads.ts";
+import { channelReadByMembersNow } from "./slack-channel-left.ts";
+import { agentAccountOn } from "./surface-binding-record.ts";
 
-// Whether someone outside the company may read the outer statement's
-// `session_links` thread answering its `turns` row: a guest or a person of
-// another organization asked, or its channel is of unknown kind, or not every
-// reader of it is known to be a member. No Slack read.
+// Whether the outer statement's `session_links` thread answering its `turns`
+// row is one outsiders read whoever is in its channel: a guest or a person of
+// another organization asked, or the channel is shared or of unknown kind.
+// Who is in the channel is asked as the row is sent.
 const readOutside = sql`(
   coalesce(${turnAskedByOutsider}, false)
   OR NOT EXISTS (
     SELECT 1 FROM surface_bindings sb
     WHERE sb.id = ${sessionLinks.surfaceBindingId}
       AND (sb.surface_kind = 'dm'
-        OR (sb.surface_kind IS NOT NULL
-          AND NOT sb.external_shared
-          AND sb.external_shared_at IS NOT NULL)))
-  OR NOT ${channelReadByMembersOnly(
-    sql`${sessionLinks.installationId}`,
-    sql`${sessionLinks.channelId}`,
-  )}
+        OR (sb.surface_kind IS NOT NULL AND NOT sb.external_shared)))
 )`;
 
-/** Whether a person's name may be said in link `linkId`'s thread. */
-export async function companyOnlyThread(
+/**
+ * Whether everyone who reads the channel is known, now, to be of the company:
+ * asked last before a post that depends on it, and of each channel a
+ * session's answers land in before it is handed the agent's memory.
+ */
+export async function readByMembersOnly(
+  db: Database,
+  channel: { installationId: string | null; channelId: string | null },
+): Promise<boolean> {
+  const [row] = rowsOf<{ only: boolean }>(
+    await db.execute(
+      sql`SELECT ${channelReadByMembersNow(
+        sql`${channel.installationId}::uuid`,
+        sql`${channel.channelId}::text`,
+      )} AS only`,
+    ),
+  );
+  return row?.only === true;
+}
+
+/**
+ * Whether a person's name may be said in link `linkId`'s thread, should only
+ * members read its channel as it is sent.
+ */
+export async function nameableThread(
   tx: Database,
   linkId: string,
 ): Promise<boolean> {
@@ -42,12 +75,20 @@ export async function companyOnlyThread(
 
 /**
  * `turnNoteColumns` of a Slack thread: `egressWithheld` when the refused
- * addresses are not to be named there.
+ * addresses are never to be named there, `endsWait` when the turn is the
+ * result of a wait.
  */
 export const slackTurnNoteColumns = {
+  endsWait: turnEndsWait,
   ...turnNoteColumns,
   egressWithheld: sql<true | null>`CASE WHEN ${readOutside} THEN true END`,
 };
+
+/**
+ * Whom a turn's reply calls: who sent it, or whose wait woke it, or else who
+ * opened the thread.
+ */
+export const turnRequesterId = sql`coalesce(${turnsJoined().actorId}, ${wokenTurnAsker}, ${sessionLinks.createdBy})`;
 
 /**
  * Where a session's answers land in Slack, as its channels' bindings last
@@ -67,10 +108,14 @@ export type SessionSlackPlace =
 export type SessionSlackChannel = {
   workspaceId: string;
   agentId: string;
+  installationId: string | null;
+  teamId: string | null;
   channelId: string | null;
   surfaceKind: string | null;
   externalShared: boolean;
   externalSharedAt: Date | null;
+  /** The channel's switch: `paused` is on, and stopped for a guest. */
+  agentAccount: "on" | "off" | "paused";
 };
 
 const placeOf = (
@@ -93,14 +138,44 @@ const placeOf = (
 const sharing = {
   workspaceId: surfaceBindings.workspaceId,
   agentId: surfaceBindings.agentId,
+  installationId: surfaceBindings.installationId,
+  teamId: sql<string | null>`(SELECT i.team_id FROM slack_installations i
+    WHERE i.id = ${surfaceBindings.installationId})`,
   channelId: surfaceBindings.externalSurfaceId,
   surfaceKind: surfaceBindings.surfaceKind,
   externalShared: surfaceBindings.externalShared,
   externalSharedAt: surfaceBindings.externalSharedAt,
+  agentAccount: sql<"on" | "off" | "paused">`CASE
+    WHEN ${surfaceBindings.revokedAt} IS NOT NULL OR NOT ${agentAccountOn()}
+      THEN 'off'
+    WHEN ${surfaceBindings.agentAccountGuestPausedAt} IS NOT NULL THEN 'paused'
+    ELSE 'on' END`,
+};
+
+/** The live binding of an agent's channel. */
+const bindingOf = async (
+  db: Database,
+  agentId: string,
+  channelId: string,
+): Promise<SessionSlackChannel | undefined> => {
+  const [binding] = await db
+    .select(sharing)
+    .from(surfaceBindings)
+    .where(
+      and(
+        eq(surfaceBindings.agentId, agentId),
+        eq(surfaceBindings.surface, "slack"),
+        eq(surfaceBindings.externalSurfaceId, channelId),
+        isNull(surfaceBindings.revokedAt),
+      ),
+    )
+    .limit(1);
+  return binding;
 };
 
 /**
- * The binding of every Slack thread the session is linked to, and of the
+ * The binding of every Slack thread the session is linked to, one detached
+ * since included, as the session holds what was said there, and of the
  * channel its parent conversation is in (`channelId`, null for none or a
  * DM): undefined for a parent channel with none. A session not made yet
  * (`sessionId` null) has no thread.
@@ -123,29 +198,79 @@ export async function sessionSlackChannels(
             surfaceBindings,
             eq(surfaceBindings.id, sessionLinks.surfaceBindingId),
           )
-          .where(
-            and(
-              eq(sessionLinks.sessionId, input.sessionId),
-              isNull(sessionLinks.revokedAt),
-            ),
-          );
+          .where(eq(sessionLinks.sessionId, input.sessionId));
   if (input.channelId !== null) {
-    const [parent] = await db
-      .select(sharing)
-      .from(surfaceBindings)
-      .where(
-        and(
-          eq(surfaceBindings.agentId, input.agentId),
-          eq(surfaceBindings.surface, "slack"),
-          eq(surfaceBindings.externalSurfaceId, input.channelId),
-          isNull(surfaceBindings.revokedAt),
-        ),
-      )
-      .limit(1);
-    linked.push(parent);
+    linked.push(await bindingOf(db, input.agentId, input.channelId));
   }
   return linked;
 }
+
+/**
+ * Of `sessionSlackChannels`, those the session's answers still go to: no
+ * thread it left (`linkDetached`), nor its parent conversation's channel once
+ * it left that or is shown to fewer people.
+ */
+async function channelsNotLeft(
+  db: Database,
+  input: { sessionId: string; agentId: string; channelId: string | null },
+): Promise<SessionSlackChannel[]> {
+  const l = alias(sessionLinks, "l");
+  const linked = await db
+    .select({ ...sharing, left: sql<boolean>`${linkDetached()}` })
+    .from(l)
+    .innerJoin(surfaceBindings, eq(surfaceBindings.id, l.surfaceBindingId))
+    .where(eq(l.sessionId, input.sessionId));
+  const attached = linked.flatMap(({ left, ...channel }) =>
+    left ? [] : [channel],
+  );
+  const parent = input.channelId;
+  if (
+    parent === null ||
+    linked.some(({ left, channelId }) => left && channelId === parent)
+  ) {
+    return attached;
+  }
+  const [shown] = rowsOf<{ narrowed: boolean }>(
+    await db.execute(sql`SELECT ${linkedSessionNarrowed} AS narrowed
+      FROM (SELECT ${input.sessionId}::uuid AS session_id) l`),
+  );
+  const channel = shown?.narrowed
+    ? undefined
+    : await bindingOf(db, input.agentId, parent);
+  return channel === undefined ? attached : [...attached, channel];
+}
+
+/**
+ * The channel of the routine whose run the session is: what a run proposes is
+ * posted there, in no thread of the session's.
+ */
+async function routineChannels(
+  db: Database,
+  input: { sessionId: string | null; agentId: string },
+): Promise<(SessionSlackChannel | undefined)[]> {
+  if (input.sessionId === null) return [];
+  const [routine] = await db
+    .select({ channelId: routines.channelId })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(eq(routineRuns.sessionId, input.sessionId))
+    .limit(1);
+  return routine === undefined
+    ? []
+    : [await bindingOf(db, input.agentId, routine.channelId)];
+}
+
+const everyChannel = async (
+  db: Database,
+  input: Parameters<typeof sessionSlackChannels>[1],
+): Promise<(SessionSlackChannel | undefined)[]> => [
+  ...(await sessionSlackChannels(db, input)),
+  ...(await routineChannels(db, input)),
+];
+
+const known = (
+  channels: readonly (SessionSlackChannel | undefined)[],
+): SessionSlackChannel[] => channels.flatMap((channel) => channel ?? []);
 
 /** The channels' places taken together: the widest audience decides. */
 export async function sessionSlackPlace(
@@ -181,17 +306,36 @@ const channelInput = async <S extends string | null>(
 });
 
 /**
- * The Slack side of a session's place, for the workspace MCP egress, and the
- * channels to ask Slack about again.
+ * The Slack side of a session's place, for the workspace MCP egress and the
+ * agent's memory, and the channels to ask Slack about again
+ * (`SessionPlaceParticipation`).
  */
 export const slackSessionPlaceParticipation = {
   place: async (db: Database, input: PlaceInput): Promise<SessionSlackPlace> =>
     sessionSlackPlace(db, await channelInput(db, input)),
-  channels: async (
+  channelsEverIn: async (
     db: Database,
     input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },
   ): Promise<SessionSlackChannel[]> =>
-    (await sessionSlackChannels(db, await channelInput(db, input))).filter(
-      (channel): channel is SessionSlackChannel => channel !== undefined,
-    ),
+    known(await everyChannel(db, await channelInput(db, input))),
+  channelsAnsweredNow: async (
+    db: Database,
+    input: PlaceInput,
+  ): Promise<SessionSlackChannel[]> => [
+    ...(await channelsNotLeft(db, await channelInput(db, input))),
+    ...known(await routineChannels(db, input)),
+  ],
+  async companyOnly(
+    db: Database,
+    input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },
+  ): Promise<boolean> {
+    const channels = await everyChannel(db, await channelInput(db, input));
+    for (const channel of channels) {
+      if (channel === undefined) return false;
+      if (placeOf(channel, Date.now()) !== "internal") return false;
+      if (channel.surfaceKind === "dm") continue;
+      if (!(await readByMembersOnly(db, channel))) return false;
+    }
+    return true;
+  },
 };

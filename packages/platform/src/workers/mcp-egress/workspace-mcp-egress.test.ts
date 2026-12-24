@@ -29,6 +29,9 @@ const state: WorkspaceMcpSessionState = {
   available: true,
   url: "https://docs.example.test/mcp",
   connection: { state: "active", generation: 3 },
+  authKind: "bearer",
+  agentConnection: null,
+  audience: null,
   network: null,
   tools: ["mcp__docs__search"],
   toolBlocks: {},
@@ -185,6 +188,8 @@ describe("createWorkspaceMcpEgress", () => {
           server_id: "docs",
           workspace_server_id: SERVER_ID,
           connection_generation: 3,
+          connection_owner: "workspace",
+          connection_auth_kind: "bearer",
           tool: "search",
         },
       },
@@ -434,6 +439,13 @@ describe("createWorkspaceMcpEgress", () => {
         server_id: "docs",
         workspace_server_id: SERVER_ID,
         connection_generation: generation,
+        // The others are refused before a connection is chosen, or with none.
+        ...(reason === "oauth_needs_reauth"
+          ? {
+              connection_owner: "workspace" as const,
+              connection_auth_kind: "bearer" as const,
+            }
+          : {}),
         reason: reason as WorkspaceMcpRefusalRecord["result"]["reason"],
       });
       expect(decision?.kind === "refused" && decision.receiptId).toBe(
@@ -541,6 +553,26 @@ describe("createWorkspaceMcpEgress", () => {
     }
   });
 
+  test("a turn no person started, in a session such a person took part in: refused with a reason of its own the agent is told", async () => {
+    const { decide, recorded, calls, credentialCalls } = egress({
+      requesterSlackKind: "member",
+      attemptRequesters: "session_outside",
+    });
+    for (const request of [call("search"), call(null, "tools/list")]) {
+      expect(await decide(fenced, request)).toMatchObject({
+        kind: "refused",
+        status: 403,
+        code: "CREDENTIAL_UNBOUND",
+        reasonCode: "session_outside_requester",
+      });
+    }
+    expect(recorded.map((record) => record.result.reason)).toEqual(
+      Array(2).fill("session_outside_requester"),
+    );
+    expect(calls).toEqual([]);
+    expect(credentialCalls).toEqual([]);
+  });
+
   test("a guest's own turn keeps its own reason, and no other words for the agent", async () => {
     for (const [requesterSlackKind, reason] of [
       ["guest", "mcp_place_external"],
@@ -572,6 +604,12 @@ describe("createWorkspaceMcpEgress", () => {
       [
         { attemptRequesters: "outside" },
         "attempt_outside_requester",
+        false,
+        true,
+      ],
+      [
+        { attemptRequesters: "session_outside" },
+        "session_outside_requester",
         false,
         true,
       ],

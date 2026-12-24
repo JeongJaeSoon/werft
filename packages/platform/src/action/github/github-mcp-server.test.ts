@@ -196,6 +196,8 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    listPullRequestReviews: unused,
+    getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
     getPullRequest: async (number) => ({
@@ -2429,6 +2431,7 @@ describe("an attempt refused for who asked for its turns", () => {
     "mcp_place_external",
     "mcp_place_unconfirmed",
     "attempt_outside_requester",
+    "session_outside_requester",
     "attempt_no_turn",
   ] as const) {
     test(`${reason}: every tool is refused and recorded, but for the two that bring an allowed repository`, async () => {
@@ -2473,9 +2476,27 @@ describe("an attempt refused for who asked for its turns", () => {
         "a guest or someone who could not be confirmed took part in this work",
       );
       expect(hint).toContain("cloning and fetching still work");
-      expect(hint).toContain("in a new session");
+      expect(hint).toContain("can ask to go on with this work");
       expect(h.control.requesterRefusals[0]?.message).toBe(hint as string);
     }
+  });
+
+  test("while it carries on by itself, the agent is told what brings the tools back, never who took part", async () => {
+    const h = harness({
+      github: everything,
+      requesterRefusal: "session_outside_requester",
+    });
+    const hint = (await refusalOfCall(h, "request_push"))?.details?.hint;
+    expect(hint).toContain("are off while you carry on by yourself");
+    expect(hint).toContain(
+      "a guest or someone who could not be confirmed took part in this work",
+    );
+    expect(hint).toContain("cloning and fetching still work");
+    expect(hint).toContain(
+      "once a member of the workspace writes in this session",
+    );
+    expect(hint).not.toContain("in a new session");
+    expect(h.control.requesterRefusals[0]?.message).toBe(hint as string);
   });
 
   test("a refusal that cannot be recorded is a refusal all the same", async () => {
@@ -2637,7 +2658,7 @@ describe("a call the engine asks a person for", () => {
           true,
         );
         expect(h.control.judged.map(({ subject }) => subject.surface)).toEqual([
-          { kind: "slack" },
+          { kind: "slack", judged_again: true },
         ]);
       }
     });

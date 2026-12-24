@@ -224,6 +224,18 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 
 세부 원리(지원 창·rolling update·checkpoint 복원 계약)는 [단일 서버 업그레이드의 업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), drain 규칙은 [실행 격리](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain), 비워진 bucket 기동 거부는 [체크포인트 버킷 준비](/run-server/self-hosting/prepare-storage#비워진-bucket) 및 [백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)을 본다.
 
+### 사람이 시작하지 않은 "나만 보기" 세션을 찾는 릴리스
+
+`v0.6.17` 다음 판부터 "나만 보기" 세션의 요청은 시작한 사람만 답한다. 에이전트 키나 루틴이 시작한 세션에는 답할 사람이 없다. 그런 세션을 찾는 SQL과 끝내는 방법은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스)을 본다.
+
+### 작업에 전해진 글의 글쓴이를 남기는 릴리스
+
+`v0.6.17` 다음 판부터 턴에 전해진 Slack 글의 글쓴이를 남긴다. 빠짐없이 남기기 시작한 시각(`post_authors_since`)은 [확인](#확인)의 hook Job `werft-cut-turn-retry-since`와 그 아래 명령이 함께 적는다. 글쓴이를 남기지 않는 옛 release로 되돌렸다가 다시 올렸을 때만, rollout이 끝난 뒤 그 명령에 `--after-older-release`를 붙여 손으로 부른다. 이 시각의 뜻은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#작업에-전해진-글의-글쓴이를-남기는-릴리스)을 본다.
+
+### 세션 인수가 없어지는 릴리스
+
+`v0.6.17` 다음 판부터 세션 인수가 없어지고 `GET /v1/takeovers`의 이름이 바뀐다. 달라지는 것은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#세션-인수가-없어지는-릴리스)을 본다.
+
 ### 권한 판정이 달라지는 릴리스
 
 `v0.6.16` 다음 판부터 사용량을 보는 범위와, 권한을 잃은 사람의 턴을 멈추는 조건이 달라진다. 권한 표는 `v0.6.16`의 migrate Job이 더하며, 할당을 저장하지 않은 워크스페이스는 기본 역할대로 판정한다. 달라지는 판정, 올리기 전에 할 일, 확인과 되돌리는 순서는 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#권한-판정이-달라지는-릴리스)을 본다. 올리는 명령은 위의 [단계](#단계)를 따른다.
@@ -235,6 +247,12 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 ### 사용자 변수 값을 지우는 릴리스
 
 migrate Job이 등록한 사용자 변수와 grant의 행을 지운다. 되돌릴 수 없고 값은 올린 뒤에 읽을 수 없으니, 옮겨 적지 않은 값은 올리기 전에 옮겨 적는다. 백업 안의 사본은 이 판으로 지워지지 않는다. 자세한 내용은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#사용자-변수-값을-지우는-릴리스)을 본다.
+
+### 게스트가 에이전트를 쓸 수 없는 릴리스
+
+`v0.6.16` 다음 판부터 Slack 게스트는 에이전트를 부르거나 답할 수 없다. 게스트와 함께 쓰던 팀에는 올리기 전에 알린다([guest 사용](/integrations/slack#guest-use)).
+
+web은 api보다 앞서면 안 된다. 모든 `api` Pod가 새 판이 되기 전에 새 web을 열면 사용량의 "비용이 큰 세션"과 자리 시간 카드가 불러오지 못했다고 나오므로, 다 바뀐 뒤 콘솔을 새로 고친다. egress proxy는 `1`단계대로 먼저 올린다. `api`가 새 판이 될 때까지 API 연결의 가짜 키만 진짜 키로 바뀌지 않고, 나머지 요청은 전과 같이 나간다.
 
 ### 예산을 정하지 않은 에이전트가 멈추는 릴리스
 

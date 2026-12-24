@@ -11,6 +11,7 @@ import {
 import { createPostgresTeamStore } from "../access-control/member-teams.ts";
 import type { Database } from "../queries.ts";
 import { memberships, users, workspaces } from "../schema.ts";
+import { joinFixtureTeam } from "./fixture-team.ts";
 
 /** A new user holding `role` in the workspace, as a web caller. */
 export async function person(
@@ -40,6 +41,16 @@ export async function person(
 }
 
 export const idOf = (caller: Caller) => caller.actor?.userId ?? "";
+
+/** A new member of the workspace, on its fixture team; their user id. */
+export async function teamPerson(
+  db: Database,
+  workspaceId: string,
+): Promise<string> {
+  const userId = idOf(await person(db, workspaceId, "member"));
+  await joinFixtureTeam(db, workspaceId, userId);
+  return userId;
+}
 
 export const acting = (caller: Caller): TeamActor => ({
   principal: caller,

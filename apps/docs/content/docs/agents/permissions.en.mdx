@@ -58,7 +58,7 @@ In `auto` mode, a model classifier judges each call instead of a person, with no
 - **Workspace file edits skip the classifier**: File writes and edits inside the workspace (`acceptEdits` scope) run directly. Only `gh` remains pre-allowed for shell commands; routine commands like `git status`, `bun test`, `sed -i`, and `mkdir` go to the classifier.
 - **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.mcp.json`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests when written with the Write and Edit tools. Writes made with shell commands go to the classifier.
 - **Writes under `.claude` go to the classifier**: Whether made with the Write and Edit tools or with shell commands, the classifier judges them (in `default`, the engine asks a person).
-- **Blocked, unjudged, or repeated blocks**: Calls the classifier blocks or cannot judge (including a third consecutive blocked call) go to a person with the classifier's reason. Allowing runs the call once; denying or letting it expire returns a refusal to the model. Until that turn ends, the identical call is refused without asking the classifier or a person again. If the input differs at all, the classifier judges it anew, and the same call made by a subagent is judged separately. These requests have no "Allow for session". The session can [pause](/sessions/waiting-and-resume) while waiting, and an allow, denial, or expiry after that applies the same way to the turn that continues.
+- **Blocked, unjudged, or repeated blocks**: Calls the classifier blocks or cannot judge (including a third consecutive blocked call) go to a person with the classifier's reason. Allowing runs the call once; denying or letting it expire returns a refusal to the model. After that, the identical call is refused without asking the classifier or a person again until a person sends a new message. Where no person sends one, as in a session that only a service key uses or within one routine run, the refusal stands to the end. Each routine run is judged anew. If the input differs at all, the classifier judges it anew, and the same call made by a subagent is judged separately. These requests have no "Allow for session". The session can [pause](/sessions/waiting-and-resume) while waiting, and an allow, denial, or expiry after that applies the same way to the turn that continues.
 - **Built-in GitHub tools exception**: Push, PR writes, and repository reads skip the classifier and are decided by the server (push policy, tool list of the saved settings, session grant). Review submissions and workflow tools still go through the classifier.
 
 Platform action-level rules guide the classifier: workspace commits, pushing to the session branch (`agent/<session-id>`), opening a PR from that branch, editing/commenting/closing/reopening PRs opened by this session, and listing/attaching granted repositories for reading lean toward allow. Pushing to default, protected, or non-platform branches, force pushes, merging or approving PRs, submitting reviews, modifying other PRs, pushing to other repositories (including attached ones), secrets, changing repository settings/branch protection/webhooks/deploy keys/Actions secrets, and deleting branches or repositories lean toward deny.
@@ -142,13 +142,16 @@ Only a signed-in person answers permission requests and questions: a web console
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |
 | Regular session | Turn requester (session creator for PRs), agent administrators, workspace admins |
-| Private Slack channel session | Members of the above who are currently in that channel |
+| "Only me" session (wherever it came up) | Only the person who started the session |
+| Private Slack channel session | Those listed for a regular session who are currently in that channel |
 | Slack DM session | Requester only |
 | Scheduled run | That agent's administrators only (not workspace admins alone) |
 
 The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a scheduled run's (routine's) turn, in a session the routine opened or in a thread a person opened, it follows the scheduled-run row too. The card and the notification go to that agent's administrators, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. After a person's word it is that person's work: the person answers the card, and the agent's administrators answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started. Even in a session a person started, GitHub writes from another person's word, and from the agent's own turns that follow it, go out through the App, and that person's name (not the starter's) is kept on the receipts, the push request and the audit log. The permission stays the session's.
 
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
+
+A guest can't answer an approval request ([Guest use](/integrations/slack#guest-use)). Someone who can't be confirmed as a member can't approve a member's work, even with the right to approve. A session counts as a member's work when a member asked for any of its turns, or when it isn't known who asked for one. The refusal is `403 FORBIDDEN` (`reason_code: member_approval_only`), and the card stays for a member to answer. Answering questions and stopping work are not limited this way.
 
 When a person allows a tool call, the server checks that person's rights again as it passes the answer to the running session. If they can no longer approve, or their rights cannot be confirmed, the call does not run and the agent is told it needs a new approval. A call that already ran is not undone. A GitHub tool call is checked once more when the server receives it, just before it runs. If they can no longer approve, the call is refused and needs a new approval ([Tool calls a person approved](/integrations/github#approved-tool-calls)).
 
@@ -201,7 +204,7 @@ Only workspace admins, agent administrators, and responsible team members ("insi
 - Slack mentions or DMs from an outside `member` start no session and return a short permission notice (unlinked Slack users get a link-account notice).
 - `workspace`-shared sessions are also visible only inside (`audience_limited: true` in `GET /v1/sessions/{id}/share`); usage totals stay unchanged while unreadable rows drop from recent achievements. Outside members still see sessions they started or sessions shared via `people`/`team`. Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
 - Every screen shows sessions by the same rule as the session list. A session you can't see leaves only its run in a routine's history, and reads "Session whose title you can't see" in a workspace admin's cleanup list.
-- The [guest setting](/integrations/slack#enable-guest-use) decides which conversations and sessions a Slack guest can see.
+- A [Slack guest](/integrations/slack#guest-use) cannot use agents, nor see conversations and sessions that came from Slack.
 - Changing or leaving the responsible team applies from the next request for existing sessions too; open event streams close at the next check.
 
 Adding and removing administrators, setting or changing the responsible team, and deleting an agent are done only on the agent's console screens. They are not for API keys or scripts (`403`). Deleting an agent cuts Slack and keys at once, keeps past sessions, and frees the slug.
@@ -214,7 +217,7 @@ An active ownerless agent continues starting and running sessions across web, AP
 
 1. Open **Agents › Needs an admin** (earliest `ownerless_since` first, up to 100 items plus the total, web admin only).
 2. Click **Name admin** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
-3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning, then run **Take over session** (unshared sessions require a reason).
+3. Naming an admin does not release sessions frozen because their requester was disabled, and nobody else can continue them. If needed, end the [frozen sessions](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) or close their open pull requests.
 
 | Status / code (naming an admin) | Cause |
 | --- | --- |
@@ -259,24 +262,54 @@ Servers and tools have no fixed count cap, but a session loads up to **2 MiB** t
 
 Claude engine tool search stays enabled by default so only needed tool definitions are read on demand (configurable via `ENABLE_TOOL_SEARCH`).
 
+<a id="신원-경계와-외부-slack-차단" />
 ### Identity boundary and external Slack blocking
 
-Workspace MCP servers run with the **shared connection's credentials**, not the session starter's personal account, including in private Slack channels. Connect only accounts whose data every workspace member may see. In the places below, sessions see an empty tool list and calls fail with a `call_mcp` receipt (`CREDENTIAL_UNBOUND`).
+Workspace MCP servers run with the **shared connection's credentials**, not the session starter's personal account, including in private Slack channels. Where the [agent's account](#workspace-mcp-agent-account) is used, they run with that agent's credentials instead. For the workspace's connection, connect only accounts whose data every workspace member may see. In the places below, sessions see an empty tool list and calls fail with a `call_mcp` receipt (`CREDENTIAL_UNBOUND`).
 
 | Place | Reason (`reason`) |
 | --- | --- |
 | Slack channel shared with another organization or with a pending invitation to one, or turn requested by a Slack guest | `mcp_place_external` |
 | Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
 | Work a guest or an unconfirmed person took part in, until the run doing that work ends | `attempt_outside_requester` |
+| Turn the agent carried on by itself, with no member writing, in work a guest or an unconfirmed person took part in | `session_outside_requester` |
 | Tool call before the first turn starts (connecting and listing tools still work) | `attempt_no_turn` |
+
+Whoever asked, whoever answered the agent's question, and whoever wrote a message the work was given all count as having taken part. The messages work is given are the thread replies that came with a request and those a conversation read before handing the request on.
+
+- The writer of a Slack message is judged by what Slack says of them as a turn is given the message. When Slack does not answer, or nobody can tell who wrote it, the writer is an unconfirmed person. Asking again after that run ends asks Slack anew.
+- Messages from the agent and from bots of the same workspace do not count. A message from another organization's bot counts as one from that organization's people. When Slack does not say whose bot it is, it is taken as the workspace's own only in a channel no other organization shares.
 
 The tools of the built-in `github` server are refused for the same reasons (`forbidden`, `details.reason_code`). `list_repositories` and `attach_repository`, which list and attach an allowed repository, and clone, fetch and LFS work as usual.
 
+When someone these refusals do not apply to asks next, a new worker takes that turn and starts without them. Background work the earlier turn left ends, and the conversation says so in one line. If the working folder cannot be saved, the worker stays and keeps refusing until the next turn.
+
 When a server the workspace registered rejects the connected credential with a 401 (expired, revoked, and so on), the egress proxy does not pass the server's body or headers to the session and answers only `401 mcp_server_unauthorized`. As with the refusals above, the Claude engine reports that the server's tools cannot be found. A workspace admin reconnecting the server clears it. The built-in servers (`werft`, `github`) are not covered by this note.
 
-For calls and refusals made as a routine's work (a scheduled run), the `call_mcp` receipt names the routine's installation as the actor and carries `routine_id` and `routine_run_id`. The same holds for a turn the agent continues on its own after a routine's turn. A routine's turn in a thread a person started is not recorded under that person. When a person speaks in a turn that is not a routine's work, the receipt names that person, even if someone else started the session, and so do the turns the agent continues afterwards. A turn an API key or a Slack bot sends after a run keeps the session's opener as the actor and carries both ids. Only the record changes: the server is still called with the shared connection's credentials, as above.
+For calls and refusals made as a routine's work (a scheduled run), the `call_mcp` receipt names the routine's installation as the actor and carries `routine_id` and `routine_run_id`. The same holds for a turn the agent continues on its own after a routine's turn. A routine's turn in a thread a person started is not recorded under that person. When a person speaks in a turn that is not a routine's work, the receipt names that person, even if someone else started the session, and so do the turns the agent continues afterwards. A turn an API key or a Slack bot sends after a run keeps the session's opener as the actor and carries both ids. Only the record changes, not the account the server is called with.
 
 A run of a look-around routine (`kind: "look_around"`) only reads. The exception is the built-in `werft` server's `propose_task`, which writes task proposal rows inside Werft (see the built-in `werft` MCP server section below). In the run's turn, in the turns the agent continues on its own after it, and in the calls the engine makes between turns once those end, only tools the server marks `readOnlyHint: true` can be called; a write tool an admin allowed is refused too (the receipt says `blocked_by: "look_around"`). Whether a tool reads is taken only from the server's `readOnlyHint`, so a server that marks a writing tool as read-only is not stopped. Remove such a server from the workspace's MCP servers. The built-in `github` server refuses push requests and pull request, workflow and review writes as `forbidden` (`details.reason_code: "look_around_reads_only"`), and its read tools work as usual. The GitHub token the session's git routes get can only read repository contents (contents read). In this release those three are what is blocked: MCP write tools, push requests, and a git token that only reads. Requests to allowed outside hosts are not yet narrowed to read methods (GET, HEAD, OPTIONS); a later release narrows them. A turn a person sends in the same session follows that person's permissions. Once a turn of a person, a Slack bot or an API key starts in a look-around session, the session becomes an ordinary one that no longer only reads. The session's activity gets one line (`look_around_interjected`), and an `interject_look_around` receipt records the routine and the kind of requester. The session response's `reads_only` says whether the session only reads now.
+
+### The agent's account [#workspace-mcp-agent-account]
+
+Apart from the workspace's connection, each agent can have an account of its own on a server. A workspace admin or one of the agent's admins connects it on the server's row in the agent's **Settings** tab, by putting in a token or by signing in with their own account, and disconnects it there. A sign-in puts that person's name on what the agent does, so prefer the token of an account made for the agent. The screen and the API show only how it is connected and the token's last four characters. When the person who connected it leaves the workspace, the connection is removed and another admin connects it again.
+
+The agent's account is used in the places below. Other places, and servers the agent has no account on, use the workspace's connection.
+
+| Place | Account used |
+| --- | --- |
+| Slack channel with the agent's account turned on | The agent's account |
+| Slack DM, web session only you can see, web session only the managing team's side can see (while everyone who had a say is on the agent's side) | The agent's account |
+| Channel without it turned on, web session the whole workspace can see | The workspace's connection |
+
+A Slack DM or a web session uses the agent's account only while everyone who had a say in the turn is on the agent's side now: its managing team, its admins or a workspace admin. Whoever asked and whoever answered both count, and a turn the agent went on with by itself or a routine started also counts the people of the session's turns before it. If even one of them cannot be confirmed, the workspace's connection is used. An API key counts as the person who made it, and a turn a routine started is the agent's own work. This is checked again at every call. A channel the session has left does not count in choosing the account.
+
+- **Channel by channel**: turn it on or off in the channel list of the agent's **Slack** tab. A new channel starts with it off.
+- **All public channels**: turn it on under **Channels that use the agent's account** in the agent's **Settings** tab. It applies to public channels nobody set separately, including ones joined later. You can turn it off for single channels.
+- **Channels it can't be turned on in**: a channel shared with another organization, a channel with a guest or someone from another organization in it, and a channel where Slack could not say either. Turning on all public channels does not use it there.
+- **When a guest or someone from another organization joins**, the agent's account pauses in that channel and calls use the workspace's connection from the next one. The channel gets one line, and the agent's admins who linked a Slack account get a DM. When the last of them leaves the admins get one more DM, but it does not turn on by itself: an admin has to press **Turn back on**. When a member already in the channel is changed to a guest in Slack, it can take up to 60 minutes to count.
+
+A switch takes effect from the next call. Each `call_mcp` receipt records whose connection was used and how it signs in, in `connection_owner` (`workspace` or `agent`) and `connection_auth_kind`. A server's tool list is always read with the workspace's connection. Tools only the workspace's account has are listed too, but the service may refuse them when called with the agent's account. Also, a server the workspace has never been connected to shows no tools even with an agent account; ask a workspace admin to connect the workspace first. A server set not to take the workspace's connection shows no tools either.
 
 ### Slack card asking which account to try again with
 
@@ -293,7 +326,7 @@ When the channel's shared account could not complete an MCP server call, or writ
 
 Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **Sign-in methods** on the server's row. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
 
-The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. All three connections (the workspace's, an agent's and a person's own) sign in with one of the methods the server takes. **Only that person connects, changes and disconnects their own connection.** When it is a token, an admin can neither read nor put in its value; deleting the server or taking the token method out of what it takes only removes it. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's connection.
+The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. All three connections (the workspace's, an agent's and a person's own) sign in with one of the methods the server takes. **Only that person connects, changes and disconnects their own connection.** When it is a token, an admin can neither read nor put in its value; deleting the server or taking the token method out of what it takes only removes it. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's and an agent's connection. No call uses a person's own connection yet.
 
 Taking a method out disconnects every connection made with it, whoever's it is. When some would be disconnected, the request is first refused with `400` (`details.reason_code` is `connections_would_disconnect`, `details.connections` the number) and saves only when sent again with `acknowledge_disconnects: true`. The screen shows the number and asks you to press **Disconnect and save** once more. Each change leaves a `set_workspace_mcp_accepted_auth_kinds` receipt.
 
@@ -303,7 +336,7 @@ Each server has its **connection levels**: whose connections it may have. They a
 
 Turning a level off disconnects the connections at that level and deletes their stored secrets. Connections at the other levels stay. When some would be disconnected, the number is confirmed first, as with sign-in methods (`acknowledge_disconnects: true`). Each change leaves a `set_workspace_mcp_connection_layers` receipt.
 
-On a server with the workspace level off, putting in a token or starting the workspace's sign-in is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. This version cannot connect an agent's or a person's own connection, so no tools are read from a server with the workspace level off.
+Putting in a token or starting a sign-in at a level that is off is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. Tool lists are read only with the workspace's connection, so no tools are read from a server with the workspace level off.
 
 ### Personal account MCP review switch
 
@@ -317,7 +350,7 @@ It is a console screen only and cannot be changed with API keys or scripts. Ever
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
 
-Every tool of this server only reads, with one exception: `propose_task`. It appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
+Every tool of this server only reads, except `wait_for` and `propose_task`. `wait_for` writes or removes one record inside Werft, a wait for a pull request's CI, review or merge ([Wait for a pull request and carry on](/sessions/waiting-and-resume#waits)). It writes nothing to GitHub. `propose_task` appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
 
 ## Blocking a tool in a hurry
 

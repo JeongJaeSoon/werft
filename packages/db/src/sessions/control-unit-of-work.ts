@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type ControlAcceptedResponse,
+  ENDED_ADMISSION_STATES,
   KILL_RECEIPT_OPERATIONS,
   type TerminateReceiptResult,
   TURN_AGENT_DELETED_REASON,
@@ -9,6 +10,7 @@ import {
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   CloseSessionInput,
+  EndedAdmissionState,
   PauseSessionInput,
   RecoveryDecisionInput,
   RenameSessionInput,
@@ -630,6 +632,18 @@ export function createPostgresSessionControl(
             currentRevision: session.revision,
           };
         }
+        // A frozen session that has ended is listed only for its pull
+        // requests; nothing else is left to do to it.
+        if (
+          input.adminReason !== undefined &&
+          session.takeoverRequiredAt !== null &&
+          ENDED_ADMISSION_STATES.includes(session.admissionState)
+        ) {
+          return {
+            outcome: "rejected",
+            admissionState: session.admissionState as EndedAdmissionState,
+          };
+        }
         // A session on the legacy pod lifecycle (pod_id without an
         // execution) has no kill outbox and no epoch its worker honours.
         // Accepting would promise a kill nothing can deliver, so it is
@@ -736,11 +750,7 @@ export function createPostgresSessionControl(
           receipt_status: pendingKill ? "accepted" : "succeeded",
         };
         // One already on its way out was ended before this asked.
-        if (
-          !["closing", "closed", "stopping", "stopped"].includes(
-            session.admissionState,
-          )
-        ) {
+        if (!ENDED_ADMISSION_STATES.includes(session.admissionState)) {
           await hold.stoppedOutside(tx, {
             sessionId,
             kind: "ended",

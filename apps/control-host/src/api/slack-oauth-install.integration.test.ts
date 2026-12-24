@@ -59,6 +59,7 @@ import {
   createAuthorizationPolicy,
   SecretKey,
   SessionServiceError,
+  searchPasses,
 } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import {
@@ -676,6 +677,7 @@ integration(
         sourceMarks: createPostgresSlackSourceMarkStore(db),
         mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
         people: schema.createPostgresSlackPeopleKindStore(db),
+        searchPasses: searchPasses(key),
       });
       const listener = Bun.serve({
         hostname: "127.0.0.1",
@@ -812,6 +814,7 @@ integration(
         sourceMarks: createPostgresSlackSourceMarkStore(db),
         mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
         people: schema.createPostgresSlackPeopleKindStore(db),
+        searchPasses: searchPasses(key),
       });
       const listener = Bun.serve({
         hostname: "127.0.0.1",
@@ -862,6 +865,7 @@ integration(
           sourceMarks: createPostgresSlackSourceMarkStore(db),
           mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
           people: schema.createPostgresSlackPeopleKindStore(db),
+          searchPasses: searchPasses(key),
         });
         const cached = Bun.serve({
           hostname: "127.0.0.1",

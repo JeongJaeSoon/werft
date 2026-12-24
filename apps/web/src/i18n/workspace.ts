@@ -22,14 +22,26 @@ export const workspaceKo = {
     "보여 줄 기간은 소수 없이 일 단위의 정수로 정하세요.",
   "workspace.retentionSaved": "감사 기록 화면에 {days}일치를 보여 줍니다.",
   "workspace.save": "저장",
-  "workspace.guest": "Slack 게스트",
-  "workspace.guestLabel": "Slack 게스트도 에이전트를 쓸 수 있게 하기",
-  "workspace.guestOn": "켜짐",
-  "workspace.guestOff": "꺼짐",
-  "workspace.guestHint":
-    "이 설정은 Slack, 콘솔, API에 똑같이 적용됩니다. 꺼져 있으면 게스트는 에이전트를 쓰거나 Slack에서 온 대화와 세션을 볼 수 없습니다. 켜면 지금 들어가 있는 채널의 것만 봅니다. 켜도 게스트는 먼저 웹에서 자기 Slack 계정을 연결해야 합니다. Slack Connect로 들어온 다른 조직 사람은 켜져 있어도 에이전트를 쓸 수 없습니다. 어드민이 바꿀 수 있습니다.",
-  "workspace.guestSavedOn": "이제 Slack 게스트도 에이전트를 쓸 수 있습니다.",
-  "workspace.guestSavedOff": "이제 Slack 게스트는 에이전트를 쓸 수 없습니다.",
+  "workspace.channelReading": "Slack 채널 읽기",
+  "workspace.channelReadingHint":
+    "대화에서 부르면 에이전트는 들어가 있는 채널의 지난 글을 읽을 수 있습니다. 읽은 글은 그 글을 볼 수 있는 사람에게만 나가고 저장하지 않습니다. 어드민이 바꿀 수 있습니다.",
+  "workspace.channelReadingDays": "처음 읽는 기간(일)",
+  "workspace.channelReadingDaysHint":
+    "처음에는 이만큼 지난 글까지 읽습니다. 더 필요하면 그 앞의 글을 이어서 읽습니다.",
+  "workspace.channelReadingPosts": "한 번에 읽는 글(개)",
+  "workspace.channelReadingPostsHint":
+    "한 번에 이만큼 읽습니다. 더 필요하면 이어서 읽습니다.",
+  "workspace.channelReadingRange": "1부터 {max}까지의 정수로 정하세요.",
+  "workspace.channelReadingSaved": "Slack 채널 읽기를 저장했습니다.",
+  "workspace.channelSearch": "Slack 채널 검색",
+  "workspace.channelSearchLabel": "모든 공개 채널에서 찾기",
+  "workspace.channelSearchHint":
+    "Slack에서 멘션하거나 DM을 보내면 에이전트가 들어가지 않은 공개 채널의 글도 찾아 답합니다. 끄면 들어가 있는 채널만 읽습니다. 에이전트마다 따로 끌 수도 있습니다.",
+  "workspace.channelSearchApproval":
+    "이 기능 전에 설치한 Slack 앱은 다시 승인해야 검색합니다. 승인하기 전에도 나머지 기능은 그대로 동작합니다.",
+  "workspace.channelSearchSaved": "Slack 채널 검색을 저장했습니다.",
+  "workspace.switchOn": "켜짐",
+  "workspace.switchOff": "꺼짐",
   "workspace.webFetch": "WebFetch 사전 도메인 확인(Anthropic)",
   "workspace.webFetchLabel": "WebFetch 전에 Anthropic에 도메인 확인하기",
   "workspace.webFetchHint":
@@ -123,7 +135,7 @@ export const workspaceKo = {
   "workspace.danger": "위험 구역",
   "workspace.tokenDelete": "App Configuration Token 삭제",
   "workspace.tokenDeleteHint":
-    "새 Slack 앱을 만들 수 없게 됩니다. 이미 만든 앱과 설치, 게스트 설정은 그대로입니다.",
+    "새 Slack 앱을 만들 수 없게 됩니다. 이미 만든 앱과 설치는 그대로입니다.",
   "workspace.tokenDeleteTitle": "App Configuration Token을 삭제할까요?",
   "workspace.delete": "삭제",
   "workspace.tokenIssuer": "발급자 {id}",
@@ -248,14 +260,26 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Enter the number of days to show as a whole number.",
   "workspace.retentionSaved": "The audit log shows the last {days} days.",
   "workspace.save": "Save",
-  "workspace.guest": "Slack guests",
-  "workspace.guestLabel": "Let Slack guests use agents",
-  "workspace.guestOn": "On",
-  "workspace.guestOff": "Off",
-  "workspace.guestHint":
-    "This applies alike in Slack, the console and the API. While it is off, guests can't use agents or see conversations and sessions that came from Slack. While it is on, they see only those of the channels they are in now. Even when this is on, a guest must first link their Slack account on the web. People from other organizations joining through Slack Connect can never use agents. An admin can change this.",
-  "workspace.guestSavedOn": "Slack guests can now use agents.",
-  "workspace.guestSavedOff": "Slack guests can no longer use agents.",
+  "workspace.channelReading": "Slack channel reading",
+  "workspace.channelReadingHint":
+    "Called in a conversation, an agent can read past posts of the channels it is in. What it reads goes only to people who can see those posts, and is not stored. Admins can change this.",
+  "workspace.channelReadingDays": "Days to read first",
+  "workspace.channelReadingDaysHint":
+    "It first reads posts this many days back, and goes on to earlier ones when it needs more.",
+  "workspace.channelReadingPosts": "Posts to read at a time",
+  "workspace.channelReadingPostsHint":
+    "It reads this many at once, and goes on when it needs more.",
+  "workspace.channelReadingRange": "Enter a whole number from 1 to {max}.",
+  "workspace.channelReadingSaved": "Saved Slack channel reading.",
+  "workspace.channelSearch": "Slack channel search",
+  "workspace.channelSearchLabel": "Search every public channel",
+  "workspace.channelSearchHint":
+    "Mentioned or sent a DM in Slack, an agent also finds posts in public channels it is not in. While off, agents read only the channels they are in. It can also be turned off for one agent.",
+  "workspace.channelSearchApproval":
+    "A Slack app installed before this feature searches once it is approved again. Everything else works as before until then.",
+  "workspace.channelSearchSaved": "Saved Slack channel search.",
+  "workspace.switchOn": "On",
+  "workspace.switchOff": "Off",
   "workspace.webFetch": "WebFetch domain pre-check (Anthropic)",
   "workspace.webFetchLabel": "Check the domain with Anthropic before WebFetch",
   "workspace.webFetchHint":
@@ -350,7 +374,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.danger": "Danger zone",
   "workspace.tokenDelete": "Delete App Configuration Token",
   "workspace.tokenDeleteHint":
-    "No new Slack app can be made. Apps already made, their installs and the guest setting stay as they are.",
+    "No new Slack app can be made. Apps already made and their installs stay as they are.",
   "workspace.tokenDeleteTitle": "Delete the App Configuration Token?",
   "workspace.delete": "Delete",
   "workspace.tokenIssuer": "Issuer {id}",
@@ -476,16 +500,26 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "表示期間は小数を使わず、日数の整数で入力してください。",
   "workspace.retentionSaved": "監査ログの画面に {days} 日分を表示します。",
   "workspace.save": "保存",
-  "workspace.guest": "Slack ゲスト",
-  "workspace.guestLabel": "Slack ゲストにエージェントの利用を許可",
-  "workspace.guestOn": "オン",
-  "workspace.guestOff": "オフ",
-  "workspace.guestHint":
-    "この設定は Slack、コンソール、API に同じように適用されます。オフの間、ゲストはエージェントを利用できず、Slack から来た会話とセッションも見られません。オンにすると、今参加しているチャンネルのものだけが見られます。オンの場合でも、ゲストは先に Web で Slack アカウントを連携する必要があります。Slack コネクトで参加したほかの組織の人は、エージェントを利用できません。変更できるのは管理者です。",
-  "workspace.guestSavedOn":
-    "Slack ゲストがエージェントを利用できるようになりました。",
-  "workspace.guestSavedOff":
-    "Slack ゲストはエージェントを利用できなくなりました。",
+  "workspace.channelReading": "Slack チャンネルの読み取り",
+  "workspace.channelReadingHint":
+    "会話で呼ばれたエージェントは、参加しているチャンネルの過去の投稿を読めます。読んだ内容は、その投稿を見られる人にだけ届き、保存されません。管理者が変更できます。",
+  "workspace.channelReadingDays": "最初に読む日数",
+  "workspace.channelReadingDaysHint":
+    "最初はこの日数分の投稿を読みます。さらに必要なら、その前の投稿を続けて読みます。",
+  "workspace.channelReadingPosts": "一度に読む投稿数",
+  "workspace.channelReadingPostsHint":
+    "一度にこの数だけ読みます。さらに必要なら続けて読みます。",
+  "workspace.channelReadingRange": "1から{max}までの整数で入力してください。",
+  "workspace.channelReadingSaved": "Slack チャンネルの読み取りを保存しました。",
+  "workspace.channelSearch": "Slack チャンネルの検索",
+  "workspace.channelSearchLabel": "すべての公開チャンネルから探す",
+  "workspace.channelSearchHint":
+    "Slack でメンションするか DM を送ると、エージェントは参加していない公開チャンネルの投稿も探して答えます。オフにすると、参加しているチャンネルだけを読みます。エージェントごとにオフにすることもできます。",
+  "workspace.channelSearchApproval":
+    "この機能より前にインストールした Slack アプリは、再承認すると検索できます。承認前でも、ほかの機能はそのまま使えます。",
+  "workspace.channelSearchSaved": "Slack チャンネルの検索を保存しました。",
+  "workspace.switchOn": "オン",
+  "workspace.switchOff": "オフ",
   "workspace.webFetch": "WebFetch の事前ドメイン確認(Anthropic)",
   "workspace.webFetchLabel": "WebFetch の前に Anthropic でドメインを確認",
   "workspace.webFetchHint":
@@ -581,7 +615,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.danger": "危険な操作",
   "workspace.tokenDelete": "App Configuration Token を削除",
   "workspace.tokenDeleteHint":
-    "新しい Slack アプリを作成できなくなります。作成済みのアプリ、インストール、ゲスト設定はそのままです。",
+    "新しい Slack アプリを作成できなくなります。作成済みのアプリとインストールはそのままです。",
   "workspace.tokenDeleteTitle": "App Configuration Token を削除しますか?",
   "workspace.delete": "削除",
   "workspace.tokenIssuer": "発行者 {id}",

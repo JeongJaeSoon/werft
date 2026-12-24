@@ -78,6 +78,7 @@ describe("a proposal's [Start] pressed in the console", () => {
     expect(await wired.web(userId)).toEqual({
       result: "started",
       reason: null,
+      session_id: wired.created[0]?.sessionId ?? "none",
     });
 
     const judged = judgedAsMention(wired.asked);
@@ -109,15 +110,88 @@ describe("a proposal's [Start] pressed in the console", () => {
 
     await wired.press(slack.slackUserId);
     expect(await wired.results(1)).toEqual(["proposal:started"]);
-    expect(await wired.web(web.userId)).toEqual({
-      result: "already_started",
-      reason: null,
-    });
+    // Every press goes to the one session, whoever opened it.
+    for (const presser of [web, slack]) {
+      expect(await wired.web(presser.userId)).toEqual({
+        result: "already_started",
+        reason: null,
+        session_id: wired.created[0]?.sessionId ?? "none",
+      });
+    }
 
     expect(wired.created).toHaveLength(1);
     expect((await proposalRow(db, stage.proposalId))?.started_by_user_id).toBe(
       slack.userId,
     );
+  });
+
+  test("of two people, the one who may not read the started session is not told there is one", async () => {
+    const stage = await proposalPressStage(db);
+    const starter = await stage.member();
+    const outsider = await stage.member();
+    const wired = wiredProposalPresses(db, stage, (request) =>
+      request.action === "session.read" &&
+      request.subject.actor_user_id === outsider.userId
+        ? notFound
+        : allow,
+    );
+
+    expect(await wired.web(starter.userId)).toEqual({
+      result: "started",
+      reason: null,
+      session_id: wired.created[0]?.sessionId ?? "none",
+    });
+    expect(await wired.web(outsider.userId)).toEqual({
+      result: "already_started",
+      reason: null,
+    });
+    const session = {
+      kind: "session" as const,
+      id: wired.created[0]?.sessionId ?? "none",
+      owner_scope: stage.workspaceId,
+    };
+    expect(
+      wired.unrecorded
+        .filter((request) => request.action === "session.read")
+        .map((request) => request.resource),
+    ).toEqual([session, session]);
+  });
+
+  test("a start whose session is not open yet names none, and the next press names the one it opens", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+    wired.refuseNextSession(
+      new SessionServiceError("BACKEND_UNAVAILABLE", "not now"),
+    );
+
+    expect(await wired.web(userId)).toEqual({
+      result: "started",
+      reason: null,
+    });
+    expect(wired.created).toEqual([]);
+
+    expect(await wired.web(userId)).toEqual({
+      result: "started",
+      reason: null,
+      session_id: wired.created[0]?.sessionId ?? "none",
+    });
+    expect(wired.created).toHaveLength(1);
+  });
+
+  test("a start whose session cannot be judged now stands, naming none", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage, (request) => {
+      if (request.action === "session.read") throw new Error("store down");
+      return allow;
+    });
+
+    expect(await wired.web(userId)).toEqual({
+      result: "started",
+      reason: null,
+    });
+    expect(wired.created).toHaveLength(1);
   });
 
   test("a Slack press after a console press opens nothing and is told it already started", async () => {
@@ -330,6 +404,7 @@ describe("a proposal's [Start] pressed in the console", () => {
     expect(await wired.web(userId)).toEqual({
       result: "started",
       reason: null,
+      session_id: wired.created[0]?.sessionId ?? "none",
     });
     expect(wired.created).toHaveLength(1);
   });
@@ -375,6 +450,7 @@ describe("a proposal's [Start] pressed in the console", () => {
     expect(await wired.web(userId)).toEqual({
       result: "started",
       reason: null,
+      session_id: wired.created[0]?.sessionId ?? "none",
     });
     expect(wired.posts).toHaveLength(1);
     expect(wired.created).toHaveLength(1);

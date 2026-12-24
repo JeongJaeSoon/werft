@@ -30,6 +30,7 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
+import type { TextAuthor } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -60,11 +61,16 @@ import {
 import {
   admissionState,
   bytea,
+  type PersonKind,
   receiptStatus,
   sessionStatus,
   sqlList,
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import {
+  PREPEND_SKIP_REASONS,
+  type PrependSkipReason,
+} from "./prepend-skip-reasons.ts";
 import { attempts } from "./schema-executions.ts";
 import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 import { sessionWorkspaceColumns } from "./workspace-columns.ts";
@@ -268,6 +274,7 @@ export const sessions = pgTable(
     // shared with no one, and every input and answer is judged again against
     // the agent's admins. Fixed at create.
     preview: boolean().notNull().default(false),
+    closedToGuests: boolean("closed_to_guests").notNull().default(false),
     // The spec this session runs: its release's `spec_source` with the
     // session's own model, and what it derives. The release stays immutable;
     // a model move rewrites these four with `model` in one statement. Same
@@ -409,6 +416,9 @@ export const sessions = pgTable(
     taskClosing: jsonb("task_closing").$type<TaskClosing>(),
     taskClosedReason: text("task_closed_reason").$type<TaskClosedReason>(),
     taskClosedAt: timestamp("task_closed_at", { withTimezone: true }),
+    // Whether a task its rules closed had failed or waited on a recovery
+    // decision (sessions/closed-session.ts); null when they did not close it.
+    closedUnfinished: boolean("closed_unfinished"),
   },
   (table) => [
     check(
@@ -557,26 +567,6 @@ export const storageUsage = pgTable(
   (table) => [check("storage_usage_bytes_nonneg", sql`${table.bytes} >= 0`)],
 );
 
-/**
- * Why a cut-off turn's input was left out of the turn after it: the turn is
- * its continuation ([Continue]), whose input it already is; Slack or an admin
- * deleted its message; the web input it came from can no longer be read
- * where it is kept; or an emergency stop of its channel cut it off, so only
- * a person's [Continue] goes on from it. `retry`: the turn is the platform's
- * own run of the cut-off turn's input again, which it already is.
- * `left_trace`: the cut-off turn left a trace of having reached outside, so
- * its input is not run again unasked; only a person's [Continue] goes on.
- */
-export const PREPEND_SKIP_REASONS = [
-  "continuation",
-  "deleted_source",
-  "unreadable_web_input",
-  "emergency_stopped",
-  "retry",
-  "left_trace",
-] as const;
-export type PrependSkipReason = (typeof PREPEND_SKIP_REASONS)[number];
-
 export const turns = pgTable(
   "turns",
   {
@@ -624,6 +614,10 @@ export const turns = pgTable(
     // What the turn came from (`StoredSourceSet`): Slack places and input
     // ids, never text. Null for none and before 0324.
     sources: jsonb().$type<TurnSourceSet>(),
+    // Who wrote what the turn was given beside its requester's own input
+    // (`TextAuthor`), and what each was then; [] for nobody else. Null on
+    // turns from before the column (post-authors-since.ts).
+    textAuthors: jsonb("text_authors").$type<TextAuthor[]>(),
     // How the agent's memory folder reaches this turn (`MEMORY_ACCESS_VALUES`),
     // judged once when the turn is handed out; harvesting reads this, never
     // the worker's word. Null when nothing judged it.
@@ -1300,6 +1294,9 @@ export const pendingRequests = pgTable(
     // named. No FK on the decision: audit retention prunes authz_decisions
     // and the approval row outlives it. Null on rows answered before 0137.
     answeredBy: jsonb("answered_by"),
+    // Who that person was to the workspace then. Null on an answer from
+    // before it was kept.
+    answeredByKind: text("answered_by_kind").$type<PersonKind>(),
     answerSurface: text("answer_surface"),
     answerDecisionId: uuid("answer_decision_id"),
     // The authorization subject of whoever allowed this request for the

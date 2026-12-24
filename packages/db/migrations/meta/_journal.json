@@ -3708,8 +3708,78 @@
     {
       "idx": 704,
       "version": "7",
-      "when": 1798077312580,
-      "tag": "0704_api_connection_refusals",
+      "when": 1798082244949,
+      "tag": "0704_attempt_stop_asked_turn",
+      "breakpoints": true
+    },
+    {
+      "idx": 705,
+      "version": "7",
+      "when": 1798084666292,
+      "tag": "0705_routine_instructions_writer",
+      "breakpoints": true
+    },
+    {
+      "idx": 706,
+      "version": "7",
+      "when": 1798084666293,
+      "tag": "0706_edited_source_skip",
+      "breakpoints": true
+    },
+    {
+      "idx": 707,
+      "version": "7",
+      "when": 1798084666294,
+      "tag": "0707_pending_answerer_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 708,
+      "version": "7",
+      "when": 1798096580629,
+      "tag": "0708_model_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 709,
+      "version": "7",
+      "when": 1798107292296,
+      "tag": "0709_inbound_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 710,
+      "version": "7",
+      "when": 1798111422842,
+      "tag": "0710_session_closed_unfinished",
+      "breakpoints": true
+    },
+    {
+      "idx": 711,
+      "version": "7",
+      "when": 1798115439882,
+      "tag": "0711_slack_post_authors",
+      "breakpoints": true
+    },
+    {
+      "idx": 712,
+      "version": "7",
+      "when": 1798116544796,
+      "tag": "0712_agent_channel_reading",
+      "breakpoints": true
+    },
+    {
+      "idx": 713,
+      "version": "7",
+      "when": 1798119660657,
+      "tag": "0713_mcp_agent_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 714,
+      "version": "7",
+      "when": 1798123802869,
+      "tag": "0714_api_connection_refusals",
       "breakpoints": true
     }
   ]

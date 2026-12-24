@@ -72,6 +72,7 @@ test("a turn whose workspace tools went unused for its place tells whoever asked
       turn(5, { workspaceToolsSkipped: "unconfirmed" }),
       turn(6, { workspaceToolsSkipped: "earlier_requester" }),
       turn(7, { workspaceToolsSkipped: "earlier_requester", locale: "ja" }),
+      turn(8, { workspaceToolsSkipped: "agent_turn" }),
     ]),
   ).toEqual([
     { kind: "reply", text: await answer(), to: null },
@@ -91,6 +92,12 @@ test("a turn whose workspace tools went unused for its place tells whoever asked
     },
     { kind: "reply", text: await answer("ja"), to: null },
     { kind: "notice", text: ja.workspaceToolsEarlierRequester, to: "U0ASKER" },
+    { kind: "reply", text: await answer(), to: null },
+    {
+      kind: "notice",
+      text: "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 이번 일에서는 연결된 도구를 쓰지 않았어요. 구성원이 글을 쓰면 이어서 할 수 있어요",
+      to: "U0ASKER",
+    },
   ]);
 });
 
@@ -115,9 +122,9 @@ test("a turn no one in Slack asked for says nothing of it in the channel, and on
 
 test("the GitHub tools' line goes where the connected tools' does, in each language, and both in one", async () => {
   expect([ko.githubRefused, en.githubRefused, ja.githubRefused]).toEqual([
-    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 새 작업으로 요청하면 쓸 수 있어요",
-    "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. A workspace member can ask for them as new work",
-    "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが新しい作業として依頼すれば使えます",
+    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 이어서 요청하면 쓸 수 있어요",
+    "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. They work when a workspace member asks next",
+    "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが続けて依頼すれば使えます",
   ]);
   const both = `${ko.workspaceToolsRequester}\n\n${ko.githubRefused}`;
   expect(

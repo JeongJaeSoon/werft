@@ -3,7 +3,6 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AuditRetentionRequest,
   PersonalMcpReviewResponse,
-  SlackGuestRequest,
   WebFetchPreflightResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -35,7 +34,6 @@ import { DiskQuotaNotice } from "../components/installation-notices.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { sectionTarget } from "./integration-sections.tsx";
 import { MemoryCeilingSetting } from "./workspace-memory-ceiling.tsx";
 
 // The server's bounds; the web takes contracts as types only, so a test
@@ -257,8 +255,8 @@ export function AuditRetention({
 
 /**
  * Whether the engine checks a WebFetch host with Anthropic first. On by
- * default; admins flip it, and the switch sends the opposite of
- * what the server last said, as the Slack guest switch does.
+ * default; admins flip it, and the switch sends the opposite of what the
+ * server last said, so a stale screen cannot undo a change it never saw.
  */
 function WebFetchPreflight({ onOutcome }: { readonly onOutcome: OnOutcome }) {
   const { t } = useI18n();
@@ -323,7 +321,7 @@ function WebFetchPreflight({ onOutcome }: { readonly onOutcome: OnOutcome }) {
               aria-hidden="true"
               className="min-w-6 text-right"
             >
-              {t(enabled ? "workspace.guestOn" : "workspace.guestOff")}
+              {t(enabled ? "workspace.switchOn" : "workspace.switchOff")}
             </Text>
           }
           control={
@@ -413,97 +411,7 @@ export function PersonalMcpReview({
               aria-hidden="true"
               className="min-w-6 text-right"
             >
-              {t(enabled ? "workspace.guestOn" : "workspace.guestOff")}
-            </Text>
-          }
-          control={
-            <Switch
-              checked={enabled}
-              aria-describedby={reason === undefined ? hintId : reasonId}
-              aria-disabled={save.isPending || undefined}
-              disabled={reason !== undefined || me?.workspace === undefined}
-              onCheckedChange={(next) => save.mutate(next)}
-            />
-          }
-        />
-      }
-    />
-  );
-}
-
-/**
- * Whether Slack guests may call agents. Admins flip it; the switch
- * sends the opposite of what the server last said, so a stale screen cannot
- * undo a change it never saw.
- */
-export function SlackGuest({ onOutcome }: { readonly onOutcome: OnOutcome }) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const me = useMe();
-  const role = useRole();
-  const workspaceId = me?.workspace?.id ?? "";
-  const enabled = me?.workspace?.settings.slack_guest_enabled ?? false;
-  const hintId = useId();
-  const reasonId = useId();
-  const reason = useHasPermission("workspace.manage")
-    ? undefined
-    : permissionReason(t, "workspace.manage", role);
-
-  const save = useMutation<SlackGuestRequest, ApiError, boolean>({
-    mutationFn: (value) =>
-      unwrap(
-        client.POST("/v1/workspaces/{id}/slack-guest", {
-          params: { path: { id: workspaceId } },
-          body: { slack_guest_enabled: value },
-        }),
-      ),
-    onMutate: () => onOutcome(null),
-    onSuccess: async ({ slack_guest_enabled }) => {
-      onOutcome({
-        kind: "notice",
-        text: t(
-          slack_guest_enabled
-            ? "workspace.guestSavedOn"
-            : "workspace.guestSavedOff",
-        ),
-      });
-      await queryClient.invalidateQueries({ queryKey: queryKeys.me });
-    },
-    onError: (error) =>
-      onOutcome({
-        kind: "error",
-        text: refusalText(t, error, "workspace.manage", role),
-      }),
-  });
-
-  return (
-    <SettingsSection
-      {...sectionTarget("slack-guest")}
-      title={t("workspace.guest")}
-      description={t("workspace.guestHint")}
-      descriptionId={hintId}
-      rows={
-        <SettingRow
-          title={t("workspace.guestLabel")}
-          meta={
-            reason === undefined ? null : (
-              <Text as="div" variant="meta" id={reasonId}>
-                {reason}
-              </Text>
-            )
-          }
-          status={
-            // aria-checked already says it; the words are for sighted users.
-            // min-w-6: wide enough for the longer of On/Off, so the label
-            // does not reflow on a flip.
-            <Text
-              as="div"
-              variant="meta"
-              aria-hidden="true"
-              className="min-w-6 text-right"
-            >
-              {t(enabled ? "workspace.guestOn" : "workspace.guestOff")}
+              {t(enabled ? "workspace.switchOn" : "workspace.switchOff")}
             </Text>
           }
           control={

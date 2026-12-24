@@ -15,6 +15,7 @@ import type {
   PermissionWaitRequest,
   PostSessionMessageResponse,
   ReceiptRead,
+  RoutineScheduleInput,
   SessionDetail,
   SessionExtension,
   SessionRefusedLimit,
@@ -39,7 +40,7 @@ import type {
   SessionViewer,
   SessionViewerIdentity,
 } from "./session-share-store.ts";
-import type { StartPlace } from "./session-start-channels.ts";
+import type { AskingBot, StartPlace } from "./session-start-channels.ts";
 
 // Checked inside the acceptance transaction, after an idempotent replay has
 // been answered: a replay is never refused for a limit.
@@ -88,6 +89,9 @@ export type AcceptSessionInput = {
   payloadHash: string;
   // Where the first input came from: its surface is `channel`'s.
   origin?: SessionInputOrigin;
+  // What other turns read to write the message (`ReadBefore`), handed to the
+  // surface's part as an origin's `intake` is.
+  readBefore?: unknown;
   // The surface the creating request came from, kept as the session's
   // channel; left out, the session records none.
   channel?: SurfaceKind;
@@ -152,6 +156,9 @@ export type AcceptSessionInput = {
   // A preview: the write refuses it unless the requester, a person, still
   // manages the release's agent over the locked rows.
   preview?: true;
+  // It is told of channels other than its own: no guest ever sees it. A fork
+  // takes its source's word for it, whatever is said here.
+  closedToGuests?: true;
   // The session's own waits, kept as given: a request takes the lower of
   // them and the installation's when it is raised.
   permissionWait?: PermissionWaitRequest;
@@ -260,6 +267,10 @@ export type AppendMessageResult =
   | { outcome: "already_queued" }
   /** A continuation of a lost turn that a later turn of the session follows. */
   | { outcome: "superseded" }
+  /** A continuation of a turn whose message was edited after the turn took it. */
+  | { outcome: "source_edited" }
+  /** A continuation asked for on the console, of a turn that names no person. */
+  | { outcome: "writer_unnamed" }
   /** A session the requester sees, of an agent they may not use. */
   | { outcome: "agent_private" }
   /** No admin has given the session's agent a budget. */
@@ -298,6 +309,8 @@ export type StartingRoutine = {
   name: string;
   agentId: string;
   scheduleText: string;
+  schedule: RoutineScheduleInput;
+  timeZone: string;
   deleted: boolean;
 };
 
@@ -313,10 +326,11 @@ export type SessionRecord = Omit<
   slackPlace?: StartPlace | null;
 };
 // A turn as stored; `slackPlace` and `startingRoutine` as on SessionRecord,
-// never exposed.
+// `slackBot` for the service to name the bot that asked. Never exposed.
 export type TurnRecord<T extends TurnSummary = TurnSummary> = T & {
   startingRoutine?: StartingRoutine | null;
   slackPlace?: StartPlace | null;
+  slackBot?: AskingBot | null;
 };
 export type SessionDetailRecord = Omit<
   SessionDetail,
@@ -421,7 +435,12 @@ export interface SessionReader {
   ): Promise<
     ReadonlyMap<
       string,
-      { message: string; terminal_reason: string | null; answer: string | null }
+      {
+        message: string;
+        terminal_reason: string | null;
+        answer: string | null;
+        answer_archived: boolean;
+      }
     >
   >;
   // Of the turns named, those that carry answers: whether a person wrote any

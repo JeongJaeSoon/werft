@@ -4,10 +4,12 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationTurnId,
   conversationCallKeySchema,
+  conversationIdSchema,
   conversationRuntimeIdSchema,
   conversationTurnLeaseIdSchema,
   SLACK_NOTICE_VERSIONS,
   slackNoticeWindow,
+  type TaskProposalId,
 } from "@werft-ai/contracts";
 import {
   type DueChannelIntroduction,
@@ -20,6 +22,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
+import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -29,6 +32,7 @@ import {
   agentVersions,
   conversationTopics,
   conversationTurns,
+  memberships,
   memberTeams,
   slackApps,
   slackInstallations,
@@ -48,6 +52,10 @@ import {
   createPostgresChannelIntroductionTurns,
 } from "./channel-introduction-turns.ts";
 import { createPostgresChannelIntroductionStore } from "./channel-introductions.ts";
+import {
+  deleteConversationRecords,
+  deleteConversationRecordsAgain,
+} from "./conversation-records.ts";
 import { createPostgresPublishNoticeStore } from "./publish-notices.ts";
 import { unnoticedSlackChannels } from "./slack-channel-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -201,7 +209,7 @@ describe("an introduction's turn and post", () => {
     const turn = turnWrite();
     const woke = await store().wakeAtomic({
       intro: { ...intro, ...placed },
-      sources: ["1765000000.000100"],
+      sources: [{ ts: "1765000000.000100", slackUserId: "U0WRITER" }],
       turn,
     });
     return { intro, placed, turn, woke };
@@ -1036,6 +1044,249 @@ describe("an introduction's turn and post", () => {
       expect(await isOwed(w)).toBe(true);
       await carried("sent");
       expect(await isOwed(w)).toBe(false);
+    });
+
+    describe("and a delete of its conversation's records", () => {
+      /** An admin of the workspace deletes them; `again` for an older time. */
+      async function deleter(w: World, conversationId: string) {
+        const id = randomUUID();
+        const by = `${id}@example.invalid`;
+        await db.insert(users).values({ id, email: by, displayName: "admin" });
+        await db
+          .insert(memberships)
+          .values({ workspaceId: w.workspaceId, userId: id, role: "admin" });
+        const conversation = conversationIdSchema.parse(conversationId);
+        return {
+          run: (dryRun = false) =>
+            deleteConversationRecords(db, {
+              conversationId: conversation,
+              by,
+              dryRun,
+            }),
+          again: (at: Date) =>
+            deleteConversationRecordsAgain(db, {
+              v: 1,
+              id: randomUUID(),
+              kind: "conversation_records_deleted",
+              workspace_id: w.workspaceId,
+              conversation_id: conversation,
+              at: at.toISOString(),
+            }),
+        };
+      }
+      const isDue = async (w: World) =>
+        (await store().due(1_000)).some(
+          (intro) => intro.installationId === w.installationId,
+        );
+      /** The channel keeps its one introduction, and none is on its way. */
+      const expectMetOnce = async (w: World) => {
+        expect(await isDue(w)).toBe(false);
+        expect(
+          await createPostgresChannelIntroductionStore(db).claim({
+            installationId: w.installationId,
+            channelId: CHANNEL,
+            inviterSlackUserId: "U0AGAIN",
+          }),
+        ).toBe("introduced_before");
+      };
+
+      test.each([
+        ["pending", "withdrawn", true],
+        ["failed", "withdrawn", true],
+        ["voided_by_delete", "withdrawn", true],
+        ["sending", "posted", false],
+        ["uncertain", "posted", false],
+        ["sent", "posted", false],
+      ])(
+        "a post that is %s leaves it %s, offering no task, and the notice owed: %p",
+        async (status, state, owed) => {
+          const w = await world();
+          await published(w);
+          const { placed, turn } = await woken(w);
+          await decided(turn.turnId, placed.topicId, "introduce");
+          expect(await store().postAtomic(await w.due())).toBe("posting");
+          const claim = status === "sending" ? randomUUID() : null;
+          await db.execute(sql`
+            UPDATE slack_outbox SET status = ${status},
+              slack_ts = ${status === "sent" ? POSTED_TS : null},
+              claim_token = ${claim}::uuid,
+              lease_expires_at = CASE WHEN ${claim}::uuid IS NOT NULL
+                THEN now() + interval '1 minute' END
+            WHERE installation_id = ${w.installationId}::uuid`);
+          const records = await deleter(w, placed.conversationId);
+          const counts = { turns: 1, posts: 1, introductions: 1 };
+          expect(await records.run(true)).toMatchObject({
+            outcome: "dry_run",
+            counts,
+          });
+          expect(await records.run()).toMatchObject({
+            outcome: "deleted",
+            counts,
+          });
+          expect(await w.row()).toMatchObject({
+            state,
+            drafts: [],
+            posted_ts: status === "sent" ? POSTED_TS : null,
+          });
+          expect(await outboxOf(w.installationId)).toEqual([]);
+          expect(await isOwed(w)).toBe(owed);
+          await expectMetOnce(w);
+          expect(await records.run()).toMatchObject({ outcome: "unchanged" });
+        },
+      );
+
+      test("a posted one keeps its place, and its tasks are gone for a press", async () => {
+        const w = await world();
+        await published(w);
+        const { placed, turn } = await placedPost(w);
+        expect(await store().placedAtomic(await w.due())).toBe("posted");
+        const [offered] = await proposalsOf(turn.turnId);
+        const press = {
+          proposalId: offered?.id as TaskProposalId,
+          agentId: w.agentId,
+        };
+        const proposals = createPostgresTaskProposalStore(db);
+        expect(await proposals.gone(press)).toBe(false);
+        const another = { ...press, agentId: randomUUID() };
+        expect(await proposals.gone(another)).toBe(true);
+        await (await deleter(w, placed.conversationId)).run();
+        expect(await w.row()).toMatchObject({
+          state: "posted",
+          drafts: [],
+          posted_ts: POSTED_TS,
+        });
+        expect(await proposalsOf(turn.turnId)).toEqual([]);
+        expect(await proposals.startable(press)).toBeNull();
+        expect(await proposals.gone(press)).toBe(true);
+        expect(await isOwed(w)).toBe(false);
+        await expectMetOnce(w);
+      });
+
+      test.each(["queued", "undecided", "decided"])(
+        "one %s is withdrawn before any post",
+        async (step) => {
+          const w = await world();
+          const intro = await w.due();
+          const placed = await store().placeAtomic(intro);
+          if (placed === null) throw new Error("not placed");
+          if (step !== "queued") {
+            const { turn } = await woken(w);
+            if (step === "decided") {
+              await decided(turn.turnId, placed.topicId, "introduce");
+            }
+          }
+          const read = await w.due();
+          await (await deleter(w, placed.conversationId)).run();
+          expect(await w.row()).toMatchObject({
+            state: "withdrawn",
+            // Null still says its turn decided nothing.
+            drafts: step === "decided" ? [] : null,
+          });
+          // A pass that read it before the delete posts nothing either.
+          expect(await store().postAtomic(read)).toBe("moved");
+          expect(await store().greetAtomic(read)).toBe("moved");
+          expect(await outboxOf(w.installationId)).toEqual([]);
+          await expectMetOnce(w);
+        },
+      );
+
+      test("it clears the tasks of one that has no turn or post, and keeps another workspace's", async () => {
+        const w = await world();
+        const other = await world();
+        for (const each of [w, other]) {
+          const { turn } = await placedPost(each);
+          expect(await store().placedAtomic(await each.due())).toBe("posted");
+          await db.execute(sql`
+            DELETE FROM conversation_turns WHERE id = ${turn.turnId}::uuid`);
+          await db.execute(sql`
+            DELETE FROM slack_outbox
+            WHERE installation_id = ${each.installationId}::uuid`);
+        }
+        const [conversation] = rowsOf<{ id: string }>(
+          await db.execute(sql`
+            SELECT id FROM conversations WHERE agent_id = ${w.agentId}::uuid`),
+        );
+        const records = await deleter(w, conversation?.id ?? "");
+        expect(await records.run()).toMatchObject({
+          outcome: "deleted",
+          counts: { turns: 0, posts: 0, introductions: 1 },
+        });
+        expect(await w.row()).toMatchObject({
+          drafts: [],
+          posted_ts: POSTED_TS,
+        });
+        expect((await other.row())?.drafts).toHaveLength(2);
+      });
+
+      test.each(["channel", "Slack team", "agent"])(
+        "it leaves the introduction of another %s",
+        async (another) => {
+          const w = await world();
+          const { placed } = await placedPost(w);
+          expect(await store().placedAtomic(await w.due())).toBe("posted");
+          const agentId = another === "agent" ? randomUUID() : w.agentId;
+          if (another === "agent") {
+            await fixtureAgent(db, {
+              id: agentId,
+              workspaceId: w.workspaceId,
+              managingTeamId: await fixtureTeam(db, w.workspaceId),
+              slug: `intro-other-${counter}`,
+              name: "other",
+            });
+          }
+          const installationId = randomUUID();
+          await db.insert(slackInstallations).values({
+            id: installationId,
+            workspaceId: w.workspaceId,
+            appId: `A0OTHER${counter}`,
+            teamId: another === "Slack team" ? "T0OTHER" : w.teamId,
+          });
+          const channelId = another === "channel" ? "C0OTHER" : CHANNEL;
+          await db.execute(sql`
+            INSERT INTO channel_introductions (installation_id, channel_id,
+              workspace_id, agent_id, state, queued_at, attempt, turn_id,
+              conversation_id, topic_id, drafts, posted_ts)
+            SELECT ${installationId}::uuid, ${channelId}, workspace_id,
+              ${agentId}::uuid, state, queued_at, attempt, ${randomUUID()}::uuid,
+              conversation_id, topic_id, drafts, posted_ts
+            FROM channel_introductions
+            WHERE installation_id = ${w.installationId}::uuid`);
+          await (await deleter(w, placed.conversationId)).run();
+          expect((await w.row())?.drafts).toEqual([]);
+          const [left] = rowsOf<{ drafts: unknown }>(
+            await db.execute(sql`
+              SELECT drafts FROM channel_introductions
+              WHERE installation_id = ${installationId}::uuid`),
+          );
+          expect(left?.drafts).toHaveLength(2);
+        },
+      );
+
+      test.each(["was made", "has a turn made"])(
+        "done again for an older time, it leaves one that %s since",
+        async (since) => {
+          const w = await world();
+          const placed =
+            since === "was made"
+              ? await store().placeAtomic(await w.due())
+              : (await placedPost(w)).placed;
+          if (placed === null) throw new Error("not placed");
+          if (since === "has a turn made") {
+            await db.execute(sql`
+              UPDATE channel_introductions
+              SET created_at = now() - interval '2 hours'
+              WHERE installation_id = ${w.installationId}::uuid`);
+          }
+          const read = async () => ({
+            row: await w.row(),
+            outbox: await outboxOf(w.installationId),
+          });
+          const before = await read();
+          const records = await deleter(w, placed.conversationId);
+          await records.again(new Date(Date.now() - 3_600_000));
+          expect(await read()).toEqual(before);
+        },
+      );
     });
 
     test("a notice that went first leaves the post as it was", async () => {

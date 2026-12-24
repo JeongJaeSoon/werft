@@ -153,6 +153,28 @@ async function purgeConversationRecords(
     summaryLines += summary.lines;
   }
 
+  // Who wrote a channel's posts is one for every agent in it too, and is of
+  // DMs as well, which only their topics name.
+  const channelsOf = (of: SQL) => sql`(
+    SELECT COALESCE(t.slack_channel_id, c.channel_id) AS channel_id
+    FROM conversations c
+    LEFT JOIN conversation_topics t ON t.conversation_id = c.id
+    WHERE c.workspace_id = ${b.workspace_id}::uuid AND c.agent_id IN ${of}
+      AND COALESCE(t.slack_team_id, c.team_id) = ${b.team_id})`;
+  await tx.execute(sql`
+    DELETE FROM slack_post_authors
+    WHERE workspace_id = ${b.workspace_id}::uuid AND team_id = ${b.team_id}
+      ${madeBy("checked_at", upTo)}
+      AND channel_id IN (
+        SELECT channel_id FROM ${channelsOf(agents)} theirs
+        EXCEPT
+        SELECT channel_id FROM ${channelsOf(sql`(
+          SELECT a.agent_id FROM slack_apps a
+          JOIN slack_installations l
+            ON l.workspace_id = a.workspace_id AND l.app_id = a.app_id
+          WHERE a.workspace_id = ${b.workspace_id}::uuid
+            AND l.team_id = ${b.team_id} AND l.status = 'verified')`)} others)`);
+
   const engagements = rowsOf(
     await tx.execute(sql`
       DELETE FROM conversation_engagements
@@ -188,7 +210,7 @@ async function purgeConversationRecords(
   const sealedInputs = rowsOf(
     await tx.execute(sql`
       UPDATE conversation_turn_queue
-      SET turn_nonce = NULL, turn_ciphertext = NULL,
+      SET search_pass = NULL, turn_nonce = NULL, turn_ciphertext = NULL,
         input_kept_until = NULL, input_unanswered_at = NULL
       WHERE turn_id IN (${installTurns}) AND state <> 'queued'
         AND turn_nonce IS NOT NULL

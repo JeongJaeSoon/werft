@@ -174,6 +174,13 @@ export const agentSchema = z
     security_level: securityLevelSchema,
     /** `repository` follows the attached repository's file; `blocked` always wins. PATCH changes it, no release is made. A reader of an older api, which sends none, sees `repository`. */
     docker_policy: dockerPolicySchema.default("repository"),
+    /**
+     * Whether MCP calls use the agent's own account in every public channel no
+     * one set by hand, later ones included; a channel shared with another
+     * organization, or with a guest or someone who may be one, never does. PATCH
+     * changes it, no release is made. Absent from an older server.
+     */
+    agent_account_public_channels: z.boolean().optional(),
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**
@@ -421,6 +428,11 @@ export const agentSummarySchema = z
      * model has left it.
      */
     release_model: z.string().min(1).nullable(),
+    /**
+     * The model the newest draft names while there is no active release, else
+     * null. Absent from a server older than the field.
+     */
+    draft_model: z.string().min(1).nullable().optional(),
     /** Admins by display name (email when unset), then admin teams by name. */
     admins: z.array(z.string()),
     /**
@@ -685,6 +697,8 @@ export const updateAgentRequestSchema = z
     security_level: securityLevelSchema.optional(),
     /** Row only, no release. `blocked` stops Docker for the agent whatever its repository's file says. */
     docker_policy: dockerPolicySchema.optional(),
+    /** Row only, no release. A channel's own `agent_account` wins over it. */
+    agent_account_public_channels: z.boolean().optional(),
     card: agentCardRequestSchema.optional(),
     /** Absent: the connection the agent's draft names, else the one it runs on. */
     connection_id: z.string().min(1).max(128).optional(),

@@ -12,6 +12,7 @@
     "./execution": "./src/shared/execution.ts",
     "./agent-card": "./src/shared/agent-card.ts",
     "./queue-keys": "./src/access-control/queue-keys.ts",
+    "./admission-sets": "./src/api/admission-sets.ts",
     "./execution-queue": "./src/api/execution-queue.ts",
     "./egress-presets": "./src/api/egress-presets.ts",
     "./github-rules": "./src/github/github-rules.ts",
@@ -19,6 +20,7 @@
     "./follow-ups-api": "./src/conversations/follow-ups-api.ts",
     "./repository-reads": "./src/conversations/repository-reads.ts",
     "./task-proposals-api": "./src/conversations/task-proposals-api.ts",
+    "./watches-api": "./src/waits/watches-api.ts",
     "./errors": "./src/shared/error-definitions.ts"
   },
   "dependencies": {

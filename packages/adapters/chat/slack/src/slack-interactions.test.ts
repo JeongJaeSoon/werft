@@ -14,6 +14,7 @@ import {
   SLACK_QUESTION_VIEW_CALLBACK,
   scopesForRole,
   type TaskProposalStartResult,
+  type WaitTurnOffResult,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -100,6 +101,7 @@ let routineProposalStart: RoutineProposalStartResult | Error;
 let routinePause: RoutinePauseResult | Error;
 let dockerBlock: Awaited<ReturnType<DockerBlocker["block"]>> | Error;
 let routineResume: RoutineResumeResult | Error;
+let waitTurnOff: WaitTurnOffResult | Error;
 let presserLocale: "ko" | "ja" | "en";
 let progressLinks: Record<string, SurfaceProgressLink>;
 // The cards the outbox posted: a row with no `card` stands for any request.
@@ -121,6 +123,7 @@ let channelLeft: boolean;
 // null: derived from the request id; undefined: no card row found.
 let posted: SurfacePromptCard["display"] | null | undefined;
 let postedScope: SurfacePromptCard["conversationScope"];
+let postedShared: boolean | undefined;
 
 beforeEach(() => {
   calls = [];
@@ -137,12 +140,14 @@ beforeEach(() => {
   userDelayMs = 0;
   posted = null;
   postedScope = undefined;
+  postedShared = false;
   realTaskClose = false;
   proposalStart = "started";
   routineProposalStart = "started";
   routinePause = "paused";
   dockerBlock = { result: "blocked", name: "Mina" };
   routineResume = "resumed";
+  waitTurnOff = "turned_off";
   presserLocale = "en";
   recorded = [];
   postedCards = [
@@ -337,7 +342,8 @@ function deps(): SlackInteractionDeps {
         const narrow = channelId === NARROW_CHANNEL;
         if (
           installationId !== INSTALLATION ||
-          (channelId !== CHANNEL && !locked && !narrow)
+          // A DM is looked up by null: its channel is the installation's own row.
+          (channelId !== CHANNEL && channelId !== null && !locked && !narrow)
         ) {
           return null;
         }
@@ -371,6 +377,8 @@ function deps(): SlackInteractionDeps {
           },
           home: false,
           memoryWritePolicy: "deny",
+          agentAccount: false,
+          agentAccountGuestPausedAt: null,
           status: "ready",
           approvedAt: null,
           membership: null,
@@ -464,6 +472,13 @@ function deps(): SlackInteractionDeps {
         return routineResume;
       },
     },
+    waits: {
+      turnOff: async (input) => {
+        calls.push({ method: "wait_turn_off", args: [input] });
+        if (waitTurnOff instanceof Error) throw waitTurnOff;
+        return waitTurnOff;
+      },
+    },
     docker: {
       block: async (input) => {
         calls.push({ method: "docker_block", args: [input] });
@@ -513,6 +528,9 @@ function deps(): SlackInteractionDeps {
           decidedVia: display.decidedByUserId === null ? null : "slack",
           deciderSlackUserId: display.decidedByUserId === USER ? LINKED : null,
           display,
+          ...(postedShared === undefined
+            ? {}
+            : { sessionShared: postedShared }),
           ...(postedScope === undefined
             ? {}
             : { conversationScope: postedScope }),
@@ -641,6 +659,7 @@ describe("Slack interactions", () => {
     expect(answer?.args[2]).toEqual({
       idempotencyKey: `slack:toolu_1:${LINKED}`,
       body: { request_id: "toolu_1", kind: "permission", decision: "allow" },
+      channelId: CHANNEL,
     });
     // Redrawn from the stored request, not from the pressed message.
     expect(called("card")[0]?.args[0]).toEqual({
@@ -685,6 +704,7 @@ describe("Slack interactions", () => {
         decision: "allow",
         remember: "session",
       },
+      channelId: CHANNEL,
     });
   });
 
@@ -988,6 +1008,33 @@ describe("Slack interactions", () => {
     expect(called("ephemeral")).toHaveLength(1);
   });
 
+  test("a press refused for whose approval it is says so to the presser alone, and leaves the card", async () => {
+    for (const [reason, words] of [
+      ["member_approval_only", SLACK_NOTICE_MESSAGES.en.memberApprovalOnly],
+      ["role", SLACK_NOTICE_MESSAGES.en.noApproveRight],
+    ] as const) {
+      calls.length = 0;
+      answerError = new SessionServiceError("FORBIDDEN", "no", undefined, {
+        reason_code: reason,
+      });
+      expect(
+        await send(
+          press(SLACK_INTERACTION_ACTIONS.permissionAllow, {
+            s: SESSION,
+            r: "toolu_1",
+          }),
+        ),
+      ).toMatchObject({ result: "refused" });
+      expect(called("update")).toEqual([]);
+      const sent = called("ephemeral");
+      expect(sent).toHaveLength(1);
+      expect(JSON.stringify(sent[0]?.args)).toContain(words);
+    }
+    expect(SLACK_NOTICE_MESSAGES.ko.memberApprovalOnly).toBe(
+      "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
+    );
+  });
+
   test("an option button answers a single question with that option", async () => {
     listed = [{ request_id: "q_1", kind: "question", questions: [question] }];
     await send(
@@ -1004,6 +1051,7 @@ describe("Slack interactions", () => {
         kind: "question",
         answers: [{ question_id: "q-1", selected_option_ids: ["sqlite"] }],
       },
+      channelId: CHANNEL,
     });
   });
 
@@ -1129,7 +1177,10 @@ describe("Slack interactions", () => {
     expect(called("ephemeral")).toHaveLength(1);
   });
 
-  const submit = (values: Record<string, Record<string, unknown>>) =>
+  const submit = (
+    values: Record<string, Record<string, unknown>>,
+    metadata: { c?: string } = {},
+  ) =>
     form({
       type: "view_submission",
       api_app_id: APP,
@@ -1143,6 +1194,7 @@ describe("Slack interactions", () => {
           c: CHANNEL,
           m: CARD_TS,
           t: THREAD_TS,
+          ...metadata,
         }),
         state: { values },
       },
@@ -1171,6 +1223,7 @@ describe("Slack interactions", () => {
           },
         ],
       },
+      channelId: CHANNEL,
     });
     const update = called("update")[0]?.args[1] as {
       ts: string;
@@ -1187,6 +1240,120 @@ describe("Slack interactions", () => {
     // The question stays whole, the typed answer only as "直接入力".
     expect(JSON.stringify(update.blocks)).toContain('"text":"Which database?"');
     expect(JSON.stringify(update.blocks)).toContain('"text":"直接入力を選択"');
+  });
+
+  describe("a question pressed in a DM, of a session others see", () => {
+    const told = () => {
+      const [only, ...more] = called("ephemeral");
+      expect(more).toEqual([]);
+      const said = JSON.stringify(only?.args);
+      expect(said).toContain(SLACK_NOTICE_MESSAGES.en.sharedAnswerOnWeb);
+      expect(said).toContain(`https://app.example/sessions/${SESSION}`);
+      expect(said).toContain(LINKED);
+    };
+    beforeEach(() => {
+      listed = [{ request_id: "q_1", kind: "question", questions: [question] }];
+      const [card] = postedCards;
+      if (card === undefined || card.link === "earlier") throw new Error();
+      card.channelId = card.link.channelId = "D0PERSON";
+      postedShared = true;
+    });
+
+    test("opens no form, and the presser is told where to answer", async () => {
+      const open = () =>
+        send(
+          press(
+            SLACK_INTERACTION_ACTIONS.questionOpen,
+            { s: SESSION, r: "q_1" },
+            LINKED,
+            { channel: "D0PERSON", thread: THREAD_TS },
+          ),
+        );
+      await open();
+      expect(results).toEqual(["refused:session_shared"]);
+      expect(JSON.stringify(called("viewUpdate"))).not.toContain(
+        question.prompt,
+      );
+      told();
+      // The person's own alone: the form as before.
+      postedShared = false;
+      await open();
+      expect(results[1]).toBe("view_filled");
+    });
+
+    test.each(["no card", "a card that does not say"] as const)(
+      "%s: the form neither opens nor answers",
+      async (found) => {
+        if (found === "no card") posted = undefined;
+        postedShared = undefined;
+        await send(
+          press(
+            SLACK_INTERACTION_ACTIONS.questionOpen,
+            { s: SESSION, r: "q_1" },
+            LINKED,
+            { channel: "D0PERSON", thread: THREAD_TS },
+          ),
+        );
+        expect(results).toEqual(["refused:session_shared"]);
+        expect(
+          await send(
+            submit({ "q0.text": { v: { value: "MySQL" } } }, { c: "D0PERSON" }),
+          ),
+        ).toMatchObject({ result: "refused:session_shared" });
+        expect(called("answer")).toEqual([]);
+      },
+    );
+
+    test("an option or a form the session refuses leaves the card, and the presser is told where to answer", async () => {
+      answerError = new SessionServiceError(
+        "BAD_REQUEST",
+        "shared",
+        undefined,
+        {
+          reason_code: "session_shared",
+        },
+      );
+      await send(
+        press(
+          `${SLACK_INTERACTION_ACTIONS.questionOption}:1`,
+          { s: SESSION, r: "q_1", o: "1" },
+          LINKED,
+          { channel: "D0PERSON", thread: THREAD_TS },
+        ),
+      );
+      expect(results).toEqual(["refused:session_shared"]);
+      expect(called("answer")[0]?.args[2]).toMatchObject({
+        channelId: "D0PERSON",
+      });
+      expect(called("update")).toEqual([]);
+      told();
+    });
+
+    test("a form sent after the session was shared stays open and says why; sent again once it is the person's alone, it answers", async () => {
+      const typed = () =>
+        send(
+          submit({ "q0.text": { v: { value: "MySQL" } } }, { c: "D0PERSON" }),
+        );
+      expect(await typed()).toEqual({
+        kind: "ok",
+        result: "refused:session_shared",
+        body: {
+          response_action: "errors",
+          errors: { "q0.text": SLACK_NOTICE_MESSAGES.en.sharedAnswerOnWeb },
+        },
+      });
+      expect(called("answer")).toEqual([]);
+      told();
+      postedShared = false;
+      expect(await typed()).toMatchObject({
+        body: { response_action: "clear" },
+        result: "answered",
+      });
+      expect(called("answer")).toHaveLength(1);
+      expect(called("answer")[0]?.args[2]).toMatchObject({
+        channelId: "D0PERSON",
+      });
+    });
   });
 
   test("an empty or forged modal answer keeps the modal open with an error", async () => {
@@ -1471,6 +1638,30 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     expect(called("update")).toEqual([]);
     expect(called("ephemeral")).toHaveLength(1);
   });
+
+  test("a turn whose message changed since leaves the notice as it is and tells the presser which", async () => {
+    for (const [error, result, text] of [
+      [
+        new SessionServiceError("REQUEST_STALE", "edited", undefined, {
+          reason_code: "source_edited",
+        }),
+        "refused:continueEdited",
+        "The original message was edited",
+      ],
+      [
+        new SessionServiceError("SOURCE_DELETED", "deleted"),
+        "refused:continueDeleted",
+        "The original message was deleted",
+      ],
+    ] as const) {
+      continueError = error;
+      const outcome = await send(pressContinue("3"));
+      expect((outcome as { result: string }).result).toBe(result);
+      expect(JSON.stringify(called("ephemeral").at(-1))).toContain(text);
+    }
+    expect(called("ephemeral")).toHaveLength(2);
+    expect(called("update")).toEqual([]);
+  });
 });
 
 describe("the start-fresh button on the notice of a turn of unknown outcome with no save point", () => {
@@ -1726,6 +1917,71 @@ describe("the [Start] button on a task the agent proposed", () => {
       SLACK_NOTICE_MESSAGES.en.proposalUnavailable,
     );
   });
+});
+
+describe("the [Turn off] button on a wait's line", () => {
+  test("a press names the wait, the presser and the channel it came from, once", async () => {
+    const waitId = crypto.randomUUID();
+    const outcome = await send(press("wait.turn_off", { w: waitId }));
+    expect((outcome as { result: string }).result).toBe("wait:turned_off");
+    expect(called("wait_turn_off").map((c) => c.args[0])).toEqual([
+      {
+        agentId: AGENT,
+        workspaceId: WORKSPACE,
+        slackAppId: SLACK_APP,
+        appId: APP,
+        teamId: TEAM,
+        slackUserId: LINKED,
+        channelId: CHANNEL,
+        messageTs: CARD_TS,
+        waitId,
+      },
+    ]);
+  });
+
+  test.each([
+    ["no wait", { t: crypto.randomUUID() }],
+    ["a wait that is no uuid", { w: "the-wait" }],
+    ["a session beside the wait", { w: crypto.randomUUID(), s: SESSION }],
+  ])("a value with %s is ignored", async (_name, value) => {
+    const outcome = await send(press("wait.turn_off", value));
+    expect((outcome as { result: string }).result).toBe("ignored");
+    expect(called("wait_turn_off")).toEqual([]);
+  });
+
+  test.each([
+    ["turned_off", "Turned off. The agent no longer waits for this", null],
+    ["already_ended", "This wait has already ended", null],
+    [
+      "unlinked",
+      "Only people with a linked Slack account can turn this off",
+      "https://app.example/settings/linked-accounts",
+    ],
+    [
+      "refused",
+      "Only the person who asked can turn this off here",
+      `https://app.example/agents/${AGENT}?tab=conversations#watch`,
+    ],
+    ["unavailable", "This could not be turned off right now", null],
+    [
+      new Error("the database is gone"),
+      "could not be turned off right now",
+      null,
+    ],
+  ] as const)(
+    "%s is told to the presser alone, with the page to go on from",
+    async (result, text, link) => {
+      waitTurnOff = result;
+      await send(press("wait.turn_off", { w: crypto.randomUUID() }));
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      const sent = JSON.stringify(told[0]?.args);
+      expect(sent).toContain(text);
+      expect(sent).toContain(LINKED);
+      if (link === null) expect(sent).not.toContain("https://app.example");
+      else expect(sent).toContain(link);
+    },
+  );
 });
 
 describe("the [Block] button on a docker notice", () => {

@@ -58,7 +58,7 @@ curl -sS -w '\n' "$API/readyz"
 | Failure impact | Breaks SSE and blocks turn finalization (`sequence_gap`, `events_incomplete`) |
 | Size and store | Not truncated by the worker; persisted in installation PostgreSQL |
 
-The worker keeps events queued until the gateway acknowledges them. A `question` event and the `needs_input` state commit in the same transaction; answers and close reasons are recorded in `pending_requests` via `settled_outcome` (`answered`, `expired`, `cancelled`), `settled_reason` (`park`, `shutdown`, `interrupt`, `refused`), and `settled_answer_result` (`applied`, `stale`, `unknown`). Human denials have `settled_outcome` set to `answered` with `decision` set to `deny`. Cost and usage come from `provider_usage` reported by the egress proxy, not from `events`.
+The worker keeps events queued until the gateway acknowledges them. A `question` event and the `needs_input` state commit in the same transaction; answers and close reasons are recorded in `pending_requests` via `settled_outcome` (`answered`, `expired`, `cancelled`), `settled_reason` (`park`, `shutdown`, `interrupt`, `refused`, and `allow_refused` for an allow left unused because the person who gave it can no longer approve), and `settled_answer_result` (`applied`, `stale`, `unknown`). Human denials have `settled_outcome` set to `answered` with `decision` set to `deny`. Cost and usage come from `provider_usage` reported by the egress proxy, not from `events`.
 
 Engine (Claude Code CLI) telemetry is disabled and no OTel environment variables are passed to the engine. Events carry assistant text, tool inputs/outputs, and prompt inputs, with three layers of secret masking.
 

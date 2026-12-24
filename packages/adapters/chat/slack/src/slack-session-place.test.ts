@@ -1,8 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
 import type { SessionPlaceOf } from "@werft-ai/platform";
 import { createSlackChannelSharingReader } from "./slack-channel-sharing.ts";
-import { SlackApiError, SlackRateLimitedError } from "./slack-config-api.ts";
+import {
+  SLACK_HTTP_TIMEOUT_MS,
+  SlackApiError,
+  SlackRateLimitedError,
+} from "./slack-config-api.ts";
 import {
   createSlackSessionPlaceObserver,
   type SlackPlaceChannel,
@@ -16,6 +20,8 @@ const channel = (
 ): SlackPlaceChannel => ({
   workspaceId: "ws-1",
   agentId: "agent-1",
+  installationId: "inst-1",
+  teamId: "T0TEAM",
   channelId,
   surfaceKind: "public_channel",
   externalShared: false,
@@ -26,7 +32,9 @@ const channel = (
 function observer(
   channels: SlackPlaceChannel[],
   answer: (channelId: string) => Promise<"internal" | "external">,
+  guests: () => Promise<"absent"> = async () => "absent",
 ) {
+  const lookedUp: [string, number][] = [];
   const asked: string[] = [];
   const recorded: [string, boolean][] = [];
   const unconfirmed: string[] = [];
@@ -62,9 +70,15 @@ function observer(
       bindings,
     }),
     bindings,
+    guests: {
+      guestsWithin: async (question, waitMs) => {
+        lookedUp.push([question.channelId, waitMs]);
+        return guests();
+      },
+    },
     now: () => NOW,
   });
-  return { place, asked, recorded, unconfirmed, of };
+  return { place, asked, recorded, unconfirmed, of, lookedUp };
 }
 
 describe("createSlackSessionPlaceObserver", () => {
@@ -170,11 +184,54 @@ describe("createSlackSessionPlaceObserver", () => {
     }
   });
 
+  test("settling a place reads who is in each channel not known shared, a direct message's aside, and holds the turn for one Slack timeout at most", async () => {
+    const channels = [
+      channel("C0OPS"),
+      channel("G0GROUP", { surfaceKind: "private_channel" }),
+      channel("C0SHARED", { externalShared: true }),
+      channel("D0PERSON", { surfaceKind: "dm" }),
+    ];
+    const read = observer(channels, async () => "internal");
+    await read.place.settle({ sessionId: "sess-1" });
+    expect(read.lookedUp).toEqual([
+      ["C0OPS", SLACK_HTTP_TIMEOUT_MS],
+      ["G0GROUP", SLACK_HTTP_TIMEOUT_MS],
+    ]);
+    // A turn taken has them read behind it, and does not wait.
+    const taken = observer(
+      channels,
+      async () => "internal",
+      () => new Promise(() => {}),
+    );
+    await taken.place.observe(
+      { sessionId: "sess-1" },
+      { asked: [], staleOnly: false },
+    );
+    await Bun.sleep(0);
+    expect(taken.lookedUp).toEqual(read.lookedUp);
+
+    jest.useFakeTimers();
+    try {
+      let settled = false;
+      const held = taken.place.settle({ sessionId: "sess-1" }).then(() => {
+        settled = true;
+      });
+      jest.advanceTimersByTime(SLACK_HTTP_TIMEOUT_MS - 1);
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      jest.advanceTimersByTime(1);
+      await held;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test("a session not made yet under a conversation asks about the conversation's channel: shared with no event is recorded shared, no answer unconfirms it", async () => {
     const unmade = { agentId: "agent-1", parentConversationId: "conv-1" };
     const shared = observer([channel("C0OPS")], async () => "external");
     await shared.place.observe(unmade, { asked: [], staleOnly: false });
-    expect(shared.of).toEqual([unmade]);
+    // Once for the shares and once for the people.
+    expect(shared.of).toEqual([unmade, unmade]);
     expect(shared.recorded).toEqual([["C0OPS", true]]);
     const silent = observer([channel("C0OPS")], async () => {
       throw new SlackApiError("conversations.info", "timeout", false);

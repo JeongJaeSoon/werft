@@ -14,7 +14,6 @@ import {
   EXECUTION_SEATS_BASIS_VALUES,
   type ExecutionSeatsBasis,
   type ImagePackages,
-  SESSION_SHARE_SCOPE_VALUES,
   WERFT_CONFIG_MOMENTS,
   type WerftConfigMoment,
 } from "@werft-ai/contracts";
@@ -44,6 +43,7 @@ import {
 import {
   agents,
   checkpoints,
+  launchPlans,
   type SettingsCredentialSource,
   users,
   workspaces,
@@ -51,7 +51,6 @@ import {
 import { bytea } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { receipts, sessions, turns } from "./schema.ts";
-import { launchPlans } from "./schema-launch-plans.ts";
 
 // Metadata only. Neither commands, variable values nor tool output belong in the history.
 export const sessionRepositoryCommands = pgTable(
@@ -401,6 +400,10 @@ export const attempts = pgTable(
     // stays open across turns, so a later turn of the attempt may use it
     // unmarked. Null when none was let out, and on attempts from before it.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
+    // The queued turn this attempt's worker was last asked to leave to a new
+    // one (worker-change.ts): asked again about it, the worker stayed, and is
+    // handed it. Null when none was, and on attempts from before it.
+    stopAskedTurnId: bigint("stop_asked_turn_id", { mode: "number" }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
@@ -1277,41 +1280,6 @@ export const workers = pgTable("workers", {
     withTimezone: true,
   }).notNull(),
 });
-
-// Who sees a session. No row reads as `workspace`, which is what every
-// session made before this table, and every web, API and channel session
-// since, starts as.
-export const sessionShares = pgTable(
-  "session_shares",
-  {
-    sessionId: uuid("session_id").primaryKey(),
-    ownerId: text("owner_id").notNull(),
-    workspaceId: uuid("workspace_id").notNull(),
-    scope: text().notNull(),
-    updatedBy: uuid("updated_by").references(() => users.id),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    revision: integer().notNull().default(1),
-  },
-  (table) => [
-    // NOT NULL workspace_id makes this pin the row to its session's
-    // workspace; a legacy session has none and cannot be shared.
-    foreignKey({
-      name: "session_shares_session_fk",
-      columns: [table.sessionId, table.ownerId, table.workspaceId],
-      foreignColumns: [sessions.id, sessions.ownerId, sessions.workspaceId],
-    }),
-    unique("session_shares_workspace_session_key").on(
-      table.workspaceId,
-      table.sessionId,
-    ),
-    check(
-      "session_shares_scope_check",
-      sql`${table.scope} IN (${sqlLiterals(SESSION_SHARE_SCOPE_VALUES)})`,
-    ),
-  ],
-);
 
 export type SettingsOrigin = "import" | "console";
 

@@ -224,6 +224,18 @@ The scheduler removes the workspace PVC of an open session whose worker ended mo
 
 For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
 
+### Release to check for "Only me" sessions no person started [#사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스]
+
+From the release after `v0.6.17`, only the person who started an "Only me" session answers its requests. Nobody can answer in a session an agent key or a routine started. For the SQL that finds these sessions and how to end them, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스).
+
+### Release that keeps the writers of messages work is given [#작업에-전해진-글의-글쓴이를-남기는-릴리스]
+
+From the release after `v0.6.17`, the writer of each Slack message a turn is given is kept. The time from which every writer is kept (`post_authors_since`) is written by the hook Job `werft-cut-turn-retry-since` in [Verify](#확인) and by the command below it. Only when you went back to a release that kept no writers and upgraded again, run that command by hand with `--after-older-release` once the rollout is over. For what this time means, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#작업에-전해진-글의-글쓴이를-남기는-릴리스).
+
+### Release that removes session takeover [#세션-인수가-없어지는-릴리스]
+
+From the release after `v0.6.17`, session takeover is gone and `GET /v1/takeovers` has a new name. For what changes, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#세션-인수가-없어지는-릴리스).
+
 ### Release that changes permission decisions [#권한-판정이-달라지는-릴리스]
 
 After `v0.6.16`, who sees usage and when a turn stops for someone who lost a right both change. The `v0.6.16` migrate Job adds the permission table, and a workspace with no saved assignments is judged by base roles. For the changed decisions, what to do before you upgrade, and how to check and undo, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#권한-판정이-달라지는-릴리스). For the upgrade commands, follow the [steps](#단계) above.
@@ -235,6 +247,12 @@ After `v0.6.15` the chart values `config.egress.allowlist` and `config.egress.pr
 ### Release that deletes user variable values [#사용자-변수-값을-지우는-릴리스]
 
 The migrate Job deletes the rows of the registered user variables and their grants. It cannot be undone and the values cannot be read after the upgrade, so copy any value you have not saved elsewhere before you upgrade. Copies inside a database backup are not deleted by this release. For details see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#사용자-변수-값을-지우는-릴리스).
+
+### Release where guests cannot use agents [#게스트가-에이전트를-쓸-수-없는-릴리스]
+
+From the release after `v0.6.16`, Slack guests cannot call or answer agents. Tell teams that work with guests before you upgrade ([guest use](/integrations/slack#guest-use)).
+
+The web must not get ahead of the api. A new web opened before every `api` Pod is on the new release reports that the "costliest sessions" and seat-time cards on the usage page could not load, so reload the console once they have all changed. Upgrade the egress proxy first, as step `1` says. Until the `api` is on the new release, only the placeholder keys of API connections are not swapped for the real ones; other requests go out as before.
 
 ### Release that stops agents with no budget [#예산을-정하지-않은-에이전트가-멈추는-릴리스]
 

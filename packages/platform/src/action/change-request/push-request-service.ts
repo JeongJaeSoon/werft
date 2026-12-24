@@ -27,6 +27,7 @@ import {
   type PushSource,
   pushReceiptActor,
   refused,
+  requireGitHubWrite,
   settled,
 } from "./push-decision.ts";
 
@@ -47,18 +48,14 @@ export function createPushRequestService(deps: {
 }) {
   const { authorization, store, intents, source, catalog } = deps;
 
-  // The id requireSession's decision is recorded under.
+  // The id the access decision is recorded under.
   const requestIdOf = (actor: PushActor) =>
     actor.toolCallRequestId ?? actor.caller.requestId;
 
-  // The session's share decides who may see or act on it, as for every other
-  // session command; a session the caller cannot see is NOT_FOUND.
-  const requireSession = (
-    actor: PushActor,
-    action: "session.read" | "session.submit",
-    sessionId: string,
-  ) =>
-    requirePermitted(authorization, actor.caller, action, {
+  // The session's share decides who may see it, as for every other session
+  // command; a session the caller cannot see is NOT_FOUND.
+  const requireRead = (actor: PushActor, sessionId: string) =>
+    requirePermitted(authorization, actor.caller, "session.read", {
       kind: "session",
       id: sessionId,
     });
@@ -140,7 +137,7 @@ export function createPushRequestService(deps: {
       },
     ) {
       const sessionId = rawSessionId.toLowerCase();
-      await requireSession(actor, "session.submit", sessionId);
+      await requireGitHubWrite(authorization, actor, sessionId);
       const judged = await judgeTarget(actor.ownerId, sessionId, input.body);
       if (judged.status === "no_session") {
         throw NOT_FOUND();
@@ -290,7 +287,7 @@ export function createPushRequestService(deps: {
     ): Promise<PushRequest> {
       const sessionId = rawSessionId.toLowerCase();
       const body = input.body ?? {};
-      await requireSession(actor, "session.submit", sessionId);
+      await requireGitHubWrite(authorization, actor, sessionId);
       const refuse = async (
         refusal: PushRefusal,
         fields: {
@@ -401,7 +398,7 @@ export function createPushRequestService(deps: {
       actor: PushActor,
       sessionId: string,
     ): Promise<ListPushRequestsResponse> {
-      await requireSession(actor, "session.read", sessionId);
+      await requireRead(actor, sessionId);
       const items = await store.list(actor.ownerId, sessionId);
       if (items === null) {
         throw NOT_FOUND();
@@ -414,7 +411,7 @@ export function createPushRequestService(deps: {
       sessionId: string,
       pushRequestId: string,
     ): Promise<PushRequest> {
-      await requireSession(actor, "session.read", sessionId);
+      await requireRead(actor, sessionId);
       const request = await store.get(actor.ownerId, sessionId, pushRequestId);
       if (request === null) {
         throw NOT_FOUND();
@@ -428,7 +425,7 @@ export function createPushRequestService(deps: {
       sessionId: string,
       ref: { pushRequestId: string } | { pushIntentId: string },
     ): Promise<PushRequestSnapshot> {
-      await requireSession(actor, "session.read", sessionId);
+      await requireRead(actor, sessionId);
       const snapshot = await store.snapshot(actor.ownerId, sessionId, ref);
       if (snapshot === null) {
         throw NOT_FOUND();

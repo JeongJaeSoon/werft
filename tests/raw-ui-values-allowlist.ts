@@ -32,12 +32,10 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   },
   "apps/web/src/routes/agent-detail/slack/channels.tsx": { "raw-length": 1 },
   "apps/web/src/routes/decision-model.tsx": { "raw-length": 1 },
-  "apps/web/src/routes/dm.tsx": { "raw-length": 1 },
   "apps/web/src/routes/home-timeline.tsx": { "raw-length": 2 },
   "apps/web/src/routes/home.tsx": { "raw-length": 3 },
   "apps/web/src/routes/linked-accounts.tsx": { "raw-length": 1 },
   "apps/web/src/routes/model-billing.tsx": { "raw-length": 1 },
-  "apps/web/src/routes/operations.tsx": { "raw-length": 1 },
   "apps/web/src/routes/preferences.tsx": { "raw-length": 1 },
   "apps/web/src/routes/session-share-change.tsx": { "raw-length": 1 },
   "apps/web/src/routes/settings-entries.tsx": { "raw-length": 1 },
@@ -49,17 +47,8 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "packages/react/src/blocks/session-detail.tsx": { "raw-length": 1 },
   "packages/react/src/blocks/slack-mark.tsx": { "raw-color": 4 },
   "packages/react/src/components/list/list-toolbar.tsx": { "raw-length": 1 },
-  "packages/react/src/components/operations/installation-limits.tsx": {
-    "raw-length": 9,
-  },
   "packages/react/src/components/operations/placeholders.tsx": {
     "raw-length": 1,
-  },
-  "packages/react/src/components/operations/queue-agents.tsx": {
-    "raw-length": 1,
-  },
-  "packages/react/src/components/operations/queue-flow.tsx": {
-    "raw-length": 2,
   },
   "packages/react/src/components/operations/queue-history.tsx": {
     "raw-length": 1,
@@ -69,7 +58,7 @@ export const rawUiValuesAllowlist: RawUiCounts = {
     "raw-length": 2,
   },
   "packages/react/src/components/operations/tool-detail.tsx": {
-    "raw-length": 4,
+    "raw-length": 1,
   },
   "packages/react/src/components/operations/tools-summary.tsx": {
     "raw-length": 4,
@@ -85,9 +74,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   },
   "packages/react/src/components/operations/usage-initiator-split.tsx": {
     "raw-length": 2,
-  },
-  "packages/react/src/components/operations/usage-kpis.tsx": {
-    "raw-length": 5,
   },
   "packages/react/src/components/operations/usage-outcomes.tsx": {
     "raw-length": 1,

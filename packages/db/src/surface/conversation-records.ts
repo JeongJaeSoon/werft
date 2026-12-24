@@ -19,6 +19,7 @@ import {
   lockSlackSourceMark,
   markConversationRecordsDeleted,
   markConversationRecordsDeletedAgain,
+  runtimeTurnsOf,
 } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import {
@@ -34,6 +35,13 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
+import {
+  clearIntroductions,
+  introductionsToClear,
+  lockIntroductions,
+} from "./channel-introductions.ts";
+import { lockNoticeApp, uncarryNotices } from "./publish-notices.ts";
+import { dropSlackPostAuthors } from "./slack-post-authors.ts";
 
 /** What one admin delete removes, or would remove on a dry run. */
 export type ConversationRecordCounts = {
@@ -41,11 +49,21 @@ export type ConversationRecordCounts = {
   /** Line rows of every version, the history with them. */
   summaryLines: number;
   buffered: number;
-  /** The conversation turns of the runtime; a web input's turn row stays with its input. */
+  /**
+   * The conversation turns of the runtime, a routine's among them; a web
+   * input's turn row stays with its input.
+   */
   turns: number;
+  /** What those turns, and turns deleted before, posted or were to post. */
+  posts: number;
+  /** Channel introductions cleared; their rows stay. */
+  introductions: number;
   /** Messages newly marked deleted. */
   marked: number;
 };
+
+const removedBy = (counts: ConversationRecordCounts) =>
+  Object.values(counts).reduce((sum, n) => sum + n, 0);
 
 export type ConversationRecordsDeletion =
   | { outcome: "not_found" | "dm_not_supported" | "not_admin" }
@@ -80,8 +98,22 @@ type Records = {
   /** Of those, the ones no turn or web input row holds: the ones marked. */
   marks: string[];
   summaryLines: number;
-  turns: number;
 };
+
+/**
+ * The outbox rows, as `o`, of the conversation's turns: `turns` narrows them
+ * by the turn. By the channel, as a row may outlive its turn.
+ */
+const postsOf = (c: ChannelConversation, turns = sql``) => sql`
+  slack_outbox o
+  WHERE o.agent_id = ${c.agent_id}::uuid AND o.channel_id = ${c.channel_id}
+    AND o.conversation_turn_id IS NOT NULL
+    AND o.installation_id IN (
+      SELECT i.id FROM slack_installations i WHERE i.team_id = ${c.team_id})
+    ${turns}`;
+
+const TURN_GONE = sql`
+  NOT EXISTS (SELECT 1 FROM conversation_turns t WHERE t.id = o.conversation_turn_id)`;
 
 /** A record written between the first look and the locks: start again. */
 const recordsMoved = new TxSignal("records_moved");
@@ -141,10 +173,9 @@ async function recordsOf(
   );
   const turnTs = rowsOf<{ ts: string }>(
     await tx.execute(sql`
-      SELECT DISTINCT s.ts FROM conversation_turns ct
-      CROSS JOIN LATERAL ${directTsIn(sql`ct.sources`, c.team_id, c.channel_id)}
-      WHERE ct.conversation_id = ${c.id}::uuid AND ct.origin = 'm2'
-        ${madeBy("ct.created_at", upTo)}`),
+      SELECT DISTINCT s.ts
+      FROM (SELECT ct.sources FROM ${runtimeTurnsOf(c.id, upTo)}) ct
+      CROSS JOIN LATERAL ${directTsIn(sql`ct.sources`, c.team_id, c.channel_id)}`),
   ).map((row) => row.ts);
   const touched = [
     ...new Set([
@@ -180,18 +211,42 @@ async function recordsOf(
                 )})`),
         ).map((row) => row.ts),
   );
-  const [turns] = rowsOf<{ n: string }>(
-    await tx.execute(sql`
-      SELECT count(*)::text AS n FROM conversation_turns
-      WHERE conversation_id = ${c.id}::uuid AND origin = 'm2'`),
-  );
   return {
     engagementTs,
     bufferedIds: buffered.map((row) => row.id),
     touched,
     marks: touched.filter((ts) => !held.has(ts)),
     summaryLines: Number(summary[0]?.lines ?? 0),
-    turns: Number(turns?.n ?? 0),
+  };
+}
+
+const introduced = (c: ChannelConversation) => ({
+  agentId: c.agent_id,
+  teamId: c.team_id,
+  channelId: c.channel_id,
+});
+
+const turnIdsOf = (c: ChannelConversation, upTo?: string) =>
+  sql`SELECT ct.id FROM ${runtimeTurnsOf(c.id, upTo)}`;
+
+/** What a dry run says would go beside `recordsOf`. */
+async function countsOf(tx: Database, c: ChannelConversation) {
+  const [row] = rowsOf<Record<"turns" | "posts" | "introductions", string>>(
+    await tx.execute(sql`
+      SELECT (SELECT count(*) FROM ${runtimeTurnsOf(c.id)})::text AS turns,
+        (SELECT count(*) FROM ${postsOf(
+          c,
+          sql`AND (${TURN_GONE} OR o.conversation_turn_id IN (${turnIdsOf(c)}))`,
+        )})::text AS posts,
+        (SELECT count(*) FROM ${introductionsToClear(
+          introduced(c),
+          turnIdsOf(c),
+        )})::text AS introductions`),
+  );
+  return {
+    turns: Number(row?.turns ?? 0),
+    posts: Number(row?.posts ?? 0),
+    introductions: Number(row?.introductions ?? 0),
   };
 }
 
@@ -203,8 +258,9 @@ const within = (inner: readonly string[], outer: readonly string[]) => {
 /**
  * An admin's delete of one channel conversation's records: the agent's
  * engagement rows in the channel, the channel's summary with its history, the
- * conversation's turns of the conversation runtime, and the agent's buffered
- * messages of the conversation. Sessions, their turns, inputs, events,
+ * conversation's turns of the conversation runtime with the outbox rows that
+ * post for them, and the agent's buffered messages of the conversation. A
+ * post still waiting is not sent. Sessions, their turns, inputs, events,
  * transcripts and checkpoints stay; so does the conversation row, which takes
  * who and when.
  *
@@ -304,7 +360,7 @@ async function removeRecords(
         engagements: records.engagementTs.length,
         summaryLines: records.summaryLines,
         buffered: records.bufferedIds.length,
-        turns: records.turns,
+        ...(await countsOf(db, conversation)),
         marked,
       },
       sessionsStopped: [],
@@ -321,6 +377,12 @@ async function removeRecords(
           const admin = await adminOf(tx);
           if (admin === undefined) return null;
           const seen = await recordsOf(tx, conversation, upTo);
+          // The app before its posts, as its delete takes them; the posts
+          // before the mark locks, as a send does.
+          await lockNoticeApp(tx, conversation.agent_id);
+          await tx.execute(
+            sql`SELECT 1 FROM ${postsOf(conversation)} ORDER BY o.id FOR UPDATE OF o`,
+          );
           // Then mark locks, which every write naming a message takes first;
           // then the summary row before the conversation: a Slack channel delete
           // holds the summary while it waits on a buffer hold, which waits on
@@ -329,6 +391,9 @@ async function removeRecords(
           for (const ts of seen.touched) {
             await tx.execute(lockSlackSourceMark({ ...place, ts }));
           }
+          // An introduction's own pass holds it while it writes its turn or
+          // its post, which wait on the conversation and the turn.
+          await tx.execute(lockIntroductions(introduced(conversation)));
           // With no summary row this attempt has none to lock or delete; one
           // made since names a message not seen, so the attempt starts again
           // and takes it.
@@ -362,6 +427,7 @@ async function removeRecords(
                 (${place.workspaceId}::uuid, ${place.teamId}, ${place.channelId})
               AND ts IN (${texts(records.marks)})`);
           }
+          await dropSlackPostAuthors(tx, place, records.marks);
           const summary = summaryHeld
             ? await deleteChannelSummary(tx, place)
             : { lines: 0, sourceTs: [] };
@@ -397,6 +463,27 @@ async function removeRecords(
             ),
           );
           if (!within(turnTs, seen.touched)) throw recordsMoved.abort();
+          const introductions = await clearIntroductions(
+            tx,
+            introduced(conversation),
+            turnIdsOf(conversation, upTo),
+            upTo,
+          );
+          const deleted = rowsOf<{ dedupe_key: string; status: string }>(
+            await tx.execute(sql`
+              DELETE FROM ${postsOf(conversation, sql`AND ${TURN_GONE}`)}
+              RETURNING o.dedupe_key, o.status`),
+          );
+          const posts = deleted.length;
+          await uncarryNotices(
+            tx,
+            conversation.agent_id,
+            deleted.flatMap((post) =>
+              ["sending", "sent", "uncertain"].includes(post.status)
+                ? []
+                : [post.dedupe_key],
+            ),
+          );
           const buffered = await dropBufferedInputs(tx, records.bufferedIds);
           // M1's judgments name the posts they judged: they go with them.
           await tx.execute(sql`
@@ -408,11 +495,11 @@ async function removeRecords(
             summaryLines: summary.lines,
             buffered,
             turns,
+            posts,
+            introductions,
             marked,
           };
-          if (engagements + summary.lines + buffered + turns + marked === 0) {
-            return result;
-          }
+          if (removedBy(result) === 0) return result;
           if (admin === null) {
             await markConversationRecordsDeletedAgain(
               tx,
@@ -439,6 +526,8 @@ async function removeRecords(
               summary_lines: summary.lines,
               buffered,
               turns,
+              posts,
+              introductions,
               marked,
               by: "operator_cli",
             },
@@ -486,14 +575,8 @@ async function removeRecords(
       )),
     );
   }
-  const removed =
-    counts.engagements +
-    counts.summaryLines +
-    counts.buffered +
-    counts.turns +
-    counts.marked;
   return {
-    outcome: removed > 0 ? "deleted" : "unchanged",
+    outcome: removedBy(counts) > 0 ? "deleted" : "unchanged",
     workspaceId: place.workspaceId,
     counts,
     sessionsStopped,

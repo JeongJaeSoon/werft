@@ -3,7 +3,6 @@ import type { EgressUpstream } from "../../catalog/index.ts";
 import {
   decideMcpCall,
   MCP_TOOL_METHODS,
-  WORKSPACE_MCP_WORKSPACE,
   WorkspaceMcpRemoteError,
   type WorkspaceMcpSubject,
 } from "../../extensions/index.ts";
@@ -26,6 +25,12 @@ import {
   publicDenyAsked,
   registeredUpstream,
 } from "../private-upstream.ts";
+import {
+  usedConnectionResult,
+  usedMcpConnection,
+  type WorkspaceMcpConnectionDeps,
+  type WorkspaceMcpUsedConnection,
+} from "./mcp-connection.ts";
 import {
   forbidden,
   type McpEgressDecision,
@@ -65,13 +70,19 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
     "Workspace MCP servers are not called until Slack says whether the session's channel is shared with another organization, or who asked for the turn",
   attempt_outside_requester:
     "Workspace MCP servers are not called for now: a guest, or someone who could not be confirmed, took part in this work",
+  session_outside_requester:
+    "Workspace MCP servers are not called while the agent carries on by itself: a guest, or someone who could not be confirmed, took part in this work",
   attempt_no_turn:
     "Workspace MCP servers' tools are not called before the session's worker has taken a turn",
   address_not_allowed:
     "The workspace MCP server now resolves to one of the installation's own addresses, or to one it may not reach; a workspace admin has to check where its name points",
 };
 
-export function createWorkspaceMcpEgress(deps: {
+/** `oauth_needs_reauth` where the agent's own connection is the call's. */
+const AGENT_NEEDS_REAUTH =
+  "The agent's own connection to the MCP server has to be connected again by an admin of the agent";
+
+export type WorkspaceMcpEgressDeps = WorkspaceMcpConnectionDeps & {
   store: WorkspaceMcpEgressStore;
   /** Refreshed first when near expiry; null when there is none to use. */
   credentialFor: (
@@ -96,7 +107,9 @@ export function createWorkspaceMcpEgress(deps: {
    */
   observePlace?: SessionPlaceObserver;
   onReceiptError?: (error: unknown) => void;
-}) {
+};
+
+export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
   const { store } = deps;
   /** Null when the route is not one of the session's workspace servers. */
   return async function decide(
@@ -123,18 +136,22 @@ export function createWorkspaceMcpEgress(deps: {
     const state = read;
     if (state === null) return null;
 
+    let used: WorkspaceMcpUsedConnection | null = null;
     const refuse = async (
       why: WorkspaceMcpRefusalReason,
       forRequester = false,
     ): Promise<McpEgressDecision> => {
       const status = request.regrant ? "unknown" : "failed";
-      const generation = state.connection?.generation ?? null;
+      const connection =
+        used === null
+          ? { connection_generation: state.connection?.generation ?? null }
+          : usedConnectionResult(used);
       const receiptId = uuidV5(
         JSON.stringify([
           fenced.attemptId,
           request.server,
           state.serverId,
-          generation,
+          connection,
           why,
           state.turnId,
           status,
@@ -158,17 +175,22 @@ export function createWorkspaceMcpEgress(deps: {
             release_id: state.releaseId,
             server_id: request.server,
             workspace_server_id: state.serverId,
-            connection_generation: generation,
+            ...connection,
             reason: why,
             ...(forRequester ? { for_requester: true } : {}),
             ...state.routine,
           },
-          message: REFUSAL_MESSAGES[why],
+          message:
+            why === "oauth_needs_reauth" && used?.owner === "agent"
+              ? AGENT_NEEDS_REAUTH
+              : REFUSAL_MESSAGES[why],
         },
         deps,
       );
-      // The one the agent is told of: it can call again later.
-      return refused.kind === "refused" && why === "attempt_outside_requester"
+      // The two the agent is told of: it can go on later.
+      return refused.kind === "refused" &&
+        (why === "attempt_outside_requester" ||
+          why === "session_outside_requester")
         ? { ...refused, reasonCode: why }
         : refused;
     };
@@ -185,12 +207,12 @@ export function createWorkspaceMcpEgress(deps: {
     if (!state.available || state.url === null || state.connection === null) {
       return refuse("workspace_server_unavailable");
     }
-    if (state.connection.state === "needs_reauth") {
-      return refuse("oauth_needs_reauth");
-    }
-    if (state.connection.state !== "active") {
-      return refuse("credential_unavailable");
-    }
+    // One connection per exchange, chosen before anything goes out: whatever
+    // the server answers, the call is not sent again on another's.
+    const chosen = await usedMcpConnection(state, deps);
+    if (chosen === null) return refuse("credential_unavailable");
+    used = chosen;
+    if (chosen.state === "needs_reauth") return refuse("oauth_needs_reauth");
     const { method, tool } = request.rpc;
     const verdict = decideMcpCall({
       server: request.server,
@@ -297,7 +319,7 @@ export function createWorkspaceMcpEgress(deps: {
       credential = await deps.credentialFor(
         state.workspaceId,
         state.serverId,
-        WORKSPACE_MCP_WORKSPACE,
+        chosen.subject,
       );
     } catch (error) {
       // A refresh held for where its token endpoint would go: nothing was
@@ -333,7 +355,7 @@ export function createWorkspaceMcpEgress(deps: {
           release_id: state.releaseId,
           server_id: request.server,
           workspace_server_id: state.serverId,
-          connection_generation: state.connection.generation,
+          ...usedConnectionResult(chosen),
           tool,
           ...state.routine,
         },

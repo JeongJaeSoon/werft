@@ -4,8 +4,8 @@ import { SiteDocsLayout } from "@/components/docs-layout";
 import { Provider } from "@/components/provider";
 import { mapTagFolders } from "@/lib/api-sidebar";
 import { isLocale, messages } from "@/lib/i18n";
-import { icons } from "@/lib/icons";
 import { appName } from "@/lib/shared";
+import { siteMetadata } from "@/lib/site-metadata";
 import { source } from "@/lib/source";
 import "../global.css";
 
@@ -18,9 +18,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { lang } = await params;
   const { siteTitle, siteDescription } = messages[isLocale(lang) ? lang : "ko"];
   return {
+    ...siteMetadata,
     title: { template: `%s | ${appName}`, default: siteTitle },
     description: siteDescription,
-    icons,
   };
 }
 

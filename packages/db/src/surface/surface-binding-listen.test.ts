@@ -27,6 +27,7 @@ import {
   type ListenPress,
 } from "./surface-binding-listen.ts";
 import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
+import { createPostgresUnjoinedBindings } from "./unjoined-bindings.ts";
 
 const TEAM = "T0LISTEN";
 const CHANNEL = "C0LISTEN";
@@ -535,6 +536,69 @@ describe("[Undo]", () => {
 
     expect(result).toEqual({ outcome: "unavailable" });
     expect((await binding())?.listen).toBe("mention");
+  });
+});
+
+describe("a setting made for a channel the bot could not join", () => {
+  beforeEach(() => seat("free"));
+
+  const NEW_CHANNEL = "C0NEW";
+  const principal = () => inputOf(admin, { kind: "undo", bindingId }).principal;
+  const make = async () => {
+    const made = await createPostgresSurfaceBindingStore(db).set({
+      principal: principal(),
+      workspaceId,
+      agentId,
+      channelId: NEW_CHANNEL,
+      channelKind: "public_channel",
+      mode: "on",
+      listen: "mention",
+      home: false,
+      ceiling: DEFAULT_SURFACE_CEILING,
+    });
+    if (made.outcome !== "set") throw new Error(made.outcome);
+    return made.binding;
+  };
+  const drop = (made: { id: string; revision: number }) =>
+    createPostgresUnjoinedBindings(db).dropUnjoined({
+      principal: principal(),
+      bindingId: made.id,
+      revision: made.revision,
+    });
+  const live = () =>
+    createPostgresSurfaceBindingStore(db).findLiveSlackChannel(
+      installationId,
+      NEW_CHANNEL,
+    );
+
+  test("goes, with a receipt that says why", async () => {
+    const made = await make();
+    expect((await live())?.listen).toBe("mention");
+    await drop(made);
+    expect(await live()).toBeNull();
+    const { rows } = await client.query(
+      `SELECT result->>'status' AS status, result->>'reason' AS reason
+       FROM receipts WHERE target_ref->'resource'->>'id' = $1
+         AND result->>'reason' IS NOT NULL`,
+      [made.id],
+    );
+    expect(rows).toEqual([{ status: "revoked", reason: "not_joined" }]);
+  });
+
+  test("stays when the bot came in meanwhile, or someone saved the channel again", async () => {
+    const invited = await make();
+    await createPostgresSurfaceBindingStore(db).setMembership(invited.id, {
+      state: "joined",
+      error: null,
+    });
+    await drop(invited);
+    expect((await live())?.id).toBe(invited.id);
+    await client.query(
+      "UPDATE surface_bindings SET membership = NULL WHERE id = $1",
+      [invited.id],
+    );
+    await drop({ ...invited, revision: invited.revision - 1 });
+    expect((await live())?.id).toBe(invited.id);
   });
 });
 

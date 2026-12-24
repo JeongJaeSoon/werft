@@ -63,6 +63,7 @@ import {
   leaseSucceededBy,
   runtimeTokenStands,
 } from "./runtime-tokens.ts";
+import { turnClosedToAsker } from "./turn-asker.ts";
 
 const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
   lease_id: true,
@@ -165,6 +166,7 @@ export async function tellPlaceFreed(tx: Database): Promise<void> {
 
 const notTaken = { outcome: "failed", reason: "not_taken" } as const;
 const stale = { outcome: "failed", reason: "stale" } as const;
+const closed = { outcome: "failed", reason: "rollout_lowered" } as const;
 
 const topicLockOf = (topicId: string) =>
   sql`hashtext('conversation_turn_queue'), hashtext(${topicId}::text)`;
@@ -256,6 +258,7 @@ const keepsInput = sql`((${queue.leaseId} IS NOT NULL AND EXISTS (
     WHERE t.id = ${queue.turnId} AND t.origin = 'm2'
       AND t.slack_installation_id IS NOT NULL AND t.decision IS NULL))`;
 const keptInputAt = (now: Date) => ({
+  searchPass: null,
   turnNonce: sql`CASE WHEN ${keepsInput} THEN ${queue.turnNonce} END`,
   turnCiphertext: sql`CASE WHEN ${keepsInput} THEN ${queue.turnCiphertext} END`,
   inputKeptUntil: sql`CASE WHEN ${keepsInput} THEN ${new Date(now.getTime() + SPAWN_INPUT_KEPT_MS).toISOString()}::timestamptz END`,
@@ -894,7 +897,8 @@ export function createPostgresConversationTurnQueue(
       tx
         .update(queue)
         // Its lease's ids and end stay: a turn queued behind it waits from then.
-        .set({ state: "forgotten", outcome: null })
+        // Its search pass went with its end, but for one an older image ended.
+        .set({ state: "forgotten", outcome: null, searchPass: null })
         .where(
           and(
             eq(queue.state, "ended"),
@@ -984,6 +988,7 @@ export function createPostgresConversationTurnQueue(
         takeBy,
         now = new Date(),
         leaseBy,
+        searchPass = null,
       },
     ) {
       assertAttempt(attempt);
@@ -1034,6 +1039,7 @@ export function createPostgresConversationTurnQueue(
             requesterId: requester.id,
             turnNonce: sealed.nonce,
             turnCiphertext: sealed.ciphertext,
+            searchPass,
             // By the clock its take time is by: a sweep that starts its wait
             // again moves that, never when it was queued.
             createdAt: now,
@@ -1202,6 +1208,20 @@ export function createPostgresConversationTurnQueue(
           // Only an m2 turn is the runtime's: one of any other origin the
           // server runs itself, and the topic's later turns wait behind it.
           if (row.origin !== "m2") return null;
+          // Asked by a guest while guests could: it ends as one whose agent's
+          // rollout left `on`, with nothing said, tried again or kept.
+          if (await turnClosedToAsker(tx, row.turnId)) {
+            await end(tx, row.turnId, closed, now);
+            await tx
+              .update(queue)
+              .set({
+                turnNonce: null,
+                turnCiphertext: null,
+                inputKeptUntil: null,
+              })
+              .where(eq(queue.turnId, row.turnId));
+            continue;
+          }
           // Only the turn about to be handed out is read sealed, its row
           // locked for the lease's write.
           const [sealed] = await tx

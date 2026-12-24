@@ -2,6 +2,12 @@ import { z } from "zod";
 
 import { PAYLOAD_TOO_LARGE_ISSUE } from "../api/session.ts";
 import {
+  CHANNEL_HISTORY_DEFAULT_DAYS,
+  CHANNEL_HISTORY_DEFAULT_POSTS,
+  channelHistoryDaysSchema,
+  channelHistoryPostsSchema,
+} from "../domain/channel-reads.ts";
+import {
   agentIdSchema,
   inviteIdSchema,
   PAGE_LIMIT_MAX,
@@ -179,8 +185,8 @@ const workspaceSettingsFields = (
    */
   audit_slack_text_hidden: z.boolean().default(false),
   /**
-   * Whether a Slack guest may call an agent at all. On, a guest still has
-   * to link their Slack account like anyone else.
+   * Whether a Slack guest may call an agent at all. Reads as off, whatever
+   * is stored, while this version keeps guest use closed.
    */
   slack_guest_enabled: z.boolean().default(false),
   /**
@@ -208,6 +214,21 @@ const workspaceSettingsFields = (
    * offered.
    */
   personal_mcp_review_all: z.boolean().default(false),
+  /**
+   * How far back, and how many posts at a time, a conversation reads a
+   * channel its agent is in. It may go on to earlier posts from there.
+   */
+  channel_history_days: channelHistoryDaysSchema.default(
+    CHANNEL_HISTORY_DEFAULT_DAYS,
+  ),
+  channel_history_posts: channelHistoryPostsSchema.default(
+    CHANNEL_HISTORY_DEFAULT_POSTS,
+  ),
+  /**
+   * Whether an agent someone calls in Slack may search every public channel,
+   * those it is not in too; one agent may be turned off on its own.
+   */
+  channel_search: z.boolean().default(true),
   achievement_judge: judge.prefault({}),
 });
 
@@ -302,6 +323,33 @@ export const publicWebReadRequestSchema = z
 export const publicWebReadResponseSchema = z
   .object({ public_web_read: z.boolean(), receipt_id: receiptIdSchema })
   .strict();
+
+export const channelReadingRequestSchema = z
+  .object({
+    channel_history_days: channelHistoryDaysSchema,
+    channel_history_posts: channelHistoryPostsSchema,
+    channel_search: z.boolean(),
+  })
+  .strict();
+export type ChannelReadingSetting = z.infer<typeof channelReadingRequestSchema>;
+export const channelReadingResponseSchema = channelReadingRequestSchema
+  .extend({ receipt_id: receiptIdSchema })
+  .strict();
+
+/**
+ * Whether one agent may search the public channels it is not in: only while
+ * its workspace has it on, and the agent is not turned off on its own.
+ */
+export const agentChannelSearchRequestSchema = z
+  .object({ channel_search_off: z.boolean() })
+  .strict();
+export const agentChannelSearchSchema = z
+  .object({
+    channel_search_off: z.boolean(),
+    workspace_channel_search: z.boolean(),
+  })
+  .strict();
+export type AgentChannelSearch = z.infer<typeof agentChannelSearchSchema>;
 
 /**
  * Whether one agent's sessions may read unlisted public addresses: they may

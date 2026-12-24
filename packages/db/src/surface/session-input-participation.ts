@@ -1,11 +1,19 @@
-import { type MessageIntake, readMessageOrigin } from "@werft-ai/platform";
 import {
+  type MessageIntake,
+  type ReadBefore,
+  readMessageOrigin,
+  sourceSetOf,
+  type TextAuthor,
+} from "@werft-ai/platform";
+import {
+  directSourceEditedSince,
   handOffTurnEnded,
   lockedDeletedSource,
   newTurnSources,
   takeSlackTurnInput,
   taskRequestInput,
 } from "../conversations/index.ts";
+import type { Database } from "../queries.ts";
 import type { SessionInputParticipation } from "../sessions/index.ts";
 import {
   channelEmergencyStopped,
@@ -15,6 +23,31 @@ import {
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 import { linkTaskEnded, reservationReleased } from "./session-link-openers.ts";
 import { createPostgresSessionLinkStore } from "./session-links.ts";
+import {
+  authorsReadBefore,
+  recordSlackPostAuthors,
+  textAuthorsFor,
+  touchSlackPostAuthors,
+} from "./slack-post-authors.ts";
+
+/**
+ * Who wrote what an input carries beside its own message, its posts' authors
+ * kept first. The session's earlier turns keep theirs. With the marks of the
+ * posts held.
+ */
+async function textAuthorsOfIntake(
+  tx: Database,
+  workspaceId: string | null | undefined,
+  intake: MessageIntake | undefined,
+): Promise<TextAuthor[]> {
+  if (intake === undefined || workspaceId == null) return [];
+  await recordSlackPostAuthors(tx, workspaceId, intake.written ?? []);
+  if (intake.sources == null) return [];
+  const { sources, standings } = intake;
+  const { direct, inherited } = sourceSetOf(sources);
+  await touchSlackPostAuthors(tx, workspaceId, [...direct, ...inherited]);
+  return textAuthorsFor(tx, { workspaceId, sources, standings });
+}
 
 /**
  * Slack's part in the acceptance of a session's input: the checks, locks and
@@ -74,14 +107,27 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       return null;
     },
 
-    async startSources(tx, { sessionId, from }) {
+    async startSources(tx, { workspaceId, sessionId, from, readBefore }) {
       // A task's first input carries what its conversation turn read.
-      return from?.part.sources !== undefined
-        ? from.part.sources
-        : await newTurnSources(tx, {
-            sessionId,
-            slackMessage: from?.place ?? null,
-          });
+      return {
+        sources:
+          from?.part.sources !== undefined
+            ? from.part.sources
+            : await newTurnSources(tx, {
+                sessionId,
+                slackMessage: from?.place ?? null,
+              }),
+        textAuthors: [
+          ...(await textAuthorsOfIntake(tx, workspaceId, from?.part)),
+          ...(readBefore === undefined || workspaceId == null
+            ? []
+            : await authorsReadBefore(
+                tx,
+                workspaceId,
+                readBefore as ReadBefore,
+              )),
+        ],
+      };
     },
 
     async attachLink(tx, { linkId, sessionId }) {
@@ -138,8 +184,20 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       ) {
         return { deleted: true };
       }
-      return { deleted: false, sources };
+      return {
+        deleted: false,
+        given: {
+          sources,
+          textAuthors: await textAuthorsOfIntake(
+            tx,
+            workspaceId,
+            from?.origin?.part,
+          ),
+        },
+      };
     },
+
+    directSourceEditedSince,
 
     /** Takes a Slack turn's message as its topic's input, beside the turn. */
     async takeInput(tx, { workspaceId, agentOf, sessionId, sequence, from }) {

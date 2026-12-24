@@ -31,7 +31,8 @@
 #                        be answered once.
 #   UPGRADE_EVIDENCE_DIR
 #                        where FROM_RELEASE leaves the DM turns and the logs of
-#                        the runtime and egress proxy Pods, if given
+#                        the api, slack, runtime and egress proxy Pods, if
+#                        given, also when the run fails
 #   UPGRADE_RUNTIME_REPLICAS
 #                        conversation runtimes that upgrade ends on (2); 1 has
 #                        a gap while the one is replaced
@@ -114,6 +115,10 @@ finish() {
   [ -z "$forward_pid" ] || kill "$forward_pid" 2>/dev/null || true
   for pid in $follow_pids $traffic_pid; do kill "$pid" 2>/dev/null || true; done
   rm -f "$auth" "$auth.approve"
+  if [ -n "${UPGRADE_EVIDENCE_DIR:-}" ]; then
+    mkdir -p "$UPGRADE_EVIDENCE_DIR" &&
+      cp "$work"/dm-* "$work"/pod-*.log "$UPGRADE_EVIDENCE_DIR"/ 2>/dev/null || true
+  fi
   if [ "$status" != 0 ] && [ -f "$KUBECONFIG" ]; then
     echo "== k8s-upgrade: state after the failure" >&2
     helm history "$RELEASE" --namespace "$NAMESPACE" >&2 || true
@@ -148,8 +153,11 @@ rm -rf "${work:?}"
 mkdir -p "$work"
 printf 'worker:\n  namespace:\n    name: %s\n' "$NAMESPACE" >"$work/legacy-values.yaml"
 if [ -n "$FROM_RELEASE" ]; then
-  # A release with one runtime alone reads no replicas.
-  printf 'conversationRuntime:\n  replicas: %s\n' "$RUNTIME_REPLICAS" >>"$work/legacy-values.yaml"
+  # A release with one runtime alone reads no replicas. Two runtimes and two
+  # workers do not fit a runner-sized node at the runtime's default request;
+  # its limit, which sets how many turns it runs, stays.
+  printf 'conversationRuntime:\n  replicas: %s\n  resources:\n    requests:\n      memory: 1Gi\n' \
+    "$RUNTIME_REPLICAS" >>"$work/legacy-values.yaml"
   helm pull oci://ghcr.io/jeongjaesoon/werft --version "${FROM_RELEASE#v}" --destination "$work"
   export CHART_PACKAGE="$work/werft-${FROM_RELEASE#v}.tgz"
 fi
@@ -265,6 +273,12 @@ prefix_kept() {
   echo "${name}: first ${count} events kept, $(wc -l <"$work/ids-now-${name}" | tr -d ' ') now"
 }
 worker_pods() { k get pods -l "werft.session-id=$1" -o name | sort; }
+# What the Pods ask of the node against what it has: whether the next one
+# schedules, and how close a release is to the point where it would not.
+node_room() {
+  echo "node requests, $1 (allocatable $(kubectl get nodes -o jsonpath='{.items[0].status.allocatable.memory}')):"
+  kubectl describe nodes | grep -E '^ +(cpu|memory) +[0-9]+[^ ]* +\('
+}
 settle_receipt() {
   local receipt="$1" what="$2" status="" _
   for _ in $(seq 1 120); do
@@ -295,6 +309,7 @@ worker_before="$(worker_pods "$s1")"
 [ "$(echo "$worker_before" | grep -c .)" = 1 ] || fail "S1 does not have exactly one worker Pod: ${worker_before}"
 echo "S1 waits on ${request_before} in ${worker_before}"
 wait_turn "$s2" 1
+node_room "two workers, installed release"
 revision="$(get "/v1/sessions/${s2}" | jq .revision)"
 paused="$(post "/v1/sessions/${s2}/pause" "$(jq -nc --argjson r "$revision" '{expected_revision: $r, reason: "upgrade test"}')")"
 settle_receipt "$(echo "$paused" | jq -r .receipt_id)" pause
@@ -436,7 +451,9 @@ if [ -n "$FROM_RELEASE" ]; then
       done
       jq -c --arg phase "$(cat "$work/dm-phase")" '{id, topic_id, not_started, phase: $phase}' <<<"$sent" >>"$work/dm-sent.jsonl"
       # A Pod's log goes with it; it says why a turn failed, or a call was cut.
-      for pod in $(k get pods -l 'app.kubernetes.io/component in (conversation-runtime,egress-proxy)' -o name); do
+      # Only Running ones: following a Pod before that fails and leaves a file
+      # that stops a later try.
+      for pod in $(k get pods -l 'app.kubernetes.io/component in (api,slack,conversation-runtime,egress-proxy)' --field-selector=status.phase=Running -o name); do
         [ -e "$work/pod-${pod#pod/}.log" ] || kubectl -n "$NAMESPACE" logs -f "$pod" >"$work/pod-${pod#pod/}.log" 2>/dev/null &
       done
       sleep 3
@@ -517,6 +534,7 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$restored" = "$checkpoint_before" ] || fail "S2 resumed from revision ${restored}, not the ${checkpoint_before} it paused at"
   post "/v1/sessions/${s2}/messages" "$(jq -nc --arg m 'GATE-SPEC {"id":"upgrade-second","steps":[],"final":"turn two done"}' '{message: $m}')" >/dev/null
   wait_turn "$s2" 2
+  node_room "after the upgrade"
   [ "$(pod_image "$s2")" = "${image_repo}-worker@${worker_new}" ] || fail "S2 runs $(pod_image "$s2"), not this checkout's worker"
   echo "S2 resumed from ${FROM_RELEASE}'s checkpoint revision ${restored} and ran turn 2 on this checkout's worker"
   pass
@@ -549,9 +567,8 @@ if [ -n "$FROM_RELEASE" ]; then
   printf 'runtimes on %s:\n%s\nruntimes now:\n%s\n' "$FROM_RELEASE" "$runtimes_before" "$runtimes_after"
   [ "$(grep -c "${image_repo}-worker@${worker_new}" <<<"$runtimes_after")" = "$RUNTIME_REPLICAS" ] ||
     fail "not ${RUNTIME_REPLICAS} runtimes on this checkout's worker image"
-  # A log followed before its Pod was ready stays empty; the runtimes are
-  # still up, so theirs are read again.
-  for pod in $(k get pods -l app.kubernetes.io/component=conversation-runtime -o name); do
+  # A follower can end early; the Pods still up are read again.
+  for pod in $(k get pods -l 'app.kubernetes.io/component in (api,slack,conversation-runtime,egress-proxy)' -o name); do
     k logs "$pod" >"$work/pod-${pod#pod/}.log"
   done
   # dm_turns: what became of each message sent, one JSON line each.
@@ -583,7 +600,6 @@ if [ -n "$FROM_RELEASE" ]; then
   # Every message that took anything but one turn, and each turn a runtime failed.
   jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
   grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
-  [ -z "${UPGRADE_EVIDENCE_DIR:-}" ] || cp "$work"/dm-* "$work"/pod-*.log "$UPGRADE_EVIDENCE_DIR"/
   # The worker phase replaces the runtimes and nothing else. The release's egress
   # proxy may cut the model calls under way, so the counts of the first two
   # phases are not judged; a turn lost with its runtime fails in any phase.

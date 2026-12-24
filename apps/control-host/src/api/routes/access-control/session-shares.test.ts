@@ -100,7 +100,10 @@ const fails =
 function app(
   shares: Partial<SessionShareService>,
   sessions: Partial<
-    Pick<SessionService, "auditRead" | "terminateSession" | "decideRecovery">
+    Pick<
+      SessionService,
+      "auditRead" | "auditReadToolCalls" | "terminateSession" | "decideRecovery"
+    >
   > = {},
 ) {
   return createApiApp({
@@ -314,6 +317,48 @@ describe("POST /v1/sessions/{id}/audit-read", () => {
       { justification: "incident 42" },
     );
     expect(missing.status).toBe(404);
+  });
+});
+
+describe("POST /v1/sessions/{id}/turns/{turn_id}/audit-tool-calls", () => {
+  const path = `/v1/sessions/${SESSION}/turns/1/audit-tool-calls`;
+  const reason = { justification: "incident 42" };
+
+  test("passes the turn and the reason to the read, and takes no page", async () => {
+    const asked: unknown[] = [];
+    const api = app(
+      {},
+      {
+        auditReadToolCalls: async (_caller, _id, turnId, input) => {
+          asked.push([turnId, input]);
+          return { calls: [], withheld: false, truncated: false };
+        },
+      },
+    );
+    expect((await call(api, "POST", path, reason)).status).toBe(200);
+    for (const body of [
+      { ...reason, limit: 10 },
+      { justification: "a\u0000b" },
+    ]) {
+      expect((await call(api, "POST", path, body)).status).toBe(400);
+    }
+    expect(
+      (await call(api, "POST", path, { ...reason, pad: PAD })).status,
+    ).toBe(413);
+    expect(asked).toEqual([["1", reason]]);
+  });
+
+  test.each([
+    ["FORBIDDEN", 403],
+    ["NOT_FOUND", 404],
+  ] as const)("a %s read answers %i", async (code, status) => {
+    const response = await call(
+      app({}, { auditReadToolCalls: fails(code) }),
+      "POST",
+      path,
+      reason,
+    );
+    expect(response.status).toBe(status);
   });
 });
 

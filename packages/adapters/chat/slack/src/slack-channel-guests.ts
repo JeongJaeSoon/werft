@@ -79,8 +79,8 @@ export async function readPeoplePages(
  */
 export function createSlackChannelGuests(deps: {
   members: Pick<ChannelMemberStore, "cached">;
-  /** Reads a channel's member list in the background. */
-  fillMembers(ref: SlackChannelRef): void;
+  /** Reads a channel's member list in the background; settles once it did. */
+  fillMembers(ref: SlackChannelRef): Promise<void>;
   people: SurfacePeopleKindStore;
   slack: SlackPeopleDirectoryApi;
   botToken(workspaceId: string, agentId: string): Promise<string | null>;
@@ -152,17 +152,19 @@ export function createSlackChannelGuests(deps: {
     reads.set(key, run);
   }
 
-  async function guests(question: SlackGuestQuestion): Promise<ChannelGuests> {
+  /** The answer now, and the read under way that may tell what is unknown. */
+  async function look(
+    question: SlackGuestQuestion,
+  ): Promise<{ answer: ChannelGuests; reading?: Promise<void> | undefined }> {
     try {
       const list = await deps.members.cached(
         question.installationId,
         question.channelId,
       );
       if (list.memberIds === null) {
-        deps.fillMembers(question);
-        return "unknown";
+        return { answer: "unknown", reading: deps.fillMembers(question) };
       }
-      if (list.memberIds.length === 0) return "unknown";
+      if (list.memberIds.length === 0) return { answer: "unknown" };
       const known = await deps.people.kindsOf(
         question.installationId,
         list.memberIds,
@@ -173,27 +175,47 @@ export function createSlackChannelGuests(deps: {
           : known.checkedAt.getTime() - known.readAt.getTime();
       if (age === null || age >= SLACK_PEOPLE_KINDS_MAX_AGE_MS) {
         refresh(question, known.checkedAt);
-        return "unknown";
+        return {
+          answer: "unknown",
+          reading: reads.get(question.installationId),
+        };
       }
       if (age >= SLACK_PEOPLE_KINDS_MAX_AGE_MS - REFRESH_AHEAD_MS) {
         refresh(question, known.checkedAt);
       }
       const kinds = list.memberIds.map((id) => known.kinds.get(id));
       if (kinds.some((kind) => kind === "guest" || kind === "external")) {
-        return "present";
+        return { answer: "present" };
       }
       // Someone the kinds do not know, a joiner whose event was lost, may be
       // a guest.
-      return kinds.includes(undefined) ? "unknown" : "absent";
+      return { answer: kinds.includes(undefined) ? "unknown" : "absent" };
     } catch (error) {
       if (deps.storageUnavailable?.(error)) throw error;
       warn(question, "failed", error);
-      return "unknown";
+      return { answer: "unknown" };
     }
   }
 
   return {
-    guests,
+    guests: async (question: SlackGuestQuestion): Promise<ChannelGuests> =>
+      (await look(question)).answer,
+    /**
+     * `guests`, waiting up to `waitMs` on Slack for the member list and then
+     * the kinds. A read not done by then goes on behind the answer.
+     */
+    async guestsWithin(
+      question: SlackGuestQuestion,
+      waitMs: number,
+    ): Promise<ChannelGuests> {
+      const late = sleep(waitMs).then(() => true);
+      for (const _ of ["the list", "the kinds"]) {
+        const { answer, reading } = await look(question);
+        if (reading === undefined) return answer;
+        if (await Promise.race([reading.then(() => false), late])) break;
+      }
+      return (await look(question)).answer;
+    },
     /** Settles once no background read is running. */
     async idle(): Promise<void> {
       while (reads.size > 0) await Promise.all([...reads.values()]);

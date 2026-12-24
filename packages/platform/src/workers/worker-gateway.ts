@@ -72,7 +72,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
-  AuthorizationUndecidedError,
   type CallerLimitDimension,
   callerLimitedMessage,
 } from "../access-control/index.ts";
@@ -82,7 +81,6 @@ import {
   type JudgeConnections,
   type JudgmentEgressStore,
 } from "../achievements/index.ts";
-import { giverMayApprove } from "../action/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
 import type {
@@ -149,7 +147,7 @@ import {
   type SessionBudget,
   type Setting,
 } from "../limits/index.ts";
-import type { MemoryService } from "../memory/index.ts";
+import type { WorkerMemory } from "../memory/index.ts";
 import {
   appBotAuthor,
   claimGitOf,
@@ -166,7 +164,6 @@ import type {
   RepositoryAttachmentStore,
   RepositoryPinStore,
 } from "../sessions/ports/repository-attachments.ts";
-import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
 import {
   hashTitleToken,
   type SessionTitler,
@@ -176,7 +173,11 @@ import {
 } from "../titles/index.ts";
 import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
-import { standingAnswers } from "./answer-recheck.ts";
+import {
+  judgeHeldAllow,
+  standingAnswers,
+  withdrawAllow,
+} from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { claimGrantsOf, refusedCallConfigOf } from "./claim-grants.ts";
@@ -216,7 +217,10 @@ import {
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
 import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
-import { createWorkspaceMcpEgress } from "./mcp-egress/workspace-mcp-egress.ts";
+import {
+  createWorkspaceMcpEgress,
+  type WorkspaceMcpEgressDeps,
+} from "./mcp-egress/workspace-mcp-egress.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -242,7 +246,6 @@ import type {
   WorkerTokenHash,
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
-import type { WorkspaceMcpEgressStore } from "./ports/workspace-mcp-egress.ts";
 import {
   createUpstreamMarking,
   type NetworkedUpstream,
@@ -265,6 +268,7 @@ import {
   withRestoreSettingsNamedFor,
   withSettingsNamedFor,
 } from "./settings-named-for.ts";
+import { slotOnWire, type WorkerHold } from "./slot-wire.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import { type VerdictFields, verdictFields } from "./verdict-fields.ts";
 import {
@@ -501,13 +505,13 @@ export function createWorkerGateway(
     checkpoints: CheckpointVerifier;
     // Absent when no object store is configured; see CheckpointProtocol.
     checkpointProtocol?: CheckpointProtocol;
-    // Ends a nextInput's wait when its session is notified (a turn queued, a
-    // drain asked for or begun). Absent, or while it is not listening, the
-    // poll asks again as often as it always did.
+    // Ends a nextInput's wait when its session is notified (a turn, a drain).
+    // Absent, or while it is not listening, the poll asks again as before.
     wakeup?: {
       readonly listening: boolean;
       wait(sessionId: string, signal: AbortSignal): Promise<void>;
     };
+    holdUntil?: WorkerHold | undefined; // absent, no idle worker stays
     // Absent, the pending routes answer 404 and the worker denies what it
     // cannot put to anyone; heartbeat then never reports an answer waiting.
     pending?: WorkerPendingStore;
@@ -527,18 +531,12 @@ export function createWorkerGateway(
     mcp?: McpEgressStore;
     // Absent, a workspace server's route is refused; the retired catalog
     // server's and `github` stay as they are.
-    workspaceMcp?: {
-      store: WorkspaceMcpEgressStore;
-      credentialFor: Parameters<
-        typeof createWorkspaceMcpEgress
-      >[0]["credentialFor"];
-      /** A server registered as public, judged again on every exchange. */
-      publicUpstream?: PublicUpstreamGate;
-      /** Asks Slack again about a session's channels told so long ago. */
-      observePlace?: SessionPlaceObserver;
-    };
+    workspaceMcp?: Omit<
+      WorkspaceMcpEgressDeps,
+      "privateUpstream" | "onReceiptError"
+    >;
     onMcpReceiptError?: (error: unknown) => void;
-    onAnswerJudgeError?: Parameters<typeof standingAnswers>[3];
+    onAnswerJudgeError?: Parameters<typeof standingAnswers>[4];
     // Called when the note on why a model was cut could not be written; the
     // cut stands either way, and a lost note is not retried by a later regrant.
     onModelCutError?: (
@@ -578,14 +576,7 @@ export function createWorkerGateway(
     imagePackages?: ImagePackagesDeps;
     // Absent, no claim names a memory folder and `/memory-files` hands none:
     // every engine's own memory stays off.
-    memory?: Pick<
-      MemoryService,
-      | "sessionMounts"
-      | "mountFolder"
-      | "harvestTurn"
-      | "handDropped"
-      | "recordDropped"
-    >;
+    memory?: WorkerMemory;
     // Days a public registry's release is held back, asked at each grant (a
     // throw refuses it); absent or 0, the registries relay as they answer.
     packagesMinReleaseAgeDays?: () => Promise<number>;
@@ -1669,34 +1660,23 @@ export function createWorkerGateway(
     if (before.grant === null || deps.authorization === undefined) {
       return { allowed: false };
     }
-    const { ownerScope, subject } = before.grant;
-    const stands = await giverMayApprove(deps.authorization, {
+    const judged = await judgeHeldAllow(deps.authorization, {
       sessionId: fence.sessionId,
-      ownerScope,
-      allow: { requestId: request.request_id, subject },
+      ownerScope: before.grant.ownerScope,
+      allow: { requestId: request.request_id, subject: before.grant.subject },
+      lasting: request.allow === "session",
       requestId: request.tool_call_id,
-    }).catch((error: unknown) => {
-      // Neither yes nor no: the worker asks again rather than a person.
-      if (error instanceof AuthorizationUndecidedError) {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
-          "The allow could not be checked: storage is unavailable",
-          true,
-          undefined,
-          undefined,
-          error.retry?.afterSeconds,
-        );
-      }
-      throw error;
     });
     // The lease or the session may have moved while the policy was asked,
     // and a limit set meanwhile refuses the call even when the policy says
     // no: refused, it is not put to a person.
     const after = await read();
     if (after.outcome !== "ok") return rejected(after);
+    if (judged === "refused" && request.allow === "grant") {
+      await withdrawAllow(requirePending(), fence, request.request_id);
+    }
     if (after.callerLimited !== undefined) return limited(after.callerLimited);
-    return { allowed: stands && after.grant !== null };
+    return { allowed: judged === "allowed" && after.grant !== null };
   }
 
   const imagePackages = imagePackagesCalls(deps.imagePackages);
@@ -2213,6 +2193,7 @@ export function createWorkerGateway(
     recordMcpServerRefusal: mcpServerRefusalRecorder(
       deps.workspaceMcp?.store,
       authorizedEgress,
+      deps.workspaceMcp,
     ),
 
     // A public registry carries no credential, so the gateway's part is the
@@ -2673,6 +2654,10 @@ export function createWorkerGateway(
             // Read first: a failure leaves the input where it was.
             const stallAfterSec = await turnSettings.stallAfterSec();
             const seats = await turnSettings.seats();
+            // A quiet poll hands nothing out: Slack is asked for a turn only.
+            if (deps.memory !== undefined && (await ask(budget))) {
+              await deps.memory.settleReaders(fence.sessionId as SessionId);
+            }
             if (gone?.aborted === true) throw gone.reason;
             const result = await work.nextInputAtomic({
               fence,
@@ -2729,12 +2714,7 @@ export function createWorkerGateway(
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),
-                ...(result.blocked !== undefined
-                  ? { draining: true, reason: result.blocked }
-                  : result.draining === true
-                    ? { draining: true }
-                    : {}),
-                ...(result.stopBackground ? { stop_background: true } : {}),
+                ...(await slotOnWire(result, fence.sessionId, deps.holdUntil)),
               };
             }
           }
@@ -2953,6 +2933,7 @@ export function createWorkerGateway(
         deps.authorization,
         fence.sessionId,
         result.answers,
+        (requestId) => withdrawAllow(requirePending(), fence, requestId),
         deps.onAnswerJudgeError,
       );
       return pendingControlResponseOf(

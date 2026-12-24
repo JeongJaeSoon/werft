@@ -1,6 +1,8 @@
+import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
 import {
   type AgentEmergencyStopStore,
   type EmergencyStopAgentResult,
+  IN_FLIGHT_STATUSES,
   REQUEST_CANCELLED_BY_AGENT_STOP,
   type ReenableAgentResult,
 } from "@werft-ai/platform";
@@ -11,6 +13,7 @@ import { stopAgentConversationTurns } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { cancelWaitingRequests } from "../sessions/index.ts";
+import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { cancelAgentPosts, stopAgentSessions } from "../surface/index.ts";
@@ -43,6 +46,32 @@ async function readAgent(
         AND workspace_id = ${input.workspaceId}::uuid
         AND deleted_at IS NULL
       FOR ${sql.raw(lock)}`),
+  );
+  return row ?? null;
+}
+
+async function preview(
+  db: Database,
+  input: { workspaceId: string; agentId: string },
+): Promise<{ openSessions: number; runningTurns: number } | null> {
+  if (!UUID.test(input.agentId)) return null;
+  const open = sql`s.workspace_id = a.workspace_id
+    AND s.admission_state NOT IN (${sqlLiterals(ENDED_ADMISSION_STATES)})
+    AND s.agent_release_id IN (
+      SELECT r.id FROM agent_releases r WHERE r.agent_id = a.id)`;
+  const [row] = rowsOf<{ openSessions: number; runningTurns: number }>(
+    await db.execute(sql`
+      SELECT
+        (SELECT count(*)::int FROM sessions s WHERE ${open}) AS "openSessions",
+        (SELECT count(*)::int FROM turns t JOIN sessions s ON s.id = t.session_id
+          WHERE t.status IN (${sqlLiterals(IN_FLIGHT_STATUSES)}) AND ${open})
+        + (SELECT count(*)::int FROM conversation_turns ct
+          WHERE ct.agent_id = a.id AND ct.workspace_id = a.workspace_id
+            AND ct.state = 'running') AS "runningTurns"
+      FROM agents a
+      WHERE a.id = ${input.agentId}::uuid
+        AND a.workspace_id = ${input.workspaceId}::uuid
+        AND a.deleted_at IS NULL AND a.status <> 'archived'`),
   );
   return row ?? null;
 }
@@ -179,6 +208,7 @@ export function createPostgresAgentEmergencyStopStore(
   db: Database,
 ): AgentEmergencyStopStore {
   return {
+    preview: (input) => preview(db, input),
     stop: (input) => stop(db, input),
     reenable: (input) => reenable(db, input),
   };

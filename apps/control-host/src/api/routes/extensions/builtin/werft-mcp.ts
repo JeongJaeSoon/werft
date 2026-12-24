@@ -8,9 +8,13 @@ import {
   type RepositoryCommandStore,
   repositoryCommandsPart,
   statusPart,
+  WAITS,
+  type WaitArmStore,
+  type WaitGitHubReader,
   type WerftMcpPart,
   type WerftMcpPartContext,
   type WerftStatusStore,
+  waitPart,
 } from "@werft-ai/platform";
 import { installedWerftDocs } from "../../../werft-docs.ts";
 
@@ -23,6 +27,9 @@ export type WerftMcpPartDeps = {
   authorization: AuthorizationPolicy;
   lookAroundProposals: LookAroundProposalStore;
   lookAroundTargets: LookAroundTargetReader;
+  waitArms: WaitArmStore;
+  waitReader: Pick<WaitGitHubReader, "readToArm" | "judgeReads">;
+  waits?: typeof WAITS;
   logger: { warn(message: string, fields?: Record<string, unknown>): void };
 };
 
@@ -56,5 +63,10 @@ export function werftMcpParts(
       readTarget: deps.lookAroundTargets,
       logger: deps.logger,
     }),
+
+    // Waiting for a pull request, once waits are on.
+    ...((deps.waits ?? WAITS) === "off"
+      ? []
+      : [waitPart({ store: deps.waitArms, reader: deps.waitReader })]),
   ];
 }

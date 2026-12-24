@@ -274,6 +274,7 @@ describe("a web input's turn start", () => {
     expect(turn?.input.text).toBe(asked.text);
     expect(turn?.input.id).not.toBe(asked.inputId);
     expect(turn?.decision_tools).toEqual(["reply", "no_reply"]);
+    expect(turn?.channel_read_tools).toEqual(["read_channel"]);
     expect(turn).not.toHaveProperty("repository_read_tools");
   });
 

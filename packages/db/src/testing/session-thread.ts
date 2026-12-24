@@ -12,6 +12,8 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 
+export { redrawParkedCards } from "../surface/parked-card-redraws.ts";
+
 /**
  * Gives the session a Slack thread, as a mention that opened it leaves it:
  * its agent's app, the app's installation, the channel's binding and the

@@ -4,6 +4,7 @@ import { achievementsJa } from "./achievements.ts";
 import { agentAccessJa } from "./agent-access.ts";
 import { agentAdminsJa } from "./agent-admins.ts";
 import { agentBudgetJa } from "./agent-budget.ts";
+import { agentBudgetsJa } from "./agent-budgets.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
 import { agentDockerJa } from "./agent-docker.ts";
 import { agentEmergencyStopJa } from "./agent-emergency-stop.ts";
@@ -65,6 +66,7 @@ import { skillReviewJa } from "./skill-review.ts";
 import { slackChannelKindCheckJa } from "./slack-channel-kind-check.ts";
 import { teamsJa } from "./teams.ts";
 import { usageJa } from "./usage.ts";
+import { watchedWaitsJa } from "./watched-waits.ts";
 import { workspaceJa } from "./workspace.ts";
 import { workspaceMcpJa } from "./workspace-mcp.ts";
 
@@ -279,6 +281,25 @@ export const slackJa = {
   "slack.reportSaved":
     "報告方式を保存しました。個別に設定していない進行中の作業にもすぐ反映されます。",
   "slack.reportFailed": "{channel} の報告方式を保存できませんでした。{reason}",
+  "slack.agentAccount.column": "エージェントのアカウント",
+  "slack.agentAccount.of": "{channel} でエージェントのアカウントを使用",
+  "slack.agentAccount.saved": "エージェントのアカウントの設定を保存しました。",
+  "slack.agentAccount.failed":
+    "{channel} のエージェントのアカウントの設定を保存できませんでした。{reason}",
+  "slack.agentAccount.external":
+    "外部の組織と共有しているチャンネルでは、エージェントのアカウントをオンにできません。",
+  "slack.agentAccount.sharingUnknown":
+    "Slack がこのチャンネルの外部共有の有無を返さなかったため、オンにしませんでした。しばらくしてからもう一度お試しください。",
+  "slack.agentAccount.guest":
+    "ゲストや他の組織の人がいるチャンネルでは、エージェントのアカウントをオンにできません。",
+  "slack.agentAccount.guestUnknown":
+    "Slack でこのチャンネルにゲストや他の組織の人がいるか確認できなかったため、オンにしませんでした。しばらくしてからもう一度お試しください。",
+  "slack.agentAccount.paused": "停止中: ゲストか他の組織の人が参加しました",
+  "slack.agentAccount.pausedAt":
+    "{at} から停止中。ゲストと他の組織の人が全員いなくなると再びオンにできます",
+  "slack.agentAccount.resume": "再びオンにする",
+  "slack.agentAccount.resumeOf":
+    "{channel} でエージェントのアカウントを再びオンにする",
   "slack.judgments": "判断の記録",
   "slack.judgments.hint":
     "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です。メッセージの本文はリンクからSlackで読みます。",
@@ -500,6 +521,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentOverviewJa,
   ...agentAdminsJa,
   ...agentBudgetJa,
+  ...agentBudgetsJa,
   ...permissionsJa,
   ...agentUsageJa,
   ...modelsJa,
@@ -542,6 +564,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentAccessJa,
   ...agentConversationsJa,
   ...agentFollowUpsJa,
+  ...watchedWaitsJa,
   ...agentProposalsJa,
   ...agentRoutinesJa,
   ...agentMemoryJa,

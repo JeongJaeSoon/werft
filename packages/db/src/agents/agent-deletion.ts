@@ -3,10 +3,34 @@ import {
   type Principal,
   REQUEST_CANCELLED_BY_AGENT_DELETION,
 } from "@werft-ai/platform";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { UUID } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
+import { agents } from "../schema.ts";
 import { cancelWaitingRequests } from "../sessions/index.ts";
 import { stopAgentSessions } from "../surface/index.ts";
+
+/** A deleted agent's row with this id; any other id answers false. */
+export async function agentDeleted(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+): Promise<boolean> {
+  if (!UUID.test(agentId) || !UUID.test(workspaceId)) return false;
+  const [row] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.id, agentId.toLowerCase()),
+        eq(agents.workspaceId, workspaceId),
+        isNotNull(agents.deletedAt),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
 
 /**
  * Ends what runs or waits in the sessions of an agent being deleted. `lock`

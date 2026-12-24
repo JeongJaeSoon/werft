@@ -46,6 +46,7 @@ import {
   callerFor,
   passwordClosedTo as closedToPassword,
   currentPasswordAccepted,
+  guestUse,
   holdsWorkspacePermission,
   type IdentityStore,
   type IdentityWorkspace,
@@ -238,11 +239,15 @@ const PRIMARY_OWNER_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
 export function workspaceView(
   row: Omit<IdentityWorkspace, "primaryOwnerUserId">,
 ): Workspace {
+  const settings = storedWorkspaceSettingsSchema.parse(row.settings);
   return {
     id: row.id,
     slug: row.slug,
     name: row.name,
-    settings: storedWorkspaceSettingsSchema.parse(row.settings),
+    settings: {
+      ...settings,
+      slack_guest_enabled: guestUse.open && settings.slack_guest_enabled,
+    },
     created_at: row.createdAt.toISOString(),
   };
 }

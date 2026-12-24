@@ -1,4 +1,5 @@
 import {
+  type AnswerChannelsRead,
   type ConversationId,
   type ConversationInputId,
   type ConversationInputSlackMirror,
@@ -14,7 +15,10 @@ import {
   type DmTurnEndReason,
   slackMessageUrl,
 } from "@werft-ai/contracts";
-import type { DirectMessageReadStore } from "@werft-ai/platform";
+import type {
+  DirectMessageReadStore,
+  DirectMessageTopicPlace,
+} from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
@@ -34,6 +38,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
+import { answerChannelsRead } from "./turn-channel-reads.ts";
 
 type TurnRow = {
   id: ConversationTurnId;
@@ -157,6 +162,7 @@ function turnStateOf(row: TurnRow): DmTurn["state"] {
 function turnOf(
   row: TopicTurnRow,
   answers: Awaited<ReturnType<typeof turnAnswerTexts>>,
+  reads: Map<ConversationTurnId, AnswerChannelsRead>,
 ): DmTurn {
   const state = turnStateOf(row);
   const endReason = endReasonOf(row);
@@ -179,6 +185,7 @@ function turnOf(
     budget_left_usd: reserveCost === null ? null : row.budget_left_usd,
     answer:
       row.decision === "reply" ? (answers.get(row.id)?.text ?? null) : null,
+    channels_read: reads.get(row.id) ?? null,
   };
 }
 
@@ -255,6 +262,7 @@ function firstMessageOf(
 
 type WebInputRow = {
   id: ConversationInputId;
+  topic_id: ConversationTopicId;
   us: string;
   received_at: Date | string;
   slack_channel_id: string | null;
@@ -267,12 +275,265 @@ type TopicTurnRow = TurnRow & {
   // Set only when the call's reserve alone took the budget over its line.
   refusal_reserve_cost_usd: string | null;
   budget_left_usd: string | null;
+  topic_id: ConversationTopicId;
   us: string;
   engaged_channel_id: string | null;
   engaged_ts: string | null;
 };
 
-type Placed = { us: bigint; key: string; message: DmMessage };
+type Placed = {
+  topicId: ConversationTopicId;
+  us: bigint;
+  key: string;
+  message: DmMessage;
+};
+
+type TopicHead = {
+  id: ConversationTopicId;
+  created_at: Date | string;
+  agent_id: string;
+  conversation_kind: string;
+  slack_team_id: string | null;
+  slack_channel_id: string | null;
+  slack_thread_ts: string | null;
+  us: string;
+  slack_root: boolean;
+  task_session_id: string | null;
+  open: boolean;
+};
+
+const microsOf = (at: SQL) =>
+  sql`floor(extract(epoch FROM ${at}) * 1000000)::bigint`;
+
+/** Those of `topicIds` that are the conversation's. */
+async function topicHeads(
+  db: Database,
+  input: { workspaceId: string; conversationId: ConversationId },
+  topicIds: readonly ConversationTopicId[],
+): Promise<TopicHead[]> {
+  if (topicIds.length === 0) return [];
+  const person = await dmPerson(db, input.workspaceId, input.conversationId);
+  return rowsOf<TopicHead>(
+    await db.execute(sql`
+      SELECT tp.id, tp.created_at, tp.agent_id, tp.conversation_kind,
+        tp.slack_team_id,
+        tp.slack_channel_id, tp.slack_thread_ts,
+        ${microsOf(sql`tp.created_at`)}::text AS us,
+        ${SLACK_ROOT_ONLY} AS slack_root,
+        ${taskSession(db, person)} AS task_session_id,
+        EXISTS (SELECT 1 FROM conversation_turns ct
+          WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
+            AND ct.state = 'running') AS open
+      FROM conversation_topics tp
+      ${OWN_TOPIC}
+      WHERE tp.id = ANY(${`{${topicIds.join(",")}}`}::uuid[])
+        AND tp.workspace_id = ${input.workspaceId}::uuid
+        AND tp.conversation_id = ${input.conversationId}::uuid`),
+  );
+}
+
+const placeOf = (topic: TopicHead): DirectMessageTopicPlace => ({
+  agentId: topic.agent_id,
+  thread:
+    topic.slack_team_id === null ||
+    topic.slack_channel_id === null ||
+    topic.slack_thread_ts === null
+      ? null
+      : {
+          teamId: topic.slack_team_id,
+          channelId: topic.slack_channel_id,
+          ts: topic.slack_thread_ts,
+        },
+  dm: topic.conversation_kind === "dm",
+});
+
+/** Every message of the topics, in time order; web bodies are not read yet. */
+async function placedMessages(
+  db: Database,
+  topics: readonly TopicHead[],
+): Promise<Placed[]> {
+  const topicIds = `{${topics.map((topic) => topic.id).join(",")}}`;
+  const webRows = rowsOf<WebInputRow>(
+    await db.execute(sql`
+      SELECT i.id, i.topic_id, ${microsOf(sql`i.received_at`)}::text AS us,
+        i.received_at, i.slack_channel_id, i.slack_ts, i.slack_mirror,
+        i.not_started_reason
+      FROM conversation_inputs i
+      WHERE i.topic_id = ANY(${topicIds}::uuid[])
+        AND i.client_message_id IS NOT NULL`),
+  );
+  const turnRows = rowsOf<TopicTurnRow>(
+    await db.execute(sql`
+      SELECT ${TURN_COLUMNS}, ct.topic_id,
+        (SELECT p.refused_reserve_cost_usd::text
+          FROM conversation_turn_permits p
+          WHERE p.turn_id = ct.id AND p.refusal = 'budget'
+            AND p.refused_by = 'budget'
+            AND p.unknown_price_too IS NOT TRUE
+            AND ct.state = 'no_decision') AS refusal_reserve_cost_usd,
+        (SELECT p.refused_budget_left_usd::text
+          FROM conversation_turn_permits p
+          WHERE p.turn_id = ct.id) AS budget_left_usd,
+        ${microsOf(sql`ct.created_at`)}::text AS us,
+        engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts
+      FROM ${TURN_FROM}
+      LEFT JOIN LATERAL (
+        SELECT e.channel_id, e.ts FROM conversation_engagements e
+        WHERE e.conversation_turn_id = ct.id
+        ORDER BY e.ts LIMIT 1
+      ) engaged ON true
+      WHERE ct.topic_id = ANY(${topicIds}::uuid[]) AND ct.origin = 'm2'
+      ORDER BY q.attempt NULLS FIRST, ct.created_at, ct.id`),
+  );
+  // A message is the input its tries share; a turn the queue never named
+  // an input for is one of its own.
+  const tries = new Map<string, TopicTurnRow[]>();
+  for (const row of turnRows) {
+    const key = row.input_id ?? row.id;
+    tries.set(key, [...(tries.get(key) ?? []), row]);
+  }
+  const replied = turnRows.flatMap((row) =>
+    row.decision === "reply" ? [row.id] : [],
+  );
+  const answers = await turnAnswerTexts(db, replied);
+  const reads = await answerChannelsRead(db, replied);
+  const placed: Placed[] = [];
+  for (const web of webRows) {
+    const turns = tries.get(web.id) ?? [];
+    tries.delete(web.id);
+    placed.push({
+      topicId: web.topic_id,
+      us: BigInt(web.us),
+      key: web.id,
+      message: {
+        id: web.id,
+        source: "web",
+        sent_at: iso(web.received_at),
+        body: null,
+        body_state: null,
+        slack:
+          web.slack_channel_id === null || web.slack_ts === null
+            ? null
+            : {
+                ts: web.slack_ts,
+                url: slackMessageUrl(web.slack_channel_id, web.slack_ts),
+              },
+        mirror: web.slack_ts === null ? web.slack_mirror : "posted",
+        // A turn it got since answers for it instead.
+        not_started:
+          turns.length > 0 || web.not_started_reason === null
+            ? null
+            : { reason: web.not_started_reason },
+        turns: turns.map((row) => turnOf(row, answers, reads)),
+      },
+    });
+  }
+  for (const [key, rows] of tries) {
+    const [first] = rows;
+    if (first === undefined) continue;
+    const earliest = rows.reduce((a, b) =>
+      BigInt(b.us) < BigInt(a.us) ? b : a,
+    );
+    const engaged = rows.find((row) => row.engaged_ts !== null);
+    placed.push({
+      topicId: first.topic_id,
+      us: BigInt(earliest.us),
+      key,
+      message: {
+        id: first.input_id,
+        source: "slack",
+        sent_at: iso(earliest.created_at),
+        body: null,
+        body_state: "not_loaded",
+        slack:
+          engaged?.engaged_channel_id == null || engaged.engaged_ts === null
+            ? null
+            : {
+                ts: engaged.engaged_ts,
+                url: slackMessageUrl(
+                  engaged.engaged_channel_id,
+                  engaged.engaged_ts,
+                ),
+              },
+        mirror: null,
+        not_started: null,
+        turns: rows.map((row) => turnOf(row, answers, reads)),
+      },
+    });
+  }
+  for (const topic of topics) {
+    if (
+      !topic.slack_root ||
+      topic.slack_channel_id === null ||
+      topic.slack_thread_ts === null
+    ) {
+      continue;
+    }
+    placed.push({
+      topicId: topic.id,
+      us: BigInt(topic.us),
+      key: topic.id,
+      message: {
+        id: null,
+        source: "slack",
+        sent_at: iso(topic.created_at),
+        body: null,
+        body_state: "not_loaded",
+        slack: {
+          ts: topic.slack_thread_ts,
+          url: slackMessageUrl(topic.slack_channel_id, topic.slack_thread_ts),
+        },
+        mirror: null,
+        not_started: null,
+        turns: [],
+      },
+    });
+  }
+  return placed.sort(compare);
+}
+
+/** The page's messages, each web one with its text. */
+async function withBodies(
+  db: Database,
+  page: readonly Placed[],
+): Promise<DmMessage[]> {
+  const texts = await inputTexts(
+    db,
+    page.flatMap(({ message }) =>
+      message.source === "web" && message.id !== null ? [message.id] : [],
+    ),
+  );
+  return page.map(({ message }) => {
+    if (message.source !== "web" || message.id === null) return message;
+    const body = texts.get(message.id);
+    return body === undefined
+      ? { ...message, body_state: "unavailable" }
+      : { ...message, body };
+  });
+}
+
+/**
+ * The sessions each turn opened that the DM's person sees now, whoever reads
+ * the DM, in the order they opened.
+ */
+async function openedSessions(
+  db: Database,
+  person: string | null,
+  turnIds: readonly ConversationTurnId[],
+): Promise<{ turn_id: ConversationTurnId; session_id: string }[]> {
+  if (person === null || turnIds.length === 0) return [];
+  const s = sessionAlias("sessions");
+  return rowsOf(
+    await db.execute(sql`
+      SELECT o.turn_id, o.session_id
+      ${fromSessions("sessions")}
+      JOIN conversation_turn_sessions o ON o.session_id = ${s}.id
+      WHERE o.turn_id = ANY(${`{${turnIds.join(",")}}`}::uuid[])
+        AND ${sessionVisibleTo(db, { userId: person, apiKeyId: null, agentIds: [] })}
+        AND NOT ${sessionCleanedUp(sql`${s}.id`)}
+      ORDER BY o.created_at, o.session_id`),
+  );
+}
 
 function compare(
   a: { us: bigint; key: string },
@@ -390,174 +651,9 @@ export function createPostgresDirectMessageReadStore(
 
     async topic(input) {
       const cursor = input.cursor ? decodeMicrosCursor(input.cursor) : null;
-      const person = await dmPerson(
-        db,
-        input.workspaceId,
-        input.conversationId,
-      );
-      const [topic] = rowsOf<{
-        id: ConversationTopicId;
-        created_at: Date | string;
-        agent_id: string;
-        conversation_kind: string;
-        slack_team_id: string | null;
-        slack_channel_id: string | null;
-        slack_thread_ts: string | null;
-        us: string;
-        slack_root: boolean;
-        task_session_id: string | null;
-        open: boolean;
-      }>(
-        await db.execute(sql`
-          SELECT tp.id, tp.created_at, tp.agent_id, tp.conversation_kind,
-            tp.slack_team_id,
-            tp.slack_channel_id, tp.slack_thread_ts,
-            floor(extract(epoch FROM tp.created_at) * 1000000)::text AS us,
-            ${SLACK_ROOT_ONLY} AS slack_root,
-            ${taskSession(db, person)} AS task_session_id,
-            EXISTS (SELECT 1 FROM conversation_turns ct
-              WHERE ct.topic_id = tp.id AND ct.origin = 'm2'
-                AND ct.state = 'running') AS open
-          FROM conversation_topics tp
-          ${OWN_TOPIC}
-          WHERE tp.id = ${input.topicId}::uuid
-            AND tp.workspace_id = ${input.workspaceId}::uuid
-            AND tp.conversation_id = ${input.conversationId}::uuid`),
-      );
+      const [topic] = await topicHeads(db, input, [input.topicId]);
       if (topic === undefined) return null;
-      const webRows = rowsOf<WebInputRow>(
-        await db.execute(sql`
-          SELECT i.id, floor(extract(epoch FROM i.received_at) * 1000000)::text AS us,
-            i.received_at, i.slack_channel_id, i.slack_ts, i.slack_mirror,
-            i.not_started_reason
-          FROM conversation_inputs i
-          WHERE i.topic_id = ${topic.id}::uuid
-            AND i.client_message_id IS NOT NULL`),
-      );
-      const turnRows = rowsOf<TopicTurnRow>(
-        await db.execute(sql`
-          SELECT ${TURN_COLUMNS},
-            (SELECT p.refused_reserve_cost_usd::text
-              FROM conversation_turn_permits p
-              WHERE p.turn_id = ct.id AND p.refusal = 'budget'
-                AND p.refused_by = 'budget'
-                AND p.unknown_price_too IS NOT TRUE
-                AND ct.state = 'no_decision') AS refusal_reserve_cost_usd,
-            (SELECT p.refused_budget_left_usd::text
-              FROM conversation_turn_permits p
-              WHERE p.turn_id = ct.id) AS budget_left_usd,
-            floor(extract(epoch FROM ct.created_at) * 1000000)::text AS us,
-            engaged.channel_id AS engaged_channel_id, engaged.ts AS engaged_ts
-          FROM ${TURN_FROM}
-          LEFT JOIN LATERAL (
-            SELECT e.channel_id, e.ts FROM conversation_engagements e
-            WHERE e.conversation_turn_id = ct.id
-            ORDER BY e.ts LIMIT 1
-          ) engaged ON true
-          WHERE ct.topic_id = ${topic.id}::uuid AND ct.origin = 'm2'
-          ORDER BY q.attempt NULLS FIRST, ct.created_at, ct.id`),
-      );
-      // A message is the input its tries share; a turn the queue never named
-      // an input for is one of its own.
-      const tries = new Map<string, TopicTurnRow[]>();
-      for (const row of turnRows) {
-        const key = row.input_id ?? row.id;
-        tries.set(key, [...(tries.get(key) ?? []), row]);
-      }
-      const answers = await turnAnswerTexts(
-        db,
-        turnRows.flatMap((row) => (row.decision === "reply" ? [row.id] : [])),
-      );
-      const placed: Placed[] = [];
-      for (const web of webRows) {
-        const turns = tries.get(web.id) ?? [];
-        tries.delete(web.id);
-        placed.push({
-          us: BigInt(web.us),
-          key: web.id,
-          message: {
-            id: web.id,
-            source: "web",
-            sent_at: iso(web.received_at),
-            body: null,
-            body_state: null,
-            slack:
-              web.slack_channel_id === null || web.slack_ts === null
-                ? null
-                : {
-                    ts: web.slack_ts,
-                    url: slackMessageUrl(web.slack_channel_id, web.slack_ts),
-                  },
-            mirror: web.slack_ts === null ? web.slack_mirror : "posted",
-            // A turn it got since answers for it instead.
-            not_started:
-              turns.length > 0 || web.not_started_reason === null
-                ? null
-                : { reason: web.not_started_reason },
-            turns: turns.map((row) => turnOf(row, answers)),
-          },
-        });
-      }
-      for (const [key, rows] of tries) {
-        const [first] = rows;
-        if (first === undefined) continue;
-        const earliest = rows.reduce((a, b) =>
-          BigInt(b.us) < BigInt(a.us) ? b : a,
-        );
-        const engaged = rows.find((row) => row.engaged_ts !== null);
-        placed.push({
-          us: BigInt(earliest.us),
-          key,
-          message: {
-            id: first.input_id,
-            source: "slack",
-            sent_at: iso(earliest.created_at),
-            body: null,
-            body_state: "not_loaded",
-            slack:
-              engaged?.engaged_channel_id == null || engaged.engaged_ts === null
-                ? null
-                : {
-                    ts: engaged.engaged_ts,
-                    url: slackMessageUrl(
-                      engaged.engaged_channel_id,
-                      engaged.engaged_ts,
-                    ),
-                  },
-            mirror: null,
-            not_started: null,
-            turns: rows.map((row) => turnOf(row, answers)),
-          },
-        });
-      }
-      if (
-        topic.slack_root &&
-        topic.slack_channel_id !== null &&
-        topic.slack_thread_ts !== null
-      ) {
-        placed.push({
-          us: BigInt(topic.us),
-          key: topic.id,
-          message: {
-            id: null,
-            source: "slack",
-            sent_at: iso(topic.created_at),
-            body: null,
-            body_state: "not_loaded",
-            slack: {
-              ts: topic.slack_thread_ts,
-              url: slackMessageUrl(
-                topic.slack_channel_id,
-                topic.slack_thread_ts,
-              ),
-            },
-            mirror: null,
-            not_started: null,
-            turns: [],
-          },
-        });
-      }
-      placed.sort(compare);
+      const placed = await placedMessages(db, [topic]);
       const before =
         cursor === null
           ? placed
@@ -566,26 +662,9 @@ export function createPostgresDirectMessageReadStore(
                 compare(item, { us: BigInt(cursor.us), key: cursor.id }) < 0,
             );
       const page = before.slice(-input.limit);
-      const texts = await inputTexts(
-        db,
-        page.flatMap(({ message }) =>
-          message.source === "web" && message.id !== null ? [message.id] : [],
-        ),
-      );
       const [oldest] = page;
       return {
-        agentId: topic.agent_id,
-        thread:
-          topic.slack_team_id === null ||
-          topic.slack_channel_id === null ||
-          topic.slack_thread_ts === null
-            ? null
-            : {
-                teamId: topic.slack_team_id,
-                channelId: topic.slack_channel_id,
-                ts: topic.slack_thread_ts,
-              },
-        dm: topic.conversation_kind === "dm",
+        ...placeOf(topic),
         topic: {
           id: topic.id,
           started_at: iso(topic.created_at),
@@ -596,17 +675,96 @@ export function createPostgresDirectMessageReadStore(
           ),
           task_session_id: topic.task_session_id,
         },
-        messages: page.map(({ message }) => {
-          if (message.source !== "web" || message.id === null) return message;
-          const body = texts.get(message.id);
-          return body === undefined
-            ? { ...message, body_state: "unavailable" }
-            : { ...message, body };
-        }),
+        messages: await withBodies(db, page),
         nextCursor:
           before.length > page.length && oldest !== undefined
             ? encodeMicrosCursor({ us: oldest.us.toString(), id: oldest.key })
             : null,
+      };
+    },
+
+    async messages(input) {
+      const cursor = input.cursor ? decodeMicrosCursor(input.cursor) : null;
+      // The page's messages by the same time and key `placedMessages` gives
+      // them; only their topics are then read whole.
+      const keys = rowsOf<{ topic_id: ConversationTopicId; key: string }>(
+        await db.execute(sql`
+          WITH own_topics AS (
+            SELECT tp.* FROM conversation_topics tp
+            WHERE tp.workspace_id = ${input.workspaceId}::uuid
+              AND tp.conversation_id = ${input.conversationId}::uuid
+          ), placed AS (
+            SELECT i.topic_id, i.id AS key, ${microsOf(sql`i.received_at`)} AS us
+            FROM own_topics tp
+            JOIN conversation_inputs i ON i.topic_id = tp.id
+            WHERE i.client_message_id IS NOT NULL
+            UNION ALL
+            SELECT ct.topic_id, COALESCE(q.input_id, ct.id),
+              min(${microsOf(sql`ct.created_at`)})
+            FROM ${TURN_FROM}
+            JOIN own_topics tp ON tp.id = ct.topic_id
+            WHERE ct.origin = 'm2' AND ${notWebTurn(sql`q.input_id`)}
+            GROUP BY 1, 2
+            UNION ALL
+            SELECT tp.id, tp.id, ${microsOf(sql`tp.created_at`)}
+            FROM own_topics tp WHERE ${SLACK_ROOT_ONLY}
+          )
+          SELECT topic_id, key FROM placed
+          ${
+            cursor === null
+              ? sql``
+              : sql`WHERE (us, key) < (${cursor.us}::numeric, ${cursor.id}::uuid)`
+          }
+          ORDER BY us DESC, key DESC
+          LIMIT ${input.limit + 1}`),
+      );
+      const shown = new Set(keys.slice(0, input.limit).map((row) => row.key));
+      const topics = await topicHeads(db, input, [
+        ...new Set(keys.slice(0, input.limit).map((row) => row.topic_id)),
+      ]);
+      const page = (await placedMessages(db, topics)).filter((item) =>
+        shown.has(item.key),
+      );
+      const bodies = await withBodies(db, page);
+      const opened = await openedSessions(
+        db,
+        await dmPerson(db, input.workspaceId, input.conversationId),
+        page.flatMap(({ message }) => message.turns.map((turn) => turn.id)),
+      );
+      const taskOf = new Map(
+        topics.map((topic) => [topic.id as string, topic.task_session_id]),
+      );
+      const [openRow] = rowsOf<{ open: boolean }>(
+        await db.execute(sql`
+          SELECT EXISTS (SELECT 1 FROM conversation_turns ct
+            WHERE ct.workspace_id = ${input.workspaceId}::uuid
+              AND ct.conversation_id = ${input.conversationId}::uuid
+              AND ct.origin = 'm2' AND ct.state = 'running') AS open`),
+      );
+      const [oldest] = page;
+      return {
+        places: new Map(topics.map((topic) => [topic.id, placeOf(topic)])),
+        messages: page.map(({ topicId, key }, index) => {
+          const message = bodies[index] as DmMessage;
+          // A topic's Slack first message, whose key is the topic itself.
+          const task = taskOf.get(key);
+          return {
+            ...message,
+            topic_id: topicId,
+            session_ids: task
+              ? [task]
+              : opened.flatMap((row) =>
+                  message.turns.some((turn) => turn.id === row.turn_id)
+                    ? [row.session_id]
+                    : [],
+                ),
+          };
+        }),
+        nextCursor:
+          keys.length > input.limit && oldest !== undefined
+            ? encodeMicrosCursor({ us: oldest.us.toString(), id: oldest.key })
+            : null,
+        open: openRow?.open ?? false,
       };
     },
 

@@ -43,6 +43,14 @@ export type SessionSourceParticipation = {
       throughTurn: number | null;
     },
   ): Promise<object | null>;
+  /**
+   * Whether a message `sources` names directly was edited at `since` (a
+   * database time, as text) or after it, its mark locked as a deleted one's.
+   */
+  directSourceEditedSince(
+    tx: Database,
+    input: { workspaceId: string; sources: unknown; since: string },
+  ): Promise<boolean>;
   /** Whether every input `sources` names directly can still be read where it is kept. */
   inputReadable(tx: Database, sources: TurnSources): Promise<boolean>;
 };
