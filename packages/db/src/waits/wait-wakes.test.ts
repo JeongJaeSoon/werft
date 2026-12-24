@@ -26,12 +26,14 @@ import {
   agentUsage,
   events,
   memberships,
+  pendingRequests,
   providerRefusals,
   sessionCleanups,
   sessions,
   turns,
 } from "../schema.ts";
 import { createPostgresSessionCleanup } from "../sessions/cleanup-sweep.ts";
+import { standingRefusals } from "../sessions/standing-refusals.ts";
 import { slackSessionCleanupNotices } from "../surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { idOf } from "../testing/people.ts";
@@ -263,6 +265,61 @@ describe("waking", () => {
       root: { requester_kind: "user", requester_id: idOf(world.asker) },
       carried_from: { turn: "2", reason: "wait" },
     });
+  });
+
+  test("a call a person refused stays refused in the turns a wait wakes, until a person writes", async () => {
+    const start = Date.now() - 60_000;
+    /** The last turn, handed to its worker that many seconds in. */
+    const handedOver = async (seconds: number) => {
+      const turn = await lastTurn();
+      await db
+        .update(turns)
+        .set({ deliveryStartedAt: new Date(start + seconds * 1_000) })
+        .where(eq(turns.id, turn.id));
+      return turn;
+    };
+    const asked = await handedOver(0);
+    await db
+      .update(turns)
+      .set({ sentByPerson: true })
+      .where(eq(turns.id, asked.id));
+    const inputHash = "c".repeat(64);
+    await db.insert(pendingRequests).values({
+      requestId: `req_${randomUUID()}`,
+      sessionId: world.sessionId,
+      turnId: asked.id,
+      attemptId: "a1",
+      kind: "permission",
+      payload: {
+        kind: "permission",
+        tool: "Bash",
+        input: {},
+        classifier: { verdict: "blocked", reason: "risky" },
+      },
+      inputHash,
+      expiresAt: new Date(start + 3_600_000),
+      answer: { kind: "permission", decision: "deny" },
+      answeredAt: new Date(start + 1_000),
+    });
+    const refused = [{ input_hash: inputHash, outcome: "denied" as const }];
+
+    const id = await armedWait(db, world);
+    for (const seconds of [10, 20]) {
+      await read(id);
+      expect(await wake()).toEqual({ ...NOTHING, woken: 1 });
+      const woken = await handedOver(seconds);
+      expect(woken.requesterAuth).toMatchObject({ method: "wait" });
+      expect(await standingRefusals(db, woken)).toEqual(refused);
+      await armedAgain(id);
+    }
+
+    await sendInput(db, world.asker, world.sessionId, "go ahead now");
+    const written = await lastTurn();
+    await db
+      .update(turns)
+      .set({ sentByPerson: true })
+      .where(eq(turns.id, written.id));
+    expect(await standingRefusals(db, await handedOver(30))).toBeUndefined();
   });
 
   test("two waits of one session wake one turn at a time", async () => {
