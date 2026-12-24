@@ -78,7 +78,7 @@ function service(options: {
   return { heads, reads };
 }
 
-describe("the instruction snapshot against its branch head (a1/S3)", () => {
+describe("the instruction snapshot against its branch head", () => {
   test("a branch past the snapshot's commit is newer; the same commit is not", async () => {
     const moved = service({
       head: async () => ({ kind: "head", commit: MOVED }),

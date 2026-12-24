@@ -425,7 +425,7 @@ describe("each open call is held by the word its own model opened under", () => 
   });
 });
 
-describe("a connection made billing: none is read as the operator's own word (T8)", () => {
+describe("a connection made billing: none is read as the operator's own word", () => {
   test("its priced model costs nothing as carried, until the operator sets it to per_token, whatever the session was accepted as", async () => {
     await made("lite-old", {
       endpoint: RELAY,

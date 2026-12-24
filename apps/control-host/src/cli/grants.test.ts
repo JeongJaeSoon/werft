@@ -26,7 +26,7 @@ import {
 const SESSION = "0B9F1C2E-6A4D-4E8B-9C3F-1D2E3F4A5B6C";
 
 const GRANTS_USAGE =
-  "Usage: bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>";
+  "Usage: bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>";
 
 type GrantsCase = CliCase<GrantsCommand>;
 
@@ -35,7 +35,6 @@ const pad = fc.constantFrom("", " ", "  ", "\t");
 
 const grantsCase: fc.Arbitrary<GrantsCase> = fc
   .record({
-    command: fc.constantFrom("revoke" as const, "restore" as const),
     session: uuidAnyCase,
     reason: fc
       .array(fc.constantFrom("leaked", "token", "reissued", "by", "#42"), {
@@ -46,16 +45,16 @@ const grantsCase: fc.Arbitrary<GrantsCase> = fc
     before: pad,
     after: pad,
   })
-  .chain(({ command, session, reason, before, after }) => {
+  .chain(({ session, reason, before, after }) => {
     const parts: CliParts = {
-      positionals: [command, session.typed],
+      positionals: ["restore", session.typed],
       options: [["reason", `${before}${reason}${after}`]],
     };
     return fc.oneof(
-      readAs<GrantsCommand>(parts, { command, sessionId: session.id, reason }),
+      readAs<GrantsCommand>(parts, { sessionId: session.id, reason }),
       fc.oneof(
         fc
-          .constantFrom("delete", "Revoke", "grant", "")
+          .constantFrom("delete", "Restore", "grant", "")
           .chain((word) =>
             refusedAs(
               "unknown command",
@@ -65,7 +64,7 @@ const grantsCase: fc.Arbitrary<GrantsCase> = fc
           ),
         refusedAs(
           "no session",
-          withPositionals(parts, [command]),
+          withPositionals(parts, ["restore"]),
           GRANTS_USAGE,
         ),
         fc
@@ -73,7 +72,7 @@ const grantsCase: fc.Arbitrary<GrantsCase> = fc
           .chain((word) =>
             refusedAs(
               "extra positional",
-              withPositionals(parts, [command, session.typed, word]),
+              withPositionals(parts, ["restore", session.typed, word]),
               GRANTS_USAGE,
             ),
           ),
@@ -89,7 +88,7 @@ const grantsCase: fc.Arbitrary<GrantsCase> = fc
         // An empty session is no argument at all; a blank one is no UUID.
         refusedAs(
           "empty session",
-          withPositionals(parts, [command, ""]),
+          withPositionals(parts, ["restore", ""]),
           GRANTS_USAGE,
         ),
         fc
@@ -97,7 +96,7 @@ const grantsCase: fc.Arbitrary<GrantsCase> = fc
           .chain((value) =>
             refusedAs(
               "session not a UUID",
-              withPositionals(parts, [command, value]),
+              withPositionals(parts, ["restore", value]),
               grantsRefusal("session_id must be a UUID"),
             ),
           ),
@@ -129,14 +128,14 @@ const GRANTS_EXAMPLES: [GrantsCase][] = [
   [
     {
       kind: "no --reason",
-      argv: ["revoke", SESSION],
+      argv: ["restore", SESSION],
       refused: grantsRefusal("--reason is required"),
     },
   ],
   [
     {
       kind: "blank --reason",
-      argv: ["revoke", SESSION, "--reason", "  "],
+      argv: ["restore", SESSION, "--reason", "  "],
       refused: grantsRefusal("--reason is required"),
     },
   ],
@@ -150,42 +149,42 @@ const GRANTS_EXAMPLES: [GrantsCase][] = [
   [
     {
       kind: "no session",
-      argv: ["revoke", "--reason", "x"],
+      argv: ["restore", "--reason", "x"],
       refused: GRANTS_USAGE,
     },
   ],
   [
     {
       kind: "extra positional",
-      argv: ["revoke", SESSION, "extra", "--reason", "x"],
+      argv: ["restore", SESSION, "extra", "--reason", "x"],
       refused: GRANTS_USAGE,
     },
   ],
   [
     {
       kind: "unknown option",
-      argv: ["revoke", SESSION, "--reason", "x", "--owner", "o"],
+      argv: ["restore", SESSION, "--reason", "x", "--owner", "o"],
       refused: "Unknown option '--owner'.",
     },
   ],
   [
     {
       kind: "session not a UUID",
-      argv: ["revoke", "not-a-uuid", "--reason", "x"],
+      argv: ["restore", "not-a-uuid", "--reason", "x"],
       refused: grantsRefusal("session_id must be a UUID"),
     },
   ],
   [
     {
       kind: "empty session",
-      argv: ["revoke", "", "--reason", "x"],
+      argv: ["restore", "", "--reason", "x"],
       refused: GRANTS_USAGE,
     },
   ],
   [
     {
       kind: "session not a UUID",
-      argv: ["revoke", "   ", "--reason", "x"],
+      argv: ["restore", "   ", "--reason", "x"],
       refused: grantsRefusal("session_id must be a UUID"),
     },
   ],
@@ -193,24 +192,7 @@ const GRANTS_EXAMPLES: [GrantsCase][] = [
 ];
 
 describe("grants CLI arguments", () => {
-  test("revoke and restore take one session UUID and a reason", () => {
-    expect(
-      parseGrantsCommand(["revoke", SESSION, "--reason", " leaked token "]),
-    ).toEqual({
-      command: "revoke",
-      sessionId: SESSION.toLowerCase(),
-      reason: "leaked token",
-    });
-    expect(
-      parseGrantsCommand(["restore", SESSION, "--reason=reissued"]),
-    ).toEqual({
-      command: "restore",
-      sessionId: SESSION.toLowerCase(),
-      reason: "reissued",
-    });
-  });
-
-  test("any argv of a revoke or restore reads as that command, and one wrong part in it is refused with the usage", () => {
+  test("any argv of a restore reads as that command, and one wrong part in it is refused with the usage", () => {
     assertProperty(
       fc.property(grantsCase, (testCase) =>
         expectCase(
@@ -232,10 +214,9 @@ describe("grants CLI arguments", () => {
     try {
       expect(await readdir(cwd)).toHaveLength(0);
       for (const [args, databaseUrl, message] of [
-        [["revoke", SESSION], unreachable, "--reason is required"],
-        [["revoke", "not-a-uuid", "--reason", "x"], unreachable, "session_id"],
-        [["delete", SESSION, "--reason", "x"], unreachable, "Usage"],
-        [["revoke", SESSION, "--reason", "x"], undefined, "DATABASE_URL"],
+        [["restore", SESSION], unreachable, "--reason is required"],
+        [["restore", "not-a-uuid", "--reason", "x"], unreachable, "session_id"],
+        [["restore", SESSION, "--reason", "x"], undefined, "DATABASE_URL"],
       ] as const) {
         const result = Bun.spawnSync(
           [
@@ -266,39 +247,19 @@ describe("grants CLI arguments", () => {
     } finally {
       await rm(cwd, { recursive: true, force: true });
     }
-    // Four cold spawns, each killed at 10 s: above that sum, not the 5 s default.
-  }, 45_000);
+    // Three cold spawns, each killed at 10 s: above that sum, not the 5 s default.
+  }, 35_000);
 });
 
 describe("grants CLI output", () => {
   test("only a command that did what it asked exits zero", () => {
     const id = SESSION.toLowerCase();
     expect(
-      describeGrantsResult(id, {
-        outcome: "revoked",
-        ownerId: "owner-a",
-        revokedAt: new Date("2026-01-01T00:00:00Z"),
-        receiptId: "r1",
-        receiptStatus: "accepted",
-        authRevision: 3,
-        executionId: "exec-1",
-        revokedCredentials: 1,
-      }),
-    ).toEqual({
-      ok: true,
-      line: `revoked ${id} owner=owner-a auth_revision=3 execution=exec-1 credentials_revoked=1 receipt=r1 receipt_status=accepted`,
-    });
-    expect(
-      describeGrantsResult(id, {
-        outcome: "already_revoked",
-        revokedAt: new Date("2026-09-24T00:00:00.000Z"),
-        reason: "leaked",
-      }).ok,
-    ).toBe(true);
+      describeGrantsResult(id, { outcome: "restored", ownerId: "owner-a" }),
+    ).toEqual({ ok: true, line: `restored ${id} owner=owner-a` });
+    expect(describeGrantsResult(id, { outcome: "not_revoked" }).ok).toBe(true);
     for (const result of [
       { outcome: "not_found" as const },
-      { outcome: "closed" as const },
-      { outcome: "unsupported" as const },
       { outcome: "execution_unconfirmed" as const, executionId: "exec-1" },
     ]) {
       expect(describeGrantsResult(id, result).ok).toBe(false);

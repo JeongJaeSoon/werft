@@ -33,34 +33,22 @@ describe("budget-unknown arguments", () => {
         "ex-1",
         "--call",
         "ex-2",
-        "--by",
-        "Admin@Example.com",
       ]),
     ).toEqual({
       command: "resolve",
       target: { kind: "calls", callIds: ["ex-1", "ex-2"] },
-      by: "admin@example.com",
       refund: false,
       reason: null,
       dryRun: false,
     });
     expect(() =>
-      parseBudgetUnknownCommand([
-        "resolve",
-        "--call",
-        "ex-1",
-        "--by",
-        "a@example.com",
-        "--refund",
-      ]),
+      parseBudgetUnknownCommand(["resolve", "--call", "ex-1", "--refund"]),
     ).toThrow("--refund needs --reason");
     expect(
       parseBudgetUnknownCommand([
         "resolve",
         "--account",
         ACCOUNT,
-        "--by",
-        "a@example.com",
         "--refund",
         "--reason",
         "  never billed ",
@@ -75,26 +63,16 @@ describe("budget-unknown arguments", () => {
   });
 
   test.each([
-    [["resolve", "--by", "a@example.com"]],
-    [["resolve", "--account", ACCOUNT, "--call", "x", "--by", "a@example.com"]],
-    [["resolve", "--call", "x"]],
-    [["resolve", "--call", "x", "--by", "not-an-address"]],
-    [["resolve", "--call", "x y", "--by", "a@example.com"]],
-    [["resolve", "--call", "x", "--limit", "3", "--by", "a@example.com"]],
-    [
-      [
-        "resolve",
-        "--account",
-        ACCOUNT,
-        "--limit",
-        "101",
-        "--by",
-        "a@example.com",
-      ],
-    ],
-    [["resolve", "--account", "nope", "--by", "a@example.com"]],
-    [["resolve", "--call", "x", "--by", "a@example.com", "--reason", " "]],
-    [["list", "--by", "a@example.com"]],
+    [["resolve"]],
+    [["resolve", "--account", ACCOUNT, "--call", "x"]],
+    // Named an admin nothing could check.
+    [["resolve", "--call", "x", "--by", "a@example.com"]],
+    [["resolve", "--call", "x y"]],
+    [["resolve", "--call", "x", "--limit", "3"]],
+    [["resolve", "--account", ACCOUNT, "--limit", "101"]],
+    [["resolve", "--account", "nope"]],
+    [["resolve", "--call", "x", "--reason", " "]],
+    [["list", "--call", "x"]],
     [["list", "--limit", "0"]],
     [["purge"]],
   ])("refuses %j", (argv) => {
@@ -104,12 +82,7 @@ describe("budget-unknown arguments", () => {
   test("more than a run's cap of --call is refused", () => {
     const calls = Array.from({ length: 101 }, (_, i) => ["--call", `c-${i}`]);
     expect(() =>
-      parseBudgetUnknownCommand([
-        "resolve",
-        ...calls.flat(),
-        "--by",
-        "a@example.com",
-      ]),
+      parseBudgetUnknownCommand(["resolve", ...calls.flat()]),
     ).toThrow("at most 100 --call a run");
   });
 
@@ -117,7 +90,7 @@ describe("budget-unknown arguments", () => {
     const err: string[] = [];
     let opened = false;
     const exit = await runBudgetUnknown(
-      ["resolve", "--call", "x", "--by", "a@example.com", "--refund"],
+      ["resolve", "--call", "x", "--refund"],
       {
         env: { DATABASE_URL: "postgres://unused" },
         out: () => {},

@@ -213,7 +213,7 @@ describe("the handling table (v2.4 5-6)", () => {
     );
   });
 
-  test("row 4 changed by decision 48: free buffers a reply outside the agent's threads, mention drops it", () => {
+  test("free buffers a reply outside the agent's threads, mention drops it", () => {
     const reply = { ...channel, work: "none", input: "reply" } as const;
     expect(
       tableHandling({ ...reply, listen: "free", lifecycleStop: null }),
