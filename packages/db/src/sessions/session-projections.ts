@@ -121,9 +121,13 @@ export const toldSession = (session: SQL) =>
 /** An outbox row as the statements that judge a send name it. */
 export type OutboxRowName = "c" | "st" | '"slack_outbox"';
 
-/** FROM and WHERE of row `row`'s session, `ts`, while it is a `toldSession`. */
+/**
+ * FROM and WHERE of row `row`'s session, `ts`, while it was told of a channel
+ * other than the one the row goes to: who reads there read what was said there.
+ */
 export const fromToldSession = (row: OutboxRowName) =>
-  sql`FROM sessions ts WHERE ts.id = ${sql.raw(row)}.session_id AND ${toldSession(sql.raw("ts"))}`;
+  sql`FROM sessions ts WHERE ts.id = ${sql.raw(row)}.session_id AND ts.closed_to_guests
+    AND (ts.told_channel_ids <@ ARRAY[${sql.raw(row)}.channel_id]) IS NOT TRUE`;
 
 /** `privateSession` of one session; under its row's lock no share changes. */
 export async function sessionIsPrivate(

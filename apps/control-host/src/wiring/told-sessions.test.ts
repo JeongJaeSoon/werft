@@ -621,8 +621,9 @@ describe("a session told of no other channel", () => {
   test("says every line whoever reads there, and Slack is asked nothing for it", async () => {
     slack.shared = true;
     slack.in[HERE] = ["U0PERSON", "U0GUEST"];
-    // Told of none, and one started with its person's own words alone.
-    for (const told of [undefined, []]) {
+    // Told of none, one started with its person's own words alone, and one that
+    // was read the channel it speaks in and no other.
+    for (const told of [undefined, [], [HERE]]) {
       await clear();
       const at = await work(told);
       await everyLine(at);
