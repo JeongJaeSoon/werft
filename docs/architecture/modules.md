@@ -18,7 +18,11 @@
 
 Kiel은 Wache를 import하지 않습니다. Wache는 Kiel을 쓸 수 있습니다. Kiel과 Wache가 같이 써야 하는 것은 Kiel이나 그 아래 공용 폴더에 둡니다.
 
-`tests/architecture.test.ts`의 L1 시험은 `contracts`, `platform`, `db`, route 층(`apps/control-host/src/api/routes`)의 도메인 폴더와 `apps/worker`에서 이 방향을 검사합니다. 도메인의 층은 아래 도메인 폴더 표의 모듈 칸으로 정하고, `apps/worker`는 패키지 전체를 Kiel로 봅니다. 곁 모듈, 걸침, 공용 폴더, 도메인 폴더 밖의 파일과 시험 파일은 보지 않고, `apps/worker`가 아닌 Kiel 패키지도 검사하지 않습니다. 이 범위 안에 남은 Kiel → Wache import는 `tests/architecture.baseline.ts`의 `kielToWacheImports`에 있으며, 이 목록은 줄기만 합니다.
+곁 모듈(`agents`, `access-control`, `extensions`, `memory`)은 Kiel과 Wache를 import하지 않습니다. 타입과 `ports/`도 검사합니다. 곁 모듈이 위층의 기능을 써야 한다면 자기 `ports/`에 필요한 인터페이스를 선언하고 위층에서 구현을 연결합니다.
+
+`tests/architecture.test.ts`의 L1 시험은 `contracts`, `platform`, `db`, route 층(`apps/control-host/src/api/routes`)의 도메인 폴더를 아래 표의 모듈 칸에 따라 검사합니다. `apps/worker`는 패키지 전체를 Kiel로 봅니다. 걸침, 공용 폴더, 도메인 폴더 밖의 파일, 시험 파일과 그 밖의 Kiel 패키지는 제외합니다.
+
+패키지 진입점을 거쳐도 가져온 이름을 선언한 파일까지 확인합니다. `tests/architecture.baseline.ts`에는 남아 있는 파일 쌍을 Kiel → Wache(`kielToWacheImports`)와 곁 모듈 → Kiel·Wache(`sideToLayerImports`)로 나눠 기록합니다. 두 목록은 줄기만 합니다.
 
 ## 곁 모듈
 

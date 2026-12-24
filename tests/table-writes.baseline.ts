@@ -72,15 +72,9 @@ export const tableWritesBaseline = {
     "packages/db/src/surface/slack-apps.ts -> receipts": 1,
 
     // Slack and the conversation it carries: a post or a purge writes both.
-    "packages/db/src/conversations/conversation-inputs.ts -> slack_outbox": 1,
-    "packages/db/src/conversations/turn-sources.ts -> slack_outbox": 1,
     "packages/db/src/surface/channel-introduction-turns.ts -> conversation_topics": 1,
     "packages/db/src/surface/channel-introduction-turns.ts -> conversation_turns": 1,
     "packages/db/src/surface/slack-thread-conversation.ts -> conversation_topics": 1,
-    "packages/db/src/surface/slack-uninstall-purge.ts -> conversation_engagements": 1,
-    "packages/db/src/surface/slack-uninstall-purge.ts -> conversation_turn_queue": 1,
-    "packages/db/src/surface/slack-uninstall-purge.ts -> storage_usage": 1,
-    "packages/db/src/surface/slack-uninstall-purge.ts -> turns": 1,
 
     // Files at the root of packages/db/src, which own no table.
     "packages/db/src/control-shared.ts -> receipts": 1,
