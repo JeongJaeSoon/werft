@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   cpSync,
@@ -15,6 +15,9 @@ import { dirname, join } from "node:path";
 import { pushedFiles } from "../scripts/git-hooks/pre-push.ts";
 
 const root = join(import.meta.dir, "..");
+// Each test starts dozens of git processes, slow on a busy machine.
+setDefaultTimeout(30_000);
+
 const temporary: string[] = [];
 afterAll(() => {
   for (const dir of temporary) rmSync(dir, { recursive: true, force: true });
@@ -291,7 +294,7 @@ describe("the pre-push hook", () => {
     });
     expect(push().exitCode).toBe(0);
     expect(git("ls-remote", "origin", "topic")).toHaveLength(1);
-  }, 30_000);
+  });
 
   test("hooks.beforeHeavyChecks runs once before the checks and can stop them", () => {
     const { dir, git, commit, push } = workspace();
@@ -314,7 +317,7 @@ describe("the pre-push hook", () => {
     expect(stopped.exitCode).toBe(1);
     expect(stopped.output).toContain("not pushed, that command failed");
     expect(ran()).toBe("wait\ncheck\n");
-  }, 30_000);
+  });
 
   test("a test that uses git does not reach this repository", () => {
     const { git, commit } = workspace();
@@ -338,5 +341,5 @@ test("a", () => expect(Object.keys(process.env).filter((name) => /^GIT_(DIR|WORK
       0,
       expect.stringContaining("new branch"),
     ]);
-  }, 30_000);
+  });
 });

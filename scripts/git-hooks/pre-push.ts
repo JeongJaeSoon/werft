@@ -70,6 +70,10 @@ async function main() {
   }
   for (const ref of pushed.unchecked)
     console.log(`pre-push: ${ref} is not checked out here, check it in CI`);
+  if (pushed.files.length === 0) {
+    console.log("pre-push: nothing to check");
+    return 0;
+  }
 
   const checks: string[] = [];
   for (const mode of ["typecheck", "test"] as const) {
