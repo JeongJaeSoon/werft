@@ -17,7 +17,8 @@
 //   browser.mjs <run> slowshot <path> <name> [ms]  2.5 s latency, capture mid-load (loading state)
 //   browser.mjs <run> click <text|css> | type <css|@N> <text> | select <css|@N> <value>
 //   browser.mjs <run> type-state <css|@N> <NAME>  a value of the run's state (an overlay's secret), typed, never printed
-//   browser.mjs <run> press <text|css> [Key]      focus it, then a real key (Enter): click leaves focus where it was
+//   browser.mjs <run> type-password <css|@N> <who>  <who>'s password, for a form that asks for it again, never printed
+//   browser.mjs <run> press <text|css> [Key]     focus it, then a real key (Enter): click leaves focus where it was
 //   browser.mjs <run> key <Key> [count] | eval <expr>   @N: the Nth field in <main>, from 0
 //   browser.mjs <run> measure <name>              evidence/layout/<name>.json for layout-report.mjs
 //   browser.mjs <run> slack-consent [team] [nameless]  in-page Slack link start, mock consent, open the callback
@@ -770,6 +771,12 @@ switch (cmd) {
     await fill(args[0], state[args[1]]);
     console.log("typed", args[1], "into", args[0]);
     break;
+  case "type-password": {
+    const c = JSON.parse(readFileSync(userFile(args[1]), "utf8"));
+    await fill(args[0], c.password);
+    console.log(`typed ${args[1]}'s password into`, args[0]);
+    break;
+  }
   case "select": {
     // React tracks a select's value itself; set it the way a user change does.
     const r = await evaluate(`(() => { const el = ${field(args[0])};
