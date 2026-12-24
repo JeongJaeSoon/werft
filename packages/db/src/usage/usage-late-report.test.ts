@@ -71,7 +71,6 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
   let workspaceId: string;
   let userId: string;
   let agent: { agentId: string; conversationId: ConversationId };
-  const ADMIN = "usage-admin@example.com";
 
   beforeEach(async () => {
     client = await migratedPGlite();
@@ -88,8 +87,8 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
     );
     userId = randomUUID();
     await client.query(
-      "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'Admin')",
-      [userId, ADMIN],
+      "INSERT INTO users (id, email, display_name) VALUES ($1, 'usage-admin@example.com', 'Admin')",
+      [userId],
     );
     await client.query(
       "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
@@ -183,18 +182,14 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
       [call.callId],
     );
     await store().markUnknown({ limit: 1_000, dryRun: false });
-    const result = await resolveUnknownBudget(db, {
+    const lines = await resolveUnknownBudget(db, {
       callIds: [call.callId],
-      by: ADMIN,
       resolution,
       reason: resolution === "refunded" ? "provider refunded it" : null,
       dryRun: false,
       runId: randomUUID(),
     });
-    expect(result).toMatchObject({
-      outcome: "resolved",
-      lines: [{ outcome: "resolved" }],
-    });
+    expect(lines).toMatchObject([{ outcome: "resolved" }]);
     return call;
   }
 

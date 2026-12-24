@@ -215,7 +215,6 @@ export const SESSION_SKELETON = {
   mcp_start: NULLED,
   workspace_mcp_start: NULLED,
   engine_settings_start: NULLED,
-  env_start: NULLED,
   extensions: NULLED,
   legacy_runtime_configs: NULLED,
   release_unapplied_id: NULLED,

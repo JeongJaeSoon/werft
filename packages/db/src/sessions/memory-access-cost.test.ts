@@ -18,12 +18,14 @@ import { teamPerson } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import {
   askedInsideAgent,
+  attemptAskedInside,
+  attemptTurnsOf,
   turnAskedFromOutside,
 } from "./attempt-requesters.ts";
 import { memoryAccessOfNext, memoryAccessSince } from "./memory-turns.ts";
 
 // The planner's estimate of every statement that judges a turn's memory
-// access, against the cost PostgreSQL starts compiling a statement at: past
+// access or an MCP call's account, against the cost PostgreSQL starts compiling a statement at: past
 // it, each of these reads takes about a second on any data.
 
 const JIT_ABOVE_COST = 100_000;
@@ -160,6 +162,37 @@ async function costliest(read: () => Promise<unknown>) {
   return most;
 }
 
+/**
+ * What an MCP call reads to choose its account: on the long turn, on it as one
+ * the agent went on with by itself, which counts every turn before, and before
+ * the attempt's first turn.
+ */
+async function accountReads() {
+  const { workspaceId, agentId, sessionId } = world;
+  const [long] = await db
+    .select({ attemptId: schema.turns.attemptId })
+    .from(schema.turns)
+    .where(
+      and(
+        eq(schema.turns.sessionId, sessionId),
+        eq(schema.turns.sequence, LONG),
+      ),
+    );
+  const ran = await attemptTurnsOf(db, {
+    sessionId,
+    attemptId: long?.attemptId ?? "",
+  });
+  expect(ran.own).toHaveLength(1);
+  const byItself = {
+    ...ran,
+    own: ran.own.map((turn) => ({ ...turn, requesterKind: "agent" })),
+  };
+  return [ran, byItself, { own: [], counted: [] }].map(
+    (turns) => () =>
+      attemptAskedInside(db, { workspaceId, agentId }, sessionId, turns),
+  );
+}
+
 test("everyone the turns take words from counts, however many they are", async () => {
   const { workspaceId, agentId, sessionId } = world;
   const inside = (...asked: Parameters<typeof askedInsideAgent>[2][number][]) =>
@@ -263,6 +296,7 @@ describe("with who wrote each post kept", () => {
       const sources = conversationSources;
       expect(await authorsToAsk(db, workspaceId, sources)).toHaveLength(SET);
       for (const read of [
+        ...(await accountReads()),
         () => turnAskedFromOutside(db, long),
         () => memoryAccessSince(db, sessionId, LONG, readers),
         () => memoryAccessOfNext(db, sessionId, readers),
@@ -297,6 +331,7 @@ for (const analyzed of [false, true]) {
       "read_write",
     );
     for (const read of [
+      ...(await accountReads()),
       () => memoryAccessSince(db, sessionId, 1, readers),
       () => memoryAccessSince(db, sessionId, EARLIER, readers),
       () => memoryAccessSince(db, sessionId, LONG, readers),

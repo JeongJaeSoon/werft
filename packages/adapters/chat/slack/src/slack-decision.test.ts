@@ -253,6 +253,8 @@ function bind(channelId: string | null, binding: Binding) {
     ceiling: everything,
     home: false,
     memoryWritePolicy: "deny",
+    agentAccount: false,
+    agentAccountGuestPausedAt: null,
     status: "ready",
     approvedAt: null,
     membership: null,
@@ -350,7 +352,7 @@ describe("an input of now is judged by its own event", () => {
   }
 });
 
-describe("design 3.2, a mention and its approval", () => {
+describe("a mention and its approval", () => {
   test("a linked member asks, an admin approves, and an unlinked one is told to link", async () => {
     link("U0B", 1);
     link("U0C", 2, "admin");
@@ -859,7 +861,7 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
   });
 });
 
-describe("a channel whose ceiling is a summary (D13)", () => {
+describe("a channel whose ceiling is a summary", () => {
   const summary: SurfaceCeiling = { ...everything, disclosure: "summary" };
 
   test("a read is redacted to a summary, and there is nothing to tell", async () => {

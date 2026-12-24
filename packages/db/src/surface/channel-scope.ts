@@ -46,17 +46,13 @@ const lower = (value: string) => value.toLowerCase();
 /**
  * The channels a scope pass looks at: those with linked sessions, and those
  * an agent only has a conversation of, revoked and closed links and bindings
- * included, narrowed to one workspace or agent. One Slack deleted is not
- * among them: it stays the kind it was. The one the daily check saw longest
- * ago comes first, one it never saw before any.
+ * included. One Slack deleted is not among them: it stays the kind it was.
+ * The one the daily check saw longest ago comes first, one it never saw
+ * before any.
  */
 export async function channelSessionPlaces(
   db: Database,
-  filter: { workspaceId?: string; agentId?: string } = {},
 ): Promise<ChannelSessionPlace[]> {
-  for (const id of [filter.workspaceId, filter.agentId]) {
-    if (id !== undefined && !UUID.test(id)) return [];
-  }
   const rows = rowsOf<{
     workspace_id: string;
     agent_id: string;
@@ -97,8 +93,6 @@ export async function channelSessionPlaces(
           SELECT 1 FROM conversations d
           WHERE d.workspace_id = p.workspace_id AND d.team_id = p.team_id
             AND d.channel_id = p.channel_id AND d.channel_state = 'deleted')
-        ${filter.workspaceId === undefined ? sql`` : sql`AND p.workspace_id = ${lower(filter.workspaceId)}::uuid`}
-        ${filter.agentId === undefined ? sql`` : sql`AND p.agent_id = ${lower(filter.agentId)}::uuid`}
       ORDER BY k.checked_at NULLS FIRST,
         p.workspace_id, p.agent_id, p.channel_id, p.installation_id`),
   );
@@ -297,23 +291,6 @@ export function planChannelScope(
   return plan;
 }
 
-/** The plan for a place, read without writing anything. */
-export async function readChannelScopePlan(
-  db: Database,
-  place: ChannelSessionPlace,
-  kind: ChannelKindNow,
-): Promise<{ rows: ChannelSessionRow[]; plan: ChannelScopePlan }> {
-  const rows = await channelSessions(db, place);
-  const usable = usableChannel(place);
-  const conversationId = usable
-    ? await channelConversationIdOf(db, conversationKey(place))
-    : null;
-  return {
-    rows,
-    plan: planChannelScope(rows, kind, { usable, conversationId }),
-  };
-}
-
 /** Holds the place's agent, once its sessions are held. */
 export async function lockPlaceAgent(
   tx: Database,
@@ -357,7 +334,7 @@ export async function moveRevokedBindings(
  * after it is left for the next run (`share_changed`), so no session is
  * locked after what the caller took next. Given a `change`, each session
  * written gets its `share_session` receipt here, so a failed receipt rolls
- * the move back with it; `losing` is its people_losing, read by the caller.
+ * the move back with it.
  */
 export async function moveChannelSessionScope(
   tx: Database,
@@ -365,7 +342,6 @@ export async function moveChannelSessionScope(
   kind: ChannelKindNow,
   locked?: ReadonlySet<string>,
   change?: ChannelScopeChange,
-  losing: ReadonlyMap<string, number> | null = null,
 ): Promise<ChannelScopePlan> {
   const held = locked ?? (await lockChannelSessions(tx, place));
   const linked = await channelSessions(tx, place);
@@ -403,8 +379,7 @@ export async function moveChannelSessionScope(
       move,
       {
         parentConversationId: conversationId,
-        // Ids, scopes and a count only. `by` names who did it, as no person
-        // asked.
+        // Ids and scopes only. `by` names who did it, as no person asked.
         receipt:
           change === undefined
             ? null
@@ -413,13 +388,8 @@ export async function moveChannelSessionScope(
                 previous_scope: move.from,
                 reason: change.reason,
                 no_install: change.noInstall(),
-                // Null where it is not counted; a counted widening loses no one.
-                people_losing:
-                  change.peopleLosing === null
-                    ? null
-                    : move.to === "private_channel"
-                      ? (losing?.get(row.sessionId) ?? null)
-                      : 0,
+                // Members are not read: who loses the sessions is not counted.
+                people_losing: null,
                 ...change.ref,
                 by: change.by,
               }),

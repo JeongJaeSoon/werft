@@ -91,7 +91,14 @@ export async function sendInput(
 const firstInput = async (
   db: Database,
   principal: AcceptSessionInput["principal"],
-) => queuedSession(db, { principal, agentReleaseId: await fixtureRelease(db) });
+) =>
+  queuedSession(db, {
+    principal,
+    agentReleaseId: await fixtureRelease(
+      db,
+      principal.actor?.workspaceId ?? undefined,
+    ),
+  });
 
 /**
  * A launch of the session claimed through `gateway`, and its worker, which

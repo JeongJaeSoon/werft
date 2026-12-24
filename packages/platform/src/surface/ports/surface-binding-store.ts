@@ -71,28 +71,15 @@ export type ChannelKindChanged = ChannelScopePlan & {
  * receipt carries the same `ref`.
  */
 export type ChannelScopeChange = {
-  /** The operator's or the scheduled check's run (`run_id`), or the Slack event (`event_id`). */
+  /** The scheduled check's run (`run_id`), or the Slack event (`event_id`). */
   ref: { run_id: string } | { event_id: string };
   reason:
-    | "operator_private_channel_migration"
     | "slack_channel_converted"
     | "slack_message_channel_kind"
     | "daily_channel_kind_check";
-  by: "operator_cli" | "slack_event" | "scheduled_check";
+  by: "slack_event" | "scheduled_check";
   /** Read after `kindNow`: the kind did not come from Slack (no install or no bot token). */
   noInstall(): boolean;
-  /**
-   * How many people stop seeing each of the channel's sessions if narrowed,
-   * read in the move's transaction (`tx`, the store's database handle) after
-   * the sessions are locked and before the binding or a share is written.
-   * Null when it is not checked; the receipts then say null.
-   */
-  peopleLosing:
-    | ((
-        tx: unknown,
-        sessionIds: readonly string[],
-      ) => Promise<ReadonlyMap<string, number> | null>)
-    | null;
 };
 
 export type SurfaceBindingRecord = {
@@ -111,6 +98,17 @@ export type SurfaceBindingRecord = {
   ceiling: SurfaceCeiling;
   home: boolean;
   memoryWritePolicy: MemoryWritePolicy;
+  /**
+   * Whether the channel's MCP calls may use the agent's own account: as an
+   * admin set the channel, or as the agent's "every public channel" says of a
+   * public channel no one set. Never where another organization shares it.
+   */
+  agentAccount: boolean;
+  /**
+   * When a guest in the channel paused `agentAccount`; null while not. Only
+   * an admin's turn-on ends it.
+   */
+  agentAccountGuestPausedAt: Date | null;
   status: SurfaceBindingStatus;
   approvedAt: Date | null;
   /** Null until Slack was asked; always null on the DM binding. */
@@ -188,6 +186,9 @@ export type SetSurfaceBindingResult =
   | { outcome: "pending_home" }
   // Turning an emergency-stopped channel on again names no reason.
   | { outcome: "reason_required" }
+  // The agent's account asked for where Slack last said another organization
+  // shares the channel.
+  | { outcome: "external_shared" }
   | { outcome: "actor_inactive" }
   | { outcome: "outranked" };
 
@@ -241,6 +242,12 @@ export interface SurfaceBindingStore {
     m1JudgmentsPerHour?: number;
     /** Absent keeps the channel's; null, or a new channel, picks none. */
     reportMode?: ReportModeChoice | null;
+    /**
+     * Absent keeps the channel's; a new channel follows the agent's "every
+     * public channel". True is refused on a channel seen shared with another
+     * organization.
+     */
+    agentAccount?: boolean;
     home: boolean;
     ceiling: SurfaceCeiling;
     /**

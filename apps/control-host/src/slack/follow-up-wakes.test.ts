@@ -11,7 +11,7 @@ import type {
   FollowUpWake,
   FollowUpWakeInput,
 } from "@werft-ai/platform";
-import { OPERATOR_TURN_TAKE_MS } from "../api/conversation-runtime.ts";
+import { TURN_TAKE_MS } from "../api/conversation-runtime.ts";
 import {
   TEST_CONNECTION_ID,
   TEST_MODEL,
@@ -182,7 +182,7 @@ describe("how the Slack role's pass wakes a due follow-up", () => {
       attempt: 1,
       priorityClass: "scheduled",
       requester: { kind: "agent", id: due.followUp.agentId },
-      takeBy: new Date(NOW.getTime() + OPERATOR_TURN_TAKE_MS),
+      takeBy: new Date(NOW.getTime() + TURN_TAKE_MS),
       now: NOW,
       leaseBy: new Date(due.followUp.dueAt + SCHEDULED_TURN_GRACE_MS),
     });

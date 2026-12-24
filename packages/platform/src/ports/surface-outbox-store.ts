@@ -9,7 +9,6 @@ import type {
   ConversationTurnId,
   PendingQuestion,
   PermissionClassifier,
-  RoutineSchedule,
   SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
@@ -24,7 +23,8 @@ import type {
   PendingRequestDisplay,
   ToolSummaryContext,
 } from "../sessions/ports/pending-requests.ts";
-import type { SurfaceToldPlace } from "./surface-told-place.ts";
+import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
+import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
 
 /**
  * `reply`: a turn's answer in its thread. `failure_notice`: a server line in
@@ -98,7 +98,8 @@ import type { SurfaceToldPlace } from "./surface-told-place.ts";
  * `channel_scope_notice`: the one line telling a channel that turned public
  * that who sees its sessions widened, with no session, at the top of the
  * channel (`threadTs` ""), keyed once per agent, channel and the event or
- * operator run that widened them.
+ * operator run that widened them; and the one telling a channel that a guest
+ * paused its agent account, keyed once per pause.
  * `listen_change`: Werft's own line, in the thread of a proposal, telling that
  * a person set its channel to "only when mentioned", with no session
  * (`body.binding_id` names the binding its [Undo] changes back). Keyed once
@@ -108,7 +109,8 @@ import type { SurfaceToldPlace } from "./surface-told-place.ts";
  * with a link to the session it is about (`body.session_id`; the row has no
  * `sessionId`, see there). No request waits behind it, so it goes while that
  * person is still the agent's admin and nothing more. Keyed once per agent,
- * person and run of lowered launches (`isolationLoweredDmKey`).
+ * person and run of lowered launches (`isolationLoweredDmKey`), or once per
+ * person and guest pause of a channel's agent account.
  * `look_around_post`: the one post at the top of a look-around routine's
  * channel (`threadTs` "") listing what its run proposed, when it proposed
  * more than one, with no session; keyed once per run. Each proposal's card
@@ -310,32 +312,6 @@ export type SurfaceOutboxStatus =
   | "voided_by_delete";
 
 /**
- * A routine draft's card as its row keeps it. `thread_ts`: the thread its
- * runs go on in, else null for a new notice each run; `next_run_at`, and
- * the agent's routines on and runs within a day with this one, are as the
- * server counted them when the card was written; `sources`, the places a
- * look-around watches by the names it had then, are absent for a task.
- */
-export type SurfaceRoutineProposalCard = {
-  id: string;
-  name: string;
-  instructions: string;
-  schedule: RoutineSchedule;
-  time_zone: string;
-  next_run_at: string;
-  thread_ts: string | null;
-  on_count: number;
-  runs_within_day: number;
-  run_token_max: number | null;
-  sources?:
-    | (
-        | { kind: "code" | "issues" | "ci" | "connector"; name: string }
-        | { kind: "past_tasks" }
-      )[]
-    | undefined;
-};
-
-/**
  * What goes out, before Slack controls are escaped. `mention_user_ids`: the
  * only Slack users the text may notify (a reply's requester). `sender`: the
  * name an instruction is shown under, and the Slack account whose profile
@@ -442,6 +418,11 @@ export type SurfaceOutboxBody = {
    * its [Block] names and its link opens.
    */
   docker_agent_id?: string;
+  /**
+   * On an `agent_admin_dm` about a channel's agent account: the agent whose
+   * channel settings its link opens.
+   */
+  channels_agent_id?: string;
   /**
    * On the `routine_notice` line of a look-around routine that paused itself
    * for runs ignored in a row: the routine its [Turn back on] names.

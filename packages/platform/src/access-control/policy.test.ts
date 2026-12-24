@@ -186,8 +186,19 @@ function without(scope: SessionScope): SessionScope[] {
 
 describe("service entry points without HTTP", () => {
   test("createSession refuses a key from before workspaces, which names no agent, before any store", async () => {
+    const legacy = callerFor(
+      {
+        kind: "api_key",
+        id: KEY,
+        owner_id: WORKSPACE_A,
+        workspace_id: null,
+        scopes: [...SESSION_SCOPE_VALUES],
+      },
+      { kind: "api" },
+      "r",
+    );
     const error = await services(policy)
-      .sessions.createSession(testCaller("owner-a"), {
+      .sessions.createSession(legacy, {
         idempotencyKey: "k",
         body: { agent_release_id: "rel-1", message: "hi" },
       })
@@ -200,7 +211,7 @@ describe("service entry points without HTTP", () => {
     test(`${name} is FORBIDDEN without ${scope}`, async () => {
       const error = await call(
         services(policy),
-        testCaller("owner-a", without(scope)),
+        testCaller(WORKSPACE_A, without(scope)),
       ).catch((e) => e);
       expect(error).toBeInstanceOf(SessionServiceError);
       expect(error).toMatchObject({
@@ -211,8 +222,8 @@ describe("service entry points without HTTP", () => {
 
     test(`${name} is NOT_FOUND for a caller holding another owner's partition`, async () => {
       const error = await call(services(policy), {
-        ...testCaller("owner-a"),
-        ownerId: "owner-b",
+        ...testCaller(WORKSPACE_A),
+        ownerId: WORKSPACE_B,
       }).catch((e) => e);
       expect(error).toMatchObject({ code: "NOT_FOUND" });
     });
@@ -225,7 +236,7 @@ describe("service entry points without HTTP", () => {
           },
         },
       });
-      const error = await call(services(broken), testCaller("owner-a")).catch(
+      const error = await call(services(broken), testCaller(WORKSPACE_A)).catch(
         (e) => e,
       );
       expect(error).toMatchObject({ code: "FORBIDDEN" });
@@ -247,7 +258,7 @@ describe("service entry points without HTTP", () => {
     for (const [, , call] of entryPoints) {
       const error = await call(
         services(undecided),
-        testCaller("owner-a"),
+        testCaller(WORKSPACE_A),
       ).catch((e) => e);
       expect(error).toBeInstanceOf(AuthorizationUndecidedError);
       expect(error).toMatchObject({
@@ -265,7 +276,7 @@ describe("service entry points without HTTP", () => {
     for (const [, , call] of entryPoints) {
       const error = await call(
         services(rejecting),
-        testCaller("owner-a"),
+        testCaller(WORKSPACE_A),
       ).catch((e) => e);
       expect(error).toMatchObject({ code: "FORBIDDEN" });
     }
@@ -279,7 +290,7 @@ describe("service entry points without HTTP", () => {
         return policy.authorize({ ...request, action: "workspace.manage" });
       },
     };
-    const actor = testCaller("owner-a");
+    const actor = testCaller(WORKSPACE_A);
     for (const [, , call] of entryPoints) {
       await call(services(recording), actor).catch(() => {});
     }
@@ -291,7 +302,7 @@ describe("service entry points without HTTP", () => {
       expect(request.request_id).toBe(actor.requestId);
       expect(request.resource).toMatchObject({
         kind: "session",
-        owner_scope: "owner-a",
+        owner_scope: WORKSPACE_A,
       });
     }
     expect(asked.filter((request) => request.resource.id === null).length).toBe(
@@ -1746,7 +1757,7 @@ describe("callers that turned a failed check into less, when the store cannot be
       store: { listOpen: async () => [] } as never,
     });
     const error = await pending
-      .listPendingRequests(testCaller("owner-a"), id)
+      .listPendingRequests(testCaller(WORKSPACE_A), id)
       .catch((e) => e);
     expect(error).toBeInstanceOf(AuthorizationUndecidedError);
   });

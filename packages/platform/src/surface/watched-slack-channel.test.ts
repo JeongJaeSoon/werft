@@ -74,6 +74,7 @@ async function watch(slack: Slack) {
       sharingOf: async () =>
         slack.sharing === undefined ? "internal" : slack.sharing,
     },
+    guests: { guestsIn: async () => "absent" },
     join: async () => {
       did.push("join");
       return slack.join === undefined ? JOINED : slack.join;

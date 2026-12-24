@@ -95,7 +95,7 @@ export const m1JudgmentsPerHourSchema = z
 export const CONVERSATION_ROLLOUT_VALUES = ["off", "shadow", "on"] as const;
 export const conversationRolloutSchema = z.enum(CONVERSATION_ROLLOUT_VALUES);
 /**
- * What the console and the operator command may set. `on` is taken from
+ * What the console may set. `on` is taken from
  * `shadow` alone (`rollout_on_requires_shadow`).
  */
 export const SETTABLE_CONVERSATION_ROLLOUT_VALUES = [
@@ -255,6 +255,19 @@ export const surfaceBindingSchema = z
     /** The agent's home channel; an agent has one at most, never a DM. */
     home: z.boolean(),
     memory_write_policy: memoryWritePolicySchema,
+    /**
+     * Whether the channel's MCP calls may use the agent's own account: as an
+     * admin of the agent set the channel, or, on a public channel no one set,
+     * as the agent's `agent_account_public_channels` says. Always false while
+     * another organization shares the channel. Absent from an older server.
+     */
+    agent_account: z.boolean().optional(),
+    /**
+     * When a guest in the channel paused the agent's account; null while not.
+     * Guests leaving do not end it; turning `agent_account` on again does.
+     * Absent from an older server.
+     */
+    agent_account_guest_paused_at: timestampSchema.nullable().optional(),
     status: surfaceBindingStatusSchema,
     /**
      * When one of the agent's admins last approved the channel; null for a binding

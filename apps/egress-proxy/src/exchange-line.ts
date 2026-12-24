@@ -55,7 +55,6 @@ type Waiter = {
   settle: (release: (() => void) | null) => void;
 };
 
-/** Whether `one` stands behind `other`. */
 export function behind(one: Place, other: Place): boolean {
   const back = (place: Place) => (place.grade === "second" ? 1 : 0);
   return back(one) === back(other)

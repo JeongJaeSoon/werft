@@ -52,7 +52,6 @@ import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
-import { closeSessionAsOperator as closeSessionAsOperatorWith } from "./sessions/operator-close.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore as createWorkerPendingStoreWith } from "./sessions/pending-control.ts";
 import { createPostgresPendingRequests as createPendingRequestsWith } from "./sessions/pending-requests.ts";
@@ -112,7 +111,6 @@ export * from "./access-control/api-keys.ts";
 export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";
 export * from "./access-control/authz-decisions.ts";
-export { countUserVariables } from "./access-control/env-variables.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
 export * from "./access-control/identity-store.ts";
@@ -135,6 +133,7 @@ export * from "./action/push-follow-ups.ts";
 export * from "./action/push-intents.ts";
 export { branchPushesOf } from "./action/push-request-reads.ts";
 export * from "./action/push-requests.ts";
+export { agentDeleted } from "./agents/agent-deletion.ts";
 export * from "./agents/agents.ts";
 export * from "./agents/release-mcp.ts";
 export * from "./agents/repository-configs.ts";
@@ -309,7 +308,6 @@ export {
 export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
 export { createPostgresEgressForwardBinding } from "./sessions/egress-token-address.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
-export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/execution-seats.ts";
 export { createPostgresEgressForwardMark } from "./sessions/forward-allowed-turn.ts";
@@ -322,11 +320,6 @@ export { createPostgresLaunchRecordRead } from "./sessions/launch-record-reads.t
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/mcp-egress.ts";
 export * from "./sessions/neutral-fields.ts";
-export type { OperatorCloseResult } from "./sessions/operator-close.ts";
-export const closeSessionAsOperator = (
-  db: Database,
-  input: Parameters<typeof closeSessionAsOperatorWith>[1],
-) => closeSessionAsOperatorWith(db, input, slackOutsideStopNotices);
 export {
   type PackageHoldOutcome,
   type PackageHoldReport,
@@ -775,7 +768,6 @@ export const settleDeadUnknownBudget = (
 
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
-export { agentsWithoutBudget } from "./agents/agents-without-budget.ts";
 export * from "./agents/channel-search.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./agents/public-web-read.ts";
@@ -820,7 +812,7 @@ export * from "./surface/channel-introductions.ts";
 export * from "./surface/channel-scope.ts";
 export * from "./surface/conversation-proposals.ts";
 export * from "./surface/conversation-reactions.ts";
-export * from "./surface/conversation-records.ts";
+export { finishEarlierRecordDeletes } from "./surface/conversation-records.ts";
 export * from "./surface/conversation-replies.ts";
 export * from "./surface/conversation-rollout.ts";
 export * from "./surface/conversation-routes.ts";
@@ -857,6 +849,7 @@ export * from "./surface/slack-thread-conversation.ts";
 export * from "./surface/slack-uninstall-purge.ts";
 export * from "./surface/surface-binding-listen.ts";
 export * from "./surface/surface-bindings.ts";
+export * from "./surface/surface-guest-pause.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";
 export * from "./surface/unjoined-bindings.ts";

@@ -464,6 +464,51 @@ export type DisconnectWorkspaceMcpServerResponse = z.infer<
   typeof disconnectWorkspaceMcpServerResponseSchema
 >;
 
+/**
+ * A workspace server that takes people's own connections, with the caller's
+ * connection to it: never another person's, nor the workspace's.
+ */
+export const personalMcpConnectionSchema = z
+  .object({
+    server_id: workspaceMcpServerIdSchema,
+    name: mcpServerIdSchema,
+    /** The kinds of sign-in the server takes; the person picks one. */
+    accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema),
+    connection: z
+      .object({
+        state: workspaceMcpConnectionStateSchema,
+        /** How the caller's connection signs in; null when there is none. */
+        auth_kind: workspaceMcpServerAuthKindSchema.nullable(),
+        reauth_reason: workspaceMcpReauthReasonSchema.nullable(),
+        connected_at: timestampSchema.nullable(),
+        granted_scope: z.string().nullable(),
+        access_expires_at: timestampSchema.nullable(),
+      })
+      .strict(),
+    /** Last four characters of the caller's static token, if that is how. */
+    bearer_last4: z.string().nullable(),
+  })
+  .strict();
+export type PersonalMcpConnection = z.infer<typeof personalMcpConnectionSchema>;
+
+export const personalMcpConnectionListSchema = z
+  .object({ items: z.array(personalMcpConnectionSchema) })
+  .strict();
+export type PersonalMcpConnectionList = z.infer<
+  typeof personalMcpConnectionListSchema
+>;
+
+export const disconnectPersonalMcpConnectionResponseSchema = z
+  .object({
+    connection: personalMcpConnectionSchema,
+    /** Null when there was nothing to revoke or no revocation endpoint. */
+    revoked: z.boolean().nullable(),
+  })
+  .strict();
+export type DisconnectPersonalMcpConnectionResponse = z.infer<
+  typeof disconnectPersonalMcpConnectionResponseSchema
+>;
+
 /** Replaces the server's default and every admin word for its tools. */
 export const putWorkspaceMcpToolsRequestSchema = z
   .object({
@@ -555,6 +600,34 @@ export type DeleteWorkspaceMcpServerResponse = z.infer<
   typeof deleteWorkspaceMcpServerResponseSchema
 >;
 
+/**
+ * The agent's own connection to a workspace server, apart from the
+ * workspace's: an agent manager puts in a token or signs in for this agent
+ * alone.
+ */
+export const agentMcpConnectionSchema = z
+  .object({
+    /** False when the server's `connection_layers` leave out `agent`. */
+    allowed: z.boolean(),
+    /**
+     * False when they leave out `workspace`: nobody can connect the account
+     * the tool list is read with. An api from before this field leaves it out.
+     */
+    workspace_allowed: z.boolean().optional(),
+    /** The kinds of sign-in the server takes; the manager picks one. */
+    accepted_auth_kinds: z.array(workspaceMcpServerAuthKindSchema),
+    /** How the agent's connection signs in; null when there is none. */
+    auth_kind: workspaceMcpServerAuthKindSchema.nullable(),
+    /** Last four characters of the agent's static token, if that is how. */
+    bearer_last4: z.string().nullable(),
+    state: workspaceMcpConnectionStateSchema,
+    reauth_reason: workspaceMcpReauthReasonSchema.nullable(),
+    connected_by: personSchema.nullable(),
+    connected_at: timestampSchema.nullable(),
+  })
+  .strict();
+export type AgentMcpConnection = z.infer<typeof agentMcpConnectionSchema>;
+
 /** One workspace server as an agent's MCP tab shows it. */
 export const agentWorkspaceMcpServerSchema = z
   .object({
@@ -588,6 +661,8 @@ export const agentWorkspaceMcpServerSchema = z
      * Absent when it would, and from a release before it.
      */
     session_left_out: workspaceMcpLeftOutReasonSchema.optional(),
+    /** Absent from a release before it. */
+    agent_connection: agentMcpConnectionSchema.optional(),
   })
   .strict();
 export type AgentWorkspaceMcpServer = z.infer<
@@ -655,4 +730,22 @@ export const putAgentWorkspaceMcpToolsResponseSchema = z
   .strict();
 export type PutAgentWorkspaceMcpToolsResponse = z.infer<
   typeof putAgentWorkspaceMcpToolsResponseSchema
+>;
+
+export const agentMcpConnectionResponseSchema = z
+  .object({ servers: agentWorkspaceMcpServerListSchema })
+  .strict();
+export type AgentMcpConnectionResponse = z.infer<
+  typeof agentMcpConnectionResponseSchema
+>;
+
+export const disconnectAgentMcpConnectionResponseSchema = z
+  .object({
+    servers: agentWorkspaceMcpServerListSchema,
+    /** Null when there was nothing to revoke or no revocation endpoint. */
+    revoked: z.boolean().nullable(),
+  })
+  .strict();
+export type DisconnectAgentMcpConnectionResponse = z.infer<
+  typeof disconnectAgentMcpConnectionResponseSchema
 >;
