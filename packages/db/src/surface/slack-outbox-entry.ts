@@ -9,7 +9,7 @@ export async function renameOutboxSources(
   tx: Database,
   sessionId: string,
   holds: Condition,
-  rename: (stored: unknown) => StoredSourceSet,
+  rename: (stored: unknown) => StoredSourceSet | null,
 ): Promise<void> {
   const rows = rowsOf<{ id: string; sources: unknown }>(
     await tx.execute(sql`
