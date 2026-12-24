@@ -615,7 +615,7 @@ export function startCredentialProxy(
     grant: EgressGrant,
     exchangeId: string,
     usage: MessagesUsage,
-    provider?: Response,
+    provider?: Response | "unsent",
     askedAgain = 0,
     firstHeaderMs?: number,
   ): Promise<void> {
@@ -992,6 +992,7 @@ export function startCredentialProxy(
                 if (!renewed) throw new UnrenewedAtConnection();
               };
         try {
+          since?.sending?.(true);
           response = await send(
             upstream,
             at,
@@ -1031,6 +1032,7 @@ export function startCredentialProxy(
         }
       }
     } catch (error) {
+      if (wroteNothing(error)) since?.sending?.(false);
       await (wroteNothing(error) ? ledger?.release() : ledger?.cut());
       const refused = bodyRefused(error, route.purpose);
       if (refused !== null) return refused;
@@ -1507,6 +1509,14 @@ export function startCredentialProxy(
       let regrant: ReturnType<typeof setTimeout> | undefined;
       // A call asked for again after a caught busy answer is a new exchange.
       let exchangeId = crypto.randomUUID();
+      // The grant of a reserved call, and whether any of it may have gone
+      // upstream. The API keeps the call in flight until it is told the end.
+      let reserved: EgressGrant | null = null;
+      let mayHaveGone = false;
+      const granted = (grant: EgressGrant) => {
+        reserved = grant.reservedCall ? grant : null;
+        mayHaveGone = false;
+      };
       // Set once the ledger opened the call: renewals follow it, never lead.
       let opened = false;
       let ended = false;
@@ -1748,6 +1758,8 @@ export function startCredentialProxy(
             bodyStalled,
           ]);
         }
+        // Before the stall below, which leaves the call nothing to be sent with.
+        if (authorized.kind === "granted") granted(authorized.grant);
         throwIfStalled(bodyStall, request.body);
         if (authorized.kind !== "granted") {
           release();
@@ -1860,6 +1872,9 @@ export function startCredentialProxy(
                 return true;
               },
               line: waited.take,
+              sending: (may) => {
+                mayHaveGone = may;
+              },
               caught: (provider) => {
                 const kept = rounds.caught(provider, grant.providerLine);
                 // Handed on, its next try stands where this call stood.
@@ -1894,6 +1909,7 @@ export function startCredentialProxy(
           const again = await inLine(lineWait(grade, waitMs), grade);
           if (again.kind !== "granted") return unauthorized(again);
           grant = again.grant;
+          granted(grant);
           grantedAt = performance.now();
           unsure = false;
           watchGrant(grant);
@@ -1935,6 +1951,20 @@ export function startCredentialProxy(
           error: error instanceof Error ? error.name : "error",
         });
         return reply(502, "credential exchange failed", route.purpose);
+      } finally {
+        // Reported before the caller hears, as a provider's error answer is.
+        const unsent = reserved as EgressGrant | null;
+        if (unsent !== null && !mayHaveGone) {
+          // What arrived of the body names the model; a body still on its
+          // way is not waited for.
+          const read = await Promise.race([whole, null]).catch(() => null);
+          await reportUsage(
+            unsent,
+            exchangeId,
+            unbilledUsage(read instanceof Uint8Array ? read : null),
+            "unsent",
+          );
+        }
       }
     },
   });
