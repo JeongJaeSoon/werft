@@ -134,7 +134,7 @@ jobs:
           name: upgrade-evidence-from-${{ matrix.from }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/upgrade-evidence
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
       - if: '!cancelled()'
         name: Nothing pulled from Docker Hub
         run: .github/scripts/assert-no-docker-hub-images.sh docker

@@ -31,8 +31,8 @@
 #                        be answered once.
 #   UPGRADE_EVIDENCE_DIR
 #                        where FROM_RELEASE leaves the DM turns and the logs of
-#                        the api, runtime and egress proxy Pods, if given, also
-#                        when the run fails
+#                        the api, slack, runtime and egress proxy Pods, if
+#                        given, also when the run fails
 #   UPGRADE_RUNTIME_REPLICAS
 #                        conversation runtimes that upgrade ends on (2); 1 has
 #                        a gap while the one is replaced
@@ -443,7 +443,7 @@ if [ -n "$FROM_RELEASE" ]; then
       # A Pod's log goes with it; it says why a turn failed, or a call was cut.
       # Only Running ones: following a Pod before that fails and leaves a file
       # that stops a later try.
-      for pod in $(k get pods -l 'app.kubernetes.io/component in (api,conversation-runtime,egress-proxy)' --field-selector=status.phase=Running -o name); do
+      for pod in $(k get pods -l 'app.kubernetes.io/component in (api,slack,conversation-runtime,egress-proxy)' --field-selector=status.phase=Running -o name); do
         [ -e "$work/pod-${pod#pod/}.log" ] || kubectl -n "$NAMESPACE" logs -f "$pod" >"$work/pod-${pod#pod/}.log" 2>/dev/null &
       done
       sleep 3
@@ -557,7 +557,7 @@ if [ -n "$FROM_RELEASE" ]; then
   [ "$(grep -c "${image_repo}-worker@${worker_new}" <<<"$runtimes_after")" = "$RUNTIME_REPLICAS" ] ||
     fail "not ${RUNTIME_REPLICAS} runtimes on this checkout's worker image"
   # A follower can end early; the Pods still up are read again.
-  for pod in $(k get pods -l 'app.kubernetes.io/component in (api,conversation-runtime,egress-proxy)' -o name); do
+  for pod in $(k get pods -l 'app.kubernetes.io/component in (api,slack,conversation-runtime,egress-proxy)' -o name); do
     k logs "$pod" >"$work/pod-${pod#pod/}.log"
   done
   # dm_turns: what became of each message sent, one JSON line each.
