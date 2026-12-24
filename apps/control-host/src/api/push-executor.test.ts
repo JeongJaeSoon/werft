@@ -858,6 +858,13 @@ describe("the push's attribution check", () => {
     agentSession: null,
   };
 
+  /** A repository no other test pushed `tip` to: a commit it has is not judged. */
+  async function freshCatalog(name: string) {
+    await github.createRepository("acme", name, { "README.md": "hello\n" });
+    await github.seedBranch("acme", name, "main", chain.base);
+    return catalogOf({ app: appRepository(name) });
+  }
+
   test("a new commit that matches an issued bundle is pushed", async () => {
     const catalog = catalogOf({ app: appRepository() });
     const result = await run(catalog, jobFor(catalog, "app"), {
@@ -867,7 +874,7 @@ describe("the push's attribution check", () => {
   });
 
   test("a commit with the wrong author is refused with its details and nothing reaches the remote", async () => {
-    const catalog = catalogOf({ app: appRepository() });
+    const catalog = await freshCatalog("wrong-author");
     const job = jobFor(catalog, "app");
     const before = github.gitRequests.filter(
       (request) => request.push && request.method === "POST",
@@ -876,15 +883,15 @@ describe("the push's attribution check", () => {
     expect(result.outcome).toEqual({
       state: "failed",
       refusal: "attribution_mismatch",
-      remoteUrl: `${github.origin}/acme/app.git`,
+      remoteUrl: `${github.origin}/acme/wrong-author.git`,
       remoteRef: `refs/heads/${job.targetBranch}`,
       mismatches: [
         { commit: chain.tip.commit, problems: ["author", "committer"] },
       ],
     });
-    expect(
-      (await github.refs("acme", "app"))[`refs/heads/${job.targetBranch}`],
-    ).toBeUndefined();
+    expect(await github.refs("acme", "wrong-author")).toEqual({
+      "refs/heads/main": chain.base.commit,
+    });
     expect(
       github.gitRequests.filter(
         (request) => request.push && request.method === "POST",
@@ -933,7 +940,7 @@ describe("the push's attribution check", () => {
   });
 
   test("a later push is judged on what the target does not hold yet", async () => {
-    const catalog = catalogOf({ app: appRepository() });
+    const catalog = await freshCatalog("later-push");
     const first = jobFor(catalog, "app", { gitCommit: chain.base.commit });
     await run(catalog, first, { bundles: [chain.base], issued: [wrong] });
     // The target holds `base`; only `tip` is new, and `tip` is wrong.

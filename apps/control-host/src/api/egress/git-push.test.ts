@@ -107,12 +107,24 @@ async function session(change: Partial<Session> = {}) {
   await runTestGit(["init", "--quiet", "--initial-branch", "main"], work);
   const git = async (...args: string[]) =>
     (await runTestGit(args, work)).trim();
-  const commit = async (files: Record<string, string>) => {
+  const commit = async (
+    files: Record<string, string>,
+    author?: AttributionExpectation["author"],
+  ) => {
     for (const [path, contents] of Object.entries(files)) {
       await mkdir(dirname(join(work, path)), { recursive: true });
       await writeFile(join(work, path), contents);
     }
-    await commitAll(work, "change");
+    await commitAll(
+      work,
+      "change",
+      author && {
+        GIT_AUTHOR_NAME: author.name,
+        GIT_AUTHOR_EMAIL: author.email,
+        GIT_COMMITTER_NAME: author.name,
+        GIT_COMMITTER_EMAIL: author.email,
+      },
+    );
     return await git("rev-parse", "HEAD");
   };
   const bundleOf = async (branch: string) => {
@@ -513,10 +525,27 @@ describe("[보안] a session's own git push", () => {
           })
         : defaultGitRunner(args, options);
     type Own = Awaited<ReturnType<typeof session>>;
+    /** A person's commit under the session's, on `feature` of `repository`. */
+    const personsBranch = async (own: Own, repository = own.name) => {
+      const commit = await own.commit({ "person.txt": "p\n" });
+      await github.seedBranch(
+        "acme",
+        repository,
+        "feature",
+        await own.bundleOf("main"),
+      );
+      return commit;
+    };
+    const branchesUnread: GitCommandRunner = (args, options) =>
+      args.includes("+refs/heads/*:refs/push/branches/*")
+        ? Promise.resolve({ exitCode: 128, stdout: "", stderr: "" })
+        : defaultGitRunner(args, options);
     const cases: Array<{
       name: string;
       change?: Partial<Session>;
       files?: Record<string, string>;
+      /** Who the session's own commit is by; absent, not the issued author. */
+      by?: AttributionExpectation["author"];
       remote?: (own: Own, branch: string) => Promise<unknown>;
       orphan?: true;
       ends: Record<string, unknown>;
@@ -551,6 +580,62 @@ describe("[보안] a session's own git push", () => {
         said: "author, committer",
       },
       {
+        name: "work on top of a person's branch",
+        change: { issued: [PLATFORM_AUTHOR] },
+        by: PLATFORM_AUTHOR.author,
+        remote: (own) => personsBranch(own),
+        ends: { state: "pushed", previousCommit: null },
+      },
+      {
+        name: "a commit without the issued author on top of a person's branch",
+        change: { issued: [PLATFORM_AUTHOR] },
+        remote: (own) => personsBranch(own),
+        ends: {
+          refusal: "attribution_mismatch",
+          mismatches: [
+            { commit: expect.any(String), problems: ["author", "committer"] },
+          ],
+        },
+      },
+      {
+        name: "another's commit the repository does not have",
+        change: { issued: [PLATFORM_AUTHOR] },
+        by: PLATFORM_AUTHOR.author,
+        remote: (own) => own.commit({ "person.txt": "p\n" }),
+        ends: { refusal: "attribution_mismatch" },
+      },
+      {
+        name: "another's commit only a pull request's ref has",
+        change: { issued: [PLATFORM_AUTHOR] },
+        by: PLATFORM_AUTHOR.author,
+        remote: async (own) => {
+          const commit = await personsBranch(own);
+          const set = (ref: string, to: string | null) =>
+            github.setRef("acme", own.name, ref, to);
+          await set("refs/pull/1/head", commit);
+          await set("refs/heads/feature", null);
+        },
+        ends: { refusal: "attribution_mismatch" },
+      },
+      {
+        name: "another's commit only another repository's branch has",
+        change: { issued: [PLATFORM_AUTHOR] },
+        by: PLATFORM_AUTHOR.author,
+        remote: async (own) => {
+          const other = `${own.name}-other`;
+          await github.createRepository("acme", other, { "README.md": "x\n" });
+          await personsBranch(own, other);
+        },
+        ends: { refusal: "attribution_mismatch" },
+      },
+      {
+        name: "work on top of a person's branch while the branches cannot be read",
+        change: { issued: [PLATFORM_AUTHOR], git: branchesUnread },
+        by: PLATFORM_AUTHOR.author,
+        remote: (own) => personsBranch(own),
+        ends: { state: "failed", refusal: "push_failed" },
+      },
+      {
         name: "a lockfile with the installation's own address",
         files: {
           "bun.lock": "http://proxy.internal:3129/packages/npm/left-pad\n",
@@ -582,7 +667,8 @@ describe("[보안] a session's own git push", () => {
         said: "workflows_permission_missing",
       },
     ];
-    for (const { name, change, files, remote, orphan, ends, said } of cases) {
+    for (const each of cases) {
+      const { name, change, files, by, remote, orphan, ends, said } = each;
       test(name, async () => {
         const prepare = async () => {
           const own = await session(change);
@@ -592,7 +678,7 @@ describe("[보안] a session's own git push", () => {
             await own.git("checkout", "--quiet", "--orphan", "fresh");
             await own.commit({ "other.txt": "x\n" });
             await own.git("branch", "--force", "main", "fresh");
-          } else await own.commit(files ?? { "a.txt": "a\n" });
+          } else await own.commit(files ?? { "a.txt": "a\n" }, by);
           return { own, branch };
         };
         const [one, two] = [await prepare(), await prepare()];

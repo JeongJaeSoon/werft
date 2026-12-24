@@ -395,22 +395,52 @@ export function createGitPusher(
             );
           }
         }
-        const judged = await rangeAttribution(
-          async (args) => {
-            const result = await git(inRepo(args));
-            return {
-              exitCode: result.exitCode,
-              stdout: result.stdout,
-              ...(result.truncated === true ? { truncated: true } : {}),
-            };
-          },
-          {
-            tip: input.commit,
-            not: [...tips.values()],
-            expectations: checking.expectations,
-            stripEmails: checking.stripEmails,
-          },
-        );
+        const judge = (not: readonly string[]) =>
+          rangeAttribution(
+            async (args) => {
+              const result = await git(inRepo(args));
+              return {
+                exitCode: result.exitCode,
+                stdout: result.stdout,
+                ...(result.truncated === true ? { truncated: true } : {}),
+              };
+            },
+            {
+              tip: input.commit,
+              not,
+              expectations: checking.expectations,
+              stripEmails: checking.stripEmails,
+            },
+          );
+        let judged = await judge([...tips.values()]);
+        if (judged.status === "unreadable" || judged.mismatches.length > 0) {
+          // Work continued from another branch carries that branch's commits,
+          // which this session did not make. Every branch the remote has is
+          // read, and only its branches: anyone can make a `refs/pull` ref.
+          // Not read for every push, as they can be many.
+          const fetched = await git(
+            inRepo([
+              ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
+              "fetch",
+              "--quiet",
+              "--no-tags",
+              "--no-write-fetch-head",
+              input.remoteUrl,
+              "+refs/heads/*:refs/push/branches/*",
+            ]),
+            true,
+          );
+          if (fetched.exitCode !== 0) {
+            return refused(
+              "push_failed",
+              `git fetch of the remote's branches exited ${fetched.exitCode}`,
+            );
+          }
+          judged = await judge([
+            ...tips.values(),
+            "--glob=refs/push/branches/*",
+          ]);
+        }
         if (judged.status === "unreadable") {
           return refused(
             "attribution_mismatch",
