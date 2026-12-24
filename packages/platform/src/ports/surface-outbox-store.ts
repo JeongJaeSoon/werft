@@ -9,7 +9,6 @@ import type {
   ConversationTurnId,
   PendingQuestion,
   PermissionClassifier,
-  RoutineSchedule,
   SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
@@ -24,6 +23,7 @@ import type {
   PendingRequestDisplay,
   ToolSummaryContext,
 } from "../sessions/ports/pending-requests.ts";
+import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
 
 /**
  * `reply`: a turn's answer in its thread. `failure_notice`: a server line in
@@ -309,32 +309,6 @@ export type SurfaceOutboxStatus =
   | "failed"
   | "uncertain"
   | "voided_by_delete";
-
-/**
- * A routine draft's card as its row keeps it. `thread_ts`: the thread its
- * runs go on in, else null for a new notice each run; `next_run_at`, and
- * the agent's routines on and runs within a day with this one, are as the
- * server counted them when the card was written; `sources`, the places a
- * look-around watches by the names it had then, are absent for a task.
- */
-export type SurfaceRoutineProposalCard = {
-  id: string;
-  name: string;
-  instructions: string;
-  schedule: RoutineSchedule;
-  time_zone: string;
-  next_run_at: string;
-  thread_ts: string | null;
-  on_count: number;
-  runs_within_day: number;
-  run_token_max: number | null;
-  sources?:
-    | (
-        | { kind: "code" | "issues" | "ci" | "connector"; name: string }
-        | { kind: "past_tasks" }
-      )[]
-    | undefined;
-};
 
 /**
  * What goes out, before Slack controls are escaped. `mention_user_ids`: the
