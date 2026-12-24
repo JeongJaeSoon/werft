@@ -168,7 +168,7 @@ describe("비용 추이 카드", () => {
     ).toContain("나머지");
   });
 
-  test("이름 없는 몫과 지워진 에이전트, 볼 수 없는 에이전트는 회색 나머지와 섞이지 않고 제 색과 이름을 받는다", () => {
+  test("이름 없는 몫과 삭제된 에이전트, 볼 수 없는 에이전트는 회색 나머지와 섞이지 않고 제 색과 이름을 받는다", () => {
     withPlatform(
       <UsageCostTrend
         series={response(
@@ -190,7 +190,7 @@ describe("비용 추이 카드", () => {
       [...(legend?.children ?? [])].map((item) => item.textContent),
     ).toEqual([
       "triage-bot",
-      "지워진 에이전트",
+      "삭제된 에이전트",
       "이름 없음",
       "볼 수 없는 에이전트",
       "나머지 2개",

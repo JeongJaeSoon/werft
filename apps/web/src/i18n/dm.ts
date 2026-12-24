@@ -86,7 +86,7 @@ export const dmKo = {
   "dm.ended.stopped": "관리자가 멈춰 답하지 않았습니다.",
   "dm.ended.dmTurnedOff": "개인 대화가 꺼져 답하지 못했습니다.",
   "dm.ended.failed": "답하지 못했습니다.",
-  "dm.notStarted.agentDeleted": "에이전트가 지워져 처리되지 않았습니다.",
+  "dm.notStarted.agentDeleted": "에이전트가 삭제되어 처리되지 않았습니다.",
   "dm.notStarted.agentArchived": "에이전트가 보관되어 처리되지 않았습니다.",
   "dm.notStarted.agentPaused": "에이전트가 멈춰 있어 처리되지 않았습니다.",
   "dm.notStarted.dmOff": "개인 대화가 꺼져 이 글은 처리되지 않았습니다.",
@@ -107,7 +107,7 @@ export const dmKo = {
   "dm.mirror.resend": "Slack에 다시 보내기",
   "dm.notFound.agentTitle": "이 에이전트를 찾을 수 없습니다",
   "dm.notFound.agentBody":
-    "지워졌거나 볼 수 없는 에이전트입니다. 에이전트 목록에서 다시 고르십시오.",
+    "삭제되었거나 볼 수 없는 에이전트입니다. 에이전트 목록에서 다시 고르십시오.",
   "dm.notFound.topicTitle": "이 주제를 찾을 수 없습니다",
   "dm.notFound.topicBody":
     "내 대화에 없는 주제입니다. 주제 목록에서 다시 고르십시오.",

@@ -171,15 +171,15 @@ This action is console-only and is not for API keys or scripts.
 - Turning on an agent that is not stopped changes nothing.
 - While stopped, a new session gets `409 AGENT_NOT_RUNNABLE`, and input or resume on the agent's sessions gets `403`.
 
-## Archive an agent
+## Delete an agent [#archive-an-agent]
 
-Archive (delete) an agent when it is no longer needed to stop new sessions and disconnect integrations.
+Delete an agent when it is no longer needed to stop new sessions and disconnect integrations.
 
 Open the agent detail page, click **Delete agent**, and confirm. This action is console-only and is not for API keys or scripts.
 
-Archiving cannot be undone. Slack bindings and agent API keys are revoked immediately, and every `/v1/agents/{id}` route returns `404`. Running turns stop, and queued inputs, approvals and questions are cancelled. The reason recorded is `agent_deleted`. A Slack or direct message conversation it was answering is refused at its next model call or tool and ends there, and an answer not yet posted does not go to Slack.
+Deleting cannot be undone. Slack bindings and agent API keys are revoked immediately, and every `/v1/agents/{id}` route returns `404`. Running turns stop, and queued inputs, approvals and questions are cancelled. The reason recorded is `agent_deleted`. A Slack or direct message conversation it was answering is refused at its next model call or tool and ends there, and an answer not yet posted does not go to Slack.
 
-Past sessions can no longer be given work. Their title and sharing can still change. They remain readable with `agent.archived: true` (shown with an **Archived** badge in the console). A new message, resume, recovery or fork returns `403` with `details.reason_code` set to `agent_deleted`. Writing to GitHub (a push, opening a pull request, a comment, a review, a merge or a workflow run) is refused for the same reason, and a push approved before the agent was archived does not go out. Work already done outside Werft is not undone. The `slug` becomes available for a new agent.
+Past sessions can no longer be given work. Their title and sharing can still change. They remain readable with `agent.archived: true` (shown with an **Archived** badge in the console). A new message, resume, recovery or fork returns `403` with `details.reason_code` set to `agent_deleted`. Writing to GitHub (a push, opening a pull request, a comment, a review, a merge or a workflow run) is refused for the same reason, and a push approved before the agent was deleted does not go out. Work already done outside Werft is not undone. The `slug` becomes available for a new agent.
 
 ## Next steps
 
