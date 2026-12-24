@@ -55,6 +55,7 @@ const app = createApiApp({
             throw new Error("not read in these tests");
           },
           agentExists: async () => false,
+          agentsHiddenFrom: async () => [],
           // Every id asked is the owner's agent that spent a dollar.
           agentCosts: async (_owner, agentIds) =>
             new Map(agentIds.map((id) => [id, 1_000_000])),
@@ -97,6 +98,9 @@ const app = createApiApp({
             throw new Error("not read in these tests");
           },
           usageToolDays: async () => {
+            throw new Error("not read in these tests");
+          },
+          usageToolHours: async () => {
             throw new Error("not read in these tests");
           },
           usageOutcomes: async () => {

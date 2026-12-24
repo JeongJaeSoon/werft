@@ -460,7 +460,6 @@ import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
-import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
 import { PostgresSessionNotifier } from "./session-notifier.ts";
@@ -481,6 +480,7 @@ import {
 } from "./storage-counter-check.ts";
 import { installedToolCatalogView } from "./tool-catalogs.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
+import { wireUsageRoutes } from "./usage-wiring.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
 // The sessions API is storage-backed, so a process without a database would
@@ -1840,9 +1840,8 @@ const conversationTurns = createConversationRuntimeTurns({
   topicSessions: conversationReads.topicSessionChecks,
   logger,
 });
-// Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read
-// on a clock of their own (the keepalive, the poll interval), so a listener
-// that is down only adds latency, never loses an event or an input.
+// Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read on
+// a clock of their own, so a listener that is down only adds latency.
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
@@ -2033,8 +2032,7 @@ const authorizerListener =
                     db,
                     logger,
                     sessionBudget: installationConfig.sessionBudget,
-                    modelCallRecordsDropped:
-                      counters.modelCallRecordsDropped.add,
+                    counters,
                   }),
                   ...(githubMcpGrantKey === null
                     ? {}
@@ -2156,6 +2154,7 @@ const app = createApiApp({
   keyStore: new DatabaseApiKeyStore(db),
   identity,
   authorization,
+  hiddenAgentRefs: sessions.hiddenAgentRefs,
   skillUploads: skills !== undefined,
   slackEventResponses: counters.slackEventResponses,
   registerPublicRoutes: (router) => {
@@ -2233,7 +2232,7 @@ const app = createApiApp({
     registerPauseRoutes(router, sessions);
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
-    registerUsageRoutes(router, usage);
+    wireUsageRoutes(router, usage, { db, authorization, catalog, counters });
     registerInstallationSettingsRoutes(router, settingsDocument);
     registerSettingsConsoleRoutes(router, settingsConsole);
     registerLoginProviderRoutes(router, providerAdmin);

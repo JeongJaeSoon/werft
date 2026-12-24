@@ -12,7 +12,7 @@ import {
   type SessionViewer,
   type UsageSummaryFilter,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { servedTitle } from "./conversations/index.ts";
 import { migrate } from "./migrate.ts";
@@ -20,14 +20,21 @@ import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
+  agents,
+  agentUsage,
   agentVersions,
   events,
+  memberships,
   sessionShares,
   sessions,
   users,
   workspaces,
 } from "./schema.ts";
-import { toolCallDays, toolCallPage } from "./sessions/tool-call-pages.ts";
+import {
+  toolCallDays,
+  toolCallHours,
+  toolCallPage,
+} from "./sessions/tool-call-pages.ts";
 import { projectToolCalls } from "./sessions/tool-calls.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
@@ -90,6 +97,13 @@ beforeAll(async () => {
     runtimeConfigSnapshot: {},
     effectiveTools: [],
   });
+  await db
+    .update(agents)
+    .set({ activeReleaseId: RELEASE, activationRevision: 0 })
+    .where(eq(agents.id, AGENT));
+  await db
+    .insert(memberships)
+    .values({ workspaceId: WORKSPACE, userId: ME, role: "member" });
 });
 
 afterAll(async () => {
@@ -271,6 +285,21 @@ describe("toolCallPage", () => {
     const bare = await session();
     await use(bare, "tu-1", at(30));
     expect((await page()).calls[0]?.agent).toBeNull();
+  });
+
+  // Keeps an agent the reader may not use from being named by their old calls.
+  test("a call of an agent the reader may no longer use is listed without its name", async () => {
+    await use(await session({ agent: true }), "tu-1");
+    expect((await page()).calls).toMatchObject([
+      { agent: "Bot", agentHidden: false },
+    ]);
+    await db
+      .insert(agentUsage)
+      .values({ agentId: AGENT, workspaceId: WORKSPACE, scope: "private" });
+    expect((await page()).calls).toMatchObject([
+      { agent: null, agentHidden: true },
+    ]);
+    await db.delete(agentUsage).where(eq(agentUsage.agentId, AGENT));
   });
 
   test("a call of a session the caller may not read is left out, page and cursor alike, and counted in the days", async () => {
@@ -515,6 +544,50 @@ describe("toolCallDays", () => {
   });
 });
 
+describe("toolCallHours", () => {
+  test("every UTC hour the period touches, zeros included, ends cut to the minute, in the caller's scope", async () => {
+    const s = await session();
+    const at = (time: string) => new Date(`2026-10-22T${time}Z`);
+    await use(s, "tu-before", null, at("09:29:00"));
+    await use(s, "tu-first", null, at("09:30:00"));
+    await use(s, "tu-late", null, at("11:59:59"));
+    await use(s, "tu-until", null, at("12:00:00"));
+    await use(
+      await session({ createdBy: OTHER }),
+      "tu-other",
+      null,
+      at("11:00:00"),
+    );
+    await projectToolCalls(db, {
+      batchSize: 1000,
+      budgetMs: 60_000,
+      marginSeconds: 0,
+    });
+    const period = { since: at("09:30:00"), until: at("12:00:00") };
+    const read = async (
+      filter: UsageSummaryFilter,
+      more: { name?: string; agentId?: string } = {},
+    ) =>
+      (await toolCallHours(db, filter, { ...period, ...more })).map((hour) => [
+        hour.since.toISOString(),
+        hour.calls,
+      ]);
+    const hours = (...calls: number[]) =>
+      calls.map((n, index) => [
+        new Date(at("09:00:00").getTime() + index * 3_600_000).toISOString(),
+        n,
+      ]);
+    // `until` on the hour touches no part of it.
+    expect(await read(installation)).toEqual(hours(1, 0, 2));
+    expect(await read(installation, { name: "Bash" })).toEqual(hours(1, 0, 2));
+    expect(await read(installation, { name: "Read" })).toEqual(hours(0, 0, 0));
+    expect(await read(installation, { agentId: AGENT })).toEqual(
+      hours(0, 0, 0),
+    );
+    expect(await read(me)).toEqual(hours(1, 0, 1));
+  });
+});
+
 describe("toolCallDays without a name", () => {
   // Both ends are part days, read from tool_calls; 10-20 is whole, read from
   // tool_call_days.
@@ -595,6 +668,10 @@ describe("toolCallDays without a name", () => {
     expect(listed).toHaveLength(200);
     expect(every).toHaveLength(202);
     expect(sum(days)).toEqual(sum(every));
+    // By the hour the same calls, of any tool, failures too.
+    expect(sum(await toolCallHours(db, installation, PERIOD))).toEqual(
+      sum(every),
+    );
     expect(sum(listed).calls).toBe(sum(every).calls - 2);
     expect(
       await reader.usageToolDays(installation, { period: PERIOD }),

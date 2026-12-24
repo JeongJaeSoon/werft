@@ -1,14 +1,24 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { AuthorizationAction } from "@werft-ai/contracts";
+import {
+  type AuthorizationAction,
+  TASK_CLOSING_DEFAULT,
+} from "@werft-ai/contracts";
 import {
   type Caller,
   callerFor,
   emptyPermissionPolicy,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresPermissionStore } from "../access-control/permission-store.ts";
 import {
@@ -22,12 +32,13 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { acting, idOf, person } from "../testing/people.ts";
-import { queuedSession } from "../testing/sessions.ts";
+import { queuedSession, sendInput } from "../testing/sessions.ts";
 import {
   fixtureRelease,
   makeFixtureRelease,
   TEST_MODEL,
 } from "../testing/spec-pins.ts";
+import { OWN_INPUT_STOPPED_REASON, stopKeyedAfter } from "./stop-control.ts";
 
 // The policy decides before these writes open. Each test takes something back
 // after that decision, then makes the write: it judges the caller again.
@@ -39,6 +50,8 @@ let db: Database;
 let workspaceId: string;
 let releaseId: string;
 let admin: Caller;
+/** Began the session. */
+let starter: Caller;
 /** Outside the agent's team; sees the session because its share names them. */
 let member: Caller;
 let sessionId: string;
@@ -56,11 +69,11 @@ beforeEach(async () => {
   workspaceId = randomUUID();
   releaseId = await fixtureRelease(db, workspaceId);
   admin = await person(db, workspaceId, "admin");
-  const creator = await person(db, workspaceId, "member");
-  await joinFixtureTeam(db, workspaceId, idOf(creator));
+  starter = await person(db, workspaceId, "member");
+  await joinFixtureTeam(db, workspaceId, idOf(starter));
   member = await person(db, workspaceId, "member");
   sessionId = await queuedSession(db, {
-    principal: creator,
+    principal: starter,
     agentReleaseId: releaseId,
   });
   await db
@@ -112,6 +125,16 @@ const CONTROLS = {
         principal: by,
         sessionId,
         idempotencyKey: randomUUID(),
+      }),
+  ],
+  restart: [
+    "cancelled",
+    (by: Caller) =>
+      createPostgresSessionStops(db).cancelQueued({
+        principal: by,
+        sessionId,
+        idempotencyKey: randomUUID(),
+        restart: true,
       }),
   ],
   interrupt: [
@@ -259,6 +282,358 @@ test("losing the agent refuses what submits work, and no control", async () => {
   }
   expect(await CONTROLS.stop[1](member)).toMatchObject({
     outcome: "cancelled",
+  });
+});
+
+/** Moves the session to a channel; `null` is one no binding tells the kind of. */
+async function moveToChannel(kind: "public_channel" | null) {
+  const conversationId = randomUUID();
+  const channelId = `C0${randomUUID().slice(0, 8).toUpperCase()}`;
+  const agentId = await agentOf(releaseId);
+  const place = { workspaceId, teamId: "T0WRITER", channelId };
+  await db
+    .insert(schema.channelContexts)
+    .values({ id: randomUUID(), ...place });
+  await db.insert(schema.conversations).values({
+    id: conversationId,
+    agentId,
+    kind: "channel",
+    ...place,
+  });
+  if (kind !== null) {
+    const installationId = randomUUID();
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId,
+      appId: `A0${installationId.slice(0, 8)}`,
+      teamId: "T0WRITER",
+    });
+    await db.insert(schema.surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId,
+      agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: channelId,
+      surfaceKind: kind,
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "summary",
+    });
+  }
+  await db
+    .update(sessions)
+    .set({ parentConversationId: conversationId })
+    .where(eq(sessions.id, sessionId));
+}
+
+// Using the agent, someone goes on with another's session of a public channel
+// and stops its running turn. The rest stays with those inside the agent, and
+// so does everything where the channel is not known to be public.
+test("a public channel's session: whoever may use its agent interrupts it, and controls nothing else", async () => {
+  const user = await person(db, workspaceId, "member");
+  const inside = await person(db, workspaceId, "member");
+  await joinFixtureTeam(db, workspaceId, idOf(inside));
+  await unshare("workspace");
+  // A task: a stop before its first turn would close it for who controls it.
+  await db.update(sessions).set({ taskClosing: TASK_CLOSING_DEFAULT });
+  const outcomes = async (by: Caller) => {
+    const got: Record<string, string> = {};
+    for (const name of [
+      "interrupt",
+      "pause",
+      "resume",
+      "terminate",
+      "close",
+      "restart",
+      "stop",
+    ] as const) {
+      got[name] = (await CONTROLS[name][1](by)).outcome;
+    }
+    got.recover = (await abandon(by, { asWriter: true })).outcome;
+    return got;
+  };
+  const refused = {
+    interrupt: "not_found",
+    pause: "not_found",
+    resume: "not_found",
+    terminate: "not_found",
+    close: "not_found",
+    restart: "not_found",
+    stop: "not_found",
+    recover: "not_found",
+  };
+  expect(await outcomes(user)).toEqual(refused);
+  await moveToChannel(null);
+  expect(await outcomes(user)).toEqual(refused);
+  await moveToChannel("public_channel");
+  const narrow = (scope: string) =>
+    db
+      .update(schema.agentUsage)
+      .set({ scope })
+      .where(eq(schema.agentUsage.workspaceId, workspaceId));
+  await db
+    .insert(schema.agentUsage)
+    .values({
+      agentId: await agentOf(releaseId),
+      workspaceId,
+      scope: "private",
+    })
+    .onConflictDoNothing();
+  // Narrowed since the policy decided.
+  await narrow("private");
+  expect(await outcomes(user)).toEqual(refused);
+  await narrow("workspace");
+  for (const scope of ["people", "private"]) {
+    await unshare(scope);
+    expect(await outcomes(user)).toEqual(refused);
+  }
+  await unshare("workspace");
+  await untouched();
+  expect(await outcomes(user)).toEqual({
+    ...refused,
+    interrupt: "not_started",
+    stop: "cancelled",
+  });
+  // None of it closed the task or took the input another had waiting.
+  await untouched();
+  expect(await CONTROLS.terminate[1](inside)).toMatchObject({
+    outcome: "accepted",
+  });
+});
+
+describe("a stop by who may interrupt a session but not control it", () => {
+  /** Uses the agent, and neither began the session nor is inside the agent. */
+  let user: Caller;
+  const stopBy = (by: Caller, idempotencyKey: string = randomUUID()) =>
+    createPostgresSessionStops(db).cancelQueued({
+      principal: by,
+      sessionId,
+      idempotencyKey,
+    });
+  const lined = () =>
+    db
+      .select({
+        turn: schema.turns.sequence,
+        status: schema.turns.status,
+        reason: schema.turns.terminalReason,
+      })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, sessionId))
+      .orderBy(asc(schema.turns.sequence));
+  const setTurn = (
+    sequence: number,
+    set: Partial<typeof schema.turns.$inferInsert>,
+  ) =>
+    db
+      .update(schema.turns)
+      .set(set)
+      .where(
+        and(
+          eq(schema.turns.sessionId, sessionId),
+          eq(schema.turns.sequence, sequence),
+        ),
+      );
+  const admission = async () =>
+    (
+      await db
+        .select({ state: sessions.admissionState })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+    )[0]?.state;
+  const waiting = { status: "queued", reason: null } as const;
+  const takenBack = {
+    status: "cancelled",
+    reason: OWN_INPUT_STOPPED_REASON,
+  } as const;
+
+  beforeEach(async () => {
+    user = await person(db, workspaceId, "member");
+    await unshare("workspace");
+    await moveToChannel("public_channel");
+    await db.update(sessions).set({ taskClosing: TASK_CLOSING_DEFAULT });
+    const open = {
+      agentId: await agentOf(releaseId),
+      workspaceId,
+      scope: "workspace",
+    };
+    await db
+      .insert(schema.agentUsage)
+      .values(open)
+      .onConflictDoUpdate({ target: schema.agentUsage.agentId, set: open });
+  });
+
+  test("takes back what they sent themselves, leaves the others' waiting and says so, again on a retry", async () => {
+    await sendInput(db, user, sessionId, "mine");
+    const first = await stopBy(user, "stop:1");
+    expect(first).toEqual({
+      outcome: "cancelled",
+      cancelled: 1,
+      runningTurnId: null,
+      othersWait: true,
+      closed: false,
+    });
+    expect(await lined()).toEqual([
+      { turn: 1, ...waiting },
+      { turn: 2, ...takenBack },
+    ]);
+    // Nothing of theirs is left, and the other's still goes on.
+    expect(await stopBy(user, "stop:2")).toMatchObject({
+      cancelled: 0,
+      othersWait: true,
+    });
+    // The retry says what the stop did then, whatever became of it since.
+    await setTurn(1, { status: "cancelled", endedAt: new Date() });
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed", taskClosedReason: "cancelled" });
+    expect(await stopBy(user, "stop:1")).toEqual(first);
+  });
+
+  test("never closes the task, not even with nothing but their own waiting", async () => {
+    await sendInput(db, user, sessionId, "mine");
+    await setTurn(1, { status: "cancelled", endedAt: new Date() });
+    expect(await stopBy(user)).toEqual({
+      outcome: "cancelled",
+      cancelled: 1,
+      runningTurnId: null,
+      closed: false,
+    });
+    expect(await admission()).toBe("active");
+  });
+
+  test("names the running turn to interrupt, whoever asked for it", async () => {
+    await sendInput(db, user, sessionId, "mine");
+    await setTurn(1, { status: "running", startedAt: new Date() });
+    expect(await stopBy(user)).toEqual({
+      outcome: "cancelled",
+      cancelled: 1,
+      runningTurnId: "1",
+      closed: false,
+    });
+  });
+
+  test("leaves a turn of theirs that took another's post in with it", async () => {
+    await sendInput(db, user, sessionId, "both of ours");
+    const [turn] = await db
+      .select({ id: schema.turns.id })
+      .from(schema.turns)
+      .where(
+        and(
+          eq(schema.turns.sessionId, sessionId),
+          eq(schema.turns.sequence, 2),
+        ),
+      );
+    const posted = (by: Caller, seq: number) =>
+      db.insert(schema.conversationInputs).values({
+        id: randomUUID(),
+        workspaceId,
+        agentId: randomUUID(),
+        topicId: randomUUID(),
+        seq,
+        requesterKind: "user",
+        requesterId: idOf(by),
+        turnId: turn?.id ?? null,
+      });
+    await client.exec("SET session_replication_role = replica");
+    await posted(user, 1);
+    await posted(member, 2);
+    await client.exec("RESET session_replication_role");
+    expect(await stopBy(user)).toMatchObject({ cancelled: 0 });
+    expect(await lined()).toEqual([
+      { turn: 1, ...waiting },
+      { turn: 2, ...waiting },
+    ]);
+  });
+
+  test("reaches only their own reply still being judged", async () => {
+    const link = (by: Caller, slackUserId: string) =>
+      db.insert(schema.linkedAccounts).values({
+        id: randomUUID(),
+        workspaceId,
+        userId: idOf(by),
+        provider: "slack",
+        externalTenant: "T0WRITER",
+        externalUserId: slackUserId,
+        status: "active",
+        verifiedVia: "slack_oidc",
+        verifiedAt: new Date(),
+      });
+    await link(user, "U0USER");
+    await link(member, "U0MEMBER");
+    const after = (slackUserId: string) =>
+      stopKeyedAfter(db, {
+        sessionId,
+        keyPrefix: "slack-stop:",
+        after: "100.1",
+        writer: { teamId: "T0WRITER", slackUserId },
+      });
+    await stopBy(user, "slack-stop:200.1");
+    expect(await after("U0USER")).toBe("200.1");
+    expect(await after("U0MEMBER")).toBeNull();
+    // One by who controls the session takes everyone's.
+    await stopBy(admin, "slack-stop:300.1");
+    expect(await after("U0MEMBER")).toBe("300.1");
+  });
+
+  test("an ended turn waiting for an answer keeps its request, which who controls the session may give up", async () => {
+    const [turn] = await db
+      .select({ id: schema.turns.id })
+      .from(schema.turns)
+      .where(eq(schema.turns.sessionId, sessionId));
+    await setTurn(1, {
+      status: "interrupted",
+      startedAt: new Date(),
+      endedAt: new Date(),
+    });
+    await db.insert(schema.pendingRequests).values({
+      sessionId,
+      requestId: randomUUID(),
+      turnId: turn?.id as number,
+      attemptId: randomUUID(),
+      kind: "permission",
+      payload: {},
+      inputHash: "parked",
+      expiresAt: new Date(Date.now() + 3_600_000),
+      parkedAt: new Date(),
+    });
+    const open = async () =>
+      (
+        await db
+          .select({ settledAt: schema.pendingRequests.settledAt })
+          .from(schema.pendingRequests)
+      )[0]?.settledAt === null;
+    expect(await CONTROLS.interrupt[1](user)).toMatchObject({
+      outcome: "accepted",
+      response: { receipt_status: "succeeded" },
+    });
+    expect(await open()).toBe(true);
+    await CONTROLS.interrupt[1](admin);
+    expect(await open()).toBe(false);
+  });
+
+  test("whoever controls the session still stops all of it, and closes a task not started", async () => {
+    const lead = await person(db, workspaceId, "member");
+    await joinFixtureTeam(db, workspaceId, idOf(lead));
+    for (const by of [starter, lead, admin]) {
+      sessionId = await queuedSession(db, {
+        principal: starter,
+        agentReleaseId: releaseId,
+      });
+      await moveToChannel("public_channel");
+      await db
+        .update(sessions)
+        .set({ taskClosing: TASK_CLOSING_DEFAULT })
+        .where(eq(sessions.id, sessionId));
+      await sendInput(db, user, sessionId, "another's");
+      expect(await stopBy(by)).toEqual({
+        outcome: "cancelled",
+        cancelled: 2,
+        runningTurnId: null,
+        closed: true,
+      });
+      expect(await admission()).toBe("closed");
+    }
   });
 });
 

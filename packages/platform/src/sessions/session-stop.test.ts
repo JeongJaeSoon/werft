@@ -263,6 +263,39 @@ describe("restart", () => {
     ]);
   });
 
+  // Keeps the policy's refusal of a restart apart from the store's, which
+  // session-writer.test.ts holds under the lock.
+  test("one who may interrupt the session but not control it stops it and restarts nothing", async () => {
+    const run = stopWith(
+      {
+        outcome: "cancelled",
+        cancelled: 0,
+        runningTurnId: null,
+        othersWait: true,
+        closed: false,
+      },
+      {
+        authorization: {
+          authorize: async ({
+            resource,
+          }: {
+            resource: { session_act: string };
+          }) => ({
+            outcome: resource.session_act === "control" ? "deny" : "allow",
+            reason_code: "role",
+            effective_scopes: [],
+          }),
+        } as unknown as AuthorizationPolicy,
+      },
+    );
+    expect(await run.result).toEqual({
+      outcome: "nothing_running",
+      othersWait: true,
+    });
+    expect(await run.restarted()).toEqual({ outcome: "not_permitted" });
+    expect(run.calls).toEqual(["cancel"]);
+  });
+
   test("a stop asks for no restart", async () => {
     const run = stopWith({
       outcome: "cancelled",

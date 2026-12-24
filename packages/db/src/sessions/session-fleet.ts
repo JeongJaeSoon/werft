@@ -48,7 +48,7 @@ function filterSessions(
   query: CountSessionsQuery,
   viewer: SessionViewer,
   hideCleanedUp: boolean,
-  unseen = false,
+  { unseen = false, ofThousands = false } = {},
 ) {
   const q = query.q?.toLowerCase();
   const statuses = query.status?.split(",");
@@ -59,7 +59,7 @@ function filterSessions(
     // NULL, and that session is out of view too.
     unseen
       ? sql`(${sessionVisibleTo(db, viewer)}) IS NOT TRUE`
-      : sessionVisibleTo(db, viewer),
+      : sessionVisibleTo(db, viewer, "view_session", ofThousands),
     statuses === undefined
       ? undefined
       : or(
@@ -87,18 +87,8 @@ function filterSessions(
             .where(
               and(
                 eq(agentReleases.agentId, query.agent_id),
-                // An agent the viewer may not use, or is outside, filters
-                // like one that is not there, save one the holding team
-                // holds, named on its sessions.
-                agentNamedInSession(
-                  db,
-                  agents.workspaceId,
-                  {
-                    userId: viewer.userId,
-                    keyAgentId: viewer.keyAgentId ?? null,
-                  },
-                  agents.id,
-                ),
+                // One not named to the viewer filters like one not there.
+                agentNamedInSession(db, agents.workspaceId, viewer, agents.id),
               ),
             ),
         ),
@@ -120,7 +110,8 @@ function filterSessions(
 
 /**
  * What GET /v1/sessions, its counts and the fleet's lists all read, so a count
- * is always the list read to its end with the same filters.
+ * is always the list read to its end with the same filters. `ofThousands` as
+ * in sessionVisibleTo.
  */
 export function sessionFilter(
   db: Database,
@@ -128,8 +119,11 @@ export function sessionFilter(
   ownerId: string,
   query: CountSessionsQuery,
   viewer: SessionViewer,
+  ofThousands = false,
 ) {
-  return filterSessions(db, sources, ownerId, query, viewer, true);
+  return filterSessions(db, sources, ownerId, query, viewer, true, {
+    ofThousands,
+  });
 }
 
 // The session's last turn was cut off: by its worker's lost lease, by an
@@ -286,7 +280,9 @@ export function createPostgresSessionFleet(
     outOfViewCounts(ownerId, query, viewer) {
       return statusCounts(
         db,
-        filterSessions(db, sources, ownerId, query, viewer, true, true),
+        filterSessions(db, sources, ownerId, query, viewer, true, {
+          unseen: true,
+        }),
         [undefined],
       );
     },

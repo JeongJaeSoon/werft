@@ -78,9 +78,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "packages/react/src/components/operations/usage-outcomes.tsx": {
     "raw-length": 1,
   },
-  "packages/react/src/components/operations/usage-token-mix.tsx": {
-    "raw-length": 2,
-  },
   "packages/react/src/components/session/session-overview.tsx": {
     "raw-length": 5,
   },

@@ -28,7 +28,7 @@ type Row = UsageBreakdownResponse["rows"][number];
 
 // The rows are subgrids of the table, so a narrow template is set on the
 // table. In the phone form a row below 460px is its name over one line of
-// its cost and sessions: the other cells, the bar and the header go.
+// its cost, sessions and tokens: the other cells, the bar and the header go.
 const PHONE_TABLE = "[@container(width<460px)]:grid-cols-[minmax(0,1fr)]";
 const PHONE_HIDE = "[@container(width<460px)]:hidden";
 const PHONE_ONLY = "hidden [@container(width<460px)]:block";
@@ -227,7 +227,12 @@ export function UsageCostTable({
         </GridTableColumnHeader>
       </GridTableHeader>
       {shown.map((row, i) => {
-        const name = row === null ? "" : (row.label ?? unnamed);
+        const name =
+          row === null
+            ? ""
+            : row.agent_hidden
+              ? messages.hiddenAgent
+              : (row.label ?? unnamed);
         // Sessions of unknown price alone have no amount, unless the row's
         // conversations do.
         const known = row !== null && (row.cost_usd !== null || spent(row) > 0);
@@ -251,7 +256,10 @@ export function UsageCostTable({
               ? judgmentLink(row.key, judgmentText)
               : judgmentText;
         return (
-          <GridTableRow key={row ? (row.key ?? "") : i} {...ROW_SLOT}>
+          <GridTableRow
+            key={row ? (row.key ?? (row.agent_hidden ? "hidden" : "")) : i}
+            {...ROW_SLOT}
+          >
             <GridTableCell lines className="gap-1">
               {/* The whole name, wrapped anywhere: the cell truncates only
                     the lines after it. */}
@@ -275,6 +283,9 @@ export function UsageCostTable({
                 ? phoneLine(
                     `${messages.cost} ${cost}`,
                     `${messages.sessions} ${format.count(row.session_count)}`,
+                    ...(tokens
+                      ? [`${messages.tokens} ${format.tokens(row.token_count)}`]
+                      : []),
                   )
                 : null}
               {phone && row?.unknown_price?.call_count ? (
@@ -345,6 +356,10 @@ export function UsageCostTable({
             {phoneLine(
               `${messages.cost} ${format.usd(rest.costUsd)}`,
               restShare,
+              `${messages.sessions} ${format.count(rest.sessionCount)}`,
+              ...(tokens
+                ? [`${messages.tokens} ${format.tokens(rest.tokenCount)}`]
+                : []),
             )}
             {conversation && rest.conversationUsd > 0
               ? phoneLine(

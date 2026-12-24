@@ -163,6 +163,8 @@ let queueFlow: ExecutionQueueFlowRecord = {
   agents: [],
 };
 const queueFlowAsked: number[] = [];
+/** The agents the caller is not told of. */
+let hiddenAgents: string[] = [];
 let heldSeats: SeatSessionRecord[] = [];
 const seatsAsked: unknown[] = [];
 const seatTimeAsked: UsageNarrow[] = [];
@@ -233,6 +235,7 @@ function service(
       },
       agentExists: async (ownerId, agentId) =>
         ownerId === WORKSPACE && agentId === AGENT,
+      agentsHiddenFrom: async () => hiddenAgents,
       agentCosts: async (ownerId, agentIds, since) => {
         costsAsked.push({ ownerId, agentIds, since });
         return new Map(
@@ -479,6 +482,7 @@ function service(
               sessionId: record.sessionId,
               title: null,
               agent: null,
+              agentHidden: true,
               occurredAt: readAt,
               durationMs: null,
               outcome: "unknown",
@@ -490,6 +494,10 @@ function service(
       usageToolDays: async (filter, tools) => {
         askedDays.push({ filter, tools });
         return [{ date: "2026-10-01", calls: 1, failed: 1 }];
+      },
+      usageToolHours: async (filter, tools) => {
+        askedHours.push({ filter, tools });
+        return [{ since: tools.period.since, calls: 1, failed: 1 }];
       },
       usageOutcomes: async (filter, period) => {
         asked.push(filter);
@@ -530,6 +538,7 @@ function service(
 
 const askedCalls: UsageToolCallsFilter[] = [];
 const askedDays: unknown[] = [];
+const askedHours: unknown[] = [];
 
 const query = (scope: "installation" | "me") =>
   usageSummaryQuerySchema.parse({ scope, since: "2026-10-01" });
@@ -949,6 +958,7 @@ describe("usage service", () => {
       },
     ]);
     expect(usageToolsResponseSchema.parse(body)).toEqual({
+      refreshed_at: expect.any(String),
       per_day: [{ date: "2026-10-01", calls: 1, failed: 1 }],
       tools: [
         tool("Bash", { calls: 3 }),
@@ -996,7 +1006,45 @@ describe("usage service", () => {
     expect(askedDays).toHaveLength(1);
     const { per_day: perDay, ...rest } = bounded;
     expect(perDay).toEqual([{ date: "2026-10-01", calls: 1, failed: 1 }]);
-    expect(longer).toEqual(rest);
+    expect(longer).toEqual({ ...rest, refreshed_at: expect.any(String) });
+  });
+
+  test("tools and one tool's calls over a day at most answer by the hour too, a longer period does not", async () => {
+    const since = new Date("2026-10-01T09:00:00Z");
+    const period = (ms: number) => ({
+      since: since.toISOString(),
+      until: new Date(since.getTime() + ms).toISOString(),
+    });
+    const DAY = 86_400_000;
+    askedHours.length = 0;
+    const tools = (ms: number) =>
+      service().getUsageTools(
+        user("member"),
+        usageToolsQuerySchema.parse({ scope: "me", ...period(ms) }),
+      );
+    const calls = (ms: number) =>
+      service().getUsageToolCalls(user("member"), "Bash", {
+        ...callsQuery("me"),
+        since,
+        until: new Date(since.getTime() + ms),
+      });
+    expect(usageToolsResponseSchema.parse(await tools(DAY)).per_hour).toEqual([
+      { since: since.toISOString(), calls: 1, failed: 1 },
+    ]);
+    expect(
+      usageToolCallsResponseSchema.parse(await calls(DAY)).per_hour,
+    ).toEqual([{ since: since.toISOString(), calls: 1 }]);
+    const asked = {
+      filter: { kind: "user" as const, ownerId: WORKSPACE, userId: USER },
+      tools: { period: { since, until: new Date(since.getTime() + DAY) } },
+    };
+    expect(askedHours).toEqual([
+      asked,
+      { ...asked, tools: { ...asked.tools, name: "Bash" } },
+    ]);
+    expect(await tools(DAY + 1)).not.toHaveProperty("per_hour");
+    expect(await calls(DAY + 1)).not.toHaveProperty("per_hour");
+    expect(askedHours).toHaveLength(2);
   });
 
   test("tool calls read the caller's scope and show sessions as the caller sees them", async () => {
@@ -1013,6 +1061,7 @@ describe("usage service", () => {
           session_id: record.sessionId,
           title: null,
           agent: null,
+          agent_hidden: true,
           occurred_at: readAt.toISOString(),
           duration_ms: null,
           outcome: "unknown",
@@ -1243,6 +1292,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1283,6 +1333,9 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         usageToolDays: async () => {
+          throw new Error("not read");
+        },
+        usageToolHours: async () => {
           throw new Error("not read");
         },
         usageOutcomes: async () => {
@@ -1599,6 +1652,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1642,6 +1696,9 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         usageToolDays: async () => {
+          throw new Error("not read");
+        },
+        usageToolHours: async () => {
           throw new Error("not read");
         },
         usageOutcomes: async () => {
@@ -1720,6 +1777,7 @@ describe("usage service", () => {
             executionQueueFlow: notRead,
             seatSessions: notRead,
             agentExists: async () => false,
+            agentsHiddenFrom: async () => [],
             agentCosts: async () => new Map(),
             sessionUsage: async () => null,
             sessionCostSeen: async () => true,
@@ -1745,6 +1803,7 @@ describe("usage service", () => {
             usageToolFindings: notRead,
             usageToolCalls: notRead,
             usageToolDays: notRead,
+            usageToolHours: notRead,
             usageOutcomes: notRead,
             usageAchievements: notRead,
           },
@@ -1834,6 +1893,7 @@ describe("usage service", () => {
         executionQueueFlow: notRead,
         seatSessions: notRead,
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1890,6 +1950,7 @@ describe("usage service", () => {
         usageToolFindings: notRead,
         usageToolCalls: notRead,
         usageToolDays: notRead,
+        usageToolHours: notRead,
         usageOutcomes: notRead,
         usageAchievements: notRead,
       },
@@ -1927,6 +1988,32 @@ describe("usage service", () => {
       token_count: 125,
       unknown_price: { call_count: 5, token_count: 65 },
     });
+  });
+
+  // Keeps a filter from telling an agent the caller is not told of from none.
+  test("one agent's figures answer who is not told of it as they do for none", async () => {
+    hiddenAgents = [AGENT];
+    const period = { since: "2026-10-01", until: "2026-10-08" };
+    const ofAgent = { scope: "agent", agent_id: AGENT, ...period };
+    try {
+      for (const read of [
+        () =>
+          service().getUsageSummary(
+            user("member"),
+            usageSummaryQuerySchema.parse(ofAgent),
+          ),
+        () =>
+          service().getUsagePeople(
+            user("member"),
+            usagePeopleQuerySchema.parse({ agent_id: AGENT, ...period }),
+          ),
+      ]) {
+        const error = await read().catch((caught: unknown) => caught);
+        expect((error as SessionServiceError).code).toBe("NOT_FOUND");
+      }
+    } finally {
+      hiddenAgents = [];
+    }
   });
 
   test("people: the workspace's for its owner and admins, one agent's after it is found, nobody else's", async () => {
@@ -2225,6 +2312,7 @@ describe("usage service", () => {
         executionQueueFlow: notRead,
         seatSessions: notRead,
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -2241,6 +2329,7 @@ describe("usage service", () => {
         usageToolFindings: notRead,
         usageToolCalls: notRead,
         usageToolDays: notRead,
+        usageToolHours: notRead,
         usageOutcomes: notRead,
         usageAchievements: async () => ({
           readAt: new Date("2026-10-08T00:00:00.000Z"),

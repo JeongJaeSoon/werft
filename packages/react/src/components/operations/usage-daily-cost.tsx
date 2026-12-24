@@ -33,7 +33,7 @@ import { useOperationsMessages } from "./use-messages.ts";
 type Bucket = UsageSeriesResponse["buckets"][number];
 type Top = NonNullable<UsageSeriesResponse["top"]>[number];
 
-const BAR_CHART_HEIGHT_WITH_X_LABELS = "11.25rem";
+const BAR_CHART_HEIGHT_WITH_X_LABELS = "11.375rem";
 const Y_INTERVALS_MAX = 5;
 // 1, 2 or 5 × 10^n, the smallest step that needs at most five intervals, so
 // the top is the peak rounded up to a whole step (a $25 peak ends at $25).
@@ -181,6 +181,10 @@ export function UsageCostTrend({
     "usageFilters",
     undefined,
   );
+  const { messages: table } = useOperationsMessages(
+    "usageCostTable",
+    undefined,
+  );
   const [view, setView] = useState<ChartOrTable>("chart");
   const rows = series ? costTrendRows(series) : [];
   const tops = series?.top ?? [];
@@ -191,8 +195,8 @@ export function UsageCostTrend({
   const withRest = restSum > 0 || tops.length === 0;
   const columns: CostColumn[] = [
     ...tops.map((top, index) => ({
-      id: top.key ?? "none",
-      name: nameOf(top, messages),
+      id: top.key ?? top.kind,
+      name: top.kind === "hidden" ? table.hiddenAgent : nameOf(top, messages),
       series: SERIES[index] ?? ("rest" as const),
     })),
     ...(withRest

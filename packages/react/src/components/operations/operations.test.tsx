@@ -24,7 +24,6 @@ const { UsageCostTable } = await import("./usage-cost-table.tsx");
 const { UsageInitiatorSplit } = await import("./usage-initiator-split.tsx");
 const { UsageOutcomes } = await import("./usage-outcomes.tsx");
 const { UsageBasis, UsageReadAt } = await import("./usage-basis.tsx");
-const { UsageTokenMix } = await import("./usage-token-mix.tsx");
 const { OPERATIONS_MESSAGES, costWithUnknownPrice } = await import(
   "./messages.ts"
 );
@@ -279,6 +278,26 @@ describe("ToolDetail", () => {
     );
   });
 
+  test("the hours of a day, when they came, are drawn in place of the days", () => {
+    const { getByRole } = withPlatform(
+      detail({
+        perDay: [
+          { date: "2026-10-05", calls: 5 },
+          { date: "2026-10-06", calls: 5 },
+        ],
+        perHour: Array.from({ length: 24 }, (_, i) => ({
+          since: new Date(Date.UTC(2026, 9, 5, 9 + i)).toISOString(),
+          calls: i === 2 ? 7 : i === 20 ? 3 : 0,
+        })),
+        calls: [],
+      }),
+    );
+    expect(getByRole("heading", { name: "시간별 호출" })).toBeTruthy();
+    expect(getByRole("img").getAttribute("aria-label")).toBe(
+      "Bash 시간별 호출, 최근 24시간, 합계 10번, 가장 많은 시각 11:00 7번",
+    );
+  });
+
   test("durations under a minute are seconds, never 0 minutes", () => {
     const { container } = withPlatform(
       detail({
@@ -427,6 +446,29 @@ describe("ToolCalls loading", () => {
 });
 
 describe("ToolCalls", () => {
+  test("a call of an agent the viewer is not told of says so, and one without an agent names none", () => {
+    const call = {
+      occurred_at: "2026-10-24T12:39:10Z",
+      agent: null,
+      title: "릴리스 노트 초안",
+      duration_ms: null,
+      outcome: "ok",
+    } as const;
+    const { getAllByRole } = withPlatform(
+      <ToolCalls
+        calls={[
+          { ...call, session_id: "ses_05", agent_hidden: true },
+          { ...call, session_id: "ses_06" },
+        ]}
+      />,
+    );
+    expect(
+      getAllByRole("listitem").map((item) =>
+        item.textContent?.includes("볼 수 없는 에이전트 · "),
+      ),
+    ).toEqual([true, false]);
+  });
+
   test("세션마다 링크가 있고, 결과 모름은 성공으로 그리지 않는다", () => {
     const { getAllByRole, queryAllByRole } = withPlatform(
       <ToolCalls
@@ -1292,10 +1334,24 @@ describe("UsageBasis", () => {
 });
 
 describe("OPERATIONS_MESSAGES format", () => {
-  test("토큰은 ko 억·만, ja 億·万, en compact로 쓴다", () => {
-    expect(OPERATIONS_MESSAGES.ko.format.tokens(123_456_789)).toBe("1.2억");
-    expect(OPERATIONS_MESSAGES.ja.format.tokens(38_160_000)).toBe("3,816万");
-    expect(OPERATIONS_MESSAGES.en.format.tokens(9_999)).toBe("9,999");
+  test("토큰은 세 말 모두 시안 꼴로 쓴다: 백만부터 M 한 자리, 천부터 K, 만보다 작으면 K도 한 자리", () => {
+    const shown = {
+      123_456_789: "123.5M",
+      1_000_000: "1.0M",
+      999_500: "1.0M",
+      999_499: "999K",
+      10_400: "10K",
+      9_960: "10K",
+      4_200: "4.2K",
+      1_000: "1K",
+      999: "999",
+      0: "0",
+    };
+    for (const locale of ["ko", "en", "ja"] as const)
+      for (const [count, text] of Object.entries(shown))
+        expect(OPERATIONS_MESSAGES[locale].format.tokens(Number(count))).toBe(
+          text,
+        );
   });
 
   test("단가 미상 호출이 있는 비용은 세션 화면과 같은 꼴로, 없으면 금액만 쓴다", () => {
@@ -1321,184 +1377,5 @@ describe("OPERATIONS_MESSAGES format", () => {
     expect(costWithUnknownPrice(OPERATIONS_MESSAGES.ja, "1.50", 3)).toBe(
       "$1.50 + 単価不明 3件",
     );
-  });
-});
-
-describe("UsageTokenMix", () => {
-  const totals = {
-    session_count: 2,
-    input_tokens: 60,
-    output_tokens: 20,
-    cache_read_input_tokens: 0,
-    cache_creation_input_tokens: 0,
-    token_count: 80,
-    cost_usd: "0.000088",
-  };
-
-  test("모든 호출의 토큰을 나누고, 단가 미상 토큰이 있으면 비용을 센 토큰과 따로 적는다", () => {
-    const { getByText } = withPlatform(
-      <UsageTokenMix
-        totals={{
-          ...totals,
-          unknown_price: { call_count: 9, token_count: 45 },
-        }}
-      />,
-    );
-    expect(getByText("모든 호출의 토큰 80을 종류별로 나눴습니다")).toBeTruthy();
-    expect(getByText("비용을 센 호출의 토큰 35")).toBeTruthy();
-    expect(getByText("단가 미상 호출의 토큰 45")).toBeTruthy();
-  });
-
-  test("단가 미상 토큰이 없거나 옛 API가 칸 없이 답하면 그 줄이 없다", () => {
-    for (const shown of [
-      totals,
-      { ...totals, unknown_price: { call_count: 0, token_count: 0 } },
-    ]) {
-      const mix = withPlatform(<UsageTokenMix totals={shown} />);
-      const text = document.body.textContent ?? "";
-      expect(text).toContain("모든 호출의 토큰 80을 종류별로 나눴습니다");
-      expect(text).not.toContain("단가 미상");
-      expect(text).not.toContain("비용을 센");
-      mix.unmount();
-    }
-  });
-
-  // Each row's cells as text: name, bar (empty), tokens, share.
-  const rowsOf = (table: HTMLElement) =>
-    [...table.querySelectorAll('[role="row"]')].map((row) =>
-      [...row.querySelectorAll('[role="cell"]')].map((cell) =>
-        (cell.textContent ?? "").trim(),
-      ),
-    );
-  const mixed = {
-    session_count: 3,
-    cache_read_input_tokens: 600,
-    input_tokens: 200,
-    cache_creation_input_tokens: 100,
-    cache_creation_1h_input_tokens: 32,
-    output_tokens: 100,
-    token_count: 1000,
-    cost_usd: "0.001",
-  };
-
-  test("캐시 적중률·입력 대 출력 아래 네 갈래를 몫 합 100%로 적고, 캐시 쓰기 안의 5분·1시간은 캐시 쓰기의 몫으로 들여 쓴다", () => {
-    const { getByRole, getByText } = withPlatform(
-      <UsageTokenMix totals={mixed} />,
-    );
-    // 600 ÷ (600 + 200 + 100).
-    expect(getByText("66.7%")).toBeTruthy();
-    expect(getByText("캐시 적중률")).toBeTruthy();
-    expect(getByText("입력 대 출력 2.0 : 1")).toBeTruthy();
-    const rows = rowsOf(getByRole("table", { name: "토큰 구성과 캐시" }));
-    expect(rows.map(([name, , , share]) => [name, share])).toEqual([
-      ["캐시 읽기", "60%"],
-      ["입력", "20%"],
-      ["캐시 쓰기", "10%"],
-      ["그 가운데 5분 캐시", "캐시 쓰기의 68%"],
-      ["그 가운데 1시간 캐시", "캐시 쓰기의 32%"],
-      ["출력", "10%"],
-    ]);
-    // Every bar, a nested row's too, is the one usage bar.
-    const bars = [...document.querySelectorAll('[data-slot="meter"]')];
-    expect(bars.map((bar) => bar.getAttribute("data-size"))).toEqual([
-      "share",
-      "share",
-      "share",
-      "share",
-      "share",
-      "share",
-    ]);
-  });
-
-  test("반올림이 어긋나는 몫도 네 갈래의 합은 100%다", () => {
-    const { getByRole } = withPlatform(
-      <UsageTokenMix
-        totals={{
-          ...mixed,
-          cache_read_input_tokens: 125,
-          input_tokens: 125,
-          cache_creation_input_tokens: 125,
-          cache_creation_1h_input_tokens: 0,
-          output_tokens: 625,
-        }}
-      />,
-    );
-    const rows = rowsOf(getByRole("table", { name: "토큰 구성과 캐시" }));
-    const top = rows.filter(([name]) => !name?.startsWith("그 가운데"));
-    // 12.5% three times and 62.5%: rounding each would give 102%.
-    expect(top.map(([, , , share]) => share)).toEqual([
-      "13%",
-      "13%",
-      "12%",
-      "62%",
-    ]);
-    expect(rows.slice(3, 5).map(([, , , share]) => share)).toEqual([
-      "캐시 쓰기의 100%",
-      "캐시 쓰기의 0%",
-    ]);
-  });
-
-  test("1시간 칸이 캐시 쓰기보다 크게 와도 세부는 캐시 쓰기 안에 머물고, 막대는 보이는 몫을 읽는다", () => {
-    const { getByRole } = withPlatform(
-      <UsageTokenMix
-        totals={{ ...mixed, cache_creation_1h_input_tokens: 150 }}
-      />,
-    );
-    const rows = rowsOf(getByRole("table", { name: "토큰 구성과 캐시" }));
-    expect(
-      rows.slice(3, 5).map(([name, , tokens, share]) => [name, tokens, share]),
-    ).toEqual([
-      ["그 가운데 5분 캐시", "0", "캐시 쓰기의 0%"],
-      ["그 가운데 1시간 캐시", "100", "캐시 쓰기의 100%"],
-    ]);
-    expect(
-      getByRole("meter", { name: "1시간 캐시 토큰 비율" }).getAttribute(
-        "aria-valuetext",
-      ),
-    ).toBe("캐시 쓰기의 100%");
-    expect(
-      getByRole("meter", { name: "캐시 읽기 토큰 비율" }).getAttribute(
-        "aria-valuetext",
-      ),
-    ).toBe("60%");
-  });
-
-  test("옛 API가 1시간 칸 없이 답하거나 캐시 쓰기가 0이면 세부 줄이 없고, 출력이 0이면 입력 대 출력 줄이 없다", () => {
-    const { cache_creation_1h_input_tokens: _, ...old } = mixed;
-    for (const shown of [
-      old,
-      {
-        ...mixed,
-        cache_creation_input_tokens: 0,
-        cache_creation_1h_input_tokens: 0,
-        output_tokens: 0,
-        token_count: 800,
-      },
-    ]) {
-      const mix = withPlatform(<UsageTokenMix totals={shown} />);
-      const rows = rowsOf(mix.getByRole("table", { name: "토큰 구성과 캐시" }));
-      expect(rows.map(([name]) => name)).toEqual([
-        "캐시 읽기",
-        "입력",
-        "캐시 쓰기",
-        "출력",
-      ]);
-      expect(Boolean(mix.queryByText(/입력 대 출력/))).toBe(
-        shown.output_tokens > 0,
-      );
-      mix.unmount();
-    }
-  });
-
-  test("en·ja도 세부를 제 갈래 안의 몫으로 적는다", () => {
-    const en = withPlatform(<UsageTokenMix totals={mixed} />, "en");
-    expect(en.getByText("of which 5-minute cache")).toBeTruthy();
-    expect(en.getByText("68% of cache write")).toBeTruthy();
-    expect(en.getByText("Input to output 2.0 : 1")).toBeTruthy();
-    en.unmount();
-    const ja = withPlatform(<UsageTokenMix totals={mixed} />, "ja");
-    expect(ja.getByText("うち 1時間キャッシュ")).toBeTruthy();
-    expect(ja.getByText("キャッシュ書き込みの32%")).toBeTruthy();
-    ja.unmount();
   });
 });

@@ -14,7 +14,6 @@ import {
   type UsageTotals,
   unknownPriceNote,
 } from "./usage-kpis.tsx";
-import { tokenFigure } from "./usage-trend.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 type Mix = Pick<
@@ -44,6 +43,8 @@ export interface UsageTotalsCardProps {
    * read, null when they could not be.
    */
   readonly mix: Mix | null | undefined;
+  /** The tokens and the cache hits as links to the calls they are of. */
+  readonly callsLink?: ((children: ReactNode) => ReactNode) | undefined;
   readonly messages?: Partial<UsageTotalsMessages> | undefined;
 }
 
@@ -117,6 +118,7 @@ export function UsageTotalsCard({
   buckets,
   unknownPrice,
   mix,
+  callsLink,
   messages: override,
 }: UsageTotalsCardProps): JSX.Element {
   const { messages, format } = useOperationsMessages("usageTotals", override);
@@ -148,6 +150,17 @@ export function UsageTotalsCard({
   };
   const hit = mix ? cacheHitRate(mix) : null;
   const unpriced = unknownPriceNote(notes);
+  // The link is named by what its figure is, not by the figure alone.
+  const linked = (label: string, value: ReactNode) =>
+    callsLink === undefined
+      ? value
+      : callsLink(
+          <>
+            <span className="sr-only">{label} </span>
+            {value}
+          </>,
+        );
+  const tokens = figure("7ch", (t) => format.tokens(t.token_count));
   return (
     <UsageCard card="totals" title={messages.title}>
       {/* Two a row in its grid cell; all six in one row across a whole one. */}
@@ -180,11 +193,6 @@ export function UsageTotalsCard({
             note={messages.runTimeNote}
           />
           <Tile
-            label={kpis.messages.tokens}
-            {...figure("7ch", (t) => tokenFigure(t.token_count))}
-            note={tokensNote(totals, notes)}
-          />
-          <Tile
             label={messages.perSession}
             {...figure("7ch", (t) =>
               t.session_count === 0
@@ -194,12 +202,19 @@ export function UsageTotalsCard({
             note={messages.perSessionNote}
           />
           <Tile
+            label={kpis.messages.tokens}
+            {...tokens}
+            value={linked(kpis.messages.tokens, tokens.value)}
+            note={tokensNote(totals, notes)}
+          />
+          <Tile
             label={messages.cacheHit}
-            value={
+            value={linked(
+              messages.cacheHit,
               <Value loading={mix === undefined} width="7ch">
                 {hit === null ? "—" : format.percent(hit, 1)}
-              </Value>
-            }
+              </Value>,
+            )}
             note={messages.cacheHitNote}
           />
         </div>

@@ -24,7 +24,11 @@ import type {
   WorkerFence,
   WorkerTokenHash,
 } from "../../workers/ports/worker-unit-of-work.ts";
-import type { ApprovalPlace, RequestPlace } from "./session-share-store.ts";
+import type {
+  ApprovalPlace,
+  RequestPlace,
+  SessionViewer,
+} from "./session-share-store.ts";
 
 /**
  * Why a request an emergency stop of its agent cancelled closed: kept as the
@@ -194,10 +198,11 @@ export interface PendingRequestStore {
   /**
    * The owner's open requests across their sessions, oldest first, at most
    * `limit`, of `requestIds` alone when given; whether the caller may see or
-   * answer each is not read here.
+   * answer each is not read here. An agent not named to `viewer` is hidden.
    */
   listOpenAcross(
     ownerId: string,
+    viewer: SessionViewer,
     limit: number,
     requestIds?: readonly string[],
   ): Promise<
@@ -205,6 +210,7 @@ export interface PendingRequestStore {
       sessionId: string;
       sessionTitle: string | null;
       agentName: string | null;
+      agentHidden: boolean;
       request: PendingRequest;
     }[]
   >;
