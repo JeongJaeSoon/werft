@@ -171,6 +171,7 @@ import {
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { permissionsEn, permissionsJa, permissionsKo } from "./permissions.ts";
+import { personalMcpEn, personalMcpJa, personalMcpKo } from "./personal-mcp.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
 import { rosterEn, rosterJa, rosterKo } from "./roster.ts";
 import {
@@ -823,6 +824,7 @@ describe("i18n", () => {
         sessionListKo,
         flowKo,
         linkedKo,
+        personalMcpKo,
         loginMethodsKo,
         loginProvidersKo,
         loginSessionsKo,
@@ -898,6 +900,7 @@ describe("i18n", () => {
         sessionListJa,
         flowJa,
         linkedJa,
+        personalMcpJa,
         loginMethodsJa,
         loginProvidersJa,
         loginSessionsJa,
@@ -973,6 +976,7 @@ describe("i18n", () => {
         sessionListEn,
         flowEn,
         linkedEn,
+        personalMcpEn,
         loginMethodsEn,
         loginProvidersEn,
         loginSessionsEn,

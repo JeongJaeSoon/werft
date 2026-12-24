@@ -49,6 +49,7 @@ import { modelsJa } from "./models.ts";
 import { networkAccessJa } from "./network-access.ts";
 import { outputsJa } from "./outputs.ts";
 import { permissionsJa } from "./permissions.ts";
+import { personalMcpJa } from "./personal-mcp.ts";
 import { preferencesJa } from "./preferences.ts";
 import { rosterJa } from "./roster.ts";
 import { runtimePackagesJa } from "./runtime-packages.ts";
@@ -530,6 +531,7 @@ export const ja: Record<MessageKey, string> = {
   ...sessionListJa,
   ...flowJa,
   ...linkedJa,
+  ...personalMcpJa,
   ...loginMethodsJa,
   ...loginProvidersJa,
   ...loginSessionsJa,

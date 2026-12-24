@@ -42,6 +42,7 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
+import { LinkedMcpServers } from "./linked-mcp.tsx";
 import {
   githubSettingsQuery,
   userLinkReady,
@@ -56,6 +57,10 @@ const SERVICE_ROW =
 // Lines under a service start where its name does: inset, mark, gap.
 const SERVICE_INDENT =
   "pl-[calc(var(--werft-row-padding-x)+var(--werft-size-tile-two-line)+0.75rem)]";
+const SERVICE_ITEM = cn(
+  SERVICE_INDENT,
+  "flex-col items-start sm:flex-row sm:items-center",
+);
 const SERVICE_DETAIL = cn(
   SERVICE_INDENT,
   "border-t pr-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]",
@@ -87,7 +92,7 @@ function linkRefusal(
   return t(errorKey(error.code));
 }
 
-/** The caller's accounts on other services; v1 links Slack only. */
+/** The caller's accounts on other services, MCP servers among them. */
 export function LinkedAccounts() {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -305,6 +310,12 @@ export function LinkedAccounts() {
             />
           )}
         </li>
+        <LinkedMcpServers
+          rowClass={SERVICE_ROW}
+          itemClass={SERVICE_ITEM}
+          detailClass={SERVICE_DETAIL}
+          onOutcome={setOutcome}
+        />
         <SoonService
           mark={GoogleDriveTileMark}
           name="Google Workspace"
@@ -434,10 +445,7 @@ function GitHubService({
             <RowListItem
               key={account.id}
               data-account={account.id}
-              className={cn(
-                SERVICE_INDENT,
-                "flex-col items-start sm:flex-row sm:items-center",
-              )}
+              className={SERVICE_ITEM}
             >
               <RowLines>
                 <Text as="span" weight="medium" className="block break-words">
@@ -533,10 +541,7 @@ function SlackAccounts({
         <RowListItem
           key={account.id}
           data-account={account.id}
-          className={cn(
-            SERVICE_INDENT,
-            "flex-col items-start sm:flex-row sm:items-center",
-          )}
+          className={SERVICE_ITEM}
         >
           <RowLines>
             <SlackAccountName account={account} />
