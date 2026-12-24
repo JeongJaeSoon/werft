@@ -6,8 +6,12 @@ import { type Caller, callerFor } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresAgentAdminStore } from "../access-control/agent-admins.ts";
 import { createPostgresWorkspaceKeyStore } from "../access-control/api-keys.ts";
+import { createPostgresInviteStore } from "../access-control/invites.ts";
+import { createPostgresLinkedAccountStore } from "../access-control/linked-accounts.ts";
 import { createPostgresSessionShareStore } from "../access-control/session-shares.ts";
+import { createPostgresSlackGuestSetting } from "../access-control/workspace-settings.ts";
 import {
   createPostgresTurnInterrupts,
   interruptRevokedTurns,
@@ -17,8 +21,8 @@ import * as schema from "../schema.ts";
 import { recordingDatabase } from "../testing/a2-statements.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
-import { allowOf } from "../testing/member-manage-allow.ts";
-import { acting, idOf, person } from "../testing/people.ts";
+import { allowOf, memberManageAllow } from "../testing/member-manage-allow.ts";
+import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import {
   claimLaunch,
   queuedSession,
@@ -428,6 +432,189 @@ test.each([
           ),
         ),
     ).toMatchObject([{ error: { code, message: kept } }]);
+  },
+);
+
+const inTeam = (who: Caller) => joinFixtureTeam(db, workspaceId, idOf(who));
+
+async function linkedTurn(by: Caller, kind: "guest" | "member") {
+  const [link] = await db
+    .insert(schema.linkedAccounts)
+    .values({
+      id: randomUUID(),
+      workspaceId,
+      userId: idOf(by),
+      provider: "slack",
+      externalTenant: `T${randomUUID()}`,
+      externalUserId: `U${randomUUID()}`,
+      status: "active",
+      verifiedVia: "slack_oidc",
+      verifiedAt: new Date(),
+    })
+    .returning();
+  if (!link) throw new Error("no link");
+  const sessionId = await running(by);
+  await askedBy(sessionId, {
+    requesterAuth: {
+      method: "slack_link",
+      installation_id: randomUUID(),
+      linked_account_id: link.id,
+      linked_account_revision: link.revision,
+      slack_user_kind: kind,
+    },
+  });
+  return { sessionId, linkId: link.id };
+}
+
+/** A turn a change takes the right from, one it leaves standing, the change. */
+type Taking = {
+  lost: string;
+  kept: string;
+  take: (via: Database) => Promise<unknown>;
+};
+const takings: Record<string, () => Promise<Taking>> = {
+  "a role lowered to member": async () => {
+    const [bare, staffed] = [
+      await person(db, workspaceId, "admin"),
+      await person(db, workspaceId, "admin"),
+    ];
+    const [lost, kept] = [await running(bare), await running(staffed)];
+    await inTeam(staffed);
+    await use("private");
+    return {
+      lost,
+      kept,
+      take: async (via) => {
+        for (const who of [bare, staffed]) {
+          const changed = await createPostgresInviteStore(via).changeMemberRole(
+            {
+              decision: memberManageAllow({
+                workspaceId,
+                actorUserId: idOf(admin),
+              }),
+              userId: idOf(who),
+              role: "member",
+              actor: acting(admin),
+              receiptId: randomUUID(),
+            },
+          );
+          expect(changed.outcome).toBe("changed");
+        }
+      },
+    };
+  },
+  "an agent admin removed": async () => {
+    const staffed = await person(db, workspaceId, "member");
+    const [lost, kept] = [await running(member), await running(staffed)];
+    await inTeam(staffed);
+    for (const who of [member, staffed]) {
+      await db
+        .insert(schema.agentAdmins)
+        .values({ workspaceId, agentId, userId: idOf(who) });
+    }
+    await use("private");
+    return {
+      lost,
+      kept,
+      take: async (via) => {
+        for (const who of [member, staffed]) {
+          const removed = await createPostgresAgentAdminStore(via).remove({
+            actor: acting(admin),
+            receiptId: randomUUID(),
+            agentId,
+            subject: { kind: "user", id: idOf(who) },
+          });
+          expect(removed.outcome).toBe("removed");
+        }
+      },
+    };
+  },
+  "the managing team changed": async () => {
+    const named = await person(db, workspaceId, "member");
+    const [lost, kept] = [await running(member), await running(named)];
+    await inTeam(member);
+    await db
+      .insert(schema.agentAdmins)
+      .values({ workspaceId, agentId, userId: idOf(named) });
+    await use("private");
+    const teamId = await newTeam(db, admin);
+    await joinTeam(db, admin, teamId, await person(db, workspaceId, "member"));
+    return {
+      lost,
+      kept,
+      take: async (via) => {
+        const set = await createPostgresAgentAdminStore(via).setManagingTeam({
+          actor: acting(admin),
+          receiptId: randomUUID(),
+          agentId,
+          teamId,
+        });
+        expect(set.outcome).toBe("set");
+      },
+    };
+  },
+  "a Slack account unlinked": async () => {
+    const { sessionId: lost, linkId } = await linkedTurn(member, "member");
+    const kept = await running(member);
+    await askedBy(kept, { requesterAuth: login() });
+    return {
+      lost,
+      kept,
+      take: async (via) => {
+        const unlinked = await createPostgresLinkedAccountStore(via).unlink({
+          principal: member,
+          workspaceId,
+          userId: idOf(member),
+          linkedAccountId: linkId,
+        });
+        expect(unlinked.outcome).toBe("unlinked");
+      },
+    };
+  },
+  "Slack guests no longer let in": async () => {
+    const guests = (via: Database, enabled: boolean) =>
+      createPostgresSlackGuestSetting(via).setSlackGuestEnabled({
+        workspaceId,
+        actorUserId: idOf(admin),
+        enabled,
+      });
+    await guests(db, true);
+    const other = await person(db, workspaceId, "member");
+    return {
+      lost: (await linkedTurn(member, "guest")).sessionId,
+      kept: (await linkedTurn(other, "member")).sessionId,
+      take: async (via) => expect(await guests(via, false)).toBe(true),
+    };
+  },
+};
+
+test.each(Object.keys(takings))(
+  "%s: told once saved and never when undone, the turn it takes from stops and one with another ground goes on",
+  async (name) => {
+    const taking = await takings[name]?.();
+    if (!taking) throw new Error(name);
+    const { lost, kept, take } = taking;
+    await expectRunning(lost);
+    await expectRunning(kept);
+    const mine = () =>
+      notices.splice(0).filter((notice) => notice.startsWith("permissions:"));
+    mine();
+    const undo = new Error("undone");
+    await expect(
+      db.transaction(async (tx) => {
+        await take(tx as unknown as Database);
+        throw undo;
+      }),
+    ).rejects.toThrow("undone");
+    expect(mine()).toEqual([]);
+    await expectRunning(lost);
+
+    await take(db);
+    expect(new Set(mine())).toEqual(new Set([`permissions:${workspaceId}`]));
+    // What the notice sets off, for its workspace alone.
+    expect(await interruptRevokedTurns(db, workspaceId)).toBe(1);
+    expect(await stoppedIn(lost)).toEqual([{ kind: "interrupt" }]);
+    expect(await stoppedIn(kept)).toEqual([]);
   },
 );
 
