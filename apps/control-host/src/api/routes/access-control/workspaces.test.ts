@@ -17,6 +17,7 @@ import {
   type AuthorizationPolicy,
   createAuthorizationPolicy,
   type DecisionLog,
+  guestUse,
   type PersonalMcpReviewSettingStore,
   type Principal,
   type PublicWebReadSettingStore,
@@ -359,27 +360,55 @@ function setSlackGuest(
   });
 }
 
-test("an admin turns Slack guests on and off, and each change is recorded", async () => {
-  for (const [role, enabled] of [
-    ["admin", true],
-    ["admin", false],
-  ] as const) {
-    recorded.length = 0;
-    const response = await setSlackGuest(cookieFor(role), {
-      slack_guest_enabled: enabled,
-    });
-    expect(response.status, role).toBe(200);
-    expect(slackGuestResponseSchema.parse(await response.json())).toEqual({
-      slack_guest_enabled: enabled,
-    });
-    expect(guests.get(WORKSPACE)).toBe(enabled);
-    expect(recorded).toEqual([
-      expect.objectContaining({
-        action: "workspace.manage",
-        resource: { kind: "workspace", id: WORKSPACE, owner_scope: WORKSPACE },
-      }),
-    ]);
+test("with guest use open, an admin turns Slack guests on and off, and each change is recorded", async () => {
+  guestUse.open = true;
+  try {
+    for (const enabled of [true, false]) {
+      recorded.length = 0;
+      const response = await setSlackGuest(cookieFor("admin"), {
+        slack_guest_enabled: enabled,
+      });
+      expect(response.status).toBe(200);
+      expect(slackGuestResponseSchema.parse(await response.json())).toEqual({
+        slack_guest_enabled: enabled,
+      });
+      expect(guests.get(WORKSPACE)).toBe(enabled);
+      expect(recorded).toEqual([
+        expect.objectContaining({
+          action: "workspace.manage",
+          resource: {
+            kind: "workspace",
+            id: WORKSPACE,
+            owner_scope: WORKSPACE,
+          },
+        }),
+      ]);
+    }
+  } finally {
+    guestUse.open = false;
   }
+});
+
+test("turning Slack guests on is refused with the reason, and what is stored stays", async () => {
+  for (const stored of [true, false]) {
+    guests.set(WORKSPACE, stored);
+    const response = await setSlackGuest(cookieFor("admin"), {
+      slack_guest_enabled: true,
+    });
+    expect(response.status).toBe(422);
+    expect(
+      apiErrorResponseSchema.parse(await response.json()).error,
+    ).toMatchObject({
+      code: "UNSUPPORTED_CAPABILITY",
+      message:
+        "Slack guests cannot use agents in this version, so the setting cannot be turned on",
+    });
+    expect(guests.get(WORKSPACE)).toBe(stored);
+  }
+  const off = await setSlackGuest(cookieFor("admin"), {
+    slack_guest_enabled: false,
+  });
+  expect(off.status).toBe(200);
 });
 
 test("a member is refused for the role before the body is read", async () => {
@@ -414,7 +443,7 @@ test("the Slack guest setting takes a boolean and nothing else", async () => {
 });
 
 test("the Slack guest setting needs a session and a workspace that is the caller's", async () => {
-  const body = { slack_guest_enabled: true };
+  const body = { slack_guest_enabled: false };
   expect((await setSlackGuest(null, body)).status).toBe(401);
   expect(
     (await setSlackGuest(cookieFor("admin"), body, OTHER_WORKSPACE)).status,

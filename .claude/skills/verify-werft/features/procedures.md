@@ -517,7 +517,7 @@ ap_web POST "/v1/workspaces/$WS/slack-guest" '{"slack_guest_enabled":false}'
 ap_as owner
 ```
 
-기대: workspace는 이름·ID·모델 Card. 감사 보존은 `/audit-log`, Slack 게스트는 앱 연동의 Slack 탭에 있다. ID는 SecretField 복사, 모델은 mono Badge. 보존 29일은 400 `BAD_REQUEST` “Request body is invalid”, 30일은 200 `audit_retention_days:30`, 90일 복원도 200이다. 허용 범위 30–3650일. guest owner 200 뒤 me.settings 값 true, member 403 `details.reason_code:"role"`. 화면 switch도 true. 소스: `apps/web/src/routes/workspace-settings.tsx`, `apps/control-host/src/api/routes/access-control/workspaces.ts`. 다른 JSON 키로 보내 생긴 400을 보존 기간 경계 검증 성공으로 세지 않는다.
+기대: workspace는 이름·ID·모델 Card. 감사 보존은 `/audit-log`에 있다. ID는 SecretField 복사, 모델은 mono Badge. 보존 29일은 400 `BAD_REQUEST` “Request body is invalid”, 30일은 200 `audit_retention_days:30`, 90일 복원도 200이다. 허용 범위 30–3650일. guest를 켜는 요청은 owner 422 `UNSUPPORTED_CAPABILITY`, me.settings 값은 false, member 403 `details.reason_code:"role"`. Slack 화면에 switch는 없다. 소스: `apps/web/src/routes/workspace-settings.tsx`, `apps/control-host/src/api/routes/access-control/workspaces.ts`. 다른 JSON 키로 보내 생긴 400을 보존 기간 경계 검증 성공으로 세지 않는다.
 
 ## P-API-SESSION-CONTROL — 후속 메시지·pause·resume·close
 

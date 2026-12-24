@@ -27,6 +27,7 @@ import { createPostgresConversationTurnQueue } from "../conversations/conversati
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { insertInstallationManager } from "../testing/installation-manager.ts";
+import { withGuestUseOpen } from "../testing/linked-slack.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { followUpCancelledKey } from "./follow-up-notices.ts";
 import {
@@ -110,6 +111,21 @@ test("a mention's next try is read with its turn's install, its message, its req
     text: "deploy the docs",
     surfaceSubject: null,
     inputId: "00000000-0000-4000-8000-0000000008a7",
+    attempt: 2,
+  });
+
+  // A guest's is not tried again, unless guest use is open.
+  await client.query(
+    `UPDATE conversation_turns SET slack_subject =
+       '{"subject":{"surface":{"slack_user_kind":"guest"}}}'::jsonb`,
+  );
+  await client.query(
+    `INSERT INTO workspaces (id, slug, name, settings)
+     VALUES ($1, 'ws', 'ws', '{"slack_guest_enabled": true}')`,
+    [WORKSPACE],
+  );
+  expect(await retries.requestOf(TURN)).toBe("off");
+  expect(await withGuestUseOpen(() => retries.requestOf(TURN))).toMatchObject({
     attempt: 2,
   });
 });

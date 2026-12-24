@@ -162,6 +162,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   update_installation_config: "실행 설정 변경",
   revoke_conversation_runtime_token: "대화 runtime 토큰 회수",
   delete_conversation_runtime_token: "대화 runtime 토큰 삭제",
+  enroll_conversation_runtime_token: "응답 서버 등록",
+  expire_conversation_runtime_token: "응답 없는 응답 서버 등록 해제",
   set_github_app: "GitHub App 등록",
   delete_github_app: "GitHub App 삭제",
   mint_github_token: "GitHub 토큰 발급",

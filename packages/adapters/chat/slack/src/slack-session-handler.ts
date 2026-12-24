@@ -2488,6 +2488,7 @@ export function createSlackSessionHandler(
       }
       return;
     }
+    if (await runThreadCommand(deps, command, asked, true)) return;
     if (found === null && release === null) {
       deps.logger.warn("Slack agent has no active release; refused", ids);
       await notice("no_active_release", { message: "noActiveRelease" });
@@ -2515,9 +2516,8 @@ export function createSlackSessionHandler(
       });
       return;
     }
-    // A held text an edit changed is decoded already, so it is not decoded
-    // again; the agent's mention is still taken out of it, as an edit may add
-    // one (a stop, say).
+    // A held text an edit changed is decoded already; the agent's mention is
+    // still taken out of it, as an edit may add one (a stop, say).
     const message =
       batch !== undefined
         ? slackBatchMessage(batch.posts)

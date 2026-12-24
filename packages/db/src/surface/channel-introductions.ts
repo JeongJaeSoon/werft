@@ -8,7 +8,8 @@ import {
   type SurfaceBindingRecord,
   shadowDayOf,
 } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
+import { madeBy } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import {
   agents,
@@ -207,6 +208,69 @@ export async function joinedIntroductions(
     installationId: row.installation_id,
     channelId: row.channel_id,
   }));
+}
+
+type ChannelOfAgent = { agentId: string; teamId: string; channelId: string };
+
+const introductionsOf = (at: ChannelOfAgent) => sql`
+  channel_introductions ci
+  WHERE ci.agent_id = ${at.agentId}::uuid AND ci.channel_id = ${at.channelId}
+    AND ci.installation_id IN (
+      SELECT i.id FROM slack_installations i WHERE i.team_id = ${at.teamId})`;
+
+/** Holds the channel's introduction, ahead of its conversation and turns. */
+export const lockIntroductions = (at: ChannelOfAgent) => sql`
+  SELECT 1 FROM ${introductionsOf(at)}
+  ORDER BY ci.installation_id FOR UPDATE OF ci`;
+
+/**
+ * The channel's introductions, as `ci`, a delete of its conversation's
+ * records clears: those whose turn, if any, is gone or among `going`, and
+ * that offer tasks or are on their way.
+ */
+export const introductionsToClear = (
+  at: ChannelOfAgent,
+  going: SQL,
+  upTo?: string,
+) => sql`
+  ${introductionsOf(at)}
+    AND (ci.drafts <> '[]'::jsonb
+      OR ci.state IN ('queued', 'turn_queued', 'posting'))
+    AND NOT EXISTS (SELECT 1 FROM conversation_turns t
+      WHERE t.id = ci.turn_id AND t.id NOT IN (${going}))
+    ${madeBy("ci.created_at", upTo)}`;
+
+/**
+ * Clears them, and returns how many. The row stays, so the channel is not
+ * introduced again: with no tasks where it had decided some, `withdrawn` when
+ * its post never went out, `posted` when Slack has it or may. Read before the
+ * post's outbox row goes.
+ */
+export async function clearIntroductions(
+  tx: Database,
+  ...of: Parameters<typeof introductionsToClear>
+): Promise<number> {
+  return rowsOf(
+    await tx.execute(sql`
+      UPDATE channel_introductions c
+      SET drafts = CASE WHEN c.drafts IS NOT NULL THEN '[]'::jsonb END,
+        state = CASE
+          WHEN c.state = 'posting' AND found.went_out THEN 'posted'
+          WHEN c.state IN ('queued', 'turn_queued', 'posting') THEN 'withdrawn'
+          ELSE c.state END,
+        posted_ts = coalesce(c.posted_ts, found.slack_ts),
+        updated_at = now()
+      FROM (
+        SELECT x.installation_id, x.channel_id, o.slack_ts,
+          coalesce(o.status IN ('sending', 'sent', 'uncertain'), false) AS went_out
+        FROM (SELECT ci.* FROM ${introductionsToClear(...of)}) x
+        LEFT JOIN slack_outbox o
+          ON o.dedupe_key = 'channel_introduction:' || x.turn_id::text
+      ) found
+      WHERE c.installation_id = found.installation_id
+        AND c.channel_id = found.channel_id
+      RETURNING c.channel_id`),
+  ).length;
 }
 
 /**

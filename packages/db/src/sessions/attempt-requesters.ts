@@ -5,7 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import type { AttemptRequesters } from "@werft-ai/platform";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { heldRequesterKind } from "../access-control/index.ts";
+import { heldRequesterKind, storedRequester } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 
@@ -53,14 +53,12 @@ function askerOf(turn: AskedTurn): { kind: string | null; id: string | null } {
 }
 
 /**
- * The kind of person who asked for a turn, for what its calls may carry: the
- * one place that says it. A way of asking that can be a guest's is told
- * apart here, and every credential path follows. A turn asked in Slack kept
- * it; of one asked in the console or with a personal key the person's linked
- * accounts say it. Null for the workspace's own people, its keys and
- * routines, and the agent.
+ * The kind of person who asked for a turn, for whether it may run: a turn
+ * asked in Slack kept it; of one asked in the console or with a personal key
+ * the person's linked accounts say it. Null for whoever the guest setting
+ * does not hold, the workspace's keys and routines, and the agent.
  */
-async function turnRequesterKindOf(
+export async function turnRequesterKindOf(
   db: Database,
   workspaceId: string | null,
   turn: AskedTurn,
@@ -69,6 +67,26 @@ async function turnRequesterKindOf(
   if (asked !== null || workspaceId === null) return asked;
   const held = await heldRequesterKind(db, workspaceId, askerOf(turn));
   return held === "unconfirmed" || held === "unreadable" ? "unknown" : held;
+}
+
+/**
+ * The same for what its calls may carry: the one place that says it, and
+ * every credential path follows. An admin whose linked account is another
+ * organization's may use an agent, and is lent none of the workspace's
+ * credentials.
+ */
+async function creditedRequesterKindOf(
+  db: Database,
+  workspaceId: string | null,
+  turn: AskedTurn,
+): Promise<TurnRequesterKind> {
+  const asked = requesterSlackKindOf(turn.requesterAuth);
+  if (asked !== null || workspaceId === null) return asked;
+  const stored = await storedRequester(db, workspaceId, askerOf(turn));
+  if (stored === null) return null;
+  return stored.kind === "external"
+    ? "external"
+    : turnRequesterKindOf(db, workspaceId, turn);
 }
 
 const outside = (kind: TurnRequesterKind) =>
@@ -168,7 +186,7 @@ export async function attemptRequestersOf(
       turn.requesterAuth,
     ]);
     const kind =
-      kinds.get(key) ?? turnRequesterKindOf(db, turn.workspaceId, turn);
+      kinds.get(key) ?? creditedRequesterKindOf(db, turn.workspaceId, turn);
     kinds.set(key, kind);
     return kind;
   };
