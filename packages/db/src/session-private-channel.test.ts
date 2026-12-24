@@ -412,22 +412,22 @@ describe("private_channel sessions on the reads", () => {
     );
     // An answer is the approver table's: the requester answers, a member of
     // the channel who did not ask does not, though the requester left; a
-    // key never does.
-    const answers = (who: { userId: string; apiKeyId: string | null }) =>
+    // key never does, nor a caller without a workspace.
+    const answers = (
+      who: { userId: string; apiKeyId: string | null },
+      workspaceId: string | null = ws,
+    ) =>
       db.transaction((tx) =>
         lockApprover(
           tx as unknown as Database,
-          callerFor(
-            {
-              kind: "user",
-              id: who.userId,
-              workspace_id: ws,
-              role: "member",
-              scopes: [...scopesForRole("member")],
+          {
+            ownerId: ws,
+            actor: {
+              principal: { kind: "user", id: who.userId },
+              ...who,
+              workspaceId,
             },
-            { kind: "web" },
-            "r",
-          ),
+          },
           {
             ...who,
             role: "member",
@@ -446,6 +446,9 @@ describe("private_channel sessions on the reads", () => {
     expect(await answers({ userId: requester, apiKeyId: null })).toBe("ok");
     expect(await answers({ userId: member, apiKeyId: null })).toBe("role");
     expect(await answers({ userId: requester, apiKeyId: randomUUID() })).toBe(
+      "role",
+    );
+    expect(await answers({ userId: requester, apiKeyId: null }, null)).toBe(
       "role",
     );
   });

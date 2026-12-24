@@ -4,11 +4,9 @@ import type { RegisterPendingRequest, WebSessionId } from "@werft-ai/contracts";
 import {
   type Caller,
   callerFor,
-  createAuthorizationPolicy,
   createPendingRequestService,
   type SessionCatalog,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -49,6 +47,8 @@ import {
   workerOf,
 } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
+import { type KeyOwner, newKeyOwner } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
@@ -58,7 +58,6 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
  * answer on.
  */
 
-const OWNER = testCaller("00000000-0000-4000-8000-00000000002d");
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -82,10 +81,12 @@ const PASS = { limit: 100, dryRun: false, enabled: true };
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
+let owner: KeyOwner;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
+  owner = await newKeyOwner(db);
 });
 
 afterEach(async () => {
@@ -110,7 +111,7 @@ function gateway() {
 
 /** A running turn that asked a person, its request due to park. */
 async function asking(call?: AskedCall) {
-  return ask(await claimedSession(db, gateway(), OWNER), 0, call);
+  return ask(await claimedSession(db, gateway(), owner), 0, call);
 }
 
 /** What the request is about; an ordinary card's without `classifier`. */
@@ -176,7 +177,7 @@ async function parked(call?: AskedCall) {
 function send(sessionId: string, message: string) {
   return createPostgresSessionUnitOfWork(db).appendInputAtomic({
     limits: { storageLimitBytes: 1e15 },
-    principal: OWNER,
+    principal: owner,
     idempotencyKey: crypto.randomUUID(),
     payloadHash: crypto.randomUUID(),
     sessionId,
@@ -186,9 +187,9 @@ function send(sessionId: string, message: string) {
 
 function allow(sessionId: string, requestId: string) {
   return createPendingRequestService({
-    authorization: createAuthorizationPolicy(),
+    authorization: databasePolicy(db),
     store: createPostgresPendingRequests(db),
-  }).answer(OWNER, sessionId, {
+  }).answer(owner.admin, sessionId, {
     idempotencyKey: crypto.randomUUID(),
     body: { request_id: requestId, kind: "permission", decision: "allow" },
   });
@@ -233,7 +234,7 @@ async function person(): Promise<Caller> {
       undefined,
       crypto.randomUUID() as WebSessionId,
     ),
-    ownerId: OWNER.ownerId,
+    ownerId: owner.ownerId,
   };
 }
 
@@ -255,10 +256,10 @@ function answerCode(
   decision: "allow" | "deny",
 ) {
   return createPendingRequestService({
-    authorization: createAuthorizationPolicy(),
+    authorization: databasePolicy(db),
     store: createPostgresPendingRequests(db),
   })
-    .answer(OWNER, sessionId, {
+    .answer(owner.admin, sessionId, {
       idempotencyKey: crypto.randomUUID(),
       body:
         decision === "allow"
@@ -834,7 +835,7 @@ describe("a park every request of which expired unanswered", () => {
       .where(eq(sessions.id, sessionId));
     if (!paused) throw new Error("no session");
     return createPostgresSessionControl(db).resumeAtomic({
-      principal: OWNER,
+      principal: owner,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: crypto.randomUUID(),
       now: new Date(),
@@ -853,7 +854,7 @@ describe("a park every request of which expired unanswered", () => {
     expect(await carriedOn(turn.turnRowId)).toEqual([]);
     expect(await slotsOf(turn.sessionId)).toBe(0);
     const listed = await createPostgresPendingRequests(db).listOpen(
-      OWNER.ownerId,
+      owner.ownerId,
       turn.sessionId,
     );
     expect(listed?.map((item) => [item.request_id, item.expired])).toEqual([
@@ -865,16 +866,13 @@ describe("a park every request of which expired unanswered", () => {
   test("a private session no person started is no exception: the request expires, its turn is over, and the session stays paused", async () => {
     const turn = await parked();
     await db
-      .insert(workspaces)
-      .values({ id: OWNER.ownerId, slug: "ws-unstarted", name: "ws" });
-    await db
       .update(sessions)
-      .set({ workspaceId: OWNER.ownerId, createdByUserId: null })
+      .set({ workspaceId: owner.ownerId, createdByUserId: null })
       .where(eq(sessions.id, turn.sessionId));
     await db.insert(sessionShares).values({
       sessionId: turn.sessionId,
-      ownerId: OWNER.ownerId,
-      workspaceId: OWNER.ownerId,
+      ownerId: owner.ownerId,
+      workspaceId: owner.ownerId,
       scope: "private",
     });
     await lapse(turn.requestId);
@@ -903,7 +901,7 @@ describe("a park every request of which expired unanswered", () => {
     const wait = async () =>
       (
         await createPostgresSessionReader(db).getSession(
-          OWNER.ownerId,
+          owner.ownerId,
           turn.sessionId,
         )
       )?.input_wait;
@@ -913,7 +911,7 @@ describe("a park every request of which expired unanswered", () => {
       request_ids: [turn.requestId],
     });
     const listed = await createPostgresPendingRequests(db).listOpen(
-      OWNER.ownerId,
+      owner.ownerId,
       turn.sessionId,
     );
     expect(listed?.map((item) => item.expired)).toEqual([true]);
@@ -995,7 +993,7 @@ describe("a park every request of which expired unanswered", () => {
     ]);
     expect(
       await createPostgresPendingRequests(db).listOpen(
-        OWNER.ownerId,
+        owner.ownerId,
         turn.sessionId,
       ),
     ).toEqual([]);
@@ -1151,7 +1149,7 @@ describe("a park every request of which expired unanswered", () => {
     expect(
       (
         await createPostgresPendingRequests(db).listOpen(
-          OWNER.ownerId,
+          owner.ownerId,
           turn.sessionId,
         )
       )?.map((request) => request.request_id),
@@ -1169,7 +1167,7 @@ describe("a park every request of which expired unanswered", () => {
     );
     expect(
       await createPostgresPendingRequests(db).listOpen(
-        OWNER.ownerId,
+        owner.ownerId,
         turn.sessionId,
       ),
     ).toEqual([]);

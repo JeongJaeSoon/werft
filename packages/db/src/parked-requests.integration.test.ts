@@ -11,7 +11,6 @@ import { ANSWER_TEXT_MAX_BYTES, MESSAGE_MAX_BYTES } from "@werft-ai/contracts";
 import {
   type Caller,
   callerFor,
-  createAuthorizationPolicy,
   createPendingRequestService,
   SessionServiceError,
   type WorkerGateway,
@@ -27,9 +26,6 @@ import {
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
-import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
-import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
 import {
   createPostgresPendingRequests,
@@ -82,7 +78,8 @@ import { announceLapsedInputWaits } from "./sessions/session-events.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { finalizeTurn, testWorkerGateway } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
-import { person } from "./testing/people.ts";
+import { idOf, type KeyOwner, newKeyOwner, person } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimLaunch, partitionedSession } from "./testing/sessions.ts";
 import {
   fixtureRelease,
@@ -130,7 +127,7 @@ integration("parked pending requests on PostgreSQL", () => {
       pending: createPostgresWorkerPendingStore(db),
     });
     service = createPendingRequestService({
-      authorization: createAuthorizationPolicy(),
+      authorization: databasePolicy(db),
       store: createPostgresPendingRequests(db),
     });
   }, 60_000);
@@ -151,7 +148,7 @@ integration("parked pending requests on PostgreSQL", () => {
 
   async function runningSession() {
     const partition = `parked-${crypto.randomUUID()}`;
-    const owner = testCaller(crypto.randomUUID());
+    const owner = await newKeyOwner(db);
     const sessionId = await partitionedSession(db, partition, {
       principal: owner,
     });
@@ -207,17 +204,13 @@ integration("parked pending requests on PostgreSQL", () => {
     return requestId;
   }
 
-  function answer(
-    owner: ReturnType<typeof testCaller>,
-    sessionId: string,
-    requestId: string,
-  ) {
+  function answer(owner: KeyOwner, sessionId: string, requestId: string) {
     const body: PostSessionAnswerRequest = {
       request_id: requestId,
       kind: "permission",
       decision: "allow",
     };
-    return service.answer(owner, sessionId, {
+    return service.answer(owner.admin, sessionId, {
       idempotencyKey: crypto.randomUUID(),
       body,
     });
@@ -334,10 +327,7 @@ integration("parked pending requests on PostgreSQL", () => {
     return { ...running, requestId, requestIds, turnRowId };
   }
 
-  async function reads(
-    owner: ReturnType<typeof testCaller>,
-    sessionId: string,
-  ) {
+  async function reads(owner: KeyOwner, sessionId: string) {
     const viewer = { userId: null, apiKeyId: null, agentIds: [] };
     const detail = await reader().getSession(owner.ownerId, sessionId);
     const filtered = async (status: "needs_input" | "idle") =>
@@ -352,9 +342,9 @@ integration("parked pending requests on PostgreSQL", () => {
     return {
       status: detail?.status,
       count: detail?.pending_request_count,
-      listed: (await service.listPendingRequests(owner, sessionId)).items.map(
-        (item) => item.request_id,
-      ),
+      listed: (
+        await service.listPendingRequests(owner.admin, sessionId)
+      ).items.map((item) => item.request_id),
       filteredNeedsInput: await filtered("needs_input"),
       filteredIdle: await filtered("idle"),
       countedNeedsInput: counted.counts.needs_input,
@@ -1036,10 +1026,7 @@ integration("parked pending requests on PostgreSQL", () => {
 
   // The system pause a timed park opens: a pause receipt with no
   // person behind it, and the session pausing for input.
-  async function openPark(
-    owner: ReturnType<typeof testCaller>,
-    sessionId: string,
-  ) {
+  async function openPark(owner: KeyOwner, sessionId: string) {
     const parkReceipt = crypto.randomUUID();
     await db.insert(receipts).values({
       id: parkReceipt,
@@ -1325,7 +1312,7 @@ integration("parked pending requests on PostgreSQL", () => {
 
   test("detail, list and pending items say which stage the wait is in", async () => {
     const viewer = { userId: null, apiKeyId: null, agentIds: [] };
-    const listed = async (owner: ReturnType<typeof testCaller>) =>
+    const listed = async (owner: KeyOwner) =>
       (await reader().listSessions(owner.ownerId, { limit: 10 }, viewer))
         .items[0]?.input_wait;
 
@@ -1351,7 +1338,8 @@ integration("parked pending requests on PostgreSQL", () => {
       expires_at: (a.expiresAt < b.expiresAt ? a : b).expiresAt.toISOString(),
     });
     expect(await listed(owner)).toEqual({ state: "waiting" });
-    const items = (await service.listPendingRequests(owner, sessionId)).items;
+    const items = (await service.listPendingRequests(owner.admin, sessionId))
+      .items;
     expect(
       items.map(({ state, park_at, group }) => ({ state, park_at, group })),
     ).toEqual([
@@ -1378,7 +1366,8 @@ integration("parked pending requests on PostgreSQL", () => {
       input_wait: { state: "parked", request_ids: [p.requestId] },
     });
     expect(
-      (await service.listPendingRequests(p.owner, p.sessionId)).items[0]?.state,
+      (await service.listPendingRequests(p.owner.admin, p.sessionId)).items[0]
+        ?.state,
     ).toBe("parked");
 
     // The group expired unanswered: the wait reads expired until a resume.
@@ -1458,11 +1447,11 @@ integration("parked pending requests on PostgreSQL", () => {
   });
 
   function answerWith(
-    owner: Parameters<typeof service.answer>[0],
+    owner: KeyOwner,
     sessionId: string,
     body: PostSessionAnswerRequest,
   ) {
-    return service.answer(owner, sessionId, {
+    return service.answer(owner.admin, sessionId, {
       idempotencyKey: crypto.randomUUID(),
       body,
     });
@@ -1477,10 +1466,7 @@ integration("parked pending requests on PostgreSQL", () => {
       .then((rows) => rows.map((row) => row.turn));
   }
 
-  async function resumeBy(
-    owner: ReturnType<typeof testCaller>,
-    sessionId: string,
-  ) {
+  async function resumeBy(owner: KeyOwner, sessionId: string) {
     return controls().resumeAtomic({
       principal: owner,
       sessionId,
@@ -1491,7 +1477,7 @@ integration("parked pending requests on PostgreSQL", () => {
     });
   }
 
-  function followUp(owner: ReturnType<typeof testCaller>, sessionId: string) {
+  function followUp(owner: KeyOwner, sessionId: string) {
     return createPostgresSessionUnitOfWork(db).appendInputAtomic({
       limits: { storageLimitBytes: 1e15 },
       principal: owner,
@@ -1684,7 +1670,7 @@ integration("parked pending requests on PostgreSQL", () => {
       },
     });
     const items = (
-      await service.listPendingRequests(running.owner, running.sessionId)
+      await service.listPendingRequests(running.owner.admin, running.sessionId)
     ).items;
     expect(items.find((item) => item.request_id === classified)).toMatchObject({
       classifier: refused,
@@ -1851,17 +1837,7 @@ integration("parked pending requests on PostgreSQL", () => {
       .from(turns)
       .where(eq(turns.id, turnRowId));
 
-    // Answered through a stored key, which a receipt names.
-    const byKey = {
-      ...owner,
-      actor: {
-        principal: { kind: "api_key" as const, id: crypto.randomUUID() },
-        userId: null,
-        workspaceId: null,
-        apiKeyId: null,
-      },
-    };
-    const last = await answerWith(byKey, sessionId, {
+    const last = await answerWith(owner, sessionId, {
       request_id: denied,
       kind: "permission",
       decision: "deny",
@@ -1874,8 +1850,8 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(carried?.message).toContain(
       "Bash call: denied. Reason: not that one",
     );
-    // The answer came through a key with no user, yet the turn that carries
-    // the parked one on stays the requester's.
+    // The admin answered, yet the turn that carries the parked one on stays
+    // the requester's.
     expect(carried?.actorId).toBe(requester?.id ?? null);
     expect(carried).toMatchObject({
       requesterKind: "user",
@@ -1904,12 +1880,12 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(resumeReceipts).toHaveLength(1);
     expect(resumeReceipts[0]?.status).toBe("accepted");
     expect(resumeReceipts[0]?.actor).toEqual({
-      principal: byKey.actor.principal,
-      actor_user_id: null,
+      principal: { kind: "user", id: idOf(owner.admin) },
+      actor_user_id: idOf(owner.admin),
       agent_id: null,
     });
     // The answer that just came in resumed it: the receipt names its request.
-    expect(resumeReceipts[0]?.requestId).toBe(byKey.requestId);
+    expect(resumeReceipts[0]?.requestId).toBe(owner.admin.requestId);
     expect(
       await db
         .select({
@@ -2165,11 +2141,7 @@ integration("parked pending requests on PostgreSQL", () => {
   });
 
   // A push the turn asked for with waits_for turn_end, still deferred.
-  async function deferPush(
-    owner: ReturnType<typeof testCaller>,
-    sessionId: string,
-    worker: Worker,
-  ) {
+  async function deferPush(owner: KeyOwner, sessionId: string, worker: Worker) {
     const rowId = await createPostgresGitHubMcpStore(db).runningTurn({
       sessionId,
       attemptId: worker.scope.attempt_id,
@@ -2665,17 +2637,7 @@ integration("parked pending requests on PostgreSQL", () => {
   test("an expiry while the workspace is reclaimed waits, and carries the answered group on after it", async () => {
     const { owner, sessionId, requestIds } = await parked(2);
     const [first = "", second = ""] = requestIds;
-    // Answered through a stored key, so the answer names an actor.
-    const byKey = {
-      ...owner,
-      actor: {
-        principal: { kind: "api_key" as const, id: crypto.randomUUID() },
-        userId: null,
-        workspaceId: null,
-        apiKeyId: null,
-      },
-    };
-    expect(await answer(byKey, sessionId, first)).toMatchObject({
+    expect(await answer(owner, sessionId, first)).toMatchObject({
       resumed: false,
       waiting_for: 1,
     });
@@ -2712,8 +2674,8 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(resumed).toEqual([
       {
         actor: {
-          principal: byKey.actor.principal,
-          actor_user_id: null,
+          principal: { kind: "user", id: idOf(owner.admin) },
+          actor_user_id: idOf(owner.admin),
           agent_id: null,
         },
         requestId: null,
@@ -3011,11 +2973,7 @@ integration("parked pending requests on PostgreSQL", () => {
   // now.
   test("a grant handed to the turn that carries a park on stands only while the admin who gave it still is one", async () => {
     const store = db as unknown as Database;
-    const authorization = createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(store),
-      agents: createDatabaseAgentAuthority(store),
-      sessions: createPostgresSessionShareStore(store),
-    });
+    const authorization = databasePolicy(store);
     const judging = testWorkerGateway(db, sampleAppSessionCatalog(), {
       pending: createPostgresWorkerPendingStore(db),
       authorization,
