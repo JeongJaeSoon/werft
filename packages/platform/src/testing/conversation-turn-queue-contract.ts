@@ -524,10 +524,7 @@ export function conversationTurnQueueContract(
       expect(next.turn_id).toBe(behind.turn_id);
       expect(await h.report(next, done, runtimeB)).toBe("recorded");
 
-      while (
-        h.at().getTime() + 20_000 <
-        given + CONVERSATION_TURN_LEASE_MS
-      ) {
+      while (h.at().getTime() + 20_000 < given + CONVERSATION_TURN_LEASE_MS) {
         h.advance(20_000);
         expect(await h.beat([b])).toEqual({ lost: [], expired: [] });
       }
