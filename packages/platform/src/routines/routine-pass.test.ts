@@ -3,6 +3,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
   type RoutineRunOutcome,
+  type RoutineRunReason,
   type RoutineSkipReason,
   type TurnStatus,
 } from "@werft-ai/contracts";
@@ -599,6 +600,13 @@ function stage(
     createRefusal: null as SessionServiceError | null,
     /** The run's session waits for a person's answer. */
     awaitsInput: false,
+    /** A message a turn of the run's session came from was deleted. */
+    sourceDeleted: false,
+    /** Sessions ended for one, in order; `endFails` refuses to. */
+    sessionsEnded: [] as string[],
+    endFails: false,
+    /** What each run was finished for, in order; null for one that ended. */
+    finishedFor: [] as (RoutineRunReason | null)[],
   };
   // As the store records a result: the misses in a row, and the pause.
   const record = (result: RoutineRunResult): boolean => {
@@ -687,6 +695,11 @@ function stage(
           : {
               lastTurn: "completed",
               awaitsInput: world.awaitsInput,
+              stoppedOnDeletedSource:
+                world.sourceDeleted &&
+                !world.turns.some((turn) =>
+                  ["running", "needs_input"].includes(turn),
+                ),
               providerTokens: tokens,
             };
       },
@@ -710,14 +723,21 @@ function stage(
       finishRun: async (
         runId: string,
         state: "ended" | "failed",
-        reason: RoutineSkipReason | null = null,
+        reason: RoutineRunReason | null = null,
       ) => {
         const run = world.runs.find((r) => r.id === runId);
         if (run === undefined || run.state !== "open") throw new Error("run");
         run.state = state;
-        run.reason = reason;
+        run.reason = reason === "source_deleted" ? null : reason;
         run.endedAt = world.nowMs;
-        const stopped = record(state === "ended" ? "succeeded" : "failed");
+        world.finishedFor.push(reason);
+        const stopped = record(
+          state === "ended"
+            ? "succeeded"
+            : reason === "source_deleted"
+              ? reason
+              : "failed",
+        );
         return { run: { ...run }, stopped: stopped ? { ...routine } : null };
       },
       runBudgetRefused: async (run) =>
@@ -775,6 +795,10 @@ function stage(
         world.membersAsked.push(input);
         return world.member;
       },
+    },
+    endSourceDeletedSession: async (sessionId) => {
+      if (world.endFails) throw new Error("the database is down");
+      world.sessionsEnded.push(sessionId);
     },
     postLookAroundProposals: async (limit) => {
       world.postsAsked.push(limit);
@@ -2802,6 +2826,71 @@ describe("runRoutinePass, a look-around routine", () => {
       { state: "failed", reason: "awaited_input" },
     ]);
     expect(world.routine.consecutiveMisses).toBe(1);
+    expect(await pass()).toEqual(NOTHING);
+  });
+
+  test.each([
+    ["is queued", ["queued"]],
+    ["ended with an outcome not known", ["outcome_unknown"]],
+    ["was cut off", ["interrupted"]],
+  ] as const)(
+    "a run whose turn %s when a message it rests on is deleted is closed for that, counts no miss, and the next time opens",
+    async (_what, turns) => {
+      const { world, pass } = lookAround();
+      world.routine.consecutiveMisses = 2;
+      world.watched = marked("abc");
+      await pass();
+      const sessionId = world.runs[0]?.sessionId as string;
+      world.turns = [...turns];
+      world.sourceDeleted = true;
+      expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+      expect(world.finishedFor).toEqual(["source_deleted"]);
+      expect(world.sessionsEnded).toEqual([sessionId]);
+      expect(world.routine).toMatchObject({
+        state: "on",
+        consecutiveMisses: 2,
+      });
+      world.sourceDeleted = false;
+      world.watched = marked("def");
+      world.nowMs = DUE + DAY;
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    },
+  );
+
+  test("a run whose turn is running when a message it rests on is deleted is waited for, and ends as its turn does", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked("abc");
+    await pass();
+    world.turns = ["running"];
+    world.sourceDeleted = true;
+    expect(await pass()).toEqual(NOTHING);
+    expect(world.runs).toMatchObject([{ state: "open" }]);
+    world.turns = ["completed"];
+    expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    expect(world.sessionsEnded).toEqual([]);
+  });
+
+  test("a run whose turn waits on a person when a message it rests on is deleted is closed as awaited_input, its session left as it is", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked("abc");
+    await pass();
+    world.turns = ["needs_input"];
+    world.awaitsInput = true;
+    world.sourceDeleted = true;
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(world.finishedFor).toEqual(["awaited_input"]);
+    expect(world.sessionsEnded).toEqual([]);
+  });
+
+  test("a run closed for a deleted message stays closed when its session could not be ended", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked("abc");
+    await pass();
+    world.turns = ["queued"];
+    world.sourceDeleted = true;
+    world.endFails = true;
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(world.runs).toMatchObject([{ state: "failed" }]);
     expect(await pass()).toEqual(NOTHING);
   });
 

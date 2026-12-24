@@ -14,6 +14,7 @@ import {
   lookAroundPart,
   lookAroundRunInput,
   type RoutineCreateInput,
+  type StoredSourceSet,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
@@ -22,6 +23,7 @@ import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { sessions, taskProposals, turns, users } from "../schema.ts";
+import { emptiedColumns, TURN_SKELETON } from "../sessions/cleanup-skeleton.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
@@ -412,6 +414,38 @@ describe("a look-around run's turn", () => {
         sourcesOverflow: false,
         lookAround: { withdrawnReason: null },
       });
+    });
+
+    test("once its run's session is purged, a proposal whose run had sources is read as holding more than it lists, and one whose run had none as before", async () => {
+      const { attemptId, teamId } = await watching();
+      expect(await answerOf(attemptId, {})).toStartWith("Proposed.");
+      const [kept] = await rows();
+      if (kept === undefined) throw new Error("no proposal");
+      await cardUp(kept.id, teamId);
+      const post = { team_id: teamId, channel_id: SUPPORT.channelId, ts: POST };
+      const purgedFrom = async (sources: StoredSourceSet | null) => {
+        await db
+          .update(turns)
+          .set({ sources })
+          .where(eq(turns.sessionId, world.sessionId as never));
+        await db.execute(sql`
+          UPDATE turns SET ${emptiedColumns(TURN_SKELETON)}
+          WHERE session_id = ${world.sessionId}::uuid`);
+        return createPostgresTaskProposalStore(db).startable({
+          proposalId: kept.id,
+          agentId: world.agentId,
+        });
+      };
+      expect(await purgedFrom(null)).toMatchObject({
+        sources: { direct: [post], inherited: [] },
+        sourcesOverflow: false,
+      });
+      expect(await purgedFrom({ direct: [post], inherited: [] })).toMatchObject(
+        {
+          sources: { direct: [post], inherited: [], overflow: true },
+          sourcesOverflow: true,
+        },
+      );
     });
 
     test("is refused once Slack deleted it, and one deleted later takes its proposal back", async () => {

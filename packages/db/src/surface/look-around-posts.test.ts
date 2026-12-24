@@ -381,6 +381,30 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     ]);
   });
 
+  test("a proposal not posted yet is not posted once its run's session was cleaned up", async () => {
+    const { runId } = await run();
+    await proposal(runId, "fix the flaky test");
+    await client.query(
+      "UPDATE routine_runs SET session_id = $2, session_tokens_at_start = 0, turn_sequence = 1 WHERE id = $1",
+      [runId, world.sessionId],
+    );
+    await client.exec("SET session_replication_role = replica");
+    await client.query(
+      `INSERT INTO session_cleanups (session_id, workspace_id, state,
+         notice_id, period_days, last_used_at, notified_at, slack_notice,
+         notice_settled_at, delete_after, deleted_at, purge_after)
+       VALUES ($1, $2, 'deleted', gen_random_uuid(), 30, now(), now(),
+         'no_thread', now(), now(), now(), now())`,
+      [world.sessionId, world.workspaceId],
+    );
+    await client.exec("SET session_replication_role = origin");
+    await post();
+    expect(await rows()).toEqual([]);
+    await client.query("DELETE FROM session_cleanups");
+    await post();
+    expect(await rows()).toHaveLength(1);
+  });
+
   test("the post a run's cards go under not going up takes all of them back; one card of a post that did, that one alone, and never one already over", async () => {
     const unlisted = await run();
     await proposal(unlisted.runId, "one");

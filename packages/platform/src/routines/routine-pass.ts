@@ -4,6 +4,7 @@ import {
   type LookAroundChannelSkip,
   type LookAroundSource,
   type RoutineRunOutcome,
+  type RoutineRunReason,
   type RoutineSkipReason,
   SCHEDULED_TURN_GRACE_MS,
   type SurfaceCeiling,
@@ -366,6 +367,8 @@ export type RoutinePassDeps = {
   carriedAuthors: CarriedAuthors;
   /** Where a look-around run opens its session, with no thread of its own. */
   sessions: Pick<SessionService, "createSession">;
+  /** Ends the session of a run closed on a deleted source, as the system. */
+  endSourceDeletedSession(sessionId: string): Promise<void>;
   /**
    * What look-around runs that are over proposed and is not posted yet, up
    * to `limit` proposals: each written once however often it is asked for.
@@ -564,7 +567,7 @@ export async function runRoutinePass(
   const fail = async (
     run: RoutineRunRecord,
     why: string,
-    reason: RoutineSkipReason = "failed",
+    reason: RoutineRunReason = "failed",
   ) => {
     const finished = await deps.store.finishRun(run.id, "failed", reason);
     result.failed += 1;
@@ -1035,12 +1038,17 @@ export async function runRoutinePass(
         }
         const end = routineRunEnd(open.turns);
         if (end === "open") {
-          // A look-around run asks no one: one that waits on a person is
-          // closed, its session left as it is for whoever answers.
-          if (
-            open.routine.kind === "look_around" &&
-            (await deps.store.joinedSession(run.sessionId))?.awaitsInput
-          ) {
+          if (open.routine.kind !== "look_around") continue;
+          const session = await deps.store.joinedSession(run.sessionId);
+          // Its session takes no more turns, and would hold the next run back.
+          // The run first: ended second, a session that could not be is only
+          // left stopped, as it is.
+          if (session?.stoppedOnDeletedSource) {
+            await fail(run, "source_deleted", "source_deleted");
+            await deps.endSourceDeletedSession(run.sessionId);
+          } else if (session?.awaitsInput) {
+            // A look-around run asks no one: one that waits on a person is
+            // closed, its session left as it is for whoever answers.
             await fail(run, "awaited_input", "awaited_input");
           }
           continue;
