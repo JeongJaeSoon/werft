@@ -5,6 +5,7 @@ import {
   type ListPendingRequestsResponse,
   type PostSessionAnswerRequest,
   type PostSessionAnswerResponse,
+  type StoppedWaitItem,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -27,6 +28,7 @@ import {
   REQUEST_CANCELLED_BY_WORKSPACE_STOP,
   type RequestStopReason,
 } from "./ports/pending-requests.ts";
+import { requesterInactive } from "./session-refusals.ts";
 import { idempotencyConflict, selfApproval } from "./session-service.ts";
 
 const STOPPED_BY: Record<RequestStopReason, string> = {
@@ -40,8 +42,10 @@ const STOPPED_BY: Record<RequestStopReason, string> = {
 export function createPendingRequestService(deps: {
   authorization: AuthorizationPolicy;
   store: PendingRequestStore;
+  /** The caller's stopped waits, listed beside what they may answer. */
+  stoppedWaits?: { list(caller: Caller): Promise<StoppedWaitItem[]> };
 }) {
-  const { authorization, store } = deps;
+  const { authorization, store, stoppedWaits } = deps;
   const mayAnswer = (actor: Caller, sessionId: string, requestId?: string) =>
     mayAnswerRequest(authorization, actor, sessionId, requestId);
 
@@ -147,6 +151,9 @@ export function createPendingRequestService(deps: {
               more: mine.length > ANSWERABLE_PENDING_REQUESTS_MAX,
               session_count: new Set(mine.map((ref) => ref.sessionId)).size,
             }),
+        ...(stoppedWaits && {
+          stopped_waits: await stoppedWaits.list(actor),
+        }),
       };
     },
 
@@ -268,10 +275,7 @@ export function createPendingRequestService(deps: {
             "A Slack message this session drew on was deleted; it takes no answers and cannot be resumed, only closed",
           );
         case "awaiting_takeover":
-          throw new SessionServiceError(
-            "TAKEOVER_REQUIRED",
-            "The person who asked for this session has left; it takes no answers until an owner takes it over",
-          );
+          throw requesterInactive();
         case "actor_inactive":
           throw ACTOR_INACTIVE();
         case "role":

@@ -128,6 +128,41 @@ describe("scripted Messages API", () => {
     ]);
   });
 
+  test("a step reads a field from the newest tool result that says it, the prompt first", async () => {
+    const step = {
+      tool: "Bash",
+      input: {},
+      read: { id: '"push_id":"([^"]+)"' },
+    };
+    const text = SPEC_MARKER + JSON.stringify({ ...spec, steps: [step] });
+    const pushed = (id: string) => ({
+      role: "user",
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: `t-${id}`,
+          content: [{ type: "text", text: `{"push_id":"${id}"}` }],
+        },
+      ],
+    });
+    const idRead = async (prompt: string) => {
+      const { content } = await replyFor(
+        request([
+          pushed("old"),
+          pushed("new"),
+          toolResult("nothing"),
+          { role: "user", content: prompt + text },
+        ]),
+        [],
+      );
+      return content[0];
+    };
+    expect(await idRead("")).toMatchObject({ input: { id: "new" } });
+    expect(await idRead('{"push_id":"asked"}\n')).toMatchObject({
+      input: { id: "asked" },
+    });
+  });
+
   test("a spec that thinks opens every reply, steps and final, with a signed thinking block", async () => {
     const prompt = {
       role: "user",

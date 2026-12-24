@@ -147,6 +147,15 @@ export const agentDeletedError = () =>
     { reason_code: TURN_AGENT_DELETED_REASON },
   );
 
+/** The session is frozen: its requester was disabled. */
+export const requesterInactive = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "The person who asked for this session is disabled; it takes no more input",
+    undefined,
+    { reason_code: "requester_inactive" },
+  );
+
 /** The errors a session write's refusals become, in the host's words. */
 export function sessionRefusals(
   deps: Pick<SessionServiceDeps, "originWording">,
@@ -247,11 +256,7 @@ export function sessionRefusals(
         "CHECKPOINT_UNAVAILABLE",
         `Session cannot be checkpointed: ${result.reason}`,
       ),
-    awaiting_takeover: () =>
-      new SessionServiceError(
-        "TAKEOVER_REQUIRED",
-        "The person who asked for this session has left; it takes no messages until an owner takes it over",
-      ),
+    awaiting_takeover: requesterInactive,
     agent_deleted: agentDeletedError,
     emergency_stopped: sessionEmergencyStopped,
     source_deleted: sessionSourceDeleted,

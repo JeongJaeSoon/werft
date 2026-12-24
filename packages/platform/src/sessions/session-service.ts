@@ -294,7 +294,11 @@ export function createSessionService(deps: SessionServiceDeps) {
         authorization,
         actor,
         "session.control",
-        { kind: "session", id: sessionId },
+        {
+          kind: "session",
+          id: sessionId,
+          ...(input.justification !== undefined && { admin_end: true }),
+        },
         input.justification,
       );
       const result = await controls.terminateAtomic({

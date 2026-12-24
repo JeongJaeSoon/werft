@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { WORKER_CHANGE_REASON } from "../api/neutral-event.ts";
+import { timestampSchema } from "../shared/ids.ts";
 
-/** What an answer to a poll for input asks its worker to stop. */
+/** What an answer to a poll for input asks its worker to stop, and when to. */
 export const nextInputStops = {
   // Nothing more comes to this attempt: release and exit. `reason` says why
   // when it is not its own drain. Optional so older workers still parse it.
@@ -15,4 +16,6 @@ export const nextInputStops = {
     .literal(WORKER_CHANGE_REASON)
     .optional()
     .catch(undefined),
+  // Idle, it may stay till then: the session waits for something soon.
+  hold_until: timestampSchema.optional(),
 };

@@ -75,6 +75,7 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "session.admin_list": [onWorkspace, MANAGERS],
   "session.cleanup_restore": [onWorkspace, MANAGERS],
   "session.execution_revoke": [onWorkspace, MANAGERS],
+  "session.admin_close_pull_requests": [onSession, MANAGERS],
   "conversation.view": [on("conversation"), PEOPLE_ONLY],
   "conversation.post": [on("conversation"), PEOPLE_ONLY],
   "task.spawn": [on("conversation"), PEOPLE_ONLY],
@@ -109,7 +110,13 @@ async function cells(
 ) {
   const [resource] = MATRIX[action];
   const got = await Promise.all(
-    COLUMNS.map((column) => reason(column, action, resource, { sources })),
+    COLUMNS.map((column) =>
+      // Frozen, or the admin's pull request close has no one to let in.
+      reason(column, action, resource, {
+        sources,
+        sessions: { frozen: async () => true },
+      }),
+    ),
   );
   return got.map((r) => (r === "ok" ? "o" : ".")).join("");
 }

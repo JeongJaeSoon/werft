@@ -158,6 +158,43 @@ function wokenAnswer(text: string): ScriptedStep[] {
 
 const iso = (at: number) => new Date(at).toISOString();
 
+describe("an idle worker beside a wait of its session", () => {
+  const ONE_TURN: ScriptedStep[] = [
+    { type: "await-input" },
+    { type: "emit", message: resultMessage(SESSION_ID, 1) },
+    { type: "await-input" },
+  ];
+  const inAnHour = () => iso(Date.now() + 3_600_000);
+
+  /** A worker whose one turn ended, held far past its idle time of 60 ms. */
+  async function held() {
+    const { gateway, host } = harness(ONE_TURN);
+    gateway.holdUntil = inAnHour();
+    gateway.enqueue("fix it, then wait for CI");
+    let ended = false;
+    const loop = host.runLoop().finally(() => {
+      ended = true;
+    });
+    await waitFor(() => gateway.finalized.length === 1, "turn 1 finalized");
+    await Bun.sleep(300);
+    expect(ended).toBe(false);
+    return { gateway, loop };
+  }
+
+  test("stays past its idle time while the wait is open, and goes once it is not", async () => {
+    const { gateway, loop } = await held();
+    gateway.holdUntil = undefined;
+    expect((await loop).outcome).toBe("idle");
+  });
+
+  test("goes at once when a session waits for its seat, though the wait is still open", async () => {
+    const { gateway, loop } = await held();
+    gateway.askBackgroundStop();
+    expect((await loop).outcome).toBe("idle");
+    expect(gateway.holdUntil).toBeDefined();
+  });
+});
+
 describe("WorkerHost wakeup notices", () => {
   test("a wakeup that fires is told set, then fired right before the answer it woke, and nothing at the idle exit", async () => {
     const at = Date.now() - 1_000;
@@ -744,6 +781,51 @@ describe("WakeupNotices", () => {
     expect(notices.idledOut(fakeRun([NOW - 10]), 60, IDLE)).toBe(true);
     expect(notices.idledOut(fakeRun([NOW - 9]), 60, IDLE)).toBe(false);
     expect(notices.idledOut(fakeRun([NOW + 60_000]), 60, IDLE)).toBe(false);
+  });
+
+  test("a wait keeps an idle worker thirty minutes past its idle time at most, and none keeps it two", () => {
+    const { notices } = noticesAt(NOW);
+    const at = (minutes: number, seconds: number) =>
+      (minutes * 60 + seconds) * 1000;
+    const idle = { idleTimeoutMs: at(2, 0), nextInputWaitMs: 10 };
+    const idledOut = (
+      idleFor: number,
+      until?: number,
+      wakeups: number[] = [],
+    ) =>
+      notices.idledOut(
+        fakeRun(wakeups),
+        idleFor,
+        idle,
+        until === undefined ? {} : { hold_until: iso(until) },
+      );
+    const nextWeek = NOW + 7 * 86_400_000;
+    expect(idledOut(at(1, 59))).toBe(false);
+    expect(idledOut(at(2, 0))).toBe(true);
+    expect(idledOut(at(31, 59), nextWeek)).toBe(false);
+    expect(idledOut(at(32, 0), nextWeek)).toBe(true);
+    expect(idledOut(at(32, 1), nextWeek)).toBe(true);
+    // A wait that ends sooner holds it no longer than that.
+    expect(idledOut(at(3, 0), NOW + 1)).toBe(false);
+    expect(idledOut(at(3, 0), NOW)).toBe(true);
+    // A wakeup due later than the wait's hold goes on holding it.
+    expect(idledOut(at(33, 0), nextWeek, [NOW + 60_000])).toBe(false);
+  });
+
+  test("a wait does not keep a worker whose woken answers come back the same", () => {
+    const { notices } = noticesAt(NOW);
+    const run = wokenAnswers(notices, [[said("a")], [said("a")], [said("a")]]);
+    const hold_until = iso(NOW + 60_000);
+    expect(notices.idledOut(run, 60, IDLE, { hold_until })).toBe(true);
+  });
+
+  test("a person waiting for the slot gets it at once, whatever holds the worker", () => {
+    const { notices } = noticesAt(NOW);
+    const next = {
+      stop_background: true,
+      hold_until: iso(NOW + 60_000),
+    } as const;
+    expect(notices.idledOut(fakeRun([NOW + 60_000]), 0, IDLE, next)).toBe(true);
   });
 
   test.each<[string, unknown, number[], unknown[]]>([

@@ -7,6 +7,7 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
   ConversationTurnLeaseId,
+  SessionId,
   SlackChannelSharing,
   SlackUserKind,
   UserId,
@@ -218,13 +219,26 @@ export type FollowUpWake =
 /** A follow-up as the console lists it, with where it is. */
 export type FollowUpListed = FollowUpRecord & {
   thread: { teamId: string; channelId: string; ts: string } | null;
+  /** The newest session of its thread; null when it has none. */
+  sessionId: SessionId | null;
 };
 
-/** An agent's follow-ups in the conversations the viewer may see. */
+/**
+ * One row of a list that holds more than one kind, newest first: `at`, the
+ * time it was made, as text that sorts as the times do, and the cursor of the
+ * page after it.
+ */
+export type PageRow<T> = { at: string; cursor: string; row: T };
+
+/** Agents' follow-ups in the conversations the viewer may see. */
 export type FollowUpsSeen = {
   workspaceId: string;
-  agentId: string;
+  agentIds: readonly string[];
   viewer: ConversationViewer;
+  /** Only those this person asked for; anyone's when left out. */
+  askedBy?: string | undefined;
+  /** Only those whose thread's newest session this is; any when left out. */
+  sessionId?: SessionId | undefined;
 };
 
 export type FollowUpPageInput = FollowUpsSeen & {
@@ -302,13 +316,13 @@ export interface FollowUpStore {
   ): Promise<{ followUp: FollowUpListed; receiptId: string | null } | null>;
   /** One follow-up of the workspace; null for any other. */
   find(workspaceId: string, id: string): Promise<FollowUpListed | null>;
-  /** How many of them are open: pending and held. */
-  openCount(input: FollowUpsSeen): Promise<number>;
+  /** The agents with a follow-up this person asked for. */
+  agentIdsAskedBy(workspaceId: string, userId: string): Promise<string[]>;
+  /** How many of them are open, pending and held, and how many ended. */
+  counts(input: FollowUpsSeen): Promise<{ open: number; ended: number }>;
   /**
    * Newest first by when set, then id. A cursor the store did not mint
    * throws InvalidCursorError.
    */
-  page(
-    input: FollowUpPageInput,
-  ): Promise<{ items: FollowUpListed[]; nextCursor: string | null }>;
+  page(input: FollowUpPageInput): Promise<PageRow<FollowUpListed>[]>;
 }

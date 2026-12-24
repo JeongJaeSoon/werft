@@ -91,6 +91,7 @@ export const commonKo = {
   "permission.installation.settings.manage": "설치 설정 관리",
   "permission.achievement_rule.manage": "성과 규칙 관리",
   "permission.session.control": "세션 제어",
+  "permission.session.admin_close_pull_requests": "얼린 세션의 PR 닫기",
   "permission.account.link": "계정 연동",
 };
 
@@ -187,6 +188,8 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "permission.installation.settings.manage": "installation settings",
   "permission.achievement_rule.manage": "achievement rules",
   "permission.session.control": "session control",
+  "permission.session.admin_close_pull_requests":
+    "closing a frozen session's pull requests",
   "permission.account.link": "account linking",
 };
 
@@ -285,5 +288,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "permission.installation.settings.manage": "インストール設定の管理",
   "permission.achievement_rule.manage": "成果ルールの管理",
   "permission.session.control": "セッション操作",
+  "permission.session.admin_close_pull_requests":
+    "凍結セッションの PR を閉じる",
   "permission.account.link": "アカウント連携",
 };

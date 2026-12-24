@@ -193,6 +193,8 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   private backgroundStopAsked:
     | Pick<NextInputResponse, "stop_background_for">
     | undefined;
+  /** Set while the session has a short wait: every poll carries `hold_until`. */
+  holdUntil: string | undefined;
   /** Handed with every input when set, as the installation setting is. */
   stallAfterSec: number | undefined;
   /** The repositories' `start` lines, told with every poll. */
@@ -531,6 +533,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       ...(stopBackground === undefined
         ? {}
         : { stop_background: true as const, ...stopBackground }),
+      ...(this.holdUntil === undefined ? {} : { hold_until: this.holdUntil }),
       start_commands: this.startCommands,
       input:
         next === undefined

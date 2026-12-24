@@ -108,6 +108,7 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
         message: "deleted in Slack",
         terminal_reason: "because",
         answer: "the answer\n\nand its end",
+        answer_archived: false,
       },
     ],
   ]);
@@ -116,6 +117,38 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
     "another session's",
   );
   expect(await read(randomUUID())).toEqual(new Map());
+});
+
+test("an audit read says which turns have their events in the archive", async () => {
+  const workspaceId = randomUUID();
+  const archivedAt = new Date("2026-01-02T00:00:00Z");
+  const turnOf = async (createdAt: Date, startedAt: Date | null) => {
+    const id = await session(workspaceId, "web", "derived");
+    await db
+      .update(schema.turns)
+      .set({ createdAt, startedAt })
+      .where(eq(schema.turns.sessionId, id));
+    await db.insert(schema.sessionEventArchives).values({
+      sessionId: id,
+      fromId: 1,
+      throughId: 2,
+      objectKey: `session-archive/${id}/events`,
+      versionId: "1",
+      sha256: "0",
+      eventCount: 2,
+      bytes: 1,
+      lastCreatedAt: archivedAt,
+      lastOccurredAt: archivedAt,
+    });
+    const read = await auditReads(db).auditStoredTexts(workspaceId, id, ["1"]);
+    return read.get("1")?.answer_archived;
+  };
+  const before = new Date("2026-01-01T00:00:00Z");
+  const after = new Date("2026-01-03T00:00:00Z");
+  expect(await turnOf(before, before)).toBe(true);
+  // One that never ran wrote nothing to move.
+  expect(await turnOf(before, null)).toBe(false);
+  expect(await turnOf(after, after)).toBe(false);
 });
 
 test("an audit read counts each tool call of the session's turns once", async () => {

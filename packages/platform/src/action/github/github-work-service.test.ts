@@ -96,6 +96,12 @@ function harness(
     listPullRequestFiles: async () => {
       throw new Error("not used");
     },
+    listPullRequestReviews: async () => {
+      throw new Error("not used");
+    },
+    getRepositoryPermission: async () => {
+      throw new Error("not used");
+    },
     listWorkflowRunJobs: async () => {
       throw new Error("not used");
     },

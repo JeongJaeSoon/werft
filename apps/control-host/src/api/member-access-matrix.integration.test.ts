@@ -6,7 +6,6 @@ import {
   createPostgresDecisionLog,
   createPostgresInviteStore,
   createPostgresMemberStore,
-  createPostgresSessionShareStore,
   DatabaseIdentityStore,
   memberships,
   users,
@@ -99,7 +98,6 @@ integration("who may disable a member or suspend an account", () => {
           createMemberService({
             authorization,
             store: createPostgresMemberStore(db),
-            sessions: createPostgresSessionShareStore(db),
           }),
           createInviteService({
             authorization,

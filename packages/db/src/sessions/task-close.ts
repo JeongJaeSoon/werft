@@ -64,21 +64,20 @@ const notDue = new TxSignal("not_due");
  * is seen. The rows are not locked: a refresh holds its row while it waits
  * on the session (queueAchievementJudgment), and one not committed yet
  * settles after the close. Its event rules are read again there too: a hand-off
- * taken back after the pass chose it is no task any more.
+ * taken back after the pass chose it is no task any more, and one that waits
+ * for something outside is closed once its wait ends.
  */
 async function pullRequestReason(
   tx: Database,
   sessionId: string,
   close: SessionCloseParticipation,
 ): Promise<TaskClosedReason> {
-  const [rules] = await tx
-    .select({
-      on: sql<
-        boolean | null
-      >`(${sessions.taskClosing} ->> 'eventRules')::boolean`,
-    })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId));
+  const [rules] = rowsOf<{ on: boolean | null }>(
+    await tx.execute(sql`
+      SELECT (s.task_closing ->> 'eventRules')::boolean
+        AND NOT ${close.hasOpenWait("s")} AS on
+      FROM ${sessions} s WHERE s.id = ${sessionId}::uuid`),
+  );
   if (rules?.on !== true) throw notDue.abort();
   const prs = rowsOf<{ state: string; since: boolean }>(
     await tx.execute(sql`
@@ -421,6 +420,7 @@ export function createPostgresTaskCloses(
               ('active', 'paused', 'stopped', 'recovery_required')
             AND (s.task_closing ->> 'eventRules')::boolean
             AND NOT ${sessionHidden("s")}
+            AND NOT ${close.hasOpenWait("s")}
             AND (${after}::uuid IS NULL OR s.id > ${after}::uuid)
           GROUP BY s.id
           HAVING bool_or(o.state = 'merged' AND ${settledAsTask(close)})

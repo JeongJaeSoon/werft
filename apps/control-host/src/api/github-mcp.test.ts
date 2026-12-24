@@ -186,6 +186,14 @@ beforeEach(async () => {
         openForMs: async () => 86_400_000,
       }),
       lookAroundTargets: async () => "unchecked",
+      waitReader: {
+        readToArm: async () => {
+          throw new Error("not used");
+        },
+        judgeReads: async () => {
+          throw new Error("not used");
+        },
+      },
       logger: { warn() {} },
     },
   );

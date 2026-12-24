@@ -102,7 +102,7 @@ describe("agent waits", () => {
     id: randomUUID() as WaitId,
     workspaceId: world.workspaceId,
     agentId: world.agentId,
-    place: { sessionId: world.sessionId },
+    place: { sessionId: world.sessionId, armedTurnSequence: 3 },
     target: {
       kind: "pr_checks",
       repositoryId: "acme/api",
@@ -134,11 +134,12 @@ describe("agent waits", () => {
         id: input.id,
         workspaceId: world.workspaceId,
         agentId: world.agentId,
-        place: { sessionId: world.sessionId },
+        place: { sessionId: world.sessionId, armedTurnSequence: 3 },
         target: {
           kind: "pr_checks",
           repositoryId: "acme/api",
           pullRequestNumber: 412,
+          push: null,
         },
         baseline: { last_review: 7 },
         note: "fix what the checks say",
@@ -393,8 +394,8 @@ describe("agent waits", () => {
       };
       const { sessionId } = await newPartitionedSession(db, "waits-second");
       const places = [
-        { sessionId: world.sessionId },
-        { sessionId: sessionId as SessionId },
+        { sessionId: world.sessionId, armedTurnSequence: 1 },
+        { sessionId: sessionId as SessionId, armedTurnSequence: 1 },
         topicPlace,
       ];
       const waits = [];
@@ -462,6 +463,7 @@ describe("agent waits", () => {
         workspaceId: world.workspaceId,
         agentId: world.agentId,
         sessionId: world.sessionId,
+        armedTurnSequence: 1,
         targetKind: "pr_checks",
         repositoryId: "acme/api",
         pullRequestNumber: 412,
@@ -558,43 +560,44 @@ describe("agent waits", () => {
     });
 
     test("a move the state does not allow writes nothing", async () => {
-      const wait = await armed();
-      const refused = [
-        // waiting to waiting
-        await moveWait(db, world.workspaceId, wait.id, {
-          to: "waiting",
-          nextCheckAt: null,
-        }),
-      ];
-      await moveWait(db, world.workspaceId, wait.id, {
-        to: "held",
-        reason: "same_failure",
-        now: NOW,
-        nextCheckAt: null,
-      });
-      // held to waking: a held wait is judged again before it wakes
-      refused.push(
-        await moveWait(db, world.workspaceId, wait.id, {
-          to: "waking",
+      const moves = {
+        waiting: { to: "waiting", nextCheckAt: later(MINUTE) },
+        waking: { to: "waking", now: later(MINUTE) },
+        held: {
+          to: "held",
+          reason: "same_failure",
           now: later(MINUTE),
-        }),
-      );
-      await cancelWait(db, world.workspaceId, wait.id, "person", NOW);
-      // ended to anything
-      refused.push(
-        await moveWait(db, world.workspaceId, wait.id, {
-          to: "waiting",
           nextCheckAt: null,
-        }),
-        await cancelWait(db, world.workspaceId, wait.id, "agent", later(DAY)),
-      );
-      expect(refused).toEqual([null, null, null, null]);
-      expect(await getWait(db, world.workspaceId, wait.id)).toMatchObject({
-        state: "ended",
-        endReason: "cancelled_by_person",
-        endedAt: NOW,
-        wakeCount: 0,
-      });
+        },
+        ended: { to: "ended", reason: "expired", now: later(MINUTE) },
+      } as const;
+      const refused: string[] = [];
+      for (const from of WAIT_STATE_VALUES) {
+        for (const to of WAIT_STATE_VALUES) {
+          const { id } = await armed();
+          if (from !== "waiting") {
+            await moveWait(db, world.workspaceId, id, moves[from]);
+          }
+          const before = await getWait(db, world.workspaceId, id);
+          expect(before?.state).toBe(from);
+          if ((await moveWait(db, world.workspaceId, id, moves[to])) === null) {
+            refused.push(`${from} to ${to}`);
+            expect(await getWait(db, world.workspaceId, id)).toEqual(before);
+          }
+          await cancelWait(db, world.workspaceId, id, "person", NOW);
+        }
+      }
+      expect(refused).toEqual([
+        "waiting to waiting",
+        "waking to waking",
+        // A held wait is judged again before it wakes.
+        "held to waking",
+        "held to held",
+        "ended to waiting",
+        "ended to waking",
+        "ended to held",
+        "ended to ended",
+      ]);
     });
 
     test("another workspace's move writes nothing", async () => {
@@ -624,6 +627,7 @@ describe("agent waits", () => {
       workspaceId: world.workspaceId,
       agentId: world.agentId,
       sessionId: world.sessionId,
+      armedTurnSequence: 1,
       targetKind: "pr_checks",
       repositoryId: "acme/api",
       pullRequestNumber: 412,
@@ -638,8 +642,13 @@ describe("agent waits", () => {
     const insert = (overrides: Record<string, unknown> = {}) =>
       outcome(db.insert(schema.agentWaits).values(row(overrides) as never));
 
+    const push = { pushIntentId: randomUUID(), pushBranch: "agent/x" };
+
     test("a row of the plain shape is accepted, so each refusal below is its own value", async () => {
       expect(await insert()).toBe("accepted");
+      expect(await insert({ ...push, pullRequestNumber: null })).toBe(
+        "accepted",
+      );
     });
 
     // One case for each check; the first constraint a row breaks is named.
@@ -669,15 +678,28 @@ describe("agent waits", () => {
         "a session and a topic together",
         () => ({ topicId: world.topicId, armedTurnId: world.armedTurnId }),
       ],
-      ["agent_waits_place_check", "no place", () => ({ sessionId: null })],
       [
         "agent_waits_place_check",
-        "a topic without its turn",
-        () => ({ sessionId: null, topicId: world.topicId }),
+        "no place",
+        () => ({ sessionId: null, armedTurnSequence: null }),
       ],
       [
         "agent_waits_place_check",
-        "a session with an arming turn",
+        "a session without its arming turn",
+        () => ({ armedTurnSequence: null }),
+      ],
+      [
+        "agent_waits_place_check",
+        "a topic without its turn",
+        () => ({
+          sessionId: null,
+          armedTurnSequence: null,
+          topicId: world.topicId,
+        }),
+      ],
+      [
+        "agent_waits_place_check",
+        "a session with a topic's arming turn",
         () => ({ armedTurnId: world.armedTurnId }),
       ],
       [
@@ -688,7 +710,11 @@ describe("agent waits", () => {
       [
         "agent_waits_place_check",
         "a turn without its topic",
-        () => ({ sessionId: null, armedTurnId: world.armedTurnId }),
+        () => ({
+          sessionId: null,
+          armedTurnSequence: null,
+          armedTurnId: world.armedTurnId,
+        }),
       ],
       [
         "agent_waits_target_check",
@@ -740,8 +766,55 @@ describe("agent waits", () => {
       ],
       [
         "agent_waits_target_check",
-        "a pull request without its number",
+        "a pull request without its number or a push that opens it",
         () => ({ pullRequestNumber: null }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a pull request number of zero beside a push",
+        () => ({ ...push, pullRequestNumber: 0 }),
+      ],
+      [
+        "agent_waits_push_check",
+        "a push without its branch",
+        () => ({ pushIntentId: push.pushIntentId }),
+      ],
+      [
+        "agent_waits_push_check",
+        "a branch without its push",
+        () => ({ pushBranch: push.pushBranch }),
+      ],
+      [
+        "agent_waits_push_check",
+        "an empty branch",
+        () => ({ ...push, pushBranch: "" }),
+      ],
+      [
+        "agent_waits_push_check",
+        "a branch past the longest",
+        () => ({ ...push, pushBranch: "x".repeat(257) }),
+      ],
+      [
+        "agent_waits_push_check",
+        "a topic's wait on a push",
+        () => ({
+          ...push,
+          sessionId: null,
+          armedTurnSequence: null,
+          topicId: world.topicId,
+          armedTurnId: world.armedTurnId,
+        }),
+      ],
+      [
+        "agent_waits_push_check",
+        "a reply's wait on a push",
+        () => ({
+          ...push,
+          targetKind: "slack_reply",
+          repositoryId: null,
+          pullRequestNumber: null,
+          slackThreadKey: "A1:C1:1.1",
+        }),
       ],
       [
         "agent_waits_target_check",
@@ -983,6 +1056,7 @@ describe("agent waits", () => {
       expect(
         await insert({
           sessionId: null,
+          armedTurnSequence: null,
           topicId: randomUUID(),
           armedTurnId: world.armedTurnId,
         }),

@@ -36,6 +36,7 @@ const SITES: Record<string, "input" | "platform"> = {
   // the limit already admitted.
   "packages/db/src/sessions/recovery-control.ts#rerunUnknownTurn": "platform",
   "packages/db/src/sessions/cut-turn-retry.ts#retryCutTurn": "platform",
+  "packages/db/src/waits/wait-wakes.ts#queueWokenTurn": "platform",
 };
 
 function sources(directory: string): string[] {
