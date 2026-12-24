@@ -64,6 +64,8 @@ export const SESSION_TABLES_ON_PURGE = {
   memory_mounts: "purge",
   memory_promotions: "keep",
   memory_revisions: "keep",
+  // No text; kept as long as provider_usage, which holds the same calls' cost.
+  model_calls: "keep",
   no_approver_notices: "purge",
   // But for a denied permission request, which stays emptied: the metrics
   // count its call as denied by it.

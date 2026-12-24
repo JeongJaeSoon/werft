@@ -41,7 +41,6 @@
           "agent.emergency_stop",
           "agent.admin.manage",
           "agent.ownerless.manage",
-          "credential.bind",
           "binding.manage",
           "achievement_rule.manage",
           "achievement.review",
@@ -50,7 +49,6 @@
           "audit_retention.manage",
           "audit_log.read",
           "session.admin_list",
-          "agent.restore",
           "installation.settings.manage",
           "session.admin_list"
         ]

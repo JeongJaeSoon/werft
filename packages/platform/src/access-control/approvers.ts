@@ -20,7 +20,10 @@ export type AnswerMembershipCheck = Pick<
 >;
 
 export type ApproverRule = {
-  /** The person who asked for the turn; for a key's turn, the key's creator. */
+  /**
+   * The person who asked for the turn; for a key's turn, the key's creator.
+   * In a private_session the one whose session it is (`requesterAt`).
+   */
   requester: boolean;
   agentAdmins: boolean;
   /** The workspace's admins. */
@@ -35,6 +38,14 @@ export type ApproverRule = {
 };
 
 const APPROVERS: Readonly<Record<ApprovalPlace, ApproverRule>> = {
+  // A request tells of the session, which nobody but its starter sees.
+  private_session: {
+    requester: true,
+    agentAdmins: false,
+    managers: false,
+    inChannel: false,
+    notify: "requester",
+  },
   // The channel's other people see the card and do not answer it.
   public_channel: {
     requester: true,
@@ -85,6 +96,14 @@ export function approverRule(place: ApprovalPlace): ApproverRule {
   return APPROVERS[place];
 }
 
+/** The person a rule's `requester` is there. */
+export const requesterAt = (
+  at: Pick<RequestPlace, "place" | "requesterUserId" | "holderUserId">,
+): string | null =>
+  at.place === "private_session"
+    ? (at.holderUserId ?? null)
+    : at.requesterUserId;
+
 const MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
 
 const same = (a: string | null, b: string) =>
@@ -94,7 +113,7 @@ const same = (a: string | null, b: string) =>
 function named(at: RequestPlace, person: ApproverCandidate): boolean {
   const rule = APPROVERS[at.place];
   return (
-    (rule.requester && same(at.requesterUserId, person.userId)) ||
+    (rule.requester && same(requesterAt(at), person.userId)) ||
     (rule.managers && MANAGERS.includes(person.role)) ||
     (rule.agentAdmins && person.agentAdmin)
   );
@@ -283,7 +302,7 @@ export async function turnNoApprover(
   for await (const page of deps.sessions.approverCandidatePages(
     at.workspaceId,
     at.agentId,
-    at.requesterUserId,
+    requesterAt(at),
   )) {
     if (await anyApprover(at, page, deps.channelMembers)) return null;
   }

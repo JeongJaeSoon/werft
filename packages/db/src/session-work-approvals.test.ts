@@ -111,6 +111,39 @@ test("a refused press is on record and leaves the card for one who may answer it
   expect(await answered(at)).toBe(idOf(member));
 });
 
+test("in a session kept private too, whose it is may answer only what they may approve", async () => {
+  const keptPrivate = async (asker: Caller, holder: Caller) => {
+    const at = await askingSession(db, world, asker, PERMISSION);
+    await seenBy(db, at.sessionId, holder);
+    const { workspaceId } = world;
+    const shared = { ownerId: workspaceId, workspaceId, scope: "private" };
+    await db
+      .insert(schema.sessionShares)
+      .values({ sessionId: at.sessionId, ...shared })
+      .onConflictDoUpdate({
+        target: schema.sessionShares.sessionId,
+        set: shared,
+      });
+    return at;
+  };
+  const outsider = await toldPerson(db, world, "external");
+  const judgedAs = { kind: "member", external: false } as const;
+  for (const holder of [guest, outsider]) {
+    const others = await keptPrivate(member, holder);
+    expect(await press(holder, others)).toBe(REFUSED);
+    // Changed between the judgement and the write.
+    expect(await press(holder, others, {}, { judgedAs })).toBe(REFUSED);
+    // Nor does it fall to the one who asked, an admin here.
+    expect(await press(member, others)).toBe("NOT_FOUND:undefined");
+    expect(await answered(others)).toBeNull();
+  }
+  const theirs = await keptPrivate(guest, guest);
+  expect(await press(guest, theirs, { remember: "session" })).toBe(REFUSED);
+  expect(await press(guest, theirs)).toBe("ok");
+  const members = await keptPrivate(guest, member);
+  expect(await press(member, members)).toBe("ok");
+});
+
 test("a lasting allow is judged apart from the one call", async () => {
   const at = await askingSession(db, world, guest, PERMISSION);
   expect(await press(guest, at, { remember: "session" })).toBe(REFUSED);

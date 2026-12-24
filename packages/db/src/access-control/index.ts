@@ -98,6 +98,7 @@ export { workspaces } from "./schema.ts";
 export {
   approverCandidatePages,
   behindPrivateChannel,
+  conversationVisibleTo,
   createPostgresSessionShareStore,
   ownerPrivateChannels,
   requestPlace,

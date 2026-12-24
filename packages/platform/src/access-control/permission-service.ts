@@ -117,7 +117,14 @@ export function createPermissionService({
         role: user.role,
         revision,
         permissions: permissionMatrix.map(
-          ({ action, check, agent_admin, roles, primary_owner }) => {
+          ({
+            action,
+            check,
+            agent_admin,
+            agent_inside,
+            roles,
+            primary_owner,
+          }) => {
             const permission = permissionFor(action);
             const paths = sources.filter((s) => s.action === permission);
             const row = { action, sources: paths };
@@ -136,7 +143,10 @@ export function createPermissionService({
               user.primary_owner,
             );
             if (!granted)
-              return { ...row, result: agent_admin ? "conditional" : "unset" };
+              return {
+                ...row,
+                result: agent_admin || agent_inside ? "conditional" : "unset",
+              };
             return {
               ...row,
               result: primary_owner ? "conditional" : "allow",

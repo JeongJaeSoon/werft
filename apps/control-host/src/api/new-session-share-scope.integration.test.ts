@@ -498,6 +498,50 @@ for (const engine of ENGINES) {
       expect(await stored(ada)).toBe("workspace");
     });
 
+    test("an agent key's session is no person's: private is refused with its reason as it opens and after, and changes nothing", async () => {
+      const [release] = await db
+        .select({ agentId: agentReleases.agentId })
+        .from(agentReleases)
+        .where(eq(agentReleases.id, releaseId));
+      const plaintext = generateApiKey();
+      await db.insert(apiKeys).values({
+        id: randomUUID(),
+        ownerId: workspaceId,
+        workspaceId,
+        keyHash: hashApiKey(plaintext),
+        scopes: [...SESSION_SCOPE_VALUES],
+        kind: "agent",
+        agentId: release?.agentId ?? "",
+        createdByUserId: (await person()).userId,
+      });
+      const key = { Authorization: `Bearer ${plaintext}` };
+      const reason = async (response: Response) => ({
+        status: response.status,
+        reason: (await response.json()).error?.details?.reason_code,
+      });
+      const count = async () => (await db.select().from(sessions)).length;
+      const before = await count();
+      expect(await reason(await start(key, "private"))).toEqual({
+        status: 400,
+        reason: "session_without_starter",
+      });
+      expect(await count()).toBe(before);
+
+      const sessionId = await started(await start(key, "workspace"));
+      const admin = await person("admin");
+      expect(
+        await reason(
+          await send("POST", `/v1/sessions/${sessionId}/share`, admin.web, {
+            scope: "private",
+          }),
+        ),
+      ).toEqual({ status: 409, reason: "session_without_starter" });
+      expect(await shareOf(admin, sessionId)).toEqual({
+        scope: "workspace",
+        revision: 0,
+      });
+    });
+
     test("a request without share_scope opens workspace-wide even when the sender's kept choice is private, and keeps it", async () => {
       const ada = await person();
       await started(await start(ada.web, "private"));

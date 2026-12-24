@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import {
+  SESSION_SHARE_SCOPE_VALUES,
+  type SessionShareScope,
+} from "@werft-ai/contracts";
 import { approverRule, type RequestPlace } from "@werft-ai/platform";
 import {
   approvalPlaceOf,
@@ -166,7 +170,34 @@ describe("approvalPlaceOf", () => {
     turnKind: string | null,
     turnAuth: unknown = null,
   ) =>
-    approvalPlaceOf({ ...session, creatorApiKeyId: null, turnKind, turnAuth });
+    approvalPlaceOf({
+      ...session,
+      shareScope: "workspace",
+      creatorApiKeyId: null,
+      turnKind,
+      turnAuth,
+    });
+
+  test("a session kept private is its starter's place wherever and by whomever its turn was asked, and no other share is", () => {
+    const places = (shareScope: SessionShareScope) =>
+      SESSIONS.flatMap((session) =>
+        ["user", "api_key", "routine", "agent"].map((turnKind) =>
+          approvalPlaceOf({
+            ...session,
+            shareScope,
+            creatorApiKeyId: null,
+            turnKind,
+            turnAuth: null,
+          }),
+        ),
+      );
+    expect(new Set(places("private"))).toEqual(new Set(["private_session"]));
+    for (const scope of SESSION_SHARE_SCOPE_VALUES) {
+      if (scope === "private") continue;
+      expect(places(scope)).toEqual(places("workspace"));
+      expect(places(scope)).not.toContain("private_session");
+    }
+  });
 
   test("a routine's run, and a push follow-up of one, is asked where only the agent's admins answer, wherever it runs", () => {
     const followUp = {
@@ -220,6 +251,7 @@ describe("approvalPlaceOf", () => {
     for (const session of SESSIONS) {
       const place = approvalPlaceOf({
         ...session,
+        shareScope: "workspace",
         creatorApiKeyId: null,
         turnKind: "agent",
         turnAuth: null,
@@ -239,6 +271,7 @@ describe("approvalPlaceOf", () => {
   test("a person's turn is not a routine's even in a routine's run", () => {
     expect(
       approvalPlaceOf({
+        shareScope: "workspace",
         conversationKind: null,
         behind: false,
         channel: "web",
