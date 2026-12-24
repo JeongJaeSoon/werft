@@ -97,6 +97,7 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 | 모델 호출의 결과와 걸린 시간(`model_calls`) | PostgreSQL | 무기한. 시도마다 한 줄이고, 세션 호출에는 실행 시도와 턴 번호, 대화 호출에는 대화 번호, 모든 호출에는 모델 회사가 답에 붙인 요청 번호와 메시지 번호도 적는다. 모델 회사가 오류로 답한 호출은 메시지 번호가 비어 있다. 답이 온 호출에는 사용량에 적는 것과 같은 토큰 수(입력, 출력, 캐시 쓰기, 캐시 읽기)도 적는다. 물음·답·오류 글은 남기지 않는다. 시간은 proxy가 요청을 보내기 시작한 때부터 응답 머리가 온 때와 응답이 끝난 때까지다 | 없음(세션을 정리해도 남는다) | 없음 |
 | 세션 이벤트 | PostgreSQL / `session-archive/` | 무기한 | 보관 job 이관 후 DB 제거, purge 시 삭제 | 세션 규칙 "이만큼 쉰 세션의 기록을 옮김"·"안 쓰는 세션 삭제" |
 | 권한 판정·도구 감사·막힌 주소 기록 | PostgreSQL | 무기한. 감사 기록 화면에는 기본 `90`일(`30`–`3650`일) 안의 것만 보인다 | 없음 | `POST /v1/workspaces/{id}/audit-retention`(화면에 보이는 기간) |
+| [감사 기록의 사본](#감사-기록의-사본) | checkpoint bucket `audit-log/` | 켠 설치에만 있고, 무기한 | 없음. 지우려면 운영자가 bucket에서 지운다 | 세션 규칙 "감사 기록의 사본을 파일 저장소에 두기" |
 | 로그인 세션 | PostgreSQL | `14`일(사용자당 최근 `10`개) | 재로그인 또는 만료 `30`일 뒤 reconciler | 없음 |
 | Slack 비공개 채널 멤버 캐시 | PostgreSQL | `5`분 | reconciler·멤버 변동·앱 해제 시 즉시 | 없음 |
 | Slack 설치 state | PostgreSQL | `600`초 | 사용 또는 재발급 시 | 없음 |
@@ -168,6 +169,54 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts
 - 도는 turn, 대기 승인·질문, 열린 push가 있는 세션은 건너뛴다. `1000`개 또는 `8` MiB마다 JSONL.gz 객체를 생성해 legal hold와 대조를 마친 뒤에만 DB 행을 삭제한다.
 - Compose `maintenance`는 주 `1`회(`604800`초, 수동 `docker compose exec maintenance bun run apps/control-host/src/cli/session-archive.ts`), Helm은 `sessionArchive.schedule`(기본 `0 5 * * 0`)로 실행한다.
 - 되돌리기는 `bun run apps/control-host/src/cli/session-archive.ts restore <session id>`로 수행한다(다시 보관되지 않게 쉰 기간을 먼저 조정). 보관된 객체는 이벤트의 유일 사본이므로 bucket을 DB와 함께 백업한다([백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).
+
+## 감사 기록의 사본
+
+세션 규칙 "감사 기록의 사본을 파일 저장소에 두기"(기본 꺼짐)를 켜면 reconciler가 이 설치의 모든 워크스페이스의 감사 행을 checkpoint bucket의 `audit-log/` 아래에 복사한다. 회사의 SIEM은 이 객체를 읽는다. Werft가 SIEM으로 직접 보내지는 않는다. object store를 끈 설치는 켤 수 없다.
+
+- **무엇이 가나.** `receipts`, `authz_decisions`, `tool_call_audits`, `egress_denials`, `egress_accesses`, `launch_plans`의 행이 간다. 켜기 전의 행도 간다. 끈 동안의 행은 다시 켜면 간다. 비밀 값은 가린다. 대화 내용은 이 표들에 없다.
+- **DB의 행은 그대로다.** 사본을 만들어도 DB에서 지우지 않으므로 DB와 백업의 크기는 줄지 않는다.
+- **확인한 것만 끝난 것으로 센다.** 객체를 올리고 다시 읽어 맞을 때만 끝난 것으로 적는다. 실패하면 다음 회차에 다시 올린다. 그래서 같은 행이 두 번 있을 수는 있어도 빠지지는 않는다.
+- **잠근다.** 보호 모드가 `locked`면 객체 version에 legal hold를 건다. 지워야 하면 운영자가 그 version의 legal hold를 풀고 지운다. checkpoint 정리와 세션 완전 삭제는 `audit-log/`를 건드리지 않는다. bucket의 만료 lifecycle도 두지 않는다.
+- **상태.** 세션 규칙 화면과 감사 기록 화면에 마지막으로 만든 때와 아직 사본이 없는 행의 수가 보인다. 멈추면 까닭과 멈춘 때가 보이고 reconciler가 오류 로그를 남긴다. "내보내기 키"가 없거나 다르다고 나오면 같은 버전으로 업그레이드 명령을 한 번 더 실행한다. 이 키는 설치가 만들고 맞추며 운영자가 넣는 값이 아니다.
+- **LocalStack을 쓰는 설치**는 사본도 같은 서버에 있다. 서버를 잃으면 함께 잃는다.
+
+객체는 gzip으로 묶은 JSON Lines다. 키는 `audit-log/<워크스페이스 id>/<표>/<첫 행의 UTC 날짜>/<첫 행의 시각>-<sha256 앞 16자>.jsonl.gz`이고, 워크스페이스에 속하지 않는 행은 워크스페이스 id 자리가 `_installation`이다. 줄 하나가 행 하나다.
+
+| 칸 | 뜻 |
+| --- | --- |
+| `table`, `id` | 어느 표의 어느 행인가 |
+| `version` | 그 행의 판 번호. 행이 바뀌면 더 큰 번호로 다시 간다 |
+| `row` | 행의 열 |
+| `counted` | `authz_decisions`에만 있다. 묶어 센 읽기의 횟수와 마지막 시각이고, 묶지 않은 행은 `null`이다 |
+
+SIEM을 붙일 때는 다음을 지킨다.
+
+- **읽기 권한은 `audit-log/`로 좁힌다.** bucket 전체를 읽게 하면 checkpoint와 대화 원문까지 읽힌다.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::<bucket>/audit-log/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::<bucket>",
+      "Condition": { "StringLike": { "s3:prefix": "audit-log/*" } }
+    }
+  ]
+}
+```
+
+- **객체 생성 알림**을 쓰면 접두사 `audit-log/`로 거른다.
+- **중복은 `table`과 `id`로 가른다.** 같은 행이 여럿이면 `version`이 가장 큰 것이 지금 값이다. `version`은 64비트 정수이므로 정밀도를 잃지 않게 읽는다.
+
+DB를 백업에서 되살린 설치는 [복원 뒤에 할 일](/run-server/self-hosting/backup-and-restore#감사-기록의-사본)을 먼저 한다.
 
 ## workspace volume을 잃었을 때
 

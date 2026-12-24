@@ -101,6 +101,15 @@ The commands print how many records they downloaded and uploaded. When the two n
 
 Revoking an API key, removing a member, and deleting a connection leave no record. If they happened after the backup, a restore returns them to their state at the time of the backup and they can be used again. Check them after the restore, and revoke, remove, or delete them again where needed.
 
+<a id="감사-기록의-사본" />
+#### Copy of the audit log
+
+In an installation with the [copy of the audit log](/run-server/self-hosting/reference/storage#감사-기록의-사본) on, restoring the database alone takes the rows' versions back to the time of the backup. The migrate step moves them forward again, so run it once after the restore, before the API and the reconciler start.
+
+- **Compose**: migrate runs first whenever the services start. There is nothing more to do.
+- **Kubernetes**: restore the database with the API and the reconciler stopped, then run [`helm upgrade`](/run-server/self-hosting/upgrade-kubernetes#단계) once with the same version.
+- **A restored copy beside the production installation**: it starts with the copy on as well. If its settings name the production bucket, its rows mix into that bucket. Before its reconciler starts, point it at a bucket of its own, or start the API alone and turn the copy off in the session rules.
+
 ### 3. Checkpoint GC
 
 On single-server installations, the `maintenance` service runs checkpoint GC followed by session archive once a week (fixed at every 604800 seconds). Review targets with a dry-run before the first automatic run and on a weekly schedule that does not overlap backups.
