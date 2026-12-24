@@ -14,7 +14,7 @@ import {
   FieldSet,
   RadioGroup,
   RadioGroupItem,
-  Section,
+  SettingsSection,
   Text,
 } from "@werft-ai/ui";
 import { useId, useRef, useState } from "react";
@@ -24,7 +24,6 @@ import { FormError } from "../../components/auth-page.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { useTeamChoices } from "../../components/managing-team.tsx";
 import { reasonCode } from "../../components/refusal.ts";
-import { SECTION_BODY } from "../../components/section-body.ts";
 import type { Notify } from "../../components/toast.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 
@@ -73,27 +72,20 @@ export function UsableBy({
     )
       return null;
     return (
-      <Section title={t("agentUsage.title")}>
-        <div className={SECTION_BODY}>
-          <LoadFailure
-            error={usage.error}
-            onRetry={() => void usage.refetch()}
-          />
-        </div>
-      </Section>
+      <SettingsSection title={t("agentUsage.title")}>
+        <LoadFailure error={usage.error} onRetry={() => void usage.refetch()} />
+      </SettingsSection>
     );
   }
   return (
-    <Section title={t("agentUsage.title")}>
-      <div className={SECTION_BODY}>
-        <UsageForm
-          agentId={agentId}
-          usage={usage.data}
-          usageKey={key}
-          notify={notify}
-        />
-      </div>
-    </Section>
+    <SettingsSection title={t("agentUsage.title")}>
+      <UsageForm
+        agentId={agentId}
+        usage={usage.data}
+        usageKey={key}
+        notify={notify}
+      />
+    </SettingsSection>
   );
 }
 

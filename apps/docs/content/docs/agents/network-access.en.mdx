@@ -187,7 +187,7 @@ Rows are ordered newest-refused first, 50 per page (up to 100 via `limit`, pagin
 | Scope | Console screen | API |
 | --- | --- | --- |
 | Whole workspace (admins only) | Website access › **Blocked addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
-| One agent (admins · agent admins) | Agent detail › **Access** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
+| One agent (admins · agent admins) | Agent detail › **Connections** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
 
 ## Check reached addresses
 
@@ -217,10 +217,10 @@ Agent admins can ask workspace admins to allow a refused destination for their a
 
 ### Agent admins: submit an allow request
 
-1. On the agent's **Access** tab under **Refusal log**, click **Ask to allow** on the row. Rows with an open or already-allowed request hide the button.
+1. On the agent's **Connections** tab under **Refusal log**, click **Ask to allow** on the row. Rows with an open or already-allowed request hide the button. Workspace admins see **Allow** in place of **Ask to allow**. It opens the allow dialog described below and allows the address there. An open request of this agent is allowed by it; with none, the allowed address is added directly.
 2. Optionally add a one-line note for the workspace admins and submit.
 3. Opening or joining a request records a `request_egress_destination` receipt along with the agent's first/last refused times and `recorded_denied_turns` ("N recorded refused turns").
-4. Track request status (Requested, Allowed, or Returned with reason) on the agent's **Access** tab. A returned request shown there is only one that this agent also asked for.
+4. Track request status (Requested, Allowed, or Returned with reason) on the agent's **Connections** tab. A returned request shown there is only one that this agent also asked for.
 
 A workspace keeps at most one open request per `host:port`. If another agent already opened a request for the same address, your agent joins that request instead of creating a duplicate.
 
@@ -269,7 +269,7 @@ When a workspace admin turns it on, a public address that is not in the allowed 
 | Scope | Where to change it | API |
 | --- | --- | --- |
 | Whole workspace | **Public web reading** under **Settings > System > Website access** | `POST /v1/workspaces/{id}/public-web-read` |
-| One agent | **Public web reading** on the agent's **Permissions** tab | `GET` and `PUT /v1/agents/{id}/public-web-read` |
+| One agent | **Public web reading** on the agent's **Connections** tab | `GET` and `PUT /v1/agents/{id}/public-web-read` |
 
 It applies to an agent's sessions when either of the two is on. Only workspace admins turn it on or off; agent managers can see it. Each change leaves a receipt (`set_public_web_read`, and `set_agent_public_web_read` for an agent).
 
@@ -298,7 +298,7 @@ Web search (WebSearch) is a path of its own, apart from allowed addresses. Queri
 | Scope | Default | Where | Who changes it |
 | --- | --- | --- | --- |
 | Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Settings › System › Website access › Web search (WebSearch)** | Workspace admins |
-| One agent | Follows the workspace | Agent detail **Permissions** tab › **Web search** | Workspace admins (agent admins only read it) |
+| One agent | Follows the workspace | Agent detail **Connections** tab › **Web search** | Workspace admins (agent admins only read it) |
 
 - A session uses web search only while the workspace has it on and the agent is not turned off. While the workspace has it off, it is off whatever the agent's value.
 - Sessions of a turned-off agent do not see the WebSearch tool (from the next session started or resumed). For a session already running, the egress proxy refuses with `403` any model call carrying the web search tool from the next call on, and leaves one line under **Refusal log** of the session and the agent with the model connection's host and the reason `web_search_off`. The request body is not kept.
