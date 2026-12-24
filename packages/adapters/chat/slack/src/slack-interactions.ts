@@ -420,7 +420,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   async function admit(
     pressed: Pressed,
     sessionId: string,
-    request: { pendingRequestId?: string },
+    request: { pendingRequestId?: string; sessionAct?: "control" },
     action: "session.approve" | "session.submit" = "session.approve",
     judged: {
       channelId?: string;
@@ -509,7 +509,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     value: SlackInteractionValue,
     card: SurfacePostedCardKey | null,
     action: "session.approve" | "session.submit",
-    request: { pendingRequestId?: string } = {},
+    request: Parameters<typeof admit>[2] = {},
   ): Promise<Allowed | { refused: string }> {
     const session = sessionIdSchema.safeParse(value.s);
     const link =
@@ -1210,9 +1210,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   /**
    * [Continue in a new context] on the notice of a turn whose outcome is
    * unknown on a session with no committed checkpoint: a start_fresh
-   * decision that runs the turn again, for the person who pressed, judged as
-   * a message they typed in the thread would be. One decision per turn,
-   * whoever presses and however often.
+   * decision that runs the turn again, for the person who pressed if they may
+   * control the session. One decision per turn, whoever presses and however
+   * often.
    */
   async function startFreshTurn(
     pressed: Pressed,
@@ -1227,6 +1227,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       value,
       { kind: "turn", turnId },
       "session.submit",
+      { sessionAct: "control" },
     );
     if ("refused" in admitted) return `refused:${admitted.refused}`;
     // The session moved on another way (a decision elsewhere, a close): the

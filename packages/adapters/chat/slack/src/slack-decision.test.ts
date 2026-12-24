@@ -465,7 +465,9 @@ describe("the channel's stored binding (94S-177)", () => {
     }
     expect(
       await judge(
-        input(slackUser("U0Z"), { resource: { ...start, routine: true } }),
+        input(slackUser("U0Z"), {
+          resource: { ...start, channelChange: true },
+        }),
       ),
     ).toMatchObject({
       actorUserId: null,

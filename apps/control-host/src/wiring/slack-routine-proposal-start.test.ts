@@ -150,7 +150,7 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     // session; each run is judged when it runs.
     expect(judged[0]?.resource).toMatchObject({
       kind: "surface_binding",
-      routine: true,
+      channel_change: true,
     });
     const made = await routinesOf(stage.workspaceId);
     expect(made).toEqual([

@@ -68,12 +68,14 @@ export type SlackInput = {
    * button, of its session.
    */
   resource:
-    | { kind: "surface_binding"; releaseId?: string; routine?: true }
+    | { kind: "surface_binding"; releaseId?: string; channelChange?: true }
     | {
         kind: "session" | "session_link";
         id: string;
         /** The permission or question request a press on its card answers. */
         pendingRequestId?: string;
+        /** A `session.submit` that is no message (AuthorizationResource). */
+        sessionAct?: "control";
       };
   requestId: string;
   /** The web page where a person links their Slack account. */
@@ -331,6 +333,7 @@ export async function authorizeSlackInput(
             ...(resource.pendingRequestId === undefined
               ? {}
               : { pending_request_id: resource.pendingRequestId }),
+            ...(resource.sessionAct && { session_act: resource.sessionAct }),
           }
         : {
             kind: "surface_binding",
@@ -341,7 +344,9 @@ export async function authorizeSlackInput(
             ...(resource.releaseId === undefined
               ? {}
               : { release_id: resource.releaseId }),
-            ...(resource.routine && { routine: resource.routine }),
+            ...(resource.channelChange && {
+              channel_change: resource.channelChange,
+            }),
           },
     request_id: input.requestId,
   } satisfies AuthorizationRequest;

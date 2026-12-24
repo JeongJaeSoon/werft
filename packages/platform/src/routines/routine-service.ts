@@ -224,7 +224,7 @@ export function createRoutineService(deps: {
             (await wouldAllow(authorization, caller, "session.submit", {
               kind: "surface_binding",
               id: binding.id,
-              routine: true,
+              channel_change: true,
             }))
               ? binding
               : null,
@@ -296,7 +296,7 @@ export function createRoutineService(deps: {
     await requirePermitted(authorization, caller, "session.submit", {
       kind: "surface_binding",
       id: bindingId,
-      routine: true,
+      channel_change: true,
     });
     const binding = await bindings.findBinding(caller.ownerId, bindingId);
     if (
@@ -539,7 +539,7 @@ export function createRoutineService(deps: {
         await requirePermitted(authorization, caller, "session.submit", {
           kind: "surface_binding",
           id: live.id,
-          routine: true,
+          channel_change: true,
         });
       } else {
         await requirePermitted(authorization, caller, "routine.resume", agent);
@@ -779,7 +779,11 @@ export function createRoutineService(deps: {
             binding === null ? "routine.manage" : "session.submit",
             binding === null
               ? { kind: "agent", id: routine.agentId }
-              : { kind: "surface_binding", id: binding.id, routine: true },
+              : {
+                  kind: "surface_binding",
+                  id: binding.id,
+                  channel_change: true,
+                },
           ),
         );
       }

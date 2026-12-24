@@ -145,7 +145,7 @@ describe("a private agent's usage", () => {
     };
     const onBinding: AuthorizationRequest = {
       ...start,
-      resource: { ...start.resource, routine: true },
+      resource: { ...start.resource, channel_change: true },
     };
     const basis: UsageDecision = {
       allowed: true,

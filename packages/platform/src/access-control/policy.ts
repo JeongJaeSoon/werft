@@ -932,10 +932,13 @@ export function createAuthorizationPolicy(
         if (!approvalCard || shut) return [hidden, []];
         unseen = hidden;
       }
-      // Seeing a session is not yet controlling it (`decideReach`).
+      // Seeing a session is not yet controlling it (`decideReach`), nor
+      // writing to GitHub through it.
       const act =
         resource.session_act ??
-        (action === "session.control" ? "control" : undefined);
+        (action === "session.control" || resource.github_write
+          ? "control"
+          : undefined);
       if (
         visible &&
         act !== undefined &&
@@ -1067,7 +1070,7 @@ export function createAuthorizationPolicy(
       action === "session.submit" &&
       principal.workspace_id !== null &&
       (resource.release_id !== undefined || resource.id !== null);
-    // A start on web, api and Slack alike, or a routine on a channel. An agent
+    // A start on web, api and Slack alike, or a change of a channel. An agent
     // key is inside its own agent, the only one the ceiling above lets it
     // reach. A Slack start on an agent with no release is judged too, so only
     // those who may start it learn it has none.
@@ -1080,11 +1083,11 @@ export function createAuthorizationPolicy(
       if (agentId === null) {
         if (starts) return ["error", []];
       } else {
-        // A guest let in starts work only from inside the agent, as a routine
-        // is made.
+        // A guest let in starts work only from inside the agent, as a channel
+        // is changed.
         const asksInside =
           starts &&
-          (resource.routine === true ||
+          (resource.channel_change === true ||
             guest !== null ||
             surface.slack_user_kind === "guest");
         const { allowed } = await usageFor(
@@ -1102,7 +1105,7 @@ export function createAuthorizationPolicy(
           place: surface.channel_kind ?? "web",
           // A Slack event comes from inside its channel.
           channelMember: true,
-          act: asksInside ? "routine" : starts ? "start" : "continue",
+          act: asksInside ? "change_channel" : starts ? "start" : "continue",
         });
         if (!reach.allowed) return [reach.reason, scopes];
       }

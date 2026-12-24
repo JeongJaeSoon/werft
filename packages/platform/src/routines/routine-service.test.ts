@@ -67,7 +67,7 @@ function policy(allowed: readonly string[]) {
   const asked: string[] = [];
   const authorization: AuthorizationPolicy = {
     authorize: async (request: AuthorizationRequest) => {
-      const line = `${request.action} ${request.resource.routine ? "routine of " : ""}${request.resource.kind} ${request.resource.id} ${request.subject.principal?.id}`;
+      const line = `${request.action} ${request.resource.channel_change ? "change of " : ""}${request.resource.kind} ${request.resource.id} ${request.subject.principal?.id}`;
       asked.push(line);
       return (allowed.includes(line)
         ? { outcome: "allow", reason_code: "ok", effective_scopes: [] }
@@ -332,7 +332,7 @@ const outcome = async (work: Promise<unknown>): Promise<string> => {
 };
 
 const startIn = (bindingId: string, who: string) =>
-  `session.submit routine of surface_binding ${bindingId} ${who}`;
+  `session.submit change of surface_binding ${bindingId} ${who}`;
 const readAgent = (who: string) => `agent.read agent ${AGENT} ${who}`;
 const manageAgent = (who: string) => `routine.manage agent ${AGENT} ${who}`;
 // The policy holds routine.resume for the same people as routine.manage.

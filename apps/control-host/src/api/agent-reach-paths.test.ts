@@ -160,7 +160,7 @@ async function slack(
   who: Who,
   channel: { id: string; dm: boolean },
   resource:
-    | { kind: "surface_binding"; releaseId: string; routine?: true }
+    | { kind: "surface_binding"; releaseId: string; channelChange?: true }
     | { kind: "session_link"; id: string },
 ) {
   const decided = await authorizeSlackInput(
@@ -588,38 +588,43 @@ describe("who reaches an agent, path by path", () => {
     "%s × interrupt and control",
     async (_place, id, member, interrupt, control) => {
       inChannel = member;
-      const may = (session_act?: "interrupt" | "control") =>
+      const may = (
+        action: "session.control" | "session.submit",
+        as: { session_act?: "interrupt" | "control"; github_write?: true } = {},
+      ) =>
         each(async (who) => {
           const caller = webCaller(users[who]);
           return letter(
             await policy().authorize({
               subject: caller.subject,
-              action: "session.control",
-              resource: {
-                kind: "session",
-                id,
-                owner_scope: ws,
-                ...(session_act && { session_act }),
-              },
+              action,
+              resource: { kind: "session", id, owner_scope: ws, ...as },
               request_id: caller.requestId,
             }),
           );
         });
-      const got = [
-        await may("interrupt"),
-        await may("control"),
-        // An act no one named is not an interrupt.
-        await may(),
+      const interrupts = await may("session.control", {
+        session_act: "interrupt",
+      });
+      // An act no one named is not an interrupt.
+      const controls = await may("session.control");
+      // Submits that are no message: a recovery decided, a write to GitHub.
+      // Someone the agent is private to is told that instead.
+      const submits = [
+        await may("session.submit", { session_act: "control" }),
+        await may("session.submit", { github_write: true }),
       ];
       inChannel = true;
-      expect(got).toEqual([interrupt, control, control]);
+      expect([interrupts, controls]).toEqual([interrupt, control]);
+      const submit = control.replace(/o$/, "p");
+      expect(submits).toEqual([submit, submit]);
     },
   );
 
   test.each([
     ["public_channel", PUBLIC],
     ["private_channel", PRIVATE],
-  ])("%s × routine", async (_place, channel) => {
+  ])("%s × a routine or the listening there", async (_place, channel) => {
     expect(
       await each(async (who) =>
         letter(
@@ -627,7 +632,7 @@ describe("who reaches an agent, path by path", () => {
             await slack(who, channel, {
               kind: "surface_binding",
               releaseId,
-              routine: true,
+              channelChange: true,
             })
           ).decision,
         ),

@@ -201,7 +201,7 @@ export function createSessionService(deps: SessionServiceDeps) {
      * [Continue in a new context] on the Slack notice of a turn whose outcome
      * is unknown, on a session with no committed checkpoint: a start_fresh
      * decision that runs that turn's input again, for anyone who may write
-     * to the session. Pressed twice, by anyone, it decides once.
+     * to the session and control it. Pressed twice, by anyone, it decides once.
      */
     async startFreshTurn(
       actor: Caller,
@@ -211,6 +211,7 @@ export function createSessionService(deps: SessionServiceDeps) {
       await requirePermitted(authorization, actor, "session.submit", {
         kind: "session",
         id: sessionId,
+        session_act: "control",
       });
       const turnId = String(input.turnId);
       await observePlace({ sessionId });

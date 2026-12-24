@@ -14,7 +14,7 @@ export type ReachAct =
   | "list_manage"
   | "list_callable"
   | "start"
-  | "routine"
+  | "change_channel"
   | "continue"
   | SessionReachAct;
 /** What someone does to a session they neither made nor were named on. */
@@ -68,13 +68,13 @@ const REACH: Record<ReachAct, Record<ReachPlace, Row>> = {
   list_manage: everywhere(row("ok", "not_found", "not_found")),
   list_callable: everywhere(row("ok", "ok", "not_found")),
   start: everywhere(row("ok", "ok", "agent_private")),
-  // Making, stopping or turning on a channel's routine.
-  routine: everywhere(row("ok", "role", "agent_private")),
+  // A channel's routines, and how the agent listens there.
+  change_channel: everywhere(row("ok", "role", "agent_private")),
   continue: everywhere(row("ok", "ok", "agent_private")),
   view_session: ofSession("ok"),
   // Whoever may go on with a session may also stop its running turn.
   interrupt: ofSession("ok"),
-  // Pause, resume, end, close, start over, decide a recovery.
+  // Pause, resume, end, close, start over, decide a recovery, write to GitHub.
   control: ofSession("role"),
 };
 

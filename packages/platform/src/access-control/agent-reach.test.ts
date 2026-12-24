@@ -43,11 +43,15 @@ describe("decideReach", () => {
       "oop",
     ],
     [
-      "public_channel × routine",
-      { place: "public_channel", act: "routine" },
+      "public_channel × change_channel",
+      { place: "public_channel", act: "change_channel" },
       "orp",
     ],
-    ["private_channel × routine", { ...member, act: "routine" }, "orp"],
+    [
+      "private_channel × change_channel",
+      { ...member, act: "change_channel" },
+      "orp",
+    ],
     [
       "public_channel × continue, another's session",
       {
@@ -190,7 +194,7 @@ describe("decideReach", () => {
       "list_manage",
       "list_callable",
       "start",
-      "routine",
+      "change_channel",
       "continue",
       "view_session",
       "interrupt",

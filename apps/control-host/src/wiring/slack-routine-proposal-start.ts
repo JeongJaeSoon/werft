@@ -67,7 +67,7 @@ export function slackRoutineProposalStarter(deps: {
               user: await deps.botApi.userInfo(botToken, pressed.slackUserId),
               action: "session.submit",
               channel: { id: press.channelId, dm: false },
-              resource: { kind: "surface_binding", routine: true },
+              resource: { kind: "surface_binding", channelChange: true },
               requestId,
               connectUrl: slackConnectUrl(deps.consoleOrigin),
             });
