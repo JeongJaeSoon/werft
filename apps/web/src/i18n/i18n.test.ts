@@ -232,6 +232,11 @@ import {
   workspaceMcpJa,
   workspaceMcpKo,
 } from "./workspace-mcp.ts";
+import {
+  workspaceSlackSystemEn,
+  workspaceSlackSystemJa,
+  workspaceSlackSystemKo,
+} from "./workspace-slack-system.ts";
 
 const catalogs = { ko, ja, en } as const;
 const variables = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
@@ -832,6 +837,7 @@ describe("i18n", () => {
         runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
+        workspaceSlackSystemKo,
         workspaceGeneralKo,
         workspaceMcpKo,
         networkAccessKo,
@@ -908,6 +914,7 @@ describe("i18n", () => {
         runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
+        workspaceSlackSystemJa,
         workspaceGeneralJa,
         workspaceMcpJa,
         networkAccessJa,
@@ -984,6 +991,7 @@ describe("i18n", () => {
         runtimePackagesEn,
         apiKeysEn,
         workspaceEn,
+        workspaceSlackSystemEn,
         workspaceGeneralEn,
         workspaceMcpEn,
         networkAccessEn,
