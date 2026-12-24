@@ -13,13 +13,12 @@ export type McpChannelGuests = "absent" | "present" | "unknown";
  * - `team_web`: a web session only the agent's managing team sees, everyone
  *   whose words its turns act on being inside the agent.
  * - `wide_web`: a web session seen past that team (named people or teams,
- *   or the workspace of an agent that had no managing team), or one, or a
- *   DM's, whose turns act on the words of anyone not known to be inside the
- *   agent.
- * - `personal`: a Slack DM, a web DM, or a web session only its owner sees,
- *   on the same condition as `team_web`. Every turn in it, the agent's own
- *   follow-ups included. Never an API key's turn: that one takes its
- *   session's shared place.
+ *   or the workspace of an agent that had no managing team), or one whose
+ *   turns act on the words of anyone not known to be inside the agent.
+ * - `personal`: a Slack DM, a web DM, or a web session only its owner sees.
+ *   The agent's account only while `insideAgent`, the condition of
+ *   `team_web`; the person's own is there to choose only when the turn is
+ *   theirs to use it on.
  */
 export type McpAccountPlace =
   | { kind: "channel"; switchedOn: boolean; guests: McpChannelGuests }
@@ -27,7 +26,7 @@ export type McpAccountPlace =
   | { kind: "external" }
   | { kind: "team_web" }
   | { kind: "wide_web" }
-  | { kind: "personal" };
+  | { kind: "personal"; insideAgent: boolean };
 
 /** The connections the server has: the person's, the agent's, the workspace's. */
 export type McpServerConnections = {
@@ -58,7 +57,8 @@ export type McpAccountChoice =
 /**
  * Whose account one MCP call uses. A personal session, or the one request
  * a person chose to run on their own account, goes person, agent,
- * workspace. A switched-on channel with no guest and a team-only web
+ * workspace; a personal session where someone not inside the agent asked
+ * leaves out the agent's. A switched-on channel with no guest and a team-only web
  * session go agent, workspace. Anywhere else only the workspace's. The
  * tool's kind does not matter, and who asked only as far as `place` says.
  * A routine's turn is the exception: it goes as its channel does, and never
@@ -77,6 +77,7 @@ export function chooseMcpAccount(input: {
       return { outcome: "refused", reason: "place_external" };
     case "personal":
       placeIsPersonal = true;
+      placeIsAgentFirst = place.insideAgent === true;
       break;
     case "team_web":
       placeIsAgentFirst = true;
@@ -95,7 +96,8 @@ export function chooseMcpAccount(input: {
   }
   const personal =
     place.kind !== "routine" && (personalChosen === true || placeIsPersonal);
-  const agentFirst = personal || placeIsAgentFirst;
+  const agentFirst =
+    placeIsAgentFirst || (personal && place.kind !== "personal");
   const account: McpAccount | null =
     personal && connections.user !== null
       ? { kind: "user", userId: connections.user }

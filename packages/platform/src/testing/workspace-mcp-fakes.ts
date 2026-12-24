@@ -364,6 +364,7 @@ export function memoryWorkspaceMcpStore(
           oauth: input.oauth,
           network: input.network,
           tools: [],
+          agentTools: [],
           toolsSkipped: 0,
           toolsIncomplete: null,
           toolsReadAt: null,

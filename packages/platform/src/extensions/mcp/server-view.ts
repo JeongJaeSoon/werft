@@ -7,7 +7,10 @@ import {
   type WorkspaceMcpToolRules,
   workspaceMcpToolBlocker,
 } from "../../catalog/index.ts";
-import type { WorkspaceMcpServerRecord } from "../ports/workspace-mcp-store.ts";
+import type {
+  ListedWorkspaceMcpTool,
+  WorkspaceMcpServerRecord,
+} from "../ports/workspace-mcp-store.ts";
 import { whyNoSessionCarries } from "./session-extension-order.ts";
 
 const person = (value: { userId: string; displayName: string } | null) =>
@@ -43,6 +46,27 @@ const unlistableView = (
     ? null
     : { tool: value.tool, hint, value: value.value };
 };
+
+function toolView(
+  record: WorkspaceMcpServerRecord,
+  tool: ListedWorkspaceMcpTool,
+): WorkspaceMcpServer["tools"][number] {
+  const choice = Object.hasOwn(record.toolChoices, tool.name)
+    ? record.toolChoices[tool.name]
+    : undefined;
+  const rules = {
+    ...workspaceMcpToolRulesOf(record),
+    readOnly: tool.readOnly ? [tool.name] : [],
+  };
+  return {
+    name: tool.name,
+    description: tool.description,
+    read_only: tool.readOnly,
+    choice:
+      choice === undefined ? null : choice === "allow" ? "allow" : "block",
+    allowed: workspaceMcpToolBlocker(rules, tool.name, []) === null,
+  };
+}
 
 export function workspaceMcpServerViewOf(
   record: WorkspaceMcpServerRecord,
@@ -80,24 +104,18 @@ export function workspaceMcpServerViewOf(
       access_expires_at: connection.accessExpiresAt?.toISOString() ?? null,
     },
     tool_default: toolDefaultView(record.toolDefault),
-    tools: record.tools.map((tool) => {
-      const choice = Object.hasOwn(record.toolChoices, tool.name)
-        ? record.toolChoices[tool.name]
-        : undefined;
-      return {
-        name: tool.name,
-        description: tool.description,
-        read_only: record.toolsReadOnly.includes(tool.name),
-        choice:
-          choice === undefined ? null : choice === "allow" ? "allow" : "block",
-        allowed:
-          workspaceMcpToolBlocker(
-            workspaceMcpToolRulesOf(record),
-            tool.name,
-            [],
-          ) === null,
-      };
-    }),
+    tools: [
+      ...record.tools.map((tool) =>
+        toolView(record, {
+          ...tool,
+          readOnly: record.toolsReadOnly.includes(tool.name),
+        }),
+      ),
+      ...record.agentTools.map((tool) => ({
+        ...toolView(record, tool),
+        agent_account_only: true as const,
+      })),
+    ],
     tools_skipped: record.toolsSkipped,
     tools_read_at: record.toolsReadAt?.toISOString() ?? null,
     ...sessionLeftOutView({

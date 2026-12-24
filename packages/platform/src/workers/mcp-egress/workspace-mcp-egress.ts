@@ -217,9 +217,10 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
     const verdict = decideMcpCall({
       server: request.server,
       rpc: request.rpc,
-      rule: { methods: MCP_TOOL_METHODS, tools: state.tools },
+      rule: { methods: MCP_TOOL_METHODS, tools: chosen.tools },
     });
     if (verdict !== "allowed") {
+      const named = `mcp__${request.server}__${tool}`;
       return refuseMcpCall(
         store,
         state,
@@ -230,11 +231,10 @@ export function createWorkspaceMcpEgress(deps: WorkspaceMcpEgressDeps) {
           message:
             verdict === "method_not_routed"
               ? `JSON-RPC method ${method} is not routed`
-              : "The workspace does not allow this MCP tool",
-          blockedBy:
-            tool === null
-              ? undefined
-              : state.toolBlocks[`mcp__${request.server}__${tool}`],
+              : chosen.unlisted?.includes(named)
+                ? "The MCP server does not offer this tool to the account this call uses now"
+                : "The workspace does not allow this MCP tool",
+          blockedBy: tool === null ? undefined : chosen.toolBlocks[named],
         },
         deps,
       );

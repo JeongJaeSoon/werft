@@ -55,7 +55,7 @@ export type WorkspaceMcpAudienceChannel = {
  * act on (`McpAccountPlace`).
  */
 export type WorkspaceMcpAudience =
-  | { kind: "personal" }
+  | { kind: "personal"; insideAgent: boolean }
   | { kind: "team_web" }
   | { kind: "wide_web" }
   | {
@@ -65,8 +65,27 @@ export type WorkspaceMcpAudience =
       channels: readonly WorkspaceMcpAudienceChannel[];
     };
 
-/** What a workspace server's route is judged on, read fresh per exchange. */
-export type WorkspaceMcpSessionState = {
+/** The tools one connection to the server may call for the session. */
+export type WorkspaceMcpCallableTools = {
+  /**
+   * The `mcp__<name>__<tool>` names it may call now: the snapshot's, still
+   * listed to the connection, less every deny source as the rows are now.
+   */
+  tools: readonly string[];
+  /**
+   * Of the tools the session started with, the ones the workspace's tool
+   * rules block now, by full name, with who blocks each.
+   */
+  toolBlocks: Readonly<Record<string, WorkspaceMcpToolBlocker>>;
+  /** Of the same, the ones the server does not list to this connection now. */
+  unlisted?: readonly string[] | undefined;
+};
+
+/**
+ * What a workspace server's route is judged on, read fresh per exchange. Its
+ * own tools are the workspace's connection's.
+ */
+export type WorkspaceMcpSessionState = WorkspaceMcpCallableTools & {
   ownerId: string;
   workspaceId: string;
   agentId: string;
@@ -93,23 +112,15 @@ export type WorkspaceMcpSessionState = {
   /** How the workspace's own connection signs in. */
   authKind: "none" | "oauth" | "bearer";
   /** The agent's own connection; null when it has none. */
-  agentConnection: {
-    state: "active" | "needs_reauth";
-    generation: number;
-    authKind: "oauth" | "bearer";
-  } | null;
+  agentConnection:
+    | ({
+        state: "active" | "needs_reauth";
+        generation: number;
+        authKind: "oauth" | "bearer";
+      } & WorkspaceMcpCallableTools)
+    | null;
   /** Null when the agent has no connection of its own: nothing to choose. */
   audience: WorkspaceMcpAudience | null;
-  /**
-   * The `mcp__<name>__<tool>` names it may call now: the snapshot's, still
-   * stored, less every deny source as the rows are now.
-   */
-  tools: readonly string[];
-  /**
-   * Of the tools the session started with, the ones the workspace's tool
-   * rules block now, by full name, with who blocks each.
-   */
-  toolBlocks: Readonly<Record<string, WorkspaceMcpToolBlocker>>;
   /** The turn the attempt is running, by its public id; null between turns. */
   turnId: string | null;
   /**

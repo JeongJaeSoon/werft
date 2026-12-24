@@ -253,12 +253,15 @@ function ServerRow({
   readonly onBlock: (blocked: readonly string[]) => void;
 }) {
   const { t } = useI18n();
+  // The agent's own account brings its tools without the workspace's.
   const caveat =
-    server.state === "none"
-      ? t("agentWorkspaceMcp.notConnected")
-      : server.state === "needs_reauth"
-        ? t("agentWorkspaceMcp.needsReauth")
-        : null;
+    server.agent_connection?.state === "active"
+      ? null
+      : server.state === "none"
+        ? t("agentWorkspaceMcp.notConnected")
+        : server.state === "needs_reauth"
+          ? t("agentWorkspaceMcp.needsReauth")
+          : null;
   return (
     <RowListItem>
       <RowLines>

@@ -200,6 +200,11 @@ export const workspaceMcpToolSchema = z
     choice: workspaceMcpToolChoiceSchema.nullable(),
     /** Agents may call it, unless an agent manager blocks it for one. */
     allowed: z.boolean(),
+    /**
+     * The server lists it to agents' own accounts and not to the workspace's:
+     * sent to whoever manages the workspace alone.
+     */
+    agent_account_only: z.literal(true).optional(),
   })
   .strict();
 
@@ -615,8 +620,8 @@ export const agentMcpConnectionSchema = z
     /** False when the server's `connection_layers` leave out `agent`. */
     allowed: z.boolean(),
     /**
-     * False when they leave out `workspace`: nobody can connect the account
-     * the tool list is read with. An api from before this field leaves it out.
+     * False when they leave out `workspace`: nobody can connect the
+     * workspace's. An api from before this field leaves it out.
      */
     workspace_allowed: z.boolean().optional(),
     /** The kinds of sign-in the server takes; the manager picks one. */
@@ -658,6 +663,11 @@ export const agentWorkspaceMcpServerSchema = z
           workspace_allowed: z.boolean(),
           /** An agent manager blocked it for this agent. */
           agent_blocked: z.boolean(),
+          /**
+           * The server lists it to this agent's own account and not to the
+           * workspace's: sent to whoever manages the agent alone.
+           */
+          agent_account_only: z.literal(true).optional(),
         })
         .strict(),
     ),

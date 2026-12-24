@@ -20,7 +20,11 @@ import {
   workspaceMcpServers,
 } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
-import { heldToolListOf, toolsReadOnlyOf } from "./tool-rules.ts";
+import {
+  agentOnlyToolsOf,
+  heldToolListOf,
+  toolsReadOnlyOf,
+} from "./tool-rules.ts";
 
 // How a workspace MCP server's secrets and connection rows are named for a
 // subject, and the server read as its record with one subject's connection.
@@ -94,6 +98,10 @@ export async function readRecords(
     )
     .orderBy(asc(workspaceMcpServers.name));
   if (rows.length === 0) return [];
+  const agentTools = await agentOnlyToolsOf(
+    db,
+    subject === SUBJECT ? rows.map((row) => row.server) : [],
+  );
   // The OAuth client is the server's, so its secret is under the workspace.
   const refs = rows.flatMap((row) =>
     [subject, SUBJECT].map(
@@ -140,6 +148,7 @@ export async function readRecords(
     oauth: server.oauth,
     network: server.network ?? null,
     tools: server.tools.map(({ name, description }) => ({ name, description })),
+    agentTools: agentTools.get(server.id) ?? [],
     toolsUnlistable: server.toolsUnlistable,
     toolsSkipped: server.toolsSkipped,
     toolsIncomplete: server.toolsIncomplete,

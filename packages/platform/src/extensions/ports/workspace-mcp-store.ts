@@ -199,6 +199,11 @@ export type WorkspaceMcpServerRecord = {
    */
   network: WorkspaceMcpNetwork | null;
   tools: WorkspaceMcpTool[];
+  /**
+   * The tools only agents' own connections are listed, for whoever manages
+   * the workspace; empty on a record read for an agent or a person.
+   */
+  agentTools: ListedWorkspaceMcpTool[];
   toolsSkipped: number;
   /** Set when the last read stopped before the list's end: no session carries it. */
   toolsIncomplete: WorkspaceMcpToolsIncomplete | null;

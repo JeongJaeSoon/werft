@@ -248,7 +248,7 @@ import {
 } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { followActiveRelease } from "./release-follow.ts";
+import { type FollowSources, followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
 import { responseLanguageOf } from "./response-language.ts";
@@ -1200,7 +1200,7 @@ function versionUnknownHere(
  */
 async function giveUpOnCatalogMismatch(
   tx: Database,
-  notices: SessionThreadNotices,
+  sources: FollowSources,
   launch: typeof workerLaunches.$inferSelect,
   sessionId: string,
   input: Pick<
@@ -1245,7 +1245,7 @@ async function giveUpOnCatalogMismatch(
     skillCalling: input.skillCalling,
     releaseMovedOnly: true,
   };
-  if (await followActiveRelease(tx, notices, session, host, now))
+  if (await followActiveRelease(tx, sources, session, host, now))
     return "followed";
   // Held until the claim commits: a settings write waits for this give-up
   // rather than committing a row the claim judged without. Never waited
@@ -1335,7 +1335,7 @@ async function giveUpOnCatalogMismatch(
     .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")))
     .orderBy(desc(turns.sequence))
     .limit(1);
-  await notices.writeModelCut(tx, {
+  await sources.notices.writeModelCut(tx, {
     sessionId: session.id,
     attemptId: null,
     model: removed,
@@ -1613,7 +1613,8 @@ async function issueCredentials(
 /** The surface's and the routines' parts a worker's side of a session reads through. */
 export type WorkerSources = HandoffSources &
   ContinuationSources &
-  RoutinesParticipation & { notices: SessionThreadNotices };
+  RoutinesParticipation &
+  FollowSources;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -1835,7 +1836,7 @@ export function createPostgresWorkerUnitOfWork(
               ? null
               : await giveUpOnCatalogMismatch(
                   tx,
-                  notices,
+                  sources,
                   launch,
                   launch.sessionId,
                   { ...input, runnable },
@@ -1875,7 +1876,7 @@ export function createPostgresWorkerUnitOfWork(
           tx,
           (await followActiveRelease(
             tx,
-            notices,
+            sources,
             held,
             { runnable, skillCalling: input.skillCalling },
             input.now,
@@ -2235,7 +2236,7 @@ export function createPostgresWorkerUnitOfWork(
         }
         if (!redelivery) {
           const boundary = { session, attempt, turn, host: input, now };
-          const leaves = await leavesAtBoundary(tx, notices, boundary);
+          const leaves = await leavesAtBoundary(tx, sources, boundary);
           if (leaves !== null) return { ...none, ...leaves };
         }
         const handoff = await prepareTurnHandoff(tx, sources, {

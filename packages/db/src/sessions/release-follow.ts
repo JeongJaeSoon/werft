@@ -11,14 +11,17 @@ import {
   type SkillCallingOf,
   sessionExtensionsOf,
 } from "@werft-ai/platform";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   type SessionStarts,
   sessionStartsNow,
 } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
-import { createPostgresExtensionBundleStore } from "../extensions/index.ts";
+import {
+  createPostgresExtensionBundleStore,
+  type SessionMcpPlaceOf,
+} from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -31,6 +34,10 @@ import {
 import type { SessionRow } from "./fence.ts";
 import { earlierConfigs, pinnedExtensionsOf } from "./legacy-configs.ts";
 import { recordEvent } from "./session-events.ts";
+import {
+  nextTurnMcpPlace,
+  type SessionPlaceNow,
+} from "./session-mcp-audience.ts";
 import {
   type SessionSpecPin,
   sessionPinFromRelease,
@@ -116,18 +123,69 @@ const githubStartApart = (start: unknown): string =>
       : start,
   );
 
-/** Whether the starts taken again give the session other servers or rights. */
-function startsMovedFrom(session: SessionRow, starts: SessionStarts): boolean {
-  return (
-    !sameWorkspaceMcpServers(
-      session.workspaceMcpStart,
-      starts.workspaceMcpStart,
-    ) ||
+/**
+ * What the starts taken again give the session anew: other rights, or only
+ * other MCP servers or tools (`mcp`); null for neither.
+ */
+function startsMoveFrom(
+  session: SessionRow,
+  starts: SessionStarts,
+): "rights" | "mcp" | null {
+  if (
     githubStartApart(session.githubPolicyStart) !==
       githubStartApart(starts.githubPolicyStart) ||
     session.callerLimitDigest !== starts.callerLimitDigest
-  );
+  ) {
+    return "rights";
+  }
+  return sameWorkspaceMcpServers(
+    session.workspaceMcpStart,
+    starts.workspaceMcpStart,
+  )
+    ? null
+    : "mcp";
 }
+
+/** Whether an attempt has taken a turn of the session. */
+async function hasRun(tx: Database, sessionId: string): Promise<boolean> {
+  const [ran] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), isNotNull(turns.attemptId)))
+    .limit(1);
+  return ran !== undefined;
+}
+
+/**
+ * A preview keeps what it started with, but its creation could not tell whose
+ * MCP accounts its turns may use: until its first turn is taken, it is given
+ * the tools of those on its own release.
+ */
+async function previewMcpStart(
+  tx: Database,
+  session: SessionRow,
+  releaseId: string,
+  placeOf: SessionMcpPlaceOf,
+): Promise<SessionRow | null> {
+  if (await hasRun(tx, session.id)) return null;
+  const starts = await sessionStartsNow(tx, session, releaseId, placeOf);
+  if (
+    starts === null ||
+    starts === "caller_limited" ||
+    sameWorkspaceMcpServers(session.workspaceMcpStart, starts.workspaceMcpStart)
+  ) {
+    return null;
+  }
+  const [moved] = await tx
+    .update(sessions)
+    .set({ workspaceMcpStart: starts.workspaceMcpStart })
+    .where(eq(sessions.id, session.id))
+    .returning();
+  return moved ?? null;
+}
+
+/** What a turn boundary reads of a session's place, and tells its thread by. */
+export type FollowSources = SessionPlaceNow & { notices: SessionThreadNotices };
 
 /**
  * The skills the agent gives a session on the active release now, as a new
@@ -165,7 +223,8 @@ async function skillsOnActive(
  * only leaves the lists. The caller holds the session's row lock, and no
  * attempt is running a turn of it.
  *
- * Never a preview session, which tries one release, and never while the
+ * Never a preview session, which tries one release (`previewMcpStart`), and
+ * never while the
  * turn first in line carries on a parked one: that is the later part of a
  * turn the held settings began, and its grants are for their tools.
  *
@@ -180,13 +239,19 @@ async function skillsOnActive(
  */
 export async function followActiveRelease(
   tx: Database,
-  notices: SessionThreadNotices,
+  sources: FollowSources,
   session: SessionRow,
   host: FollowHost,
   now: Date,
   attemptId?: string,
 ): Promise<SessionRow | null> {
-  if (session.preview || session.agentReleaseId === null) return null;
+  if (session.agentReleaseId === null) return null;
+  const placeOf = nextTurnMcpPlace(tx, sources, session, attemptId);
+  if (session.preview) {
+    return host.releaseMovedOnly === true || attemptId !== undefined
+      ? null
+      : previewMcpStart(tx, session, session.agentReleaseId, placeOf);
+  }
   const [active] = await tx
     .select({
       id: agentReleases.id,
@@ -237,11 +302,12 @@ export async function followActiveRelease(
   const starts =
     typeof placed === "string"
       ? null
-      : await sessionStartsNow(tx, session, active.id);
-  const startsMoved =
-    typeof starts === "object" &&
-    starts !== null &&
-    startsMovedFrom(session, starts);
+      : await sessionStartsNow(tx, session, active.id, placeOf);
+  const startsMove =
+    typeof starts === "object" && starts !== null
+      ? startsMoveFrom(session, starts)
+      : null;
+  const startsMoved = startsMove !== null;
   if (
     !releaseMoved &&
     !skillsMoved &&
@@ -291,7 +357,7 @@ export async function followActiveRelease(
         .update(sessions)
         .set({ releaseUnappliedId: active.id, releaseUnappliedReason: judged })
         .where(eq(sessions.id, session.id));
-      await notices.enqueueReleaseUnappliedNotices(tx, {
+      await sources.notices.enqueueReleaseUnappliedNotices(tx, {
         sessionId: session.id,
         releaseId: active.id,
         reason: judged,
@@ -325,6 +391,12 @@ export async function followActiveRelease(
     .where(eq(sessions.id, session.id))
     .returning();
   if (moved === undefined) return null;
+  const onlyMcp = !releaseMoved && !skillsMoved && startsMove === "mcp";
+  // No turn ran on the tools it was made with, before its place was known:
+  // to whoever reads the session nothing changed.
+  if (onlyMcp && attemptId === undefined && !(await hasRun(tx, session.id))) {
+    return moved;
+  }
   // The models go on the record only when they differ: the release ids alone
   // tell a reader nothing of what the session runs from here on.
   const modelMoved =
@@ -343,6 +415,7 @@ export async function followActiveRelease(
       ...(modelMoved
         ? { from_model: session.model, to_model: placed.model }
         : {}),
+      ...(onlyMcp ? { only: "mcp" } : {}),
     },
     turnRowId: null,
     ...(attemptId === undefined ? {} : { attemptId }),
@@ -361,7 +434,7 @@ export async function followActiveRelease(
  */
 export async function leavesForRelease(
   tx: Database,
-  notices: SessionThreadNotices,
+  sources: FollowSources,
   session: SessionRow,
   attempt: { id: string; agentReleaseId: string | null },
   host: Partial<FollowHost>,
@@ -372,7 +445,7 @@ export async function leavesForRelease(
   if (
     (await followActiveRelease(
       tx,
-      notices,
+      sources,
       session,
       { runnable, skillCalling: host.skillCalling },
       now,

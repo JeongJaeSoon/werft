@@ -1,11 +1,19 @@
-import type {
-  WorkspaceMcpAudience,
-  WorkspaceMcpAudienceChannel,
+import {
+  mcpAccountPlaceOf,
+  type WorkspaceMcpAudience,
+  type WorkspaceMcpAudienceChannel,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { audienceLimited } from "../agents/index.ts";
+import type { SessionMcpPlaceOf } from "../extensions/index.ts";
+import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, sessionShares } from "../schema.ts";
+import {
+  attemptAskedInside,
+  attemptTurnsOf,
+  turnsWithNext,
+} from "./attempt-requesters.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 /**
@@ -14,9 +22,9 @@ import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
  * agent holds has no switch of this one's. A routine's turn is no person's,
  * so what only the session's owner sees is, for it, what the team sees.
  *
- * A direct message's or a web session is the team's or its owner's alone only
- * while `askedInside`: its share says who reads it, not whose words its turns
- * act on.
+ * A web session is the team's, and a direct message or a session its owner
+ * alone sees is inside the agent, only while `askedInside`: its share says who
+ * reads it, not whose words its turns act on.
  */
 export async function sessionMcpAudience(
   db: Database,
@@ -57,6 +65,56 @@ export async function sessionMcpAudience(
   if (!personal && (scope !== "workspace" || !row?.limited)) {
     return { kind: "wide_web" };
   }
-  if (!(await input.askedInside())) return { kind: "wide_web" };
-  return { kind: personal && !input.routine ? "personal" : "team_web" };
+  const insideAgent = await input.askedInside();
+  if (personal && !input.routine) return { kind: "personal", insideAgent };
+  return { kind: insideAgent ? "team_web" : "wide_web" };
+}
+
+export type SessionPlaceNow = Pick<
+  SessionPlaceParticipation,
+  "channelsAnsweredNow" | "readByMembersOnly"
+>;
+
+/**
+ * Where the calls of the session's next turn are made, for the tools it is
+ * listed: judged as a call in that turn is (`sessionMcpAudience`), with the
+ * turns the attempt that takes it has run (`attemptId`, none for a new one).
+ * Of a channel's guests it goes by what was last heard, asking Slack nothing;
+ * not known is a guest, as for a call.
+ */
+export function nextTurnMcpPlace(
+  db: Database,
+  participation: SessionPlaceNow,
+  session: { id: string; parentConversationId: string | null },
+  attemptId?: string,
+): SessionMcpPlaceOf {
+  const sessionId = session.id;
+  return async (agent) => {
+    const turns = await turnsWithNext(
+      db,
+      sessionId,
+      attemptId === undefined
+        ? { own: [], counted: [] }
+        : await attemptTurnsOf(db, { sessionId, attemptId }),
+    );
+    const sequence = turns?.own.at(-1)?.sequence;
+    const cause =
+      sequence === undefined
+        ? null
+        : await causeOfTurn(db, { sessionId, turn: { sequence } });
+    const audience = await sessionMcpAudience(db, participation, {
+      sessionId,
+      agentId: agent.agentId,
+      parentConversationId: session.parentConversationId,
+      routine: cause?.kind === "routine",
+      askedInside: async () =>
+        turns !== null &&
+        (await attemptAskedInside(db, agent, sessionId, turns)),
+    });
+    return mcpAccountPlaceOf(audience, async (channel) =>
+      (await participation.readByMembersOnly(db, channel))
+        ? "absent"
+        : "unknown",
+    );
+  };
 }

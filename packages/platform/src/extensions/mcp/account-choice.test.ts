@@ -108,10 +108,17 @@ describe("chooseMcpAccount", () => {
   });
 
   test("a personal session goes person, agent, workspace, and says when it was not the person's", () => {
-    const personal: McpAccountPlace = { kind: "personal" };
+    const personal: McpAccountPlace = { kind: "personal", insideAgent: true };
     expect(choose(personal, all)).toEqual(asUser);
     expect(choose(personal, noUser)).toEqual({
       ...asAgent,
+      announceSharedAccount: true,
+    });
+    // The person's own account needs nobody's place in the agent.
+    const notInside: McpAccountPlace = { ...personal, insideAgent: false };
+    expect(choose(notInside, all)).toEqual(asUser);
+    expect(choose(notInside, noUser)).toEqual({
+      ...asWorkspace,
       announceSharedAccount: true,
     });
     expect(choose(personal, workspaceOnly)).toEqual({

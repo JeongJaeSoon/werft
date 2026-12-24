@@ -438,6 +438,8 @@ export const sessionsKo = {
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
   "session.event.agentReleaseChangedModel":
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
+  "session.event.mcpToolsChanged":
+    "이 세션에서 쓸 수 있는 MCP 도구가 바뀌었습니다. 이 턴부터 바뀐 도구로 실행됩니다.",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
   "session.event.isolationLowered": "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
@@ -918,6 +920,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The agent's settings changed. The session runs with the new settings from this turn on.",
   "session.event.agentReleaseChangedModel":
     "The agent's settings changed. The session runs with the new settings from this turn on. Model: {from} → {to}",
+  "session.event.mcpToolsChanged":
+    "The MCP tools this session can use changed. The session runs with the changed tools from this turn on.",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
   "session.event.isolationLowered":
@@ -1388,6 +1392,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。",
   "session.event.agentReleaseChangedModel":
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。モデル: {from} → {to}",
+  "session.event.mcpToolsChanged":
+    "このセッションで使える MCP ツールが変わりました。このターンから変更後のツールで実行されます。",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
   "session.event.isolationLowered":

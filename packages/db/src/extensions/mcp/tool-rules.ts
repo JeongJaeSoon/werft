@@ -2,11 +2,11 @@ import type {
   WorkspaceMcpHeldToolList,
   WorkspaceMcpToolRules,
 } from "@werft-ai/platform";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, like } from "drizzle-orm";
 import type { Database } from "../../queries.ts";
 import {
   agentWorkspaceMcpServerTools,
-  type workspaceMcpConnections,
+  workspaceMcpConnections,
   type workspaceMcpServers,
 } from "../../schema.ts";
 
@@ -55,6 +55,82 @@ export function heldToolListOf(
   return state !== "none" && toolList?.generation === generation
     ? toolList
     : null;
+}
+
+type ListColumns = RuleColumns &
+  Pick<typeof workspaceMcpServers.$inferSelect, "tools" | "toolsIncomplete">;
+
+/**
+ * The server's row with the tools it lists to an agent's or a person's
+ * connection in place of the workspace's, under the same rules. No tool while
+ * that list has not been read with the connection as it is now.
+ */
+export function listedTo<Row extends ListColumns>(
+  row: Row,
+  connection: Parameters<typeof heldToolListOf>[0],
+): Row {
+  const list = heldToolListOf(connection);
+  const readAt = list === null ? null : new Date(list.readAt);
+  return {
+    ...row,
+    tools: list?.tools ?? [],
+    toolsReadOnly: (list?.tools ?? []).flatMap((tool) =>
+      tool.readOnly ? [tool.name] : [],
+    ),
+    toolsHintsReadAt: readAt,
+    toolsReadAt: readAt,
+    toolsIncomplete: list?.incomplete ?? null,
+  };
+}
+
+/**
+ * The tools each server lists to agents' own connections (`agentSubject`'s
+ * alone when given) and not to the workspace's, by server id. One is marked
+ * read-only when every connection it is listed to marks it.
+ */
+export async function agentOnlyToolsOf(
+  db: Database,
+  servers: readonly { id: string; tools: readonly { name: string }[] }[],
+  agentSubject?: string,
+): Promise<Map<string, WorkspaceMcpHeldToolList["tools"]>> {
+  const { serverId, subject, state, generation, toolList } =
+    workspaceMcpConnections;
+  const connections =
+    servers.length === 0
+      ? []
+      : await db
+          .select({ serverId, state, generation, toolList })
+          .from(workspaceMcpConnections)
+          .where(
+            and(
+              inArray(
+                serverId,
+                servers.map((server) => server.id),
+              ),
+              agentSubject === undefined
+                ? like(subject, "agent:%")
+                : eq(subject, agentSubject),
+            ),
+          )
+          .orderBy(asc(subject));
+  return new Map(
+    servers.map((server) => {
+      const shared = new Set(server.tools.map(({ name }) => name));
+      const own = new Map<string, WorkspaceMcpHeldToolList["tools"][number]>();
+      for (const connection of connections) {
+        if (connection.serverId !== server.id) continue;
+        for (const tool of heldToolListOf(connection)?.tools ?? []) {
+          if (shared.has(tool.name)) continue;
+          const seen = own.get(tool.name) ?? tool;
+          own.set(tool.name, {
+            ...seen,
+            readOnly: seen.readOnly && tool.readOnly,
+          });
+        }
+      }
+      return [server.id, [...own.values()]];
+    }),
+  );
 }
 
 /** The tools agent admins blocked for the agent, by server id. */

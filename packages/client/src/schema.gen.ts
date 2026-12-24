@@ -18599,6 +18599,8 @@ export interface components {
                 read_only: boolean;
                 choice: ("allow" | "block") | null;
                 allowed: boolean;
+                /** @constant */
+                agent_account_only?: true;
             }[];
             tools_skipped: number;
             tools_read_at: string | null;
@@ -18820,6 +18822,8 @@ export interface components {
                     read_only: boolean;
                     workspace_allowed: boolean;
                     agent_blocked: boolean;
+                    /** @constant */
+                    agent_account_only?: true;
                 }[];
                 /** @enum {string} */
                 session_left_out?: "server_too_large" | "tools_unfinished" | "session_full";
@@ -54459,7 +54463,6 @@ export interface operations {
                      * @example {
                      *       "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
                      *       "name": "tracker",
-                     *       "url": "https://mcp.example.com/v1/mcp",
                      *       "accepted_auth_kinds": [
                      *         "oauth",
                      *         "bearer"

@@ -14,13 +14,14 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentGitHubSettingsOf } from "../github/index.ts";
 import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
 import * as schema from "../schema.ts";
+import { joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   finishTurn,
   type TestWorker,
   testWorkerGateway,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
-import { person } from "../testing/people.ts";
+import { idOf, person } from "../testing/people.ts";
 import {
   claimLaunch,
   queuedSession,
@@ -105,7 +106,7 @@ async function sessionOfWorkspace(
   });
   const send = (message: string, as: Caller = by) =>
     sendInput(db, as, sessionId, message);
-  return { workspaceId, agentId, releaseId, sessionId, send };
+  return { workspaceId, agentId, releaseId, sessionId, send, by };
 }
 
 type Scene = Awaited<ReturnType<typeof sessionOfWorkspace>>;
@@ -127,6 +128,12 @@ async function register(
       { name: "read", description: null },
       { name: "search", description: null },
     ],
+  });
+  await db.insert(schema.workspaceMcpConnections).values({
+    serverId: id,
+    subject: "workspace",
+    state: "active",
+    connectedAt: new Date(),
   });
   return id;
 }
@@ -297,6 +304,89 @@ describe("a workspace server turned off for the agent while the session's worker
     const second = await claim(scene.sessionId);
     expect(second.claimed.runtime_config.mcp_servers).toBeUndefined();
     expect(await egressOf(scene, second.claimed.attempt_id)).toBeNull();
+  });
+});
+
+describe("a workspace server only the agent's own account is connected to", () => {
+  /** A session of the team's, its starter inside the agent. */
+  async function ownAccountScene() {
+    let serverId = "";
+    const scene = await sessionOfWorkspace({
+      before: async (agent) => {
+        serverId = await register(agent);
+        await db
+          .update(schema.workspaceMcpConnections)
+          .set({
+            subject: `agent:${agent.agentId}`,
+            authKind: "bearer",
+            toolList: {
+              tools: [{ name: "merge", description: null, readOnly: false }],
+              skipped: 0,
+              unlistable: null,
+              incomplete: null,
+              generation: 0,
+              readAt: new Date().toISOString(),
+            },
+          })
+          .where(eq(schema.workspaceMcpConnections.serverId, serverId));
+      },
+    });
+    await joinFixtureTeam(db, scene.workspaceId, idOf(scene.by));
+    const disconnect = () =>
+      db
+        .update(schema.workspaceMcpConnections)
+        .set({ state: "none" })
+        .where(eq(schema.workspaceMcpConnections.serverId, serverId));
+    return { ...scene, disconnect };
+  }
+
+  test("comes with that account's tools from the session's first claim on, which the session's record does not name a change", async () => {
+    const scene = await ownAccountScene();
+    const { claimed } = await claim(scene.sessionId);
+    expect(serverNames(claimed.runtime_config)).toEqual(["wiki"]);
+    expect(claimed.runtime_config.tools).toContain("mcp__wiki__merge");
+    expect(claimed.runtime_config.tools).not.toContain("mcp__wiki__read");
+    expect(await moves(scene.sessionId)).toEqual([]);
+  });
+
+  test("a preview is given them at its first claim, and keeps them", async () => {
+    const scene = await ownAccountScene();
+    await db
+      .update(schema.sessions)
+      .set({ preview: true })
+      .where(eq(schema.sessions.id, scene.sessionId));
+    const { worker, claimed } = await claim(scene.sessionId);
+    expect(claimed.runtime_config.tools).toContain("mcp__wiki__merge");
+    const turn = await poll(worker);
+    await scene.disconnect();
+    await finish(worker, turn.input?.turn_id ?? "");
+    await scene.send("second input");
+    expect((await poll(worker)).input?.message).toBe("second input");
+    expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
+  });
+
+  test("disconnected while a turn runs, is refused to it at its next call and leaves the lists at the next turn, recorded as a change of tools", async () => {
+    const scene = await ownAccountScene();
+    const first = await claim(scene.sessionId);
+    const turn = await poll(first.worker);
+    const connection = async () =>
+      (await egressOf(scene, first.claimed.attempt_id))?.agentConnection;
+    expect(await connection()).toMatchObject({ tools: ["mcp__wiki__merge"] });
+    await scene.disconnect();
+
+    expect(await connection()).toBeNull();
+    expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
+    await finish(first.worker, turn.input?.turn_id ?? "");
+    await scene.send("second input");
+    expect(await poll(first.worker)).toMatchObject(DRAINING);
+    expect(await serversHeld(scene.sessionId)).toEqual([]);
+    expect(
+      (await releaseMoves(db, scene.sessionId)).map(({ payload }) => payload),
+    ).toMatchObject([{ only: "mcp" }]);
+
+    await confirmExecutionGone(db, first.worker.executionId);
+    const second = await claim(scene.sessionId);
+    expect(second.claimed.runtime_config.mcp_servers).toBeUndefined();
   });
 });
 

@@ -75,6 +75,7 @@ export type TurnEventMessageKey =
   | "session.event.modelMigrated"
   | "session.event.agentReleaseChanged"
   | "session.event.agentReleaseChangedModel"
+  | "session.event.mcpToolsChanged"
   | "session.event.workerImageReplaced"
   | "session.event.isolationLowered"
   | "session.event.configPrevious"
@@ -454,7 +455,12 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
                 from: clip(data.from_model),
                 to: clip(data.to_model),
               })
-            : message("session.event.agentReleaseChanged"),
+            : message(
+                // No setting need have moved: another account's tools do.
+                data.only === "mcp"
+                  ? "session.event.mcpToolsChanged"
+                  : "session.event.agentReleaseChanged",
+              ),
         ],
       };
     }

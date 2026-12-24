@@ -45,7 +45,13 @@ const state: WorkspaceMcpSessionState = {
   url: "https://docs.example.test/mcp",
   connection: { state: "active", generation: 3 },
   authKind: "oauth",
-  agentConnection: { state: "active", generation: 8, authKind: "bearer" },
+  agentConnection: {
+    state: "active",
+    generation: 8,
+    authKind: "bearer",
+    tools: ["mcp__docs__search"],
+    toolBlocks: {},
+  },
   audience: inChannels(channel()),
   network: null,
   tools: ["mcp__docs__search"],
@@ -229,15 +235,38 @@ describe("whose connection a workspace MCP call goes out on", () => {
   });
 
   test("outside a channel: the team's web sessions and a person's own use the agent's, wider ones the workspace's", async () => {
-    for (const [kind, account] of [
-      ["team_web", "agent"],
-      ["personal", "agent"],
-      ["wide_web", "workspace"],
+    for (const [audience, account] of [
+      [{ kind: "team_web" }, "agent"],
+      [{ kind: "personal", insideAgent: true }, "agent"],
+      [{ kind: "personal", insideAgent: false }, "workspace"],
+      [{ kind: "wide_web" }, "workspace"],
     ] as const) {
-      const at = world({ audience: { kind } });
-      expect([kind, await at.goesOutOn()]).toEqual([kind, account]);
+      const at = world({ audience });
+      expect([audience, await at.goesOutOn()]).toEqual([audience, account]);
       expect(at.asked).toEqual([]);
     }
+  });
+
+  test("a tool is judged on the list of the account the call uses, and one that account is not listed is refused with that said", async () => {
+    const own = { ...state.agentConnection, tools: [], unlisted: state.tools };
+    const agentLacks = { agentConnection: own as never };
+    const at = world(agentLacks);
+    expect(await at.goesOutOn()).toBe("FORBIDDEN");
+    expect(at.subjects).toEqual([]);
+    expect(at.refusals[0]).toMatchObject({
+      message: expect.stringContaining("to the account this call uses"),
+      result: { reason: "tool_not_allowed", tool: "search" },
+    });
+    // Off, the channel's calls are the workspace's, which is listed it.
+    const audience = inChannels(channel({ agentAccount: "off" }));
+    expect(await world({ ...agentLacks, audience }).goesOutOn()).toBe(
+      "workspace",
+    );
+    const workspaceLacks = { tools: [], unlisted: state.tools };
+    expect(await world(workspaceLacks).goesOutOn()).toBe("agent");
+    expect(await world({ ...workspaceLacks, audience }).goesOutOn()).toBe(
+      "FORBIDDEN",
+    );
   });
 
   test("an agent with no connection of its own uses the workspace's, and with neither the call is refused", async () => {
@@ -263,6 +292,8 @@ describe("whose connection a workspace MCP call goes out on", () => {
         state: "needs_reauth",
         generation: 9,
         authKind: "oauth",
+        tools: state.tools,
+        toolBlocks: {},
       },
     });
     expect(await at.goesOutOn()).toBe("CREDENTIAL_UNBOUND");

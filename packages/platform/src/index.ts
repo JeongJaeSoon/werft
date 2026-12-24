@@ -475,6 +475,8 @@ export {
   type SkillListing,
 } from "./extensions/skills/skill-repository-listing.ts";
 export * from "./extensions/ports/workspace-mcp-store.ts";
+export * from "./extensions/mcp/account-choice.ts";
+export { mcpAccountPlaceOf } from "./workers/mcp-egress/mcp-connection.ts";
 export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,

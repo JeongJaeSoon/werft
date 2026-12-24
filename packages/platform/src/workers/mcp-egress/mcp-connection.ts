@@ -9,6 +9,7 @@ import {
 import type {
   WorkspaceMcpAudience,
   WorkspaceMcpAudienceChannel,
+  WorkspaceMcpCallableTools,
   WorkspaceMcpConnectionOwner,
   WorkspaceMcpSessionState,
 } from "../ports/workspace-mcp-egress.ts";
@@ -41,7 +42,7 @@ export type WorkspaceMcpUsedConnection = {
   state: "active" | "needs_reauth";
   generation: number;
   authKind: "none" | "oauth" | "bearer";
-};
+} & WorkspaceMcpCallableTools;
 
 async function guestsOf(
   state: Pick<WorkspaceMcpSessionState, "workspaceId" | "agentId">,
@@ -65,10 +66,13 @@ async function guestsOf(
   return guests;
 }
 
-async function placeOf(
-  state: Pick<WorkspaceMcpSessionState, "workspaceId" | "agentId">,
+/**
+ * The place a session's audience makes, for the one choice of the account.
+ * `guestsOf` is asked of its channels only once each is known to be on.
+ */
+export async function mcpAccountPlaceOf(
   audience: WorkspaceMcpAudience | null,
-  deps: WorkspaceMcpConnectionDeps,
+  guestsOf: (channel: WorkspaceMcpAudienceChannel) => Promise<McpChannelGuests>,
 ): Promise<McpAccountPlace> {
   if (audience === null) return { kind: "wide_web" };
   if (audience.kind !== "channels") return audience;
@@ -80,9 +84,7 @@ async function placeOf(
   ) {
     return { kind, switchedOn: false, guests: "unknown" };
   }
-  const guests = await Promise.all(
-    audience.channels.map((channel) => guestsOf(state, channel, deps)),
-  );
+  const guests = await Promise.all(audience.channels.map(guestsOf));
   return {
     kind,
     switchedOn: true,
@@ -107,16 +109,16 @@ export async function usedMcpConnection(
     | "authKind"
     | "agentConnection"
     | "audience"
+    | keyof WorkspaceMcpCallableTools
   >,
   deps: WorkspaceMcpConnectionDeps,
 ): Promise<WorkspaceMcpUsedConnection | null> {
   const { connection, agentConnection } = state;
   const agentId = state.agentId as AgentId;
   const choice = chooseMcpAccount({
-    place: await placeOf(
-      state,
+    place: await mcpAccountPlaceOf(
       agentConnection === null ? null : state.audience,
-      deps,
+      (channel) => guestsOf(state, channel, deps),
     ),
     personalChosen: false,
     connections: {
@@ -145,6 +147,9 @@ export async function usedMcpConnection(
       state: connection.state,
       generation: connection.generation,
       authKind: state.authKind,
+      tools: state.tools,
+      toolBlocks: state.toolBlocks,
+      unlisted: state.unlisted,
     };
   }
   return null;

@@ -212,6 +212,11 @@ export function WorkspaceMcpTools({
                             : "workspaceMcp.toolRules.blocked",
                         )}
                       </Badge>
+                      {tool.agent_account_only ? (
+                        <Badge variant="gray">
+                          {t("workspaceMcp.toolRules.agentAccountOnly")}
+                        </Badge>
+                      ) : null}
                     </div>
                     {tool.description ? (
                       <Text as="span" variant="meta" className="wrap-anywhere">

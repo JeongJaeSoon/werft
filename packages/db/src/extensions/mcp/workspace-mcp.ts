@@ -32,6 +32,7 @@ import {
 import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { agentOnlyToolsOf } from "./tool-rules.ts";
 import {
   acceptedOf,
   connectionOf,
@@ -1321,7 +1322,12 @@ export function createPostgresWorkspaceMcpStore(
         }
         const server = await heldServer(tx, ws, input.serverId);
         if (server === null) return { outcome: "not_found" as const };
-        const listed = new Set(server.tools.map((tool) => tool.name));
+        const agentTools = await agentOnlyToolsOf(tx, [server]);
+        const listed = new Set(
+          [...server.tools, ...(agentTools.get(server.id) ?? [])].map(
+            (tool) => tool.name,
+          ),
+        );
         const names = Object.keys(input.choices).sort();
         const unknown = names.find((name) => !listed.has(name));
         if (unknown !== undefined) {

@@ -698,7 +698,7 @@ export async function attemptRequestersOf(
 
 type CountedTurn = Awaited<ReturnType<typeof countedTurns>>[number];
 
-type AttemptTurns = {
+export type AttemptTurns = {
   own: readonly CountedTurn[];
   counted: readonly CountedTurn[];
 };
@@ -720,6 +720,32 @@ export async function attemptTurnsOf(
 }
 
 /**
+ * An attempt's turns as they will be once it takes the session's next one:
+ * what its calls are then judged on. Null when no turn waits.
+ */
+export async function turnsWithNext(
+  db: Database,
+  sessionId: string,
+  { own, counted }: AttemptTurns,
+): Promise<AttemptTurns | null> {
+  const next = await nextTurnOf(db, sessionId);
+  if (next === null) return null;
+  const { sequence } = next.turn;
+  const asked = await turnRequestersOf(db, {
+    sessionId,
+    sequence,
+    prepended: next.prepended,
+  });
+  const taken = asked.filter((turn) => turn.sequence === sequence);
+  if (taken.length === 0) return null;
+  const known = new Set(counted.map((turn) => turn.id));
+  return {
+    own: [...own, ...taken],
+    counted: [...counted, ...asked.filter((turn) => !known.has(turn.id))],
+  };
+}
+
+/**
  * Whether everyone whose words an attempt's calls act on is inside the agent
  * now (`askedInsideAgent`): of the turns `attemptRequestersOf` counts, the
  * session's earlier ones too while the attempt is on a turn that came to it by
@@ -735,20 +761,8 @@ export async function attemptAskedInside(
 ): Promise<boolean> {
   const latest = own.at(-1);
   if (latest === undefined) {
-    const next = await nextTurnOf(db, sessionId);
-    if (next === null) return false;
-    const { sequence } = next.turn;
-    const { prepended } = next;
-    const asked = await turnRequestersOf(db, {
-      sessionId,
-      sequence,
-      prepended,
-    });
-    const first = asked.filter((turn) => turn.sequence === sequence);
-    return (
-      first.length > 0 &&
-      attemptAskedInside(db, agent, sessionId, { own: first, counted: asked })
-    );
+    const next = await turnsWithNext(db, sessionId, { own, counted });
+    return next !== null && attemptAskedInside(db, agent, sessionId, next);
   }
   const earlier =
     wentOnByItself(latest, own) || askerOf(latest).kind === "routine"

@@ -17,12 +17,22 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createDatabaseAgentAuthority } from "../../access-control/agent-authority.ts";
+import { createDatabaseIdentityReader } from "../../access-control/identity-reader.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import { workspaceMcpConnections, workspaces } from "../../schema.ts";
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
-import { fixtureTeam } from "../../testing/fixture-team.ts";
+import {
+  fixtureTeam,
+  holdFixtureTeam,
+  joinFixtureTeam,
+} from "../../testing/fixture-team.ts";
 import { idOf, person } from "../../testing/people.ts";
+import {
+  activateRelease,
+  makeFixtureRelease,
+} from "../../testing/spec-pins.ts";
 import { createPostgresAgentWorkspaceMcpStore } from "./agent-workspace-mcp.ts";
 import { createPostgresWorkspaceMcpStore } from "./workspace-mcp.ts";
 
@@ -69,9 +79,13 @@ describe("the tools a server lists to each account", () => {
       shown.set(value, tools);
       return value;
     };
+    const authorization = createAuthorizationPolicy({
+      identity: createDatabaseIdentityReader(db),
+      agents: createDatabaseAgentAuthority(db),
+    });
     const store = createPostgresWorkspaceMcpStore(db, key);
     const service = createWorkspaceMcpService({
-      authorization: createAuthorizationPolicy(),
+      authorization,
       store,
       secretStoreOn: true,
       remote: { http: remote.http, allowsUrl: remote.allowsUrl },
@@ -87,7 +101,7 @@ describe("the tools a server lists to each account", () => {
       token: shared,
     });
     const agentTab = createAgentWorkspaceMcpService({
-      authorization: createAuthorizationPolicy(),
+      authorization,
       store: createPostgresAgentWorkspaceMcpStore(db),
       connections: store,
     });
@@ -162,6 +176,86 @@ describe("the tools a server lists to each account", () => {
       );
     expect(await counts(at.ada)).toEqual([1]);
     expect(await counts(at.bo)).toEqual([null]);
+  });
+
+  test("a tool only an agent's own account is listed is named to who manages the workspace or that agent alone, who may set rules for it", async () => {
+    const at = await world();
+    const lead = await person(db, at.ws, "member");
+    await joinFixtureTeam(db, at.ws, idOf(lead));
+    await at.service.putAgentBearerToken(at.admin, at.agentId, at.server.id, {
+      token: at.account(read("search"), { name: "file_report" }),
+    });
+    const inWorkspace = async (caller: Caller) =>
+      (await at.service.list(caller)).items[0]?.tools.find(
+        (tool) => tool.name === "file_report",
+      );
+    const onTab = async (caller: Caller, agentId = at.agentId) =>
+      (await at.agentTab.list(caller, agentId)).items[0]?.tools.find(
+        (tool) => tool.name === "file_report",
+      );
+
+    expect(await inWorkspace(at.admin)).toMatchObject({
+      read_only: false,
+      choice: null,
+      allowed: false,
+      agent_account_only: true,
+    });
+    expect(await inWorkspace(at.ada)).toBeUndefined();
+    const other = await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId: at.ws,
+      managingTeamId: await fixtureTeam(db, at.ws),
+      slug: `agent-${randomUUID().slice(0, 8)}`,
+      name: "other",
+    });
+    expect(await onTab(at.admin, other)).toBeUndefined();
+
+    await at.service.putTools(at.admin, at.server.id, {
+      tool_default: "read_only",
+      tool_choices: { file_report: "allow" },
+    });
+    expect(await inWorkspace(at.admin)).toMatchObject({
+      choice: "allow",
+      allowed: true,
+    });
+    expect(await onTab(lead)).toMatchObject({
+      workspace_allowed: true,
+      agent_blocked: false,
+      agent_account_only: true,
+    });
+    await at.agentTab.putTools(lead, at.agentId, at.server.id, {
+      tool_choices: { file_report: "block" },
+    });
+    expect(await onTab(lead)).toMatchObject({ agent_blocked: true });
+    // Of a holding team, a member reads the agent's settings and manages none.
+    const published = { workspaceId: at.ws, agentId: at.agentId };
+    await activateRelease(db, await makeFixtureRelease(db, published));
+    await holdFixtureTeam(db, at.ws);
+    expect(await onTab(lead)).toBeUndefined();
+    expect((await at.agentTab.list(lead, at.agentId)).items).toHaveLength(1);
+  });
+
+  test("no rule names a tool only a person's account is listed", async () => {
+    const at = await world();
+    await at.service.putPersonalBearerToken(at.ada, at.server.id, {
+      token: at.account({ name: "my_drafts" }),
+    });
+    const tool_choices = { my_drafts: "block" } as const;
+    for (const naming of [
+      () =>
+        at.service.putTools(at.admin, at.server.id, {
+          tool_default: "read_only",
+          tool_choices,
+        }),
+      () =>
+        at.agentTab.putTools(at.admin, at.agentId, at.server.id, {
+          tool_choices,
+        }),
+    ]) {
+      await expect(naming()).rejects.toMatchObject({
+        details: { reason_code: "tool_unknown" },
+      });
+    }
   });
 
   test("disconnecting takes the list away, and connecting anew reads another", async () => {

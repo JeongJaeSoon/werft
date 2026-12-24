@@ -140,6 +140,8 @@ function gatewayAt(
             ...conversationSessionSourceParticipation,
             ...readers,
             place: async () => place,
+            channelsAnsweredNow: async () => [],
+            readByMembersOnly: async () => false,
             routineOn: async () => false,
             askerKind: async () => "unknown",
             notices: slackSessionThreadNotices,

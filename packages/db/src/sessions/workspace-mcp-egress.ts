@@ -16,6 +16,7 @@ import {
   type SessionWorkspaceMcp,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   visibleMcpTools,
+  type WorkspaceMcpCallableTools,
   type WorkspaceMcpCallOutcome,
   type WorkspaceMcpCallRecord,
   type WorkspaceMcpEgressStore,
@@ -29,6 +30,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { releaseMcpOf } from "../agents/index.ts";
 import {
   agentBlockedToolsOf,
+  listedTo,
   toolRulesOf,
   workspaceMcpTurnedOff,
 } from "../extensions/index.ts";
@@ -224,7 +226,7 @@ export type SessionPlaceChannel = {
  * those of every thread it was in, left since or not, whose words it holds;
  * `channelsAnsweredNow` only those its answers still go to. `companyOnly`
  * says whether all who read in the former are known, now, to be of the
- * company.
+ * company, and `readByMembersOnly` the same of one channel, as last heard.
  */
 export type SessionPlaceParticipation = {
   place: (
@@ -242,6 +244,10 @@ export type SessionPlaceParticipation = {
   companyOnly: (
     db: Database,
     input: SessionPlaceChannelsInput,
+  ) => Promise<boolean>;
+  readByMembersOnly: (
+    db: Database,
+    channel: Pick<SessionPlaceChannel, "installationId" | "channelId">,
   ) => Promise<boolean>;
 };
 
@@ -284,12 +290,13 @@ async function agentConnectionOf(
   db: Database,
   serverId: string,
   agentId: string,
-): Promise<WorkspaceMcpSessionState["agentConnection"]> {
+) {
   const [row] = await db
     .select({
       state: workspaceMcpConnections.state,
       generation: workspaceMcpConnections.generation,
       authKind: workspaceMcpConnections.authKind,
+      toolList: workspaceMcpConnections.toolList,
     })
     .from(workspaceMcpConnections)
     .where(
@@ -302,10 +309,54 @@ async function agentConnectionOf(
   if (row === undefined || row.state === "none" || row.authKind === null) {
     return null;
   }
+  const { state, authKind } = row;
+  return { ...row, state, authKind };
+}
+
+type ListedServer = Parameters<typeof toolRulesOf>[0] & {
+  tools: readonly { name: string }[];
+};
+
+/**
+ * What a call may name on a connection the server lists `listed` to: of the
+ * tools the session started with, those still listed, less every deny source.
+ * The rules are those of now, not as the session started: a tool blocked since
+ * is refused, whatever the snapshot listed. A look-around run (`readsOnly`)
+ * reads only, whatever an admin allowed: a tool the server did not mark
+ * read-only is refused in its turn and for as long as the attempt that ran it
+ * lasts.
+ */
+function callableTools(
+  started: WorkspaceMcpStart["servers"][number],
+  listed: ListedServer | undefined,
+  by: {
+    releaseDeny: readonly string[];
+    agentBlocked: readonly string[];
+    readsOnly: boolean;
+  },
+): WorkspaceMcpCallableTools {
+  const prefix = `mcp__${started.name}__`;
+  const stored = new Set((listed?.tools ?? []).map(({ name }) => name));
+  const bare = (tool: string) => tool.slice(prefix.length);
+  const kept = started.tools.filter((tool) => stored.has(bare(tool)));
+  const rules = listed === undefined ? null : toolRulesOf(listed);
+  const blocked: Map<string, WorkspaceMcpToolBlocker> =
+    rules === null
+      ? new Map()
+      : blockedWorkspaceMcpTools(started.name, kept, rules, by.agentBlocked);
+  if (rules !== null && by.readsOnly) {
+    for (const tool of kept) {
+      if (!blocked.has(tool) && mcpToolKind(rules, bare(tool)) === "write") {
+        blocked.set(tool, "look_around");
+      }
+    }
+  }
   return {
-    state: row.state,
-    generation: row.generation,
-    authKind: row.authKind,
+    tools: visibleMcpTools(started.name, kept, by.releaseDeny, [
+      ...blocked.keys(),
+    ]),
+    toolBlocks: Object.fromEntries(blocked),
+    unlisted: started.tools.filter((tool) => !stored.has(bare(tool))),
   };
 }
 
@@ -353,6 +404,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           toolsReadOnly: workspaceMcpServers.toolsReadOnly,
           toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
           toolsReadAt: workspaceMcpServers.toolsReadAt,
+          toolsIncomplete: workspaceMcpServers.toolsIncomplete,
           authKind: workspaceMcpServers.authKind,
           state: workspaceMcpConnections.state,
           generation: workspaceMcpConnections.generation,
@@ -377,10 +429,6 @@ export function createPostgresWorkspaceMcpEgressStore(
         agentId: release.agentId,
         serverId: started.id,
       });
-      const stored = new Set(
-        (row?.tools ?? []).map((tool) => `mcp__${started.name}__${tool.name}`),
-      );
-      const kept = started.tools.filter((tool) => stored.has(tool));
       // The running turn is read once: the actor and the routine are those of
       // the turn the record names.
       const ran = await attemptTurnsOf(db, input);
@@ -393,43 +441,18 @@ export function createPostgresWorkspaceMcpEgressStore(
               sessionId: input.sessionId,
               turn: { sequence: Number(turnId) },
             });
-      // The rules as they are now, not as the session started: a tool
-      // blocked since is refused, whatever the snapshot listed.
-      const blocked: Map<string, WorkspaceMcpToolBlocker> =
-        row === undefined
-          ? new Map()
-          : blockedWorkspaceMcpTools(
-              started.name,
-              kept,
-              toolRulesOf(row),
-              (
-                await agentBlockedToolsOf(db, release.agentId, [started.id])
-              ).get(started.id) ?? [],
-            );
-      // A look-around run reads only, whatever an admin allowed: a tool the
-      // server did not mark read-only is refused in its turn and for as long
-      // as the attempt that ran it lasts.
-      if (
-        row !== undefined &&
-        (await attemptReadsOnly(db, {
+      const agentBlocked = await agentBlockedToolsOf(db, release.agentId, [
+        started.id,
+      ]);
+      const by = {
+        releaseDeny: release.deny,
+        agentBlocked: agentBlocked.get(started.id) ?? [],
+        readsOnly: await attemptReadsOnly(db, {
           sessionId: input.sessionId,
           attemptId: input.attemptId,
           agentId: release.agentId,
-        }))
-      ) {
-        const prefix = `mcp__${started.name}__`;
-        for (const tool of kept) {
-          if (
-            !blocked.has(tool) &&
-            mcpToolKind(toolRulesOf(row), tool.slice(prefix.length)) === "write"
-          ) {
-            blocked.set(tool, "look_around");
-          }
-        }
-      }
-      const tools = visibleMcpTools(started.name, kept, release.deny, [
-        ...blocked.keys(),
-      ]);
+        }),
+      };
       const routine = await routineOfTurn(db, {
         sessionId: input.sessionId,
         agentId: release.agentId,
@@ -467,7 +490,21 @@ export function createPostgresWorkspaceMcpEgressStore(
                 generation: row.generation ?? 0,
               },
         authKind: row?.authKind ?? "none",
-        agentConnection,
+        agentConnection:
+          agentConnection === null
+            ? null
+            : {
+                state: agentConnection.state,
+                generation: agentConnection.generation,
+                authKind: agentConnection.authKind,
+                ...callableTools(
+                  started,
+                  row === undefined
+                    ? undefined
+                    : listedTo(row, agentConnection),
+                  by,
+                ),
+              },
         audience:
           agentConnection === null
             ? null
@@ -482,8 +519,7 @@ export function createPostgresWorkspaceMcpEgressStore(
                     ran,
                   ),
               }),
-        tools,
-        toolBlocks: Object.fromEntries(blocked),
+        ...callableTools(started, row, by),
         turnId,
         place,
         requesterSlackKind,
