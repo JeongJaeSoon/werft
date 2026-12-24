@@ -314,14 +314,16 @@ export type DeliveredAnswer = {
   answerSurface?: SurfaceKind | null;
   /**
    * On an allow, whom it is judged on again before it is handed over,
-   * whether auto mode refused the call (`classifier`), and whether the allow
-   * was withdrawn before (`withdrawAllowAtomic`).
+   * whether auto mode refused the call (`classifier`), whether the allow was
+   * withdrawn before (`withdrawAllowAtomic`), and whether it has ended: the
+   * same call was denied since, or the session it was kept for started over.
    */
   allow?: {
     ownerScope: string;
     subject: unknown;
     refusedCall?: boolean;
     withdrawn?: boolean;
+    ended?: boolean;
   };
 };
 
