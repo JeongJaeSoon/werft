@@ -102,6 +102,7 @@ function fakeStore() {
     async repositorySkills() {
       return new Map();
     },
+    agentsUsing: async () => new Map(),
   };
   return { store, rows };
 }

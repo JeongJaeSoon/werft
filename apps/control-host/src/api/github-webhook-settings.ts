@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/contracts";
 import type {
   GitHubWebhookApp,
+  GitHubWebhookDeliveryStore,
   GitHubWebhookSettingsStore,
 } from "@werft-ai/db";
 import {
@@ -47,6 +48,7 @@ type Warn = (message: string, fields?: Record<string, unknown>) => void;
 export function createGitHubWebhookSettingsAdmin(deps: {
   authorization: AuthorizationPolicy;
   store: GitHubWebhookSettingsStore;
+  deliveries: Pick<GitHubWebhookDeliveryStore, "statuses">;
   /** Every App a save sets; empty on a server without a secret store. */
   apps: () => Promise<GitHubWebhookApp[]>;
   setHook: (
@@ -62,12 +64,15 @@ export function createGitHubWebhookSettingsAdmin(deps: {
   ): Promise<GitHubWebhookSettings> => ({
     webhook_public_url: saved,
     webhook_url: saved === null ? null : githubWebhookUrlOf(saved),
-    apps: apps.map((app) => ({
-      app_id: app.appId,
-      name: app.name,
-      other_workspaces: app.workspaceIds.filter((id) => id !== caller.ownerId)
-        .length,
-    })),
+    apps: await deps.deliveries.statuses(caller.ownerId).then((statuses) =>
+      apps.map((app) => ({
+        app_id: app.appId,
+        name: app.name,
+        other_workspaces: app.workspaceIds.filter((id) => id !== caller.ownerId)
+          .length,
+        deliveries: statuses.get(app.appId),
+      })),
+    ),
   });
 
   const update = async (

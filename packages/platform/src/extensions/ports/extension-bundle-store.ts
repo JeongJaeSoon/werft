@@ -1,4 +1,4 @@
-import type { SkillAvailability } from "@werft-ai/contracts";
+import type { SkillAvailability, UsingAgent } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { BundleManifest } from "../bundles/bundle-validator.ts";
 import type { ExtensionMode } from "../bundles/resolve.ts";
@@ -362,6 +362,14 @@ export interface ExtensionBundleStore {
   repositorySkills(
     workspaceId: string,
   ): Promise<Map<string, SkillAvailability>>;
+  /**
+   * By skill name, the agents that attach it themselves and whose names
+   * `userId` may see.
+   */
+  agentsUsing(
+    workspaceId: string,
+    userId: string,
+  ): Promise<ReadonlyMap<string, UsingAgent[]>>;
 }
 
 export type ExtensionAttachment = {

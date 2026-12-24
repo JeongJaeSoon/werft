@@ -57,8 +57,10 @@ test("a session and turns started in Slack say where, for the service to name; t
   expect(turn?.slackPlace).toEqual(place);
 });
 
-test("[보안] a session is closed to guests when its start says so, and only then", async () => {
-  for (const closed of [{}, { closedToGuests: true as const }]) {
+test("[보안] a session is closed to guests when its start says so, and only then, with the channels it is told of", async () => {
+  for (const channels of [undefined, null, [], ["C0READ", "C0MORE"]]) {
+    const closed =
+      channels === undefined ? {} : { closedToGuests: { channels } };
     const s = await slackAcceptanceStage(db);
     const made = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
       ...slackStart(s),
@@ -66,10 +68,15 @@ test("[보안] a session is closed to guests when its start says so, and only th
     });
     if (made.outcome !== "accepted") throw new Error(made.outcome);
     const { rows } = await client.query(
-      "SELECT closed_to_guests FROM sessions WHERE id = $1",
+      "SELECT closed_to_guests, told_channel_ids FROM sessions WHERE id = $1",
       [made.response.session_id],
     );
-    expect(rows).toEqual([{ closed_to_guests: "closedToGuests" in closed }]);
+    expect(rows).toEqual([
+      {
+        closed_to_guests: channels !== undefined,
+        told_channel_ids: channels ?? null,
+      },
+    ]);
   }
 });
 
