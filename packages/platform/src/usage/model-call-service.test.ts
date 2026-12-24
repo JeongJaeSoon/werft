@@ -1,6 +1,22 @@
 import { expect, test } from "bun:test";
-import { modelCallSpells, modelConnectionState } from "./model-call-service.ts";
-import type { ModelCallHealth } from "./ports/model-call-store.ts";
+import { randomUUID } from "node:crypto";
+import type {
+  AuthorizationAction,
+  AuthorizationRequest,
+} from "@werft-ai/contracts";
+import { testCaller } from "@werft-ai/testkit/callers";
+import type { AuthorizationPolicy, Caller } from "../access-control/index.ts";
+import {
+  createModelCallService,
+  modelCallSpells,
+  modelConnectionState,
+} from "./model-call-service.ts";
+import type {
+  ModelCallHealth,
+  ModelCallPeriod,
+  ModelCallReader,
+  ModelCallStore,
+} from "./ports/model-call-store.ts";
 
 const HOUR = 3_600_000;
 const SINCE = Date.parse("2026-12-01T00:00:00.000Z");
@@ -121,4 +137,84 @@ test("a connection's state is the first that holds, each at its own bound", () =
       },
     ),
   ).toBe("busy");
+});
+
+/** A service over a policy that allows `actions` alone, now, and what it read. */
+function reading(actions: Set<AuthorizationAction>) {
+  const readers: ModelCallReader[] = [];
+  const periods: ModelCallPeriod[] = [];
+  const [inside, refused] = [randomUUID(), randomUUID()];
+  const service = createModelCallService({
+    authorization: {
+      authorize: async ({ action, resource }: AuthorizationRequest) => ({
+        outcome:
+          actions.has(action) && resource.id !== refused ? "allow" : "deny",
+        effective_scopes: [],
+      }),
+    } as unknown as AuthorizationPolicy,
+    store: {
+      agentsInside: async () => [inside, refused],
+      took: async (reader, period) => {
+        readers.push(reader);
+        periods.push(period);
+        return null;
+      },
+      chunk: async (reader, _period, _filter, { after }) => {
+        readers.push(reader);
+        return { rows: [], next: after === undefined ? "more" : null };
+      },
+      names: async () => new Map(),
+    } as Partial<ModelCallStore> as ModelCallStore,
+    connectionIds: () => [],
+    traceIds: { turn: () => "", conversationTurn: () => "" },
+    now: () => at(12),
+  });
+  return { service, readers, periods, inside };
+}
+const byKey = testCaller(randomUUID()) as Caller;
+const person = {
+  ...byKey,
+  actor: { userId: randomUUID(), apiKeyId: null },
+} as Caller;
+const QUERY = { scope: "all", period: "30d" } as const;
+
+test("only a person the policy lets read sessions reads calls, and of an agent's only where it lets them", async () => {
+  const actions = new Set<AuthorizationAction>([
+    "session.read",
+    "usage.agent_read",
+  ]);
+  const { service, readers, inside } = reading(actions);
+  const read = (caller: Caller) => service.getModelCallDuration(caller, QUERY);
+  await read(person);
+  expect(readers).toMatchObject([{ agentIds: [inside], own: true }]);
+  await expect(read(byKey)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  actions.delete("session.read");
+  await expect(read(person)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(readers).toHaveLength(1);
+});
+
+test("a file's reader is asked of the policy for each chunk: a right lost meanwhile ends there", async () => {
+  const actions = new Set<AuthorizationAction>([
+    "session.read",
+    "usage.installation_read",
+  ]);
+  const { service, readers } = reading(actions);
+  const chunks = service.exportModelCalls(person, QUERY);
+  await chunks.next();
+  actions.delete("usage.installation_read");
+  await chunks.next();
+  expect(readers.map(({ agentIds }) => agentIds)).toEqual([null, []]);
+});
+
+test("a part of thirty days is told from whole days only when it is of them", async () => {
+  const { service, periods } = reading(new Set(["session.read"] as const));
+  for (const [from, to] of [
+    [-48, -24],
+    [-47, -24],
+    [-48, -23],
+  ] as const) {
+    const picked = { ...QUERY, from: at(from), to: at(to) };
+    await service.getModelCallDuration(person, picked);
+  }
+  expect(periods.map(({ daily }) => daily)).toEqual([true, false, false]);
 });

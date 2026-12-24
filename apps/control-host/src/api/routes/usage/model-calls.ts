@@ -103,9 +103,6 @@ export function registerModelCallRoutes(
         if (!(await reauthenticate())) throw new Error("signed out");
         next = await chunks.next();
       },
-      async cancel() {
-        await chunks.return(undefined);
-      },
     });
     const day = new Date().toISOString().slice(0, 10);
     return context.body(body, 200, {

@@ -619,6 +619,9 @@ test("a model's busy hours are told of from every call one sees, and counted by 
     { model: "model-a", failed_count: 3, connection_ids: ["conn-a"] },
   ]);
   expect(await spells("me")).toEqual([]);
+  // One of their own that failed once the busy hour was over is not of it.
+  await call({ sessionId: own, endedAs: "unreached", endedAt: ago(HOUR) });
+  expect(await spells("me")).toEqual([]);
   await call({ sessionId: own, endedAs: "busy", httpStatus: 429, endedAt: at });
   expect(await spells("me")).toMatchObject([{ failed_count: 1 }]);
 });
@@ -642,6 +645,7 @@ test("the file has a line a call, oldest first, in the asked language, and runs 
   }
   const response = await get("admin", `/file?${EVERY}&language=ko`);
   expect(response.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
   expect(response.headers.get("Content-Disposition")).toStartWith(
     'attachment; filename="model-calls-',
   );
