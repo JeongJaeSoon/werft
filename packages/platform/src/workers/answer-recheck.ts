@@ -1,10 +1,51 @@
-import type { AuthorizationPolicy } from "../access-control/index.ts";
-import { allowStillStands } from "../action/index.ts";
-import type { DeliveredAnswer } from "../sessions/ports/pending-requests.ts";
+import {
+  type AuthorizationPolicy,
+  AuthorizationUndecidedError,
+} from "../access-control/index.ts";
+import { judgeGiver, judgeGiverSafely } from "../action/index.ts";
+import type {
+  DeliveredAnswer,
+  WorkerPendingStore,
+} from "../sessions/ports/pending-requests.ts";
+import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
+import { rejected, unanswerable } from "./worker-gateway-heartbeat.ts";
+
+const NOT_RUN =
+  "The call was approved but not run: the person who approved it may no longer approve here, or that could not be confirmed.";
 
 /** What the model is told in place of an allow that no longer stands. */
-export const APPROVER_CHANGED_MESSAGE =
-  "The call was approved but not run: the person who approved it may no longer approve here, or that could not be confirmed. It needs a new approval. Make the call again to ask for one.";
+export const APPROVER_CHANGED_MESSAGE = `${NOT_RUN} It needs a new approval. Make the call again to ask for one.`;
+
+/** For a call auto mode refused, which asks nobody when it is made again. */
+export const REFUSED_CALL_APPROVER_CHANGED_MESSAGE = `${NOT_RUN} Making the same call again asks nobody.`;
+
+/** judgeGiver, for an allow the worker holds and asks about before its call. */
+export async function judgeHeldAllow(...judged: Parameters<typeof judgeGiver>) {
+  try {
+    return await judgeGiver(...judged);
+  } catch (error) {
+    // Neither yes nor no: the worker asks again rather than a person.
+    if (error instanceof AuthorizationUndecidedError) {
+      throw unanswerable(
+        "The allow could not be checked: storage is unavailable",
+        undefined,
+        true,
+        error.retry?.afterSeconds,
+      );
+    }
+    throw error;
+  }
+}
+
+/** Before the no goes out: a worker that hears it has it on record. */
+export async function withdrawAllow(
+  pending: WorkerPendingStore,
+  fence: WorkerFence,
+  requestId: string,
+): Promise<void> {
+  const written = await pending.withdrawAllowAtomic({ fence, requestId });
+  if (written.outcome !== "ok") rejected(written);
+}
 
 /**
  * The answers as they may be handed to the worker, which runs an allowed call
@@ -16,6 +57,8 @@ export function standingAnswers(
   authorization: AuthorizationPolicy | undefined,
   sessionId: string,
   answers: readonly DeliveredAnswer[],
+  /** Records the policy's no on the allow of a call auto mode refused. */
+  withdraw: (requestId: string) => Promise<void>,
   /** A policy that threw: the allow is denied for it, as for a no. */
   onError?: (
     error: unknown,
@@ -28,10 +71,12 @@ export function standingAnswers(
       if (answer.kind !== "permission" || answer.decision !== "allow") {
         return item;
       }
-      const stands =
+      if (
         authorization !== undefined &&
         allow !== undefined &&
-        (await allowStillStands(
+        allow.withdrawn !== true
+      ) {
+        const judged = await judgeGiverSafely(
           authorization,
           {
             sessionId,
@@ -42,15 +87,22 @@ export function standingAnswers(
           },
           (error) =>
             onError?.(error, { sessionId, requestId: answer.request_id }),
-        ));
-      if (stands) return item;
+        );
+        if (judged === "allowed") return item;
+        if (judged === "refused" && allow.refusedCall === true) {
+          await withdraw(answer.request_id);
+        }
+      }
       return {
         ...item,
         answer: {
           kind: "permission",
           request_id: answer.request_id,
           decision: "deny",
-          reason: APPROVER_CHANGED_MESSAGE,
+          reason:
+            allow?.refusedCall === true
+              ? REFUSED_CALL_APPROVER_CHANGED_MESSAGE
+              : APPROVER_CHANGED_MESSAGE,
         },
       };
     }),

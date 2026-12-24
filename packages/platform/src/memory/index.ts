@@ -33,7 +33,11 @@ export {
   MEMORY_INDEX_PATH,
   memoryFolderFull,
 } from "./limits.ts";
-export { type MemoryTurnPlace, turnMemoryAccess } from "./memory-access.ts";
+export {
+  type MemoryTurnPlace,
+  OPEN_MEMORY_PLACE,
+  turnMemoryAccess,
+} from "./memory-access.ts";
 export type {
   MemoryAccessStore,
   SetAgentMemoryAccessResult,

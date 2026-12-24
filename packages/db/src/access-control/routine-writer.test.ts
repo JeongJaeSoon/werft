@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SlackUserKind } from "@werft-ai/contracts";
-import type { Principal, RoutineStore } from "@werft-ai/platform";
+import {
+  guestUse,
+  type Principal,
+  type RoutineStore,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -54,9 +58,14 @@ beforeEach(async () => {
   store = createPostgresRoutineStore(db);
   await person(MAKER);
   await person(SAVER);
+  // So the stored setting is what is read.
+  guestUse.open = true;
 }, 60_000);
 
-afterEach(() => client.close());
+afterEach(async () => {
+  guestUse.open = false;
+  await client.close();
+});
 
 /** A member row with a linked Slack account named after them. */
 async function person(id: string) {
@@ -192,8 +201,11 @@ describe("what a routine keeps of who wrote its instructions", () => {
       const id = await made(by(MAKER));
       expect(await kept(id)).toEqual({ by: MAKER, kind });
     }
-    // Nothing holds someone with no account linked: their role here says it.
+    // An account taken off still says what it last said of them.
     await leaves(MAKER);
+    expect((await kept(await made(by(MAKER))))?.kind).toBe("external");
+    // Nothing holds one it said is a member: their role here says it.
+    await told(MAKER, "member");
     expect((await kept(await made(by(MAKER))))?.kind).toBe("unknown");
     await db.insert(schema.memberships).values({
       workspaceId: world.workspaceId,
@@ -301,6 +313,32 @@ describe("whether a routine waits for its instructions to be saved", () => {
     expect(await store.holdOf(id)).toBe("writer_unconfirmed");
     await told(MAKER, "member");
     expect(await store.holdOf(id)).toBeNull();
+  });
+
+  test("whatever the writer's role, until another member saves them as they are", async () => {
+    await db
+      .update(schema.memberships)
+      .set({ role: "admin" })
+      .where(eq(schema.memberships.userId, MAKER));
+    await told(SAVER, "member");
+    await told(MAKER, "external");
+    const [onConsole, onSlack, before] = [
+      await made(by(MAKER)),
+      await made(by(MAKER, "member")),
+      await older(MAKER),
+    ];
+    expect((await kept(onConsole))?.kind).toBe("external");
+    for (const id of [onConsole, onSlack, before]) {
+      expect(await store.holdOf(id)).toBe("writer_unconfirmed");
+      expect(requesterSlackKindOf(await routineRequesterAuth(db, id))).toBe(
+        "external",
+      );
+      await saved(id, by(SAVER));
+      expect(await store.holdOf(id)).toBeNull();
+      expect(requesterSlackKindOf(await routineRequesterAuth(db, id))).toBe(
+        "member",
+      );
+    }
   });
 
   test("not once the writer left: what was kept answers", async () => {

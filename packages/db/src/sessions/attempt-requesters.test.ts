@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -19,11 +20,15 @@ import {
 } from "../schema.ts";
 import { slackPeopleKinds } from "../surface/schema-slack-people.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
+import { linkedPerson, type ToldOfPerson } from "../testing/linked-person.ts";
+import { linkSlackAccount } from "../testing/linked-slack.ts";
+import { idOf, person as member } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import {
   attemptRequestersOf,
   routineTurnClosed,
+  turnAskedFromOutside,
 } from "./attempt-requesters.ts";
 
 // Who asked for the turns an attempt has run: every turn of it, not the
@@ -38,9 +43,14 @@ beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await routineWorld(db);
+  // So the stored setting is what is read.
+  guestUse.open = true;
 }, 60_000);
 
-afterEach(() => client.close());
+afterEach(async () => {
+  guestUse.open = false;
+  await client.close();
+});
 
 const slackAuth = (kind?: string) => ({
   method: "slack_link",
@@ -211,57 +221,131 @@ describe("who asked for the turns an attempt has run", () => {
   });
 });
 
-describe("a turn asked off Slack", () => {
-  type Told = "guest" | "external" | "member" | "unconfirmed" | "unlinked";
-  /** A person of the workspace, by what Slack said of the account they linked. */
-  async function linked(told: Told): Promise<string> {
-    const id = randomUUID();
-    await db.insert(schema.users).values({
-      id,
-      email: `${id}@example.invalid`,
-      displayName: told,
-    });
-    if (told === "unlinked") return id;
-    const [app] = await db
-      .update(schema.slackInstallations)
-      .set({ status: "verified", verifiedAt: new Date() })
-      .where(eq(schema.slackInstallations.id, world.installationId))
-      .returning({ teamId: schema.slackInstallations.teamId });
-    if (app === undefined) throw new Error("no install");
+describe("a turn asked for on the console or with a personal key", () => {
+  type Told = Parameters<typeof linkSlackAccount>[1]["kind"] | "unlinked";
+  // The fixture's session is one from before workspaces.
+  beforeEach(async () => {
     await db
-      .insert(schema.agentIdentities)
-      .values({
-        id: randomUUID(),
-        workspaceId: world.workspaceId,
-        agentId: world.agentId,
-        provider: "slack_bot",
-        installationId: world.installationId,
-        externalPrincipalId: "U0BOT",
-        credentialRef: `slack_app:${world.installationId}/slack_bot_token`,
-        status: "active",
-      })
-      .onConflictDoNothing();
-    const account = `U${id.slice(0, 8).toUpperCase()}`;
-    await db.insert(schema.linkedAccounts).values({
-      id: randomUUID(),
-      workspaceId: world.workspaceId,
-      userId: id,
-      provider: "slack",
-      externalTenant: app.teamId,
-      externalUserId: account,
-      verifiedVia: "slack_oidc",
-      verifiedAt: new Date(),
-    });
-    if (told !== "unconfirmed") {
-      await db.insert(slackPeopleKinds).values({
-        installationId: world.installationId,
-        slackUserId: account,
-        kind: told,
-        seenAt: new Date(Date.now() + 1_000),
-      });
+      .update(schema.sessions)
+      .set({ workspaceId: world.workspaceId })
+      .where(eq(schema.sessions.id, world.sessionId));
+  });
+  /** Someone of the workspace, by the turn columns each way of asking keeps. */
+  async function asker(told: Told, role: "member" | "admin" = "member") {
+    const { workspaceId, agentId } = world;
+    const userId = idOf(await member(db, workspaceId, role));
+    if (told !== "unlinked") {
+      await linkSlackAccount(db, { workspaceId, agentId, userId, kind: told });
     }
-    return id;
+    const keyId = randomUUID();
+    await db.insert(schema.apiKeys).values({
+      id: keyId,
+      keyHash: Buffer.from(keyId),
+      ownerId: workspaceId,
+      workspaceId,
+      kind: "personal",
+      createdByUserId: userId,
+    });
+    const requesterKind = "user";
+    const web = {
+      requesterKind,
+      requesterId: userId,
+      requesterAuth: { method: "web_session", web_session_id: randomUUID() },
+    };
+    return {
+      userId,
+      web,
+      ways: [
+        web,
+        {
+          requesterKind,
+          requesterId: userId,
+          requesterAuth: { method: "personal_key", api_key_id: keyId },
+        },
+        // From before the key's turn named its person.
+        { requesterKind: "api_key", requesterId: keyId, requesterAuth: null },
+      ],
+    };
   }
+
+  test("counts by what their linked account is, in the turn, after it and under a member's next one", async () => {
+    for (const [told, asRead, together] of [
+      ["guest", "guest", "outside"],
+      ["external", "external", "outside"],
+      ["untold", "unknown", "outside"],
+      ["member", null, "inside"],
+      ["unlinked", null, "inside"],
+    ] as const) {
+      for (const asked of (await asker(told)).ways) {
+        // The last round's member is of no attempt here.
+        await turn(2, { attemptId: randomUUID(), ...person("member") });
+        await turn(1, { status: "running", ...asked });
+        expect(await read()).toEqual({
+          turnId: "1",
+          requesterSlackKind: asRead,
+          attemptRequesters: together,
+        });
+        await turn(1, asked);
+        expect(await read()).toEqual({
+          turnId: null,
+          requesterSlackKind: null,
+          attemptRequesters: together,
+        });
+        await turn(2, { status: "running", ...(await asker("member")).web });
+        expect(await read()).toEqual({
+          turnId: "2",
+          requesterSlackKind: null,
+          attemptRequesters: together,
+        });
+      }
+    }
+  });
+
+  test("a turn from Slack counts by what Slack said then, not by the linked account", async () => {
+    const { web } = await asker("unlinked");
+    await turn(1, { ...web, ...person("guest") });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+
+  test("a person's turns in one attempt count each by the way it was asked", async () => {
+    const { web } = await asker("unlinked");
+    await turn(1, web);
+    expect((await read()).attemptRequesters).toBe("inside");
+    await turn(2, { ...web, requesterAuth: slackAuth("guest") });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+
+  test("an admin's counts by what their linked account is known to be", async () => {
+    for (const [told, asRead, together] of [
+      ["guest", "guest", "outside"],
+      ["external", "external", "outside"],
+      ["untold", null, "inside"],
+      ["member", null, "inside"],
+    ] as const) {
+      const { web } = await asker(told, "admin");
+      for (const asked of [web, woken(web), pushDecided(web)]) {
+        await turn(1, { status: "running", ...asked });
+        expect(await read()).toMatchObject({
+          requesterSlackKind: asRead,
+          attemptRequesters: together,
+        });
+      }
+    }
+  });
+
+  test("a wait they armed wakes a turn of theirs", async () => {
+    for (const [told, together] of [
+      ["guest", "outside"],
+      ["member", "inside"],
+    ] as const) {
+      await turn(1, woken((await asker(told)).web));
+      expect((await read()).attemptRequesters).toBe(together);
+    }
+  });
+});
+
+describe("a turn asked off Slack", () => {
+  const linked = (told: ToldOfPerson) => linkedPerson(db, world, told);
   /** The two ways, and a personal key's turn from before it named its person. */
   async function ways(userId: string) {
     const keyId = randomUUID();
@@ -715,6 +799,16 @@ describe("whoever answers what a turn asked", () => {
       ...set,
     });
   };
+  const askedFromOutside = async (sequence: number) => {
+    const [asked] = await db
+      .select({ id: turns.id, sessionId: turns.sessionId })
+      .from(turns)
+      .where(
+        and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, sequence)),
+      );
+    if (!asked) throw new Error("no turn asked");
+    return turnAskedFromOutside(db, asked);
+  };
   /** The turn that goes on from `sequence`, asked for by the same person. */
   const goesOn = (
     sequence: number,
@@ -746,7 +840,35 @@ describe("whoever answers what a turn asked", () => {
         requesterSlackKind: "member",
         attemptRequesters: expected,
       });
+      // The turn that goes on from it is judged the same before it runs.
+      await turn(2, {
+        status: "queued",
+        attemptId: null,
+        ...goesOn(1, "continuation"),
+      });
+      expect(await askedFromOutside(2)).toBe(expected === "outside");
     }
+  });
+
+  test("an answer that kept no kind counts its answerer whatever their role", async () => {
+    const { workspaceId, agentId } = world;
+    const userId = idOf(await member(db, workspaceId, "admin"));
+    await db
+      .update(sessions)
+      .set({ workspaceId })
+      .where(eq(sessions.id, world.sessionId));
+    await turn(1, { status: "running", ...person("member") });
+    await answered(1, null, {
+      answeredBy: { actor_user_id: userId },
+      answerSurface: "web",
+      answerDecisionId: randomUUID(),
+    });
+    expect((await read()).attemptRequesters).toBe("inside");
+    expect(await askedFromOutside(1)).toBe(false);
+    const kind = "external";
+    await linkSlackAccount(db, { workspaceId, agentId, userId, kind });
+    expect((await read()).attemptRequesters).toBe("outside");
+    expect(await askedFromOutside(1)).toBe(true);
   });
 
   test("an answer that kept no kind counts its answerer by what they are now", async () => {

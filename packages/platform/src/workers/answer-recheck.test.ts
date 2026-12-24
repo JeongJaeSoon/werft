@@ -53,10 +53,14 @@ test("an allow handed to the worker is judged again as lasting only when it was 
     inputHash: "a".repeat(64),
     allow: { ownerScope: "owner-a", subject: SUBJECT },
   });
-  const handed = await standingAnswers(policy, SESSION, [
-    answer("req_once"),
-    answer("req_kept", { remember: "session" }),
-  ]);
+  const handed = await standingAnswers(
+    policy,
+    SESSION,
+    [answer("req_once"), answer("req_kept", { remember: "session" })],
+    async () => {
+      throw new Error("neither is of a call auto mode refused");
+    },
+  );
   expect(asked).toHaveLength(2);
   expect(handed.map(({ answer }) => answer)).toMatchObject([
     { request_id: "req_once", decision: "allow" },

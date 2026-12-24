@@ -1,4 +1,3 @@
-import type { SlackUserKind } from "@werft-ai/contracts";
 import type {
   LinkedSurfaceAccount,
   LinkedSurfaceKind,
@@ -6,11 +5,11 @@ import type {
 } from "./ports/linked-surface-people.ts";
 
 // A guest of any team is a guest, whatever the others say.
-const WIDEST = ["guest", "unconfirmed", "unreadable"] as const;
+const WIDEST = ["guest", "external", "unconfirmed", "unreadable"] as const;
 
 /** What a person is by what is known of each account they linked. */
 export function linkedKindOf(
-  kinds: readonly (LinkedSurfaceKind | SlackUserKind | null)[],
+  kinds: readonly (LinkedSurfaceKind | null)[],
 ): LinkedSurfaceKind {
   return WIDEST.find((kind) => kinds.includes(kind)) ?? "member";
 }

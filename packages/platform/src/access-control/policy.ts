@@ -12,7 +12,6 @@ import {
   authorizationRequestSchema,
   conversationIdSchema,
   ownerScopeOf,
-  type PendingRequestKind,
   RESTRICTED_BY_ADMIN_REASON,
   type SessionScope,
   scopesForRole,
@@ -24,7 +23,6 @@ import type {
   PrivateChannelPlace,
   RequestPlace,
   SessionOrigin,
-  SessionShareStore,
   SessionViewerIdentity,
 } from "../sessions/ports/session-share-store.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
@@ -62,6 +60,15 @@ import {
   permissionEffect,
   permissionFor,
 } from "./permission-policy.ts";
+import {
+  ANSWER_APPROVES,
+  authenticatedIdentity,
+  type IdentityReader,
+  type IdentityReading,
+  noAgentAuthority,
+  type SessionAccess,
+  workspaceWideSessions,
+} from "./policy-readers.ts";
 import type {
   AgentAuthority,
   AgentUsageReader,
@@ -88,61 +95,8 @@ export {
   receiptActorOf,
 } from "./caller.ts";
 
-export type IdentityReading =
-  | {
-      status: "ok";
-      principal: AuthenticatedPrincipal;
-      keyCreator?: { userId: string; role: WorkspaceRole };
-      /** Set for a person who is their workspace's primary owner now. */
-      primaryOwner?: true;
-      /**
-       * Set for an agent key, for a Slack bot the agent allows and for a
-       * routine's run: the one agent it reaches, with no person behind it.
-       */
-      keyAgentId?: string;
-      /**
-       * Set for a routine's run alone: the channel its routine posts in, as
-       * the routine's row has it now.
-       */
-      routineChannelId?: string;
-    }
-  | {
-      status: Extract<
-        AuthorizationReason,
-        "unlinked" | "disabled" | "stale_link"
-      >;
-    };
-
-// The identity as it stands now, read for every decision and never cached
-// across requests.
-export interface IdentityReader {
-  reread(
-    subject: AuthorizationSubject & { principal: AuthenticatedPrincipal },
-  ): Promise<IdentityReading>;
-}
-
-// An installation names no person until linked accounts exist, so it is
-// unlinked.
-export const authenticatedIdentity: IdentityReader = {
-  async reread(subject) {
-    return subject.principal.kind === "installation"
-      ? { status: "unlinked" }
-      : { status: "ok", principal: subject.principal };
-  },
-};
-
 export type { AgentAuthority, AgentUsageReader, UsageRequester };
-
-// Without a store an agent is only ever named directly, and nobody
-// administers one.
-export const noAgentAuthority: AgentAuthority = {
-  async agentOf(_workspaceId, resource) {
-    return resource.kind === "agent" ? resource.id : null;
-  },
-  async isAdmin() {
-    return false;
-  },
-};
+export * from "./policy-readers.ts";
 
 /** The workspace's Slack guest setting, read for every guest's decision. */
 export interface SlackGuestSetting {
@@ -153,46 +107,6 @@ export interface SlackGuestSetting {
 export const slackGuestsDisabled: SlackGuestSetting = {
   async enabled() {
     return false;
-  },
-};
-
-/**
- * Whether the answer to a request approves something, by its kind: an answer
- * to a question is input to the turn, and is counted as that.
- */
-export const ANSWER_APPROVES: Readonly<Record<PendingRequestKind, boolean>> = {
-  permission: true,
-  question: false,
-};
-
-/** Who made a session and whom it is shared with, read for every decision. */
-export type SessionAccess = Pick<
-  SessionShareStore,
-  "visibleTo" | "originOf" | "cleanedUp"
-> &
-  Partial<
-    Pick<
-      SessionShareStore,
-      | "privateChannels"
-      | "publicChannels"
-      | "requestPlace"
-      | "requestKind"
-      | "guestsAlone"
-      | "requestAskedOnlyBy"
-    >
-  >;
-
-// Without a store no session was ever re-shared, so each reads workspace;
-// whose session it is cannot be read, so nobody may change that.
-export const workspaceWideSessions: SessionAccess = {
-  async visibleTo() {
-    return true;
-  },
-  async originOf() {
-    throw new Error("no session share store");
-  },
-  async cleanedUp() {
-    return null;
   },
 };
 

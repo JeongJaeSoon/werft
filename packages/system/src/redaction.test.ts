@@ -14,6 +14,13 @@ import { SecretScrubber } from "./secret-scrubber.ts";
 const secretShapes = () =>
   fakeSecrets().filter((fake) => fake.shape !== "private_key");
 
+const FIXED_LENGTH = [
+  "aws_access_key",
+  "aws_session_key",
+  "google_api_key",
+  "npm_token",
+];
+
 describe("masking", () => {
   test("every way of masking leaves the one marker [REDACTED]", () => {
     const [fake] = fakeSecrets();
@@ -127,7 +134,7 @@ describe("masking", () => {
       if (shown.includes(fake.value)) leaked.push(fake.shape);
       // These shapes end where `_` cannot belong to them.
       const endsAtUnderscore =
-        fake.shape === "slack" || fake.shape === "aws_access_key";
+        fake.shape === "slack" || FIXED_LENGTH.includes(fake.shape);
       if (endsAtUnderscore && shown !== `E_${REDACTED}_${tail}`) {
         eaten.push(fake.shape);
       }
@@ -139,7 +146,7 @@ describe("masking", () => {
   test("a fixed-length credential glued to a letter or a digit at its end stays", () => {
     const masked: string[] = [];
     for (const fake of secretShapes()) {
-      if (fake.shape !== "aws_access_key") continue;
+      if (!FIXED_LENGTH.includes(fake.shape)) continue;
       for (const tail of ["ab", "9", "Q"]) {
         if (sanitizeText(`${fake.value}${tail}`) !== `${fake.value}${tail}`) {
           masked.push(`${fake.shape} before ${tail}`);

@@ -11,6 +11,11 @@ import {
 import * as schema from "../schema.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import {
+  allowGuests,
+  linkSlackAccount,
+  withGuestUseOpen,
+} from "../testing/linked-slack.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import {
   claimLaunch,
@@ -127,6 +132,172 @@ test.each([1, 2])(
   },
   60000,
 );
+
+test.each([
+  ["guest", false],
+  ["external", false],
+  ["member", true],
+] as const)(
+  "a queued Slack input goes by what Slack said of its sender: %s",
+  async (slackUserKind, handedOut) => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema });
+      const stage = await slackAcceptanceStage(db);
+      const accepted = await createPostgresSessionUnitOfWork(
+        db,
+      ).acceptInputAtomic(slackStart(stage));
+      if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+      const sessionId = accepted.response.session_id;
+      const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      const { turns } = schema;
+      const [kept] = await db
+        .select({ auth: turns.requesterAuth })
+        .from(turns)
+        .where(eq(turns.sessionId, sessionId));
+      expect(kept?.auth).toMatchObject({ method: "slack_link" });
+      await db
+        .update(turns)
+        .set({
+          requesterAuth: {
+            ...(kept?.auth as Record<string, unknown>),
+            slack_user_kind: slackUserKind,
+          },
+        })
+        .where(eq(turns.sessionId, sessionId));
+      const { input } = await gateway.nextInput(worker.principal, worker.scope);
+      expect(input !== null).toBe(handedOut);
+    } finally {
+      await client.close();
+    }
+  },
+  60000,
+);
+
+test("the guest setting is read again as a queued console turn is handed out, for whoever it holds by then", async () => {
+  const client = await migratedPGlite();
+  try {
+    const db = drizzle(client, { schema });
+    const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+    const workspaceId = crypto.randomUUID();
+    await db
+      .insert(schema.workspaces)
+      .values({ id: workspaceId, slug: "test", name: "Test" });
+    const agentReleaseId = await fixtureRelease(db, workspaceId);
+    const [release] = await db
+      .select({ agentId: schema.agentReleases.agentId })
+      .from(schema.agentReleases)
+      .where(eq(schema.agentReleases.id, agentReleaseId));
+    const agentId = release?.agentId as string;
+    const admin = await person(db, workspaceId, "admin");
+    const teamId = await fixtureTeam(db, workspaceId);
+    const handedOut = async (
+      kind: Parameters<typeof linkSlackAccount>[1]["kind"],
+      enabled: boolean,
+      role: "member" | "admin" = "member",
+      as?: (userId: string) => Partial<typeof schema.turns.$inferInsert>,
+    ) => {
+      const principal = await person(db, workspaceId, role);
+      await joinTeam(db, admin, teamId, principal);
+      await allowGuests(db, workspaceId, true);
+      const sessionId = await queuedSession(db, { principal, agentReleaseId });
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      const userId = idOf(principal);
+      await linkSlackAccount(db, { workspaceId, agentId, userId, kind });
+      if (as !== undefined) {
+        await db
+          .update(schema.turns)
+          .set(as(userId))
+          .where(eq(schema.turns.sessionId, sessionId));
+      }
+      await allowGuests(db, workspaceId, enabled);
+      const { input } = await gateway.nextInput(worker.principal, worker.scope);
+      return input !== null;
+    };
+    await withGuestUseOpen(async () => {
+      expect(await handedOut("guest", false)).toBe(false);
+      expect(await handedOut("guest", true)).toBe(true);
+      expect(await handedOut("external", false)).toBe(false);
+      expect(await handedOut("external", true)).toBe(true);
+    });
+    // As shipped, a stored true counts for nothing.
+    expect(await handedOut("guest", true)).toBe(false);
+    expect(await handedOut("external", true)).toBe(false);
+    expect(await handedOut("external", false, "admin")).toBe(true);
+    expect(await handedOut("member", false)).toBe(true);
+    // Not a word on them yet: not dropped for it.
+    expect(await handedOut("untold", false)).toBe(true);
+
+    // A turn the agent carries a person's request on with goes as theirs.
+    const carrying = (method: "push_decision" | "wait") => (userId: string) => {
+      const root = {
+        requester_kind: "user",
+        requester_id: userId,
+        requester_auth: {
+          method: "web_session",
+          web_session_id: crypto.randomUUID(),
+        },
+        via: [],
+      };
+      return {
+        actorId: null,
+        requesterKind: "agent",
+        requesterId: agentId,
+        requesterAuth:
+          method === "wait"
+            ? { method, wait_id: crypto.randomUUID(), root }
+            : {
+                method,
+                push_request_id: crypto.randomUUID(),
+                decision: "approve",
+                root,
+              },
+      };
+    };
+    for (const method of ["push_decision", "wait"] as const) {
+      const as = carrying(method);
+      expect(await handedOut("guest", true, "member", as)).toBe(false);
+      expect(await handedOut("external", true, "member", as)).toBe(false);
+      expect(await handedOut("external", true, "admin", as)).toBe(true);
+      expect(await handedOut("member", true, "member", as)).toBe(true);
+      expect(await handedOut("untold", true, "member", as)).toBe(true);
+      expect(
+        await withGuestUseOpen(() => handedOut("guest", true, "member", as)),
+      ).toBe(true);
+    }
+    // One asked in Slack goes by what Slack said of them then.
+    const fromSlack =
+      (slack_user_kind: "guest" | "member") => (userId: string) => {
+        const turn = carrying("push_decision")(userId);
+        turn.requesterAuth.root.requester_auth = {
+          method: "slack_link",
+          installation_id: crypto.randomUUID(),
+          linked_account_id: crypto.randomUUID(),
+          linked_account_revision: 1,
+          slack_user_kind,
+        } as never;
+        return turn;
+      };
+    expect(await handedOut("member", true, "member", fromSlack("guest"))).toBe(
+      false,
+    );
+    expect(await handedOut("member", true, "member", fromSlack("member"))).toBe(
+      true,
+    );
+    // A member's own turn in the session a guest started is the member's.
+    const colleague = await person(db, workspaceId, "member");
+    await joinTeam(db, admin, teamId, colleague);
+    expect(
+      await handedOut("guest", true, "member", () => ({
+        actorId: idOf(colleague),
+        requesterId: idOf(colleague),
+      })),
+    ).toBe(true);
+  } finally {
+    await client.close();
+  }
+}, 60000);
 
 test.each(["submission permission", "session share"])(
   "revoking the first requester's %s after claim cancels only that queued turn and hands out the next person's input",

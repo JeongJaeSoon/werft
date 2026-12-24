@@ -8,7 +8,6 @@ import {
   type PendingQuestion,
   type PendingRememberRule,
   type PendingRequest,
-  type PendingRequestKind,
   type PermissionClassifier,
   pendingQuestionSchema,
   permissionClassifierSchema,
@@ -26,7 +25,6 @@ import type {
   SurfacePendingPrompt,
 } from "@werft-ai/platform";
 import {
-  ANSWER_APPROVES,
   isRequestStopReason,
   REQUEST_STOP_REASONS,
   receiptActorOf,
@@ -47,7 +45,6 @@ import {
 import type { PgSelect } from "drizzle-orm/pg-core";
 import {
   callerKindOf,
-  guestsAlone,
   lockApprover,
   lockPreviewFeed,
   lockRequester,
@@ -72,7 +69,7 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
-import { requestAskedOnlyBy } from "./attempt-requesters.ts";
+import { answerRefusal } from "./answer-refusal.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import {
@@ -103,6 +100,7 @@ import {
   inputWaitBefore,
   recordInputWaitStage,
 } from "./session-events.ts";
+import { sessionIsPrivate } from "./session-projections.ts";
 import {
   refuseWithoutSources,
   type SessionSourceParticipation,
@@ -1175,6 +1173,21 @@ export function createPostgresPendingRequests(
         ) {
           return { outcome: "role" };
         }
+        // An answer to a question is a message, held to the same rule. The
+        // surface of a decision made in a DM names no channel, so the pressed
+        // one is read, and an unknown one counts as a DM.
+        if (
+          input.answer.kind === "question" &&
+          input.approval.surface === "slack" &&
+          input.channelId?.startsWith("D") !== false &&
+          !(await sessionIsPrivate(tx, sessionId))
+        ) {
+          return {
+            outcome: "invalid",
+            reason: "Others see this session; answer it on the web",
+            reasonCode: "session_shared",
+          };
+        }
         const [pending] = await tx
           .select()
           .from(pendingRequests)
@@ -1188,31 +1201,20 @@ export function createPostgresPendingRequests(
           .for("update");
         if (!pending) return { outcome: "not_found" };
         const answererKind = await callerKindOf(tx, input.principal);
-        // As the policy judged just before, over the turns there are under
-        // the session row.
-        if (
-          answererKind !== "member" &&
-          ANSWER_APPROVES[pending.kind as PendingRequestKind] !== false
-        ) {
-          if (
-            (input.answer.kind === "permission" &&
-              input.answer.remember !== undefined) ||
-            !(await guestsAlone(tx, scope.principal, sessionId))
-          ) {
-            return { outcome: "member_approval_only" };
-          }
-        } else if (
-          answererKind === "external" &&
-          !(await requestAskedOnlyBy(
-            tx,
-            scope.principal,
+        const refusal = await answerRefusal(
+          tx,
+          { kind: answererKind, userId: input.principal.actor?.userId ?? null },
+          {
+            ownerId: scope.principal,
             sessionId,
-            pending.requestId,
-            input.principal.actor?.userId ?? "",
-          ))
-        ) {
-          return { outcome: "role" };
-        }
+            requestId: pending.requestId,
+            kind: pending.kind,
+            lasting:
+              input.answer.kind === "permission" &&
+              input.answer.remember !== undefined,
+          },
+        );
+        if (refusal !== null) return { outcome: refusal };
         if (isRequestStopReason(pending.settledReason)) {
           return {
             outcome: "emergency_stopped",

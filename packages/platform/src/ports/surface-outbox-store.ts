@@ -892,6 +892,8 @@ export type SurfacePromptCard = {
   display: PendingRequestDisplay | ({ kind: "push" } & PushRequestDisplay);
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
+  /** More than its person sees the session. */
+  sessionShared?: boolean;
 };
 
 export type SurfaceOutboxSettle =
@@ -1184,6 +1186,8 @@ export interface SurfaceOutboxStore {
   /** Absent in stores without the card settle columns. */
   cards?: SurfaceCardSettleStore;
   /**
+   * `duplicate`: a row with its key is there, or the conversation turn it is
+   * of was deleted; nothing is written.
    * `link_closed`: the entry's link is closed, and the entry is not the
    * notice that one of that link's own rows went uncertain.
    * `whileHome`: insert only while that binding is the agent's live home

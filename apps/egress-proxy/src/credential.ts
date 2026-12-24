@@ -1,4 +1,3 @@
-import { REDACTED, sanitizeText } from "@werft-ai/system/redaction";
 import {
   failedBeforeRequest,
   type UpstreamBody,
@@ -15,6 +14,7 @@ import {
   isBudgetRefusal,
   type PackagesOff,
   packagesOffOf,
+  refusalKindOf,
 } from "./authorizer-refusals.ts";
 import {
   arrivingBody,
@@ -45,7 +45,6 @@ import {
   MAX_OBJECT_BODY_BYTES,
   PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
-  REFUSAL_EXCERPT_CHARS,
   TURN_STOPPED,
   UNAUTHORIZED_IDLE_SECONDS,
 } from "./credential-constants.ts";
@@ -1159,7 +1158,6 @@ export function startCredentialProxy(
         secrets,
         route.purpose,
         { ...fields, path: route.path },
-        grant.reservedCall,
       );
       return route.purpose === "mcp" ? builtinRefusal(relayed) : relayed;
     }
@@ -1323,49 +1321,33 @@ export function startCredentialProxy(
     secrets: readonly string[],
     purpose: EgressPurpose,
     fields: Readonly<Record<string, unknown>>,
-    // A conversation call's prompt is the installation's channel text, which
-    // an upstream may echo; its refusals are logged without the excerpt.
-    conversationCall: boolean,
   ): Promise<Response> {
     const encoding = response.headers.get("content-encoding");
+    const encoded = encoding !== null && encoding.toLowerCase() !== "identity";
+    // Null for a body over the cap and for one that failed mid-read alike.
     const body = await readAtMost(response, MAX_ERROR_BODY_BYTES);
     const text = body === null ? null : new TextDecoder().decode(body);
-    // readAtMost answers null for a body over the cap and for one that
-    // failed mid-read alike.
     const unsafe =
-      text === null
-        ? "too_large_or_unreadable"
-        : encoding !== null && encoding.toLowerCase() !== "identity"
-          ? "encoded"
-          : secrets.some((secret) => text.includes(secret))
-            ? "secret_match"
-            : null;
-    // The worker's engine reports any 401/403 as a failed login; the
-    // upstream's own words are what tell a bad key from, say, a local
-    // server refusing the Host header.
+      encoded ||
+      text === null ||
+      secrets.some((secret) => text.includes(secret));
+    // The worker's engine reports any 401/403 as a failed login; the kind
+    // is what tells a bad key from, say, a local server refusing the Host
+    // header.
     if (
       purpose === "provider" &&
       (response.status === 401 || response.status === 403)
     ) {
-      const excerpt = text?.slice(0, REFUSAL_EXCERPT_CHARS) ?? "";
-      // Said here rather than left to the logger, which would replace what
-      // is secret-shaped in the excerpt with [REDACTED] and no reason.
-      const masked = sanitizeText(excerpt).includes(REDACTED);
-      const withheld = conversationCall
-        ? "conversation_call"
-        : (unsafe ?? (masked ? "redacted_pattern" : null));
       logger.warn("Provider upstream refused the credential route", {
         ...fields,
         status: response.status,
-        ...(withheld === null
-          ? { upstream_error: excerpt }
-          : {
-              upstream_error_withheld: true,
-              upstream_error_withheld_reason: withheld,
-            }),
+        upstream_error_kind: refusalKindOf(
+          encoded ? null : text,
+          response.status,
+        ),
       });
     }
-    if (unsafe !== null) {
+    if (unsafe) {
       if (purpose === "object_store") {
         const withheld = s3Error(
           response.status,

@@ -61,6 +61,11 @@ export type AnswerRequestInput = {
   // came from and the session.approve decision that let it through.
   approval: { surface: SurfaceKind; decisionId: string };
   /**
+   * The Slack channel the answer was pressed in. A Slack answer without one is
+   * held to the rule of a direct message.
+   */
+  channelId?: string | undefined;
+  /**
    * Who answered, kept with an allow: each later call a session allow
    * covers, and the call a parked allow's grant is spent on, judges this
    * subject again.
@@ -84,7 +89,7 @@ export type AnswerRequestResult =
       outcome: "invalid";
       reason: string;
       /** For refusals a client may explain in its own words. */
-      reasonCode?: "note_not_accepted" | "answer_too_long";
+      reasonCode?: "note_not_accepted" | "answer_too_long" | "session_shared";
     }
   // A parked request whose session could not be resumed from it: refused
   // before the answer is kept, so no group is left closed on a session
@@ -301,9 +306,25 @@ export type DeliveredAnswer = {
   answer: PostSessionAnswerRequest;
   inputHash: string;
   answerSurface?: SurfaceKind | null;
-  /** On an allow, whom it is judged on again before it is handed over. */
-  allow?: { ownerScope: string; subject: unknown };
+  /**
+   * On an allow, whom it is judged on again before it is handed over,
+   * whether auto mode refused the call (`classifier`), and whether the allow
+   * was withdrawn before (`withdrawAllowAtomic`).
+   */
+  allow?: {
+    ownerScope: string;
+    subject: unknown;
+    refusedCall?: boolean;
+    withdrawn?: boolean;
+  };
 };
+
+/**
+ * The settled reason of an allow whose giver the policy no longer lets
+ * approve: its call, which auto mode refused, stays refused as if denied.
+ * Written before the request settles; the settling keeps it.
+ */
+export const ALLOW_WITHDRAWN = "allow_refused";
 
 export type PendingControlInput = {
   fence: WorkerFence;
@@ -439,4 +460,14 @@ export interface WorkerPendingStore {
   ): Promise<InvalidateApprovalCheckpointResult>;
   /** The giver of a session allow, read under this attempt's fence. */
   sessionAllowAtomic(input: SessionAllowInput): Promise<SessionAllowResult>;
+  /**
+   * Records that the policy refused the giver of an allow for a call auto
+   * mode refused: `sessionAllowAtomic` then finds no grant, and the call
+   * stands refused. Changes nothing for an allow spent, a request settled or
+   * one that has a reason already.
+   */
+  withdrawAllowAtomic(input: {
+    fence: WorkerFence;
+    requestId: string;
+  }): Promise<{ outcome: "ok" } | FenceRejection>;
 }

@@ -10,6 +10,7 @@ export {
 } from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
+export { readCheckpointPointer } from "./checkpoint-pointer.ts";
 export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
 export type { SessionCleanupNotices } from "./cleanup-sweep.ts";
@@ -29,6 +30,8 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
+export { placedFor } from "./egress-bundle-match.ts";
+export { createPostgresEgressForwardRead } from "./egress-forward.ts";
 export {
   cancelWaitingRequests,
   cutTurnsOf,
@@ -221,9 +224,11 @@ export {
   joinSession,
   leftJoinSession,
   parentConversationOf,
+  privateSession,
   type SessionRowName,
   sessionAdmission,
   sessionExecutionRevoked,
+  sessionIsPrivate,
   sessionRuntimeKind,
   sessionsJoined,
   sessionsRowId,
@@ -353,6 +358,6 @@ export {
 } from "./worker-startup-totals.ts";
 export {
   confirmExecutionGone,
-  readCheckpointPointer,
   type WorkerSources,
 } from "./worker-unit-of-work.ts";
+export type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";

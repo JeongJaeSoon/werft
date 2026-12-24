@@ -5,6 +5,7 @@ import {
   TURN_STORAGE_UNAVAILABLE_REASON,
 } from "@werft-ai/contracts";
 import {
+  guestUse,
   type SessionCatalog,
   WORKER_LEASE_LOST_END_REASON,
   type WorkerGateway,
@@ -87,9 +88,12 @@ beforeEach(async () => {
     key: CUT_TURN_RETRY_SINCE_KEY,
     value: sql`to_jsonb(clock_timestamp() - interval '1 minute')`,
   });
+  // So the stored setting is what is read.
+  guestUse.open = true;
 });
 
 afterEach(async () => {
+  guestUse.open = false;
   await client.close();
 });
 

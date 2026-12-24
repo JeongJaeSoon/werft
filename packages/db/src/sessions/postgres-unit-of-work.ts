@@ -213,6 +213,7 @@ import {
   lockForkSource,
   openFork,
 } from "./session-forks.ts";
+import { sharedToDm } from "./session-projections.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
@@ -823,9 +824,8 @@ export function createPostgresSessionUnitOfWork(
           )
           .limit(1)
           .for("update");
-        if (!session) {
+        if (!session || (await sharedToDm(tx, sessionId, from.origin?.place)))
           return { outcome: "not_found" };
-        }
         if (platform !== undefined) {
           // Before any check of the input itself: a follow-up already queued
           // is the answer, whatever the session would say to a new one now.

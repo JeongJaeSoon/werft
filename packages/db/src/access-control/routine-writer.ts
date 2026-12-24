@@ -10,8 +10,11 @@ import type { Database } from "../queries.ts";
 import type { PersonKind } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { findLiveRole } from "./identity-reader.ts";
-import { heldRequesterKind } from "./linked-slack-accounts.ts";
-import { createPostgresSlackGuestSetting } from "./workspace-settings.ts";
+import { outsideKindOfUser } from "./linked-slack-accounts.ts";
+import {
+  createPostgresSlackGuestSetting,
+  guestsWereOn,
+} from "./workspace-settings.ts";
 
 type Writer = {
   workspace_id: string;
@@ -22,8 +25,6 @@ type Writer = {
   /** The guest setting was written once: turned on, then maybe off. */
   guests_were_on: boolean;
 };
-
-const guestsWereOn = sql`w.settings ? 'slack_guest_enabled'`;
 
 /**
  * What whoever last wrote a routine's instructions is to the workspace: what
@@ -49,10 +50,7 @@ async function writerKindOf(
   const as = (kind: PersonKind) => ({ workspaceId, instructions, kind });
   if (row.by_kind === null) return as(await unkeptKindOf(db, row));
   if (row.by_kind !== "member") return as(row.by_kind);
-  const held = await heldRequesterKind(db, workspaceId, {
-    kind: "user",
-    id: row.by_user_id,
-  });
+  const held = await outsideKindOfUser(db, workspaceId, row.by_user_id);
   return as(held === "guest" || held === "external" ? held : "member");
 }
 
@@ -70,10 +68,7 @@ async function unkeptKindOf(
   >,
 ): Promise<PersonKind> {
   const userId = routine.created_by_user_id;
-  const held = await heldRequesterKind(db, routine.workspace_id, {
-    kind: "user",
-    id: userId,
-  });
+  const held = await outsideKindOfUser(db, routine.workspace_id, userId);
   if (held === "guest" || held === "external") return held;
   if (
     userId !== null &&

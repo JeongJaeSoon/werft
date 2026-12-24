@@ -11,10 +11,10 @@ import type { Database } from "../queries.ts";
 import { apiKeys, linkedAccounts, users } from "../schema.ts";
 import { liveApiKey, selectLiveApiKey } from "./api-key-records.ts";
 import { findLiveRole } from "./identity-reader.ts";
+import { guestTurnClosed, heldRequesterKind } from "./linked-slack-accounts.ts";
 import { readPermissionSources } from "./permission-store.ts";
 import type { Requester } from "./requester-locks.ts";
 import { routineRequesterAuth } from "./routine-writer.ts";
-import { createPostgresSlackGuestSetting } from "./workspace-settings.ts";
 
 /**
  * The credential a turn's requester came in on. A person with no credential
@@ -134,13 +134,15 @@ export async function turnSubmitter(
     userId = key.createdByUserId;
   }
   if (!userId) return null;
+  // Slack's own word for a turn from Slack, the linked accounts' for one from
+  // elsewhere.
+  const held =
+    auth?.method === "slack_link"
+      ? auth.slack_user_kind
+      : await heldRequesterKind(db, workspaceId, { kind: "user", id: userId });
+  if (await guestTurnClosed(db, workspaceId, held)) return null;
   if (auth?.method === "slack_link") {
-    if (
-      auth.slack_user_kind === "external" ||
-      (auth.slack_user_kind === "guest" &&
-        !(await createPostgresSlackGuestSetting(db).enabled(workspaceId)))
-    )
-      return null;
+    if (auth.slack_user_kind === "external") return null;
     const [link] = await db
       .select({ id: linkedAccounts.id })
       .from(linkedAccounts)

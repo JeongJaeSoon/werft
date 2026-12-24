@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { PostSessionAnswerRequest } from "@werft-ai/contracts";
-import type { Caller } from "@werft-ai/platform";
+import { type Caller, guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -19,6 +19,7 @@ import {
   seenBy,
   toldPerson,
 } from "./testing/asking-session.ts";
+import { allowGuests } from "./testing/linked-slack.ts";
 import { idOf } from "./testing/people.ts";
 import { sendInput } from "./testing/sessions.ts";
 import { releaseAgent } from "./testing/spec-pins.ts";
@@ -32,14 +33,19 @@ let member: Caller;
 let guest: Caller;
 
 beforeEach(async () => {
+  guestUse.open = true;
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
   world = await askingWorld(db);
+  await allowGuests(db, world.workspaceId, true);
   member = await toldPerson(db, world, "member");
   guest = await toldPerson(db, world, "guest");
 }, 60_000);
 
-afterEach(() => client.close());
+afterEach(async () => {
+  guestUse.open = false;
+  await client.close();
+});
 
 type Asking = Awaited<ReturnType<typeof askingSession>>;
 const press = (

@@ -6,7 +6,9 @@ export * from "./action/ports/git-push.ts";
 export * from "./action/ports/github-api.ts";
 export * from "./github/service/agent-github-service.ts";
 export * from "./extensions/mcp/agent-workspace-mcp-service.ts";
+export * from "./extensions/api-connections/request-service.ts";
 export * from "./extensions/api-connections/service.ts";
+export * from "./extensions/api-connections/stand-in.ts";
 export * from "./agents/agent-pull-request-service.ts";
 export * from "./agents/agent-service.ts";
 export * from "./agents/agent-budget.ts";
@@ -62,6 +64,7 @@ export * from "./access-control/agent-usage-service.ts";
 export * from "./access-control/agent-identity-service.ts";
 export * from "./access-control/api-key-service.ts";
 export { type HeldKind, heldKindOf } from "./access-control/guest-standing.ts";
+export { guestUse } from "./access-control/guest-use.ts";
 export * from "./access-control/if-match.ts";
 export * from "./github/service/github-app-service.ts";
 export * from "./github/service/github-failure.ts";
@@ -405,6 +408,7 @@ export * from "./workers/package-registries.ts";
 export { publicUpstreamJudge } from "./workers/private-upstream.ts";
 export * from "./workers/worker-gateway.ts";
 export * from "./workers/worker-gateway-lease.ts";
+export type { WorkspaceSeal } from "./workers/worker-report-calls.ts";
 export { restorePlanOnWire } from "./workers/restore-plan-wire.ts";
 export type {
   EgressAccess,

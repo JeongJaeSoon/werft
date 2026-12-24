@@ -6,6 +6,7 @@ import {
   type EgressClientAddress,
   egressClientAddressOf,
   emptyPermissionPolicy,
+  guestUse,
   payloadHash,
   type SessionCatalog,
   WORKER_LEASE_LOST_END_REASON,
@@ -103,6 +104,8 @@ beforeEach(async () => {
   owner = testCaller(randomUUID());
   // Every control-host marked what a turn let out since a minute ago.
   await retrySince(sql`clock_timestamp() - interval '1 minute'`);
+  // So the stored setting is what is read.
+  guestUse.open = true;
 });
 
 /** The time the `cut-turn-retry-since` command writes, set to `at`. */
@@ -117,6 +120,7 @@ async function retrySince(at: SQL) {
 }
 
 afterEach(async () => {
+  guestUse.open = false;
   await client.close();
 });
 
@@ -1259,6 +1263,13 @@ describe("whoever the cut-off turn ran for", () => {
       requesterKind: "user",
       requesterId: member.actor?.userId ?? "",
     });
+    // The worker that had the routine's run is first asked to go.
+    const change = await gateway.nextInput(run.principal, run.scope);
+    expect(change).toMatchObject({
+      input: null,
+      stop_background_for: "worker_change",
+    });
+    expect(await statusOf(own)).toBe("queued");
     expect(
       (await gateway.nextInput(run.principal, run.scope)).input?.message,
     ).toContain(`turn ${own}`);

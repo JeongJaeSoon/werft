@@ -54,8 +54,11 @@ export {
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { guestsAlone } from "./guest-work.ts";
 export {
+  guestTurnClosed,
   heldRequesterKind,
+  linkSpeaks,
   personalKeyOwner,
+  storedRequester,
 } from "./linked-slack-accounts.ts";
 export {
   lockTeamsForRule,
@@ -90,6 +93,7 @@ export {
   routineRequesterAuth,
   unkeptRoutineTurnKind,
 } from "./routine-writer.ts";
+export { workspaces } from "./schema.ts";
 export {
   approverCandidatePages,
   behindPrivateChannel,

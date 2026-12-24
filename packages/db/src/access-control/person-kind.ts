@@ -3,7 +3,7 @@ import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import type { PersonKind } from "../schema-shared.ts";
 import { findLiveRole } from "./identity-reader.ts";
-import { heldRequesterKind } from "./linked-slack-accounts.ts";
+import { outsideKindOfUser } from "./linked-slack-accounts.ts";
 
 /**
  * What a user is to the workspace, by what is stored now. `member` only for
@@ -18,10 +18,7 @@ export async function userKindNow(
   if (workspaceId === null || userId === null || !UUID.test(userId)) {
     return "unknown";
   }
-  const held = await heldRequesterKind(db, workspaceId, {
-    kind: "user",
-    id: userId,
-  });
+  const held = await outsideKindOfUser(db, workspaceId, userId);
   if (held === "unconfirmed" || held === "unreadable") return "unknown";
   if (held !== null) return held;
   return (await findLiveRole(db, userId, workspaceId)) === null

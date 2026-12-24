@@ -22,17 +22,23 @@ type JudgedAllow = {
 };
 
 /**
+ * Only `allowed` lets the call run. `refused` is the policy's own no, and
+ * `undecided` a fault: nothing is known of the person's rights then.
+ */
+export type GiverJudgment = "allowed" | "refused" | "undecided";
+
+/**
  * Whether the person who gave an allow may still approve in the session,
  * judged as they stand now on the request they answered: their Slack click's
- * channel no longer stands in for the member check. A subject that cannot be
- * read is a no; a policy that throws is the caller's to judge.
+ * channel no longer stands in for the member check. A policy that throws is
+ * the caller's to judge.
  */
-export async function giverMayApprove(
+export async function judgeGiver(
   authorization: AuthorizationPolicy,
   call: JudgedAllow,
-): Promise<boolean> {
+): Promise<GiverJudgment> {
   const subject = authorizationSubjectSchema.safeParse(call.allow.subject);
-  if (!subject.success) return false;
+  if (!subject.success) return "undecided";
   const { channel_id: _clicked, ...surface } = subject.data.surface;
   const decision = await authorization.authorize({
     subject: { ...subject.data, surface },
@@ -46,27 +52,32 @@ export async function giverMayApprove(
     },
     request_id: call.requestId,
   });
-  return decision.outcome === "allow";
+  if (decision.outcome === "allow") return "allowed";
+  return decision.reason_code === "error" ? "undecided" : "refused";
 }
 
 /**
- * giverMayApprove, with a policy that throws a no: it is told to onError, so
+ * judgeGiver, with a policy that throws undecided: it is told to onError, so
  * a store fault is not mistaken for a person who may no longer approve.
  */
-export async function allowStillStands(
+export async function judgeGiverSafely(
   authorization: AuthorizationPolicy,
   call: JudgedAllow,
   onError?: (error: unknown) => void,
-): Promise<boolean> {
+): Promise<GiverJudgment> {
   try {
-    return await giverMayApprove(authorization, call);
+    return await judgeGiver(authorization, call);
   } catch (error) {
     try {
       onError?.(error);
     } catch {}
-    return false;
+    return "undecided";
   }
 }
+
+const allowStillStands = async (
+  ...judged: Parameters<typeof judgeGiverSafely>
+) => (await judgeGiverSafely(...judged)) === "allowed";
 
 /**
  * Why a call of a tool the engine asks a person for (merge, review, a
