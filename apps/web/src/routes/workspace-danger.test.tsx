@@ -17,6 +17,11 @@ const PAGE = "/settings/workspace";
 const STOP = `POST /v1/workspaces/${WORKSPACE_ID}/emergency-stop`;
 const REENABLE = `POST /v1/workspaces/${WORKSPACE_ID}/reenable`;
 const TRANSFER = `POST /v1/workspaces/${WORKSPACE_ID}/primary-owner`;
+const METHODS = "GET /v1/auth/me/login-methods";
+const REAUTH = "POST /v1/auth/me/reauth/start";
+const CALLBACK = "POST /v1/auth/oidc/callback";
+const PROVIDER = crypto.randomUUID();
+const FLOW_KEY = "ap.primaryOwnerTransfer";
 
 const signedIn = (stopped: boolean, owner = false): AuthMeResponse => {
   const body = me(undefined, "admin");
@@ -174,6 +179,27 @@ describe("프라이머리 오너 넘기기", () => {
     return { secret, send };
   };
 
+  const methodsOf =
+    (...kinds: ("password" | "oidc")[]) =>
+    () =>
+      json(200, {
+        methods: kinds.map((kind) => ({
+          id: crypto.randomUUID(),
+          kind,
+          provider:
+            kind === "oidc"
+              ? { id: PROVIDER, display_name: "Keycloak", enabled: true }
+              : null,
+          issuer: kind === "oidc" ? "https://keycloak.test" : null,
+          email_at_link: null,
+          created_at: "2026-10-01T03:00:00.000Z",
+          last_login_at: null,
+          usable: true,
+        })),
+        linkable: [],
+        can_change: true,
+      });
+
   test("[보안] 프라이머리 오너가 아닌 어드민에게는 넘기는 줄이 없다", async () => {
     renderAt(PAGE, { "GET /v1/auth/me": () => json(200, signedIn(false)) });
     expect(buttons(await zone())).toEqual(["모든 에이전트 긴급 정지"]);
@@ -184,6 +210,7 @@ describe("프라이머리 오너 넘기기", () => {
     const { api } = renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, signedIn(false, owner)),
       "GET /v1/members": members,
+      [METHODS]: methodsOf("oidc", "password"),
       [TRANSFER]: () => {
         owner = false;
         return new Response(null, { status: 204 });
@@ -236,6 +263,7 @@ describe("프라이머리 오너 넘기기", () => {
       renderAt(PAGE, {
         "GET /v1/auth/me": () => json(200, signedIn(false, true)),
         "GET /v1/members": members,
+        [METHODS]: methodsOf("password"),
         [TRANSFER]: answer,
       });
       const opened = await openForm();
@@ -245,4 +273,179 @@ describe("프라이머리 오너 넘기기", () => {
       expect(secret.value).toBe("");
     },
   );
+
+  const ssoRoutes = (over: Parameters<typeof renderAt>[1] = {}) => ({
+    "GET /v1/auth/me": () => json(200, signedIn(false, true)),
+    "GET /v1/members": members,
+    [METHODS]: methodsOf("oidc"),
+    ...over,
+  });
+  /** Picks Bora and types the name; there is no password to give. */
+  const fillSso = async ({
+    user,
+    form,
+  }: Awaited<ReturnType<typeof openForm>>) => {
+    await user.click(await screen.findByRole("option", { name: /Bora/ }));
+    const send = await form.findByRole("button", {
+      name: "다시 로그인하고 넘기기",
+    });
+    await user.type(
+      form.getByRole("textbox", { name: "받는 사람의 이름 입력" }),
+      "Bora",
+    );
+    return send;
+  };
+
+  test("[보안] 비밀번호가 없는 사람은 비밀번호 칸 대신 다시 로그인하러 가고, 아직 아무것도 넘어가지 않는다", async () => {
+    sessionStorage.removeItem(FLOW_KEY);
+    const url = "https://keycloak.test/authorize?state=flow-1";
+    const { api, left } = renderAt(
+      PAGE,
+      ssoRoutes({ [REAUTH]: () => json(200, { authorization_url: url }) }),
+    );
+    const opened = await openForm();
+    const send = await fillSso(opened);
+    expect(
+      opened.form.queryByLabelText("본인 확인: 내 비밀번호") === null,
+    ).toBe(true);
+    opened.form.getByText("본인 확인: 다시 로그인");
+    await opened.user.click(send);
+    await waitFor(() => expect(left).toEqual([url]));
+    // Held while the browser leaves: a second press starts nothing more.
+    await opened.user.click(send);
+    expect(
+      api.calls.filter((c) => c.method === "POST").map((c) => [c.path, c.body]),
+    ).toEqual([
+      [
+        "/v1/auth/me/reauth/start",
+        { action: { kind: "transfer_primary_owner", user_id: bora.user_id } },
+      ],
+    ]);
+    expect(sessionStorage.getItem(FLOW_KEY)).toBe("flow-1");
+  });
+
+  test("다시 로그인을 시작하지 못하면 까닭을 말하고, 비밀번호가 생겼으면 비밀번호 칸을 낸다", async () => {
+    let methods = methodsOf("oidc");
+    renderAt(
+      PAGE,
+      ssoRoutes({
+        [METHODS]: () => methods(),
+        [REAUTH]: () => {
+          methods = methodsOf("oidc", "password");
+          return apiError(409, "REVISION_CONFLICT", "has a password", false, {
+            reason_code: "password_required",
+          });
+        },
+      }),
+    );
+    const opened = await openForm();
+    await opened.user.click(await fillSso(opened));
+    expect((await opened.form.findByRole("alert")).textContent).toBe(
+      "이 계정에는 비밀번호가 있습니다. 비밀번호로 본인을 확인하세요.",
+    );
+    await opened.form.findByLabelText("본인 확인: 내 비밀번호");
+  });
+
+  describe("로그인 서비스에서 돌아온 뒤", () => {
+    const back = (search: string, over: Parameters<typeof renderAt>[1]) => {
+      sessionStorage.setItem(FLOW_KEY, "flow-1");
+      return renderAt(`/auth/callback/${PROVIDER}${search}`, ssoRoutes(over));
+    };
+    const cleared = (history: ReturnType<typeof renderAt>["history"]) =>
+      waitFor(() =>
+        expect(history.location.state).not.toHaveProperty("ownerTransfer"),
+      );
+
+    test("넘어갔으면 받은 사람의 이름을 한 번 말하고, 넘기는 줄이 사라진다", async () => {
+      const { history } = back("?code=c1&state=flow-1", {
+        "GET /v1/auth/me": () =>
+          json(200, {
+            ...signedIn(false, false),
+            workspace_primary_owner: {
+              user_id: bora.user_id,
+              display_name: "Bora",
+            },
+          }),
+        [CALLBACK]: () =>
+          json(200, {
+            outcome: "reauthenticated",
+            action: { kind: "transfer_primary_owner", user_id: bora.user_id },
+          }),
+      });
+      await screen.findByText("Bora 님에게 프라이머리 오너를 넘겼습니다.");
+      expect(history.location.pathname).toBe(PAGE);
+      expect(buttons(await zone())).toEqual(["모든 에이전트 긴급 정지"]);
+      await cleared(history);
+      expect(sessionStorage.getItem(FLOW_KEY)).toBeNull();
+    });
+
+    const refused = (
+      status: number,
+      code: Parameters<typeof apiError>[1],
+      reason_code?: string,
+    ) =>
+      apiError(
+        status,
+        code,
+        "refused",
+        false,
+        reason_code ? { reason_code } : undefined,
+      );
+    test.each([
+      [
+        refused(403, "FORBIDDEN", "login_time_missing"),
+        "로그인 서비스가 방금 다시 로그인했는지",
+        true,
+      ],
+      [
+        refused(403, "FORBIDDEN", "login_time_stale"),
+        "로그인 서비스가 방금 다시 로그인했는지",
+        true,
+      ],
+      [
+        refused(403, "FORBIDDEN", "other_account"),
+        "다른 계정으로 다시 로그인했습니다",
+        false,
+      ],
+      [refused(403, "FORBIDDEN"), "이제 프라이머리 오너가 아닙니다.", false],
+      [
+        refused(409, "REVISION_CONFLICT", "not_eligible"),
+        "고른 사람이 이제 활성 어드민이 아닙니다.",
+        false,
+      ],
+      [
+        refused(401, "UNAUTHORIZED"),
+        "다시 로그인한 것을 확인하지 못했습니다.",
+        false,
+      ],
+      [refused(404, "NOT_FOUND"), "이 공급자는 지금 쓸 수 없습니다.", false],
+    ])(
+      "[보안] 넘기지 못했으면 까닭을 대화 상자로 말하고, 닫으면 초점이 구역에 있다 (%#)",
+      async (answer, text, docs) => {
+        const { history } = back("?code=c1&state=flow-1", {
+          [CALLBACK]: () => answer.clone(),
+        });
+        const said = await dialog();
+        said.getByRole("heading", { name: "넘기지 못했습니다" });
+        said.getByText(text, { exact: false });
+        expect(
+          said.queryByRole("link", { name: /운영자 명령 문서/ }) !== null,
+        ).toBe(docs);
+        const user = await setupUser();
+        await user.click(said.getByRole("button", { name: "닫기" }));
+        await gone();
+        const region = await zone();
+        await waitFor(() =>
+          expect(document.activeElement === region).toBe(true),
+        );
+        await cleared(history);
+      },
+    );
+
+    test("로그인을 그만두고 돌아오면 요청을 보내지 않고 그렇다고 말한다", async () => {
+      const { api } = back("?state=flow-1", {});
+      (await dialog()).getByText("다시 로그인하기를 마치지 않았습니다.");
+      expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+    });
+  });
 });

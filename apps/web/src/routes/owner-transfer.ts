@@ -1,0 +1,49 @@
+import type { ApiError } from "@werft-ai/client";
+import { REAUTH_REASONS } from "@werft-ai/contracts";
+import { reasonKey } from "../components/refusal.ts";
+import { errorKey, type MessageKey } from "../i18n/i18n.tsx";
+
+/**
+ * The `state` of the sign-in this tab left for the provider with to hand the
+ * primary owner role on, so its callback, and no other, ends where it began.
+ */
+export const TRANSFER_FLOW_KEY = "ap.primaryOwnerTransfer";
+
+/** What that sign-in came to, carried by the provider callback. */
+export interface OwnerTransferResult {
+  /** Absent for a role that moved. */
+  readonly refused?: MessageKey;
+}
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    readonly ownerTransfer?: OwnerTransferResult;
+  }
+}
+
+/** The one refusal that signing in once more cannot change. */
+export const UNPROVEN: MessageKey = "workspace.transfer.unproven";
+
+const REASONS: Readonly<Record<string, MessageKey>> = {
+  [REAUTH_REASONS.loginTimeMissing]: UNPROVEN,
+  [REAUTH_REASONS.loginTimeStale]: UNPROVEN,
+  [REAUTH_REASONS.otherAccount]: "workspace.transfer.otherAccount",
+  [REAUTH_REASONS.passwordRequired]: "workspace.transfer.passwordNow",
+  not_eligible: "workspace.transfer.notEligible",
+};
+
+/** Why the role did not move, before leaving for the provider or after. */
+export function transferRefusalKey(error: ApiError): MessageKey {
+  const reason = reasonKey(error, REASONS);
+  if (reason) return reason;
+  switch (error.code) {
+    case "NOT_FOUND":
+      return "loginMethods.error.providerOff";
+    case "FORBIDDEN":
+      return "workspace.transfer.notOwner";
+    case "UNAUTHORIZED":
+      return "workspace.transfer.unconfirmed";
+    default:
+      return errorKey(error.code);
+  }
+}
