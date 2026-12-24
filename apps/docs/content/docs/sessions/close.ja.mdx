@@ -3,13 +3,12 @@ title: "セッションのクローズと復旧判断"
 description: 完了したセッションを close で閉じ、暴走した実行を terminate し、recovery_required 状態を復旧判断で解決します。
 ---
 
-このページでは、SDK・HTTP API 開発者が作業完了後のセッションを `close` で閉じ、緊急時に `terminate` で止め、`outcome_unknown` ターンに復旧判断を下す手順を説明します。
+このページでは、HTTP API 開発者が作業完了後のセッションを `close` で閉じ、緊急時に `terminate` で止め、`outcome_unknown` ターンに復旧判断を下す手順を説明します。
 
-例は[セッション開始](/sessions/start)のセッション（`sessionId`・`SID`）を使用します。セッションを終える 3 つの方法の違いは次のとおりです。
+例は[セッション開始](/sessions/start)のセッション（`SID`）を使用します。セッションを終える 3 つの方法の違いは次のとおりです。
 
 | 項目 | `close` | `terminate` | 復旧判断 `close` |
 | --- | --- | --- | --- |
-| SDK | `sessions.close` | `sessions.terminate` | `sessions.recoveryDecisions.create` |
 | HTTP API | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions` |
 | scope | `sessions:control` | `sessions:control` | `sessions:recover` |
 | 実行中ターン | 完了を待ち checkpoint を保存 | 即時強制終了（`outcome_unknown` あり） | すでに停止済みのセッション対象 |
@@ -19,27 +18,6 @@ description: 完了したセッションを close で閉じ、暴走した実行
 ## close
 
 `close` は実行中ターンの完了と checkpoint の確定を待ってからセッションを `closed` にし、未開始の待機ターンを取り消します（`cancelled_turn_count`）。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { closeResult, waitForReceipt, waitForTurn } from "@werft-ai/sdk";
-
-await waitForTurn(werft, sessionId, created.turn_id);
-const { revision } = await werft.sessions.get(sessionId);
-const accepted = await werft.sessions.close(sessionId, {
-  expected_revision: revision,
-  reason: "work is done",
-});
-const receipt = await waitForReceipt(werft, accepted.receipt_id);
-console.log(receipt.operation, receipt.status, closeResult(receipt));
-```
-
-SDK では `closeResult(receipt)` で型付き結果を、`closeBlocked(session)` でブロック状態を確認できます。
-
-</Tab>
-<Tab>
 
 ```bash
 until [ "$(curl -sS "$API/v1/sessions/$SID/turns/1" -H "Authorization: Bearer $KEY" | jq -r .status)" = completed ]; do
@@ -60,9 +38,6 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 
 リファレンス: [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession)
 
-</Tab>
-</Tabs>
-
 クローズ中の状態は `closing` で、未回答の権限リクエストや質問があると完了を待ちます（回答または `interrupt` で解除、60 秒超過で `attention: CLOSE_BLOCKED`）。`closed` 後のメッセージ・`pause`・`resume`・`close`・`terminate` は `409 SESSION_CLOSED`、終了済みターンへの `interrupt` は `no_op: true` です。`out/` 成果物の一覧とダウンロードは[API ガイド 11 節](/reference/api-guide#11-セッションの出力を一覧してダウンロードする)を参照してください。
 
 ## terminate
@@ -72,35 +47,6 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 - 待機中セッションは `stopped` になりそのまま `resume` できます。
 - 実行中ターンがあると `outcome_unknown` になり、セッションは `status: stopped`・`admission_state: recovery_required` へ移ります（停止要求なしで worker が消えた場合は `failed`/`worker_gone` でセッションは `idle` のまま。未完了の `interrupt` や `close` drain 中の喪失は `status: failed`）。
 - すでに `recovery_required` のセッションを `terminate` すると復旧判断 `close` と同様に即 `closed` で完全終了し、ターンは `outcome_unknown` のまま残ります。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const runaway = await werft.sessions.create({
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  repository_id: "sample-app",
-  message:
-    'GATE-SPEC {"id":"runaway","steps":[],"final":"never","finalDelayMs":300000}',
-});
-const id = runaway.session_id;
-while ((await werft.sessions.turns.get(id, runaway.turn_id)).status !== "running") {
-  await new Promise((resolve) => setTimeout(resolve, 1000));
-}
-const current = await werft.sessions.get(id);
-const terminated = await werft.sessions.terminate(id, {
-  expected_revision: current.revision,
-  reason: "runaway turn",
-});
-console.log(terminated.receipt_status, terminated.external_effects_reverted);
-while ((await werft.sessions.get(id)).admission_state !== "recovery_required") {
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-}
-console.log((await werft.sessions.turns.get(id, runaway.turn_id)).status);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 created=$(curl -sS "$API/v1/sessions" \
@@ -128,9 +74,6 @@ curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{
 
 リファレンス: [`POST /v1/sessions/{id}/terminate`](/reference/http-api/session-control/terminateSession)
 
-</Tab>
-</Tabs>
-
 ## 復旧判断
 
 `outcome_unknown` は成功でも失敗でもありません。外部への影響を確認した人が `sessions:recover` スコープで 5 つの判断から 1 つを送信します。
@@ -142,23 +85,6 @@ curl -sS "$API/v1/sessions/$TID/turns/1" -H "Authorization: Bearer $KEY" | jq '{
 | `start_fresh` | 以前の会話を捨て新しい Claude Code セッションで待機入力を実行 |
 | `retry_restore` | 復元失敗の原因を解消後に同じ checkpoint で再試行 |
 | `close` | セッションを完全終了（元に戻せない） |
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const stopped = await werft.sessions.get(id);
-const decided = await werft.sessions.recoveryDecisions.create(id, {
-  decision: "close",
-  expected_revision: stopped.revision,
-  reason: "nothing to keep",
-});
-const decision = await waitForReceipt(werft, decided.receipt_id);
-console.log(decision.operation, decision.result);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 REV=$(curl -sS "$API/v1/sessions/$TID" -H "Authorization: Bearer $KEY" | jq .revision)
@@ -176,9 +102,6 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 
 リファレンス: [`POST /v1/sessions/{id}/recovery-decisions`](/reference/http-api/recovery/decideSessionRecovery)
 
-</Tab>
-</Tabs>
-
 `abandon` と `confirm_completed` には `target_turn_id` が必須で、他の判断に指定すると `400` になります。`abandon` の receipt で `result.resumable` が `true` なら `resume` で再開できます。
 
 Slack で開始した作業セッションが `recovery_required` で実行停止が確認された後、14 日間動きや判断がないか（作業の基準値に達していても 7 日ではなく 14 日、人が `abandon` を選ぶと 14 日を再計測）、作業化後の PR がマージまたは未マージのまま閉じて開いている PR がなくなると、Werft がシステム `abandon`（`recovery_decision` イベント、actor `{kind: system}`）を記録して `closed` にします（`outcome_unknown` は維持）。残っていた作業スペースは 14 日間保管（`workspace_retained_until`、コンソール **作業スペースは…まで保管します**）された後回収されます。
@@ -187,10 +110,9 @@ Slack で開始した作業セッションが `recovery_required` で実行停�
 
 ## 長時間休止中の作業
 
-Slack の作業セッションや DM から移行した作業は、最終ターンが checkpoint に保存された状態で 14 日間（作業の基準値に達した場合は 7 日間）動きがないと、閉じずに作業スペースのボリュームだけ寝かせます（`task.dormant_since`、コンソール **終了条件**）。セッションとスレッド連携は開いたままで、次の入力で数秒以内に復元します。`resume` だけでは活動とみなされずアイドル後に再び寝かせられ、`recovery_required` の作業は上の復旧ルールに従って閉じます。
+Slack の作業セッションや DM から移行した作業は、最終ターンが checkpoint に保存された状態で 14 日間（作業の基準値に達した場合は 7 日間）動きがないと、閉じずに作業スペースのボリュームだけ寝かせます（`task.dormant_since`、コンソールの **詳細** タブの **終了条件**）。セッションとスレッド連携は開いたままで、次の入力で数秒以内に復元します。`resume` だけでは活動とみなされずアイドル後に再び寝かせられ、`recovery_required` の作業は上の復旧ルールに従って閉じます。
 
 ## 次のステップ
 
 - [レシート（receipt）](/approvals/request#receipts): 制御コマンドの結果確認
 - [セッション開始](/sessions/start): リポジトリあり・なしでの新規セッション作成
-- [`close-drain.ts` サンプル](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-close/src/close-drain.ts): `CLOSE_BLOCKED` の解消から close 確定までの SDK フロー

@@ -3,7 +3,7 @@ title: "Push Requests and Receipts"
 description: "Request a GitHub push from a session's checkpoint and track asynchronous command outcomes with receipts."
 ---
 
-This guide shows SDK and HTTP API developers how to push a session's checkpoint commits to `agent/<session-id>` and track push and control command outcomes to completion with receipts.
+This guide shows HTTP API developers how to push a session's checkpoint commits to `agent/<session-id>` and track push and control command outcomes to completion with receipts.
 
 Sessions never push directly to a repository. Work is saved as commits in checkpoints, and a push request (`sessions:write` scope) asks the platform to push that checkpoint to the remote repository. There is no human approval step: if the agent's [push policy](/integrations/github) permits the repository, the request becomes `approved` immediately and the platform pushes it. Otherwise, creation fails with `403 FORBIDDEN` (`repository_not_allowed`) and records a refusal receipt.
 
@@ -16,29 +16,9 @@ Sessions never push directly to a repository. Work is saved as commits in checkp
 
 ## 1. Create a push request
 
-The platform pins the latest checkpoint commit and the `agent/<session-id>` target branch automatically. By default it pushes the session's starting repository; for a repository attached to a session started without one, pass `repository_id` in the HTTP API JSON body (SDK `pushRequests.create` does not take `repository_id` yet). Each request pushes one repository.
+The platform pins the latest checkpoint commit and the `agent/<session-id>` target branch automatically. By default it pushes the session's starting repository; for a repository attached to a session started without one, pass `repository_id` in the HTTP API JSON body. Each request pushes one repository.
 
-The examples below assume a session (`sessionId` or `SID`) with a committed checkpoint and the `werft` client from [Quickstart](/getting-started/quickstart#create-a-client) (or `API` and `KEY` shell variables).
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForPushRequest } from "@werft-ai/sdk";
-
-const push = await werft.sessions.pushRequests.create(sessionId);
-const done = await waitForPushRequest(werft, sessionId, push.id, {
-  signal: AbortSignal.timeout(5 * 60_000),
-});
-console.log({
-  state: done.state,
-  repository_id: done.repository_id,
-  target_branch: done.target_branch,
-});
-```
-
-</Tab>
-<Tab>
+The examples below assume a session (`SID`) with a committed checkpoint and the `API` and `KEY` shell variables from [Your first session with the API](/getting-started/quickstart).
 
 ```bash
 push=$(curl -sS "$API/v1/sessions/$SID/push-requests" \
@@ -52,10 +32,7 @@ PUSH_ID=$(echo "$push" | jq -r .id)
 
 Reference: [`POST /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/createPushRequest)
 
-</Tab>
-</Tabs>
-
-The response is `201`. List requests with `pushRequests.list` (`GET /v1/sessions/{id}/push-requests`) and read one with `pushRequests.get` (`GET /v1/sessions/{id}/push-requests/{push_request_id}`).
+The response is `201`. List requests with `GET /v1/sessions/{id}/push-requests` and read one with `GET /v1/sessions/{id}/push-requests/{push_request_id}`.
 
 | Error response | Meaning |
 | --- | --- |
@@ -76,30 +53,6 @@ Messages, session controls (`interrupt`, `pause`, `resume`, `close`, `terminate`
 
 Message receipts (`create_session`, `append_message`) report `succeeded` even when a turn pauses for human input; check the turn status for work completion. Policy-approved pushes record a `resolve_push` receipt with `actor: null`, and refused requests expose their receipt ID in `error.details.receipt_id`. Receipts never contain secrets, and receipts outside your scope return `404`.
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForReceipt } from "@werft-ai/sdk";
-
-const pr = await werft.sessions.pushRequests.get(sessionId, push.id);
-for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
-  if (!id) continue;
-  const receipt = await werft.receipts.get(id);
-  const result = receipt.result as { action?: string | null } | null;
-  console.log(receipt.operation, receipt.status, result?.action);
-}
-
-// For asynchronous control commands (e.g. pause or close), wait until settled:
-const settled = await waitForReceipt(werft, receiptId, {
-  signal: AbortSignal.timeout(5 * 60_000),
-});
-console.log(settled.operation, settled.status, settled.result);
-```
-
-</Tab>
-<Tab>
-
 ```bash
 pr=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" -H "Authorization: Bearer $KEY")
 for id in $(echo "$pr" | jq -r '.request_receipt_id, .resolution_receipt_id // empty'); do
@@ -116,9 +69,6 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 ```
 
 Reference: [`GET /v1/receipts/{id}`](/reference/http-api/limits-and-receipts/getReceipt)
-
-</Tab>
-</Tabs>
 
 ## Next steps
 

@@ -1,4 +1,6 @@
+import { egressDenialMethodSchema } from "@werft-ai/contracts";
 import type {
+  ApiConnectionRequestStore,
   DeletionRecords,
   SecretKey,
   SessionReader,
@@ -23,6 +25,7 @@ import {
   conversationIsDm,
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
+import { withTurnWords } from "./conversations/turn-words.ts";
 import { createPostgresApiConnectionRequestStore } from "./extensions/api-connections/requests.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
 import { createPostgresGitHubGateStore as createGitHubGateStoreWith } from "./github/github-settings.ts";
@@ -50,6 +53,7 @@ import { createPostgresConsoleChanges as createConsoleChangesWith } from "./sess
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
 import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./sessions/departed-turns.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
+import { keepEgressDenial } from "./sessions/egress-denials.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
@@ -198,6 +202,10 @@ export {
   deletionRecordNotWritten,
   storePendingRecords,
 } from "./deletion-records.ts";
+export {
+  type EgressRequestEnd,
+  endEgressRequests,
+} from "./extensions/api-connections/requests.ts";
 export * from "./extensions/api-connections/store.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
@@ -491,13 +499,23 @@ export const createPostgresSessionReader = (
       const { items } = page;
       return {
         ...page,
-        items: await withStartingRoutines(db, ownerId, items, sources),
+        items: await withStartingRoutines(
+          db,
+          ownerId,
+          await withTurnWords(db, sessionId, items),
+          sources,
+        ),
       };
     },
     async getTurn(ownerId, sessionId, turnId) {
       const turn = await reader.getTurn(ownerId, sessionId, turnId);
       if (!turn) return turn;
-      const [asked] = await withStartingRoutines(db, ownerId, [turn], sources);
+      const [asked] = await withStartingRoutines(
+        db,
+        ownerId,
+        await withTurnWords(db, sessionId, [turn]),
+        sources,
+      );
       return asked ?? turn;
     },
     async getSession(ownerId, sessionId, viewer) {
@@ -607,11 +625,23 @@ export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
 export const createPostgresApiConnectionRequests = (
   db: Database,
   secretKey: () => SecretKey,
-) =>
-  createPostgresApiConnectionRequestStore(db, {
+): ApiConnectionRequestStore => ({
+  ...createPostgresApiConnectionRequestStore(db, {
     secretKey,
     participation: slackSessionPlaceParticipation,
-  });
+  }),
+  // A refusal goes on the sessions' own list, which only they write.
+  async refused({ sessionId, attemptId, turnId }, { method, ...refusal }) {
+    await keepEgressDenial(db, {
+      sessionId,
+      attemptId,
+      turnId,
+      ...refusal,
+      // A method a row cannot hold is left out rather than the refusal.
+      method: egressDenialMethodSchema.safeParse(method).data,
+    });
+  },
+});
 
 /** The agents' memory, judging who reads a turn's answers by its Slack channels. */
 export const createPostgresMemoryStore = (

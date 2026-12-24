@@ -56,11 +56,18 @@ export type ResponseRewriter = {
   close(): Uint8Array;
   /** The final head has gone through; the rest is body. */
   readonly done: boolean;
+  /** The final head's status; null until it has gone through. */
+  readonly status: number | null;
   /**
    * The whole answer has gone through. Stays false for a body delimited by
    * the upstream closing, which only that close ends.
    */
   readonly complete: boolean;
+  /**
+   * The head said where the body ends and not all of it has come. False for
+   * a body delimited by the upstream closing.
+   */
+  readonly cutShort: boolean;
   /** Something has been handed to the client (a head, interim or final). */
   readonly started: boolean;
   /**
@@ -102,6 +109,7 @@ export function createResponseRewriter(
   /** Head bytes already handed on: the interim heads before this one. */
   let consumed = 0;
   let done = false;
+  let answered: number | null = null;
   let started = false;
   let closes = true;
   let upstreamKeeps = false;
@@ -189,6 +197,7 @@ export function createResponseRewriter(
       out.push(kept, closes ? CLOSE : CRLF, rest);
       buffer = NOTHING;
       done = true;
+      answered = status;
       return handOver(out);
     }
   };
@@ -202,8 +211,14 @@ export function createResponseRewriter(
     get complete() {
       return body?.complete ?? false;
     },
+    get cutShort() {
+      return body !== null && !body.complete;
+    },
     get done() {
       return done;
+    },
+    get status() {
+      return answered;
     },
     get started() {
       return started;

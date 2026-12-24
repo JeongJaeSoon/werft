@@ -8,6 +8,7 @@ import { authEn } from "../../apps/web/src/i18n/auth.ts";
 import { commonEn } from "../../apps/web/src/i18n/common.ts";
 import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
 import { membersEn } from "../../apps/web/src/i18n/members.ts";
+import { shellEn } from "../../apps/web/src/i18n/shell.ts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "../../packages/react/src/components/feedback/error-guidance.ts";
 import axeBaseline from "./axe-baseline.json" with { type: "json" };
 import {
@@ -23,8 +24,9 @@ import {
  * a real browser: the later of two tabs is told someone changed it first, a
  * 401 sends the reader to sign in, a 500 and a dropped connection say so and
  * a retry recovers, a confirm pressed twice sends one request, and an invite's
- * token stays out of every request address. Messages are the i18n tables' own
- * entries, in English.
+ * token stays out of every request address. Also what only a laid-out page
+ * shows: a long conversation and a long description stay in their boxes.
+ * Messages are the i18n tables' own entries, in English.
  */
 
 const GUIDANCE = ERROR_GUIDANCE_BY_LOCALE.en;
@@ -41,15 +43,17 @@ afterAll(async () => {
 /** A test whose pages are closed, their traces kept, however it ends. */
 function scene(
   name: string,
-  body: (open: () => Promise<Page>) => Promise<void>,
+  body: (
+    open: (view?: { readonly width: number }) => Promise<Page>,
+  ) => Promise<void>,
 ) {
   test(
     name,
     async () => {
       const pages: Page[] = [];
       try {
-        await body(async () => {
-          const page = await openPage(site);
+        await body(async (view) => {
+          const page = await openPage(site, view);
           pages.push(page);
           return page;
         });
@@ -182,6 +186,116 @@ scene("a confirm pressed twice sends one request", async (open) => {
   await confirm.dblclick();
   await page.getByText(madeAdmin).waitFor();
   expect(sent).toHaveLength(1);
+});
+
+type Agents = { items: { id: string; name: string; description: string }[] };
+const agentList = (
+  fixtures.responses["/v1/agents?include=summary&limit=100"] as { json: Agents }
+).json;
+const [reviewer] = agentList.items;
+if (!reviewer) throw new Error("the fixtures lost their agents");
+const fulfil = (route: Route, body: unknown) =>
+  route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(body),
+  });
+
+const TOPIC = "00000000-0000-4000-8000-00d000000001";
+/** A conversation several windows long. */
+const LONG_DM = {
+  messages: Array.from({ length: 20 }, (_, at) => {
+    const minute = String(at).padStart(2, "0");
+    const id = `00000000-0000-4000-8000-00d1000000${minute}`;
+    return {
+      id,
+      source: "web",
+      sent_at: `2026-12-15T01:${minute}:00.000Z`,
+      body: `Question ${at + 1}`,
+      body_state: null,
+      slack: null,
+      mirror: "not_target",
+      not_started: null,
+      turns: [
+        {
+          id: `00000000-0000-4000-8000-00d2000000${minute}`,
+          attempt: 1,
+          state: "ended",
+          waiting: null,
+          started_at: `2026-12-15T01:${minute}:01.000Z`,
+          ended_at: `2026-12-15T01:${minute}:09.000Z`,
+          decision: "reply",
+          end_reason: "decided",
+          // The link carries hidden words ("opens in a new tab"): placed
+          // absolutely, they are what stretched the page.
+          answer: `Answer ${at + 1}\n\n${"A line of the answer. ".repeat(20)}[Source](https://example.com/)`,
+        },
+      ],
+      topic_id: TOPIC,
+      session_ids: [],
+    };
+  }),
+  next_cursor: null,
+  open: false,
+  dm_enabled: true,
+};
+
+for (const width of [1440, 390]) {
+  scene(
+    `a long one-to-one conversation scrolls in its own box at ${width}`,
+    async (open) => {
+      const page = await open({ width });
+      await page.route(`**/v1/agents/${reviewer.id}/dm/messages?*`, (route) =>
+        fulfil(route, LONG_DM),
+      );
+      await page.goto(`${site.url}/dm/${reviewer.id}`);
+      await page.getByText("Answer 20", { exact: true }).waitFor();
+      const size = await page.evaluate(() => {
+        const page = document.documentElement;
+        const box = document.querySelector(
+          "[data-slot=dm-conversation] > section",
+        );
+        return {
+          pastWindow: page.scrollHeight - page.clientHeight,
+          boxScrolls: box !== null && box.scrollHeight > box.clientHeight,
+        };
+      });
+      expect(size).toEqual({ pastWindow: 0, boxScrolls: true });
+    },
+  );
+}
+
+scene("a phone's new conversation keeps each agent's state", async (open) => {
+  const page = await open({ width: 390 });
+  await page.route("**/v1/agents?*", (route) =>
+    fulfil(route, {
+      ...agentList,
+      items: agentList.items.map((agent) => ({
+        ...agent,
+        description: "A description longer than the row. ".repeat(6).trim(),
+      })),
+    }),
+  );
+  await page.goto(`${site.url}/my-sessions`);
+  await page
+    .getByRole("button", { name: shellEn["shell.newChat"] })
+    .filter({ visible: true })
+    .first()
+    .click();
+  const row = page.getByRole("dialog").locator("[data-agent]").first();
+  await row.waitFor();
+  const past = await row.evaluate((element) => {
+    const list = element.closest("[role=radiogroup]");
+    const dot = element.querySelector("label > :last-child");
+    if (!list || !dot) return null;
+    const edge = list.getBoundingClientRect().left + list.clientWidth;
+    const shown = dot.getBoundingClientRect();
+    return {
+      sideways: list.scrollWidth > list.clientWidth,
+      dotInside: shown.width > 0 && shown.right <= edge,
+    };
+  });
+  expect(past).toEqual({ sideways: false, dotInside: true });
 });
 
 const PROVIDER = {

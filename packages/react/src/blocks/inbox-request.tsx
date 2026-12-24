@@ -23,6 +23,7 @@ import { useAnswer, useSessionEvents, useSessionTurns } from "../sessions.ts";
 import { type SessionActionProps, useRefusal } from "./session-actions.tsx";
 import { chatItems } from "./session-chat.tsx";
 import { useBlockText } from "./text.ts";
+import { instructionOf } from "./turn-words.tsx";
 
 /** The design's small buttons: 10px sides and a 1px edge, the filled one's in its own colour. */
 const MAIN_ACTION = "border border-primary px-2.5";
@@ -372,7 +373,7 @@ export function InboxContext({
                 id: item.id,
                 at: item.at,
                 who: item.turn.created_by?.display_name || speakers.you,
-                text: item.turn.message,
+                text: instructionOf(item.turn),
               },
             ];
       }

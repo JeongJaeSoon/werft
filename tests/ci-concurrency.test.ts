@@ -132,7 +132,6 @@ describe("release concurrency groups", () => {
       expect.arrayContaining([
         "images.yml",
         "pages.yml",
-        "sdk-release.yml",
         "ui-release.yml",
         "worker-compat.yml",
       ]),
