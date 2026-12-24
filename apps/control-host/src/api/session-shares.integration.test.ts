@@ -87,7 +87,7 @@ const KEEPALIVE_MS = 30_000;
 
 const catalog: SessionCatalog = litellmCatalog();
 
-// Design 4.6 on every session surface: outside the share a session does not
+// On every session surface, a session outside the share does not
 // exist, owner and admin included.
 integration("session share scopes over HTTP on PostgreSQL", () => {
   let database: TempDatabase;

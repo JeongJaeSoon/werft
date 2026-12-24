@@ -414,13 +414,13 @@ describe("the read tools' store on PostgreSQL", () => {
           decision: decision.tool,
           reason: decision.reason,
           answer: decision.tool === "reply" ? decision.body : null,
-          // The server's value, whoever the reply's body names (G4).
+          // The server's value, whoever the reply's body names.
           requesterKind: "user",
           requesterId: userId,
           limit: null,
         });
       }
-      // a1: no post, no task, nothing put into a session.
+      // No post, no task, nothing put into a session.
       expect(await effects()).toEqual(before);
     });
 

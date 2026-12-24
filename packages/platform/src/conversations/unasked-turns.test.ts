@@ -131,7 +131,7 @@ function storeOf(writes: M1BatchWrite[] = []) {
   return { store, ids };
 }
 
-describe("a batch that spoke (v1-b/U1)", () => {
+describe("a batch that spoke", () => {
   test("answers the post it named, in that post's thread, the rest it judged as reference", async () => {
     const batch = batchOf("1.1", "1.2", "1.3");
     const named = batch.inputs[1];
@@ -266,7 +266,7 @@ describe("a batch that spoke (v1-b/U1)", () => {
   });
 });
 
-describe("a reply that spoke (v1-b/U1)", () => {
+describe("a reply that spoke", () => {
   function claimOf(
     grade: "m1_engaged" | "m1" | "m1_to_task",
     topic = true,
@@ -559,7 +559,7 @@ describe("createUnsolicitedTurnSpeaker", () => {
   });
 });
 
-describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
+describe("endMentionTurns with an unasked turn", () => {
   function endingsOf(
     due: MentionTurnDue[],
     state: "decided" | "no_decision",

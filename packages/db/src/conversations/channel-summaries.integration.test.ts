@@ -35,7 +35,7 @@ import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-test("a summary line takes no speaker or place from its writer (G8)", () => {
+test("a summary line takes no speaker or place from its writer", () => {
   const line: NewChannelSummaryLine = {
     text: "x",
     sources: [
@@ -655,7 +655,7 @@ integration("channel summaries (0325)", () => {
     expect(rows).toHaveLength(1);
   });
 
-  describe("a1/J8 writes", () => {
+  describe("summary lines after edits and deletions", () => {
     const editMark = (channelId: string, ts: string, editedAt: Date) => ({
       workspaceId,
       teamId,

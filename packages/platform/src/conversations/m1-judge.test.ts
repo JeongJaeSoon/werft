@@ -181,7 +181,7 @@ describe("parseM1Answer", () => {
   });
 });
 
-describe("the summary line in the answer (a1/J8)", () => {
+describe("the summary line in the answer", () => {
   test("is an optional line or null; who said it is not the model's", () => {
     expect(
       parseM1Answer(

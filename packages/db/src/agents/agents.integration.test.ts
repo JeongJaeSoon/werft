@@ -2553,7 +2553,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         agentsService.getAgent(serviceKey(workspaceId), created.agent.id),
       ),
     ).toBe("FORBIDDEN");
-    // Any member creates an agent (D3); no key does.
+    // Any member can create an agent. API keys cannot.
     expect(
       await codeOf(
         agentsService.createAgent(serviceKey(workspaceId), {
