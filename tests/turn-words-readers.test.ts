@@ -69,6 +69,10 @@ const READERS: Record<string, GoesTo> = {
   // Reads the follow-up's whole row for who asked for it, and not its note.
   "packages/db/src/conversations/turn-asker.ts#turnClosedToAsker": "nobody",
   "packages/db/src/conversations/turn-channel-reads.ts#withhold": "nobody",
+  // What a task's own first message says, to those who may view its session,
+  // and what its start may tell its thread.
+  "packages/db/src/conversations/turn-words.ts#offeredByTurn": "work",
+  "packages/db/src/conversations/turn-words.ts#startedProposals": "the console",
   // Reads the turn's whole row for who asked it, and none of its words.
   "packages/db/src/memory/memory-store.ts#conversationAccess": "nobody",
   // A routine's card shows the whole draft it starts from.

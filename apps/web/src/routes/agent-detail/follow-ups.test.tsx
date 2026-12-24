@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { environmentManager } from "@tanstack/react-query";
-import type { components } from "@werft-ai/client";
 import type { MemberView } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import type { Wait, Watch } from "../../components/watched-wait.tsx";
@@ -12,23 +11,27 @@ import {
   memberPage,
   USER_ID,
 } from "../../test-support/fake-api.ts";
+import {
+  waitEvent as event,
+  followUp,
+  PULL_URL,
+  watchPage as page,
+  SET_AT,
+  WATCHED_SESSION_ID,
+  wait,
+} from "../../test-support/fake-watches.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
-type FollowUp = components["schemas"]["ListFollowUpsResponse"]["items"][number];
-type WaitEvent = Wait["events"][number];
+type FollowUp = Extract<Watch, { type: "follow_up" }>["follow_up"];
 
 const TAB = `/agents/${AGENT_ID}?tab=conversations`;
 const LIST = "/v1/watches";
 const cancelFollowUp = (id: string) =>
   `/v1/agents/${AGENT_ID}/follow-ups/${id}/cancel`;
 const cancelWait = (id: string) => `/v1/waits/${id}/cancel`;
-const THREAD_URL = "https://example.slack.com/archives/C01/p1700000000000100";
-const PULL_URL = "https://github.com/hanbit/payments/pull/491";
-const SET_AT = "2026-12-14T03:00:00.000Z";
 const OTHER_ID = crypto.randomUUID();
-const SESSION_ID = crypto.randomUUID();
 
 const owner: MemberView = {
   user_id: USER_ID,
@@ -46,90 +49,7 @@ const kim: MemberView = {
   role: "member",
 };
 
-const thread = {
-  team_id: "T01",
-  channel_id: "C01",
-  thread_ts: "1700000000.000100",
-  url: THREAD_URL,
-};
-
-function followUp(over: Partial<FollowUp> = {}): Watch {
-  return {
-    type: "follow_up",
-    agent_id: AGENT_ID,
-    session_id: null,
-    follow_up: {
-      id: crypto.randomUUID(),
-      state: "pending",
-      end_reason: null,
-      due_at: "2026-12-17T00:00:00.000Z",
-      created_at: SET_AT,
-      ended_at: null,
-      held_at: null,
-      asked_by: { kind: "user", user_id: USER_ID },
-      ended_by_user_id: null,
-      armed_turn_id: crypto.randomUUID(),
-      woken_turn_id: null,
-      slack_thread: thread,
-      note: "PR 리뷰가 달렸는지 본다",
-      ...over,
-    },
-  };
-}
-
-function wait(over: Partial<Wait> = {}): Watch & { type: "wait" } {
-  return {
-    type: "wait",
-    wait: {
-      id: crypto.randomUUID(),
-      agent_id: AGENT_ID,
-      session_id: SESSION_ID,
-      state: "waiting",
-      held_reason: null,
-      connection_refused: false,
-      end_reason: null,
-      target: {
-        kind: "pr_checks",
-        repository: "hanbit/payments",
-        pull_request_number: 491,
-        branch: null,
-        url: PULL_URL,
-      },
-      asked_by: { kind: "user", user_id: USER_ID },
-      created_at: SET_AT,
-      expires_at: "2026-12-21T03:00:00.000Z",
-      held_at: null,
-      ended_at: null,
-      slack_thread: thread,
-      note: "실패하면 고쳐서 다시 올리기",
-      events: [],
-      ...over,
-    },
-  };
-}
-
-const event = (over: Partial<WaitEvent>): WaitEvent => ({
-  id: crypto.randomUUID(),
-  kind: "pr_checks",
-  received_at: "2026-12-14T04:00:00.000Z",
-  state: "received",
-  drop_reason: null,
-  turn_id: null,
-  checks: null,
-  review: null,
-  merged: null,
-  push_failure: null,
-  ...over,
-});
 const FAILED = { failed_count: 1, failed: ["integration"] };
-
-const page = (items: Watch[], open = items.length, ended = 0) =>
-  json(200, {
-    items,
-    next_cursor: null,
-    open_count: open,
-    ended_count: ended,
-  });
 
 /** The console as an admin of the agent, with these lines in the list. */
 const adminRoutes = (list: (request: Request) => Response) => ({
@@ -586,7 +506,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
       within(details)
         .getByRole("link", { name: "대화 보기" })
         .getAttribute("href"),
-    ).toBe(`/sessions/${SESSION_ID}`);
+    ).toBe(`/sessions/${WATCHED_SESSION_ID}`);
   });
 
   test("a value a later server adds still lists, as unknown", async () => {
