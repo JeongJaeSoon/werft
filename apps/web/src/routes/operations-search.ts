@@ -33,6 +33,10 @@ export function operationsSearch(
   };
 }
 
+/** The last 24 hours, which only the cost and tool tabs read. */
+const lastDay = (search: Record<string, unknown>) =>
+  Number(search.days) === 1 ? { days: 1 as const } : {};
+
 export interface OperationsUsageSearch extends OperationsSearch {
   readonly team_id?: string | undefined;
   readonly agent_id?: string | undefined;
@@ -49,8 +53,7 @@ export function operationsUsageSearch(
   const by = USAGE_SPLITS.find((split) => split === search.by);
   return {
     ...operationsSearch(search),
-    // Only this tab reads the last 24 hours.
-    ...(Number(search.days) === 1 ? { days: 1 as const } : {}),
+    ...lastDay(search),
     ...(teamId ? { team_id: teamId } : {}),
     ...(agentId ? { agent_id: agentId } : {}),
     ...(by ? { by } : {}),
@@ -62,6 +65,7 @@ export function operationsToolsSearch(
 ): OperationsToolsSearch {
   return {
     ...operationsSearch(search),
+    ...lastDay(search),
     ...(typeof search.agent_id === "string" && UUID.test(search.agent_id)
       ? { agent_id: search.agent_id }
       : {}),
