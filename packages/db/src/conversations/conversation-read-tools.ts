@@ -428,6 +428,14 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
+    async readTooMuch(turnId) {
+      const [row] = rowsOf<{ sources: unknown }>(
+        await db.execute(sql`
+          SELECT sources FROM conversation_turns WHERE id = ${turnId}::uuid`),
+      );
+      return sourceSetOf(row?.sources).overflow;
+    },
+
     async markInternalRead(turnId) {
       const marked = rowsOf(
         await db.execute(sql`

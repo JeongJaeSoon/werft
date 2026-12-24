@@ -27,7 +27,11 @@ import type {
 } from "../surface/ports/session-link-store.ts";
 import type { ChannelReadStanding } from "./channel-read-gate.ts";
 import type { StartableTaskProposal } from "./ports/task-proposal-store.ts";
-import { SOURCE_SET_LIMIT, type StoredSourceSet } from "./source-sets.ts";
+import {
+  SESSION_READ_TOO_MUCH,
+  SOURCE_SET_LIMIT,
+  type StoredSourceSet,
+} from "./source-sets.ts";
 import {
   CARD_DONE_WHEN,
   PROPOSAL_READS_LABEL,
@@ -1616,7 +1620,18 @@ describe("a press of a look-around proposal's card", () => {
         readBefore: { sources: read, standings: answers ? [writer] : [] },
         origin: { intake: { sources: null, standings: [] } },
       });
+      expect(opened[0]?.opening.message).not.toContain(SESSION_READ_TOO_MUCH);
     }
+  });
+
+  test("its task is told why its tools are off when its run read more than a source set holds", async () => {
+    card("alone");
+    if (proposal.lookAround) {
+      proposal.lookAround.read = { direct: [], inherited: [], overflow: true };
+    }
+    expect(await run(press({ threadTs: CARD }))).toBe("started");
+    const { message, task } = opened[0]?.opening ?? {};
+    expect(message).toBe(`${task?.requestText}\n\n${SESSION_READ_TOO_MUCH}`);
   });
 
   test("[보안] one whose run watched other channels is a member's alone to start, its task closed to guests; a guest, one from outside or one not known is told so and it stays open", async () => {

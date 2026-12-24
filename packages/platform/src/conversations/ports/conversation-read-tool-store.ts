@@ -220,6 +220,8 @@ export interface ConversationReadToolStore {
     keys: readonly SourceKey[],
     written: readonly WrittenPost[],
   ): Promise<boolean>;
+  /** Whether the turn's sources overflowed. */
+  readTooMuch(turnId: ConversationTurnId): Promise<boolean>;
   /**
    * Keeps that a tool read what only an internal channel's turn is given,
    * before it is handed on; false when the turn is no longer running.

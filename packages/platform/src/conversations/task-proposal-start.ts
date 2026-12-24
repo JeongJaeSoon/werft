@@ -52,6 +52,7 @@ import type {
 } from "./ports/task-proposal-store.ts";
 import {
   isStoredSourceSet,
+  SESSION_READ_TOO_MUCH,
   type StoredSourceSet,
   sourceSetOf,
   storedSourceSet,
@@ -718,8 +719,10 @@ export async function startTaskProposal(
     }
   }
   if (sessionId === null) {
+    const told = `${message}\n\n${SESSION_READ_TOO_MUCH}`;
     const opening: ThreadOpening = {
-      message,
+      message:
+        lookAround?.read?.overflow && fitsSessionMessage(told) ? told : message,
       titleFrom: proposal.offered,
       ...(proposal.draft.repository === null
         ? {}

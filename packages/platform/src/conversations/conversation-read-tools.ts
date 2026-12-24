@@ -60,6 +60,7 @@ import {
   placeSource,
   type SourceKey,
   type SourcePlace,
+  TURN_READ_TOO_MUCH,
 } from "./source-sets.ts";
 import type { WrittenPost } from "./text-authors.ts";
 import { WEB_INPUT_TURN_DECISIONS } from "./web-inputs.ts";
@@ -103,6 +104,10 @@ export const READ_TOOL_DATA_NOTE =
 const utf8 = new TextEncoder();
 const bytesOf = (text: string) => utf8.encode(text).length;
 
+/** What is left of the cap once `TURN_READ_TOO_MUCH` may follow. */
+const FITTED_MAX_BYTES =
+  CONVERSATION_READ_TOOL_RESULT_MAX_BYTES - bytesOf(`\n${TURN_READ_TOO_MUCH}`);
+
 /**
  * The result as JSON, with as many of `items` as fit the cap; `drop` picks
  * which one goes next, and how many went is said.
@@ -122,7 +127,7 @@ export function fittedReadResult<T>(
       [key]: kept,
       ...(omitted === 0 ? {} : { omitted }),
     });
-    if (bytesOf(text) <= CONVERSATION_READ_TOOL_RESULT_MAX_BYTES) return text;
+    if (bytesOf(text) <= FITTED_MAX_BYTES) return text;
     if (kept.length === 0) {
       throw new Error("A read tool result does not fit even with nothing read");
     }
@@ -272,6 +277,16 @@ export function createConversationReadTools(deps: {
     if (!(await deps.store.addDirectSources(turn.turnId, keys, written))) {
       throw new ReadAfterTurnEnded();
     }
+  }
+
+  async function withTooMuchSaid(
+    turn: ConversationToolTurn,
+    answered: ConversationReadToolOutcome,
+  ): Promise<ConversationReadToolOutcome> {
+    return answered.outcome === "read" &&
+      (await deps.store.readTooMuch(turn.turnId))
+      ? { ...answered, text: `${answered.text}\n${TURN_READ_TOO_MUCH}` }
+      : answered;
   }
 
   async function internalRead(turn: ConversationToolTurn): Promise<void> {
@@ -824,7 +839,7 @@ export function createConversationReadTools(deps: {
       if (read.tool === "read_channel" || read.tool === "search_channels") {
         return deps.channels === undefined
           ? { outcome: "refused", reason: "tool_not_allowed" }
-          : deps.channels.call(turn, read);
+          : withTooMuchSaid(turn, await deps.channels.call(turn, read));
       }
       // A repository read is judged on its own: whose turn it is, where it
       // is, and what the agent may read. A person's turn is given none.
@@ -840,15 +855,18 @@ export function createConversationReadTools(deps: {
       try {
         switch (read.tool) {
           case "read_thread":
-            return await readThread(turn);
+            return await withTooMuchSaid(turn, await readThread(turn));
           case "read_channel_summary":
-            return await readSummary(turn);
+            return await withTooMuchSaid(turn, await readSummary(turn));
           case "read_turns":
-            return await readTurns(turn);
+            return await withTooMuchSaid(turn, await readTurns(turn));
           case "list_open_tasks":
-            return await listTasks(turn, member);
+            return await withTooMuchSaid(turn, await listTasks(turn, member));
           case "read_task_progress":
-            return await readTaskProgress(turn, member);
+            return await withTooMuchSaid(
+              turn,
+              await readTaskProgress(turn, member),
+            );
         }
       } catch (error) {
         // The turn's decision was written while this read: what it read is

@@ -36,6 +36,7 @@ import {
   placeSource,
   type SourceKey,
   type SourcePlace,
+  TURN_READ_TOO_MUCH,
 } from "./source-sets.ts";
 
 const thread: SourcePlace = { teamId: "T1", channelId: "C1", ts: "100.0" };
@@ -98,6 +99,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     // Fewer than asked when a page's bytes cut it short.
     pageSize: Number.POSITIVE_INFINITY,
     running: true,
+    tooMuch: false,
     marks: true as boolean | Error,
     recorded: { outcome: "recorded", state: "decided" } as Awaited<
       ReturnType<ConversationReadToolStore["recordDecision"]>
@@ -148,6 +150,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       seen.added.push([...keys]);
       seen.written.push(written);
       return state.running;
+    },
+    async readTooMuch() {
+      return state.tooMuch;
     },
     async markInternalRead(turnId) {
       seen.marked.push(turnId);
@@ -852,6 +857,31 @@ describe("createConversationReadTools", () => {
       await expect(s.call(tool)).rejects.toThrow("database down");
     },
   );
+
+  test("a read that took the turn past what a source set holds says so and what the agent can tell, within the cap", async () => {
+    const s = setup();
+    s.state.thread = {
+      outcome: "read",
+      messages: Array.from({ length: 200 }, (_, i) => ({
+        ts: `${100 + i}.0`,
+        author: { kind: "person" as const, slackUserId: "U1" },
+        text: "x".repeat(100),
+      })),
+      withheld: 0,
+    };
+    const before = await s.call("read_thread");
+    s.state.tooMuch = true;
+    const after = await s.call("read_thread");
+    if (before.outcome !== "read") throw new Error("not read");
+    expect(after).toEqual({
+      outcome: "read",
+      text: `${before.text}\n${TURN_READ_TOO_MUCH}`,
+    });
+    expect(JSON.parse(before.text).omitted).toBeGreaterThan(0);
+    expect(
+      new TextEncoder().encode(`${before.text}\n${TURN_READ_TOO_MUCH}`).length,
+    ).toBeLessThanOrEqual(CONVERSATION_READ_TOOL_RESULT_MAX_BYTES);
+  });
 
   test("a result past the cap keeps the thread's first message and drops its oldest replies; only what was shown is a source", async () => {
     const s = setup();

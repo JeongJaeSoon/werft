@@ -758,6 +758,9 @@ describe("the read tools' store on PostgreSQL", () => {
             expect(await store().addDirectSources(turnId, posts, [])).toBe(
               true,
             );
+            expect(await store().readTooMuch(turnId)).toBe(
+              channelId === "C0SECOND",
+            );
             await createPostgresChannelReadStore(db).record(turnId, {
               channel: { teamId: TEAM, id: channelId, name: null },
               method: "history",

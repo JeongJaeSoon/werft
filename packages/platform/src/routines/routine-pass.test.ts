@@ -9,6 +9,7 @@ import {
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   dataBlock,
+  SESSION_READ_TOO_MUCH,
   type StoredSourceSet,
   type ThreadOpening,
 } from "../conversations/index.ts";
@@ -2508,6 +2509,21 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
       sources: world.read,
       standings: world.standings,
     });
+    expect(world.created[0]?.[1].body.message).not.toContain(
+      SESSION_READ_TOO_MUCH,
+    );
+  });
+
+  test("its session is told why its tools are off when more was read than a source set holds", async () => {
+    const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
+    world.watched = marked("abc");
+    world.channels = [channelRead()];
+    world.read = { direct: [], inherited: [], overflow: true };
+    world.standings = [];
+    await pass();
+    expect(world.created[0]?.[1].body.message).toEndWith(
+      `\n\n${SESSION_READ_TOO_MUCH}`,
+    );
   });
 
   test("[보안] its session is closed to guests once it watches a channel other than its own, read or skipped, and not for its own alone", async () => {
