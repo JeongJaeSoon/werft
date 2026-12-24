@@ -3,25 +3,11 @@ title: "Send a Message"
 description: "Send follow-up turns to an active or queued session, read turn outcomes, and check current input limits."
 ---
 
-This guide shows SDK and HTTP API developers how to send follow-up turns to a session, read turn completion, and work within current input limits (including the lack of file attachments).
+This guide shows HTTP API developers how to send follow-up turns to a session, read turn completion, and work within current input limits (including the lack of file attachments).
 
-One message creates one turn on the same worker, working tree, and Claude Code conversation (`sessions:write` scope). SDK examples use the `werft` client from [Quickstart](/getting-started/quickstart#create-a-client), and HTTP API examples use `API`, `KEY`, and `SID` shell variables. `GATE-SPEC {…}` payloads target the development server's `--fake-model` ([Start a session](/sessions/start)).
+One message creates one turn on the same worker, working tree, and Claude Code conversation (`sessions:write` scope). The examples use the `API`, `KEY`, and `SID` shell variables from [Your first session with the API](/getting-started/quickstart). `GATE-SPEC {…}` payloads target the development server's `--fake-model` ([Start a session](/sessions/start)).
 
 ## 1. Send a follow-up message
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const sent = await werft.sessions.messages.send(sessionId, {
-  message:
-    'GATE-SPEC {"id":"m2","steps":[{"tool":"Bash","input":{"command":"ls","description":"list files"}}],"final":"listed"}',
-});
-console.log(sent);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 sent=$(curl -sS "$API/v1/sessions/$SID/messages" \
@@ -35,27 +21,9 @@ TURN=$(echo "$sent" | jq -r .turn_id)
 
 Reference: [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage)
 
-</Tab>
-</Tabs>
-
-The server responds with `202` (`turn_id`, `receipt_id`, `receipt_status: "accepted"`). If a previous turn is still running, the new turn enters `queued` and runs in order; new inputs keep queuing unless the installation's input storage is full (`413 STORAGE_LIMIT_EXCEEDED`). `Idempotency-Key` is required so retrying with the same key and body after a lost response creates the turn only once (the SDK generates and reuses it automatically).
+The server responds with `202` (`turn_id`, `receipt_id`, `receipt_status: "accepted"`). If a previous turn is still running, the new turn enters `queued` and runs in order; new inputs keep queuing unless the installation's input storage is full (`413 STORAGE_LIMIT_EXCEEDED`). `Idempotency-Key` is required so retrying with the same key and body after a lost response creates the turn only once.
 
 ## 2. Check the turn result
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForTurn } from "@werft-ai/sdk";
-
-const turn = await waitForTurn(werft, sessionId, sent.turn_id, {
-  signal: AbortSignal.timeout(5 * 60_000),
-});
-console.log(`turn ${turn.turn_id}: ${turn.status}`);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 until curl -sS "$API/v1/sessions/$SID/turns/$TURN" -H "Authorization: Bearer $KEY" \
@@ -66,9 +34,6 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN" -H "Authorization: Bearer $KEY" | j
 ```
 
 Reference: [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn)
-
-</Tab>
-</Tabs>
 
 Judge turn completion solely from the five terminal `status` values (`completed`, `failed`, `interrupted`, `cancelled`, `outcome_unknown`). `completed` only means the engine exited cleanly—not that the goal was achieved. Inspect `assistant` and `tool_result` events in [Receiving a stream](/messages/streaming) and send another message if more work is needed.
 
@@ -81,8 +46,6 @@ File attachments on messages are not supported yet. The request body accepts a s
 Messages exceeding 32,768 UTF-8 bytes fail with `413 PAYLOAD_TOO_LARGE`. To share files with the agent, commit them to the session's repository and reference their paths in the message. In a session started without a repository, the agent must attach that repository before reading files ([Sessions without a repository](/sessions/start#without-repository)).
 
 ## When a message is rejected
-
-In the SDK, these errors arrive as `APIError` and can be matched with `isApiError(error, code)`. The SDK never retries 409 responses.
 
 | Response | Cause and action |
 | --- | --- |

@@ -131,9 +131,23 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",
+  "/v1/workspace/egress-requests": [
+    [`${DB}/sessions/egress-access-reads.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/agents/{id}/egress-requests": [
+    [`${DB}/sessions/egress-access-reads.ts`, "sessionVisibleTo("],
+  ],
   "/v1/agents/{id}/emergency-stop":
     "agent.emergency_stop: totals only, of every session the stop would reach",
   "/v1/achievement-rules": "the title is the achievement's: no session named",
+};
+
+// Reads that hand out a session's title under a plain `name`, which NAMES
+// cannot tell from any other name.
+const PLAIN_NAMES: Record<string, readonly Call[]> = {
+  "/v1/audit/events": [
+    [`${DB}/conversations/audit-target-names.ts`, "sessionVisibleTo("],
+  ],
 };
 
 const NAMES = new Set([
@@ -183,7 +197,7 @@ test("every read that names a session or a conversation calls the shared decisio
 });
 
 test.each(
-  Object.entries(READS).flatMap(([path, calls]) =>
+  Object.entries({ ...READS, ...PLAIN_NAMES }).flatMap(([path, calls]) =>
     typeof calls === "string"
       ? []
       : calls.map(([file, call]) => [path, file, call] as const),

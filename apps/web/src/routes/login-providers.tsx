@@ -1,4 +1,4 @@
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Link,
   useLocation,
@@ -11,6 +11,7 @@ import type {
   ListLoginProvidersResponse,
   LoginProviderState,
   LoginProviderView,
+  SetLoginJoinRequest,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -76,6 +77,9 @@ import { Action } from "../components/setting-action.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
+import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
+import { LoginJoinSettings } from "./login-join.tsx";
 import {
   CredentialLifetimeSettings,
   loginSettingsKey,
@@ -179,120 +183,189 @@ function StateBadge({ state }: { readonly state: LoginProviderState }) {
 const isOn = (provider: LoginProviderView) =>
   provider.state === "enabled" || provider.state === "enabled_secret_pending";
 
-export function LoginProvidersScreen() {
+function ProviderTable({
+  providers,
+}: {
+  readonly providers: readonly LoginProviderView[];
+}) {
   const { t, locale } = useI18n();
+  return (
+    <TableContainer label={t("loginProviders.services")} framed>
+      <Table aria-label={t("loginProviders.services")}>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={1}>
+              {t("loginProviders.column.name")}
+            </TableHead>
+            <TableHead scope="col" ratio={0} variant="nowrap">
+              {t("loginProviders.column.state")}
+            </TableHead>
+            <TableHead
+              scope="col"
+              ratio={0}
+              variant="nowrap"
+              className="max-md:hidden"
+            >
+              {t("loginProviders.column.tested")}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {providers.map((provider) => (
+            <TableRow key={provider.id}>
+              <TableCell className="whitespace-normal py-2">
+                <RowLines>
+                  <TextLink asChild>
+                    <Link
+                      to="/settings/workspace/login/$providerId"
+                      params={{ providerId: provider.id }}
+                    >
+                      {provider.display_name}
+                    </Link>
+                  </TextLink>
+                  <Code
+                    className="max-md:wrap-anywhere md:truncate"
+                    title={provider.issuer}
+                  >
+                    {provider.issuer}
+                  </Code>
+                </RowLines>
+              </TableCell>
+              <TableCell variant="nowrap">
+                <StateBadge state={provider.state} />
+              </TableCell>
+              <TableCell variant="nowrap" className="max-md:hidden">
+                <Text as="span" variant="meta">
+                  {provider.tested_at ? (
+                    <TableTime value={provider.tested_at} locale={locale} />
+                  ) : (
+                    t("loginProviders.neverTested")
+                  )}
+                </Text>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+}
+
+export function LoginProvidersScreen() {
+  const { t } = useI18n();
   const { client } = useWerft();
   const owns = useHasPermission(PERMISSION);
   const withheld = useWithheldReason("login_method.manage");
   const list = useQuery(loginProvidersQuery(client, owns));
   const [adding, setAdding] = useState(false);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const cache = useQueryClient();
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const setJoin = useProviderWrite(
+    (api, body: SetLoginJoinRequest) =>
+      unwrap(
+        api.PUT("/v1/login-providers/join", { body }),
+      ) as Promise<ListLoginProvidersResponse>,
+    {
+      // The answer is the list itself: shown before the re-read is in.
+      onDone: (answer) => cache.setQueryData(listKey(client), answer),
+      onRefused: setJoinError,
+    },
+  );
   if (!owns)
     return (
       <Page title={t("loginProviders.title")}>
         <StatusScreen kind="forbidden" />
       </Page>
     );
-
   return (
     <Page
       title={t("loginProviders.title")}
       description={t("loginProviders.description")}
-      actions={
-        list.data?.console_origin_configured ? (
-          <Withheld reason={withheld} label={t("loginProviders.add")}>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={withheld !== undefined}
-              onClick={(event) => {
-                setOpener(event.currentTarget);
-                setAdding(true);
-              }}
-            >
-              <Plus aria-hidden="true" />
-              {t("loginProviders.add")}
-            </Button>
-          </Withheld>
-        ) : undefined
-      }
     >
-      <div className={SECTIONS}>
-        {list.data?.console_origin_configured === false ? (
-          <Alert variant="amber" role="status">
-            <AlertDescription>{t("loginProviders.noOrigin")}</AlertDescription>
-          </Alert>
-        ) : null}
+      <SectionNavLayout
+        label={t("loginProviders.sections")}
+        groups={[
+          {
+            items: [
+              ...(list.data
+                ? [
+                    { id: "who", label: t("loginProviders.join.section") },
+                    { id: "services", label: t("loginProviders.services") },
+                  ]
+                : []),
+              { id: "lifetimes", label: t("credentialLifetimes.title") },
+              { id: "existing", label: t("credentialLifetimes.apply.title") },
+              { id: "password", label: t("loginProviders.access.title") },
+              { id: "danger", label: t("workspace.danger") },
+            ],
+          },
+        ]}
+      >
         {list.isPending ? (
           <Skeleton width="60%" label={t("status.loading.title")} />
         ) : list.isError ? (
           <LoadFailure error={list.error} onRetry={() => void list.refetch()} />
-        ) : list.data.providers.length === 0 ? (
-          <EmptyState framed title={t("loginProviders.empty")} />
         ) : (
-          <TableContainer label={t("loginProviders.title")} framed>
-            <Table aria-label={t("loginProviders.title")}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead scope="col" ratio={1}>
-                    {t("loginProviders.column.name")}
-                  </TableHead>
-                  <TableHead scope="col" ratio={0} variant="nowrap">
-                    {t("loginProviders.column.state")}
-                  </TableHead>
-                  <TableHead
-                    scope="col"
-                    ratio={0}
-                    variant="nowrap"
-                    className="max-md:hidden"
-                  >
-                    {t("loginProviders.column.tested")}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {list.data.providers.map((provider) => (
-                  <TableRow key={provider.id}>
-                    <TableCell className="whitespace-normal py-2">
-                      <RowLines>
-                        <TextLink asChild>
-                          <Link
-                            to="/settings/workspace/login/$providerId"
-                            params={{ providerId: provider.id }}
-                          >
-                            {provider.display_name}
-                          </Link>
-                        </TextLink>
-                        <Code className="truncate" title={provider.issuer}>
-                          {provider.issuer}
-                        </Code>
-                      </RowLines>
-                    </TableCell>
-                    <TableCell variant="nowrap">
-                      <StateBadge state={provider.state} />
-                    </TableCell>
-                    <TableCell variant="nowrap" className="max-md:hidden">
-                      <Text as="span" variant="meta">
-                        {provider.tested_at ? (
-                          <TableTime
-                            value={provider.tested_at}
-                            locale={locale}
-                          />
-                        ) : (
-                          t("loginProviders.neverTested")
-                        )}
-                      </Text>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableContainer>
+          <>
+            <LoginJoinSettings
+              providers={list.data.providers}
+              withheld={withheld}
+              saving={setJoin.isPending ? setJoin.variables.join : undefined}
+              error={joinError}
+              onPick={(join) => {
+                setJoinError(null);
+                setJoin.mutate({
+                  join,
+                  providers: list.data.providers.map(({ id, revision }) => ({
+                    id,
+                    revision,
+                  })),
+                });
+              }}
+            />
+            <SettingsSection
+              {...sectionTarget("services")}
+              title={t("loginProviders.services")}
+              description={t("loginProviders.servicesHint")}
+              actions={
+                list.data.console_origin_configured ? (
+                  <Withheld reason={withheld} label={t("loginProviders.add")}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={withheld !== undefined}
+                      onClick={(event) => {
+                        setOpener(event.currentTarget);
+                        setAdding(true);
+                      }}
+                    >
+                      <Plus aria-hidden="true" />
+                      {t("loginProviders.add")}
+                    </Button>
+                  </Withheld>
+                ) : undefined
+              }
+            >
+              {list.data.console_origin_configured ? null : (
+                <Alert variant="amber" role="status">
+                  <AlertDescription>
+                    {t("loginProviders.noOrigin")}
+                  </AlertDescription>
+                </Alert>
+              )}
+              {list.data.providers.length === 0 ? (
+                <EmptyState framed title={t("loginProviders.empty")} />
+              ) : (
+                <ProviderTable providers={list.data.providers} />
+              )}
+            </SettingsSection>
+          </>
         )}
         {/* Ahead of the password section, whose danger zone ends the page. */}
         <CredentialLifetimeSettings />
         <PasswordLoginSettings />
-      </div>
+      </SectionNavLayout>
       <AddProvider open={adding} onOpenChange={setAdding} opener={opener} />
     </Page>
   );
@@ -526,7 +599,6 @@ function ProviderSettings({
         client_id?: string;
         token_auth_method?: LoginProviderView["token_auth_method"];
         allowed_domains?: string[];
-        jit_role?: "member" | null;
         require_verified_email?: boolean;
       },
     ) =>
@@ -872,7 +944,22 @@ function ProviderSettings({
             />
             <SettingRow
               title={t("loginProviders.jit")}
-              meta={t(`loginProviders.jit.${provider.jit_role ?? "off"}`)}
+              meta={
+                <span>
+                  {t(
+                    provider.jit_role === null
+                      ? "loginProviders.jit.off"
+                      : "loginProviders.jit.member",
+                  )}
+                  {" · "}
+                  {t("loginProviders.join.elsewhere")}{" "}
+                  <TextLink asChild>
+                    <Link to={LIST} hash="who">
+                      {t("loginProviders.join.section")}
+                    </Link>
+                  </TextLink>
+                </span>
+              }
               // Saved before every issuer needed a domain list for this.
               description={
                 provider.jit_role !== null &&
@@ -1137,7 +1224,6 @@ function ProviderSettings({
           }
           change.mutate({
             allowed_domains: domains,
-            jit_role: form.get("jit_role") === "member" ? "member" : null,
             // Not in the form of a provider that cannot change it.
             ...(verified === null
               ? {}
@@ -1158,21 +1244,6 @@ function ProviderSettings({
             <FieldDescription>
               {t("loginProviders.domainsHint", { max: LOGIN_DOMAINS_MAX })}
             </FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel>{t("loginProviders.jit")}</FieldLabel>
-            <NativeSelect
-              name="jit_role"
-              defaultValue={provider.jit_role ?? ""}
-            >
-              <NativeSelectOption value="">
-                {t("loginProviders.jit.off")}
-              </NativeSelectOption>
-              <NativeSelectOption value="member">
-                {t("loginProviders.jit.member")}
-              </NativeSelectOption>
-            </NativeSelect>
-            <FieldDescription>{t("loginProviders.jitHint")}</FieldDescription>
           </Field>
           <Field>
             <FieldLabel>{t("loginProviders.verified")}</FieldLabel>

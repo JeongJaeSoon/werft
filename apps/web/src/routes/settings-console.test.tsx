@@ -102,26 +102,33 @@ async function expectNoticeInStandingRegion(
   expect(region.isConnected).toBe(true);
 }
 
-/** Opens a connection's row menu and returns it. */
-const openMenu = async (user: User, table: HTMLElement, id: string) => {
-  await user.click(within(table).getByRole("button", { name: `${id} 메뉴` }));
-  return screen.findByRole("menu", { name: `${id} 메뉴` });
+/** Opens the sheet a connection's row has everything else in, and returns it. */
+const openSheet = async (user: User, table: HTMLElement, id: string) => {
+  await user.click(within(table).getByRole("button", { name: `${id} 관리` }));
+  return screen.findByRole("complementary", { name: id });
 };
 
-const menuLabels = (menu: HTMLElement) =>
-  within(menu)
-    .getAllByRole("menuitem")
-    .map((item) => item.getAttribute("aria-label"));
+/** What the sheet offers to do, in order, without its own close button. */
+const actionLabels = (sheet: HTMLElement) =>
+  within(sheet)
+    .getAllByRole("button")
+    .map((button) => button.textContent)
+    .filter((text) => text !== "");
 
-/** Chooses an item from a connection's row menu. */
+/** Presses an action in a connection's sheet, which closes for its dialog. */
 const choose = async (
   user: User,
   table: HTMLElement,
   id: string,
   item: string,
 ) => {
-  const menu = await openMenu(user, table, id);
-  await user.click(within(menu).getByRole("menuitem", { name: item }));
+  const sheet = await openSheet(user, table, id);
+  await user.click(within(sheet).getByRole("button", { name: item }));
+  await waitFor(() =>
+    expect(screen.queryByRole("complementary", { name: id }) === null).toBe(
+      true,
+    ),
+  );
 };
 
 describe("모델 연결", () => {
@@ -264,14 +271,11 @@ describe("모델 연결", () => {
   test("the owner sees imported and console connections alike, and what each may do", async () => {
     renderAt(CONNECTIONS_PAGE, routes());
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "AI 모델" });
+    const table = await screen.findByRole("table", { name: "연결" });
     const imported = rowOf(table, "anthropic");
     expect(imported.textContent).toContain("••••wxyz");
-    expect(imported.textContent).toContain("claude-sonnet-5");
     expect(imported.textContent).not.toContain("파일");
 
-    // As in the members table: the ⋯ menu is the row's only button, and
-    // disabling is its last item, in red.
     const stored = rowOf(table, "console-key");
     expect(stored.textContent).toContain("••••abcd");
     // Every Claude release runs auto, so no row offers or shows a judgement.
@@ -280,32 +284,42 @@ describe("모델 연결", () => {
       within(stored)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["console-key 메뉴"]);
-    const storedMenu = await openMenu(user, table, "console-key");
-    expect(menuLabels(storedMenu)).toEqual([
-      "console-key의 API 키 설정",
-      "console-key의 모델 목록",
-      "console-key 사용 중지",
+    ).toEqual(["console-key 관리"]);
+    const sheet = await openSheet(user, table, "console-key");
+    expect(actionLabels(sheet)).toEqual([
+      "API 키 설정",
+      "사용할 모델",
+      "사용 중지",
     ]);
+    // What the row has no room for: the whole address and the models by name.
+    expect(sheet.textContent).toContain("https://api.anthropic.com");
     expect(
-      within(storedMenu).getByRole("menuitem", {
-        name: "console-key의 API 키 설정",
-      }).textContent,
-    ).toBe("API 키 설정");
-    const disable = within(storedMenu).getByRole("menuitem", {
-      name: "console-key 사용 중지",
-    });
-    expect(disable.textContent).toBe("사용 중지");
-    expect(disable.getAttribute("data-tone")).toBe("danger");
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      within(within(sheet).getByRole("table", { name: "모델" }))
+        .getAllByRole("cell")
+        .map((cell) => cell.textContent),
+    ).toEqual(["claude-sonnet-5"]);
+    await user.click(
+      within(sheet).getByRole("button", { name: "연결 관리 닫기" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("complementary", { name: "console-key" }) === null,
+      ).toBe(true),
+    );
+    // Closed with nothing chosen, the keyboard is back on the row's button.
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(
+        "console-key 관리",
+      ),
+    );
 
     const fresh = rowOf(table, "fresh");
     expect(fresh.textContent).toContain("값 필요");
+    expect(fresh.textContent).not.toContain("•");
     // The state column says it as the members table does: a dot and a name,
     // not a badge.
     const states = [stored, fresh].map((row) => {
-      const cell = within(row).getAllByRole("cell")[5] as HTMLElement;
+      const cell = within(row).getAllByRole("cell")[6] as HTMLElement;
       expect(cell.querySelector('[data-slot="badge"]') === null).toBe(true);
       const text = cell.querySelector('[data-slot="status-text"]');
       const dot = text?.querySelector('[data-slot="status-dot"]');
@@ -316,19 +330,17 @@ describe("모델 연결", () => {
       ["done", "사용 중"],
       ["wait", "값 필요"],
     ]);
-    expect(
-      within(await openMenu(user, table, "fresh")).getByRole("menuitem", {
-        name: "fresh의 API 키 설정",
-      }).textContent,
-    ).toBe("API 키 설정");
+    expect(actionLabels(await openSheet(user, table, "fresh"))).toContain(
+      "API 키 설정",
+    );
   });
 
-  test("a narrow table keeps every row's actions and puts the state beside the id", async () => {
+  test("a narrow table keeps every row's actions and puts the provider, address and state under the id", async () => {
     renderAt(CONNECTIONS_PAGE, routes());
-    const table = await screen.findByRole("table", { name: "AI 모델" });
+    const table = await screen.findByRole("table", { name: "연결" });
     expectNarrowActions(table);
     const id = within(rowOf(table, "fresh")).getAllByRole("cell")[0];
-    expect(id?.textContent).toContain("값 필요");
+    expect(id?.textContent).toBe("freshAnthropic · api.anthropic.com값 필요");
   });
 
   test("adding one stores the key, says the address cannot change, and warns of no egress allowlist the API still names", async () => {
@@ -419,14 +431,14 @@ describe("모델 연결", () => {
           endpoint_defaults: {},
         }),
     });
-    const table = await screen.findByRole("table", { name: "AI 모델" });
+    const table = await screen.findByRole("table", { name: "연결" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.length).toBe(1);
     expect(rows[0]?.textContent?.startsWith("anthropic")).toBe(true);
     expect(table.textContent).not.toContain("luna");
   });
 
-  test("while the list reloads after a save, the menu button takes the focus back but does not open", async () => {
+  test("while the list reloads after a save, the row's button takes the focus back and the sheet's actions wait", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -444,8 +456,8 @@ describe("모델 연결", () => {
         json(200, CHANGE("console-key")),
     });
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "AI 모델" });
-    await choose(user, table, "console-key", "console-key의 API 키 설정");
+    const table = await screen.findByRole("table", { name: "연결" });
+    await choose(user, table, "console-key", "API 키 설정");
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("값"), "rotated-key");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
@@ -453,21 +465,24 @@ describe("모델 연결", () => {
       expect(screen.queryByRole("dialog") === null).toBe(true),
     );
 
-    const menuButton = within(table).getByRole("button", {
-      name: "console-key 메뉴",
+    const manageButton = within(table).getByRole("button", {
+      name: "console-key 관리",
     });
-    expect(menuButton.getAttribute("aria-disabled")).toBe("true");
     await waitFor(() =>
-      expect(document.activeElement === menuButton).toBe(true),
+      expect(document.activeElement === manageButton).toBe(true),
     );
-    await user.click(menuButton);
-    expect(screen.queryByRole("menu") === null).toBe(true);
+    const sheet = await openSheet(user, table, "console-key");
+    const disable = within(sheet).getByRole("button", { name: "사용 중지" });
+    expect(disable.getAttribute("aria-disabled")).toBe("true");
+    await user.click(disable);
+    expect(sheet.isConnected).toBe(true);
 
     release();
     await waitFor(() =>
-      expect(menuButton.getAttribute("aria-disabled") === null).toBe(true),
+      expect(disable.getAttribute("aria-disabled") === null).toBe(true),
     );
-    await openMenu(user, table, "console-key");
+    await user.click(disable);
+    await screen.findByRole("dialog", { name: /사용 중지할까요/ });
   });
 
   test("a new value and a disable each go to their own route; disabling asks first", async () => {
@@ -479,21 +494,21 @@ describe("모델 연결", () => {
         json(200, CHANGE("console-key")),
     });
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "AI 모델" });
-    await choose(user, table, "console-key", "console-key의 API 키 설정");
+    const table = await screen.findByRole("table", { name: "연결" });
+    await choose(user, table, "console-key", "API 키 설정");
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("값"), "rotated-key");
     await user.click(within(dialog).getByRole("button", { name: "저장" }));
     await screen.findByText("console-key의 값을 바꿨습니다.");
-    // The dialog came from the menu, so the keyboard goes back to its button.
-    const menuButton = within(table).getByRole("button", {
-      name: "console-key 메뉴",
+    // The dialog came from the sheet, so the keyboard goes back to its button.
+    const manageButton = within(table).getByRole("button", {
+      name: "console-key 관리",
     });
     await waitFor(() =>
-      expect(document.activeElement === menuButton).toBe(true),
+      expect(document.activeElement === manageButton).toBe(true),
     );
 
-    await choose(user, table, "console-key", "console-key 사용 중지");
+    await choose(user, table, "console-key", "사용 중지");
     const confirm = await screen.findByRole("dialog");
     expect(confirm.textContent).toContain(
       "나중에 같은 화면에서 다시 켤 수 있습니다.",
@@ -569,10 +584,8 @@ describe("모델 연결", () => {
       within(dialog).getByRole("checkbox", { name: new RegExp(id) });
     const openModels = async (id = "console-key") => {
       const user = await setupUser();
-      const table = await screen.findByRole("table", {
-        name: "AI 모델",
-      });
-      await choose(user, table, id, `${id}의 모델 목록`);
+      const table = await screen.findByRole("table", { name: "연결" });
+      await choose(user, table, id, "사용할 모델");
       return { user, dialog: await screen.findByRole("dialog") };
     };
     const discoverCalls = (calls: readonly { path: string }[], id: string) =>
@@ -878,12 +891,10 @@ describe("모델 연결", () => {
         validate,
       );
       const user = await setupUser();
-      const table = await screen.findByRole("table", {
-        name: "AI 모델",
-      });
+      const table = await screen.findByRole("table", { name: "연결" });
       // Nothing is read for a table nobody is disabling from.
       expect(impactCalls(rendered.api.calls)).toEqual([]);
-      await choose(user, table, "console-key", "console-key 사용 중지");
+      await choose(user, table, "console-key", "사용 중지");
       const confirm = await screen.findByRole("dialog");
       return { ...rendered, user, table, confirm };
     }
@@ -1034,7 +1045,7 @@ describe("모델 연결", () => {
       await waitFor(() =>
         expect(screen.queryByRole("dialog") === null).toBe(true),
       );
-      await choose(user, table, "console-key", "console-key 사용 중지");
+      await choose(user, table, "console-key", "사용 중지");
       await within(await screen.findByRole("dialog")).findByRole("alert");
       expect(impactCalls(api.calls).length).toBe(2);
     });
@@ -1059,35 +1070,22 @@ describe("모델 연결", () => {
       ...extra,
     });
 
-    test("only the disabled row's menu offers it, and it offers nothing else", async () => {
+    test("only the disabled one's sheet offers it, says what being off means, and offers nothing else", async () => {
       renderAt(CONNECTIONS_PAGE, withDisabled());
       const user = await setupUser();
-      const table = await screen.findByRole("table", {
-        name: "AI 모델",
-      });
-      const off = within(rowOf(table, "off-key"));
-      // As in the members table: no row button beside the ⋯ menu.
-      expect(
-        off
-          .getAllByRole("button")
-          .map((button) => [
-            button.getAttribute("aria-label"),
-            button.getAttribute("aria-disabled"),
-          ]),
-      ).toEqual([["off-key 메뉴", null]]);
-      const menu = await openMenu(user, table, "off-key");
-      expect(menuLabels(menu)).toEqual(["off-key 다시 켜기"]);
-      const enable = within(menu).getByRole("menuitem", {
-        name: "off-key 다시 켜기",
-      });
-      expect(enable.textContent).toBe("다시 켜기");
-      expect(enable.getAttribute("data-tone")).toBe("default");
-      await user.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-      expect(menuLabels(await openMenu(user, table, "on-key"))).not.toContain(
-        "on-key 다시 켜기",
-      );
+      const table = await screen.findByRole("table", { name: "연결" });
+      const NOTE = "이 연결의 모델은 새 설정에서 고를 수 없습니다.";
       expectNarrowActions(table);
+      const off = await openSheet(user, table, "off-key");
+      expect(actionLabels(off)).toEqual(["다시 켜기"]);
+      expect(off.textContent).toContain(NOTE);
+      await user.keyboard("{Escape}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog") === null).toBe(true),
+      );
+      const on = await openSheet(user, table, "on-key");
+      expect(actionLabels(on)).not.toContain("다시 켜기");
+      expect(on.textContent).not.toContain(NOTE);
     });
 
     test("a disabled row with no value offers its first value before enabling it again", async () => {
@@ -1107,50 +1105,42 @@ describe("모델 연결", () => {
           }),
       });
       const user = await setupUser();
-      const table = await screen.findByRole("table", {
-        name: "AI 모델",
-      });
-      const menu = await openMenu(user, table, "off-empty");
-      expect(menuLabels(menu)).toEqual([
-        "off-empty의 API 키 설정",
-        "off-empty 다시 켜기",
+      const table = await screen.findByRole("table", { name: "연결" });
+      expect(actionLabels(await openSheet(user, table, "off-empty"))).toEqual([
+        "API 키 설정",
+        "다시 켜기",
       ]);
     });
 
-    test("every cell holds one line, as the members table's do, and the credential kind sits in its column", async () => {
+    test("model connections are a table with provider and model count", async () => {
       renderAt(CONNECTIONS_PAGE, withDisabled());
-      const table = await screen.findByRole("table", {
-        name: "AI 모델",
-      });
+      const table = await screen.findByRole("table", { name: "연결" });
       expect(
         within(table)
           .getAllByRole("columnheader")
           .map((header) => header.textContent),
       ).toEqual([
         "id",
-        "엔드포인트",
-        "종류",
-        "자격 증명",
-        "모델",
+        "제공 회사",
+        "주소",
+        "키",
+        "모델 수",
+        "비용",
         "상태",
-        // The ⋯ column's name is for screen readers only, as in members.
+        // The button column's name is for screen readers only.
         "동작",
       ]);
-      const last = within(table).getAllByRole("columnheader")[6];
-      expect(last?.firstElementChild?.className).toBe("sr-only");
-      const cells = within(rowOf(table, "on-key")).getAllByRole("cell");
-      expect(cells.length).toBe(7);
-      expect(cells.filter((cell) => cell.hasAttribute("data-lines"))).toEqual(
-        [],
-      );
-      expect(cells[3]?.textContent?.startsWith("API 키 · ")).toBe(true);
+      expect(
+        within(rowOf(table, "on-key"))
+          .getAllByRole("cell")
+          .slice(1, 5)
+          .map((cell) => cell.textContent),
+      ).toEqual(["Anthropic", "api.anthropic.com", "••••abcd", "1"]);
     });
 
     test("only the disabled row takes the muted fill", async () => {
       renderAt(CONNECTIONS_PAGE, withDisabled());
-      const table = await screen.findByRole("table", {
-        name: "AI 모델",
-      });
+      const table = await screen.findByRole("table", { name: "연결" });
       const classes = (id: string) => rowOf(table, id).className.split(" ");
       expect(classes("off-key").includes("bg-hover")).toBe(true);
       expect(classes("on-key").includes("bg-hover")).toBe(false);
@@ -1164,10 +1154,8 @@ describe("모델 연결", () => {
         }),
       );
       const user = await setupUser();
-      const table = await screen.findByRole("table", {
-        name: "AI 모델",
-      });
-      await choose(user, table, "off-key", "off-key 다시 켜기");
+      const table = await screen.findByRole("table", { name: "연결" });
+      await choose(user, table, "off-key", "다시 켜기");
       const confirm = await screen.findByRole("dialog");
       expect(confirm.textContent).toContain("off-key를 다시 켤까요?");
       expect(writes(api.calls)).toEqual([]);
@@ -1178,7 +1166,7 @@ describe("모델 연결", () => {
       );
       expect(writes(api.calls)).toEqual([]);
 
-      await choose(user, table, "off-key", "off-key 다시 켜기");
+      await choose(user, table, "off-key", "다시 켜기");
       await user.click(
         within(await screen.findByRole("dialog")).getByRole("button", {
           name: "다시 켜기",
@@ -1190,7 +1178,7 @@ describe("모델 연결", () => {
       ]);
     });
 
-    test("the row comes back active and keyboard focus lands on its ⋯ button", async () => {
+    test("the row comes back active and keyboard focus lands on its button", async () => {
       let on = false;
       renderAt(CONNECTIONS_PAGE, {
         ...routes(),
@@ -1211,10 +1199,8 @@ describe("모델 연결", () => {
         },
       });
       const user = await setupUser();
-      const table = await screen.findByRole("table", {
-        name: "AI 모델",
-      });
-      await choose(user, table, "off-key", "off-key 다시 켜기");
+      const table = await screen.findByRole("table", { name: "연결" });
+      await choose(user, table, "off-key", "다시 켜기");
       await user.click(
         within(await screen.findByRole("dialog")).getByRole("button", {
           name: "다시 켜기",
@@ -1224,14 +1210,14 @@ describe("모델 연결", () => {
       await waitFor(() =>
         expect(rowOf(table, "off-key").textContent).toContain("사용 중"),
       );
-      const menuButton = within(table).getByRole("button", {
-        name: "off-key 메뉴",
+      const manageButton = within(table).getByRole("button", {
+        name: "off-key 관리",
       });
       await waitFor(() =>
-        expect(document.activeElement === menuButton).toBe(true),
+        expect(document.activeElement === manageButton).toBe(true),
       );
-      expect(menuLabels(await openMenu(user, table, "off-key"))).toContain(
-        "off-key 사용 중지",
+      expect(actionLabels(await openSheet(user, table, "off-key"))).toContain(
+        "사용 중지",
       );
     });
 
@@ -1258,10 +1244,8 @@ describe("모델 연결", () => {
           }),
         );
         const user = await setupUser();
-        const table = await screen.findByRole("table", {
-          name: "AI 모델",
-        });
-        await choose(user, table, "off-key", "off-key 다시 켜기");
+        const table = await screen.findByRole("table", { name: "연결" });
+        await choose(user, table, "off-key", "다시 켜기");
         await user.click(
           within(await screen.findByRole("dialog")).getByRole("button", {
             name: "다시 켜기",
@@ -1272,8 +1256,8 @@ describe("모델 연결", () => {
         expect(alert.textContent).not.toContain("server words");
         // The dialog is closed and the row is still there to try again.
         expect(screen.queryByRole("dialog") === null).toBe(true);
-        expect(menuLabels(await openMenu(user, table, "off-key"))).toEqual([
-          "off-key 다시 켜기",
+        expect(actionLabels(await openSheet(user, table, "off-key"))).toEqual([
+          "다시 켜기",
         ]);
       });
     }
@@ -1287,18 +1271,16 @@ describe("모델 연결", () => {
         }),
       );
       const user = await setupUser();
-      const table = await screen.findByRole("table", {
-        name: "AI 모델",
-      });
-      await choose(user, table, "off-key", "off-key 다시 켜기");
+      const table = await screen.findByRole("table", { name: "연결" });
+      await choose(user, table, "off-key", "다시 켜기");
       await user.click(
         within(await screen.findByRole("dialog")).getByRole("button", {
           name: "다시 켜기",
         }),
       );
       await screen.findByRole("alert");
-      expect(menuLabels(await openMenu(user, table, "off-key"))).toEqual([
-        "off-key 다시 켜기",
+      expect(actionLabels(await openSheet(user, table, "off-key"))).toEqual([
+        "다시 켜기",
       ]);
     });
   });
@@ -1387,7 +1369,7 @@ describe("모델 연결", () => {
           disabled_at: AT,
         }),
       );
-      await screen.findByRole("table", { name: "AI 모델" });
+      await screen.findByRole("table", { name: "연결" });
       expect(alerts()).toEqual([]);
     });
   });
@@ -1427,8 +1409,8 @@ describe("모델 연결", () => {
   test("replacing a key stays off while the field is empty", async () => {
     const { api } = renderAt(CONNECTIONS_PAGE, routes());
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "AI 모델" });
-    await choose(user, table, "console-key", "console-key의 API 키 설정");
+    const table = await screen.findByRole("table", { name: "연결" });
+    await choose(user, table, "console-key", "API 키 설정");
     const dialog = await screen.findByRole("dialog");
     const save = within(dialog).getByRole("button", { name: "저장" });
     expect(save.getAttribute("aria-disabled")).toBe("true");
@@ -1438,7 +1420,7 @@ describe("모델 연결", () => {
 
   test("the result line is a live region before the first result arrives", async () => {
     renderAt(CONNECTIONS_PAGE, routes());
-    await screen.findByRole("table", { name: "AI 모델" });
+    await screen.findByRole("table", { name: "연결" });
     expect(emptyLiveRegions()).toHaveLength(1);
   });
 
@@ -1449,11 +1431,11 @@ describe("모델 연결", () => {
         json(200, CHANGE("console-key")),
     });
     const user = await setupUser();
-    const table = await screen.findByRole("table", { name: "AI 모델" });
+    const table = await screen.findByRole("table", { name: "연결" });
     await expectNoticeInStandingRegion(
       table,
       async () => {
-        await choose(user, table, "console-key", "console-key 사용 중지");
+        await choose(user, table, "console-key", "사용 중지");
         const confirm = await screen.findByRole("dialog");
         await user.click(
           within(confirm).getByRole("button", { name: "사용 중지" }),
@@ -1527,12 +1509,11 @@ describe("설정의 모델 연결", () => {
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await user.click(await within(nav).findByRole("link", { name: "AI 모델" }));
 
-    const table = await screen.findByRole("table", { name: "AI 모델" });
-    // One h1 for the page; the table's own head is not a second heading.
+    const table = await screen.findByRole("table", { name: "연결" });
     expect(
       screen.getAllByRole("heading", { name: "AI 모델" }).map((h) => h.tagName),
     ).toEqual(["H1"]);
-    expect(rowOf(table, "anthropic").textContent).toContain("claude-sonnet-5");
+    rowOf(table, "anthropic");
     expect(
       within(screen.getByRole("navigation", { name: "주요 메뉴" }))
         .getByRole("link", { name: "AI 모델" })

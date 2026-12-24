@@ -19,7 +19,7 @@ const quoted: Record<UserLocale, (label: string) => string> = {
   ja: (label) => `「${label}」`,
 };
 const NAMED = {
-  sessionLimitSpend: ["limits.cost.label", "limits.tokens.label"],
+  sessionLimitSpend: ["limits.cost.title", "limits.tokens.title"],
 } as const;
 // No setting lets a metered call through to a model of unknown price, so
 // these notices point to no limit to raise.

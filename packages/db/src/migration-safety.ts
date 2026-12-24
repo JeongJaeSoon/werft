@@ -57,6 +57,7 @@ export const GROWING_TABLES: readonly string[] = [
   "egress_requests",
   "events",
   "executions",
+  "github_webhook_deliveries",
   "github_workflow_dispatches",
   "idempotency_keys",
   "inbound_events",
@@ -276,6 +277,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
     "worker_image_refusals",
     "workers",
   ],
+  "one per GitHub App": ["github_webhook_mismatches"],
   "one per GitHub rate limit": ["outcome_refresh_quotas"],
 };
 

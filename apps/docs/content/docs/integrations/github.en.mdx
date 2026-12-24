@@ -15,6 +15,8 @@ Workspace admins manage Apps, installations, and capability ceilings under **Set
 2. **Install on an organization or account**: Click **Add organization** to install the App. For an existing App, set its **Setup URL** in GitHub App settings to `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`.
 3. **Set capability ceilings**: Toggle switches under **Capabilities agents can use**. Changes save immediately; if an App lacks a required permission, **Add permissions on GitHub** appears on that row.
 
+The **Repositories agents use** table lists the agents that use each repository and when it was last used. Only agents you can see are named and counted. To change a repository's default branch or the App that handles it, open **Manage repositories**.
+
 Creating an App from the console requires `CONSOLE_ORIGIN` (for example `https://werft.internal.example`) on the server ([single-server installation](/run-server/self-hosting/single-server)). If GitHub prompts for passkey verification (sudo mode) and lands on an empty form, complete verification and return to the console to click **Create on GitHub** again.
 
 | Switch | Default | Required App permissions |
@@ -83,20 +85,6 @@ An agent admin turns on allowed repositories in the agent's **GitHub** tab. Turn
 2. Create a [push request](/approvals/request). When policy is `allow`, the request is approved immediately and pushed to `agent/<session-id>`.
 3. Once the request reaches `pushed`, open a pull request (requires `sessions:approve` or `sessions:write`).
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const opened = await werft.sessions.pushRequests.openPullRequest(sessionId, push.id, {
-  title: "Add release notes",
-  body: "Written by the agent, approved by me.",
-});
-console.log(opened.pull_request.number, opened.pull_request.url, opened.created);
-```
-
-</Tab>
-<Tab>
-
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
   -H "Authorization: Bearer $KEY" \
@@ -107,24 +95,9 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
 
 Reference: [`POST …/push-requests/{push_request_id}/pull-request`](/reference/http-api/push-requests/openPullRequest)
 
-</Tab>
-</Tabs>
-
-This call has no `Idempotency-Key`, so the SDK does not resend it automatically ([Retries and Idempotency-Key](/sdk#retries-and-idempotency-key)). If a PR is already open for that branch, the existing PR is returned (`created: false`).
+This call takes no `Idempotency-Key`. If a PR is already open for that branch, the existing PR is returned (`created: false`).
 
 4. Add a comment when needed. If a comment with the same `marker` (default `status`) already exists, it is edited in place.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-await werft.sessions.pushRequests.commentPullRequest(sessionId, push.id, {
-  body: "Tests pass on the agent branch.",
-});
-```
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
@@ -134,9 +107,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 ```
 
 Reference: [`POST …/pull-request/comments`](/reference/http-api/push-requests/commentPullRequest)
-
-</Tab>
-</Tabs>
 
 Titles, bodies, and comments redact secret-looking lines and neutralize `@mentions` and auto-close keywords such as `Closes #N`. The platform appends a footer containing the session id, commit, agent, and `Requested by`.
 
@@ -248,42 +218,29 @@ Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspa
 
 Configure a push webhook to detect updates in App-installed skill repositories within seconds.
 
-1. Save the public `https` API origin under **Settings > Connections & tools > App integrations > GitHub → Webhook entrance URL**. The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
+1. Save the public `https` API origin under **Settings > Connections & tools > App integrations > GitHub → Address that receives GitHub events**. The webhook URL is `<saved-origin>/v1/github/webhook`, shared across the installation.
 2. Saving updates the GitHub webhook URL on every authoring App that has a stored webhook secret. Retry any failed App with **Retry**.
 3. For key-imported Apps, enable Active, Webhook URL, Secret, and Push events on GitHub (General → Webhook), then have an admin register the same secret. The screen for this is not ready yet. Until then, as an exception, an admin calls `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret` from an admin sign-in session.
 
 `POST /v1/github/webhook` verifies `X-Hub-Signature-256` and returns `202` (`401` on invalid signature, `413` above 64 KiB, `429` over per-App rate limit).
 
+#### Check that events arrive [#webhook-deliveries]
+
+Below **Address that receives GitHub events**, the console shows whether events arrive for each App.
+
+| State | Meaning |
+| --- | --- |
+| **Nothing received** | No event arrived in the last 7 days. On GitHub, check that the App's webhook is active and has the right URL |
+| **Receiving** | The last event was handled |
+| **Failing** | The last event was not handled, or a request with a wrong signature came after it. Fix the reason shown, then redeliver the event from Advanced in the App's settings on GitHub |
+
+For requests with a wrong signature, you see only the count for the last 24 hours and the time of the last one. If the count keeps growing, check that the App's webhook secret matches the one saved in Werft.
+
+Werft keeps the time, event name, repository and result of each event for 7 days. It keeps up to 1,000 recent events per workspace and removes successful ones first. It never stores the body, the signature or the sender's IP address. Requests above 64 KiB or without a signature header are not recorded.
+
 ## On the local stack
 
 `sample-app` on the local stack is registered against the stack's Git server, so pushes and PRs work locally. Calling open PR on an unpushed request returns `409 PUSH_NOT_PUSHED`.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { isApiError } from "@werft-ai/sdk";
-
-const requests = await werft.sessions.pushRequests.list(sessionId);
-const unpushed = requests.find((request) => request.state !== "pushed");
-if (unpushed) {
-  try {
-    await werft.sessions.pushRequests.openPullRequest(sessionId, unpushed.id, {
-      title: "Add release notes",
-    });
-  } catch (error) {
-    if (!isApiError(error)) throw error;
-    console.log(error.status, error.code);
-  }
-}
-```
-
-```text
-409 PUSH_NOT_PUSHED
-```
-
-</Tab>
-<Tab>
 
 ```bash
 UNPUSHED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
@@ -301,9 +258,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
 ```
 
 Reference: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/listPushRequests), [`POST …/pull-request`](/reference/http-api/push-requests/openPullRequest)
-
-</Tab>
-</Tabs>
 
 | Response | Meaning |
 | --- | --- |

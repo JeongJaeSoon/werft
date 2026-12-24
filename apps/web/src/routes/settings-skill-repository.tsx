@@ -97,6 +97,7 @@ import {
   updateHeld,
 } from "./skill-repositories-data.ts";
 import { RepositoryInstallHelp } from "./skill-repository-install-help.tsx";
+import { RemovalConsequence } from "./skill-repository-removal.tsx";
 import { RepositorySkillsTable } from "./skill-repository-skills-table.tsx";
 import {
   digestShort,
@@ -2514,17 +2515,14 @@ function RemoveRepository({
         onOpenChange={setConfirming}
         title={t("skills.repos.remove.row")}
         consequence={
-          <>
-            {t("skills.repos.remove.consequence", { count: enabled })}
-            <span className="mt-2 block">
-              {usageText(t, usage, usage.data, (use) =>
-                t("skills.repos.usage.remove", {
-                  agents: use.agents,
-                  sessions: use.sessions,
-                }),
-              )}
-            </span>
-          </>
+          <RemovalConsequence repositoryId={id} enabled={enabled}>
+            {usageText(t, usage, usage.data, (use) =>
+              t("skills.repos.usage.remove", {
+                agents: use.agents,
+                sessions: use.sessions,
+              }),
+            )}
+          </RemovalConsequence>
         }
         target={repository.repository}
         confirmLabel={t("skills.repos.remove.action")}

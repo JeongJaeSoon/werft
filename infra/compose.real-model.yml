@@ -3,9 +3,9 @@
 # the real Messages API with the caller's ANTHROPIC_API_KEY when there is one
 # (otherwise the key is entered on the console), and lives here, not in the
 # local layer: `local.sh` commands that name no mode start migrate too, and
-# must not add it to a --fake-model stack. The session cost and turn time
-# that bound what one session can spend are the console's: both scripts save
-# them as the owner (Settings > System > Session rules). The cost
+# must not add it to a --fake-model stack. The session cost
+# that bounds what one session can spend is the console's: both scripts save
+# it as the owner (Settings > System > Session rules). The cost
 # must stay above what one call reserves at its open (its request priced at
 # the dearest cache write, plus its whole output cap), or the first call is
 # refused.

@@ -77,7 +77,7 @@ export function zeroedByAdmin(entry: SettingsModelBilling): boolean {
  * Neither price table knows the model, so the API takes no `per_token` for
  * it without rates and a public endpoint no `none`.
  */
-function unlisted(entry: SettingsModelBilling): boolean {
+export function unlisted(entry: SettingsModelBilling): boolean {
   return (
     entry.priced === false ||
     entry.basis === "private_unlisted" ||

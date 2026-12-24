@@ -125,6 +125,7 @@ integration(
           tokens,
           identities: createPostgresAgentIdentityStore(db),
           api,
+          manifests: appService,
           finalize:
             publicUrl === undefined
               ? record

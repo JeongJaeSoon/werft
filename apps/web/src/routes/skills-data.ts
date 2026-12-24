@@ -9,6 +9,7 @@ import type {
   SkillRepositoryList,
   SkillVersion,
   SkillVersionFiles,
+  UsingAgent,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import { scopedKey } from "../api/queries.ts";
@@ -149,6 +150,27 @@ export const attachable = (skill: Skill, mode: AttachMode) =>
             item.review === "approved")),
     )
     .reverse();
+
+/** The workspace gives the skill to every agent. */
+export const givenToAll = (skill: Skill) =>
+  skill.workspace_attachment?.mode === "required";
+
+/**
+ * The agents that use a skill of the repository, each once; undefined when an
+ * api from before the names answered.
+ */
+export function agentsOfRepository(
+  skills: readonly Skill[],
+  repositoryId: string,
+): UsingAgent[] | undefined {
+  const found = new Map<string, UsingAgent>();
+  for (const skill of skills) {
+    if (skill.git?.skill_repository_id !== repositoryId) continue;
+    if (skill.agents === undefined) return undefined;
+    for (const agent of skill.agents) found.set(agent.id, agent);
+  }
+  return [...found.values()];
+}
 
 export const REVIEW_LABEL = {
   pending: "skills.review.pending",

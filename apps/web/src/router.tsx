@@ -44,6 +44,7 @@ import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
 import { HomeScreen } from "./routes/home.tsx";
 import { InboxScreen } from "./routes/inbox.tsx";
 import { InviteScreen } from "./routes/invite.tsx";
+import { InvitesScreen } from "./routes/invites.tsx";
 import { AuthedError, AuthedLayout, RootLayout } from "./routes/layout.tsx";
 import {
   GitHubLinkCallbackScreen,
@@ -75,7 +76,10 @@ import {
   type MySessionsSearch,
   mySessionsSearch,
 } from "./routes/my-sessions.tsx";
-import { NetworkAccessScreen } from "./routes/network-access.tsx";
+import {
+  NetworkAccessScreen,
+  networkAccessSearch,
+} from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
   type OperationsToolsSearch,
@@ -111,6 +115,7 @@ import {
   sessionsSearch,
 } from "./routes/sessions.tsx";
 import { ConnectionsScreen } from "./routes/settings-connections.tsx";
+import { McpServerScreen } from "./routes/settings-mcp-server.tsx";
 import { McpServersScreen } from "./routes/settings-mcp-servers.tsx";
 import { SkillDetailScreen } from "./routes/settings-skill-detail.tsx";
 import type { SkillsSearch } from "./routes/settings-skill-repositories.tsx";
@@ -239,7 +244,7 @@ const inbox = createRoute({
   component: InboxScreen,
 });
 
-// 구성원 and 팀 are tabs of one page; a team opens inside the 팀 tab.
+// 구성원, 팀 and 초대 are tabs of one page; a team opens inside the 팀 tab.
 const members = createRoute({
   getParentRoute: () => authed,
   path: "/members",
@@ -276,13 +281,10 @@ const team = createRoute({
   component: TeamDetailScreen,
 });
 
-// Pending invites are rows of the 구성원 tab now; an old 초대 link lands there.
 const invites = createRoute({
   getParentRoute: () => members,
   path: "invites",
-  beforeLoad: () => {
-    throw redirect({ to: "/members", replace: true });
-  },
+  component: InvitesScreen,
 });
 
 // Every team, read by any member; changes stay under 구성원 › 팀.
@@ -446,9 +448,16 @@ const mcpServers = createRoute({
   component: McpServersScreen,
 });
 
+const mcpServer = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/mcp-servers/$serverId",
+  component: McpServerScreen,
+});
+
 const networkAccess = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/network-access",
+  validateSearch: networkAccessSearch,
   component: NetworkAccessScreen,
 });
 
@@ -744,6 +753,7 @@ const routeTree = root.addChildren([
     orgKeys,
     connections,
     mcpServers,
+    mcpServer,
     networkAccess,
     skills,
     skillRepository,

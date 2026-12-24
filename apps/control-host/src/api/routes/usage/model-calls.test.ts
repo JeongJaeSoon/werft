@@ -928,6 +928,38 @@ test("a query it cannot read answers 400", async () => {
   expect((await get("admin", "/a%00b")).status).toBe(404);
 });
 
+test("a picked time of a year PostgreSQL cannot read, or that rounds up to one, answers 400, and the years beside them are read", async () => {
+  const statuses = async (from: string, to: string) =>
+    Promise.all(
+      ["", "/summary", "/duration", "/connections", "/file"].map(
+        async (read) => {
+          const asked = read === "/connections" ? "period=24h" : EVERY;
+          const { status } = await get(
+            "admin",
+            `${read}?${asked}&from=${from}&to=${to}`,
+          );
+          return status;
+        },
+      ),
+    );
+  const all = (status: number) => Array.from({ length: 5 }, () => status);
+  expect({
+    zero: await statuses("0000-06-01T00:00:00Z", "0000-06-01T01:00:00Z"),
+    intoOne: await statuses("0000-12-31T23:30:00Z", "0001-01-01T00:30:00Z"),
+    one: await statuses("0001-01-01T00:00:00Z", "0001-01-01T00:30:00Z"),
+    last: await statuses("9998-12-31T22:30:00Z", "9998-12-31T23:30:00Z"),
+    rounded: await statuses("9999-12-31T22:30:00Z", "9999-12-31T23:30:00Z"),
+    noTime: await statuses("x", "y"),
+  }).toEqual({
+    zero: all(400),
+    intoOne: all(400),
+    one: all(200),
+    last: all(200),
+    rounded: all(400),
+    noTime: all(400),
+  });
+});
+
 test("no key reads the model calls, and nobody who is not signed in", async () => {
   for (const path of [
     `/summary?${EVERY}`,

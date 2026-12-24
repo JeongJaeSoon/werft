@@ -109,6 +109,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_channel_reading: "Slack 채널 읽기 변경",
   set_agent_channel_search: "에이전트 Slack 채널 검색 변경",
   set_personal_mcp_review_all: "개인 계정 MCP 결과 검토 변경",
+  rename_workspace: "워크스페이스 이름 변경",
   set_workspace_permissions: "워크스페이스 권한 변경",
   set_agent_memory_access: "에이전트 기억 설정 변경",
   set_agent_dm_enabled: "에이전트 개인 대화 설정 변경",
@@ -258,7 +259,11 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   delete_slack_secret: "Slack 비밀값 삭제",
 };
 
-const OPERATION_LABELS: Record<Locale, Record<ReceiptOperation, string>> = {
+/** What each receipt operation is called, in each language. */
+export const RECEIPT_OPERATION_LABELS: Record<
+  Locale,
+  Record<ReceiptOperation, string>
+> = {
   ko: RECEIPT_OPERATION_LABEL,
   en: receiptOperationEn,
   ja: receiptOperationJa,
@@ -297,9 +302,11 @@ export function ReceiptSummary({
 }: ReceiptSummaryProps): JSX.Element {
   const providerLocale = useModuleLocale();
   const shown =
-    locale && Object.hasOwn(OPERATION_LABELS, locale) ? locale : providerLocale;
+    locale && Object.hasOwn(RECEIPT_OPERATION_LABELS, locale)
+      ? locale
+      : providerLocale;
   const messages = useModuleMessages();
-  const operations = OPERATION_LABELS[shown];
+  const operations = RECEIPT_OPERATION_LABELS[shown];
   const guidance = guidanceFor(error?.code, shown);
 
   return (

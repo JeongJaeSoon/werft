@@ -55,7 +55,7 @@ const FEATURES = [
   "observability",
 ];
 const UI = ["ui"];
-const REFERENCE = ["reference", "sdk"];
+const REFERENCE = ["reference"];
 const SELF_HOSTING_SLUG = "self-hosting";
 const OPERATIONS_SECTION_SLUGS = new Set(["collect-metrics", "capacity"]);
 const OBSERVABILITY_SLUGS = new Set(["observability"]);

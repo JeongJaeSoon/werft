@@ -34,8 +34,8 @@ import { refusalText, useRole } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
 import {
   GitHubTileMark,
-  GoogleDriveTileMark,
-  SlackTileMark,
+  GoogleDriveMark,
+  SlackMark,
 } from "../components/brand-marks.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -239,7 +239,7 @@ export function LinkedAccounts() {
         />
         <li>
           <div className={SERVICE_ROW}>
-            <IconTile icon={SlackTileMark} size="two-line" />
+            <IconTile icon={SlackMark} size="two-line" />
             <RowLines>
               <span className="flex flex-wrap items-center gap-2">
                 <Heading
@@ -303,7 +303,7 @@ export function LinkedAccounts() {
           )}
         </li>
         <SoonService
-          mark={GoogleDriveTileMark}
+          mark={GoogleDriveMark}
           name="Google Workspace"
           use={t("linked.use.google")}
         />
