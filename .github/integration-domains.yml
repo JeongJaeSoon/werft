@@ -373,6 +373,7 @@ domains:
       - scripts/dev/
       - scripts/image-packages.
       - scripts/lib/
+      - scripts/server-commands.txt
       - scripts/test-ops.sh
       - scripts/third-party-notices.
       - scripts/verify-restore.sh

@@ -128,14 +128,14 @@ const GRANTS_EXAMPLES: [GrantsCase][] = [
   [
     {
       kind: "no --reason",
-      argv: ["restore",SESSION],
+      argv: ["restore", SESSION],
       refused: grantsRefusal("--reason is required"),
     },
   ],
   [
     {
       kind: "blank --reason",
-      argv: ["restore",SESSION, "--reason", "  "],
+      argv: ["restore", SESSION, "--reason", "  "],
       refused: grantsRefusal("--reason is required"),
     },
   ],
@@ -149,42 +149,42 @@ const GRANTS_EXAMPLES: [GrantsCase][] = [
   [
     {
       kind: "no session",
-      argv: ["restore","--reason", "x"],
+      argv: ["restore", "--reason", "x"],
       refused: GRANTS_USAGE,
     },
   ],
   [
     {
       kind: "extra positional",
-      argv: ["restore",SESSION, "extra", "--reason", "x"],
+      argv: ["restore", SESSION, "extra", "--reason", "x"],
       refused: GRANTS_USAGE,
     },
   ],
   [
     {
       kind: "unknown option",
-      argv: ["restore",SESSION, "--reason", "x", "--owner", "o"],
+      argv: ["restore", SESSION, "--reason", "x", "--owner", "o"],
       refused: "Unknown option '--owner'.",
     },
   ],
   [
     {
       kind: "session not a UUID",
-      argv: ["restore","not-a-uuid", "--reason", "x"],
+      argv: ["restore", "not-a-uuid", "--reason", "x"],
       refused: grantsRefusal("session_id must be a UUID"),
     },
   ],
   [
     {
       kind: "empty session",
-      argv: ["restore","", "--reason", "x"],
+      argv: ["restore", "", "--reason", "x"],
       refused: GRANTS_USAGE,
     },
   ],
   [
     {
       kind: "session not a UUID",
-      argv: ["restore","   ", "--reason", "x"],
+      argv: ["restore", "   ", "--reason", "x"],
       refused: grantsRefusal("session_id must be a UUID"),
     },
   ],
