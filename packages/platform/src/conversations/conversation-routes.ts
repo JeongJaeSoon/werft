@@ -20,6 +20,7 @@ import {
 } from "./conversation-tasks.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
+import type { CarriedAuthors } from "./text-authors.ts";
 
 /** A mention turn whose route_to_task decision has had no effect yet. */
 export type PendingConversationRoute = {
@@ -160,6 +161,7 @@ export async function routeConversationTurn(
     store: ConversationRouteStore;
     authorization: Pick<AuthorizationPolicy, "authorize">;
     sessions: Pick<SessionService, "appendMessage">;
+    carriedAuthors: CarriedAuthors;
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
       route: PendingConversationRoute,
@@ -292,6 +294,7 @@ export async function routeConversationTurn(
   if (requestText === null) {
     return told("failed", "routeFailed", "request_gone");
   }
+  const standings = await deps.carriedAuthors(route, route.sources);
   if (task.kind === "standalone") {
     const binding = await deps.store.bindStandalone(route);
     if (binding !== "bound") {
@@ -323,6 +326,7 @@ export async function routeConversationTurn(
           {
             topic: { topicId: route.topicId, engagement: "mention" },
             sources: route.sources,
+            standings,
           },
         ),
       },

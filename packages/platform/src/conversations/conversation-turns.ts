@@ -43,6 +43,7 @@ import {
   type MentionTurnRetryStore,
 } from "./mention-turn-retry-store.ts";
 import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
+import type { WrittenPost } from "./text-authors.ts";
 import type { TopicSessionChecks } from "./topic-session-checks.ts";
 import { letGoUnansweredInputs } from "./unanswered-inputs.ts";
 import type { WebInputTurnRetryStart } from "./web-inputs.ts";
@@ -81,6 +82,8 @@ export type MentionTurnRequest = {
     mentions: readonly string[];
     inboundEventIds: readonly string[];
   };
+  /** Who wrote the mention and each post of `carried`; a try again names none. */
+  written: readonly WrittenPost[];
   traceContext?: string;
 };
 
@@ -642,6 +645,8 @@ export async function endMentionTurns(deps: {
     ) => {
       // Before its line: a pass that fails after it writes the same again.
       if (triesUsed) await deps.retries.gaveUp(turnId);
+      if (line === "provider_refused")
+        await deps.retries.providerRefused(turnId);
       const told = await deps.retries.tell(turnId, line);
       // Counted as written, before the input goes (which may fail). Not
       // said: counted as nothing was. Said by another pass: its count.

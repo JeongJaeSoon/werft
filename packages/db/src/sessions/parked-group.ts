@@ -599,6 +599,7 @@ async function continueParkedTurn(
               reason: "continuation",
             }),
       sources: await sources.continuedSources(tx, session.id),
+      textAuthors: [],
       // Back from a person's answer, someone waits on it as on a message of
       // theirs; back from requests that only lapsed, no one does.
       sentByPerson: group.rows.some(answeredByPerson),

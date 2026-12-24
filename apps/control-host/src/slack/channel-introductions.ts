@@ -57,8 +57,8 @@ import { slackApiOptions } from "../wiring/slack-api.ts";
 /** An introduction's turn and its permit, written where its wake is judged. */
 export type ChannelIntroductionTurnIssue = (input: {
   intro: Parameters<ChannelIntroductionTurnStore["wakeAtomic"]>[0]["intro"];
-  /** Slack ts of the channel's messages whose text the turn holds. */
-  sources: readonly string[];
+  /** The channel's messages whose text the turn holds. */
+  sources: Parameters<ChannelIntroductionTurnStore["wakeAtomic"]>[0]["sources"];
   turnId: ConversationTurnId;
   releaseId: string | null;
   connectionId: string;

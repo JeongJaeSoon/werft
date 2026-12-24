@@ -248,7 +248,7 @@ export function createMemoryStoreWith(
         requesterKind:
           requesterKindSchema.safeParse(requesterKind).data ?? "unknown",
         slackUserKind: await creditedRequesterKindOf(db, workspaceId, asked),
-        // Who wrote the other posts a turn answers together is not kept.
+        // What it answers beside its asker's own post is not judged here.
         askedInside:
           (turn.sources?.direct.length ?? 0) <= 1 &&
           (await askedInsideAgent(db, { workspaceId, agentId }, [asked])),

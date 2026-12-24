@@ -378,9 +378,9 @@ describe("session_model_usage 1-hour cache migration", () => {
     before = migrationsThrough(tag, { exclusive: true });
     await migrate(db, { migrationsFolder: before });
     await rollupOnly(client);
-    // The seed inserts through today's schema, which names this later column.
+    // The seed inserts through today's schema, which names these later columns.
     await client.exec(
-      "ALTER TABLE sessions ADD COLUMN task_closed_at timestamptz",
+      "ALTER TABLE sessions ADD COLUMN task_closed_at timestamptz, ADD COLUMN closed_unfinished boolean",
     );
     const seed = fixtures(client, db);
     const owner = randomUUID();

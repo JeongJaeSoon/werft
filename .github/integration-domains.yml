@@ -165,6 +165,8 @@ domains:
       packages/db/src/session-repository-mode.integration.test.ts: 16
       packages/db/src/sessions/session-forks.test.ts: 16
       packages/db/src/sessions/worker-unit-of-work.outside-turn.test.ts: 15
+    reads_tree:
+      - packages/db/src/sessions/closed-session.test.ts
     paths:
       - packages/db/src/session
       - packages/db/src/scheduler/
@@ -745,7 +747,9 @@ domains:
       - tests/slack-data-page.
       - tests/slack-event-judgement.
       - tests/slack-notice-setting-labels.
+      - tests/slack-write-paths.
       - tests/third-party-notices.
       - tests/turn-end-sites.
       - tests/turn-insert-sites.
+      - tests/turn-post-ways.
       - tests/viewing-decisions.

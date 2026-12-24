@@ -1370,7 +1370,11 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       conversationId: null,
       topicId: null,
     };
-    const how = { attempt: 1, text: "introduce", sources: ["1.0"] };
+    const how = {
+      attempt: 1,
+      text: "introduce",
+      sources: [{ ts: "1.0", slackUserId: "U0WRITER" }],
+    };
     expect(await wake(intro, how)).toEqual({ outcome: "no_budget" });
     expect(queued).toBe(0);
 
@@ -3076,6 +3080,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     const unreachable: [
       string,
       (sessionId: string, fixture: Fixture) => Promise<unknown>,
+      string[],
     ][] = [
       [
         "link was revoked",
@@ -3084,6 +3089,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
             .update(sessionLinks)
             .set({ revokedAt: new Date() })
             .where(eq(sessionLinks.workspaceId, fixture.workspaceId)),
+        [],
       ],
       [
         "session is shared with its maker alone",
@@ -3094,11 +3100,13 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
             workspaceId: fixture.workspaceId,
             scope: "private",
           }),
+        // The thread's own line that the session ended there, not the run's.
+        [SLACK_NOTICE_MESSAGES.en.threadEndedHere],
       ],
     ];
     test.each(unreachable)(
-      "a thread whose %s cannot be reached: skipped as place_unreachable, with no line and no turn",
-      async (_what, change) => {
+      "a thread whose %s cannot be reached: skipped as place_unreachable, with no line of the run's and no turn",
+      async (_what, change, said) => {
         const fixture = await agentInSlack();
         const routine = await inThread(fixture);
         const sessionId = await firstRunOver(fixture);
@@ -3115,10 +3123,32 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
             ["skipped", "place_unreachable"],
           ],
         });
-        expect(slack.messages.slice(lines)).toEqual([]);
+        expect(slack.messages.slice(lines).map(({ text }) => text)).toEqual(
+          said,
+        );
         expect((await turnsOf(sessionId)).length).toBe(1);
       },
     );
+
+    test("once its session left the thread, the next run opens a new session there", async () => {
+      const fixture = await agentInSlack();
+      const routine = await inThread(fixture);
+      const sessionId = await firstRunOver(fixture);
+      await db.insert(schema.sessionShares).values({
+        sessionId,
+        ownerId: fixture.workspaceId,
+        workspaceId: fixture.workspaceId,
+        scope: "private",
+      });
+      await sendOutbox();
+
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+      await sendOutbox();
+      expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+      expect((await turnsOf(sessionId)).length).toBe(1);
+      expect((await sessionsOf(fixture)).length).toBe(2);
+    });
 
     test("in a private channel the routine's run passes its own channel's door: its next run adds its turn to the session behind it", async () => {
       const fixture = await agentInSlack({ privateChannel: true });

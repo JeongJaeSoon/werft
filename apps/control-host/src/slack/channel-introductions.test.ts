@@ -109,7 +109,11 @@ function wiring(
   return { wake, asked, placed, token };
 }
 
-const how = { attempt: 2, text: "the introduction's input", sources: ["1.0"] };
+const how = {
+  attempt: 2,
+  text: "the introduction's input",
+  sources: [{ ts: "1.0", slackUserId: "U0WRITER" }],
+};
 
 describe("how the Slack role's pass writes an introduction's turn", () => {
   test("queues the agent's own turn, scheduled, given only the tools to introduce or stay quiet, never handed out past its day", async () => {
@@ -121,7 +125,7 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
     expect(asked.budget).toEqual([[intro.workspaceId, intro.agentId]]);
     expect(asked.issue[0]).toMatchObject({
       intro: { ...intro, ...placed },
-      sources: ["1.0"],
+      sources: how.sources,
     });
     expect(asked.enqueue).toHaveLength(1);
     const [queued] = asked.enqueue;

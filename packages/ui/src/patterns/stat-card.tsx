@@ -14,7 +14,7 @@ export type StatCardProps = Omit<ComponentProps<"div">, "children"> & {
   readonly outOf?: ReactNode | undefined;
   /** A Sparkline or Meter between the figure and the description. */
   readonly chart?: ReactNode | undefined;
-  /** One meta line under the figure. */
+  /** The note under the figure; one longer than the card wraps. */
   readonly description?: ReactNode | undefined;
   /** Greys the figure, for a value that is empty or not yet counted. */
   readonly muted?: boolean | undefined;
@@ -66,10 +66,7 @@ export function StatCard({
         </div>
       ) : null}
       {description ? (
-        <div
-          title={typeof description === "string" ? description : undefined}
-          className="truncate px-4 text-caption text-subtle-foreground leading-4 max-md:px-3"
-        >
+        <div className="px-4 text-caption text-subtle-foreground leading-4 [overflow-wrap:anywhere] max-md:px-3">
           {description}
         </div>
       ) : null}

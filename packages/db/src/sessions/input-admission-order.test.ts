@@ -96,7 +96,7 @@ const startOrigin = (
     ts,
     {
       topic: topicOf(s, "mention"),
-      ...(sources === undefined ? {} : { sources }),
+      ...(sources === undefined ? {} : { sources, standings: [] }),
     },
     at,
   );
@@ -695,6 +695,7 @@ describe("an input a conversation turn hands to a session: its key space", () =>
     origin: slackOriginAt(SECOND, {
       topic: topicOf(s, "mention"),
       sources: { direct: [place(THIRD)], inherited: [] },
+      standings: [],
     }),
   });
 
@@ -957,6 +958,7 @@ describe("the rows an acceptance writes (golden)", () => {
       origin: slackOriginAt(SECOND, {
         topic: topicOf(s, "mention"),
         sources: { direct: [place(THIRD)], inherited: [] },
+        standings: [],
       }),
     });
     expect(handed.outcome).toBe("accepted");
@@ -1000,6 +1002,7 @@ describe("an input given by its origin (94S-2631)", () => {
             ],
           }),
           sources: { direct: [place(r.carried)], inherited: [] },
+          standings: [],
         }),
       });
       expect(reply.outcome).toBe("accepted");

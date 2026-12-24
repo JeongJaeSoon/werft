@@ -167,6 +167,8 @@ export function formatTableDateTime(
     readonly timeZone?: string | undefined;
     /** English names the day lower-case, "Answer by today 8:30 PM". */
     readonly inSentence?: boolean | undefined;
+    /** Leaves the clock off a time that is given by its date: "12월 9일". */
+    readonly dateAlone?: boolean | undefined;
   } = {},
 ): string {
   const parsed = new Date(iso);
@@ -201,14 +203,13 @@ export function formatTableDateTime(
     if (word !== undefined)
       return `${options.inSentence ? word.toLowerCase() : word} ${time}`;
   }
-  switch (locale) {
-    case "en":
-      return `${at("month")} ${at("day")}, ${time}`;
-    case "ja":
-      return `${at("month")}月${at("day")}日 ${time}`;
-    default:
-      return `${at("month")}월 ${at("day")}일 ${time}`;
-  }
+  const date = {
+    ko: `${at("month")}월 ${at("day")}일`,
+    ja: `${at("month")}月${at("day")}日`,
+    en: `${at("month")} ${at("day")}`,
+  }[locale];
+  if (options.dateAlone) return date;
+  return `${date}${locale === "en" ? "," : ""} ${time}`;
 }
 
 // The server names a saved setting by its Seoul second, `-2` and on for a tie.

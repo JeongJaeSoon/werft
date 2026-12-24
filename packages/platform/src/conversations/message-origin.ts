@@ -13,6 +13,12 @@ import {
 import { z } from "zod";
 import type { SessionInputOrigin } from "../sessions/ports/session-unit-of-work.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
+import {
+  type AuthorStanding,
+  authorStandingSchema,
+  type WrittenPost,
+  writtenPostSchema,
+} from "./text-authors.ts";
 
 /**
  * The topic a Slack turn's message is taken into and how the agent took it:
@@ -56,13 +62,21 @@ export type CarriedPost = {
 export type MessageIntake = {
   /** The topic the message is taken into, and how the agent took it. */
   topic?: TurnInputTopic;
-  /**
-   * What the input carries of what was read before it: a task's first turn
-   * from the conversation turn that opened it, or an appended turn, handed
-   * on by a conversation turn or not.
-   */
-  sources?: StoredSourceSet | null;
-};
+  /** Who wrote the posts of `sources` that are kept nowhere before the turn. */
+  written?: readonly WrittenPost[];
+} & (
+  | { sources?: undefined; standings?: undefined }
+  | {
+      /**
+       * What the input carries of what was read before it: a task's first
+       * turn from the conversation turn that opened it, or an appended turn,
+       * handed on by a conversation turn or not.
+       */
+      sources: StoredSourceSet | null;
+      /** What Slack said their authors are, asked just before (`CarriedAuthors`). */
+      standings: readonly AuthorStanding[];
+    }
+);
 
 /** The origin of an input from the Slack message `message`. */
 export function messageOrigin(
@@ -160,5 +174,11 @@ const intakeSchema = z
       .optional(),
     // Read by isStoredSourceSet.
     sources: z.unknown().optional(),
+    standings: z.array(authorStandingSchema).optional(),
+    written: z.array(writtenPostSchema).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ sources, standings }) =>
+      (sources === undefined) === (standings === undefined),
+  );

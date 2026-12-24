@@ -29,6 +29,7 @@ import type {
 } from "../../limits/index.ts";
 import type { ConversationCallLimit } from "../conversation-call-limits.ts";
 import type { ConversationTurnSurfaceSubject } from "../conversation-tasks.ts";
+import type { WrittenPost } from "../text-authors.ts";
 
 /**
  * Provider calls that serve no session (a conversation's own calls): each
@@ -330,6 +331,8 @@ export type ConversationMentionTurnInput = ConversationTurnPermitInput & {
   installationId: string;
   /** The mention: the turn's source and the message it engages. */
   message: { teamId: string; channelId: string; ts: string };
+  /** Who wrote the mention and each post of `carried`; a try again names none. */
+  written: readonly WrittenPost[];
   /** The Slack subject the mention was judged on, for a task it asks for. */
   surfaceSubject?: ConversationTurnSurfaceSubject | null;
   /**

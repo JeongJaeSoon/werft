@@ -267,6 +267,7 @@ integration("the conversation switch: its agent lock on PostgreSQL", () => {
           requesterUserId: randomUUID(),
           installationId: randomUUID(),
           message: { teamId: "T0LOCKS", channelId: "C0LOCKS", ts: "3.000001" },
+          written: [],
           releaseId: null,
           connectionId: "conn-messages",
           path: "/v1/messages",

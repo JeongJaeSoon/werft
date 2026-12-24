@@ -8,6 +8,7 @@ import {
   conversationTopicIdSchema,
   conversationTurnIdSchema,
   DEFAULT_SURFACE_CEILING,
+  ENDED_ADMISSION_STATES,
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -395,6 +396,7 @@ const mentionTurn = (s: Stage, place: Place, ts: string) =>
       requesterUserId: s.member.userId,
       installationId: randomUUID(),
       message: { teamId: TEAM, channelId: CHANNEL, ts },
+      written: [],
     });
     return { turnId: turn.turnId, outcome: issued.outcome };
   });
@@ -450,6 +452,15 @@ describe("an admin of the agent stops it", () => {
     expect(await sessionOf(s.worker.sessionId)).toMatchObject({
       pauseReason: "emergency_stopped",
     });
+    // A list row says it too, for a list to tell it from one at rest.
+    const listed = await createPostgresSessionReader(db).listSessions(
+      OWNER.ownerId,
+      { limit: 10 },
+      { userId: s.agentAdmin.userId, apiKeyId: null, agentIds: [s.agentId] },
+    );
+    expect(
+      listed.items.map((row) => [row.id, row.pause_reason]),
+    ).toContainEqual([s.worker.sessionId, "emergency_stopped"]);
     expect(await turnsOf(s.worker.sessionId)).toMatchObject([
       { sequence: 1, status: "failed", reason: "emergency_stopped" },
     ]);
@@ -468,6 +479,48 @@ describe("an admin of the agent stops it", () => {
       result: { reason: "a leak suspected", status_before: "active" },
     });
     expect((await stop(s, s.agentAdmin)).outcome).toBe("already_stopped");
+  });
+
+  test("before it, the preview counts the sessions not ended and the turns under way, in sessions and conversations, and nothing of another agent's", async () => {
+    const s = await stage();
+    const preview = (agentId = s.agentId, workspaceId = s.workspaceId) =>
+      store().preview({ workspaceId, agentId });
+    expect(await preview()).toEqual({ openSessions: 1, runningTurns: 1 });
+
+    const other = await anotherSession(s);
+    await mentionTurn(s, await channelTopic(s), "600.000100");
+    expect(await preview()).toEqual({ openSessions: 2, runningTurns: 3 });
+
+    // Ended whatever its status still says, and its turn with it.
+    for (const admissionState of ENDED_ADMISSION_STATES) {
+      await loosely(() =>
+        db
+          .update(sessions)
+          .set({ admissionState })
+          .where(eq(sessions.id, other)),
+      );
+      expect(await preview()).toEqual({ openSessions: 1, runningTurns: 2 });
+    }
+
+    const elsewhere = randomUUID();
+    await fixtureAgent(db, {
+      id: elsewhere,
+      workspaceId: s.workspaceId,
+      managingTeamId: await fixtureTeam(db, s.workspaceId),
+      slug: "another",
+      name: "another",
+    });
+    expect(await preview(elsewhere)).toEqual({
+      openSessions: 0,
+      runningTurns: 0,
+    });
+    expect(await preview(s.agentId, randomUUID())).toBeNull();
+    expect(await preview("not-an-id")).toBeNull();
+    await db
+      .update(agents)
+      .set({ status: "archived" })
+      .where(eq(agents.id, elsewhere));
+    expect(await preview(elsewhere)).toBeNull();
   });
 
   test("while it holds, no new session starts, its session takes no message and no resume", async () => {

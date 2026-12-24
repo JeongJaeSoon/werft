@@ -182,18 +182,61 @@ describe("the new conversation dialog", () => {
         ["live", "true", false],
       ]),
     );
-    // The list scrolls: 4px of padding (and -4px margin) keep the radios' focus ring from being cut.
-    expect(
-      within(dialog)
-        .getAllByRole("radio")[0]
-        ?.closest(".overflow-y-auto")
-        ?.className.split(" "),
-    ).toEqual(expect.arrayContaining(["-m-1", "p-1"]));
+    // The list scrolls: the rows' own padding keeps the radios' focus ring from being cut.
+    for (const radio of within(dialog).getAllByRole("radio")) {
+      expect(radio.closest("[data-agent]")?.className.split(" ")).toEqual(
+        expect.arrayContaining(["px-3", "min-h-10"]),
+      );
+    }
     await user.type(text, "요약{Enter}");
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(
       (posted()[0]?.body as { agent_release_id: string }).agent_release_id,
     ).toBe(live.active_release_id as string);
+  });
+
+  test("the dialog focuses the agent search on open; with the one agent known, the message", async () => {
+    start({
+      agents: Array.from({ length: 9 }, (_, n) => workAgent(`에이전트 ${n}`)),
+    });
+    const { dialog } = await openDialog();
+    expect(
+      document.activeElement === within(dialog).getByRole("searchbox"),
+    ).toBe(true);
+    cleanup();
+
+    start();
+    const { text } = await openDialog();
+    expect(document.activeElement === text).toBe(true);
+  });
+
+  test("each row says the agent's state once: its dot, or the words that hold it", async () => {
+    start({
+      agents: [
+        workAgent("바쁨", { running: 1 }),
+        workAgent("정지됨", { stopped: true }),
+        {
+          ...workAgent("예산 없음"),
+          awaiting_budget: { admins: ["정서윤"], more_admins: 0 },
+        },
+      ],
+    });
+    const { dialog } = await openDialog();
+    const rows = within(dialog)
+      .getAllByRole("radio")
+      .map((radio) => radio.closest("[data-agent]") as HTMLElement);
+    expect(
+      rows.map((row) => [
+        row.textContent?.match(/진행 중|긴급 정지|예산을 기다리는 중/g),
+        row
+          .querySelector("[data-slot=status-dot]")
+          ?.getAttribute("data-status"),
+      ]),
+    ).toEqual([
+      [["진행 중"], "run"],
+      [["긴급 정지"], "failed"],
+      [["예산을 기다리는 중"], "wait"],
+    ]);
   });
 
   test("an agent waiting for a budget can't be picked and says so", async () => {

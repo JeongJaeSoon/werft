@@ -275,7 +275,10 @@ describe("a new agent's shadow day", () => {
       await options.before?.(intro);
       return turns().wakeAtomic({
         intro: { ...intro, ...placed },
-        sources: options.sources ?? [],
+        sources: (options.sources ?? []).map((ts) => ({
+          ts,
+          slackUserId: "U0WRITER",
+        })),
         turn: turnWrite(),
       });
     };

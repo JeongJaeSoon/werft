@@ -45,7 +45,7 @@ checkpoint 하나의 transcript 합계(root + 모든 subagent JSONL 전체)는 `
 
 ### 상한을 넘으면
 
-- `durability.checkpoint_pending_reason`에 `transcript_too_large`(또는 `transcript_part_too_large`)를 기록하고 SSE `transcript_limit_reached` 이벤트를 보낸다. Slack 스레드에는 그때 크기와 기준, 이어 가는 길(새 세션, 또는 웹의 새 문맥으로 계속)을 세션마다 한 번 알린다.
+- `durability.checkpoint_pending_reason`에 `transcript_too_large`(또는 `transcript_part_too_large`)를 기록하고 SSE `transcript_limit_reached` 이벤트를 보낸다. Slack 스레드에는 그때 크기와 기준, 이어 가는 길(새 세션, 또는 웹의 "새로 시작")을 세션마다 한 번 알린다.
 - 해당 turn은 `completed`로 끝나지만 checkpoint는 커밋되지 않아, 이후 새 메시지와 일반 `close`는 `409 CHECKPOINT_UNAVAILABLE`로 거절된다(새 세션 시작 또는 `start_fresh`·terminate 뒤 recovery close 사용).
 - interrupt된 turn에서 checkpoint가 거절되면 `outcome_unknown`(`interrupt_checkpoint_unavailable`)으로 끝나 세션이 `recovery_required`가 된다. 마지막 커밋 checkpoint만 복원 지점으로 남는다(`CONTEXT_GAP`).
 
@@ -105,6 +105,7 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 | 입력 접수 줄(`conversation_inputs`) | PostgreSQL | 무기한 | 없음 | 없음 |
 | 판단 버퍼(`conversation_inputs` 버퍼 행) | PostgreSQL | 판단·따라잡기 완료까지(`3`분/`10`분, 또는 디스크 용량이 찰 때) | reconciler | `JUDGMENT_BUFFER_DISK_MB`([설정](/run-server/self-hosting/reference/configuration)) |
 | 관여 기록(`conversation_engagements`) | PostgreSQL | 무기한 | 없음 | 없음 |
+| 읽은 Slack 글의 글쓴이(`slack_post_authors`, id만) | PostgreSQL | 그 글을 출처로 쓰는 기록이 있는 동안(하루에 한 번 확인) | reconciler·출처 삭제·앱 삭제 | 없음 |
 | 대화 턴(`conversation_turns`)·허가(`conversation_turn_permits`) | PostgreSQL | 무기한(허가는 턴 lease와 연동) | 없음 | 없음 |
 | 채널 요약(`channel_summaries` 등) | PostgreSQL | 현재 판 무기한, 옛 판 `7`일 | reconciler·출처 삭제/수정 | 없음 |
 | 대화 턴 큐(`conversation_turn_queue`) | PostgreSQL | 대기 중 암호화 보관(효과 대기 최대 `60`분, 종료 `10`분 후 정리) | sweep | 없음 |

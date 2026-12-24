@@ -7,6 +7,7 @@ import {
   conversationSessionSourceParticipation,
   deleteChannelEngagements,
   deleteChannelSummary,
+  deleteRoutineTurnsOverBy,
   deleteRuntimeTurns,
   dropBufferedInputs,
   leaveMentionThreadResets,
@@ -32,6 +33,7 @@ import {
   lockIntroductions,
 } from "./channel-introductions.ts";
 import { lockNoticeApp, uncarryNotices } from "./publish-notices.ts";
+import { dropSlackPostAuthors } from "./slack-post-authors.ts";
 
 /** What one delete removes. */
 type ConversationRecordCounts = {
@@ -307,16 +309,13 @@ async function removeLeftBy(
     sql`SELECT 1 FROM ${postsOf(c)} ORDER BY o.id FOR UPDATE OF o`,
   );
   await tx.execute(lockIntroductions(introduced(c)));
-  await tx.execute(sql`
-    DELETE FROM conversation_turns ct
-    USING conversation_turn_queue q, routine_runs r
-    WHERE ct.conversation_id = ${c.id}::uuid AND ct.origin = 'routine_run'
-      AND q.turn_id = ct.id AND r.id = q.input_id
-      AND ct.ended_at <= ${at}::timestamptz
-      AND q.ended_at <= ${at}::timestamptz
-      AND r.ended_at <= ${at}::timestamptz
-      AND NOT EXISTS (
-        SELECT 1 FROM ${postsOf(c, sql`AND o.conversation_turn_id = ct.id`)})`);
+  await deleteRoutineTurnsOverBy(
+    tx,
+    c.id,
+    at,
+    sql`AND NOT EXISTS (
+      SELECT 1 FROM ${postsOf(c, sql`AND o.conversation_turn_id = ct.id`)})`,
+  );
   await clearIntroductions(
     tx,
     introduced(c),
@@ -454,6 +453,7 @@ export async function removeConversationRecords(
                 (${place.workspaceId}::uuid, ${place.teamId}, ${place.channelId})
               AND ts IN (${texts(records.marks)})`);
         }
+        await dropSlackPostAuthors(tx, place, records.marks);
         const summary = summaryHeld
           ? await deleteChannelSummary(tx, place)
           : { lines: 0, sourceTs: [] };
