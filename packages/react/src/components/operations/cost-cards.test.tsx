@@ -179,7 +179,10 @@ describe("살펴볼 것", () => {
   test("영어는 하나와 여럿을 가려 적는다", () => {
     const words = (data: UsageSummaryResponse) => {
       const view = show(
-        <CostReviewCard summary={data} modelsLink={(children) => children} />,
+        <CostReviewCard
+          summary={data}
+          modelsLink={(children) => <a href="/models">{children}</a>}
+        />,
         "en",
       );
       const text = view.container.textContent;
