@@ -142,6 +142,69 @@ describe("스킬 라이브러리 목록", () => {
     );
   });
 
+  const using = (...names: string[]) =>
+    names.map((name, i) => ({
+      id: `5f0c2b1a-0000-4000-8000-00000000000${i}`,
+      name,
+    }));
+
+  test("쓰는 에이전트 열은 둘까지 이름으로, 나머지는 수로 보이고, 모두에게 준 스킬과 안 쓰는 스킬은 그렇게 말한다", async () => {
+    renderAt("/settings/workspace/skills", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...listed(
+        skill({ name: "busy", agents: using("가", "나", "다", "라") }),
+        skill({ name: "idle", agents: [] }),
+        skill({
+          name: "everyone",
+          agents: [],
+          workspace_attachment: {
+            version_id: versionId(1),
+            follows: false,
+            mode: "required",
+          },
+        }),
+        skill({ name: "older-api" }),
+      ),
+    });
+    const table = await screen.findByRole("table", { name: "스킬 라이브러리" });
+    expect(
+      (await within(table).findAllByRole("columnheader")).map(
+        (head) => head.textContent,
+      ),
+    ).toEqual([
+      "이름",
+      "최근 버전",
+      "쓰는 에이전트",
+      "승인 대기",
+      "워크스페이스 지정",
+    ]);
+    const usedBy = (name: string) =>
+      within(
+        within(table).getByRole("link", { name }).closest("tr") as HTMLElement,
+      ).getAllByRole("cell")[2]?.textContent;
+    expect(usedBy("busy")).toBe("가나외 2개");
+    expect(usedBy("idle")).toBe("없음");
+    expect(usedBy("everyone")).toBe("모든 에이전트");
+    expect(usedBy("older-api")).toBe("");
+  });
+
+  test("스킬 상세는 쓰는 에이전트를 모두 링크로 보인다", async () => {
+    renderAt("/settings/workspace/skills/busy", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...listed(skill({ name: "busy", agents: using("가", "나", "다") })),
+    });
+    const section = (
+      await screen.findByRole("heading", { name: "쓰는 에이전트" })
+    ).closest("section") as HTMLElement;
+    expect(
+      within(section)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual(
+      using("가", "나", "다").map(({ id, name }) => [name, `/agents/${id}`]),
+    );
+  });
+
   test("[GitHub 저장소 추가]는 경로 칸 없는 저장소 추가 대화상자를 열고 저장소 API로 보낸다", async () => {
     const { api } = renderAt("/settings/workspace/skills", {
       "GET /v1/auth/me": () => json(200, me()),

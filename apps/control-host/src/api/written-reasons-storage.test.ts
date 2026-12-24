@@ -8,7 +8,6 @@ import * as schema from "@werft-ai/db";
 import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
-  createPostgresAuditLogReader,
   createPostgresDecisionLog,
   createPostgresWorkspaceEmergencyStopStore,
   createPostgresWorkspaceKeyStore,
@@ -19,7 +18,6 @@ import {
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createApiKeyService,
-  createAuditLogService,
   createAuthorizationPolicy,
   createWorkspaceEmergencyStopService,
 } from "@werft-ai/platform";
@@ -28,9 +26,9 @@ import { drizzle } from "drizzle-orm/pglite";
 import { issuePersonalKey } from "../testing/personal-key.ts";
 import { fakeWebSessions } from "../testing/web-session.ts";
 import { createApiApp } from "./app.ts";
+import { registerAuditLogRoutesOn } from "./audit-log-wiring.ts";
 import { generateApiKey, hashApiKey } from "./keys.ts";
 import { registerApiKeyRoutes } from "./routes/access-control/api-keys.ts";
-import { registerAuditLogRoutes } from "./routes/access-control/audit-log.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
 
 describe("a key pasted into a reason, over the real stores", () => {
@@ -90,13 +88,7 @@ describe("a key pasted into a reason, over the real stores", () => {
               store: createPostgresWorkspaceEmergencyStopStore(db),
             }),
           });
-          registerAuditLogRoutes(
-            router,
-            createAuditLogService({
-              authorization,
-              reader: createPostgresAuditLogReader(db),
-            }),
-          );
+          registerAuditLogRoutesOn(db, router, authorization);
         },
       });
       const headers = {

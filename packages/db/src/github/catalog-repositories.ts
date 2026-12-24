@@ -10,14 +10,19 @@ import {
   lockedRole,
   lockManager,
 } from "../access-control/index.ts";
+import { agentsByUse, agentsNamedTo, usingAgent } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
-import { agentReleases, agents, catalogRepositories } from "../schema.ts";
+import {
+  agentReleases,
+  agents,
+  catalogRepositories,
+  sessions,
+} from "../schema.ts";
 import {
   insertPrincipalReceipt,
   lockSettingsGeneration,
   repositoryNetworkOf,
 } from "../sessions/index.ts";
-import { notDeleted } from "../soft-delete.ts";
 
 type Row = typeof catalogRepositories.$inferSelect;
 
@@ -307,12 +312,12 @@ export function createPostgresCatalogRepositoryStore(
       return joined === undefined ? db.transaction(run) : run(joined);
     },
 
-    async agentCounts() {
+    async agentsUsing(workspaceId, userId) {
       const rows = await db
         .select({
-          id: sql<string>`ids.id`,
-          count: sql<number>`count(DISTINCT ${agents.id})::int`,
-          reviewing: sql<number>`(count(DISTINCT ${agents.id}) FILTER (WHERE ${agentReleases.policyPins} #>> '{github,features,review}' = 'true'))::int`,
+          use: sql<string>`ids.id`,
+          agent: usingAgent,
+          reviewing: sql<boolean>`${agentReleases.policyPins} #>> '{github,features,review}' IS NOT DISTINCT FROM 'true'`,
         })
         .from(agents)
         .innerJoin(agentReleases, eq(agentReleases.id, agents.activeReleaseId))
@@ -320,14 +325,31 @@ export function createPostgresCatalogRepositoryStore(
           sql`LATERAL (SELECT jsonb_array_elements_text(coalesce(${agentReleases.policyPins} -> 'github' -> 'repositories', '[]'::jsonb)) UNION SELECT ${agentReleases.repositoryId} WHERE ${agentReleases.repositoryId} IS NOT NULL) AS ids(id)`,
           sql`true`,
         )
-        .where(notDeleted(agents))
-        .groupBy(sql`ids.id`);
+        .where(agentsNamedTo(db, workspaceId, userId))
+        .orderBy(asc(agents.name), asc(agents.id));
+      const reviewers = agentsByUse(rows.filter((row) => row.reviewing));
       return new Map(
-        rows.map((row) => [
-          row.id,
-          { author: row.count, reviewer: row.reviewing },
+        [...agentsByUse(rows)].map(([id, author]) => [
+          id,
+          { author, reviewer: reviewers.get(id) ?? [] },
         ]),
       );
+    },
+
+    async lastUses(workspaceId) {
+      const rows = await db
+        .select({
+          id: sql<string>`ids.id`,
+          at: sql<Date>`max(${sessions.createdAt})`.mapWith(sessions.createdAt),
+        })
+        .from(sessions)
+        .innerJoin(
+          sql`LATERAL unnest(${sessions.attachedRepositoryIds} || ${sessions.repositoryId}) AS ids(id)`,
+          sql`ids.id IS NOT NULL`,
+        )
+        .where(eq(sessions.ownerId, workspaceId))
+        .groupBy(sql`ids.id`);
+      return new Map(rows.map((row) => [row.id, row.at]));
     },
 
     setBranch(input) {

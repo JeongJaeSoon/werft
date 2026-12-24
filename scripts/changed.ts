@@ -229,7 +229,7 @@ export function planFor(mode: "typecheck" | "test", files: string[]): Plan {
     files,
     workspaces(root),
     typecheckTargets(root),
-    () => discover(root, ["tests", "packages", "apps", "examples"]),
+    () => discover(root, ["tests", "packages", "apps"]),
     (file) => directImports(root, file),
   );
 }

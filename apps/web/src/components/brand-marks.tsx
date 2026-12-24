@@ -7,18 +7,14 @@ export { GitHubMark, GoogleDriveMark, SlackMark };
 
 type MarkProps = { readonly className?: string };
 
-// An IconTile is one ink colour on every page, so a mark drawn on one paints
-// every path in the tile's foreground, whatever colours its source gives.
-const ON_TILE = "text-(--werft-color-tile-foreground) [&_path]:fill-current";
-
+/**
+ * GitHub's mark takes the tile's text colour. The Slack and Google Drive marks
+ * go on a tile as they are, in their own colours.
+ */
 export function GitHubTileMark({ className }: MarkProps) {
-  return <GitHubMark className={cn(className, ON_TILE)} />;
-}
-
-export function SlackTileMark({ className }: MarkProps) {
-  return <SlackMark className={cn(className, ON_TILE)} />;
-}
-
-export function GoogleDriveTileMark({ className }: MarkProps) {
-  return <GoogleDriveMark className={cn(className, ON_TILE)} />;
+  return (
+    <GitHubMark
+      className={cn(className, "text-(--werft-color-tile-foreground)")}
+    />
+  );
 }

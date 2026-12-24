@@ -4,11 +4,13 @@ import type {
   ChannelReadingSettingStore,
   PersonalMcpReviewSettingStore,
   PublicWebReadSettingStore,
+  RenameWorkspaceResult,
   RoleAction,
   SlackGuestSetting,
   SlackGuestSettingStore,
   WebFetchPreflightSettingStore,
   WebSearchSettingStore,
+  WorkspaceNameStore,
 } from "@werft-ai/platform";
 import { guestUse, PRIMARY_OWNER_ACTIONS, roleHolds } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
@@ -240,6 +242,41 @@ export function createPostgresPublicWebReadSetting(
             public_web_read_after: enabled,
           },
         });
+      });
+    },
+  };
+}
+
+export function createPostgresWorkspaceNameStore(
+  db: Database,
+): WorkspaceNameStore {
+  return {
+    async rename({ workspaceId, actorUserId, principal, name, expectedName }) {
+      return db.transaction(async (tx): Promise<RenameWorkspaceResult> => {
+        if (!(await lockManager(tx, workspaceId, actorUserId))) {
+          return { outcome: "not_found" };
+        }
+        const [before] = await tx
+          .select({ name: workspaces.name })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        if (before === undefined) return { outcome: "not_found" };
+        if (before.name !== expectedName) return { outcome: "stale" };
+        if (before.name === name) {
+          return { outcome: "renamed", receiptId: null };
+        }
+        await tx
+          .update(workspaces)
+          .set({ name })
+          .where(eq(workspaces.id, workspaceId));
+        const receiptId = await writeSucceededReceipt(tx, principal, {
+          operation: "rename_workspace",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: { name_before: before.name, name_after: name },
+        });
+        return { outcome: "renamed", receiptId };
       });
     },
   };

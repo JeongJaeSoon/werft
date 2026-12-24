@@ -96,6 +96,7 @@ integration("a receipt names the request that wrote it", () => {
           createGitHubWebhookSettingsAdmin({
             authorization,
             store: createPostgresGitHubWebhookSettingsStore(db),
+            deliveries: { statuses: async () => new Map() },
             apps: async () => [],
             setHook: async () => "updated",
             warn: () => {},

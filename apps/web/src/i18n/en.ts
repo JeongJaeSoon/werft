@@ -26,7 +26,6 @@ import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { auditViewEn } from "./audit-view.ts";
 import { authEn } from "./auth.ts";
-import { budgetTimeZoneEn } from "./budget-time-zone.ts";
 import { budgetZeroEn } from "./budget-zero.ts";
 import { commonEn } from "./common.ts";
 import { conversationRuntimesEn } from "./conversation-runtimes.ts";
@@ -34,6 +33,7 @@ import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
 import { githubEn } from "./github.ts";
+import { githubDeliveriesEn } from "./github-deliveries.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
 import { homeEn } from "./home.ts";
 import { homeTimelineEn } from "./home-timeline.ts";
@@ -63,11 +63,12 @@ import { skillRepositoryEn } from "./skill-repository.ts";
 import { skillRepositorySkillsEn } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
-import { slackChannelKindCheckEn } from "./slack-channel-kind-check.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
+import { usingAgentsEn } from "./using-agents.ts";
 import { watchedWaitsEn } from "./watched-waits.ts";
 import { workspaceEn } from "./workspace.ts";
+import { workspaceGeneralEn } from "./workspace-general.ts";
 import { workspaceMcpEn } from "./workspace-mcp.ts";
 
 export const slackEn = {
@@ -539,9 +540,7 @@ export const en: Record<MessageKey, string> = {
   ...dmEn,
   ...rosterEn,
   ...executionLimitsEn,
-  ...budgetTimeZoneEn,
   ...budgetZeroEn,
-  ...slackChannelKindCheckEn,
   ...auditLogEn,
   ...auditViewEn,
   ...outputsEn,
@@ -551,6 +550,7 @@ export const en: Record<MessageKey, string> = {
   ...runtimePackagesEn,
   ...apiKeysEn,
   ...workspaceEn,
+  ...workspaceGeneralEn,
   ...workspaceMcpEn,
   ...networkAccessEn,
   ...skillLibraryEn,
@@ -561,6 +561,7 @@ export const en: Record<MessageKey, string> = {
   ...agentSkillsEn,
   ...skillRepositoryWaitEn,
   ...githubEn,
+  ...githubDeliveriesEn,
   ...githubUserLinkEn,
   ...agentGitHubEn,
   ...agentInstructionsEn,
@@ -573,6 +574,7 @@ export const en: Record<MessageKey, string> = {
   ...agentMemoryEn,
   ...memoryAccessEn,
   ...usageEn,
+  ...usingAgentsEn,
   ...achievementsEn,
   ...achievementRulesEn,
   ...preferencesEn,

@@ -9,39 +9,37 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  Alert,
+  AlertActions,
+  AlertDescription,
   Button,
   ConfirmDialog,
-  NativeSelect,
   Page,
-  SettingsSection,
+  Skeleton,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-  Textarea,
+  Text,
 } from "@werft-ai/ui";
 import { ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
-import { type ReactNode, useState } from "react";
-import {
-  memberPermissionsQuery,
-  meQuery,
-  workspacePermissionsQuery,
-} from "../../api/queries.ts";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { meQuery, workspacePermissionsQuery } from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
-import { reasonKey } from "../../components/refusal.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
-import { errorKey, useI18n } from "../../i18n/i18n.tsx";
-import {
-  Assignments,
-  Changes,
-  Definitions,
-  EffectiveAccess,
-  PermissionMatrix,
-} from "./policy.tsx";
+import { ToastProvider, useNotify } from "../../components/toast.tsx";
+import { useI18n } from "../../i18n/i18n.tsx";
+import { MemberAccess, PermissionMatrix } from "./access.tsx";
+import { Assignments } from "./assignments.tsx";
+import { type DefinitionPick, Definitions } from "./definitions.tsx";
+import { ExportDialog, ImportDialog } from "./documents.tsx";
+import { failureText } from "./names.tsx";
+import { Review } from "./review.tsx";
 
 export function WorkspacePermissionsScreen() {
   const { client } = useWerft();
+  const { t } = useI18n();
   const allowed = useHasPermission("member.manage");
   const query = useQuery({
     ...workspacePermissionsQuery(client),
@@ -49,7 +47,6 @@ export function WorkspacePermissionsScreen() {
   });
   if (!allowed || isApiError(query.error, "FORBIDDEN"))
     return <StatusScreen kind="not-found" />;
-  if (query.isPending) return <StatusScreen kind="loading" />;
   const failure = query.error && (
     <LoadFailure
       error={query.error}
@@ -57,50 +54,23 @@ export function WorkspacePermissionsScreen() {
       kept={!!query.data}
     />
   );
-  if (!query.data) return failure;
-  return (
-    <Editor
-      key={query.data.policy.workspace_id}
-      data={query.data}
-      failure={failure}
-    />
-  );
-}
-
-function MemberAccess({ data }: { data: WorkspacePermissions }) {
-  const { client } = useWerft();
-  const { t } = useI18n();
-  const [selected, select] = useState(data.users[0]?.id ?? "");
-  const result = useQuery({
-    ...memberPermissionsQuery(client, data.revision, selected),
-    enabled: Boolean(selected),
-  });
-  return (
-    <>
-      <NativeSelect
-        aria-label={t("permissions.user")}
-        value={selected}
-        onChange={(e) => select(e.target.value)}
+  if (!query.data)
+    return (
+      <Page
+        title={t("permissions.title")}
+        description={t("permissions.description")}
       >
-        {data.users.map((u) => (
-          <option key={u.id} value={u.id}>
-            {u.name} · {u.id.slice(-8)}
-          </option>
-        ))}
-      </NativeSelect>
-      {result.isPending ? (
-        <StatusScreen kind="loading" />
-      ) : result.error ? (
-        <LoadFailure
-          error={result.error}
-          onRetry={() => void result.refetch()}
-        />
-      ) : result.data.revision !== data.revision ? (
-        <p role="alert">{t("permissions.stale")}</p>
-      ) : (
-        <EffectiveAccess data={data} result={result.data} />
-      )}
-    </>
+        {failure || <Skeleton lines={6} label={t("status.loading.title")} />}
+      </Page>
+    );
+  return (
+    <ToastProvider dismissLabel={t("common.dismiss")}>
+      <Editor
+        key={query.data.policy.workspace_id}
+        data={query.data}
+        failure={failure}
+      />
+    </ToastProvider>
   );
 }
 
@@ -115,30 +85,51 @@ function Editor({
   data,
   failure,
 }: {
-  data: WorkspacePermissions;
+  readonly data: WorkspacePermissions;
   /** The latest read again failed; `data` is from before it. */
-  failure: ReactNode;
+  readonly failure: ReactNode;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const cache = useQueryClient();
+  const notify = useNotify();
+  const importOff = useId();
   const [tab, setTab] = useState("matrix");
+  const [definition, setDefinition] = useState<DefinitionPick>({
+    section: "roles",
+    open: false,
+  });
+  const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState<PermissionPolicySnapshot | null>(null);
-  const [stage, setStage] = useState<"import" | "export" | null>(null);
-  const [documentText, setDocument] = useState("");
   const [preview, setPreview] = useState<PermissionPreview | null>(null);
-  const [saved, setSaved] = useState(false);
+  /** An import, held to the revision it was opened over. */
+  const [imported, setImported] = useState<{
+    readonly revision: number;
+    readonly text: string;
+  } | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const importButton = useRef<HTMLButtonElement>(null);
+  const exportButton = useRef<HTMLButtonElement>(null);
+  const reviewTitle = useRef<HTMLHeadingElement>(null);
+  const tabList = useRef<HTMLDivElement>(null);
+  const problem = useRef<HTMLDivElement>(null);
   const key = workspacePermissionsQuery(client).queryKey;
   const policy = draft?.policy ?? data.policy;
-  const revision = draft?.revision ?? data.revision;
+
   const review = useMutation({
-    mutationFn: (document: string | PermissionPolicy) =>
+    mutationFn: (body: {
+      revision: number;
+      document: string | PermissionPolicy;
+    }) =>
       unwrap(
-        client.POST("/v1/workspace/permissions/preview", {
-          body: { revision, document },
-        }),
+        client.POST("/v1/workspace/permissions/preview", { body }),
       ) as Promise<PermissionPreview>,
-    onSuccess: setPreview,
+    onSuccess: (result) => {
+      setPreview(result);
+      setDraft({ revision: result.revision, policy: result.policy });
+      setImported(null);
+    },
   });
   const save = useMutation({
     mutationFn: ({ revision, policy }: PermissionPreview) =>
@@ -147,7 +138,7 @@ function Editor({
       ),
     onSuccess: async (result) => {
       reset();
-      setSaved(true);
+      notify(t("permissions.saved"));
       cache.setQueryData(key, { ...data, ...result });
       await Promise.all([
         cache.invalidateQueries({ queryKey: key }),
@@ -155,57 +146,59 @@ function Editor({
       ]);
     },
   });
-  const download = useMutation({
-    mutationFn: (format: "json" | "yaml") =>
-      unwrap(
-        client.GET("/v1/workspace/permissions/export", {
-          params: { query: { format } },
-        }),
-      ),
-    onSuccess: ({ document: text }, format) => {
-      const url = URL.createObjectURL(
-        new Blob([text], { type: `application/${format}` }),
-      );
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `permissions.${format}`;
-      link.click();
-      URL.revokeObjectURL(url);
-      setStage(null);
-    },
-  });
-  const error = save.error ?? review.error ?? download.error;
+  const error = save.error ?? review.error;
+  const held = draft?.revision ?? imported?.revision ?? data.revision;
   const stale =
-    revision !== data.revision ||
-    (preview && preview.revision !== data.revision) ||
-    isApiError(error, "REVISION_CONFLICT");
-  // An import holds a draft from the start, before anything is written in it.
-  const unsaved = stage === "import" ? documentText.trim() : draft;
+    held !== data.revision || isApiError(error, "REVISION_CONFLICT");
+  const pending = save.isPending || review.isPending;
+  const unsaved = !!draft || !!imported?.text.trim();
   const leaving = useBlocker({
     shouldBlockFn: ({ current, next }) =>
-      !!unsaved && current.pathname !== next.pathname,
-    enableBeforeUnload: () => !!unsaved,
+      unsaved && current.pathname !== next.pathname,
+    enableBeforeUnload: () => unsaved,
     withResolver: true,
   });
-  const pending = save.isPending || review.isPending || download.isPending;
-  function back() {
-    setStage(null);
+
+  // The buttons that opened and closed the review are gone once it does.
+  const reviewing = preview !== null;
+  const reviewed = useRef(reviewing);
+  useEffect(() => {
+    if (reviewed.current === reviewing) return;
+    reviewed.current = reviewing;
+    if (reviewing) reviewTitle.current?.focus();
+    else
+      tabList.current
+        ?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")
+        ?.focus();
+  }, [reviewing]);
+  // The button that was refused may be off now, and far below the reason.
+  const problemShown = stale || (!!error && !imported);
+  useEffect(() => {
+    if (problemShown) problem.current?.focus();
+  }, [problemShown]);
+
+  function reset() {
+    setDraft(null);
     setPreview(null);
-    setDocument("");
+    setImported(null);
+    setAttempt(0);
     review.reset();
     save.reset();
-    download.reset();
-  }
-  function reset() {
-    back();
-    setDraft(null);
-    setSaved(false);
-    if (stale) void cache.invalidateQueries({ queryKey: key });
   }
   function update(policy: PermissionPolicy) {
-    setSaved(false);
-    setDraft({ revision, policy });
+    setDraft({ revision: held, policy });
     review.reset();
+  }
+  function startReview() {
+    for (const section of ["roles", "groups"] as const) {
+      const nameless = policy[section].find(({ name }) => !name.trim());
+      if (!nameless) continue;
+      setAttempt(attempt + 1);
+      setDefinition({ section, id: nameless.id, open: true });
+      setTab("edit");
+      return;
+    }
+    review.mutate({ revision: held, document: policy });
   }
   const props = { data, policy, update };
   return (
@@ -213,27 +206,31 @@ function Editor({
       title={t("permissions.title")}
       description={t("permissions.description")}
       actions={
-        !stage &&
-        !preview && (
+        preview ? null : (
           <>
+            {draft ? (
+              <Text as="span" id={importOff} variant="sub">
+                {t("permissions.importOff")}
+              </Text>
+            ) : null}
             <Button
+              ref={exportButton}
+              type="button"
               variant="outline"
-              disabled={pending}
-              onClick={() => setStage("export")}
+              onClick={() => setExporting(true)}
             >
-              <ArrowDownToLine />
+              <ArrowDownToLine aria-hidden="true" />
               {t("permissions.export")}
             </Button>
             <Button
+              ref={importButton}
+              type="button"
               variant="outline"
-              disabled={!!draft || pending}
-              onClick={() => {
-                setStage("import");
-                setSaved(false);
-                setDraft({ policy, revision });
-              }}
+              disabled={!!draft}
+              aria-describedby={draft ? importOff : undefined}
+              onClick={() => setImported({ revision: data.revision, text: "" })}
             >
-              <ArrowUpFromLine />
+              <ArrowUpFromLine aria-hidden="true" />
               {t("permissions.import")}
             </Button>
           </>
@@ -252,142 +249,183 @@ function Editor({
         tone="danger"
         onConfirm={() => leaving.proceed?.()}
       />
+      <ConfirmDialog
+        open={resetting}
+        onOpenChange={setResetting}
+        title={t("permissions.resetTitle")}
+        consequence={t("permissions.resetBody")}
+        confirmLabel={t("permissions.reset")}
+        cancelLabel={t("permissions.keep")}
+        tone="danger"
+        onConfirm={() => {
+          setResetting(false);
+          reset();
+        }}
+        fallbackFocus={() => importButton.current}
+      />
+      <ImportDialog
+        open={!!imported && !stale}
+        onOpenChange={(open) => {
+          if (open) return;
+          setImported(null);
+          review.reset();
+        }}
+        opener={importButton.current}
+        text={imported?.text ?? ""}
+        onText={(text) => {
+          // A file may finish reading after the dialog closed.
+          setImported((now) => now && { ...now, text });
+          review.reset();
+        }}
+        pending={review.isPending}
+        error={review.error ? failureText(t, review.error) : null}
+        onReview={() =>
+          review.mutate({ revision: held, document: imported?.text ?? "" })
+        }
+      />
+      <ExportDialog
+        open={exporting}
+        onOpenChange={setExporting}
+        opener={exportButton.current}
+      />
       {failure}
-      {saved && <output>{t("permissions.saved")}</output>}
-      {stale ? (
-        <div role="alert">
-          <p>{t("permissions.stale")}</p>
-          <Button onClick={reset}>{t("permissions.reset")}</Button>
-        </div>
-      ) : (
-        error && (
-          <p role="alert">
-            {t(
-              isApiError(error, "BAD_REQUEST")
-                ? (reasonKey(error, {
-                    primary_owner_denied: "permissions.primaryOwnerDenied",
-                  }) ?? "permissions.invalid")
-                : errorKey(isApiError(error) ? error.code : "UNKNOWN"),
-            )}
-          </p>
-        )
-      )}
-      <fieldset
-        disabled={pending || !!stale}
-        className="flex min-w-0 flex-col gap-6"
-      >
-        {preview ? (
-          <>
-            <Changes data={data} preview={preview} />
-            <div className="flex gap-2">
+      {problemShown ? (
+        <Alert
+          ref={problem}
+          tabIndex={-1}
+          variant={stale ? "amber" : "red"}
+          role="alert"
+          className="outline-none"
+        >
+          <AlertDescription>
+            {stale
+              ? t("permissions.stale")
+              : save.error &&
+                  !isApiError(save.error, "BAD_REQUEST") &&
+                  !isApiError(save.error, "FORBIDDEN")
+                ? t("permissions.saveFailed")
+                : failureText(t, error)}
+          </AlertDescription>
+          {stale ? (
+            <AlertActions>
               <Button
-                variant="outline"
+                type="button"
+                size="sm"
                 onClick={() => {
-                  setPreview(null);
-                  save.reset();
+                  reset();
+                  void cache.invalidateQueries({ queryKey: key });
                 }}
               >
-                {t("common.cancel")}
+                {t("permissions.load")}
               </Button>
+            </AlertActions>
+          ) : preview && !isApiError(save.error, "BAD_REQUEST") ? (
+            <AlertActions>
               <Button
-                disabled={!preview.changes.length}
+                type="button"
+                variant="outline"
+                size="sm"
                 once={true}
                 onClick={() => save.mutate(preview)}
               >
-                {t("workspace.save")}
+                {t("common.retry")}
               </Button>
-            </div>
-          </>
-        ) : stage ? (
-          <SettingsSection
-            title={t(`permissions.${stage}`)}
-            description={
-              stage === "import"
-                ? t("permissions.replace")
-                : t("permissions.savedAccess")
-            }
-          >
-            {stage === "import" && (
-              <Textarea
-                rows={12}
-                aria-label={t("permissions.document")}
-                placeholder={t("permissions.document")}
-                value={documentText}
-                onChange={(e) => {
-                  setDocument(e.target.value);
-                  review.reset();
-                }}
-              />
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                onClick={stage === "import" ? reset : back}
-              >
-                {t("common.cancel")}
-              </Button>
-              {stage === "import" ? (
-                <Button
-                  disabled={!documentText.trim()}
-                  once={true}
-                  onClick={() => review.mutate(documentText)}
-                >
-                  {t("permissions.review")}
-                </Button>
-              ) : (
-                (["json", "yaml"] as const).map((format) => (
-                  <Button
-                    key={format}
-                    once={true}
-                    onClick={() => download.mutate(format)}
-                  >
-                    {format.toUpperCase()}
-                  </Button>
-                ))
-              )}
-            </div>
-          </SettingsSection>
+            </AlertActions>
+          ) : null}
+        </Alert>
+      ) : null}
+      <fieldset
+        disabled={pending || stale}
+        className="flex min-w-0 flex-col gap-6"
+      >
+        {preview ? (
+          <Review data={data} preview={preview} titleRef={reviewTitle} />
         ) : (
-          <>
-            <Tabs value={tab} onValueChange={setTab}>
-              <div className="border-b">
-                <TabsList
-                  variant="line"
-                  className="max-w-full flex-wrap justify-start gap-y-1"
+          <Tabs value={tab} onValueChange={setTab}>
+            <div className="border-b" ref={tabList}>
+              <TabsList
+                variant="line"
+                className="max-w-full flex-wrap justify-start gap-y-1"
+              >
+                {tabs.map(([id, label]) => (
+                  <TabsTrigger key={id} value={id}>
+                    {t(label)}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
+            <TabsContent value="matrix">
+              <PermissionMatrix matrix={data.matrix} />
+            </TabsContent>
+            <TabsContent value="edit">
+              <Definitions
+                {...props}
+                picked={definition}
+                onPick={setDefinition}
+                attempt={attempt}
+              />
+            </TabsContent>
+            <TabsContent value="assign">
+              <Assignments {...props} />
+            </TabsContent>
+            <TabsContent value="effective">
+              <MemberAccess data={data} />
+            </TabsContent>
+          </Tabs>
+        )}
+        {draft ? (
+          // Last and sticky, so it stays at the screen's foot while there is
+          // something to save.
+          <section
+            aria-label={t(
+              preview ? "permissions.review" : "permissions.pending",
+            )}
+            className="sticky bottom-(--werft-shell-foot) z-10 flex flex-wrap items-center justify-end gap-2 border-t bg-background py-3"
+          >
+            {preview ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setPreview(null);
+                    save.reset();
+                  }}
                 >
-                  {tabs.map(([id, label]) => (
-                    <TabsTrigger key={id} value={id}>
-                      {t(label)}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </div>
-              <TabsContent value="matrix">
-                <PermissionMatrix matrix={data.matrix} />
-              </TabsContent>
-              <TabsContent value="edit">
-                <Definitions {...props} />
-              </TabsContent>
-              <TabsContent value="assign">
-                <Assignments {...props} />
-              </TabsContent>
-              <TabsContent value="effective">
-                <MemberAccess data={data} />
-              </TabsContent>
-            </Tabs>
-            {draft && (
-              <div className="flex flex-wrap items-center gap-2">
-                <output>{t("permissions.pending")}</output>
-                <Button variant="outline" onClick={reset}>
+                  {t("permissions.keep")}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={!preview.changes.length}
+                  once={true}
+                  onClick={() => save.mutate(preview)}
+                >
+                  {t(
+                    save.isPending ? "permissions.saving" : "permissions.save",
+                  )}
+                </Button>
+              </>
+            ) : (
+              <>
+                <output className="mr-auto">{t("permissions.pending")}</output>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setResetting(true)}
+                >
                   {t("permissions.reset")}
                 </Button>
-                <Button once={true} onClick={() => review.mutate(policy)}>
-                  {t("permissions.review")}
+                <Button type="button" once={true} onClick={startReview}>
+                  {t(
+                    review.isPending
+                      ? "permissions.reviewing"
+                      : "permissions.review",
+                  )}
                 </Button>
-              </div>
+              </>
             )}
-          </>
-        )}
+          </section>
+        ) : null}
       </fieldset>
     </Page>
   );

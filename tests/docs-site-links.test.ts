@@ -16,7 +16,7 @@ const REPO_DOC =
 // so the path starts at the first top-level repository name after the ref.
 // Known limits, none used by a link in this repository: a ref that itself
 // contains a root name (release/docs) and a path with a parenthesis.
-const REPO_ROOTS = new Set(["docs", "examples", "packages", "apps"]);
+const REPO_ROOTS = new Set(["docs", "packages", "apps"]);
 
 function repoPath(refAndPath: string): string {
   const segments = decoded(refAndPath)
@@ -30,15 +30,11 @@ function repoPath(refAndPath: string): string {
 // site page for it. Drop an entry when its page exists: the stale-entry test
 // below fails on one nothing links to any more.
 const ALLOWED: Record<string, string> = {
-  "examples/LICENSE": "license file of the sample code",
   "LICENSE-FREEE.md": "licence text, kept only at the repository root",
   "CHANGELOG.md":
     "the changelog is one repository file in Korean, holding what a release's generated notes cannot: security fixes and operator actions",
   "docs/quickstart.md":
     "the full local-stack runbook (session lap, restart, scripted prompts) that CI runs as written; the site's dev-server page carries the reader steps and the site links there",
-};
-const ALLOWED_PREFIXES: Record<string, string> = {
-  "examples/sdk-": "sample code directories and their per-sample READMEs",
 };
 
 const SCANNED = [
@@ -52,15 +48,12 @@ const SKIPPED = /(^|\/)(node_modules|dist|\.next|out)\/|\.test\.tsx?$/;
 function isDocTarget(path: string): boolean {
   return (
     !/\.(ts|tsx|js|jsx|mjs|json|ya?ml|sh)$/.test(path) &&
-    (/\.mdx?$/.test(path) || /^(docs|examples)(\/|$)/.test(path))
+    (/\.mdx?$/.test(path) || /^docs(\/|$)/.test(path))
   );
 }
 
 function allowed(path: string): boolean {
-  return (
-    path in ALLOWED ||
-    Object.keys(ALLOWED_PREFIXES).some((prefix) => path.startsWith(prefix))
-  );
+  return path in ALLOWED;
 }
 
 function repoDocLinks(): { file: string; path: string }[] {
@@ -92,37 +85,27 @@ describe("Documentation links", () => {
 
   test("every allowed repository path is still linked", () => {
     const linked = repoDocLinks().map((link) => link.path);
-    const stale = [
-      ...Object.keys(ALLOWED).filter((path) => !linked.includes(path)),
-      ...Object.keys(ALLOWED_PREFIXES).filter(
-        (prefix) => !linked.some((path) => path.startsWith(prefix)),
-      ),
-    ];
+    const stale = Object.keys(ALLOWED).filter((path) => !linked.includes(path));
     expect(stale).toEqual([]);
-  });
-
-  test("the SDK README sends readers to the site", () => {
-    const readme = readFileSync(join(root, "packages/sdk/README.md"), "utf8");
-    expect(readme).toContain(`${SITE}/ko/sdk/`);
   });
 
   test("the scanner flags a README link and passes a site link", () => {
     const sample = (path: string) =>
       `https://github.com/JeongJaeSoon/werft/blob/main/${path}`;
-    expect(allowed("docs/sdk.md")).toBe(false);
-    expect(isDocTarget("docs/sdk.md")).toBe(true);
+    expect(allowed("docs/messages.md")).toBe(false);
+    expect(isDocTarget("docs/messages.md")).toBe(true);
     expect(isDocTarget("scripts/probe.ts")).toBe(false);
-    expect([...sample("docs/sdk.md").matchAll(REPO_DOC)]).toHaveLength(1);
-    expect([...`${SITE}/ko/sdk/`.matchAll(REPO_DOC)]).toHaveLength(0);
+    expect([...sample("docs/messages.md").matchAll(REPO_DOC)]).toHaveLength(1);
+    expect([...`${SITE}/ko/messages/send/`.matchAll(REPO_DOC)]).toHaveLength(0);
     for (const url of [
-      "https://raw.githubusercontent.com/JeongJaeSoon/werft/main/docs/sdk.md",
-      "https://github.com/jeongjaesoon/werft/blob/main/docs/sdk.md",
+      "https://raw.githubusercontent.com/JeongJaeSoon/werft/main/docs/messages.md",
+      "https://github.com/jeongjaesoon/werft/blob/main/docs/messages.md",
       "https://github.com/JeongJaeSoon/werft/blob/main/README.md?plain=1",
-      "https://github.com/JeongJaeSoon/werft/blob/4b014d7/docs/sdk.md",
+      "https://github.com/JeongJaeSoon/werft/blob/4b014d7/docs/messages.md",
     ]) {
       expect([...url.matchAll(REPO_DOC)]).toHaveLength(1);
     }
-    expect(isDocTarget("apps/docs/content/docs/sdk.mdx")).toBe(true);
+    expect(isDocTarget("apps/docs/content/docs/messages.mdx")).toBe(true);
 
     const paths = (text: string) =>
       [...text.matchAll(REPO_DOC)].map((m) => repoPath(m[1] ?? ""));

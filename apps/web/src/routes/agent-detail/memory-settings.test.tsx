@@ -47,7 +47,7 @@ describe("에이전트 기억 탭의 기억 설정", () => {
     expect(radio("읽고 쓰기").disabled).toBe(true);
     expect(
       screen.getByText(
-        "워크스페이스 상한(읽기 전용)보다 높아 고를 수 없습니다.",
+        "워크스페이스에서 정한 범위(읽기 전용)를 넘어 고를 수 없습니다.",
       ),
     ).toBeTruthy();
     expect(
@@ -79,7 +79,7 @@ describe("에이전트 기억 탭의 기억 설정", () => {
     expect(checked()).toEqual(["read_write"]);
     const capped = document.querySelector('[data-status="memory-capped"]');
     expect(capped?.textContent).toBe(
-      "워크스페이스 상한 때문에 지금은 끄기로 동작합니다. 상한을 다시 높이면 저장한 설정인 읽고 쓰기로 돌아갑니다.",
+      "워크스페이스에서 끄기로 정해 지금은 끄기로 동작합니다. 범위를 다시 넓히면 저장해 둔 설정인 읽고 쓰기로 돌아갑니다.",
     );
     expect(radio("읽기 전용").disabled).toBe(true);
     expect(radio("읽고 쓰기").disabled).toBe(true);
@@ -103,7 +103,7 @@ describe("에이전트 기억 탭의 기억 설정", () => {
     await user.click(radio("읽고 쓰기"));
     await user.click(await save());
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "그사이 워크스페이스 상한이 낮아져 저장하지 못했습니다. 다시 읽은 상한 안에서 고르세요.",
+      "그사이 워크스페이스에서 정한 범위가 좁아져 저장하지 못했습니다. 지금 범위 안에서 고르세요.",
     );
     await waitFor(() =>
       expect(

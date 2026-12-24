@@ -3,11 +3,7 @@ import { unwrap } from "@werft-ai/client";
 import type { InstallationLimitsResponse } from "@werft-ai/contracts";
 import { scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { SlotUse, type SlotUseFigures } from "@werft-ai/react/components";
-import { Card, SettingsSection } from "@werft-ai/ui";
-import { useHasPermission } from "../auth/guard.tsx";
-import { LoadFailure } from "../components/load-failure.tsx";
-import { useI18n } from "../i18n/i18n.tsx";
+import type { SlotUseFigures } from "@werft-ai/react/components";
 
 /** Who reads GET /v1/limits for the whole installation. */
 export const INSTALLATION_READ = "usage.installation_read";
@@ -40,36 +36,4 @@ export function slotsOf(limits: InstallationLimitsResponse): SlotUseFigures {
         ? undefined
         : { waiting, afterSlotReturn },
   };
-}
-
-/**
- * The execution settings screen's figures in use now, beside the form. Only for
- * the installation's readers; a failed read leaves the form as it is.
- */
-export function ExecutionNow() {
-  const reader = useHasPermission(INSTALLATION_READ);
-  if (!reader) return null;
-  return <ExecutionNowSection />;
-}
-
-function ExecutionNowSection() {
-  const { t } = useI18n();
-  const limits = useInstallationLimits(true);
-  return (
-    <SettingsSection
-      title={t("limits.now.title")}
-      description={t("limits.now.description")}
-    >
-      <Card flush aria-busy={limits.isPending || undefined}>
-        {limits.isError ? (
-          <LoadFailure
-            error={limits.error}
-            onRetry={() => void limits.refetch()}
-          />
-        ) : (
-          <SlotUse slots={limits.data ? slotsOf(limits.data) : null} />
-        )}
-      </Card>
-    </SettingsSection>
-  );
 }
