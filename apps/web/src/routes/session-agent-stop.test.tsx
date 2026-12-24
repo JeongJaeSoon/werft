@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentDetail, SessionDetail } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { agentEmergencyStopKo } from "../i18n/agent-emergency-stop.ts";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
@@ -491,6 +492,10 @@ describe("세션 화면의 긴급 정지 띠", () => {
     const pause = await screen.findByRole("button", { name: "일시 정지" });
     expect(pause.getAttribute("aria-disabled")).toBe("true");
     expect((await restartButton()).getAttribute("aria-disabled")).toBe("true");
+    // Nothing says it is the agent's stop: it may be the channel's.
+    expect(
+      screen.queryByText(agentEmergencyStopKo["agent.estop.sessionOffOpen"]),
+    ).toBeNull();
   });
 
   test("멈추지 않은 세션(emergency_stopped false)의 [일시 정지]·[새로 시작]은 켜져 있다", async () => {

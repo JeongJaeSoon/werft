@@ -434,7 +434,10 @@ describe("웹 DM 화면", () => {
           name: new RegExp(`^${name}`),
         });
       }
-      within(sheet).getByRole("button", { name: dmKo["dm.newSession"] });
+      const start = within(sheet).getByRole("button", {
+        name: dmKo["dm.newSession"],
+      });
+      expect(start.hasAttribute("disabled")).toBe(false);
       // Picking a topic closes the sheet over the conversation it opens.
       fireEvent.mouseDown(within(sheet).getByRole("tab", { name: /^주제/ }), {
         button: 0,
