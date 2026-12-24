@@ -62,13 +62,61 @@ describe("SegmentedControl", () => {
     expect(group.className.split(" ")).toContain("w-fit");
   });
 
-  test("scroll이 아니면 감싸개 없이 트랙 안에서 줄을 바꾼다", () => {
-    const { getByRole } = render(<StatusFilter />);
-    const group = getByRole("group", { name: "세션 상태" });
-    expect(group.className.split(" ")).toContain("flex-wrap");
-    expect(group.closest("[data-slot=segmented-control-scroll]") === null).toBe(
-      true,
+  test("scroll이 아니면 감싸개 없이, 한 줄에 다 들어가지 않을 때만 한 줄에 하나씩 쌓는다", async () => {
+    // happy-dom does no layout: 90px items, 28px high, that wrap as the
+    // browser would until the track is stacked.
+    let room = 400;
+    let height = 28;
+    const tops = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "offsetTop",
     );
+    const heights = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "offsetHeight",
+    );
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+      configurable: true,
+      get: () => height,
+    });
+    Object.defineProperty(HTMLElement.prototype, "offsetTop", {
+      configurable: true,
+      get(this: HTMLElement) {
+        const at = [...(this.parentElement?.children ?? [])].indexOf(this);
+        return Math.floor(at / Math.floor(room / 90)) * 30;
+      },
+    });
+    try {
+      const { getByRole, rerender } = render(<StatusFilter />);
+      const group = getByRole("group", { name: "세션 상태" });
+      expect(
+        group.closest("[data-slot=segmented-control-scroll]") === null,
+      ).toBe(true);
+      expect(group.className.split(" ")).toEqual(
+        expect.arrayContaining([
+          "data-stacked:flex-col",
+          "data-stacked:flex-nowrap",
+          "data-stacked:items-stretch",
+        ]),
+      );
+      expect(group.hasAttribute("data-stacked")).toBe(false);
+      room = 300;
+      rerender(<StatusFilter />);
+      expect(group.hasAttribute("data-stacked")).toBe(true);
+      room = 400;
+      window.dispatchEvent(new Event("resize"));
+      await new Promise((done) => requestAnimationFrame(done));
+      expect(group.hasAttribute("data-stacked")).toBe(false);
+      // Hidden, everything reads 0 and says nothing about lines.
+      height = 0;
+      room = Number.POSITIVE_INFINITY;
+      rerender(<StatusFilter />);
+      expect(group.hasAttribute("data-stacked")).toBe(false);
+    } finally {
+      if (tops) Object.defineProperty(HTMLElement.prototype, "offsetTop", tops);
+      if (heights)
+        Object.defineProperty(HTMLElement.prototype, "offsetHeight", heights);
+    }
   });
 
   test("scroll이면 한 줄로 두고, 바깥 상자가 초점 윤곽이 들어갈 여백을 두고 가로로 스크롤한다", () => {

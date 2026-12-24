@@ -1,8 +1,8 @@
 export const agentConversationsKo = {
-  "agent.tabs.conversations": "대화",
-  "agent.conversations.title": "대화",
+  "agent.tabs.conversations": "대화 기록",
+  "agent.conversations.title": "최근 대화",
   "agent.conversations.hint":
-    "이 에이전트가 받은 대화 턴을 최근 것부터 봅니다. 언제, 누구의 요청으로, 어떻게 끝났고 얼마가 들었는지 보입니다. 줄을 누르면 주고받은 글을 봅니다. DM은 그 본인에게만 보입니다.",
+    "Slack 멘션과 개인 대화에서 이 에이전트가 판단하고 답한 기록입니다. 줄을 누르면 주고받은 글과 까닭, 비용을 봅니다. 개인 대화는 그 본인에게만 보입니다.",
   "agent.conversations.privateChannels":
     "비공개 채널의 대화는 그 채널에 있는 사람에게만 보입니다.",
   "agent.conversations.forbidden":
@@ -24,12 +24,9 @@ export const agentConversationsKo = {
   "agent.conversations.column.started": "시작",
   "agent.conversations.column.requester": "요청자",
   "agent.conversations.column.outcome": "결과",
-  "agent.conversations.column.model": "모델",
-  "agent.conversations.column.tokens": "토큰",
-  "agent.conversations.column.cost": "비용",
-  "agent.conversations.column.links": "링크",
+  "agent.conversations.column.place": "어디서",
+  "agent.conversations.place.channel": "Slack 채널",
   "agent.conversations.endedAt": "종료",
-  "agent.conversations.notEnded": "아직 끝나지 않음",
   "agent.conversations.requester.user": "사용자 {id}",
   "agent.conversations.requester.slack_user": "Slack 사용자",
   "agent.conversations.requester.slack_bot": "Slack 봇",
@@ -75,7 +72,6 @@ export const agentConversationsKo = {
   "agent.conversations.detailsOf": "{time}에 시작한 대화 턴 자세히 보기",
   "agent.conversations.withheld":
     "이 대화의 내용은 참여한 사람만 볼 수 있습니다",
-  "agent.conversations.readTools": "읽은 것: {tools}",
   "agent.conversations.tool.read_thread": "Slack 스레드",
   "agent.conversations.tool.read_channel_summary": "채널 요약",
   "agent.conversations.tool.read_turns": "지난 대화",
@@ -87,9 +83,10 @@ export const agentConversationsKo = {
   "agent.conversations.tool.read_pull_request": "풀 리퀘스트",
   "agent.conversations.tool.read_ci_status": "CI 상태",
   "agent.conversations.tool.read_ci_log": "CI 로그",
-  "agent.conversations.detail.title": "대화 턴",
+  "agent.conversations.detail.title": "대화 자세히",
   "agent.conversations.detail.description":
     "에이전트가 받은 글과 판단, 답을 봅니다.",
+  "agent.conversations.detail.usage": "모델과 비용",
   "agent.conversations.detail.loading": "대화 턴을 불러오는 중",
   "agent.conversations.detail.reason": "판단 까닭",
   "agent.conversations.detail.noReason": "남긴 까닭이 없습니다",
@@ -194,10 +191,10 @@ export const agentConversationsEn: Record<
   keyof typeof agentConversationsKo,
   string
 > = {
-  "agent.tabs.conversations": "Conversations",
-  "agent.conversations.title": "Conversations",
+  "agent.tabs.conversations": "Conversation log",
+  "agent.conversations.title": "Recent conversations",
   "agent.conversations.hint":
-    "The conversation turns this agent took, newest first: when, at whose request, how each ended and what it cost. Open a row to read what was said. A DM is shown only to the person in it.",
+    "What this agent judged and answered in Slack mentions and one-to-one conversations. Open a row to read what was said, why, and what it cost. A one-to-one conversation is shown only to the person in it.",
   "agent.conversations.privateChannels":
     "Conversations in a private channel are shown only to people in that channel.",
   "agent.conversations.forbidden":
@@ -219,12 +216,9 @@ export const agentConversationsEn: Record<
   "agent.conversations.column.started": "Started",
   "agent.conversations.column.requester": "Requester",
   "agent.conversations.column.outcome": "Outcome",
-  "agent.conversations.column.model": "Model",
-  "agent.conversations.column.tokens": "Tokens",
-  "agent.conversations.column.cost": "Cost",
-  "agent.conversations.column.links": "Links",
+  "agent.conversations.column.place": "Where",
+  "agent.conversations.place.channel": "Slack channel",
   "agent.conversations.endedAt": "Ended",
-  "agent.conversations.notEnded": "Not ended yet",
   "agent.conversations.requester.user": "User {id}",
   "agent.conversations.requester.slack_user": "Slack user",
   "agent.conversations.requester.slack_bot": "Slack bot",
@@ -271,7 +265,6 @@ export const agentConversationsEn: Record<
   "agent.conversations.detailsOf": "Details of the turn started {time}",
   "agent.conversations.withheld":
     "Only the people in this conversation can see what was said",
-  "agent.conversations.readTools": "Read: {tools}",
   "agent.conversations.tool.read_thread": "Slack thread",
   "agent.conversations.tool.read_channel_summary": "Channel summary",
   "agent.conversations.tool.read_turns": "Earlier turns",
@@ -283,9 +276,10 @@ export const agentConversationsEn: Record<
   "agent.conversations.tool.read_pull_request": "Pull request",
   "agent.conversations.tool.read_ci_status": "CI status",
   "agent.conversations.tool.read_ci_log": "CI log",
-  "agent.conversations.detail.title": "Conversation turn",
+  "agent.conversations.detail.title": "Conversation details",
   "agent.conversations.detail.description":
     "What the agent was sent, how it decided and what it answered.",
+  "agent.conversations.detail.usage": "Model and cost",
   "agent.conversations.detail.loading": "Loading the conversation turn",
   "agent.conversations.detail.reason": "Reason",
   "agent.conversations.detail.noReason": "No reason was left",
@@ -394,10 +388,10 @@ export const agentConversationsJa: Record<
   keyof typeof agentConversationsKo,
   string
 > = {
-  "agent.tabs.conversations": "会話",
-  "agent.conversations.title": "会話",
+  "agent.tabs.conversations": "会話ログ",
+  "agent.conversations.title": "最近の会話",
   "agent.conversations.hint":
-    "このエージェントが受けた会話ターンを新しい順に表示します。いつ、誰の依頼で、どう終わり、いくらかかったかを表示します。行を開くとやり取りした内容を見られます。DMは本人だけに表示されます。",
+    "Slack のメンションと1対1の会話で、このエージェントが判断・返信した記録です。行を開くとやり取りした内容と理由、コストを見られます。1対1の会話は本人だけに表示されます。",
   "agent.conversations.privateChannels":
     "非公開チャンネルの会話は、そのチャンネルにいる人だけに表示されます。",
   "agent.conversations.forbidden":
@@ -419,12 +413,9 @@ export const agentConversationsJa: Record<
   "agent.conversations.column.started": "開始",
   "agent.conversations.column.requester": "依頼者",
   "agent.conversations.column.outcome": "結果",
-  "agent.conversations.column.model": "モデル",
-  "agent.conversations.column.tokens": "トークン",
-  "agent.conversations.column.cost": "コスト",
-  "agent.conversations.column.links": "リンク",
+  "agent.conversations.column.place": "場所",
+  "agent.conversations.place.channel": "Slackチャンネル",
   "agent.conversations.endedAt": "終了",
-  "agent.conversations.notEnded": "まだ終わっていません",
   "agent.conversations.requester.user": "ユーザー {id}",
   "agent.conversations.requester.slack_user": "Slackユーザー",
   "agent.conversations.requester.slack_bot": "Slackボット",
@@ -469,7 +460,6 @@ export const agentConversationsJa: Record<
   "agent.conversations.details": "詳細",
   "agent.conversations.detailsOf": "{time}に開始した会話ターンの詳細",
   "agent.conversations.withheld": "この会話の内容は参加者だけが見られます",
-  "agent.conversations.readTools": "読んだもの: {tools}",
   "agent.conversations.tool.read_thread": "Slackスレッド",
   "agent.conversations.tool.read_channel_summary": "チャンネルの要約",
   "agent.conversations.tool.read_turns": "過去の会話",
@@ -481,9 +471,10 @@ export const agentConversationsJa: Record<
   "agent.conversations.tool.read_pull_request": "プルリクエスト",
   "agent.conversations.tool.read_ci_status": "CIの状態",
   "agent.conversations.tool.read_ci_log": "CIのログ",
-  "agent.conversations.detail.title": "会話ターン",
+  "agent.conversations.detail.title": "会話の詳細",
   "agent.conversations.detail.description":
     "エージェントが受け取ったメッセージ、判断、返信を表示します。",
+  "agent.conversations.detail.usage": "モデルとコスト",
   "agent.conversations.detail.loading": "会話ターンを読み込み中",
   "agent.conversations.detail.reason": "判断の理由",
   "agent.conversations.detail.noReason": "理由は残されていません",

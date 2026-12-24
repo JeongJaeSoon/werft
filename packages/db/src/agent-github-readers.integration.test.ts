@@ -730,6 +730,33 @@ integration("the readers of an agent's GitHub settings", () => {
       expect(await columnOf(agentId)).toBe("deny");
     });
 
+    test("a save that says allow lets an agent push again, whatever retired value refused it", async () => {
+      for (const row of [
+        { pushAttached: "deny" },
+        { pushAttached: "ask" },
+        { pushApproval: true },
+        { pushApproval: true, pushAttached: "ask" },
+      ]) {
+        const { workspaceId, agentId, sessionId } = await fixture({
+          source: "agent",
+        });
+        await settingsRow(workspaceId, agentId, {
+          ...row,
+          updatedBy: randomUUID(),
+        });
+        const push = async () =>
+          (await pushes.findSession(workspaceId, sessionId))?.push;
+        expect(await push()).toBe("deny");
+        expect(
+          await save(workspaceId, agentId, {
+            expectedRevision: 1,
+            pushAttached: "allow",
+          }),
+        ).toMatchObject({ outcome: "saved", revision: 2 });
+        expect(await push()).toBe("allow");
+      }
+    });
+
     test("a session with no snapshot refuses when the row now turns the retired approval on", async () => {
       const { workspaceId, agentId, sessionId } = await fixture({
         source: "agent",
