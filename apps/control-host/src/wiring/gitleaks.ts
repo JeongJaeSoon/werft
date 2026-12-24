@@ -1,8 +1,17 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
-  SecretFinding,
+  PushScanFinding,
+  PushScanner,
   SecretScanFailure,
   SecretScanFile,
   SecretScanner,
@@ -67,8 +76,13 @@ export type GitleaksScannerOptions = {
 
 type Settings = Required<Omit<GitleaksScannerOptions, "maxConcurrent">>;
 
-/** A copy's source path, the lines put before its bytes, and its own lines. */
+type Found = PushScanFinding & { readonly path: string };
+type Failed = Extract<SecretScanResult, { kind: "failed" }>;
+type Scan = { kind: "scanned"; found: Found[] } | Failed;
+
+/** A copy's source, the lines put before its bytes, and its own lines. */
 type Copied = {
+  readonly at: number;
   readonly path: string;
   readonly shift: number;
   readonly lines: number;
@@ -101,6 +115,55 @@ export function gitleaksScanner(
   };
 }
 
+/** One run over the 64 MiB a push's files are handed over in took 12 s at most. */
+const PUSH_SCAN_TIMEOUT_MS = 60_000;
+/** Some 25,000 findings: a push that adds many is refused for them, not for the report. */
+const PUSH_REPORT_LIMIT_BYTES = 16 * 1024 * 1024;
+
+/**
+ * The same scan over what a push adds, whose files are on disk and may be
+ * large. Every file is read past its first bytes, text or not: a binary one
+ * goes to GitHub too. The pushes themselves are few at a time.
+ */
+export function gitleaksPushScanner(
+  options: Omit<GitleaksScannerOptions, "maxConcurrent"> = {},
+): PushScanner {
+  const settings: Settings = {
+    executable: options.executable ?? GITLEAKS_EXECUTABLE,
+    timeoutMs: options.timeoutMs ?? PUSH_SCAN_TIMEOUT_MS,
+    reportLimitBytes: options.reportLimitBytes ?? PUSH_REPORT_LIMIT_BYTES,
+    scratchRoot: options.scratchRoot ?? tmpdir(),
+  };
+  return {
+    async scan(files, deadline) {
+      const limitMs = deadline - Date.now();
+      if (limitMs <= 0) return failed("timeout", "the push's deadline passed");
+      const scan = await inScratch(settings, (scratch) =>
+        scanIn(
+          scratch,
+          files.map(({ from, path }) => ({
+            path,
+            write: (to) => copyShifted(from, to),
+          })),
+          settings,
+          limitMs,
+        ),
+      );
+      return scan.kind === "failed"
+        ? scan
+        : {
+            kind: "scanned",
+            findings: scan.found.map(({ at, rule, line, lastLine }) => ({
+              at,
+              rule,
+              line,
+              lastLine,
+            })),
+          };
+    },
+  };
+}
+
 /** Our name for file `index`, relative to the tree. */
 function copyName(index: number, path: string): string {
   const ending = path.match(RULE_ENDINGS)?.[0] ?? "";
@@ -114,10 +177,53 @@ async function scanOnce(
 ): Promise<SecretScanResult> {
   const rejected = rejectedPath(files);
   if (rejected !== null) return failed("input_rejected", rejected);
+  const scan = await inScratch(settings, (scratch) =>
+    scanIn(
+      scratch,
+      files.map(({ path, bytes }) => ({
+        path,
+        write: async (to) => {
+          const text = isText(bytes);
+          await writeFile(
+            to,
+            text ? Buffer.concat([TEXT_PREFIX, bytes]) : bytes,
+            { mode: 0o600, flag: "wx" },
+          );
+          return {
+            shift: text ? GITLEAKS_TEXT_PREFIX_LINES : 0,
+            lines: 1 + newlines(bytes),
+          };
+        },
+      })),
+      settings,
+      limitMs,
+    ),
+  );
+  if (scan.kind === "failed") return scan;
+  const findings = scan.found.map(({ rule, path, line }) => ({
+    rule,
+    path,
+    line,
+  }));
+  findings.sort(
+    (a, b) =>
+      byCodeUnit(a.path, b.path) ||
+      a.line - b.line ||
+      byCodeUnit(a.rule, b.rule),
+  );
+  return { kind: "scanned", findings };
+}
+
+/** Runs `scan` in a directory of its own, gone once it has answered. */
+async function inScratch(
+  settings: Settings,
+  scan: (scratch: string) => Promise<Scan>,
+): Promise<Scan> {
   const made = await mkdtemp(join(settings.scratchRoot, "werft-gitleaks-"));
-  let result: SecretScanResult;
+  let result: Scan;
   try {
-    result = await scanIn(made, files, settings, limitMs);
+    // Resolved, so the paths in the report start with the tree as passed.
+    result = await scan(await realpath(made));
   } catch (error) {
     result = failed("tool_failed", firstLine(String(error)));
   }
@@ -131,30 +237,22 @@ async function scanOnce(
 }
 
 async function scanIn(
-  made: string,
-  files: readonly SecretScanFile[],
+  scratch: string,
+  files: ReadonlyArray<{
+    path: string;
+    /** Writes our copy and says how its lines stand to the file's own. */
+    write(to: string): Promise<{ shift: number; lines: number }>;
+  }>,
   settings: Settings,
   limitMs: number,
-): Promise<SecretScanResult> {
-  // Resolved, so the paths in the report start with the tree as passed.
-  const scratch = await realpath(made);
+): Promise<Scan> {
   const tree = join(scratch, "tree");
   await mkdir(tree, { mode: 0o700 });
   const byCopy = new Map<string, Copied>();
-  for (const [index, file] of files.entries()) {
-    const name = copyName(index, file.path);
-    await mkdir(join(tree, String(index)), { mode: 0o700 });
-    const text = isText(file.bytes);
-    await writeFile(
-      join(tree, name),
-      text ? Buffer.concat([TEXT_PREFIX, file.bytes]) : file.bytes,
-      { mode: 0o600, flag: "wx" },
-    );
-    byCopy.set(name, {
-      path: file.path,
-      shift: text ? GITLEAKS_TEXT_PREFIX_LINES : 0,
-      lines: lineCount(file.bytes),
-    });
+  for (const [at, { path, write }] of files.entries()) {
+    const name = copyName(at, path);
+    await mkdir(join(tree, String(at)), { mode: 0o700 });
+    byCopy.set(name, { at, path, ...(await write(join(tree, name))) });
   }
   const config = join(scratch, "config.toml");
   await writeFile(config, GITLEAKS_CONFIG, { mode: 0o600, flag: "wx" });
@@ -206,10 +304,26 @@ async function scanIn(
   if (warnings.length > 0) {
     return failed("tool_failed", `warning: ${firstLine(warnings.join("\n"))}`);
   }
-  const findings = parseReport(run.stdout, tree, byCopy);
-  return findings === null
+  const found = parseReport(run.stdout, tree, byCopy);
+  return found === null
     ? failed("unreadable_report")
-    : { kind: "scanned", findings };
+    : { kind: "scanned", found };
+}
+
+/** Copies a file behind the prefix, whatever it holds. */
+async function copyShifted(from: string, to: string) {
+  const copy = await open(to, "wx", 0o600);
+  let lines = 1;
+  try {
+    await copy.writeFile(TEXT_PREFIX);
+    for await (const chunk of createReadStream(from)) {
+      lines += newlines(chunk);
+      await copy.writeFile(chunk);
+    }
+  } finally {
+    await copy.close();
+  }
+  return { shift: GITLEAKS_TEXT_PREFIX_LINES, lines };
 }
 
 function rejectedPath(files: readonly SecretScanFile[]): string | null {
@@ -228,12 +342,12 @@ function rejectedPath(files: readonly SecretScanFile[]): string | null {
   return null;
 }
 
-/** The report's findings under the paths we were given, or null. */
+/** The report's findings under the files we were given, or null. */
 function parseReport(
   stdout: Buffer,
   tree: string,
   byCopy: ReadonlyMap<string, Copied>,
-): SecretFinding[] | null {
+): Found[] | null {
   let report: unknown;
   try {
     report = JSON.parse(stdout.toString("utf8"));
@@ -242,9 +356,9 @@ function parseReport(
   }
   if (!Array.isArray(report)) return null;
   const prefix = `${tree}/`;
-  const findings: SecretFinding[] = [];
+  const found: Found[] = [];
   for (const entry of report) {
-    const { RuleID, File, StartLine } = (entry ?? {}) as Record<
+    const { RuleID, File, StartLine, EndLine } = (entry ?? {}) as Record<
       string,
       unknown
     >;
@@ -264,21 +378,21 @@ function parseReport(
     ) {
       return null;
     }
-    findings.push({ rule: RuleID, path: copied.path, line });
+    const { at, path } = copied;
+    // An end not told is the file's: whatever changed below counts too.
+    const lastLine = Number.isSafeInteger(EndLine)
+      ? Math.max(line, (EndLine as number) - copied.shift)
+      : copied.lines;
+    found.push({ at, path, rule: RuleID, line, lastLine });
   }
-  return findings.sort(
-    (a, b) =>
-      byCodeUnit(a.path, b.path) ||
-      a.line - b.line ||
-      byCodeUnit(a.rule, b.rule),
-  );
+  return found;
 }
 
-/** Lines as gitleaks counts them: one more than the newlines. */
-function lineCount(bytes: Uint8Array): number {
-  let lines = 1;
-  for (const byte of bytes) if (byte === 0x0a) lines++;
-  return lines;
+// gitleaks counts a file's lines as one more than these.
+function newlines(bytes: Uint8Array): number {
+  let count = 0;
+  for (const byte of bytes) if (byte === 0x0a) count++;
+  return count;
 }
 
 /** Rule 3's text: strict UTF-8 with no NUL. */
@@ -296,7 +410,7 @@ function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function failed(reason: SecretScanFailure, detail?: string): SecretScanResult {
+function failed(reason: SecretScanFailure, detail?: string): Failed {
   return detail === undefined
     ? { kind: "failed", reason }
     : { kind: "failed", reason, detail };

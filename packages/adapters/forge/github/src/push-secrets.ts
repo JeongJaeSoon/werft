@@ -106,9 +106,7 @@ export async function pushSecrets(input: {
       if (scan.kind === "failed") return failedScan(scan);
       for (const { at: index, line, rule } of scan.findings) {
         const commit = messages[at + index]?.slice(0, 40) ?? "";
-        found(
-          `commit message line ${line} (${rule}, commit ${short(commit)})`,
-        );
+        found(`commit message line ${line} (${rule}, commit ${short(commit)})`);
       }
     }
 
@@ -117,7 +115,9 @@ export async function pushSecrets(input: {
     const versions = new Map<string, Change[]>();
     for (const change of changes) {
       const key = `${change.blob} ${basename(change.path)}`;
-      versions.set(key, [...(versions.get(key) ?? []), change]);
+      const same = versions.get(key);
+      if (same === undefined) versions.set(key, [change]);
+      else same.push(change);
     }
     const blobs = [...versions.values()];
     const batches = await writeIndex(run, blobs);
@@ -176,6 +176,8 @@ async function writeIndex(
   run: Run,
   blobs: ReadonlyArray<readonly Change[]>,
 ): Promise<number[][] | string> {
+  const emptied = await run(["read-tree", "--empty"]);
+  if (emptied.exitCode !== 0) return "the new files could not be listed";
   for (let at = 0; at < blobs.length; at += SCAN_FILES) {
     const added = await run([
       "update-index",

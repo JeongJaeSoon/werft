@@ -22,6 +22,7 @@ import {
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { releasePolicy } from "@werft-ai/platform/testing/github";
+import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
 import type { AttributionExpectation } from "@werft-ai/runtime-core";
 import { DEFAULT_MAX_GIT_MEMORY_BYTES } from "@werft-ai/storage";
 import {
@@ -162,6 +163,8 @@ async function run(
     internalOrigins?: string[];
     /** The checkpoint is a light one, and this is what the session row says. */
     light?: { session: { repositoryId: string | null } | null };
+    /** What the store answers right ahead of the send; absent, that it may. */
+    stillAllowed?: boolean;
   } = {},
 ): Promise<Run> {
   const finished: PushOutcome[] = [];
@@ -211,6 +214,7 @@ async function run(
       if (options.light === undefined) throw new Error("no light checkpoint");
       return options.light.session;
     },
+    stillAllowed: async () => options.stillAllowed ?? true,
     finish: async (_job: PushJob, outcome: PushOutcome) => {
       finished.push(outcome);
       return true;
@@ -263,6 +267,7 @@ async function run(
     pusher: createGitPusher({
       gitRunner: recording,
       internalOrigins: options.internalOrigins ?? [],
+      scanner: inProcessPushScanner(),
     }),
     attributions: {
       record: async () => {},
@@ -385,6 +390,20 @@ describe("the platform's push", () => {
         })
       ).outcome,
     ).toMatchObject({ state: "pushed", previousCommit: chain.base.commit });
+  });
+
+  test("a request that may no longer go when everything else is checked is not sent", async () => {
+    const catalog = catalogOf({ app: appRepository() });
+    const job = jobFor(catalog, "app");
+    const result = await run(catalog, job, { stillAllowed: false });
+    expect(result.outcome).toMatchObject({
+      state: "failed",
+      refusal: "push_failed",
+    });
+    expect(result.argv.some((args) => args.includes("push"))).toBe(false);
+    expect(await github.refs("acme", "app")).not.toHaveProperty([
+      `refs/heads/${job.targetBranch}`,
+    ]);
   });
 
   test("never force-pushes: a remote branch the commit does not build on is refused", async () => {

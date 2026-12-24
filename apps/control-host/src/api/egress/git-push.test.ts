@@ -31,6 +31,7 @@ import {
   signBuiltinMcpGrant,
 } from "@werft-ai/platform";
 import { releasePolicy } from "@werft-ai/platform/testing/github";
+import { inProcessPushScanner } from "@werft-ai/platform/testing/push-scan";
 import type { AttributionExpectation } from "@werft-ai/runtime-core";
 import { defaultGitRunner, type GitCommandRunner } from "@werft-ai/system";
 import {
@@ -98,6 +99,8 @@ type Session = {
   unjudged: boolean;
   /** Fails the record of the branches agents pushed to. */
   unrecorded: boolean;
+  /** What the secret scan finds, or answers instead. */
+  scan: NonNullable<Parameters<typeof inProcessPushScanner>[0]>;
 };
 
 type Push = ReturnType<typeof createSessionPush>;
@@ -170,6 +173,7 @@ async function session(
     git: defaultGitRunner,
     unjudged: false,
     unrecorded: false,
+    scan: {},
     ...change,
   };
   const directory = join(root, name);
@@ -309,6 +313,7 @@ async function session(
       return settings.git(args, options);
     },
     internalOrigins: ["http://proxy.internal:3129"],
+    scanner: inProcessPushScanner(settings.scan),
   });
   const logger = { info: () => {}, warn: () => {}, error: () => {} } as never;
   const records: SessionPushRecord[] = [];
@@ -620,6 +625,7 @@ async function session(
             targetBranch: branch,
             attempt: 1,
           }),
+          stillAllowed: async () => true,
           finish: async (_job: unknown, outcome: PushOutcome) => {
             ended = outcome;
             return true;
@@ -647,6 +653,8 @@ async function session(
 }
 
 const NONE = "0".repeat(40);
+/** Stands for a secret in what is pushed. */
+const MARKED = `marked-${randomBytes(12).toString("hex")}`;
 
 /** A git that waits at `command` until `release`, and says who has come. */
 function heldAt(command: string) {
@@ -969,6 +977,35 @@ describe("[보안] a session's own git push", () => {
         said: "bun.lock",
       },
       {
+        name: "a secret in a file",
+        change: { scan: { secrets: [MARKED] } },
+        files: { "config.ts": `first\nconst key = "${MARKED}";\n` },
+        ends: {
+          state: "failed",
+          refusal: "secret_found",
+          files: [
+            expect.stringMatching(/^config\.ts:2 \(test-secret, commit /),
+          ],
+        },
+        said: "config.ts:2 (test-secret, commit ",
+      },
+      {
+        name: "a file whose name says it is a secret",
+        files: { ".env": "PORT=3000\n" },
+        ends: {
+          state: "failed",
+          refusal: "secret_found",
+          files: [expect.stringMatching(/^\.env \(secret file name, commit /)],
+        },
+        said: "git reset ",
+      },
+      {
+        name: "commits the secret check did not get through",
+        change: { scan: { answer: { kind: "failed", reason: "timeout" } } },
+        ends: { state: "failed", refusal: "secret_check_unfinished" },
+        said: "could not be checked for secrets",
+      },
+      {
         name: "a workflow file with workflows off",
         change: { git: workflowRefused },
         ends: { refusal: "push_failed", reasonCode: "workflows_both_off" },
@@ -1010,6 +1047,9 @@ describe("[보안] a session's own git push", () => {
         expect(two.own.records.at(-1)?.outcome).toMatchObject(ends);
         expect(pushed.code === 0).toBe(ends.state === "pushed");
         if (said !== undefined) expect(pushed.said).toContain(said);
+        expect(
+          JSON.stringify([pushed, one.own.records, requested]),
+        ).not.toContain(MARKED);
         const of = (refs: Record<string, string>, branch: string) =>
           refs[`refs/heads/${branch}`] !== undefined;
         expect(of(await one.own.remote(), one.branch)).toBe(

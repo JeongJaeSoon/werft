@@ -16,6 +16,7 @@ import type { ScheduledCheck } from "@werft-ai/platform";
 import {
   GITLEAKS_CONFIG,
   GITLEAKS_MAX_CONCURRENT,
+  gitleaksPushScanner,
   gitleaksScanner,
   GITLEAKS_TEXT_PREFIX_LINES as SHIFT,
 } from "./gitleaks.ts";
@@ -49,6 +50,90 @@ const alive = (pid: number) => {
     return false;
   }
 };
+
+describe("gitleaksPushScanner", () => {
+  const onDisk = (name: string, content: string | Uint8Array) => {
+    const from = join(dir, name);
+    writeFileSync(from, content);
+    return from;
+  };
+  const inMinute = () => Date.now() + 60_000;
+
+  test("reads each file past its first bytes, also one that is not text, and says on which lines", async () => {
+    const seen = join(dir, "push-seen");
+    const entry = (at: number, line: number, end: string) =>
+      `{"RuleID":"r${at}","File":"%s/tree/${at}/f","StartLine":${line + SHIFT}${end}}`;
+    const executable = fake(
+      [
+        `for a in "$@"; do printf '%s\\n' "$a"; done >${seen}.argv`,
+        `/bin/cat "$PWD/tree/0/f" >${seen}.0`,
+        `printf '[${entry(0, 2, `,"EndLine":${3 + SHIFT}`)},${entry(1, 1, "")}]' "$PWD" "$PWD"`,
+      ].join("\n"),
+    );
+    const root = scratch();
+    const zipped = Buffer.from([0x50, 0x4b, 3, 4, 0, 10, 0xff, 10, 1]);
+    const result = await gitleaksPushScanner({
+      executable,
+      scratchRoot: root,
+    }).scan(
+      [
+        { from: onDisk("0", zipped), path: "a/data.bin" },
+        { from: onDisk("1", "one\ntwo\n"), path: "go.sum" },
+      ],
+      inMinute(),
+    );
+    expect(result).toEqual({
+      kind: "scanned",
+      findings: [
+        { at: 0, rule: "r0", line: 2, lastLine: 3 },
+        // With no end told, to the end of the file.
+        { at: 1, rule: "r1", line: 1, lastLine: 3 },
+      ],
+    });
+    expect(readFileSync(`${seen}.0`)).toEqual(
+      Buffer.concat([Buffer.alloc(SHIFT, 0x0a), zipped]),
+    );
+    const argv = readFileSync(`${seen}.argv`, "utf8").split("\n");
+    expect(argv).toContain("--ignore-gitleaks-allow");
+    expect(argv).toContain("--redact");
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  test("answers nothing found only for a scan that ended", async () => {
+    const files = [{ from: onDisk("a", "x"), path: "a" }];
+    const scan = (body: string, deadline: number, timeoutMs?: number) =>
+      gitleaksPushScanner({
+        executable: fake(body),
+        scratchRoot: scratch(),
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      }).scan(files, deadline);
+    expect(await scan("printf '[]'", inMinute())).toEqual({
+      kind: "scanned",
+      findings: [],
+    });
+    expect(await scan("printf '[]'", Date.now())).toMatchObject({
+      kind: "failed",
+      reason: "timeout",
+    });
+    expect(await scan("/bin/sleep 5", Date.now() + 300)).toMatchObject({
+      kind: "failed",
+      reason: "timeout",
+    });
+    expect(await scan("/bin/sleep 5", inMinute(), 300)).toMatchObject({
+      kind: "failed",
+      reason: "timeout",
+    });
+    expect(await scan("exit 1", inMinute())).toMatchObject({
+      reason: "tool_failed",
+    });
+    expect(
+      await gitleaksPushScanner({
+        executable: fake("printf '[]'"),
+        scratchRoot: scratch(),
+      }).scan([{ from: join(dir, "gone"), path: "a" }], inMinute()),
+    ).toMatchObject({ reason: "tool_failed" });
+  });
+});
 
 describe("gitleaksScanner", () => {
   // h2non/filetype reads up to byte 32773 (the ISO 9660 mark). Only the image
