@@ -89,9 +89,7 @@ export function TeamChannel({
       />
       <FormDialog
         open={pick !== null}
-        onOpenChange={(open) => {
-          if (!open) setPick(null);
-        }}
+        onOpenChange={() => setPick(null)}
         opener={opener}
         pending={set.isPending}
         title={t("teams.channel.change")}

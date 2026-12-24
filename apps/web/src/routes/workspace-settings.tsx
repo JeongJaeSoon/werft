@@ -56,7 +56,7 @@ export function WorkspaceSettingsScreen() {
   const workspaceId = useMe()?.workspace?.id ?? "";
   const ceiling = useQuery({
     ...ceilingQuery(client, workspaceId),
-    enabled: manages && workspaceId !== "",
+    enabled: manages,
   });
   if (!manages)
     return (

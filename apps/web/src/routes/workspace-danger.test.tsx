@@ -194,6 +194,18 @@ describe("프라이머리 오너 넘기기", () => {
     expect(
       (await screen.findAllByRole("option")).map((one) => one.textContent),
     ).toEqual(["Borabora@example.com"]);
+    // Everyone is not on the first page, so the server looks for the words.
+    await opened.user.type(
+      opened.form.getByRole("combobox", { name: "받는 어드민" }),
+      "bo",
+    );
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          (c) => c.path === "/v1/members" && /[?&]q=bo\b/.test(c.search),
+        ),
+      ).toBe(true),
+    );
     const { send } = await fill(opened);
     await opened.user.click(send);
     await gone();

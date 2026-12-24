@@ -150,23 +150,32 @@ describe("초대 탭", () => {
     );
   });
 
-  test("거두기가 거절되면 그 까닭이 남고 초대는 그대로다", async () => {
+  test("거두는 동안 창은 닫히지 않고, 거절되면 그 까닭이 남고 초대는 그대로다", async () => {
+    const answer = Promise.withResolvers<Response>();
     renderAt("/members/invites", {
       ...routes(() => json(200, { items: [waiting] })),
-      [`DELETE /v1/invites/${waiting.id}`]: () =>
+      [`DELETE /v1/invites/${waiting.id}`]: () => answer.promise,
+    });
+    const user = await setupUser();
+    await user.click(await withdrawOf(waiting));
+    const confirm = within(await screen.findByRole("dialog")).getByRole(
+      "button",
+      { name: "거두기" },
+    ) as HTMLButtonElement;
+    await user.click(confirm);
+    try {
+      await waitFor(() => expect(confirm.disabled).toBe(true));
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog") === null).toBe(false);
+    } finally {
+      answer.resolve(
         apiError(
           403,
           "FORBIDDEN",
           "This principal does not hold member.manage",
         ),
-    });
-    const user = await setupUser();
-    await user.click(await withdrawOf(waiting));
-    await user.click(
-      within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "거두기",
-      }),
-    );
+      );
+    }
     await screen.findByText(
       "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );

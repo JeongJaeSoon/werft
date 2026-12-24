@@ -77,9 +77,7 @@ export function WorkspaceNameRow() {
       />
       <FormDialog
         open={replacing !== null}
-        onOpenChange={(open) => {
-          if (!open) setReplacing(null);
-        }}
+        onOpenChange={() => setReplacing(null)}
         opener={opener}
         pending={rename.isPending}
         title={t("workspace.rename.title")}

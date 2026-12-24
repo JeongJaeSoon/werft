@@ -135,14 +135,11 @@ function ChangeCard({
     if (said.some((rule) => rule.action === action))
       add(actionName(t, action), effect(before, action), effect(after, action));
   const facts = "target" in entry ? targetFacts(t, data, entry.target) : null;
+  const peers = section === "roles" ? "roles" : "groups";
   const name =
     "target" in entry
       ? (facts?.name ?? id)
-      : entryName(t, section === "roles" ? "roles" : "groups", entry, [
-          ...(after ? next : data.policy)[
-            section === "roles" ? "roles" : "groups"
-          ],
-        ]);
+      : entryName(t, peers, entry, (after ? next : data.policy)[peers]);
   const label = `${name}, ${t(CHANGE[change])}`;
   return (
     <section

@@ -149,9 +149,7 @@ export function toolsOf(
   for (const [name, version] of Object.entries(packages.system))
     add("system", name, version);
   for (const name of packages.commands) add("command", name);
-  return [...tools.values()].sort((a, b) =>
-    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
-  );
+  return [...tools.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
 }
 
 /** The task's tools this image has, in the task's order. */

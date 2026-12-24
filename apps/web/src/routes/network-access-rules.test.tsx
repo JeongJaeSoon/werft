@@ -449,13 +449,21 @@ describe("허용 주소 줄의 메서드와 경로", () => {
           path_patterns: [],
         }),
         destination({ host: "e.example.com" }),
+        destination({ host: "f.example.com", methods: ["GET", "PUT", "POST"] }),
       ]),
     );
     expect(
       (await rowsOf("허용 주소")).map(
         (row) => within(row).getAllByRole("cell")[2]?.textContent,
       ),
-    ).toEqual(["읽기만", "모두 · ^/v1/", "GET, POST", "모두", "모두"]);
+    ).toEqual([
+      "읽기만",
+      "모두 · ^/v1/",
+      "GET, POST",
+      "모두",
+      "모두",
+      "GET, PUT, POST",
+    ]);
     expect(screen.getByText(NOTE)).toBeDefined();
   });
 

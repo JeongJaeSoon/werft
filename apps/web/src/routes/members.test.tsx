@@ -252,6 +252,9 @@ describe("구성원 화면", () => {
       ...noInvites,
     });
     const region = await screen.findByRole("table", { name: "구성원 표" });
+    screen.getByText(
+      "워크스페이스의 사람과 팀입니다. 에이전트는 팀이 맡습니다.",
+    );
     expect(
       within(region)
         .getAllByRole("columnheader")
@@ -422,6 +425,26 @@ describe("구성원 화면", () => {
     expect(await toastAlert(true)).toBe(
       "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
     );
+  });
+
+  test.each([
+    ["거절되면 목록을 다시 읽는다", 403, "FORBIDDEN", true],
+    ["서버가 실패하면 다시 읽지 않는다", 500, "INTERNAL_ERROR", false],
+  ] as const)("역할 변경이 %s", async (_case, status, code, rereads) => {
+    const { api } = renderAt("/members", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
+      ...noInvites,
+      [`PATCH /v1/members/${OTHER_ID}`]: () => apiError(status, code, "no"),
+    });
+    const reads = () => api.calls.filter((c) => c.path === "/v1/members");
+    const user = await setupUser();
+    await screen.findByRole("button", { name: "Mate 관리" });
+    const before = reads().length;
+    await changeRole(user, "Mate", "admin");
+    await toastAlert(true);
+    expect(reads().length > before).toBe(rereads);
   });
 
   test("그 사이 프라이머리 오너가 된 어드민의 변경은 먼저 넘기라는 말로 보인다", async () => {

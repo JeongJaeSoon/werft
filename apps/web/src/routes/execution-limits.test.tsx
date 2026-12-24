@@ -374,6 +374,9 @@ describe("changing one value", () => {
     expect(described(input(same, "wait"))).toContain("기본값은 30분입니다.");
     await save(user, same);
     await closed();
+    await openDialog(user, "wait");
+    await user.keyboard("{Escape}");
+    await closed();
     expect(patches()).toEqual([]);
 
     const dialog = await openDialog(user, "wait");
@@ -663,10 +666,12 @@ describe("deleting unused sessions", () => {
     const { api } = open(running, primary(false));
     const user = await setupUser();
     const dialog = await openDialog(user, "cleanup");
+    const warning =
+      "이미 삭제한 세션은 되살리지 않으면 정해진 날에 완전히 지워집니다.";
+    await type(user, input(dialog, "cleanup"), "60");
+    expect(within(dialog).queryByText(warning) === null).toBe(true);
     await type(user, input(dialog, "cleanup"), "0");
-    await within(dialog).findByText(
-      "이미 삭제한 세션은 되살리지 않으면 정해진 날에 완전히 지워집니다.",
-    );
+    await within(dialog).findByText(warning);
     expect(within(dialog).queryByRole("link") === null).toBe(true);
     expect(
       api.calls.some((call) => call.path === "/v1/admin/session-cleanups"),
@@ -930,7 +935,7 @@ describe("the page's data", () => {
       );
     }
     // A fraction of a unit is taken when it is whole in the stored one.
-    expect(savedValue(seconds, { text: "1.1", unit: "min" })).toBe(66);
+    expect(savedValue(seconds, { text: "1.1", unit: "hour" })).toBe(3960);
     expect(savedValue(seconds, { text: "1.01", unit: "min" })).toBe(null);
     expect(savedValue(bytes, { text: "1.5", unit: "gb" })).toBe(
       1.5 * 1024 ** 3,

@@ -23,7 +23,7 @@ outcome: "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 �
 
 #### reconciler 1회 진단과 실행
 
-reconciler 대상만 먼저 보려면 `--dry-run`으로 직접 1회 실행한다. 반복 reconciler까지 멈추려면 콘솔의 세션 규칙에서 "어긋난 상태: 고치지 않고 기록만 하기"을 켠다. 두 번째 명령은 "어긋난 상태: 고치지 않고 기록만 하기"이 꺼져 있으면 DB를 실제로 바꾸므로 첫 명령 결과를 검토한 뒤에만 돌린다.
+reconciler 대상만 먼저 보려면 `--dry-run`으로 직접 1회 실행한다. 반복 reconciler까지 멈추려면 콘솔의 세션 규칙에서 "어긋난 상태: 고치지 않고 기록만 하기"를 켠다. 두 번째 명령은 "어긋난 상태: 고치지 않고 기록만 하기"가 꺼져 있으면 DB를 실제로 바꾸므로 첫 명령 결과를 검토한 뒤에만 돌린다.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'

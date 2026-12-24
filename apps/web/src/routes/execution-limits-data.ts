@@ -314,7 +314,7 @@ function numberOf(rule: NumberRule, { text, unit }: Draft): number | null {
   if (!/^\d+(\.\d+)?$/.test(trimmed)) return null;
   const size = unitsOf(rule).find(([name]) => name === unit)?.[1] ?? 1;
   const exact = Number(trimmed) * size;
-  // 1.1 minutes is 66.00000000000001 in floating point.
+  // 1.1 hours is 3960.0000000000005 seconds in floating point.
   const value =
     !rule.fraction && Math.abs(exact - Math.round(exact)) < 1e-6
       ? Math.round(exact)

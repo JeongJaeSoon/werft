@@ -73,11 +73,8 @@ export function AuditRetention({
       });
       setOpen(false);
     },
-    onError: (error, days) =>
-      setRefused(
-        (error.code === "BAD_REQUEST" ? outOfBounds(t, days) : null) ??
-          refusalText(t, error, "audit_retention.manage", role),
-      ),
+    onError: (error) =>
+      setRefused(refusalText(t, error, "audit_retention.manage", role)),
   });
 
   if (!workspace) return null;

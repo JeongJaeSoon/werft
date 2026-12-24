@@ -685,10 +685,13 @@ describe("워크스페이스 설정", () => {
   });
 
   test("[보안] 구성원이 일반 주소를 열면 다른 어드민 화면과 같은 권한 안내이고, 설정은 없다", async () => {
-    renderAt("/settings/workspace", {
+    const { api } = renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     await screen.findByText("이 화면을 볼 권한이 없습니다");
+    expect(api.calls.some((c) => c.path.endsWith("/memory-ceiling"))).toBe(
+      false,
+    );
     expect(screen.queryAllByRole("switch")).toHaveLength(0);
     expect(screen.queryByRole("region", { name: "기본 정보" }) === null).toBe(
       true,

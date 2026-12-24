@@ -157,7 +157,6 @@ function ReasonForm({
           value={reason}
           readOnly={write.isPending}
           required
-          aria-invalid={blank || tooLong ? true : undefined}
           onChange={(event) => {
             setReason(event.target.value);
             setBlank(false);

@@ -851,6 +851,10 @@ describe("막힌 주소 탭", () => {
       within(rows).getAllByRole("row")[1] as HTMLElement,
     ).getAllByRole("cell");
     expect(cells.at(-1)?.textContent).toBe("3");
+    // On a phone, under the address; a line without reasons leaves no gap.
+    expect(
+      cells[0]?.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toMatch(/^backend-fixer · \d/);
     await user.click(screen.getByRole("button", { name: "더 보기" }));
     expect(
       await within(rows).findByText("loose.example.com:443"),

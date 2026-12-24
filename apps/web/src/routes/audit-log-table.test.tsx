@@ -223,13 +223,21 @@ describe("감사 기록의 표", () => {
   test("누가 칸은 루틴의 일을 '루틴 이름, 에이전트 이름'으로, 나머지는 사람이나 에이전트로 보인다", async () => {
     const id = crypto.randomUUID();
     const person = { ...agentActor, user_id: MEMBER_ID };
+    const nobody = { ...agentActor, agent_id: null };
     const grid = await show([
       receipt({ actor: agentActor, routine: { id, name: "주간 보고" } }),
       receipt({ actor: agentActor, routine: { id, name: null } }),
       receipt({ actor: agentActor }),
       receipt({ actor: person, routine: { id, name: "주간 보고" } }),
       receipt({ actor: person }),
-      receipt({ actor: { ...agentActor, agent_id: null } }),
+      receipt({ actor: nobody }),
+      receipt({
+        actor: { ...nobody, principal_kind: "api_key", principal_id: id },
+      }),
+      receipt({ actor: { ...nobody, principal_kind: "api_key" } }),
+      receipt({
+        actor: { ...nobody, principal_kind: "user", principal_id: id },
+      }),
     ]);
     await waitFor(() =>
       expect(lines(grid).map((cells) => cells[1])).toEqual([
@@ -238,6 +246,9 @@ describe("감사 기록의 표", () => {
         "배포 지기",
         "주간 보고, 배포 지기",
         "Mina",
+        "알 수 없음",
+        auditLogKo["auditLog.actor.apiKey"].replace("{id}", id.slice(0, 8)),
+        "알 수 없음",
         "알 수 없음",
       ]),
     );
@@ -326,6 +337,11 @@ describe("감사 기록의 상세", () => {
     const old = facts(beside());
     expect(old["남긴 사유"]).toBe("예전 사유");
     expect(Object.keys(old)).not.toContain("사유 종류");
+    expect(Object.keys(old)).not.toContain("사유 번호");
+    cleanup();
+
+    await show([row({})]);
+    expect(Object.keys(facts(beside()))).not.toContain("남긴 사유");
   });
 
   test("다른 사람의 키를 폐기한 줄은 키 이름과 까닭을 보인다", async () => {
@@ -375,6 +391,10 @@ describe("감사 기록의 상세", () => {
       expect(facts(beside())["기록의 원래 이름"]).toBe("workspace.manage");
       expect(facts(beside())["요청 ID"]).toBe("req-1바로 위 기록과 같은 요청");
       expect(second.getAttribute("aria-current")).toBe("true");
+      expect(second.getAttribute("data-selected")).toBe("true");
+      const first = within(grid).getAllByRole("row")[1];
+      expect(first?.getAttribute("aria-current")).toBe(null);
+      expect(first?.getAttribute("data-selected")).toBe(null);
     }));
 
   test("좁으면 누른 줄의 상세가 창으로 열리고, 닫으면 초점이 그 줄로 돌아온다", () =>
