@@ -25,6 +25,7 @@ const { act, renderAt, screen, waitFor, within } = await appHarness();
 const AGENT_ID = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
 const OTHER_AGENT_ID = "9e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b";
 const KEY_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+const OTHER_KEY_ID = crypto.randomUUID();
 // An agent the caller's agent list does not include.
 const GONE_ID = "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c";
 const RECEIPT_ID = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e";
@@ -140,7 +141,10 @@ const ownerOk = {
 const section = (name: "개인 API 키" | "에이전트 키") =>
   within(screen.getByRole("region", { name }));
 const rows = (keys: Pick<typeof screen, "getAllByRole"> = screen) =>
-  keys.getAllByRole("listitem").filter((li) => li.dataset.revoked);
+  keys.getAllByRole("row").filter((row) => row.dataset.revoked);
+/** A key row's cells, in the header's order. */
+const cells = (row: HTMLElement | undefined) =>
+  [...(row?.querySelectorAll("td") ?? [])].map((cell) => cell.textContent);
 
 const agentOptions = () =>
   screen.queryAllByRole("option").map((option) => option.textContent);
@@ -162,8 +166,6 @@ async function chooseAgent(
     await screen.findByRole("option", { name: new RegExp(`^${name}`) }),
   );
 }
-const badgeOf = (row: HTMLElement) =>
-  row.querySelector("[data-slot=badge]") as HTMLElement;
 
 describe("API key", () => {
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
@@ -174,51 +176,77 @@ describe("API key", () => {
     );
   });
 
-  test("개인 key 구역은 개인 key만 보이고, 목록 아래 안내 상자에서 개인 key를 설명한다", async () => {
-    renderAt(PERSONAL, {
-      ...ownerOk,
-      ...keysServer([
-        key(),
-        key({
-          id: "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
-          kind: "personal",
-          agent_id: null,
-        }),
-      ]),
-    });
-    await screen.findByText("4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a");
-    const personal = section("개인 API 키");
-    expect(rows(personal).map((row) => badgeOf(row).textContent)).toEqual([
-      "개인 키",
-    ]);
-    const guide = personal.getByTestId("guide-personal");
-    expect(
-      within(guide)
-        .getAllByRole("listitem")
-        .map((item) => item.textContent),
-    ).toEqual([
-      apiKeysKo["apiKeys.guide.personal.actsAs"],
-      apiKeysKo["apiKeys.guide.personal.issuerLeaves"],
-      apiKeysKo["apiKeys.guide.personal.sessions"],
-      apiKeysKo["apiKeys.guide.personal.approve"],
-    ]);
-    expect(personal.queryByTestId("guide-agent") === null).toBe(true);
-    const docs = within(personal.getByRole("region", { name: "키 종류" }))
-      .getAllByRole("link")
-      .find((link) =>
-        link.textContent?.startsWith(apiKeysKo["apiKeys.docsLink"]),
-      );
-    if (!docs) throw new Error("no API reference link in the guide");
-    expect(docs.textContent).toContain(apiKeysKo["apiKeys.docsNewTab"]);
-    expect(docs.getAttribute("href")).toBe("/docs");
-    expect(docs.getAttribute("target")).toBe("_blank");
-    expect(docs.getAttribute("rel")).toContain("noopener");
-    // The list comes before the guide.
-    const list = personal.getByRole("list", { name: "발급된 키" });
-    expect(
-      list.compareDocumentPosition(guide) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+  test("my keys are a table with scope and last use", async () => {
+    setSystemTime(new Date("2026-12-16T05:32:00.000Z"));
+    try {
+      renderAt(PERSONAL, {
+        ...ownerOk,
+        ...keysServer([
+          key(),
+          key({
+            id: OTHER_KEY_ID,
+            kind: "personal",
+            agent_id: null,
+            name: "laptop",
+            scopes: ["sessions:read", "sessions:write"],
+            created_at: "2026-11-03T03:00:00.000Z",
+            created_by_user: { id: USER_ID, display_name: "정서윤" },
+            last_used_at: "2026-12-16T05:20:00.000Z",
+            expires_at: "2027-02-01T03:00:00.000Z",
+          }),
+          key({ id: crypto.randomUUID(), kind: "personal", agent_id: null }),
+        ]),
+      });
+      await screen.findByText("laptop");
+      const personal = section("개인 API 키");
+      expect(
+        personal.getAllByRole("columnheader").map((head) => head.textContent),
+      ).toEqual([
+        "이름",
+        "권한",
+        "만든 날",
+        "마지막 사용",
+        "만료",
+        "ID",
+        "관리",
+      ]);
+      const [laptop, unnamed, ...rest] = rows(personal);
+      // The agent's key is not here.
+      expect(rest).toHaveLength(0);
+      expect(cells(laptop).slice(0, 5)).toEqual([
+        "laptop",
+        "세션 보기, 세션 만들기",
+        expect.stringMatching(/^11월 3일.*정서윤$/),
+        expect.stringMatching(/^12분 전/),
+        expect.stringMatching(/^2월 1일/),
+      ]);
+      expect(cells(laptop)[5]).toContain(OTHER_KEY_ID);
+      expect(cells(unnamed)[3]).toBe("사용 기록 없음");
+      const docs = personal.getByRole("link", { name: /^API 문서/ });
+      expect(docs.textContent).toContain(apiKeysKo["apiKeys.docsNewTab"]);
+      expect(docs.getAttribute("href")).toBe("/docs");
+      expect(docs.getAttribute("rel")).toContain("noopener");
+    } finally {
+      setSystemTime();
+    }
   });
+
+  test.each([
+    ["personal", NEW_PERSONAL],
+    ["agent", NEW_AGENT],
+  ] as const)(
+    "what happens to a %s key when its issuer leaves is said before it is made",
+    async (kind, path) => {
+      renderAt(path, { ...ownerOk, ...keysServer() });
+      const said = await screen.findByText(
+        apiKeysKo[`apiKeys.guide.${kind}.issuerLeaves`],
+      );
+      const make = screen.getByRole("button", { name: "키 만들기" });
+      expect(
+        said.compareDocumentPosition(make) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    },
+  );
 
   test("목록이 여러 페이지면 다음 페이지까지 이어 읽어 모두 보인다", async () => {
     const second = "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a";
@@ -244,7 +272,7 @@ describe("API key", () => {
     ).toEqual(["?limit=100", "?cursor=page-2&limit=100"]);
   });
 
-  test("에이전트 key 구역은 에이전트와 이름으로 key를 보이고, 이름 없는 key는 그렇다고 하며 승인 배지는 범위에서 읽는다", async () => {
+  test("에이전트 key 구역은 에이전트와 이름으로 key를 보이고, 이름 없는 key는 그렇다고 한다", async () => {
     const { api } = renderAt(AGENTS, {
       ...ownerOk,
       ...keysServer([
@@ -264,38 +292,18 @@ describe("API key", () => {
     });
     await screen.findByText("Billing · 이름 없음");
     const agentKeys = section("에이전트 키");
-    const listed = rows(agentKeys);
-    expect(listed.map((row) => badgeOf(row).textContent)).toEqual([
-      "에이전트 키",
-      "에이전트 키",
-      "에이전트 키",
+    expect(rows(agentKeys).map((row) => cells(row)[0])).toEqual([
+      "Billing · 이름 없음",
+      "Billing · ci-deploy",
+      // An agent this person cannot list still shows by its id.
+      `${GONE_ID} · 이름 없음`,
     ]);
-    expect(
-      within(listed[1] as HTMLElement).getByText("Billing · ci-deploy"),
-    ).toBeDefined();
-    // An agent this person cannot list still shows by its id.
-    expect(
-      within(listed[2] as HTMLElement).getByText(`${GONE_ID} · 이름 없음`),
-    ).toBeDefined();
     // Names come from the keys' own agents, asked for once by id.
     expect(
       api.calls
         .filter((c) => c.path === "/v1/agents")
         .flatMap((c) => new URLSearchParams(c.search).get("ids") ?? []),
     ).toEqual([[AGENT_ID, GONE_ID].sort().join(",")]);
-    for (const row of listed) {
-      expect(within(row).getByText(/^세션 보기/)).toBeDefined();
-      expect(within(row).getByText("발급자가 떠나도 유효")).toBeDefined();
-    }
-    expect(
-      listed.map(
-        (row) =>
-          (row.querySelector("[data-approve]") as HTMLElement).dataset.approve,
-      ),
-    ).toEqual(["false", "true", "false"]);
-    expect(agentKeys.getByTestId("guide-agent")).toBeDefined();
-    expect(agentKeys.queryByTestId("guide-personal") === null).toBe(true);
-    expect(document.body.textContent).not.toContain("서비스 키");
   });
 
   test("관리하는 에이전트를 읽지 못하면 에이전트 키 구역이 남아 있고, 읽기를 끝없이 되풀이하지 않는다", async () => {
@@ -671,36 +679,16 @@ describe("API key", () => {
     expect(describedBy(read)[0]).toContain("영수증·사용량·공유 설정");
   });
 
-  test("개인 key의 승인 배지는 범위에서 읽는다", async () => {
-    renderAt(PERSONAL, {
-      ...ownerOk,
-      ...keysServer([
-        key({ kind: "personal", agent_id: null, name: "laptop" }),
-        key({
-          id: "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
-          kind: "personal",
-          agent_id: null,
-          scopes: ["sessions:read", "sessions:approve"],
-        }),
-      ]),
-    });
-    await screen.findByText("laptop");
-    expect(
-      rows().map(
-        (row) =>
-          (row.querySelector("[data-approve]") as HTMLElement).dataset.approve,
-      ),
-    ).toEqual(["false", "true"]);
-  });
-
-  test("에이전트 key 폼은 개인 key와 같은 권한을 고르고 자기 승인 금지를 알리며, 권한을 다 빼면 버튼이 이유와 함께 닫힌다", async () => {
+  test("에이전트 key 폼은 요청에 답하는 것은 사람이라고 알리고, 권한을 다 빼면 버튼이 이유와 함께 닫힌다", async () => {
     renderAt(NEW_AGENT, { ...memberOk, ...keysServer() });
     const user = await setupUser();
     await screen.findByRole("combobox", { name: "에이전트" });
     expect(
-      screen.getByRole("checkbox", { name: /sessions:approve/ }),
+      screen.getByRole("checkbox", { name: "PR 열기 sessions:approve" }),
     ).toBeDefined();
-    expect(screen.getByText(apiKeysKo["apiKeys.selfApproval"])).toBeDefined();
+    expect(
+      screen.getByText(apiKeysKo["apiKeys.answersByPeople"]),
+    ).toBeDefined();
     await chooseAgent(user, "Billing");
     await user.click(screen.getByRole("checkbox", { name: /sessions:read/ }));
     const button = screen.getByRole("button", { name: "키 만들기" });
@@ -711,7 +699,7 @@ describe("API key", () => {
     ).toBe("권한을 하나 이상 고르세요.");
   });
 
-  test("에이전트 key도 요청에 답하기를 골라 받는다 (GA-8)", async () => {
+  test("에이전트 key도 PR 열기를 골라 받는다", async () => {
     const { api } = renderAt(NEW_AGENT, { ...memberOk, ...keysServer() });
     const user = await setupUser();
     await chooseAgent(user, "Billing");
@@ -792,7 +780,7 @@ describe("API key", () => {
       new Date(String(body?.expires_at)).getTime() >
         new Date("2026-12-31T00:00:00").getTime(),
     ).toBe(true);
-    expect(badgeOf(secret).textContent).toBe("개인 키");
+    expect(within(secret).getByText("개인 키")).toBeDefined();
   });
 
   test("만료일은 오늘부터 고를 수 있다", async () => {
@@ -935,19 +923,6 @@ describe("API key", () => {
     }
   });
 
-  test("공백 없는 긴 에이전트 이름도 행 폭 안에서 줄을 바꾼다", async () => {
-    const long = { ...mine, name: `billing_${"x".repeat(80)}` };
-    renderAt(AGENTS, {
-      ...ownerOk,
-      "GET /v1/agents": () => json(200, { items: [long], next_cursor: null }),
-      ...keysServer([key()]),
-    });
-    const title = await screen.findByText(`${long.name} · 이름 없음`);
-    // Layout is not measured here; the live 390px check covers the width.
-    expect(title.classList.contains("min-w-0")).toBe(true);
-    expect(title.classList.contains("[overflow-wrap:anywhere]")).toBe(true);
-  });
-
   test("폐기는 확인 뒤에 하고 행이 폐기됨으로 바뀐다", async () => {
     renderAt(AGENTS, { ...ownerOk, ...keysServer([key()]) });
     const user = await setupUser();
@@ -983,7 +958,7 @@ describe("API key", () => {
       ]),
     });
     expect(
-      await screen.findByText("관리자가 폐기함 · 노트북을 잃어버림"),
+      await screen.findByText("어드민이 폐기함 · 노트북을 잃어버림"),
     ).toBeDefined();
     expect(screen.getByText(/^폐기됨/)).toBeDefined();
   });
@@ -1097,7 +1072,7 @@ describe("최대 수명과 key 목록", () => {
   const pills = () =>
     [...document.querySelectorAll("[data-beyond-lifetime]")].map(
       (pill) =>
-        pill.closest("li")?.querySelector("[data-unnamed]")?.textContent,
+        pill.closest("tr")?.querySelector("[data-key-name]")?.textContent,
     );
 
   const fromNow = (days: number) =>
@@ -1135,15 +1110,9 @@ describe("최대 수명과 key 목록", () => {
     });
     await screen.findByText("inside");
     await waitFor(() => expect(pills()).toEqual(["never ends", "two years"]));
-    expect(screen.getAllByText("최대 수명 밖")).toHaveLength(2);
+    expect(screen.getAllByText("유효 기간 초과")).toHaveLength(2);
     expect(readsLifetimes(api.calls)).toBe(true);
   });
-
-  const beyondNames = () =>
-    [...document.querySelectorAll("[data-beyond-lifetime]")].map(
-      (pill) =>
-        pill.closest("li")?.querySelector("[data-unnamed]")?.textContent ?? "",
-    );
 
   test("최대 수명 정확히는 안, 하루 더 먼 key만 최대 수명 밖이다", async () => {
     renderAt(PERSONAL, {
@@ -1219,8 +1188,9 @@ describe("최대 수명과 key 목록", () => {
         }),
     });
     await screen.findByText(/four hundred days/);
-    await waitFor(() => expect(beyondNames()).toHaveLength(1));
-    expect(beyondNames()[0]).toContain("four hundred days");
+    await waitFor(() =>
+      expect(pills()).toEqual(["Billing · four hundred days"]),
+    );
   });
 
   test("멤버는 최대 수명 설정을 읽지 않고 알약도 보지 않는다", async () => {
@@ -1250,7 +1220,7 @@ describe("최대 수명과 key 목록", () => {
     await screen.findByText("applied");
     const meta = document.querySelector("[data-expiry]") as HTMLElement;
     expect(meta.dataset.expiry).toBe("applied");
-    expect(meta.textContent).toStartWith("관리자가 최대 수명을 적용함 · ");
+    expect(meta.textContent).toStartWith("어드민이 정함 · ");
   });
 });
 
