@@ -5,7 +5,6 @@ import type {
   AdminClosePullRequestsResponse,
   FrozenSession,
   ListFrozenSessionsResponse,
-  SessionSummary,
 } from "@werft-ai/contracts";
 import { ENDED_ADMISSION_STATES } from "@werft-ai/core";
 import { useAdminTerminateSession, useWerft } from "@werft-ai/react";
