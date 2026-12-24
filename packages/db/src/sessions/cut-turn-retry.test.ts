@@ -1265,6 +1265,97 @@ describe("whoever the cut-off turn ran for", () => {
     expect(await statusOf(own)).toBe("running");
   });
 
+  describe("the thread's notice of the cut-off turn", () => {
+    /** What the one notice owed in the session's thread says of a routine. */
+    async function noticeOf(sessionId: string) {
+      await db
+        .update(schema.sessionLinks)
+        .set({ createdAt: new Date(0) })
+        .where(eq(schema.sessionLinks.sessionId, sessionId));
+      const owed = await createPostgresSlackOutboxStore(db).unansweredTurns(10);
+      expect(owed).toHaveLength(1);
+      return owed[0];
+    }
+
+    test("names the routine and whose it is, only where whoever goes on from it has to know", async () => {
+      const run = await firstRun();
+      const { sessionId } = run;
+      const routineId = await routineIn(sessionId);
+      const { workspaceId } = await agentOfSession(sessionId);
+      const [routine] = await db
+        .select({ name: routines.name })
+        .from(routines)
+        .where(eq(routines.id, routineId));
+      const name = routine?.name ?? "";
+      expect(name).not.toBe("");
+      await callMcpAccepted(sessionId, run.turnId);
+      await cutOff(run);
+
+      const member = await person(db, workspaceId, "admin");
+      const outside = { name, by: "unconfirmed" } as const;
+      const guest = { name, by: "guest" } as const;
+      const goesOn = {
+        requesterKind: "agent",
+        requesterId: randomUUID(),
+        requesterAuth: {
+          method: "wait",
+          wait_id: randomUUID(),
+          root: {
+            requester_kind: "routine",
+            requester_id: routineId,
+            requester_auth: routineRunBy(routineId).requesterAuth,
+            via: [],
+          },
+        },
+      };
+      for (const [asked, told] of [
+        [routineRunBy(routineId), guest],
+        [goesOn, guest],
+        [routineRunBy(routineId, "external"), outside],
+        [
+          { ...routineRunBy(routineId), requesterAuth: { method: "routine" } },
+          outside,
+        ],
+        [routineRunBy(randomUUID()), { ...guest, name: null }],
+        [routineRunBy(routineId, "member"), undefined],
+        [
+          {
+            requesterKind: "user",
+            requesterId: member.actor?.userId ?? "",
+            requesterAuth: { method: "slack_link", slack_user_kind: "guest" },
+          },
+          undefined,
+        ],
+      ] as const) {
+        await askedBy(sessionId, asked);
+        expect((await noticeOf(sessionId))?.outsideRoutine).toEqual(told);
+      }
+
+      // Whatever became of the routine since, the run is what it was.
+      await askedBy(sessionId, routineRunBy(routineId));
+      await db
+        .update(routines)
+        .set({
+          state: "deleted",
+          deletedAt: new Date(),
+          instructionsByKind: "member",
+        })
+        .where(eq(routines.id, routineId));
+      expect((await noticeOf(sessionId))?.outsideRoutine).toEqual(guest);
+    });
+
+    test("says nothing of it where the turn runs again by itself", async () => {
+      const run = await firstRun();
+      const { sessionId } = run;
+      await setGuests(sessionId, true);
+      await askedBy(sessionId, routineRunBy(await routineIn(sessionId)));
+      await cutOff(run);
+      const notice = await noticeOf(sessionId);
+      expect(notice?.cutTurnRetry).toBe("again");
+      expect(notice?.outsideRoutine).toBeUndefined();
+    });
+  });
+
   test("an archived agent runs nothing again, whoever asked", async () => {
     const run = await firstRun();
     const { agentId } = await agentOfSession(run.sessionId);

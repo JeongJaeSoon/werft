@@ -596,6 +596,12 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    */
   cutTurnRetry?: "again" | "gave_up" | null;
   /**
+   * The routine a cut-off turn ran for, when it is not known to be a
+   * member's: its notice says so to whoever may go on from it. `name` is as
+   * a person wrote it, null when the routine is not found.
+   */
+  outsideRoutine?: { name: string | null; by: "guest" | "unconfirmed" };
+  /**
    * A failed turn a budget account refused (recordBudgetAccountRefusal):
    * its notice says so in place of "try again". `first`: the session's first
    * refusal while the limit holds (no told refusal on an earlier turn since

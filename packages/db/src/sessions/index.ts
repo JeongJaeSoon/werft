@@ -4,6 +4,7 @@ export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export {
   attemptRequestersOf,
+  outsideRoutineOfTurn,
   requestAskedOnlyBy,
   turnRequesterKindOf,
 } from "./attempt-requesters.ts";

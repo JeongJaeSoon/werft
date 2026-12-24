@@ -94,19 +94,47 @@ export async function turnRequesterKindOf(
 }
 
 /**
- * Whether a turn goes on from a routine's run that the guest setting keeps
- * from running now: the run was given the word of one who is no member. Read
- * from the turn, not the routine: saving it anew starts no earlier run again.
+ * The routine whose run a turn is or goes on from, when that run was given
+ * the word of one not known to be a member; null for any other turn. Read from
+ * the turn, not the routine: saving it anew changes no earlier run.
  */
+async function outsideRoutineOf(
+  db: Database,
+  workspaceId: string,
+  turn: AskedTurn,
+): Promise<{ id: string | null; by: "guest" | "unconfirmed" } | null> {
+  const asker = askerOf(turn);
+  if (asker.kind !== "routine") return null;
+  const kind = await turnRequesterKindOf(db, workspaceId, turn);
+  if (kind === "member") return null;
+  return { id: asker.id, by: kind === "guest" ? "guest" : "unconfirmed" };
+}
+
+/** The same of a stored turn, by its row's id. */
+export async function outsideRoutineOfTurn(
+  db: Database,
+  workspaceId: string,
+  turnRowId: number,
+): ReturnType<typeof outsideRoutineOf> {
+  const [turn] = await db
+    .select({
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+    })
+    .from(turns)
+    .where(eq(turns.id, turnRowId));
+  return turn === undefined ? null : outsideRoutineOf(db, workspaceId, turn);
+}
+
+/** Whether the guest setting keeps such a run from running now. */
 export async function routineTurnClosed(
   db: Database,
   workspaceId: string,
   turn: AskedTurn,
 ): Promise<boolean> {
-  if (askerOf(turn).kind !== "routine") return false;
-  const kind = await turnRequesterKindOf(db, workspaceId, turn);
   return (
-    kind !== "member" &&
+    (await outsideRoutineOf(db, workspaceId, turn)) !== null &&
     !(await createPostgresSlackGuestSetting(db).enabled(workspaceId))
   );
 }

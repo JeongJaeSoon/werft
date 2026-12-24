@@ -93,6 +93,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // sentence ending as workerGone, until the owner fixes them.
   cutTurnRetrying: "하던 턴이 끊겨 다시 시도합니다.",
   cutTurnGaveUp: "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
+  // Whose routine's run was cut off, after the routine's name.
+  cutRoutineOfGuest: "게스트가 만든 루틴의 작업이에요",
+  cutRoutineUnconfirmed:
+    "구성원으로 확인되지 않은 사람이 만든 루틴의 작업이에요",
   startFresh: "작업이 중간에 끊겼어요. 이 대화에는 아직 저장 지점이 없어요.",
   startFreshWarning:
     "이전 대화 문맥 없이 같은 요청을 처음부터 다시 해요. 끊기기 전에 한 일은 확인이 필요해요.",
@@ -529,6 +533,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cutTurnRetrying: "作業中のターンが途切れたため、再試行します。",
     cutTurnGaveUp:
       "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
+    cutRoutineOfGuest: "ゲストが作ったルーティンの作業です",
+    cutRoutineUnconfirmed:
+      "メンバーと確認できていない人が作ったルーティンの作業です",
     startFresh:
       "作業が途中で途切れました。この会話にはまだ保存地点がありません。",
     startFreshWarning:
@@ -862,6 +869,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     cutTurnRetrying: "The turn was cut off. Trying again.",
     cutTurnGaveUp:
       "The turn was cut off, and trying again did not get it going.",
+    cutRoutineOfGuest: "Work of a routine a guest made",
+    cutRoutineUnconfirmed:
+      "Work of a routine made by someone not confirmed to be a member",
     startFresh:
       "The work was cut off partway. This conversation has no save point yet.",
     startFreshWarning:

@@ -318,6 +318,75 @@ test.each([
   },
 );
 
+test.each([
+  [
+    "ko",
+    "게스트가 만든 루틴의 작업이에요",
+    "구성원으로 확인되지 않은 사람이 만든 루틴의 작업이에요",
+  ],
+  [
+    "en",
+    "Work of a routine a guest made",
+    "Work of a routine made by someone not confirmed to be a member",
+  ],
+  [
+    "ja",
+    "ゲストが作ったルーティンの作業です",
+    "メンバーと確認できていない人が作ったルーティンの作業です",
+  ],
+] as const)(
+  "a routine's cut-off run names the routine and whose it is above the button (%s)",
+  async (locale, guest, unconfirmed) => {
+    const cut = { terminalReason: "worker_gone", locale } as const;
+    const [before] = await rowsFor([turn(3, cut)]);
+    for (const [by, whose] of [
+      ["guest", guest],
+      ["unconfirmed", unconfirmed],
+    ] as const) {
+      const named = async (name: string | null) =>
+        (await rowsFor([turn(3, { ...cut, outsideRoutine: { name, by } })]))[0];
+      const row = await named("아침 정리");
+      const line = `'아침 정리' · ${whose}`;
+      const [said, ...rest] = texts(before?.body.blocks);
+      expect(texts(row?.body.blocks)).toEqual([
+        said ?? "",
+        `section: ${line}`,
+        ...rest,
+      ]);
+      expect(row?.body.text).toBe(`${before?.body.text}\n${line}`);
+      expect(buttons(row?.body.blocks)).toEqual(buttons(before?.body.blocks));
+      // One no longer found has no name to give.
+      expect(texts((await named(null))?.body.blocks)).toContain(
+        `section: ${whose}`,
+      );
+    }
+  },
+);
+
+test("a routine's name is shown as written: it calls no one and links nowhere", async () => {
+  const name = "<!channel> <@U0OTHER> <https://evil.example|여기> & <#C0OPS>";
+  const [row] = await rowsFor([
+    turn(3, {
+      terminalReason: "worker_gone",
+      cutTurnRetry: "gave_up",
+      outsideRoutine: { name, by: "guest" },
+    }),
+  ]);
+  const block = (row?.body.blocks ?? []).find((each) =>
+    JSON.stringify(each).includes("U0OTHER"),
+  );
+  // Slack reads no control in plain text.
+  expect(block).toMatchObject({
+    type: "section",
+    text: { type: "plain_text", text: expect.stringContaining(name) },
+  });
+  const text = row?.body.text ?? "";
+  expect(text).toContain("&lt;!channel&gt; &lt;@U0OTHER&gt;");
+  expect(text).toContain("&amp;");
+  expect(text).not.toMatch(/[<>]/);
+  expect(row?.body.mention_user_ids).toEqual(["U0ASKER"]);
+});
+
 test("once someone pressed, the notice keeps its words and link and has no button to press", () => {
   const notice = slackOwnershipLostNotice({
     locale: "ko",
