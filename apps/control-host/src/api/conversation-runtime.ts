@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { statSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+  CHANNEL_READ_TOOL_VALUES,
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   CONVERSATION_TOPIC_SESSION_MAX_BYTES,
   CONVERSATION_TURN_DECISION_VALUES,
@@ -369,6 +370,7 @@ export function createMentionConversationTurns(deps: {
           ...(issued.place === "channel"
             ? { follow_up_tools: [FOLLOW_UP_TOOL] }
             : {}),
+          channel_read_tools: [...CHANNEL_READ_TOOL_VALUES],
         },
         {
           inputId,
@@ -385,6 +387,9 @@ export function createMentionConversationTurns(deps: {
                 : UNTOLD_TURN_TAKE_MS),
           ),
           now: at,
+          ...(request.searchPass === undefined
+            ? {}
+            : { searchPass: request.searchPass }),
         },
       );
       ended = queued === "ended";
@@ -582,6 +587,8 @@ export function createWebInputConversationTurns(deps: {
         },
         fresh_input: { id: crypto.randomUUID(), text: request.text },
         decision_tools: [...WEB_INPUT_TURN_DECISIONS],
+        // Slack lets no one search from the web.
+        channel_read_tools: ["read_channel"],
       },
       {
         inputId: request.inputId,
@@ -757,6 +764,11 @@ export function createUnsolicitedConversationTurns(deps: {
           ...(repositoryReadTools.length === 0
             ? {}
             : { repository_read_tools: [...repositoryReadTools] }),
+          // Someone wrote in a thread the agent is in; a post it only
+          // overheard gives it no reason to look elsewhere.
+          ...(request.priorityClass === "engaged"
+            ? { channel_read_tools: [...CHANNEL_READ_TOOL_VALUES] }
+            : {}),
         },
         {
           inputId: request.target.inputId,

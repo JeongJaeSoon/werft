@@ -1,4 +1,5 @@
 import type {
+  ChannelReadTool,
   ConversationDecision,
   ConversationId,
   ConversationReadTool,
@@ -46,7 +47,23 @@ export type ConversationToolTurn = {
   thread: SourcePlace | null;
   /** A channel introduction's turn: it may introduce or stay quiet, no more. */
   introduction?: true;
+  /**
+   * A look-around run's turn that reads one channel, from `since` on: it may
+   * read that channel and report of it, no more.
+   */
+  channelReport?: { channelId: string; since: Date };
 };
+
+/** Where a turn is and whose it is, all that a channel read is judged by. */
+export type ChannelReader = Pick<
+  ConversationToolTurn,
+  | "workspaceId"
+  | "agentId"
+  | "conversationId"
+  | "requester"
+  | "installationId"
+  | "place"
+>;
 
 export type ConversationToolAdmission =
   | { outcome: "admitted"; turn: ConversationToolTurn }
@@ -131,13 +148,14 @@ export interface ConversationReadToolStore {
       leaseId: ConversationTurnLeaseId;
       runtimeId: ConversationRuntimeId;
       /**
-       * A read tool, a repository read tool, a decision tool or the
-       * follow-up tool: each counts the same. Only a read tool's name is
+       * A read tool, a repository or channel read tool, a decision tool or
+       * the follow-up tool: each counts the same. Only a read tool's name is
        * kept as what the turn read.
        */
       tool:
         | ConversationReadTool
         | ConversationRepositoryReadTool
+        | ChannelReadTool
         | ConversationTurnDecision
         | typeof FOLLOW_UP_TOOL;
       now: Date;
@@ -151,7 +169,7 @@ export interface ConversationReadToolStore {
    * verified now.
    */
   channelBinding(
-    turn: ConversationToolTurn,
+    turn: ChannelReader,
   ): Promise<ConversationChannelBinding | null>;
   /**
    * Keeps a place a running turn read in a repository, before what was read
@@ -252,6 +270,14 @@ export interface ConversationReadToolStore {
    */
   postedReplies(input: {
     turn: ConversationToolTurn;
+    sessionId: string;
+    turnIds: readonly string[];
+  }): Promise<string[]>;
+  /**
+   * Those of the session's turns whose answer, or word that it failed, Slack
+   * deleted from a thread.
+   */
+  deletedReplyTurns(input: {
     sessionId: string;
     turnIds: readonly string[];
   }): Promise<string[]>;

@@ -255,6 +255,22 @@ describe("a task proposal's post in the card settle pass", () => {
     expect(notice.calls).not.toContainEqual(["finish", "started"]);
   });
 
+  test("an edited look-around card names the channels it was posted with", async () => {
+    for (const state of ["started", "expired"] as const) {
+      const { calls } = await settle(started({ state }), {
+        claim: {
+          dedupeKey: "look_around_proposal:proposal-1",
+          body: { text: WORDS, locale: "ko", looked_at: ["C0A"] },
+        },
+      });
+      const [, , input] = calls[0] as [string, string, { blocks: unknown[] }];
+      expect(input.blocks[1]).toEqual({
+        type: "context",
+        elements: [{ type: "mrkdwn", text: "본 곳: <#C0A>(지난 하루)" }],
+      });
+    }
+  });
+
   test("an open proposal's card is not edited either", async () => {
     const { calls } = await settle(started({ state: "open" }));
     expect(calls).toEqual([["skip"]]);

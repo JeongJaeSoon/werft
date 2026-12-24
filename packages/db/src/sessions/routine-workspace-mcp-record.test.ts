@@ -539,6 +539,8 @@ describe("whom a workspace MCP call is recorded as", () => {
           server_id: "tracker",
           workspace_server_id: serverId,
           connection_generation: 1,
+          connection_owner: "workspace",
+          connection_auth_kind: "bearer",
           tool: "create",
           ...read.routine,
         },

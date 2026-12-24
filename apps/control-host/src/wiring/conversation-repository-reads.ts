@@ -87,6 +87,7 @@ export function wireConversationReads(
       store,
       threads: deps.threads,
       door: deps.door,
+      ...(deps.channels === undefined ? {} : { channels: deps.channels }),
       contexts,
       events: deps.events,
       repositories: repositories.reads,

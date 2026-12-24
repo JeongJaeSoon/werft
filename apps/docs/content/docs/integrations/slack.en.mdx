@@ -64,7 +64,7 @@ In Slack, on the console and over the API, personal keys included, a guest canno
 
 ## Channel settings and permission boundaries
 
-Agent admins manage Slack apps and channel bindings on the agent detail's Slack tab in the console. These screens are not for API keys or scripts.
+Agent admins manage Slack apps and channel bindings on the agent detail's Slack tab in the console. The tab's channel list also shows which Slack channels the agent is listening to now. These screens are not for API keys or scripts.
 
 | On the screen | Purpose |
 | --- | --- |
@@ -77,6 +77,12 @@ Agent admins manage Slack apps and channel bindings on the agent detail's Slack 
 - **Externally shared channels (Slack Connect)**: `listen: "free"` is refused (`400 external_shared_channel`). In externally shared channels, guest requests, or turns where Slack cannot confirm sharing or sender identity, workspace MCP server calls are automatically blocked ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)). While Slack reports a pending invitation to another organization, the channel is treated as externally shared too. Once five minutes have passed since the last check Slack is asked again, and the channel counts as internal only once Slack says it is neither shared nor invited. In an externally shared channel, or one whose sharing is not known, a conversation turn does not read the channel summary, and reads earlier turns and tasks of the current thread only. A task in progress goes on after its channel is shared or another organization is invited to it. Whoever asked for the task is told so once, in a message only they see, and the agent is told on every turn.
 - **Channel archive, rename, and delete**: Archiving or renaming updates channel state and name only. Deleting a channel marks its binding `gone` and clears home status, approval, and channel summary. Uninstalling the app in Slack (`app_uninstalled`, `tokens_revoked`) revokes the installation and active identity.
 - **Reactions, web DM mirroring, and deleted messages**: Agent apps use `reactions:write` (adds one 👀 on messages the agent answers) and `im:write` (mirrors web one-to-one messages into Slack DM as `Name (Web console)`). Turns initiated by a deleted Slack message are redacted as "Deleted in Slack" in the web console and API.
+
+## Channel reading [#channel-reading]
+
+Called in a short chat, an agent can read [messages in other channels](/integrations/slack-use#other-channels) it is in and answer from them. A workspace admin sets how many days back it first reads (7 by default, 90 at most) and how many messages it reads at a time (50 by default, 100 at most) in **Slack channel reading** under **Settings > Connections & tools > App integrations > Slack**. When it needs more, it goes on to earlier ones.
+
+For what is kept of the messages, see [Data handling and storage](/integrations/slack-data).
 
 ## Approvals and answers
 

@@ -16,6 +16,11 @@ export {
   sessionExtensionsOf,
 } from "./bundles/session-extensions.ts";
 export {
+  chooseMcpAccount,
+  type McpAccountPlace,
+  type McpChannelGuests,
+} from "./mcp/account-choice.ts";
+export {
   decideMcpCall,
   MCP_TOOL_METHODS,
   type McpCallRule,

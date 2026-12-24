@@ -510,10 +510,11 @@ export const slackInboundEvents = pgTable(
 );
 
 // A Slack message someone deleted: where it was and when, never its text. A
-// mark of a message nothing Werft keeps points at (knownSlackSource) is
-// removed SLACK_SOURCE_MARK_UNKNOWN_RETENTION_MS after `marked_at`, long
-// enough for the message itself to arrive after its delete. An admin's mark
-// (`admin_deleted`) is never removed: Slack still gives its message.
+// mark of a message nothing Werft keeps points at (knownSlackSource), and that
+// is no post of an agent's, is removed SLACK_SOURCE_MARK_UNKNOWN_RETENTION_MS
+// after `marked_at`, long enough for the message itself to arrive after its
+// delete. An admin's mark (`admin_deleted`) is never removed: Slack still gives
+// its message.
 export const deletedSources = pgTable(
   "deleted_sources",
   {
@@ -611,6 +612,19 @@ export const surfaceBindings = pgTable(
       .$type<"deny" | "allow_explicit">()
       .notNull()
       .default("deny"),
+    /**
+     * Whether the channel's MCP calls may use the agent's own account, as an
+     * admin of the agent set this channel. Null: no one set it, so the agent's
+     * `agent_account_public_channels` says (`agentAccountOn`).
+     */
+    agentAccount: boolean("agent_account"),
+    /**
+     * When a guest in the channel paused the agent's account. Guests leaving do
+     * not end it; only an admin of the agent turning the switch on does.
+     */
+    agentAccountGuestPausedAt: timestamp("agent_account_guest_paused_at", {
+      withTimezone: true,
+    }),
     status: text()
       .$type<
         | "ready"
@@ -1356,6 +1370,10 @@ export const slackOutbox = pgTable(
       .where(sql`${table.status} = 'sending'`),
     index("slack_outbox_session_idx").on(table.sessionId),
     index("slack_outbox_installation_idx").on(table.installationId),
+    // Which post a Slack delete was of (ownPost).
+    index("slack_outbox_post_idx")
+      .on(table.channelId, table.slackTs)
+      .where(sql`${table.slackTs} IS NOT NULL`),
     // The input_fk check on every conversation_inputs delete (the judgment
     // buffer's purge) reads this rather than the whole outbox.
     index("slack_outbox_input_idx")

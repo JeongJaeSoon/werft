@@ -455,6 +455,22 @@ describe("what was deleted since the backup a database is restored from", () => 
     expect(await pending(client)).toBe(0);
   });
 
+  test("a removed post of an agent's is recorded, and marked after a restore", async () => {
+    const bucket = deletionBucket();
+    const ts = "1700000000.000900";
+    const taken = await backupWith(`
+      INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, status, slack_ts)
+      SELECT gen_random_uuid(), workspace_id, '${AGENT}', gen_random_uuid(), id, 'reply', '${PLACE.channelId}', '1.0', '{"text":"an answer"}', 'reply:own', 'sent', '${ts}'
+      FROM slack_installations`);
+    const original = await restored(taken);
+    await deleteInSlack(original.db, bucket, ts);
+    const older = await restored(taken);
+    expect(await start(older.db, bucket)).toBe(1);
+    expect(
+      await one(older.client, "SELECT ts AS value FROM deleted_sources"),
+    ).toBe(ts);
+  });
+
   test("a message Werft had already let go when Slack deleted it leaves no record, and goes again by the same retention after a restore", async () => {
     const bucket = deletionBucket();
     const taken = await backupWith(`

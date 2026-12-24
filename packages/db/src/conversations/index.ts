@@ -61,6 +61,7 @@ export {
   countTaskOpenFailure,
   deleteRoutineTurnsOverBy,
   deleteRuntimeTurns,
+  insertOwnTurn,
   lockedTurnReadDeleted,
   markTurnGaveUp,
   markTurnProviderRefused,
@@ -106,7 +107,13 @@ export {
   lockBindingAgents,
   tallyStaleTurn,
 } from "./judgment-buffer.ts";
-export { offered } from "./look-around-proposals.ts";
+export {
+  liveHome,
+  lookedAtChannels,
+  offered,
+  watchedOtherChannels,
+  withdrawUnpostedLookArounds,
+} from "./look-around-proposals.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
 export { createPostgresConversationRuntimeTokenStore } from "./runtime-tokens.ts";
 export { adoptSessionParent } from "./session-parents.ts";
@@ -142,6 +149,7 @@ export {
   withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { turnClosedToAsker } from "./turn-asker.ts";
+export { answerChannelsRead } from "./turn-channel-reads.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {

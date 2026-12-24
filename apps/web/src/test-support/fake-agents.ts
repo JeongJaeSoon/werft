@@ -286,6 +286,8 @@ export function agentServer({
       json(200, { items: [detail().agent], next_cursor: null }),
     "GET /v1/connections": () => json(200, { items: CONNECTIONS }),
     "GET /v1/teams": () => json(200, { items: [TEAM], next_cursor: null }),
+    [`GET ${path}/channel-search`]: () =>
+      json(200, { channel_search_off: false, workspace_channel_search: true }),
     [`GET /v1/teams/${TEAM_ID}`]: () =>
       json(200, {
         ...TEAM,

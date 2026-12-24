@@ -59,6 +59,7 @@ import {
   JUDGMENT_BUFFER_TTL_MS,
   purgeJudgmentBuffer,
 } from "./judgment-buffer.ts";
+import { createPostgresChannelReadStore } from "./turn-channel-reads.ts";
 
 const key = () =>
   SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
@@ -409,6 +410,76 @@ describe("the conversation turn queue in the database (0355)", () => {
         turn_ciphertext: null,
       },
     ]);
+  }, 60_000);
+
+  test("[보안] what a turn may search with is handed to no runtime, and is gone once the turn ends, however it does", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const reads = createPostgresChannelReadStore(db);
+    const pass = `pass-${crypto.randomUUID()}`;
+    const lease = { runtimeId, now, leaseMs: CONVERSATION_TURN_LEASE_MS };
+    const queued = async () => {
+      const turn = await fixture.turn();
+      await queue.enqueue(turn, { ...entry(), searchPass: pass });
+      return turn;
+    };
+    const held = async (turnId: string) =>
+      (
+        await client.query<{ held: boolean }>(
+          "SELECT strpos(q::text, $2) > 0 AS held FROM conversation_turn_queue q WHERE turn_id = $1",
+          [turnId, pass],
+        )
+      ).rows[0]?.held;
+
+    const reported = await queued();
+    expect(
+      (await reads.searchOf({ turnId: reported.turn_id })).pass,
+    ).toBeNull();
+    const taken = await queue.lease(lease);
+    if (taken === null) throw new Error("not taken");
+    expect(JSON.stringify(taken)).not.toContain(pass);
+    expect((await reads.searchOf({ turnId: reported.turn_id })).pass).toBe(
+      pass,
+    );
+    await queue.report({
+      turnId: reported.turn_id,
+      leaseId: taken.lease_id,
+      runtimeId,
+      result: { outcome: "completed", text: "the answer" },
+      now,
+    });
+    expect(await held(reported.turn_id)).toBe(false);
+
+    const expired = await queued();
+    await queue.lease(lease);
+    expect(await held(expired.turn_id)).toBe(true);
+    await queue.outcome(
+      expired.turn_id,
+      new Date(now.getTime() + CONVERSATION_TURN_LEASE_MS),
+    );
+    expect(await held(expired.turn_id)).toBe(false);
+
+    const untaken = await queued();
+    await queue.outcome(untaken.turn_id, new Date(now.getTime() + 30_000));
+    expect(await held(untaken.turn_id)).toBe(false);
+
+    const lowered = await queued();
+    await endUnstartedAgentTurns(db, lowered.scope.agent_id, "rollout_lowered");
+    expect(await held(lowered.turn_id)).toBe(false);
+
+    const stopped = await queued();
+    await queue.lease(lease);
+    await stopChannelConversationTurns(
+      db,
+      {
+        workspaceId: stopped.scope.workspace_id,
+        agentId: stopped.scope.agent_id,
+        channelId: "C0QUEUE",
+      },
+      sql`${"T0QUEUE"}`,
+    );
+    expect(await held(stopped.turn_id)).toBe(false);
   }, 60_000);
 
   test("a turn's row goes with the turn", async () => {

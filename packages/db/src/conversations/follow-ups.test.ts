@@ -170,6 +170,38 @@ describe("follow-ups", () => {
     ]);
   });
 
+  test.each([
+    ["another", "C0ELSE", null],
+    ["its own", FOLLOW_UP_CHANNEL, "look at CI"],
+  ])(
+    "a note is handed to a later turn as its draft is: its turn read %s channel",
+    async (_, channel, handed) => {
+      const turnId = await followUpTurn(db, world, topicId);
+      await client.query(
+        `INSERT INTO conversation_turn_channel_reads
+           (turn_id, team_id, channel_id, channel_name, method, posts)
+         VALUES ($1, $2, $3, 'read', 'history', 1)`,
+        [turnId, FOLLOW_UP_TEAM, channel],
+      );
+      const { followUp } = await armed(turnId, { note: "look at CI" });
+      await client.query(
+        `UPDATE conversation_follow_ups
+         SET created_at = now() - interval '2 hours',
+           due_at = now() - interval '1 hour'`,
+      );
+      const due = await store().due(10);
+      expect(due.map((one) => one.followUp)).toMatchObject([
+        { id: followUp.id, armedTurnId: turnId, note: handed },
+      ]);
+      const next = await armed(await followUpTurn(db, world, topicId));
+      expect(next.replacedNote).toBe(handed);
+      expect((await rows()).map((row) => row.state)).toEqual([
+        "replaced",
+        "pending",
+      ]);
+    },
+  );
+
   test("a set in another thread of the agent leaves the first pending", async () => {
     const other = await followUpThread(db, world, "1700000000.000300");
     await armed(await followUpTurn(db, world, topicId));

@@ -76,7 +76,6 @@ export const tableWritesBaseline = {
     "packages/db/src/conversations/turn-sources.ts -> slack_outbox": 1,
     "packages/db/src/surface/channel-introduction-turns.ts -> conversation_topics": 1,
     "packages/db/src/surface/channel-introduction-turns.ts -> conversation_turns": 1,
-    "packages/db/src/surface/look-around-posts.ts -> task_proposals": 1,
     "packages/db/src/surface/slack-thread-conversation.ts -> conversation_topics": 1,
     "packages/db/src/surface/slack-uninstall-purge.ts -> conversation_engagements": 1,
     "packages/db/src/surface/slack-uninstall-purge.ts -> conversation_turn_queue": 1,

@@ -229,28 +229,31 @@ describe("a mention's conversation turn", () => {
       } as never,
       runtimeKinds: ["claude_agent_sdk"],
     });
-    const started = await mentions.start(
-      {
-        workspaceId: WORKSPACE,
-        agentId: AGENT,
-        conversationId: CONVERSATION,
-        topicId: TOPIC,
-        installationId: "install-1",
-        message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
-        requesterUserId: "user-1",
-        text: "hello there",
-        surfaceSubject: null,
-      } as never,
-      async () => {},
-    );
-    expect(started).toMatchObject({ outcome: "queued" });
-    expect(queued).toMatchObject([
-      {
-        attempt: 1,
-        priorityClass: "called",
-        requester: { kind: "user", id: "user-1" },
-      },
-    ]);
+    const mention = {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId: CONVERSATION,
+      topicId: TOPIC,
+      installationId: "install-1",
+      message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
+      requesterUserId: "user-1",
+      text: "hello there",
+      surfaceSubject: null,
+    };
+    const searchPass = crypto.randomUUID();
+    for (const asked of [mention, { ...mention, searchPass }]) {
+      expect(
+        await mentions.start(asked as never, async () => {}),
+      ).toMatchObject({ outcome: "queued" });
+    }
+    const entry = {
+      attempt: 1,
+      priorityClass: "called",
+      requester: { kind: "user", id: "user-1" },
+    };
+    expect(queued).toMatchObject([entry, { ...entry, searchPass }]);
+    // Only a call Slack let it search for has a pass to be queued with.
+    expect(queued[0]).not.toHaveProperty("searchPass");
   });
 
   test.each([
@@ -411,6 +414,13 @@ describe("a mention's conversation turn", () => {
       ["set_follow_up"],
       ["set_follow_up"],
       undefined,
+    ]);
+    // One who called may ask of another channel, from a channel or their DM.
+    const both = ["read_channel", "search_channels"] as const;
+    expect(queuedTurns.map((turn) => turn.channel_read_tools)).toEqual([
+      [...both],
+      [...both],
+      [...both],
     ]);
     // A runtime that did not say it knows the draft is handed the four alone
     // when it takes the turn.

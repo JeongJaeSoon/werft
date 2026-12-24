@@ -55,6 +55,7 @@ import {
   dropUnopenedSessionLink,
   endShadowDays,
   getSlackAppSettings,
+  lookAroundRead,
   newSessionGitHubReaders,
   providerRefused,
   rolloutOf,
@@ -125,6 +126,10 @@ import {
   slackCarriedAuthors,
 } from "../wiring/carried-authors.ts";
 import {
+  wireChannelReadGate,
+  wireOutboxReadChecks,
+} from "../wiring/channel-reading.ts";
+import {
   agentSlackBotToken,
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
@@ -179,6 +184,7 @@ import {
 } from "./channel-kind-check.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import { slackLinkedKindFill } from "./linked-kinds.ts";
+import { slackLookAroundChannels } from "./look-around-channels.ts";
 import {
   slackPublishDms,
   slackPublishNoticeStep,
@@ -434,10 +440,13 @@ export function slackSessionHandler(deps: {
 }): SlackInboundHandler {
   const { db, environment, logger } = deps;
   const catalog = deps.catalog ?? slackCatalog(db, environment);
-  const { authorization, sessions, channelMembers } = slackSessionServices({
-    ...deps,
-    catalog,
-  });
+  const {
+    authorization,
+    sessions,
+    channelMembers,
+    guestPauses,
+    channelGuests,
+  } = slackSessionServices({ ...deps, catalog });
 
   const agentStore = createPostgresAgentStore(db);
   const { secretKey } = deps;
@@ -462,6 +471,7 @@ export function slackSessionHandler(deps: {
     members: createPostgresChannelMemberStore(db),
     // A member event reads that channel's list again, in this process.
     refill: (ref) => channelMembers.refill(ref),
+    guestPause: { pauses: guestPauses, guests: channelGuests.settled },
     settings: {
       getSettings: (workspaceId, agentId) =>
         getSlackAppSettings(db, workspaceId, agentId),
@@ -537,14 +547,15 @@ function slackSessionServices(deps: {
   const { db, environment, logger, catalog } = deps;
   const send = deps.fetch === undefined ? {} : { fetch: deps.fetch };
   // A press on a card outside the session's channel asks Slack.
-  const { authorization, channelMembers } = wireAuthorization({
-    db,
-    apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
-    ...send,
-    appStore: createPostgresSlackAppStore(db, deps.secretKey),
-    secrets: () => createPostgresSecretStore(db, deps.secretKey),
-    logger,
-  });
+  const { authorization, channelMembers, guestPauses, channelGuests } =
+    wireAuthorization({
+      db,
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+      ...send,
+      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+      logger,
+    });
   const agentStore = createPostgresAgentStore(db);
   const sessions = createSessionService({
     originWording: slackOriginWording,
@@ -578,7 +589,13 @@ function slackSessionServices(deps: {
       logger,
     }),
   });
-  return { authorization, sessions, channelMembers };
+  return {
+    authorization,
+    sessions,
+    channelMembers,
+    guestPauses,
+    channelGuests,
+  };
 }
 
 /**
@@ -668,7 +685,8 @@ export function slackConversationTasks(deps: {
   route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
 } {
   const { db, logger } = deps;
-  const { authorization, sessions } = slackSessionServices(deps);
+  const { authorization, sessions, channelMembers } =
+    slackSessionServices(deps);
   const shared = {
     links: createPostgresSessionLinkStore(db),
     authorization,
@@ -702,6 +720,15 @@ export function slackConversationTasks(deps: {
     }),
     store: createPostgresConversationTasks(db, deps.secretKey),
     repositoriesOf: agentRepositoriesOn(db, deps.catalog),
+    channelReads: wireChannelReadGate({
+      db,
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+      logger,
+      access: { authorization, channelMembers },
+    }),
     // The receive path's own notice for a DM from an unlinked person: the
     // same once key, so a thread told it already is not told again.
     async tellLinkInDm(
@@ -783,6 +810,8 @@ export function slackRoutineRuns(deps: {
   secretKey: SecretKey;
   catalog: ReturnType<typeof slackCatalog>;
   outbox: Pick<SurfaceOutboxWriter, "enqueue">;
+  /** How long one pass may run, past which its claims are taken over. */
+  claimMs: number;
   slackApiUrl?: string;
   fetch?: typeof fetch;
 }) {
@@ -846,6 +875,33 @@ export function slackRoutineRuns(deps: {
     threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
     watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
+    channels: slackLookAroundChannels({
+      db,
+      secretKey: deps.secretKey,
+      catalog: deps.catalog,
+      gate: wireChannelReadGate({
+        db,
+        apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+        ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+        appStore: apps,
+        secrets: () => createPostgresSecretStore(db, deps.secretKey),
+        logger,
+        access: { authorization, channelMembers },
+      }),
+      claimMs: deps.claimMs,
+    }),
+    readFor: (runId) => lookAroundRead(db, runId),
+    carriedAuthors: slackCarriedAuthors({
+      db,
+      slack: botApi,
+      botToken: (workspaceId, agentId) =>
+        agentSlackBotToken(
+          { apps, secrets: createPostgresSecretStore(db, deps.secretKey) },
+          workspaceId,
+          agentId,
+        ),
+      logger,
+    }),
     sessions,
     logger,
   };
@@ -985,6 +1041,8 @@ let statusesFirst = false;
 const audienceCache = createSlackAudienceCache();
 // Slack's rate limit on opening a DM holds for every pass until it is over.
 const dmOpenWait = { until: 0, streak: 0 };
+// So does not being told who reads a channel, for the time it is held.
+const readersUntold = new Map<string, number>();
 function nextStatusesFirst(): boolean {
   statusesFirst = !statusesFirst;
   return statusesFirst;
@@ -1030,6 +1088,7 @@ export async function main(
     logger,
     "slack-notify",
   );
+  const passOver = new AbortController();
   try {
     const db = sendNoticesAfterCommit(drizzle(pool, { schema }), notices);
     // Inbox and outbox share one pass budget. The inbox stops at half of it,
@@ -1233,6 +1292,7 @@ export async function main(
           secretKey,
           catalog,
           outbox,
+          claimMs: 2 * settings.passBudgetMs,
           ...send,
         })({ limit: settings.batchSize, deadline }),
       (outboxSettings) =>
@@ -1244,6 +1304,18 @@ export async function main(
           bindings: createPostgresSurfaceBindingStore(db),
           members,
           sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
+          ...wireOutboxReadChecks(
+            {
+              db,
+              apiUrl: slackApiUrlFrom(environment),
+              ...send,
+              appStore: createPostgresSlackAppStore(db, secretKey),
+              secrets: () => createPostgresSecretStore(db, secretKey),
+              logger,
+            },
+            passOver.signal,
+          ),
+          readersUntold,
           logger,
           consoleOrigin,
           deadline,
@@ -1254,6 +1326,7 @@ export async function main(
     );
     return drain;
   } finally {
+    passOver.abort();
     await pool.end();
     await notices.close();
     await flushSlackSpans(otel);

@@ -41,6 +41,10 @@ import {
   MCP_LEFT_OUT_MESSAGE,
   MCP_STATE_BADGE,
 } from "../workspace-mcp-servers.tsx";
+import {
+  AgentConnection,
+  useAgentMcpConnected,
+} from "./agent-mcp-connection.tsx";
 import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
 export const agentWorkspaceMcpKey = (client: ApiClient, agentId: string) =>
@@ -74,6 +78,7 @@ export function AgentWorkspaceMcp({
   const role = useRole();
   const manages = useManagesAgent();
   const servers = useQuery(agentWorkspaceMcpQuery(client, agentId));
+  useAgentMcpConnected(onOutcome);
   const refuse = async (error: ApiError) => {
     const key = `agentWorkspaceMcp.error.${String(reasonCode(error))}`;
     onOutcome({
@@ -203,6 +208,24 @@ export function AgentWorkspaceMcp({
                   busy={busy}
                   onToggle={(next) => toggle(server, next)}
                   onBlock={(blocked) => block.mutate({ server, blocked })}
+                  connection={
+                    server.agent_connection ? (
+                      <AgentConnection
+                        agentId={agentId}
+                        server={server}
+                        connection={server.agent_connection}
+                        manages={manages}
+                        onServers={(next) =>
+                          cache.setQueryData<AgentWorkspaceMcpServerList>(
+                            agentWorkspaceMcpKey(client, agentId),
+                            next,
+                          )
+                        }
+                        onRefused={() => void servers.refetch()}
+                        onOutcome={onOutcome}
+                      />
+                    ) : null
+                  }
                 />
               ))}
             </RowList>
@@ -220,10 +243,12 @@ function ServerRow({
   busy,
   onToggle,
   onBlock,
+  connection,
 }: {
   readonly server: AgentWorkspaceMcpServer;
   readonly locked: boolean;
   readonly busy: boolean;
+  readonly connection: ReactNode;
   readonly onToggle: (next: boolean) => void;
   readonly onBlock: (blocked: readonly string[]) => void;
 }) {
@@ -263,6 +288,7 @@ function ServerRow({
             {t(MCP_LEFT_OUT_MESSAGE[server.session_left_out])}
           </Text>
         ) : null}
+        {connection}
         <AgentWorkspaceMcpTools
           server={server}
           locked={locked}

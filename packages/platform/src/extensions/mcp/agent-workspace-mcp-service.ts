@@ -1,4 +1,6 @@
 import type {
+  AgentId,
+  AgentMcpConnection,
   AgentWorkspaceMcpServerList,
   PutAgentWorkspaceMcpServersRequest,
   PutAgentWorkspaceMcpServersResponse,
@@ -20,6 +22,10 @@ import type {
   AgentWorkspaceMcpServerRow,
   AgentWorkspaceMcpStore,
 } from "../ports/agent-workspace-mcp-store.ts";
+import type {
+  WorkspaceMcpServerRecord,
+  WorkspaceMcpStore,
+} from "../ports/workspace-mcp-store.ts";
 
 const refused = (field: string, reason: string) =>
   new SessionServiceError("BAD_REQUEST", `${field}: ${reason}`, undefined, {
@@ -52,8 +58,32 @@ function accepted<R extends { outcome: string }>(
   return result as Exclude<R, { outcome: Refusal }>;
 }
 
+function connectionOf(record: WorkspaceMcpServerRecord): AgentMcpConnection {
+  const { connection } = record;
+  // A row left by a disconnect still names the kind it had.
+  const authKind = connection.state === "none" ? null : connection.authKind;
+  return {
+    allowed: record.connectionLayers.includes("agent"),
+    workspace_allowed: record.connectionLayers.includes("workspace"),
+    accepted_auth_kinds: record.acceptedAuthKinds,
+    auth_kind: authKind,
+    bearer_last4: authKind === "bearer" ? record.bearerLast4 : null,
+    state: connection.state,
+    reauth_reason: connection.reauthReason,
+    connected_by:
+      connection.connectedBy === null
+        ? null
+        : {
+            user_id: connection.connectedBy.userId,
+            display_name: connection.connectedBy.displayName,
+          },
+    connected_at: connection.connectedAt?.toISOString() ?? null,
+  };
+}
+
 const listOf = (
   rows: readonly AgentWorkspaceMcpServerRow[],
+  connections: readonly WorkspaceMcpServerRecord[],
 ): AgentWorkspaceMcpServerList => ({
   items: rows.map((row) => ({
     server_id: row.serverId,
@@ -78,8 +108,17 @@ const listOf = (
     ...(row.sessionLeftOut === undefined
       ? {}
       : { session_left_out: row.sessionLeftOut }),
+    ...connectionFor(row.serverId, connections),
   })),
 });
+
+function connectionFor(
+  serverId: string,
+  connections: readonly WorkspaceMcpServerRecord[],
+): { agent_connection?: AgentMcpConnection } {
+  const record = connections.find((server) => server.id === serverId);
+  return record === undefined ? {} : { agent_connection: connectionOf(record) };
+}
 
 /**
  * Which of the workspace's MCP servers an agent's sessions may call: all of
@@ -91,9 +130,21 @@ const listOf = (
 export function createAgentWorkspaceMcpService(deps: {
   authorization: AuthorizationPolicy;
   store: AgentWorkspaceMcpStore;
+  /** The workspace's servers, each with the agent's own connection. */
+  connections: Pick<WorkspaceMcpStore, "list">;
 }) {
-  const { authorization, store } = deps;
+  const { authorization, store, connections } = deps;
   const target = (agentId: string) => ({ kind: "agent", id: agentId }) as const;
+
+  async function listed(workspaceId: string, agentId: string) {
+    const rows = await store.list(workspaceId, agentId);
+    if (rows === null) throw NOT_FOUND();
+    const subject = {
+      kind: "agent",
+      agentId: agentId.toLowerCase() as AgentId,
+    } as const;
+    return listOf(rows, await connections.list(workspaceId, subject));
+  }
 
   async function agentManager(caller: Caller, agentId: string) {
     await requirePermitted(
@@ -122,9 +173,7 @@ export function createAgentWorkspaceMcpService(deps: {
         "agent.settings_read",
         target(agentId),
       );
-      const rows = await store.list(caller.ownerId, agentId);
-      if (rows === null) throw NOT_FOUND();
-      return listOf(rows);
+      return listed(caller.ownerId, agentId);
     },
 
     async put(
@@ -155,9 +204,10 @@ export function createAgentWorkspaceMcpService(deps: {
         }),
       );
       if (result.outcome !== "saved") throw NOT_FOUND();
-      const rows = await store.list(workspaceId, agentId);
-      if (rows === null) throw NOT_FOUND();
-      return { servers: listOf(rows), receipt_id: result.receiptId };
+      return {
+        servers: await listed(workspaceId, agentId),
+        receipt_id: result.receiptId,
+      };
     },
 
     /**
@@ -193,9 +243,10 @@ export function createAgentWorkspaceMcpService(deps: {
         { server_unknown: NOT_FOUND },
       );
       if (result.outcome !== "saved") throw NOT_FOUND();
-      const rows = await store.list(workspaceId, agentId);
-      if (rows === null) throw NOT_FOUND();
-      return { servers: listOf(rows), receipt_id: result.receiptId };
+      return {
+        servers: await listed(workspaceId, agentId),
+        receipt_id: result.receiptId,
+      };
     },
   };
 }

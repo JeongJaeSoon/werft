@@ -164,6 +164,48 @@ export const agentRoutinesKo = {
   "agent.routines.proposals.expires": "만료",
   "agent.routines.proposals.doneWhen": "끝났다고 볼 때:",
   "agent.routines.proposals.skip": "넘기기",
+  "agent.routines.proposals.lookedAt": "본 곳: {channels} (지난 하루)",
+  "agent.routines.run.proposals.noneUp": "제안 {count}건 · 올리지 못함",
+  "agent.routines.run.channelSkipped": "{channel} 건너뜀:",
+  "agent.routines.source.channels": "Slack 채널 {channels}",
+  "agent.routines.place.home": "홈 채널 {channel}",
+  "agent.routines.place.homeWhy":
+    "다른 채널을 보는 둘러보기는 홈 채널에 제안합니다",
+  "agent.routines.place.noHome": "홈 채널이 없음",
+  "agent.routines.pick.open": "편집",
+  "agent.routines.pick.title": "볼 채널",
+  "agent.routines.pick.hint":
+    "공개 채널만 고를 수 있습니다. 들어가지 않은 채널을 고르면 에이전트가 그 채널에 들어가고, 채널 사람들에게 보입니다.",
+  "agent.routines.pick.joins": "고르면 들어감",
+  "agent.routines.pick.joining":
+    "고르면 에이전트가 이 채널에 들어가고, 부를 때만 답합니다.",
+  "agent.routines.pick.home":
+    "다른 채널을 고르면 제안은 홈 채널 {channel}에 올라갑니다.",
+  "agent.routines.pick.noHome":
+    "다른 채널을 고르면 제안은 홈 채널에 올라갑니다. 아직 홈 채널이 없습니다.",
+  "agent.routines.pick.refused": "{channel}은(는) 넣지 못했습니다:",
+  "agent.routines.pick.saved": "볼 채널을 저장했습니다.",
+  "agent.routines.channel.private_channel": "비공개 채널이라 고를 수 없음",
+  "agent.routines.channel.external_shared": "다른 회사와 공유되어 고를 수 없음",
+  "agent.routines.channel.sharing_unconfirmed":
+    "다른 회사와 공유됐는지 확인하지 못함",
+  "agent.routines.channel.channel_off": "에이전트를 꺼 두어 고를 수 없음",
+  "agent.routines.channel.not_in_channel": "에이전트가 채널에 들어가지 못함",
+  "agent.routines.channel.outsiders_here":
+    "이 실행의 채널에 게스트나 다른 회사 사람이 있거나, 있는지 확인하지 못함",
+  "agent.routines.channel.unavailable": "제때 읽지 못함",
+  "agent.routines.unposted.title": "올리지 못한 제안",
+  "agent.routines.unposted.no_home":
+    "홈 채널이 없어 Slack에 올리지 못했습니다. 홈 채널을 정하면 다음 실행부터 올립니다.",
+  "agent.routines.unposted.home_off":
+    "홈 채널에서 에이전트를 꺼 두어 Slack에 올리지 못했습니다. 켜면 다음 실행부터 올립니다.",
+  "agent.routines.unposted.home_outsiders":
+    "홈 채널에 게스트나 다른 회사 사람이 있어 Slack에 올리지 않았습니다. 다른 채널에서 본 내용이 들어 있습니다.",
+  "agent.routines.unposted.home_unconfirmed":
+    "홈 채널에 게스트나 다른 회사 사람이 있는지 확인하지 못해 Slack에 올리지 않았습니다. 다른 채널에서 본 내용이 들어 있습니다.",
+  "agent.routines.unposted.unposted":
+    "Slack에 올리지 못했습니다. 다음 실행에서 다시 제안할 수 있습니다.",
+  "agent.routines.unposted.setHome": "홈 채널 정하기",
   "agent.routines.form.title": "정해진 시간 실행 만들기",
   "agent.routines.form.hint":
     "회차마다 고른 채널 맨 위에 공지 한 줄을 올리고, 그 스레드에서 새 세션을 엽니다.",
@@ -378,6 +420,50 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.proposals.expires": "Expires",
   "agent.routines.proposals.doneWhen": "Done when:",
   "agent.routines.proposals.skip": "Skip",
+  "agent.routines.proposals.lookedAt": "Looked at: {channels} (last day)",
+  "agent.routines.run.proposals.noneUp": "Proposals: {count} · not posted",
+  "agent.routines.run.channelSkipped": "Skipped {channel}:",
+  "agent.routines.source.channels": "Slack channels {channels}",
+  "agent.routines.place.home": "Home channel {channel}",
+  "agent.routines.place.homeWhy":
+    "A look-around that watches other channels proposes in the home channel",
+  "agent.routines.place.noHome": "No home channel",
+  "agent.routines.pick.open": "Edit",
+  "agent.routines.pick.title": "Channels to watch",
+  "agent.routines.pick.hint":
+    "Only public channels can be picked. If the agent hasn't joined one, it joins, and people in the channel see that.",
+  "agent.routines.pick.joins": "Joins when picked",
+  "agent.routines.pick.joining":
+    "Once picked, the agent joins this channel and answers only when mentioned.",
+  "agent.routines.pick.home":
+    "Once another channel is picked, proposals go to the home channel {channel}.",
+  "agent.routines.pick.noHome":
+    "Once another channel is picked, proposals go to the home channel. There is no home channel yet.",
+  "agent.routines.pick.refused": "{channel} was not added:",
+  "agent.routines.pick.saved": "The channels to watch are saved.",
+  "agent.routines.channel.private_channel": "Private channel, can't be picked",
+  "agent.routines.channel.external_shared":
+    "Shared with another company, can't be picked",
+  "agent.routines.channel.sharing_unconfirmed":
+    "Could not check whether another company shares it",
+  "agent.routines.channel.channel_off":
+    "The agent is off here, can't be picked",
+  "agent.routines.channel.not_in_channel": "The agent could not join it",
+  "agent.routines.channel.outsiders_here":
+    "The channel of this run has guests or people from another company, or that could not be checked",
+  "agent.routines.channel.unavailable": "Could not be read in time",
+  "agent.routines.unposted.title": "Proposals not posted",
+  "agent.routines.unposted.no_home":
+    "There is no home channel, so it wasn't posted to Slack. Set one and the next run posts there.",
+  "agent.routines.unposted.home_off":
+    "The agent is off in the home channel, so it wasn't posted to Slack. Turn it on and the next run posts there.",
+  "agent.routines.unposted.home_outsiders":
+    "It wasn't posted to Slack because the home channel has guests or people from another company, and it includes what the agent saw in other channels.",
+  "agent.routines.unposted.home_unconfirmed":
+    "It wasn't posted to Slack because it could not be checked whether the home channel has guests or people from another company, and it includes what the agent saw in other channels.",
+  "agent.routines.unposted.unposted":
+    "It could not be posted to Slack. The next run may propose it again.",
+  "agent.routines.unposted.setHome": "Set a home channel",
   "agent.routines.form.title": "Create a scheduled run",
   "agent.routines.form.hint":
     "Each run posts one notice at the top of the chosen channel and opens a new session in its thread.",
@@ -591,6 +677,48 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.proposals.expires": "期限",
   "agent.routines.proposals.doneWhen": "完了とみなす条件:",
   "agent.routines.proposals.skip": "スキップ",
+  "agent.routines.proposals.lookedAt": "確認した場所: {channels} (過去1日)",
+  "agent.routines.run.proposals.noneUp": "提案{count}件・投稿できず",
+  "agent.routines.run.channelSkipped": "{channel} をスキップ:",
+  "agent.routines.source.channels": "Slack チャンネル {channels}",
+  "agent.routines.place.home": "ホームチャンネル {channel}",
+  "agent.routines.place.homeWhy":
+    "ほかのチャンネルを見る見回りは、ホームチャンネルに提案します",
+  "agent.routines.place.noHome": "ホームチャンネルなし",
+  "agent.routines.pick.open": "編集",
+  "agent.routines.pick.title": "見るチャンネル",
+  "agent.routines.pick.hint":
+    "選べるのは公開チャンネルだけです。参加していないチャンネルを選ぶと、エージェントが参加し、チャンネルの人に表示されます。",
+  "agent.routines.pick.joins": "選ぶと参加",
+  "agent.routines.pick.joining":
+    "選ぶとエージェントがこのチャンネルに参加し、メンションされたときだけ答えます。",
+  "agent.routines.pick.home":
+    "ほかのチャンネルを選ぶと、提案はホームチャンネル {channel} に投稿されます。",
+  "agent.routines.pick.noHome":
+    "ほかのチャンネルを選ぶと、提案はホームチャンネルに投稿されます。ホームチャンネルはまだありません。",
+  "agent.routines.pick.refused": "{channel} は追加できませんでした:",
+  "agent.routines.pick.saved": "見るチャンネルを保存しました。",
+  "agent.routines.channel.private_channel": "非公開チャンネルのため選べません",
+  "agent.routines.channel.external_shared": "他社と共有しているため選べません",
+  "agent.routines.channel.sharing_unconfirmed":
+    "他社と共有しているか確認できませんでした",
+  "agent.routines.channel.channel_off": "エージェントがオフのため選べません",
+  "agent.routines.channel.not_in_channel": "エージェントが参加できませんでした",
+  "agent.routines.channel.outsiders_here":
+    "この実行のチャンネルにゲストまたは他社の人がいるか、確認できませんでした",
+  "agent.routines.channel.unavailable": "時間内に読めませんでした",
+  "agent.routines.unposted.title": "投稿できなかった提案",
+  "agent.routines.unposted.no_home":
+    "ホームチャンネルがないため、Slack に投稿できませんでした。設定すると、次の実行から投稿します。",
+  "agent.routines.unposted.home_off":
+    "ホームチャンネルでエージェントがオフのため、Slack に投稿できませんでした。オンにすると、次の実行から投稿します。",
+  "agent.routines.unposted.home_outsiders":
+    "ホームチャンネルにゲストまたは他社の人がいるため、Slack に投稿しませんでした。ほかのチャンネルで確認した内容が含まれています。",
+  "agent.routines.unposted.home_unconfirmed":
+    "ホームチャンネルにゲストまたは他社の人がいるか確認できなかったため、Slack に投稿しませんでした。ほかのチャンネルで確認した内容が含まれています。",
+  "agent.routines.unposted.unposted":
+    "Slack に投稿できませんでした。次の実行で再び提案できます。",
+  "agent.routines.unposted.setHome": "ホームチャンネルを設定",
   "agent.routines.form.title": "定期実行を作成",
   "agent.routines.form.hint":
     "回ごとに選んだチャンネルの先頭にお知らせを1件投稿し、そのスレッドで新しいセッションを開きます。",

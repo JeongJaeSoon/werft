@@ -42,11 +42,6 @@ export async function person(
 
 export const idOf = (caller: Caller) => caller.actor?.userId ?? "";
 
-/** A new admin of the workspace, as a change of its settings names one. */
-export const newAdmin = async (db: Database, workspaceId: string) => ({
-  userId: idOf(await person(db, workspaceId, "admin")),
-});
-
 /** A new member of the workspace, on its fixture team; their user id. */
 export async function teamPerson(
   db: Database,
@@ -56,6 +51,11 @@ export async function teamPerson(
   await joinFixtureTeam(db, workspaceId, userId);
   return userId;
 }
+
+/** A new admin of the workspace, as a change of its settings names one. */
+export const newAdmin = async (db: Database, workspaceId: string) => ({
+  userId: idOf(await person(db, workspaceId, "admin")),
+});
 
 export const acting = (caller: Caller): TeamActor => ({
   principal: caller,

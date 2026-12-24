@@ -67,7 +67,10 @@ export function lookAroundWatch(deps: {
       if (source.kind === "connector") {
         return serversOn?.has(source.serverId.toLowerCase()) === true;
       }
-      if (source.kind === "past_tasks") return true;
+      // A channel is judged as it is read, and skipped alone.
+      if (source.kind === "past_tasks" || source.kind === "channel") {
+        return true;
+      }
       if (github === null) return false;
       if (source.kind === "ci" && !github.ci) return false;
       return github.repositories.has(source.repositoryId);

@@ -98,6 +98,17 @@ export type SurfaceBindingRecord = {
   ceiling: SurfaceCeiling;
   home: boolean;
   memoryWritePolicy: MemoryWritePolicy;
+  /**
+   * Whether the channel's MCP calls may use the agent's own account: as an
+   * admin set the channel, or as the agent's "every public channel" says of a
+   * public channel no one set. Never where another organization shares it.
+   */
+  agentAccount: boolean;
+  /**
+   * When a guest in the channel paused `agentAccount`; null while not. Only
+   * an admin's turn-on ends it.
+   */
+  agentAccountGuestPausedAt: Date | null;
   status: SurfaceBindingStatus;
   approvedAt: Date | null;
   /** Null until Slack was asked; always null on the DM binding. */
@@ -175,6 +186,9 @@ export type SetSurfaceBindingResult =
   | { outcome: "pending_home" }
   // Turning an emergency-stopped channel on again names no reason.
   | { outcome: "reason_required" }
+  // The agent's account asked for where Slack last said another organization
+  // shares the channel.
+  | { outcome: "external_shared" }
   | { outcome: "actor_inactive" }
   | { outcome: "outranked" };
 
@@ -228,6 +242,12 @@ export interface SurfaceBindingStore {
     m1JudgmentsPerHour?: number;
     /** Absent keeps the channel's; null, or a new channel, picks none. */
     reportMode?: ReportModeChoice | null;
+    /**
+     * Absent keeps the channel's; a new channel follows the agent's "every
+     * public channel". True is refused on a channel seen shared with another
+     * organization.
+     */
+    agentAccount?: boolean;
     home: boolean;
     ceiling: SurfaceCeiling;
     /**
@@ -514,6 +534,19 @@ export interface SurfaceBindingStore {
     expected?: SurfaceMembership | null,
     leaveNoted?: number | null,
   ): Promise<void>;
+}
+
+export interface UnjoinedBindings {
+  /**
+   * Revokes a binding just made for a channel the bot then could not join,
+   * with a `set_surface_binding` receipt. One the bot is in by now, or that
+   * was saved again since `revision`, stays.
+   */
+  dropUnjoined(input: {
+    principal: Principal;
+    bindingId: string;
+    revision: number;
+  }): Promise<void>;
 }
 
 // The binding store as each of its users sees it. A user depends on the

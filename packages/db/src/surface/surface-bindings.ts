@@ -76,12 +76,14 @@ import {
 import { tellChannelNowPublic } from "./slack-channel-notices.ts";
 import {
   ACTIVE_OR_LEFT,
+  agentAccountWrite,
   channelOf,
   clearOtherHomes,
   bindingColumns as columns,
   isLiveConflict,
   type LockedBinding,
   recordOf,
+  savedOver,
   webListenChange,
   writeReceipt,
 } from "./surface-binding-record.ts";
@@ -154,17 +156,7 @@ async function set(
       );
 
       const [current] = await tx
-        .select({
-          id: surfaceBindings.id,
-          agentId: surfaceBindings.agentId,
-          status: surfaceBindings.status,
-          surfaceKind: surfaceBindings.surfaceKind,
-          listen: surfaceBindings.listen,
-          home: surfaceBindings.home,
-          emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
-          emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
-          emergencyStopReason: surfaceBindings.emergencyStopReason,
-        })
+        .select(savedOver)
         .from(surfaceBindings)
         .where(channelOf(installationId, input.channelId))
         .limit(1)
@@ -174,6 +166,8 @@ async function set(
       if (current && current.agentId !== agentId) {
         return { outcome: "conflict" };
       }
+      const account = agentAccountWrite(input.agentAccount, current);
+      if (account === "external_shared") return { outcome: account };
       const isLeft = current?.status === "left";
       // A channel Slack deleted stays inactive through any save: only a join
       // of the bot shows it is there after all.
@@ -210,6 +204,7 @@ async function set(
         ...(input.reportMode === undefined
           ? {}
           : { reportMode: input.reportMode }),
+        ...account,
         home: input.home,
         ceilingActions: [...input.ceiling.actions],
         ceilingDisclosure: input.ceiling.disclosure,
