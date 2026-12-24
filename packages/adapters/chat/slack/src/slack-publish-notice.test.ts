@@ -244,7 +244,7 @@ describe("the publish notice goes to the team's channel", () => {
             };
           },
         },
-        fillMembers() {},
+        fillMembers: () => Promise.resolve(),
         people: {
           async kindsOf() {
             return {

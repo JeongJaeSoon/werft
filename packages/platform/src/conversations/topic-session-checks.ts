@@ -41,6 +41,8 @@ type Seen = {
   instructions: { digest: string; sure: boolean };
   /** The session may hold what only an internal channel's turn is given. */
   internal: boolean;
+  /** The session may hold the agent's memory: its last turn was handed it. */
+  memory: boolean;
 };
 
 /** Logged when a new session could not be given its agent's instructions. */
@@ -88,7 +90,8 @@ function instructionsNotice(
  * read tools goes on only while its agent may read what it could when the
  * topic's last turn was handed out: a session that read a repository since
  * taken from the agent is not gone on in, nor is one of an internal channel
- * once the channel is no longer known to be. A session whose agent's
+ * once the channel is no longer known to be, nor one of a turn handed the
+ * agent's memory folder by a turn handed none. A session whose agent's
  * instructions changed since is told the new ones in the turn; it starts
  * anew only for a runtime that takes no such notice, or for one too long to
  * carry. Whatever cannot be told is `drop`. A runtime that holds no session of the
@@ -143,12 +146,14 @@ export function createTopicSessionChecks(deps: {
     runtimeId: ConversationRuntimeId,
     recordsDeletedAt: number | null,
     repositoryReads: string | null,
+    memory: boolean,
   ): Promise<SourceKey[] | null> {
     // A turn still out is one that never reported: its session is gone.
     if (entry === undefined || entry.endedAt === null || entry.overflow) {
       return null;
     }
     if (entry.runtimeId !== runtimeId) return null;
+    if (entry.memory && !memory) return null;
     // Null, unread either time, is equal to nothing.
     if (repositoryReads === null || repositoryReads !== entry.repositoryReads) {
       return null;
@@ -185,7 +190,10 @@ export function createTopicSessionChecks(deps: {
   }
 
   return {
-    /** The turn as the runtime is handed it, its topic's session checked now. */
+    /**
+     * The turn as the runtime is handed it, its topic's session checked now.
+     * It carries its memory folder already, if it is handed one.
+     */
     async handOut(
       turn: ConversationRuntimeTurn,
       runtimeId: ConversationRuntimeId,
@@ -213,12 +221,14 @@ export function createTopicSessionChecks(deps: {
           : await (deps.repositoryReads?.(turn) ?? Promise.resolve(null)).catch(
               () => null,
             );
+      const memory = turn.memory !== undefined;
       const held = await goesOnWith(
         entry,
         turn.turn_id,
         runtimeId,
         recordsDeletedAt,
         repositoryReads,
+        memory,
       );
       // Measured on the text read here, never on what the runtime says. A
       // permit that cannot be raised for them leaves them unread.
@@ -314,6 +324,7 @@ export function createTopicSessionChecks(deps: {
           instructions: { digest: "", sure: true },
           // Not told here, and its tools may still read as in an internal one.
           internal: true,
+          memory,
         });
         return {
           ...turn,
@@ -339,6 +350,7 @@ export function createTopicSessionChecks(deps: {
             ? { digest: "", sure: true }
             : { digest: digestOf(instructions), sure: without !== "no_room" },
         internal,
+        memory,
       });
       return {
         ...turn,

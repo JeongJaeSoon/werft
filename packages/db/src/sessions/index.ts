@@ -3,7 +3,9 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export {
+  askedInsideAgent,
   attemptRequestersOf,
+  creditedRequesterKindOf,
   outsideRoutineOfTurn,
   requestAskedOnlyBy,
   turnRequesterKindOf,
@@ -80,7 +82,10 @@ export {
 } from "./mcp-egress.ts";
 export {
   lockSessionUnlessClosed,
+  type MemoryReaders,
   markMemoryMounted,
+  memoryAccessOfNext,
+  memoryAccessSince,
   memorySessionOf,
   memoryTurnOf,
 } from "./memory-turns.ts";
