@@ -408,13 +408,10 @@ function problemOf(error: ApiError): Problem | null {
         : {};
   switch (reasonCode(error)) {
     case "invalid_document":
+      // The whole file is too new; no part of it is to look at.
+      if (details.problem === "newer_version") return { why: "new" };
       return {
-        why:
-          details.problem === "newer_version"
-            ? "new"
-            : details.problem === "retired_mcp"
-              ? "old"
-              : "shape",
+        why: details.problem === "retired_mcp" ? "old" : "shape",
         ...field,
       };
     case "address_not_allowed":
