@@ -94,7 +94,7 @@ function Figures({ agentId }: { readonly agentId: string }) {
   return (
     <ul
       aria-label={t("agent.glance.label")}
-      className="m-0 grid list-none grid-cols-1 items-stretch gap-4 p-0 @3xl:grid-cols-3"
+      className="m-0 grid list-none grid-cols-2 items-stretch gap-2 p-0 @3xl:grid-cols-3 @3xl:gap-4 [&>:last-child]:col-span-2 @3xl:[&>:last-child]:col-span-1"
     >
       <Figure
         label={t("agent.glance.running")}

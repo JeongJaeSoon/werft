@@ -21,10 +21,6 @@ export interface OperationsToolsSearch extends OperationsSearch {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** An id as an address names it, or undefined for anything else. */
-export const idParam = (value: unknown): string | undefined =>
-  typeof value === "string" && UUID.test(value) ? value : undefined;
-
 export function operationsSearch(
   search: Record<string, unknown>,
 ): OperationsSearch {
@@ -46,8 +42,10 @@ export interface OperationsUsageSearch extends OperationsSearch {
 export function operationsUsageSearch(
   search: Record<string, unknown>,
 ): OperationsUsageSearch {
-  const teamId = idParam(search.team_id);
-  const agentId = idParam(search.agent_id);
+  const id = (value: unknown) =>
+    typeof value === "string" && UUID.test(value) ? value : undefined;
+  const teamId = id(search.team_id);
+  const agentId = id(search.agent_id);
   const by = USAGE_SPLITS.find((split) => split === search.by);
   return {
     ...operationsSearch(search),
@@ -62,9 +60,10 @@ export function operationsUsageSearch(
 export function operationsToolsSearch(
   search: Record<string, unknown>,
 ): OperationsToolsSearch {
-  const agentId = idParam(search.agent_id);
   return {
     ...operationsSearch(search),
-    ...(agentId ? { agent_id: agentId } : {}),
+    ...(typeof search.agent_id === "string" && UUID.test(search.agent_id)
+      ? { agent_id: search.agent_id }
+      : {}),
   };
 }
