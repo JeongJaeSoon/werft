@@ -235,8 +235,9 @@ integration("PostgresSchedulerStore under concurrent reservations", () => {
       const [first, second, retired, ...claims] = await Promise.all([
         give(both[0] as string),
         give(both[1] as string),
-        // Later in some rounds, so each side wins some.
-        Bun.sleep(round % 4).then(() => store.retireWarm(warm.executionId)),
+        // Later each round: a session is given it only after several reads,
+        // and the last rounds outwait those on a loaded runner.
+        Bun.sleep(round * 5).then(() => store.retireWarm(warm.executionId)),
         claim(),
         claim(),
       ]);

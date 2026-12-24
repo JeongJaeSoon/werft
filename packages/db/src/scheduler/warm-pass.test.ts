@@ -15,9 +15,9 @@ import {
   type WarmLaunchIntent,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { eq, isNull } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import fc from "fast-check";
 import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
@@ -701,7 +701,7 @@ describe("in any order of passes, sessions, settings and losses", () => {
   );
 
   test("no more stand than the seats, each serves one session once, and none leaves a row or a Pod behind", async () => {
-    await fc.assert(
+    await assertProperty(
       fc.asyncProperty(
         fc.array(event, { minLength: 4, maxLength: 9 }),
         async (events) => {
@@ -755,7 +755,7 @@ describe("in any order of passes, sessions, settings and losses", () => {
           }
         },
       ),
-      { numRuns: 25 },
+      { runs: 25 },
     );
   }, 180_000);
 });
