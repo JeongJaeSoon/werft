@@ -1667,7 +1667,7 @@ const EXAMPLE_AGENT_WORKSPACE_MCP_SERVER = {
 const AGENT_MCP_CONNECTION_MANAGERS =
   "Agent managers signed in to the console as a person; never an API key.";
 const AGENT_MCP_CONNECTION_USE =
-  "The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, in direct messages, and in web sessions only its owner or the agent's managing team sees; elsewhere they use the workspace's.";
+  "The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, and, while everyone who had a say is on the agent's managing team, an admin of the agent or a workspace admin, in direct messages and in web sessions only its owner or the agent's managing team sees; elsewhere they use the workspace's.";
 const WORKSPACE_MCP_MANAGERS =
   "Admins signed in to the console as a person; never an API key.";
 const PERSONAL_MCP_CALLERS =
