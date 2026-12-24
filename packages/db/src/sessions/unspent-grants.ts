@@ -1,12 +1,11 @@
 import {
   type PendingRememberRule,
   type PermissionGrant,
-  type RefusedCall,
   rememberRuleSchema,
   sha256HexSchema,
   UNFINISHED_TURN_STATUSES,
 } from "@werft-ai/contracts";
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { pendingRequests, permissionGrants, turns } from "../schema.ts";
 
@@ -117,41 +116,4 @@ export async function grantMissedBy(
     )
     .limit(1);
   return missed !== undefined;
-}
-
-/**
- * The calls auto mode refused that a person denied, or nobody answered in
- * time, in the parked turns this one carries on, however many parks back.
- * They stay refused in it as they would have had the turn not parked, under
- * whatever permission policy it runs. Undefined when there are none.
- */
-export async function carriedRefusals(
-  tx: Database,
-  turn: { id: number; sessionId: string },
-): Promise<RefusedCall[] | undefined> {
-  const rows = await tx
-    .selectDistinct({ input_hash: pendingRequests.inputHash })
-    .from(pendingRequests)
-    .where(
-      and(
-        eq(pendingRequests.sessionId, turn.sessionId),
-        sql`${pendingRequests.turnId} IN (
-          WITH RECURSIVE carried(turn_id) AS (
-            SELECT parked_turn_id FROM turn_continuations WHERE turn_id = ${turn.id}
-            UNION
-            SELECT c.parked_turn_id FROM turn_continuations c
-              JOIN carried ON c.turn_id = carried.turn_id
-          )
-          SELECT turn_id FROM carried
-        )`,
-        sql`${pendingRequests.payload} ->> 'classifier' IS NOT NULL`,
-        // An answer given after the expiry takes the outcome off again.
-        or(
-          sql`${pendingRequests.answer} ->> 'decision' = 'deny'`,
-          eq(pendingRequests.settledOutcome, "expired"),
-        ),
-      ),
-    )
-    .orderBy(asc(pendingRequests.inputHash));
-  return rows.length === 0 ? undefined : rows;
 }
