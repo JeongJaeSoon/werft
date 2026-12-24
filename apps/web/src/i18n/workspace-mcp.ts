@@ -288,6 +288,25 @@ export const workspaceMcpKo = {
     "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 {tool}의 annotations가 객체가 아닙니다: {value}",
   "workspaceMcp.error.tool_unknown":
     "서버의 도구 목록에 없는 도구가 있습니다. 도구를 다시 읽은 뒤 저장하세요.",
+  "workspaceMcp.unchecked.signIn": "로그인 필요",
+  "workspaceMcp.unchecked.bearer": "token 필요",
+  "workspaceMcp.unchecked.check": "연결 확인 필요",
+  "workspaceMcp.unchecked.toolsUnread": "도구를 아직 읽지 않음",
+  "workspaceMcp.unchecked.bearerBody": "주소를 확인한 뒤 token으로 연결합니다.",
+  "workspaceMcp.unchecked.notice":
+    "가져온 서버입니다. 연결을 확인하기 전에는 어느 에이전트도 쓰지 않습니다.",
+  "workspaceMcp.unchecked.agent":
+    "워크스페이스 관리자가 먼저 연결해야 쓸 수 있습니다.",
+  "workspaceMcp.private.title": "사설 주소에 연결할까요?",
+  "workspaceMcp.private.body":
+    "{address} 주소는 사설 네트워크에 있습니다. 연결하면 모든 에이전트가 이 서버의 도구로 사설 네트워크에 닿을 수 있습니다.",
+  "workspaceMcp.private.confirm": "사설 주소로 연결",
+  "workspaceMcp.error.already_checked":
+    "이미 연결을 확인한 서버입니다. 화면을 새로 고치세요.",
+  "workspaceMcp.error.connection_unchecked":
+    "아직 연결을 확인하지 않은 서버입니다. 먼저 연결하세요.",
+  "workspaceMcp.error.token_required":
+    "이 서버에 연결하려면 token이 필요합니다.",
   "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
   "agentWorkspaceMcp.description":
     "워크스페이스의 서버는 모두 기본으로 켜져 있습니다. 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절되고, 다시 켠 서버와 새로 등록된 서버는 이미 시작한 세션에서도 다음 턴부터 씁니다.",
@@ -656,6 +675,25 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not. The annotations of tool {tool} are not an object: {value}",
   "workspaceMcp.error.tool_unknown":
     "A tool is not in the server's tool list. Read the tools again, then save.",
+  "workspaceMcp.unchecked.signIn": "Needs sign-in",
+  "workspaceMcp.unchecked.bearer": "Needs a token",
+  "workspaceMcp.unchecked.check": "Needs a connection check",
+  "workspaceMcp.unchecked.toolsUnread": "Tools not read yet",
+  "workspaceMcp.unchecked.bearerBody":
+    "The address is checked, then the server is connected with the token.",
+  "workspaceMcp.unchecked.notice":
+    "This server was imported. No agent uses it until its connection is checked.",
+  "workspaceMcp.unchecked.agent":
+    "A workspace manager has to connect it first.",
+  "workspaceMcp.private.title": "Connect to a private address?",
+  "workspaceMcp.private.body":
+    "{address} is on a private network. Once connected, every agent can reach that network through this server’s tools.",
+  "workspaceMcp.private.confirm": "Connect to private address",
+  "workspaceMcp.error.already_checked":
+    "This server's connection is already checked. Reload the page.",
+  "workspaceMcp.error.connection_unchecked":
+    "This server's connection is not checked yet. Connect it first.",
+  "workspaceMcp.error.token_required": "Connecting this server needs a token.",
   "agentWorkspaceMcp.title": "Workspace MCP servers",
   "agentWorkspaceMcp.description":
     "Every server of the workspace is on by default. One turned off is refused even to a running session at its next request; one turned on again, or newly registered, is there in sessions already started from their next turn.",
@@ -1032,6 +1070,26 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "セッションはこのサーバーのツール一覧を読めないため、許可したツールも使えません。ツール {tool} の annotations がオブジェクトではありません: {value}",
   "workspaceMcp.error.tool_unknown":
     "サーバーのツール一覧にないツールがあります。ツールを再読み込みしてから保存してください。",
+  "workspaceMcp.unchecked.signIn": "ログインが必要",
+  "workspaceMcp.unchecked.bearer": "token が必要",
+  "workspaceMcp.unchecked.check": "接続の確認が必要",
+  "workspaceMcp.unchecked.toolsUnread": "ツールは未読み込み",
+  "workspaceMcp.unchecked.bearerBody":
+    "アドレスを確認してから token で接続します。",
+  "workspaceMcp.unchecked.notice":
+    "取り込んだサーバーです。接続を確認するまで、どのエージェントも使いません。",
+  "workspaceMcp.unchecked.agent":
+    "先にワークスペースの管理者が接続する必要があります。",
+  "workspaceMcp.private.title": "プライベートアドレスに接続しますか？",
+  "workspaceMcp.private.body":
+    "{address} はプライベートネットワークにあります。接続すると、すべてのエージェントがこのサーバーのツールを通じてそのネットワークに到達できます。",
+  "workspaceMcp.private.confirm": "プライベートアドレスに接続",
+  "workspaceMcp.error.already_checked":
+    "このサーバーの接続はすでに確認されています。ページを再読み込みしてください。",
+  "workspaceMcp.error.connection_unchecked":
+    "このサーバーの接続はまだ確認されていません。先に接続してください。",
+  "workspaceMcp.error.token_required":
+    "このサーバーに接続するには token が必要です。",
   "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",
   "agentWorkspaceMcp.description":
     "ワークスペースのサーバーは既定ですべてオンです。オフにしたサーバーは実行中のセッションでも次のリクエストから拒否され、もう一度オンにしたサーバーと新しく登録されたサーバーは開始済みのセッションでも次のターンから使えます。",

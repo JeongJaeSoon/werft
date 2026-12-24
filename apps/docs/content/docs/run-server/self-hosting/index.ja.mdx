@@ -18,7 +18,7 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 | 単一サーバー | Linux 1 台、Docker Compose（セッションごとに worker コンテナ） | Docker 28+、Compose 2.24.6+、XFS `prjquota`、永続 AWS S3 | [単一サーバー設置](/run-server/self-hosting/single-server) |
 | Kubernetes | 公開 Helm chart（セッションごとに worker Pod） | `helm` 3、NetworkPolicy 対応 CNI、PostgreSQL 16、S3 互換ストレージ | [Kubernetes 設置](/run-server/self-hosting/kubernetes) |
 
-サーバー 1 台を `scripts/test-ops.sh` で運用するなら単一サーバー、既存のクラスター・PostgreSQL・object store があり高可用性やカスタム S3 endpoint が必要なら Kubernetes を選びます。単一サーバー経路は永続 AWS S3 のみをサポートし、HA は対象外です。Kubernetes の設置自体にリポジトリの checkout は不要で、運用コマンドのうち `bun run grants:k8s`、`bun run settings:k8s` のみ設置バージョンの checkout とホスト Bun・`kubectl` を使います（[失効連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)、[設定ドキュメントのインポート・エクスポート](/run-server/self-hosting/model-connections#3-설정-문서-가져오기내보내기)）。
+サーバー 1 台を `scripts/test-ops.sh` で運用するなら単一サーバー、既存のクラスター・PostgreSQL・object store があり高可用性やカスタム S3 endpoint が必要なら Kubernetes を選びます。単一サーバー経路は永続 AWS S3 のみをサポートし、HA は対象外です。Kubernetes の設置自体にリポジトリの checkout は不要で、運用コマンドのうち `bun run grants:k8s` のみ設置バージョンの checkout とホスト Bun・`kubectl` を使います（[失効連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。
 
 | 目的 | 最初に読むページ |
 | --- | --- |
@@ -62,7 +62,7 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 
 | 確認すること | 確認方法 | 正常 |
 | --- | --- | --- |
-| モデル接続は社内の LiteLLM 一つだけです。成果判定の接続（`openai_decisions`）は[下](#decisions-connection)を参照します | `bun run settings:k8s export` の結果の `connections` を確認します（[モデル接続](/run-server/self-hosting/model-connections)）。インストールしたバージョンの checkout、Bun、`kubectl` が必要です。結果には保存したキーの末尾 4 文字（`last4`）が含まれるため、チケットやチャットに貼りません | `openai_decisions` を除く接続は、`kind` が `litellm` で `endpoint` が社内の LiteLLM の一つだけです。ほかに有効な接続があれば、使うエージェントがなくても異なります。`openai_decisions` 接続はないか、`endpoint` が社内の LiteLLM です（`endpoint` がなければ `api.openai.com` になるため異なります）。無効化した接続は結果に出ません |
+| モデル接続は社内の LiteLLM 一つだけです。成果判定の接続（`openai_decisions`）は[下](#decisions-connection)を参照します | **設定 > システム設定 > 設定の書き出し・取り込み**の**設定ファイルをダウンロード**で受け取ったファイルの `connections` を確認します（[モデル接続](/run-server/self-hosting/model-connections)）。ファイルには保存したキーの末尾 4 文字（`last4`）が含まれるため、チケットやチャットに貼りません | `openai_decisions` を除く接続は、`kind` が `litellm` で `endpoint` が社内の LiteLLM の一つだけです。ほかに有効な接続があれば、使うエージェントがなくても異なります。`openai_decisions` 接続はないか、`endpoint` が社内の LiteLLM です（`endpoint` がなければ `api.openai.com` になるため異なります）。無効化した接続は結果に出ません |
 | LiteLLM を経由した Claude セッションで auto mode の判定が出ます | [下](#auto-mode-check) | `/status` の `Auto mode server` が `Enabled` |
 | 許可アドレスに LLM サービスのアドレスと GitHub API のアドレスがなく、公開 Web の読み取りがオフです | **設定 > システム設定 > 外部サイトへのアクセス** 画面、または `GET /v1/workspace/egress-destinations`（ログインセッションのみで API キーは拒否されます）を確認します（[許可アドレス](/agents/network-access)）。公開 Web の読み取りは、その画面と各エージェントの **権限** タブの **公開 Web の読み取り** を確認します | ワークスペースとエージェントのどの行にも LLM サービスのアドレス（`api.anthropic.com`、`api.openai.com`、組織が使うほかのサービス）と `api.github.com` がなく、それらを含む `*.` の行（例: `*.anthropic.com`）もない。公開 Web の読み取りはすべてオフ |
 | WebFetch の事前ドメイン確認がオフです | ワークスペースごとに、**設定 > 組織設定 > 一般** の **WebFetch の事前ドメイン確認(Anthropic)**、または `GET /v1/auth/me` の `workspace.settings.web_fetch_preflight` を確認します | オフ（`false`、既定値） |

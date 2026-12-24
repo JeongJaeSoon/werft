@@ -26,6 +26,7 @@ export {
   type McpCallRule,
 } from "./mcp/call-decision.ts";
 export { WorkspaceMcpRemoteError } from "./mcp/remote.ts";
+export { workspaceMcpServerShapeProblem } from "./mcp/server-shape.ts";
 export {
   attachedMcpServers,
   type SessionAttachment,

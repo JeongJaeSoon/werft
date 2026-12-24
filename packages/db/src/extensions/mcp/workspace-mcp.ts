@@ -1,6 +1,5 @@
 import type { SecretPurpose, UserId } from "@werft-ai/contracts";
 import {
-  type Principal,
   type SecretKey,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   secretOwnerRef,
@@ -43,6 +42,18 @@ import {
   readRecords,
   slotOf,
 } from "./workspace-mcp-records.ts";
+import {
+  checkOfReceipt,
+  connectionFor,
+  DISCONNECTED,
+  heldConnection,
+  heldServer,
+  listedColumns,
+  lockedConnection,
+  signsInWith,
+  subjectOfReceipt,
+  writeReceipt,
+} from "./workspace-mcp-rows.ts";
 import { stillWriter } from "./workspace-mcp-writer.ts";
 
 // Workspace MCP servers and their connections: the workspace's, an agent's
@@ -61,132 +72,6 @@ const ALL_PURPOSES = [
   "mcp_client_secret",
   "mcp_bearer_token",
 ] as const satisfies readonly SecretPurpose[];
-
-/** A receipt's word on whose connection it was, when not the workspace's. */
-const subjectOfReceipt = (ref: string) =>
-  ref === SUBJECT ? {} : { subject: ref };
-
-async function writeReceipt(
-  tx: Database,
-  principal: Principal,
-  workspaceId: string,
-  operation:
-    | "create_workspace_mcp_server"
-    | "delete_workspace_mcp_server"
-    | "set_workspace_mcp_credential"
-    | "connect_workspace_mcp_server"
-    | "disconnect_workspace_mcp_server"
-    | "set_workspace_mcp_tools",
-  result: Record<string, unknown>,
-  on: WorkspaceMcpSubject = WORKSPACE_MCP_WORKSPACE,
-): Promise<void> {
-  await writeSucceededReceipt(tx, principal, {
-    operation,
-    // An agent's connection is a change to that agent.
-    resource:
-      on.kind === "agent"
-        ? { kind: "agent", id: on.agentId.toLowerCase() }
-        : { kind: "workspace", id: workspaceId },
-    workspaceId,
-    result,
-  });
-}
-
-/** The server row of the workspace, locked, or null. */
-async function heldServer(tx: Database, workspaceId: string, serverId: string) {
-  const [row] = await tx
-    .select()
-    .from(workspaceMcpServers)
-    .where(
-      and(
-        eq(workspaceMcpServers.workspaceId, workspaceId.toLowerCase()),
-        eq(workspaceMcpServers.id, serverId.toLowerCase()),
-        notDeleted(workspaceMcpServers),
-      ),
-    )
-    .for("update");
-  return row ?? null;
-}
-
-/** `subject`'s connection row, locked, or null. */
-async function lockedConnection(
-  tx: Database,
-  serverId: string,
-  subject: string,
-) {
-  const [row] = await tx
-    .select()
-    .from(workspaceMcpConnections)
-    .where(connectionOf(serverId, subject))
-    .for("update");
-  return row ?? null;
-}
-
-/** The workspace's connection row, locked: made with the server. */
-async function heldConnection(tx: Database, serverId: string) {
-  const row = await lockedConnection(tx, serverId, SUBJECT);
-  if (!row) throw new Error("a workspace MCP server has no connection row");
-  return row;
-}
-
-/**
- * `subject`'s connection row, locked, for a write that connects with `kind`.
- * Another subject's row than the workspace's is made on its first write, and
- * names its kind; one that is there keeps the kind it has.
- */
-async function connectionFor(
-  tx: Database,
-  serverId: string,
-  subject: string,
-  kind: "bearer" | "oauth",
-) {
-  if (subject === SUBJECT) return heldConnection(tx, serverId);
-  await tx
-    .insert(workspaceMcpConnections)
-    .values({ serverId, subject, authKind: kind })
-    .onConflictDoNothing();
-  const row = await lockedConnection(tx, serverId, subject);
-  if (!row) throw new Error("the connection row just made is gone");
-  return row;
-}
-
-/**
- * Notes that `subject` now signs in with `kind`: on the server for the
- * workspace, whose row names none, and on the subject's own row otherwise.
- * No one else's sign-in moves the server's kind.
- */
-async function signsInWith(
-  tx: Database,
-  serverId: string,
-  subject: string,
-  kind: "bearer" | "oauth",
-): Promise<void> {
-  if (subject === SUBJECT) {
-    await tx
-      .update(workspaceMcpServers)
-      .set({ authKind: kind })
-      .where(eq(workspaceMcpServers.id, serverId));
-  } else {
-    await tx
-      .update(workspaceMcpConnections)
-      .set({ authKind: kind })
-      .where(connectionOf(serverId, subject));
-  }
-}
-
-const DISCONNECTED = {
-  state: "none" as const,
-  reauthReason: null,
-  pendingFlowId: null,
-  pendingStateSha256: null,
-  pendingStartedByUserId: null,
-  pendingExpiresAt: null,
-  connectedByUserId: null,
-  connectedAt: null,
-  accessExpiresAt: null,
-  grantedScope: null,
-  refreshFailedAt: null,
-};
 
 /**
  * What to revoke once the person's tokens are gone: the refresh token, or
@@ -860,6 +745,16 @@ export function createPostgresWorkspaceMcpStore(
         if (connection.pendingStartedByUserId !== input.actorUserId) {
           return { outcome: "actor_inactive" as const };
         }
+        // Only the workspace's sign-in that read the tools ends the check.
+        const checked =
+          server.network !== "unchecked"
+            ? null
+            : subject.kind === "workspace"
+              ? input.checked
+              : undefined;
+        if (checked === undefined || (checked && server.oauth === null)) {
+          return { outcome: "flow_gone" as const };
+        }
         // The subject signed in with a token until now: it goes.
         if ((connection.authKind ?? server.authKind) !== "oauth") {
           await signsInWith(tx, server.id, ref, "oauth");
@@ -898,6 +793,19 @@ export function createPostgresWorkspaceMcpStore(
           slotOf(workspaceId, server.id, "mcp_pkce_verifier", ref),
         );
         const generation = connection.generation + 1;
+        // Before the connection's row: the database takes none while the
+        // server is unchecked.
+        if (checked && server.oauth !== null) {
+          const { checked: _pending, ...oauth } = server.oauth;
+          await tx
+            .update(workspaceMcpServers)
+            .set({
+              network: checked.network,
+              oauth,
+              ...listedColumns(server, checked.listed),
+            })
+            .where(eq(workspaceMcpServers.id, server.id));
+        }
         await tx
           .update(workspaceMcpConnections)
           .set({
@@ -921,6 +829,7 @@ export function createPostgresWorkspaceMcpStore(
             name: server.name,
             generation,
             granted_scope: tokens.scope,
+            ...(checked ? checkOfReceipt(checked.network) : {}),
           },
           subject,
         );
@@ -1156,6 +1065,89 @@ export function createPostgresWorkspaceMcpStore(
       });
     },
 
+    pinCheck(input) {
+      const ws = input.workspaceId.toLowerCase();
+      return db.transaction(async (tx) => {
+        if (!(await lockManager(tx, ws, input.actorUserId))) {
+          return { outcome: "actor_inactive" as const };
+        }
+        const server = await heldServer(tx, ws, input.serverId);
+        if (server === null) return { outcome: "not_found" as const };
+        if (server.network !== "unchecked") {
+          return { outcome: "already_checked" as const };
+        }
+        await tx
+          .update(workspaceMcpServers)
+          .set({ oauth: input.oauth })
+          .where(eq(workspaceMcpServers.id, server.id));
+        const record = await readRecord(tx, ws, server.id, SUBJECT);
+        if (record === null) throw new Error("the server is not readable");
+        return { outcome: "pinned" as const, record };
+      });
+    },
+
+    finishCheck(input) {
+      const secretKey = sealed();
+      const ws = input.workspaceId.toLowerCase();
+      return db.transaction(async (tx) => {
+        if (!(await lockManager(tx, ws, input.actorUserId))) {
+          return { outcome: "actor_inactive" as const };
+        }
+        const server = await heldServer(tx, ws, input.serverId);
+        if (server === null) return { outcome: "not_found" as const };
+        if (server.network !== "unchecked") {
+          return { outcome: "already_checked" as const };
+        }
+        const connection = await heldConnection(tx, server.id);
+        const { bearerToken, listed } = input;
+        await tx
+          .update(workspaceMcpServers)
+          .set({
+            network: input.network,
+            oauth: input.oauth,
+            ...(bearerToken === null ? {} : { authKind: "bearer" }),
+            ...(listed === null ? {} : listedColumns(server, listed)),
+          })
+          .where(eq(workspaceMcpServers.id, server.id));
+        if (listed !== null) {
+          await tx
+            .update(workspaceMcpConnections)
+            .set({
+              ...DISCONNECTED,
+              state: "active",
+              connectedByUserId:
+                bearerToken === null ? null : input.actorUserId,
+              connectedAt: DB_NOW,
+              generation: connection.generation + 1,
+            })
+            .where(connectionOf(server.id, SUBJECT));
+        }
+        if (bearerToken !== null) {
+          await writeSecretInTx(
+            tx,
+            secretKey,
+            slotOf(ws, server.id, "mcp_bearer_token", SUBJECT),
+            bearerToken,
+            input.actorUserId,
+          );
+        }
+        await writeReceipt(
+          tx,
+          input.principal,
+          ws,
+          "connect_workspace_mcp_server",
+          {
+            server_id: server.id,
+            name: server.name,
+            ...checkOfReceipt(input.network),
+          },
+        );
+        const record = await readRecord(tx, ws, server.id, SUBJECT);
+        if (record === null) throw new Error("the server is not readable");
+        return { outcome: "checked" as const, record };
+      });
+    },
+
     async unjudged() {
       return (
         await db
@@ -1238,20 +1230,7 @@ export function createPostgresWorkspaceMcpStore(
         }
         await tx
           .update(workspaceMcpServers)
-          .set({
-            tools: input.tools.map(({ name, description }) => ({
-              name,
-              description,
-            })),
-            toolsUnlistable: input.unlistable,
-            toolsSkipped: input.skipped,
-            toolsIncomplete: input.incomplete,
-            toolsReadAt: input.readAt,
-            toolsReadOnly: input.tools
-              .filter((tool) => tool.readOnly)
-              .map((tool) => tool.name),
-            toolsHintsReadAt: input.readAt,
-          })
+          .set(listedColumns(server, input))
           .where(eq(workspaceMcpServers.id, server.id));
         const record = await readRecord(tx, ws, server.id, SUBJECT);
         if (record === null) throw new Error("the server is not readable");

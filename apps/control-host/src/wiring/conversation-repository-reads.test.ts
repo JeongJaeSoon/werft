@@ -41,6 +41,7 @@ import {
 } from "../testing/proposal-press.ts";
 import { createSlackChannelSharingReader } from "./chat-slack.ts";
 import {
+  agentServersOn,
   wireConversationReads,
   wireConversationRepositoryReads,
 } from "./conversation-repository-reads.ts";
@@ -711,4 +712,16 @@ describe("wireConversationReads", () => {
       ],
     ]);
   });
+});
+
+test("a turn has no server that was imported and not yet connected", async () => {
+  const rows = [
+    { serverId: "on", on: true },
+    { serverId: "off", on: false },
+    { serverId: "imported", on: true, unchecked: true },
+  ];
+  const serversOn = agentServersOn({ list: async () => rows as never });
+  expect(
+    (await serversOn("workspace", "agent")).map((server) => server.serverId),
+  ).toEqual(["on"]);
 });

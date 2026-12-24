@@ -62,6 +62,7 @@ import {
   createPostgresSessionTitleStore,
   createPostgresSessionUnitOfWork,
   createPostgresSettingsDocumentStore,
+  createPostgresSettingsTransferStore,
   createPostgresSkillGitSourceStore,
   createPostgresSkillRepositoryStore,
   createPostgresSlackConfigTokenStore,
@@ -153,6 +154,7 @@ import {
   createSessionTitler,
   createSettingsConsoleService,
   createSettingsDocumentService,
+  createSettingsTransferService,
   createSkillRepositoryService,
   createSkillService,
   createTaskClose,
@@ -163,6 +165,7 @@ import {
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
+  lowestOf,
   publicUpstreamJudge,
   registryCatalog,
   resolveAgentRelease,
@@ -210,6 +213,7 @@ import {
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
+import { SETTING_SECTIONS, TRANSFER_DEFINITIONS } from "../wiring/settings.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
@@ -287,7 +291,10 @@ import {
   sessionTitleEgressUrlFromEnv,
   werftMcpGrantKeyOf,
 } from "./egress/egress-authorizer.ts";
-import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
+import {
+  egressDestinationRoutes,
+  egressDestinationServiceOf,
+} from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
 import {
   createPackageHoldHandler,
@@ -886,6 +893,9 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
   liveRuntimes: () => runtimeEnrollment.live(),
+  lowestIsolation: lowestOf(
+    installedAgentDeps(process.env).installedIsolation(),
+  ),
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -1334,6 +1344,20 @@ const settingsDocument = createSettingsDocumentService({
   store: settingsDocumentStore,
   reread: rereadSettings,
   repositoryNetwork: connectionNetwork,
+});
+const settingsTransfer = createSettingsTransferService({
+  authorization,
+  store: createPostgresSettingsTransferStore(db, SETTING_SECTIONS),
+  document: settingsDocument,
+  definitions: TRANSFER_DEFINITIONS,
+  reread: rereadSettings,
+  repositoryNetwork: connectionNetwork,
+  egressAddress: egressDestinationServiceOf({
+    db,
+    authorization,
+    network: connectionNetwork,
+    objectStoreUrl,
+  }).judge,
 });
 const settingsConsole = createSettingsConsoleService({
   authorization,
@@ -2234,7 +2258,7 @@ const app = createApiApp({
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
     registerUsageRoutes(router, usage);
-    registerInstallationSettingsRoutes(router, settingsDocument);
+    registerInstallationSettingsRoutes(router, settingsTransfer);
     registerSettingsConsoleRoutes(router, settingsConsole);
     registerLoginProviderRoutes(router, providerAdmin);
     registerLoginSettingsRoutes(router, loginSettingsAdmin);

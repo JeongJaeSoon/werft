@@ -607,6 +607,47 @@ export function memoryWorkspaceMcpStore(
       }
       return copy(stored);
     },
+    async pinCheck(input) {
+      if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
+      const stored = held(input.workspaceId, input.serverId);
+      if (!stored) return { outcome: "not_found" };
+      if (stored.record.network !== "unchecked") {
+        return { outcome: "already_checked" };
+      }
+      stored.record.oauth = input.oauth;
+      return { outcome: "pinned", record: copy(stored) };
+    },
+    async finishCheck(input) {
+      if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
+      const stored = held(input.workspaceId, input.serverId);
+      if (!stored) return { outcome: "not_found" };
+      if (stored.record.network !== "unchecked") {
+        return { outcome: "already_checked" };
+      }
+      stored.record.network = input.network;
+      stored.record.oauth = input.oauth;
+      if (input.bearerToken !== null) {
+        stored.record.authKind = "bearer";
+        stored.bearer = input.bearerToken;
+      }
+      const { listed } = input;
+      if (listed !== null) {
+        stored.record.tools = listed.tools.map(({ name, description }) => ({
+          name,
+          description,
+        }));
+        stored.record.toolsReadAt = listed.readAt;
+        stored.record.connection = {
+          ...NO_CONNECTION,
+          state: "active",
+          generation: stored.record.connection.generation + 1,
+          connectedBy:
+            input.bearerToken === null ? null : personOf(input.actorUserId),
+          connectedAt: now(),
+        };
+      }
+      return { outcome: "checked", record: copy(stored) };
+    },
     async saveTools(input) {
       if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
       const stored = held(input.workspaceId, input.serverId);

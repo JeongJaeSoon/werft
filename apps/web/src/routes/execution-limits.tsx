@@ -132,6 +132,8 @@ function SessionRules() {
       <LimitRow key={name} name={name} config={config} />
     ));
   const archive = config.session_archive;
+  // Absent from an API older than the field.
+  const floor = config.lowest_isolation_level;
 
   return (
     <SectionNavLayout
@@ -142,6 +144,9 @@ function SessionRules() {
             { id: "time", label: t("limits.section.time") },
             { id: "cost", label: t("limits.section.cost") },
             { id: "share", label: t("limits.section.share") },
+            ...(floor
+              ? [{ id: "isolation", label: t("session.isolation.title") }]
+              : []),
             { id: "keep", label: t("limits.section.keep") },
             { id: "clean", label: t("limits.section.clean") },
             { id: "programs", label: t("runtimePackages.title") },
@@ -189,6 +194,23 @@ function SessionRules() {
           </>
         }
       />
+      {floor ? (
+        <SettingsSection
+          {...sectionTarget("isolation")}
+          title={t("session.isolation.title")}
+          rows={
+            <SettingRow
+              title={t("limits.isolation.title")}
+              description={t("limits.isolation.hint")}
+              actions={
+                <Text as="span" variant="sub">
+                  {t(`session.isolation.level.${floor}`)}
+                </Text>
+              }
+            />
+          }
+        />
+      ) : null}
       <SettingsSection
         {...sectionTarget("keep")}
         title={t("limits.section.keep")}
@@ -295,7 +317,7 @@ const optionText = (t: Translate, name: LimitName, value: unknown) =>
   );
 
 /** A value as the row and the dialog's notes read it out. */
-function useValueText() {
+export function useValueText() {
   const { t, locale } = useI18n();
   return (name: LimitName, value: unknown): string => {
     const { rule } = limitOf(name);

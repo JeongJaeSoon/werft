@@ -1388,3 +1388,62 @@ describe("OAuth 콜백", () => {
     expect(mcpSignInOf(WIKI)).toBe(null);
   });
 });
+
+describe("imported servers", () => {
+  const imported = () =>
+    oauthServer({
+      auth_kind: "none",
+      accepted_auth_kinds: [],
+      url: "https://mcp.internal.example.com/mcp",
+      unchecked: true,
+      redirect_uri: null,
+      oauth: null,
+      connection: UNCONNECTED,
+      tools: [],
+      tools_skipped: 0,
+      tools_read_at: null,
+    });
+
+  test("the list says what is missing, and Connect asks before a private address", async () => {
+    let asked = 0;
+    const { api } = renderAt(PAGE, {
+      ...routes([imported()]),
+      [`POST ${LIST}/${WIKI}/connect`]: () => {
+        asked += 1;
+        return asked === 1
+          ? apiError(400, "VALIDATION_FAILED", "private", false, {
+              reason_code: "private_address_unacknowledged",
+            })
+          : json(200, { ...imported(), unchecked: undefined });
+      },
+    });
+    const user = await setupUser();
+    const row = await rowOf("wiki");
+    expect(row.textContent).toContain("연결 확인 필요");
+    expect(row.textContent).toContain("도구를 아직 읽지 않음");
+
+    await user.click(within(row).getByRole("button", { name: "wiki 연결" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("mcp.internal.example.com");
+    await user.click(
+      within(dialog).getByRole("button", { name: "사설 주소로 연결" }),
+    );
+    await waitFor(() => expect(writes(api.calls)).toHaveLength(2));
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      {},
+      { acknowledge_private: true },
+    ]);
+  });
+
+  test("the server's page offers Connect and no tool list yet", async () => {
+    renderAt(PAGE, routes([imported()]));
+    const page = await pageOf("wiki");
+    expect(page.textContent).toContain("도구를 아직 읽지 않음");
+    expect(
+      within(page).getByRole("button", { name: "wiki 연결" }),
+    ).toBeTruthy();
+    expect(
+      within(page).queryByRole("button", { name: /다시 읽기/ }),
+    ).toBeNull();
+  });
+});

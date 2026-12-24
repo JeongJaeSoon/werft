@@ -253,8 +253,9 @@ function ServerRow({
   readonly onBlock: (blocked: readonly string[]) => void;
 }) {
   const { t } = useI18n();
-  const caveat =
-    server.state === "none"
+  const caveat = server.unchecked
+    ? t("workspaceMcp.unchecked.agent")
+    : server.state === "none"
       ? t("agentWorkspaceMcp.notConnected")
       : server.state === "needs_reauth"
         ? t("agentWorkspaceMcp.needsReauth")
@@ -266,12 +267,18 @@ function ServerRow({
           <Text as="span" weight="medium" className="wrap-anywhere">
             <Code size="inherit">{server.name}</Code>
           </Text>
-          <Badge variant={MCP_STATE_BADGE[server.state]}>
-            {t(`workspaceMcp.state.${server.state}`)}
-          </Badge>
+          {server.unchecked ? (
+            <Badge variant="amber">{t("workspaceMcp.unchecked.check")}</Badge>
+          ) : (
+            <Badge variant={MCP_STATE_BADGE[server.state]}>
+              {t(`workspaceMcp.state.${server.state}`)}
+            </Badge>
+          )}
         </div>
         <Text as="span" variant="meta" className="wrap-anywhere">
-          {t("workspaceMcp.tools", { count: String(server.tool_count) })}
+          {server.unchecked
+            ? t("workspaceMcp.unchecked.toolsUnread")
+            : t("workspaceMcp.tools", { count: String(server.tool_count) })}
           {server.connected_by
             ? ` · ${t("agentWorkspaceMcp.actingAs", {
                 name: server.connected_by.display_name,
@@ -289,12 +296,14 @@ function ServerRow({
           </Text>
         ) : null}
         {connection}
-        <AgentWorkspaceMcpTools
-          server={server}
-          locked={locked}
-          busy={busy}
-          onBlock={onBlock}
-        />
+        {server.unchecked ? null : (
+          <AgentWorkspaceMcpTools
+            server={server}
+            locked={locked}
+            busy={busy}
+            onBlock={onBlock}
+          />
+        )}
       </RowLines>
       <Switch
         aria-label={t("agentWorkspaceMcp.toggle", { name: server.name })}

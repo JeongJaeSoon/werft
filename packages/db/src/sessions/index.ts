@@ -191,6 +191,7 @@ export {
   recordSchedulerPass,
   type SchedulerPassTotals,
 } from "./scheduler-pass-totals.ts";
+export { sealedLast4 } from "./sealed-last4.ts";
 export {
   sessionCallTarget,
   sessionCallTargetOf,

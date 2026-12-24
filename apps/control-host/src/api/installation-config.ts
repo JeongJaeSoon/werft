@@ -1,5 +1,6 @@
 import type {
   InstallationConfig,
+  SecurityLevel,
   SessionArchiveStatus,
   UpdateInstallationConfigRequest,
   UpdateInstallationConfigResponse,
@@ -14,6 +15,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   egressHostOf,
+  installationConfigActions,
   type liveRuntimes,
   redirectHostOverlaps,
   requireSignInAdmin,
@@ -74,6 +76,8 @@ export function createInstallationConfigAdmin(deps: {
   sessionArchive: SessionArchiveStatus;
   /** The conversation runtimes that are there, and what they say together. */
   liveRuntimes: () => ReturnType<typeof liveRuntimes>;
+  /** The level the deployment starts no worker below. */
+  lowestIsolation?: SecurityLevel;
 }) {
   const turnsAtOnce = async () => {
     const live = await deps.liveRuntimes();
@@ -95,6 +99,9 @@ export function createInstallationConfigAdmin(deps: {
       ),
       allowed_address_refusals: await deps.store.savedAddressRefusals(),
       budget_time_zone_change: await deps.store.budgetTimeZoneChange(),
+      ...(deps.lowestIsolation
+        ? { lowest_isolation_level: deps.lowestIsolation }
+        : {}),
     };
   };
   return {
@@ -113,7 +120,7 @@ export function createInstallationConfigAdmin(deps: {
       const audit = await requireSignInAdmin(
         deps.authorization,
         caller,
-        Object.keys(values),
+        installationConfigActions(Object.keys(values)),
       );
       const {
         changed,
