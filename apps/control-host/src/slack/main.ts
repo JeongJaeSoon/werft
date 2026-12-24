@@ -1257,6 +1257,56 @@ async function slackPass({
       store: createPostgresChannelMemberStore(db),
       logger,
     });
+    const drainOutbox = (
+      by: Pick<
+        Parameters<typeof drainSlackOutbox>[0],
+        | "batchSize"
+        | "leaseMs"
+        | "inputHoldMs"
+        | "closeLinks"
+        | "deadline"
+        | "statusesFirst"
+      >,
+    ) =>
+      drainSlackOutbox({
+        outbox,
+        slack: slackApi,
+        botToken,
+        delivery: tracedSlackDelivery(tracer, delivery),
+        bindings: createPostgresSurfaceBindingStore(db),
+        members,
+        sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
+        ...wireOutboxReadChecks(
+          {
+            db,
+            apiUrl: slackApiUrlFrom(environment),
+            ...send,
+            appStore: createPostgresSlackAppStore(db, secretKey),
+            secrets: () => createPostgresSecretStore(db, secretKey),
+            logger,
+          },
+          passOver.signal,
+        ),
+        readersUntold,
+        logger,
+        consoleOrigin,
+        dmOpenWait,
+        ...by,
+      });
+    // The answers of the turns that just ended go now, not after every step
+    // below. A backlog waits for the outbox's own step from three quarters of
+    // the budget on, so those steps keep their time.
+    if (mentions.ended > 0) {
+      const sent = await drainOutbox({
+        batchSize: settings.batchSize,
+        leaseMs: settings.leaseMs,
+        inputHoldMs: null,
+        closeLinks: false,
+        deadline: started + settings.passBudgetMs * 0.75,
+        statusesFirst: false,
+      });
+      logger.info("Slack outbox pass", sent);
+    }
     // Before the outbox: a follow-up the server let pass leaves its line now.
     await slackFollowUpStep(
       () =>
@@ -1393,32 +1443,10 @@ async function slackPass({
           ...send,
         })({ limit: settings.batchSize, deadline }),
       (outboxSettings) =>
-        drainSlackOutbox({
-          outbox,
-          slack: slackApi,
-          botToken,
-          delivery: tracedSlackDelivery(tracer, delivery),
-          bindings: createPostgresSurfaceBindingStore(db),
-          members,
-          sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),
-          ...wireOutboxReadChecks(
-            {
-              db,
-              apiUrl: slackApiUrlFrom(environment),
-              ...send,
-              appStore: createPostgresSlackAppStore(db, secretKey),
-              secrets: () => createPostgresSecretStore(db, secretKey),
-              logger,
-            },
-            passOver.signal,
-          ),
-          readersUntold,
-          logger,
-          consoleOrigin,
+        drainOutbox({
+          ...outboxSettings,
           deadline,
           statusesFirst: nextStatusesFirst(),
-          dmOpenWait,
-          ...outboxSettings,
         }),
     );
     return drain;

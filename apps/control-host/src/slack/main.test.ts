@@ -690,6 +690,20 @@ describe("slackRoutinesThenOutbox", () => {
   });
 });
 
+test("a pass sends the answers of the turns it ended before any other step, and the outbox again last", async () => {
+  const source = await Bun.file(new URL("./main.ts", import.meta.url)).text();
+  const pass = source.slice(source.indexOf("async function slackPass("));
+  const order = [
+    "await slackMentionTurnEndings(",
+    "if (mentions.ended > 0) {\n      const sent = await drainOutbox({",
+    "await slackFollowUpStep(",
+    "await slackRoutinesThenOutbox(",
+    "drainOutbox({\n          ...outboxSettings,",
+  ].map((step) => pass.indexOf(step));
+  expect(order).not.toContain(-1);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+});
+
 describe("a Slack pass without its database", () => {
   test("one that refuses the connection fails the pass", async () => {
     // No server listens on port 1, so every connection is refused at once.
