@@ -51,6 +51,8 @@ type Account = {
 // Slack user id → the account it links to, as the stores would read it now.
 let accounts: Map<string, Account>;
 let guestsEnabled: boolean;
+// What the person's linked accounts, the one that acts among them, say.
+let linkedKind: { kind: "member" | "guest"; external: boolean };
 let recorded: Parameters<DecisionLog["record"]>[0][];
 let recordFails: boolean;
 // Channel id (null for the DM row) → the live binding the store resolves.
@@ -75,6 +77,7 @@ function link(slackUser: string, n: number, role: WorkspaceRole = "member") {
 beforeEach(() => {
   accounts = new Map();
   guestsEnabled = false;
+  linkedKind = { kind: "member", external: false };
   recorded = [];
   recordFails = false;
   stored = new Map();
@@ -110,6 +113,7 @@ const deps = () => ({
   authorization: createAuthorizationPolicy({
     identity,
     slackGuests: { enabled: async () => guestsEnabled },
+    linkedSlack: { kindOf: async () => linkedKind },
     sessions: {
       async visibleTo(_ownerId, sessionId, viewer) {
         return sessionId !== PRIVATE_SESSION || viewer.userId === userId(1);
@@ -290,6 +294,61 @@ const pressing = (user: SlackUser, ceiling: SurfaceCeiling = everything) =>
     resource: { kind: "session", id: SESSION },
     binding: { ceiling },
   });
+
+describe("an input of now is judged by its own event", () => {
+  const session = { kind: "session", id: SESSION } as const;
+  const linkOf = { kind: "session_link", id: SESSION } as const;
+  // As each way in asks it.
+  const WAYS = {
+    "a message that starts work": {
+      action: "session.submit",
+      resource: { kind: "surface_binding", releaseId: "rel-1" },
+    },
+    "a message in a thread": { action: "session.submit", resource: linkOf },
+    "a card press": { action: "session.approve", resource: session },
+    "a card press that sends a message": {
+      action: "session.submit",
+      resource: session,
+    },
+    "a thread command": { action: "session.read", resource: linkOf },
+    "a proposal button": {
+      action: "session.submit",
+      resource: { kind: "surface_binding", releaseId: "rel-1" },
+    },
+    "a proposal's work link": { action: "session.read", resource: linkOf },
+  } satisfies Record<string, Pick<SlackInput, "action" | "resource">>;
+
+  for (const [way, asked] of Object.entries(WAYS)) {
+    test(`${way}, alike in a channel and a direct message`, async () => {
+      for (const role of ["member", "admin"] as const) {
+        link("U0B", AGENT_ADMIN, role);
+        for (const told of [
+          { kind: "member", external: false },
+          { kind: "guest", external: false },
+          { kind: "member", external: true },
+        ] as const) {
+          for (const enabled of [false, true]) {
+            linkedKind = told;
+            guestsEnabled = enabled;
+            bind(null, {});
+            for (const channel of [
+              { id: CHANNEL, dm: false },
+              { id: "D0B", dm: true },
+            ]) {
+              const { decision } = await judge(
+                input(slackUser("U0B"), { ...asked, channel }),
+              );
+              expect({ channel, reason: decision.reason_code }).toEqual({
+                channel,
+                reason: "ok",
+              });
+            }
+          }
+        }
+      }
+    });
+  }
+});
 
 describe("design 3.2, a mention and its approval", () => {
   test("a linked member asks, an admin approves, and an unlinked one is told to link", async () => {

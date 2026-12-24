@@ -10,6 +10,7 @@ import {
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import { judgeGiver } from "../action/index.ts";
 import type {
   PrivateChannelPlace,
   RequestPlace,
@@ -495,7 +496,8 @@ describe("a guest's use of an agent", () => {
   });
 });
 
-const slack = (kind: "member" | "guest", channelId: string) =>
+/** An event of now; one with no channel is a direct message. */
+const slack = (kind: "member" | "guest", channelId?: string) =>
   ({
     principal: {
       kind: "installation",
@@ -509,7 +511,7 @@ const slack = (kind: "member" | "guest", channelId: string) =>
       kind: "slack",
       slack_user_kind: kind,
       agent_id: AGENT,
-      channel_id: channelId,
+      ...(channelId === undefined ? {} : { channel_id: channelId }),
       ceiling: {
         actions: [...SLACK_SURFACE_ACTION_VALUES],
         disclosure: "full",
@@ -578,17 +580,63 @@ describe("an approval, by whose work the session is", () => {
   });
 
   test("given on Slack, is judged again later by the linked account as well", async () => {
-    // As giverMayApprove asks: the press's channel is left out.
-    const { channel_id: _pressed, ...surface } = slack(
-      "member",
-      "C0JOINED",
-    ).surface;
-    const again = { ...slack("member", "C0JOINED"), surface };
-    const lasting = { ...card, lasting: true } as const;
-    expect(await press({ kind: "member" }, lasting, again)).toBe("ok");
-    expect(await press({ kind: "unconfirmed" }, lasting, again)).toBe("ok");
-    for (const now of [{ kind: "guest" }, outside[0]] as const) {
-      expect(await press(now, lasting, again)).toBe("member_approval_only");
+    for (const at of [JOINED, DM]) {
+      const again = (options: World, lasting: boolean) =>
+        judgeGiver(world({ enabled: true, ...options }).policy, {
+          sessionId: sessionOf.get(at) as string,
+          ownerScope: WORKSPACE,
+          allow: { requestId: REQUEST, subject: slack("member", CHANNELS[at]) },
+          lasting,
+          requestId: "r",
+        });
+      for (const role of ["member", "admin"] as const) {
+        for (const kind of ["member", "unconfirmed"] as const) {
+          expect(await again({ kind, role }, true)).toBe("allowed");
+        }
+        for (const now of [{ kind: "guest" }, outside[0]] as const) {
+          expect(await again({ ...now, role }, true)).toBe("refused");
+          const others = { ...now, role, alone: false };
+          expect(await again(others, false)).toBe("refused");
+        }
+      }
+    }
+  });
+
+  test("an event of now is judged alike in a channel and a direct message, by what it says", async () => {
+    for (const told of [{ kind: "guest" }, ...outside] as const) {
+      for (const role of ["member", "admin"] as const) {
+        for (const enabled of [false, true]) {
+          for (const at of [JOINED, DM]) {
+            const judged = async (
+              action: AuthorizationAction,
+              asks: PendingRequestKind,
+              extra: Record<string, string> = card,
+            ) => {
+              const w = world({ ...told, role, enabled, asks, alone: false });
+              const reason = await w.reason(
+                action,
+                "session",
+                sessionOf.get(at) as string,
+                extra,
+                slack("member", CHANNELS[at]),
+              );
+              return [reason, w.asked];
+            };
+            const place = NAMES[at];
+            expect({
+              place,
+              message: await judged("session.submit", "permission", {}),
+              approval: await judged("session.approve", "permission"),
+              answer: await judged("session.approve", "question"),
+            }).toEqual({
+              place,
+              message: ["ok", []],
+              approval: ["ok", []],
+              answer: ["ok", []],
+            });
+          }
+        }
+      }
     }
   });
 

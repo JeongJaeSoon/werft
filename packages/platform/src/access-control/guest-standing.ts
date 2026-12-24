@@ -63,9 +63,10 @@ export type OutsiderStanding = {
 
 /**
  * What the person behind a caller is told to be, themselves or a personal
- * key's creator: one judgement for the console, the API and Slack. Slack's
- * own events say what the person is; elsewhere their linked accounts do, and
- * for a Slack press judged again later both. Empty for a member, for anyone
+ * key's creator: one judgement for the console, the API and Slack. A Slack
+ * event of now, in a channel or a direct message, alone says what the person
+ * is; elsewhere their linked accounts do, and for a Slack press judged again
+ * later (`judged_again`) both. Empty for a member, for anyone
  * with no linked account, and for a caller no person stands behind.
  */
 export function createOutsiderStanding(deps: {
@@ -88,9 +89,8 @@ export function createOutsiderStanding(deps: {
     const slack = surface.kind === "slack";
     const event: LinkedSurfaceKind =
       slack && surface.slack_user_kind === "guest" ? "guest" : "member";
-    // A Slack surface with no channel is no event of now (giverMayApprove).
     const linked =
-      slack && surface.channel_id !== undefined
+      slack && surface.judged_again !== true
         ? undefined
         : await deps.linked?.kindOf({ workspaceId, userId });
     const told =

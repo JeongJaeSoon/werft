@@ -800,6 +800,9 @@ export const authorizationSurfaceSchema = z
     // The routine whose run this is. It names no person and no bot: the
     // routine is read again, and its agent is who acts.
     routine_id: z.uuid().optional(),
+    // No event of now: what one said earlier, judged again. Only
+    // `givenSubjectSchema` sets it.
+    judged_again: z.literal(true).optional(),
   })
   .strict()
   .superRefine((surface, ctx) => {
@@ -811,6 +814,7 @@ export const authorizationSurfaceSchema = z
       "channel_id",
       "slack_bot_user_id",
       "routine_id",
+      "judged_again",
     ] as const) {
       if (surface[key] !== undefined) {
         ctx.addIssue({
@@ -848,6 +852,21 @@ export const authorizationSubjectSchema = z
     justification_reference: z.string().min(1).max(200).optional(),
   })
   .strict();
+
+/**
+ * The subject kept with an answer, read to judge its giver again as they
+ * stand now. Their Slack event is over: its channel no longer stands in for
+ * the member check, nor what it said of them for their linked accounts.
+ */
+export const givenSubjectSchema = authorizationSubjectSchema.transform(
+  ({ surface: { channel_id: _clicked, ...surface }, ...subject }) => ({
+    ...subject,
+    surface:
+      surface.kind === "slack"
+        ? { ...surface, judged_again: true as const }
+        : surface,
+  }),
+);
 
 /**
  * What the action is on. `id` is null for something not yet identified: a
