@@ -2,14 +2,16 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SlackUserKind, WaitId } from "@werft-ai/contracts";
+import { guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresWaitReadStore, runWaitWakes } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { requesterSlackKindOf } from "../sessions/index.ts";
+import { requesterSlackKindOf, requesterStands } from "../sessions/index.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
+import { allowGuests, linkSlackAccount } from "../testing/linked-slack.ts";
 import { idOf } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { claimLaunch, sampleAppCatalog } from "../testing/sessions.ts";
@@ -61,9 +63,14 @@ beforeEach(async () => {
   if (install === undefined) throw new Error("no install");
   installationId = install.id;
   await setRole("member");
+  // Open, so the workspace's own setting is what decides here.
+  guestUse.open = true;
 }, 60_000);
 
-afterEach(() => client.close());
+afterEach(async () => {
+  guestUse.open = false;
+  await client.close();
+});
 
 const setRole = (role: "member" | "admin") =>
   db
@@ -76,13 +83,7 @@ const setRole = (role: "member" | "admin") =>
       ),
     );
 
-const admitGuests = (on: boolean) =>
-  db
-    .update(workspaces)
-    .set({
-      settings: sql`${workspaces.settings} || ${JSON.stringify({ slack_guest_enabled: on })}::jsonb`,
-    })
-    .where(eq(workspaces.id, world.workspaceId));
+const admitGuests = (on: boolean) => allowGuests(db, world.workspaceId, on);
 
 /** Slack's word on the asker, by the install `at` it. */
 const slackSays = (
@@ -142,6 +143,11 @@ async function happened(askedAs: Known): Promise<WaitId> {
       ...(askedAs === "never told" ? {} : { slack_user_kind: askedAs }),
     } as never,
   });
+  return checksFinished();
+}
+
+/** A wait of the session's first turn, on checks that finished. */
+async function checksFinished(): Promise<WaitId> {
   const wait = await armedWait(db, world);
   await waitDue(db, wait);
   const [due] = await claimDue();
@@ -360,4 +366,90 @@ describe("whose word on them counts", () => {
     await wake();
     expect(await endOf(wait)).toBe("needs_person");
   });
+});
+
+describe("one who asked on the console, by the Slack account they linked", () => {
+  const links = (kind: SlackUserKind) =>
+    linkSlackAccount(db, {
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      userId: idOf(world.asker),
+      kind,
+    });
+
+  beforeEach(async () => {
+    guestUse.open = false;
+    await admitGuests(true);
+  });
+
+  test.each(["guest", "external"] as const)(
+    "%s: the turn that armed the wait was theirs, so none is woken",
+    async (kind) => {
+      const id = await checksFinished();
+      await links(kind);
+      expect((await wake()).woken).toBe(0);
+      expect(await endOf(id)).toBe("asker_gone");
+      expect(await turnsOf(db, world.sessionId)).toHaveLength(1);
+    },
+  );
+
+  test.each(["guest", "external"] as const)(
+    "%s once the turn was woken: it ends unrun, though the agent is its requester",
+    async (kind) => {
+      const id = await checksFinished();
+      expect((await wake()).woken).toBe(1);
+      expect((await wokenTurn()).requesterKind).toBe("agent");
+      await links(kind);
+      expect(await handOut()).toBeNull();
+      expect((await wokenTurn()).status).toBe("cancelled");
+      await wake();
+      expect(await endOf(id)).toBe("asker_gone");
+    },
+  );
+
+  test("member: the turn is woken and handed out as theirs", async () => {
+    await links("member");
+    await checksFinished();
+    expect((await wake()).woken).toBe(1);
+    expect(await handOut()).not.toBeNull();
+    expect((await wokenTurn()).requesterAuth).toMatchObject({
+      root: { requester_kind: "user", requester_id: idOf(world.asker) },
+    });
+  });
+});
+
+test("a turn whose first asker is not named is held to the guest setting by how they asked", async () => {
+  guestUse.open = false;
+  const [session] = await db.select().from(schema.sessions);
+  if (session === undefined) throw new Error("no session");
+  const stands = (slack_user_kind: SlackUserKind) =>
+    requesterStands(
+      db,
+      session,
+      {
+        actorId: null,
+        requesterKind: "agent",
+        requesterId: world.agentId,
+        requesterAuth: {
+          method: "wait",
+          wait_id: randomUUID(),
+          root: {
+            requester_kind: null,
+            requester_id: null,
+            requester_auth: {
+              method: "slack_link",
+              installation_id: installationId,
+              linked_account_id: randomUUID(),
+              linked_account_revision: 1,
+              slack_user_kind,
+            },
+            via: [],
+          },
+        } as never,
+      },
+      { routineOn: async () => false },
+    );
+  expect(await stands("guest")).toBe(false);
+  expect(await stands("external")).toBe(false);
+  expect(await stands("member")).toBe(true);
 });

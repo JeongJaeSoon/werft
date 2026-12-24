@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { SLACK_NOTICE_MESSAGES, type WaitId } from "@werft-ai/contracts";
+import { guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -25,6 +26,7 @@ import {
   surfaceBindings,
   turns,
 } from "../schema.ts";
+import { allowGuests } from "../testing/linked-slack.ts";
 import { idOf, person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import { sendInput } from "../testing/sessions.ts";
@@ -79,6 +81,7 @@ beforeEach(async () => {
 }, 60_000);
 
 afterEach(async () => {
+  guestUse.open = false;
   await client.close();
 });
 
@@ -136,8 +139,8 @@ async function membersAlone(kind: "member" | "guest" | null = "member") {
   const { installationId, channelId } = at;
   const [account] = await db.select().from(linkedAccounts);
   if (account === undefined) throw new Error("the asker has no account");
-  await db.execute(sql`UPDATE workspaces
-    SET settings = settings || '{"slack_guest_enabled": true}'::jsonb`);
+  guestUse.open = true;
+  await allowGuests(db, world.workspaceId, true);
   await db.update(turns).set({
     requesterAuth: {
       method: "slack_link",

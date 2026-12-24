@@ -313,6 +313,32 @@ describe("a turn asked for on the console or with a personal key", () => {
     }
   });
 
+  test("an admin's counts the same once the agent goes on by itself, and for whether it may", async () => {
+    for (const [told, outsider] of [
+      ["guest", true],
+      ["external", true],
+      ["untold", false],
+      ["member", false],
+    ] as const) {
+      const { web } = await asker(told, "admin");
+      const needs = (root: Root) =>
+        carryingOnNeedsPerson(db, {
+          sessionId: world.sessionId,
+          root: rootOf(root),
+        });
+      await turn(1, { ...queued, status: "cancelled", ...web });
+      await turn(2, person("member"));
+      expect(await needs(web), told).toBe(outsider);
+      expect(await needs(person("member")), told).toBe(false);
+      await turn(1, { attemptId: randomUUID(), status: "completed", ...web });
+      expect(await needs(person("member")), told).toBe(outsider);
+      await turn(2, { status: "running", ...woken(person("member")) });
+      expect((await read()).attemptRequesters, told).toBe(
+        outsider ? "session_outside" : "inside",
+      );
+    }
+  });
+
   test("a wait they armed wakes a turn of theirs", async () => {
     for (const [told, together] of [
       ["guest", "outside"],
