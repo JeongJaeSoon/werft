@@ -424,9 +424,13 @@ async function restartOf(
 ): Promise<{ lines: SlackNotice[]; failed?: unknown }> {
   const { work } = post;
   if (work === null) return { lines: [{ message: "restartNothing" }] };
-  const decided = await decideOnWork(deps, post, work, "session.submit", {
-    message: "restartNotPermitted",
-  });
+  const decided = await decideOnWork(
+    deps,
+    post,
+    { kind: "session_link", id: work.linkId },
+    "session.submit",
+    { message: "restartNotPermitted" },
+  );
   if ("told" in decided) return { lines: decided.told };
   let went: SessionRestartResult;
   try {

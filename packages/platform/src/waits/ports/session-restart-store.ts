@@ -2,7 +2,6 @@ import type {
   RearmBlock,
   RearmType,
   SessionId,
-  WaitId,
   WaitTargetKind,
   WorkspaceId,
 } from "@werft-ai/contracts";
@@ -42,7 +41,7 @@ export type SessionRestart = {
 };
 
 export type RearmOutcome =
-  | { outcome: "armed"; id: WaitId | string; receiptId: string }
+  | { outcome: "armed"; id: string; receiptId: string }
   | { outcome: "blocked"; block: RearmBlock }
   /** The session has closed, so nothing carries on in it. */
   | { outcome: "closed" }

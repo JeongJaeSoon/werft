@@ -23,10 +23,10 @@ export const personPostedAt = (agentId: SQL, topicId: SQL) => sql`(
   WHERE tp.id = ${topicId})`;
 
 /**
- * A thread's chain of woken turns: when a person last posted there
- * or set a follow-up again after a restart, and the last turns follow-ups woke after that post, oldest first.
- * No more turns are read than the rule counts. A try the line ended untaken
- * never ran and is none of them.
+ * A thread's chain of woken turns: when a person last posted there or set a
+ * follow-up again after a restart, and the last turns follow-ups woke after
+ * that, oldest first. No more turns are read than the rule counts. A try the
+ * line ended untaken never ran and is none of them.
  */
 export async function followUpChain(
   db: Database,
