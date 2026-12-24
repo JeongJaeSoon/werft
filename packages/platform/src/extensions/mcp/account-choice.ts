@@ -13,11 +13,13 @@ export type McpChannelGuests = "absent" | "present" | "unknown";
  * - `team_web`: a web session only the agent's managing team sees, everyone
  *   whose words its turns act on being inside the agent.
  * - `wide_web`: a web session seen past that team (named people or teams,
- *   or the workspace of an agent that had no managing team), or one whose
- *   turns act on the words of anyone not known to be inside the agent.
- * - `personal`: a Slack DM, a web DM, or a web session only its owner sees.
- *   Every turn in it, the agent's own follow-ups included. Never an API
- *   key's turn: that one takes its session's shared place.
+ *   or the workspace of an agent that had no managing team), or one, or a
+ *   DM's, whose turns act on the words of anyone not known to be inside the
+ *   agent.
+ * - `personal`: a Slack DM, a web DM, or a web session only its owner sees,
+ *   on the same condition as `team_web`. Every turn in it, the agent's own
+ *   follow-ups included. Never an API key's turn: that one takes its
+ *   session's shared place.
  */
 export type McpAccountPlace =
   | { kind: "channel"; switchedOn: boolean; guests: McpChannelGuests }

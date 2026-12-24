@@ -14,8 +14,9 @@ import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
  * agent holds has no switch of this one's. A routine's turn is no person's,
  * so what only the session's owner sees is, for it, what the team sees.
  *
- * A web session is the team's or its owner's alone only while `askedInside`:
- * its share says who reads it, not whose words its turns act on.
+ * A direct message's or a web session is the team's or its owner's alone only
+ * while `askedInside`: its share says who reads it, not whose words its turns
+ * act on.
  */
 export async function sessionMcpAudience(
   db: Database,
@@ -56,9 +57,6 @@ export async function sessionMcpAudience(
   if (!personal && (scope !== "workspace" || !row?.limited)) {
     return { kind: "wide_web" };
   }
-  const directMessage = personal && answered.length > 0;
-  if (!directMessage && !(await input.askedInside())) {
-    return { kind: "wide_web" };
-  }
+  if (!(await input.askedInside())) return { kind: "wide_web" };
   return { kind: personal && !input.routine ? "personal" : "team_web" };
 }

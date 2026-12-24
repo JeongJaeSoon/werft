@@ -51,8 +51,8 @@ export type WorkspaceMcpAudienceChannel = {
 /**
  * Who sees what a session's calls bring back, as far as it decides whose
  * connection they use: the channels it answers in now, else, for a direct
- * message or a web session, who may open it and, of the latter, whose words
- * its turns act on (`McpAccountPlace`).
+ * message or a web session, who may open it and whose words its turns
+ * act on (`McpAccountPlace`).
  */
 export type WorkspaceMcpAudience =
   | { kind: "personal" }

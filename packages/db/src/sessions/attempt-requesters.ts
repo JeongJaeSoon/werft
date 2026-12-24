@@ -723,8 +723,9 @@ export async function attemptTurnsOf(
  * Whether everyone whose words an attempt's calls act on is inside the agent
  * now (`askedInsideAgent`): of the turns `attemptRequestersOf` counts, the
  * session's earlier ones too while the attempt is on a turn that came to it by
- * itself. Before its first turn, of the one it takes next. A routine's run is
- * the agent's own. False when that cannot be told.
+ * itself or that a routine asked for, no person having written it. Before its
+ * first turn, of the one it takes next. A routine's run is the agent's own.
+ * False when that cannot be told.
  */
 export async function attemptAskedInside(
   db: Database,
@@ -749,9 +750,10 @@ export async function attemptAskedInside(
       attemptAskedInside(db, agent, sessionId, { own: first, counted: asked })
     );
   }
-  const earlier = wentOnByItself(latest, own)
-    ? await ranBefore(db, sessionId, latest.sequence)
-    : [];
+  const earlier =
+    wentOnByItself(latest, own) || askerOf(latest).kind === "routine"
+      ? await ranBefore(db, sessionId, latest.sequence)
+      : [];
   return askedInsideAgent(db, agent, [...counted, ...earlier], {
     routinesAsAgent: true,
   });

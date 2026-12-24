@@ -32,6 +32,7 @@ import {
 import { conversationTurnOf } from "../testing/memory-scenes.ts";
 import { idOf, person, teamPerson } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
+import { queuedSession } from "../testing/sessions.ts";
 
 // What the egress reads to choose whose connection a session's call uses: the
 // agent's own connection, and the channels or share the session's answers
@@ -202,6 +203,29 @@ const outsider = async () =>
 const leaveTeam = (userId: string) =>
   db.delete(memberTeamMembers).where(eq(memberTeamMembers.userId, userId));
 
+/** From here on the test is of another session of the agent, in no channel. */
+async function inNewSession() {
+  const [session] = await db
+    .select({
+      ownerId: sessions.ownerId,
+      agentReleaseId: sessions.agentReleaseId,
+      workspaceMcpStart: sessions.workspaceMcpStart,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, world.sessionId));
+  if (!session?.agentReleaseId) throw new Error("no session");
+  const { ownerId, agentReleaseId, workspaceMcpStart } = session;
+  const sessionId = await queuedSession(db, {
+    principal: { ownerId },
+    agentReleaseId,
+  });
+  await db
+    .update(sessions)
+    .set({ workspaceId: world.workspaceId, workspaceMcpStart })
+    .where(eq(sessions.id, sessionId));
+  world = { ...world, sessionId };
+}
+
 /** The session answers in no channel. */
 const leaveSlack = () =>
   db
@@ -302,7 +326,7 @@ describe("a session's channels", () => {
     }
   });
 
-  test("a direct message is none of them: its session, seen by its owner alone, is personal", async () => {
+  test("a direct message is none of them: its session, seen by its owner alone, is personal while everyone whose words its turns take in is inside the agent", async () => {
     await setChannel({
       surfaceKind: "dm",
       externalSurfaceId: null,
@@ -313,6 +337,12 @@ describe("a session's channels", () => {
       .set({ channelId: "D1" })
       .where(eq(sessionLinks.sessionId, world.sessionId));
     await share("private");
+    expect((await state()).audience).toEqual({ kind: "personal" });
+    // A team is never left empty.
+    await teamPerson(db, world.workspaceId);
+    await leaveTeam(insider);
+    expect((await state()).audience).toEqual({ kind: "wide_web" });
+    await joinFixtureTeam(db, world.workspaceId, insider);
     expect((await state()).audience).toEqual({ kind: "personal" });
   });
 
@@ -504,6 +534,41 @@ describe("a session in no channel", () => {
         expect(await seen()).toEqual({ kind: "team_web" });
         await answer(1, await outsider());
         await notAll();
+      });
+
+      test("whoever joined in on a routine's run, for every turn it goes on with, and not for its run in a new session", async () => {
+        const routine = {
+          requesterKind: "routine",
+          requesterId: randomUUID(),
+          requesterAuth: null,
+        };
+        const woken = {
+          ...agentsOwn(),
+          requesterAuth: {
+            method: "wait",
+            wait_id: randomUUID(),
+            root: {
+              requester_kind: "routine",
+              requester_id: routine.requesterId,
+              requester_auth: null,
+              via: [],
+            },
+          },
+        };
+        await turn(1, { attemptId: randomUUID(), ...routine });
+        for (const next of [agentsOwn(), woken, routine]) {
+          await turn(2, { status: "running", ...next });
+          expect(await seen()).toEqual({ kind: "team_web" });
+        }
+        await answer(1, await outsider());
+        for (const next of [agentsOwn(), woken, routine]) {
+          await turn(2, { status: "running", ...next });
+          await notAll();
+        }
+        await inNewSession();
+        await share(scope);
+        await turn(1, { status: "running", ...routine });
+        expect(await seen()).toEqual({ kind: "team_web" });
       });
 
       test("before its attempt's first turn, of the turn it takes next", async () => {
