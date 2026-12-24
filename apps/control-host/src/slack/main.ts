@@ -911,9 +911,8 @@ export function slackRoutineRuns(deps: {
       endSourceDeletedSession(db, controls, sessionId),
     freeThread: async (installationId, surfaceRef) => {
       const route = await threads.route(installationId, surfaceRef);
-      if (route === "revoked" || route.link === null) return;
+      if (route === "revoked" || !route.link || !route.sessionId) return;
       const { link, sessionId } = route;
-      if (sessionId === null) return;
       await links.closeUnlessPrivate({ id: link.id, sessionId });
     },
     logger,

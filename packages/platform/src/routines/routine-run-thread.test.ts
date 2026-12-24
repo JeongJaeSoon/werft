@@ -36,13 +36,7 @@ const SESSION = crypto.randomUUID();
 type World = {
   hidden: boolean;
   route: Awaited<ReturnType<Deps["threads"]["route"]>>;
-  session:
-    | (Pick<
-        RoutineJoinedSession,
-        "lastTurn" | "awaitsInput" | "providerTokens"
-      > &
-        Partial<RoutineJoinedSession>)
-    | null;
+  session: Partial<RoutineJoinedSession> | null;
   allowed: boolean;
   stopped: boolean;
 };
@@ -51,7 +45,7 @@ function threadOf(change: Partial<World> = {}) {
   const world: World = {
     hidden: false,
     route: { link: { id: crypto.randomUUID() } as never, sessionId: SESSION },
-    session: { lastTurn: "completed", awaitsInput: false, providerTokens: 10 },
+    session: {},
     allowed: true,
     stopped: false,
     ...change,
@@ -80,6 +74,9 @@ function threadOf(change: Partial<World> = {}) {
         asked.push(`session ${sessionId}`);
         return (
           world.session && {
+            lastTurn: "completed",
+            awaitsInput: false,
+            providerTokens: 10,
             sourceDeleted: false,
             stoppedOnDeletedSource: false,
             ...world.session,
