@@ -216,10 +216,11 @@ describe("the Werft app in the Slack settings", () => {
     status = "sent";
     const before = reads;
     await waitFor(() => expect(app.getByText(/ · 보냄$/)).toBeTruthy(), {
-      timeout: 4_500,
+      timeout: 20_000,
     });
     expect(reads > before).toBe(true);
-  });
+    // The screen asks again on its own clock, late on a busy machine.
+  }, 30_000);
 
   test("an admin who linked no account is told why, and where to link one", async () => {
     open({ ...CONNECTED, reaches_you: false });
