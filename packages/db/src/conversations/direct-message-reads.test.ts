@@ -1325,6 +1325,34 @@ describe("a topic started in Slack that no conversation turn took", () => {
       [web, []],
     ]);
   });
+
+  test("names no session where the conversation is no one person's, though the whole workspace sees it", async () => {
+    const channel = conversationIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+       VALUES ($1, $2, $3, 'channel', 'T0DM', 'D0DM')`,
+      [channel, WORKSPACE, AGENT],
+    );
+    const t = conversationTopicIdSchema.parse(randomUUID());
+    await client.query(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id,
+         conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
+       VALUES ($1, $2, $3, $4, 'channel', 'T0DM', 'D0DM', $5)`,
+      [t, WORKSPACE, AGENT, channel, THREAD],
+    );
+    const spawned = await turn(channel, t, { decision: "spawn_task" });
+    const open = await dmSession();
+    await client.query("DELETE FROM session_shares WHERE session_id = $1", [
+      open,
+    ]);
+    await client.query(
+      "INSERT INTO conversation_turn_sessions (turn_id, session_id) VALUES ($1, $2)",
+      [spawned, open],
+    );
+    expect(
+      (await readMessages(channel)).messages.map((m) => m.session_ids),
+    ).toEqual([[]]);
+  });
 });
 
 describe("the DM read service on these rows", () => {
