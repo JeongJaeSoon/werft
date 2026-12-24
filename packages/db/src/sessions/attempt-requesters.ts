@@ -4,7 +4,7 @@ import {
   type SlackUserKind,
 } from "@werft-ai/contracts";
 import type { AttemptRequesters } from "@werft-ai/platform";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { heldRequesterKind, storedRequester } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
@@ -118,17 +118,61 @@ export async function attemptRequestersOf(
   requesterSlackKind: TurnRequesterKind;
   attemptRequesters: AttemptRequesters;
 }> {
+  const counted = await countedTurns(
+    db,
+    input.sessionId,
+    (turn) => sql`${turn}.attempt_id = ${input.attemptId}`,
+  );
+  const own = counted.filter((turn) => turn.attemptId === input.attemptId);
+  const running = own.find((turn) => turn.status === "running");
+  return {
+    turnId: running === undefined ? null : String(running.sequence),
+    requesterSlackKind: running?.kind ?? null,
+    attemptRequesters:
+      own.length === 0
+        ? "none"
+        : counted.some(({ kind }) => outside(kind))
+          ? "outside"
+          : "inside",
+  };
+}
+
+/**
+ * Whether a turn, run or not yet, is asked for by someone whose attempt is
+ * lent no credential: `attemptRequestersOf`'s "outside", said of it alone.
+ */
+export async function turnAskedFromOutside(
+  db: Database,
+  turn: { id: number; sessionId: string },
+): Promise<boolean> {
+  const counted = await countedTurns(
+    db,
+    turn.sessionId,
+    (named) => sql`${named}.id = ${turn.id}`,
+  );
+  return counted.some(({ kind }) => outside(kind));
+}
+
+/**
+ * The turns of a session that `which` picks, by the name it is given for the
+ * table, and every turn each of them counts, with who asked for each.
+ */
+async function countedTurns(
+  db: Database,
+  sessionId: string,
+  which: (turn: SQL) => SQL,
+) {
   // `delivered`: the turn counts with what it was delivered with, not for its
   // own input alone. Each step goes to a lower sequence, so it ends.
   const counted = sql`${turns.sequence} IN (
     WITH RECURSIVE counted (sequence, delivered) AS (
       SELECT own.sequence, true FROM turns own
-      WHERE own.session_id = ${input.sessionId}
-        AND own.attempt_id = ${input.attemptId}
+      WHERE own.session_id = ${sessionId}
+        AND ${which(sql`own`)}
       UNION
       SELECT before.sequence, before.delivered
       FROM counted
-      JOIN turns t ON t.session_id = ${input.sessionId}
+      JOIN turns t ON t.session_id = ${sessionId}
         AND t.sequence = counted.sequence
       CROSS JOIN LATERAL (
         SELECT t.prepended_turn AS sequence, false AS delivered
@@ -173,10 +217,8 @@ export async function attemptRequestersOf(
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
     .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
     .leftJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(and(eq(turns.sessionId, input.sessionId), counted))
+    .where(and(eq(turns.sessionId, sessionId), counted))
     .orderBy(asc(turns.sequence));
-  const own = rows.filter((turn) => turn.attemptId === input.attemptId);
-  const running = own.find((turn) => turn.status === "running");
   // One person usually asked for most of the turns: each is read once.
   const kinds = new Map<string, Promise<TurnRequesterKind>>();
   const kindOf = (turn: (typeof rows)[number]) => {
@@ -190,11 +232,7 @@ export async function attemptRequestersOf(
     kinds.set(key, kind);
     return kind;
   };
-  const all = await Promise.all(rows.map(kindOf));
-  return {
-    turnId: running === undefined ? null : String(running.sequence),
-    requesterSlackKind: running === undefined ? null : await kindOf(running),
-    attemptRequesters:
-      own.length === 0 ? "none" : all.some(outside) ? "outside" : "inside",
-  };
+  return Promise.all(
+    rows.map(async (turn) => ({ ...turn, kind: await kindOf(turn) })),
+  );
 }

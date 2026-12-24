@@ -1093,6 +1093,12 @@ describe("presentTurnEvent", () => {
         },
       ],
     });
+    expect(stopped("worker_change")?.summary).toEqual([
+      {
+        key: "session.event.backgroundTasksStopped.workerChange",
+        params: { commands: "npm, tsc" },
+      },
+    ]);
     // A reason it does not know is read as the idle grace's stop.
     expect(stopped("something_new")?.summary).toEqual([
       {

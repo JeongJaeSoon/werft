@@ -35,7 +35,7 @@ export type GitHubMcpSessionState = {
    */
   actor: ReceiptActor | null;
   /**
-   * The running turn is a look-around routine's run, which only reads: a
+   * The attempt ran a turn of a look-around routine, which only reads: a
    * tool that writes to GitHub, at once or by a push, is refused.
    */
   readsOnly: boolean;

@@ -8,8 +8,8 @@ import { causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { surfaceBindings, turns } from "../schema.ts";
-import { slackPeopleKinds } from "../surface/schema-slack-people.ts";
 import { slackSessionPlaceParticipation } from "../surface/session-slack-place.ts";
+import { linkedPerson, type ToldOfPerson } from "../testing/linked-person.ts";
 import { linkSlackAccount } from "../testing/linked-slack.ts";
 import { idOf, person as member } from "../testing/people.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
@@ -317,56 +317,7 @@ describe("a turn asked for on the console or with a personal key", () => {
 });
 
 describe("a turn asked off Slack", () => {
-  type Told = "guest" | "external" | "member" | "unconfirmed" | "unlinked";
-  /** A person of the workspace, by what Slack said of the account they linked. */
-  async function linked(told: Told): Promise<string> {
-    const id = randomUUID();
-    await db.insert(schema.users).values({
-      id,
-      email: `${id}@example.invalid`,
-      displayName: told,
-    });
-    if (told === "unlinked") return id;
-    const [app] = await db
-      .update(schema.slackInstallations)
-      .set({ status: "verified", verifiedAt: new Date() })
-      .where(eq(schema.slackInstallations.id, world.installationId))
-      .returning({ teamId: schema.slackInstallations.teamId });
-    if (app === undefined) throw new Error("no install");
-    await db
-      .insert(schema.agentIdentities)
-      .values({
-        id: randomUUID(),
-        workspaceId: world.workspaceId,
-        agentId: world.agentId,
-        provider: "slack_bot",
-        installationId: world.installationId,
-        externalPrincipalId: "U0BOT",
-        credentialRef: `slack_app:${world.installationId}/slack_bot_token`,
-        status: "active",
-      })
-      .onConflictDoNothing();
-    const account = `U${id.slice(0, 8).toUpperCase()}`;
-    await db.insert(schema.linkedAccounts).values({
-      id: randomUUID(),
-      workspaceId: world.workspaceId,
-      userId: id,
-      provider: "slack",
-      externalTenant: app.teamId,
-      externalUserId: account,
-      verifiedVia: "slack_oidc",
-      verifiedAt: new Date(),
-    });
-    if (told !== "unconfirmed") {
-      await db.insert(slackPeopleKinds).values({
-        installationId: world.installationId,
-        slackUserId: account,
-        kind: told,
-        seenAt: new Date(Date.now() + 1_000),
-      });
-    }
-    return id;
-  }
+  const linked = (told: ToldOfPerson) => linkedPerson(db, world, told);
   /** The two ways, and a personal key's turn from before it named its person. */
   async function ways(userId: string) {
     const keyId = randomUUID();
