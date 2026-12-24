@@ -469,7 +469,7 @@ node "$B" "$RUN" open /operations/limits
 node "$B" "$RUN" shot budgets-member-sent-to-cost
 ```
 
-기대: 제목 “사용량”, 탭은 비용·지금 도는 것·도구 활동·에이전트 예산(`/operations/usage`, `/operations`, `/operations/tools`, `/operations/limits`). 비용 탭은 기간(24시간·7일·30일·90일), “기간 합계”, 추이 셋, 나눠 보기, “비용이 큰 세션”, “누가 시작했나”를 보인다. owner에게는 집계 범위 “내 사용량”·“설치 전체”가 있고 처음은 “설치 전체”다. “설치 전체”에는 “살펴볼 것”과 자리 시간 표 둘이, “내 사용량”에는 “세션 하나의 최대치”가 더 있다. member에게는 집계 범위 선택이 없고 범위는 “내 사용량”이다. 그 기간에 시작한 세션이 하나도 없으면 추이와 표 대신 “이 기간에 시작한 세션이 없습니다.”가 보인다. 지금 도는 것 탭은 owner에게 “실행 자리” 그래프, “줄”, “지금 자리를 쓰는 세션”, “보관 용량”, “에이전트별 지금”을, member에게는 맨 위의 자기 세션 수만 보인다. 에이전트 예산 탭은 owner에게만 있고, member가 주소로 열면 비용 탭으로 간다. API 수치와 같은 범위·기간으로 비교한다. 소스: `apps/web/src/routes/operations.tsx`, `operations-now.tsx`, `agent-budgets.tsx`, `packages/react/src/components/operations/`.
+기대: 제목 “사용량”, 탭은 비용·지금 도는 것·도구 활동·에이전트 예산(`/operations/usage`, `/operations`, `/operations/tools`, `/operations/limits`). 비용 탭은 기간(24시간·7일·30일·90일), “기간 합계”, 추이 셋, 나눠 보기, “비용이 큰 세션”, “누가 시작했나”를 보인다. 나눠 보기 표는 한 줄에 하나이고, 비용 값에 초점을 두거나 누르면 세션과 대화로 나눈 값이 뜬다. owner에게는 집계 범위 “내 사용량”·“설치 전체”가 있고 처음은 “설치 전체”다. “설치 전체”에는 “살펴볼 것”과 자리 시간 표 둘이, “내 사용량”에는 “세션 하나의 최대치”가 더 있다. member에게는 집계 범위 선택이 없고 범위는 “내 사용량”이다. 그 기간에 시작한 세션이 하나도 없으면 추이와 표 대신 “이 기간에 시작한 세션이 없습니다.”가 보인다. 지금 도는 것 탭은 owner에게 “실행 자리” 그래프, “줄”, “지금 자리를 쓰는 세션”, “보관 용량”, “에이전트별 지금”을, member에게는 맨 위의 자기 세션 수만 보인다. 에이전트 예산 탭은 owner에게만 있고, member가 주소로 열면 비용 탭으로 간다. API 수치와 같은 범위·기간으로 비교한다. 소스: `apps/web/src/routes/operations.tsx`, `operations-now.tsx`, `agent-budgets.tsx`, `packages/react/src/components/operations/`.
 
 ## P-WEB-SETTINGS — 연동·key·언어·워크스페이스
 

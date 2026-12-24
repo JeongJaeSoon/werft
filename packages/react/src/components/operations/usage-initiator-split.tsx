@@ -28,6 +28,9 @@ const KINDS = [
   ["other", "other_usd"],
 ] as const;
 
+/** Bars under one another, without a rule between them. */
+const THIN = "min-h-7 border-b-0 py-0.5";
+
 /**
  * The period's spend by who started it, sessions and conversation calls
  * alike: a person or the agent itself, the two adding up to the period's
@@ -101,7 +104,7 @@ export function UsageInitiatorSplit({
     nested = false,
     whole = total,
   ) => (
-    <GridTableRow key={key}>
+    <GridTableRow key={key} className={THIN}>
       <GridTableCell className={cn(nested && "ps-4 text-subtle-foreground")}>
         {typeof label === "string" ? (
           <span className="truncate" title={label}>
@@ -142,7 +145,7 @@ export function UsageInitiatorSplit({
   );
   // Fixed figure columns, so the bars of the two tables start and end alike.
   const table = {
-    columns: "minmax(0,1fr) minmax(48px,96px) 5.5rem 2.5rem",
+    columns: "minmax(0,15rem) minmax(48px,1fr) 5.5rem 2.5rem",
     narrowAt: 480,
     narrowColumns: "minmax(0,1fr) 5.5rem 2.5rem",
     align: ["start", "start", "end", "end"],
@@ -168,7 +171,7 @@ export function UsageInitiatorSplit({
           // a part that holds sessions too, a line says so.
           ...(key === "person" && !threeParts && shares.length > 0
             ? [
-                <GridTableRow key="people">
+                <GridTableRow key="people" className={THIN}>
                   <GridTableCell className="col-span-full ps-4">
                     <Text
                       as="span"
