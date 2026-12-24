@@ -121,7 +121,7 @@ Under the `local-docker` backend, worker `/tmp` and `HOME` tmpfs mounts are `noe
 
 To enable GitHub Packages (private npm and RubyGems), set these two. The API opens `npm.pkg.github.com` and `rubygems.pkg.github.com` through the packages route's grant, so there is no list to hand the proxy.
 
-1. Add `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443`, one per line, to Package download hosts in **Settings > System > Session rules** (the old env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` is read no more). GitHub returns 302 redirects to these hosts for tarballs and `.gem` files, and the proxy follows them without forwarding tokens.
+1. Add `pkg-npm.githubusercontent.com:443` and `rubygemsregistryv2prod.blob.core.windows.net:443`, one per line, to "Extra addresses for package files" in **Settings > System > Session rules** (the old env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` is read no more). GitHub returns 302 redirects to these hosts for tarballs and `.gem` files, and the proxy follows them without forwarding tokens.
 2. For GitHub Enterprise Server, configure `GITHUB_PACKAGES_*_URL` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
 
 <a id="확인" />

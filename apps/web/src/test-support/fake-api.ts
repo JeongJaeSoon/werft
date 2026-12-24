@@ -529,12 +529,7 @@ export function openActions(view: MemberView): MemberActions {
  * `last_active_at` administers nothing and has never signed in.
  */
 export function memberPage(page: {
-  items: readonly (
-    | MemberView
-    | (MemberView &
-        Pick<MemberRow, "actions"> &
-        Partial<Pick<MemberRow, "administered_agents" | "last_active_at">>)
-  )[];
+  items: readonly (MemberView & Partial<MemberRow>)[];
   next_cursor: string | null;
   assignable_roles?: readonly WorkspaceRole[];
 }) {

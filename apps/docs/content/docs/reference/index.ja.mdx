@@ -3,9 +3,9 @@ title: "HTTP API 概要"
 description: /v1 HTTP API のベース URL、認証ヘッダー、共通エラー形式、冪等性・ページネーション、OpenAPI/Scalar リンクをまとめます。
 ---
 
-このページでは、SDK・HTTP API 開発者向けに Werft `/v1` API のベース URL、認証ヘッダー、共通エラー形式・冪等性・ページネーション、OpenAPI/Scalar リファレンスへの導線をまとめます。
+このページでは、HTTP API 開発者向けに Werft `/v1` API のベース URL、認証ヘッダー、共通エラー形式・冪等性・ページネーション、OpenAPI/Scalar リファレンスへの導線をまとめます。
 
-## 共通ルール
+## 共通ルール [#common-rules]
 
 - **ベース URL**: すべてのエンドポイントは `/v1` 配下にあります（ローカル開発サーバー既定: `http://127.0.0.1:3000/v1`。配備サーバーの認証不要 `GET /docs` で Scalar ドキュメントを公開）。
 - **認証**:
@@ -24,4 +24,3 @@ description: /v1 HTTP API のベース URL、認証ヘッダー、共通エラ�
 - [HTTP API オペレーション別リファレンス](/reference/http-api/auth/getApiRoot): `docs/openapi.json` から生成したエンドポイント別スキーマ
 - <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>: 同じ OpenAPI 仕様を 1 ページで閲覧・試用
 - [HTTP API ガイド](/reference/api-guide): 認証からクローズ・push・出力取得まで実行可能な `curl` ガイド
-- [HTTP API・SDK サンプル集](/reference/examples): ユースケース別 `@werft-ai/sdk` CLI サンプルと API 対応表

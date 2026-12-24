@@ -347,8 +347,6 @@ integration("catalog repositories on PostgreSQL", () => {
       "app3",
       "seeded",
     ]);
-    // No agent has an active release here.
-    expect((await store.agentCounts()).size).toBe(0);
   });
 
   test("names a row the catalog removed, and leaves out an id no row held", async () => {
@@ -444,7 +442,7 @@ integration("catalog repositories on PostgreSQL", () => {
     expect(ids(await store.listActive())).toEqual(["choose-console"]);
   });
 
-  test("counts agents by the repositories their active release names, reviewers apart", async () => {
+  test("names agents by the repositories their active release names, reviewers apart", async () => {
     const store = createPostgresCatalogRepositoryStore(db);
     const workspaceId = randomUUID();
     await db.insert(workspaces).values({
@@ -452,14 +450,18 @@ integration("catalog repositories on PostgreSQL", () => {
       slug: `ws-${workspaceId.slice(0, 8)}`,
       name: "Acme",
     });
-    const agent = async (pins: unknown, repositoryId: string | null) => {
+    const agent = async (
+      name: string,
+      pins: unknown,
+      repositoryId: string | null,
+    ) => {
       const agentId = randomUUID();
       await fixtureAgent(db, {
         id: agentId,
         workspaceId,
         managingTeamId: await fixtureTeam(db, workspaceId),
         slug: `a-${agentId.slice(0, 8)}`,
-        name: "Agent",
+        name,
       });
       const versionId = randomUUID();
       await db.insert(agentVersions).values({
@@ -486,19 +488,31 @@ integration("catalog repositories on PostgreSQL", () => {
         .update(agents)
         .set({ activeReleaseId: releaseId, activationRevision: 0 })
         .where(eq(agents.id, agentId));
+      return { id: agentId, name };
     };
-    await agent({ github: { repositories: ["count-a", "count-b"] } }, null);
-    await agent(
-      {
-        github: { repositories: ["count-a"], features: { review: true } },
-      },
-      "count-a",
+    const both = await agent(
+      "Both",
+      { github: { repositories: ["use-a", "use-b"] } },
+      null,
     );
-    await agent({ github: { features: { review: false } } }, "count-c");
+    const reviewer = await agent(
+      "Reviewer",
+      { github: { repositories: ["use-a"], features: { review: true } } },
+      "use-a",
+    );
+    const own = await agent(
+      "Own",
+      { github: { features: { review: false } } },
+      "use-c",
+    );
 
-    const counts = await store.agentCounts();
-    expect(counts.get("count-a")).toEqual({ author: 2, reviewer: 1 });
-    expect(counts.get("count-b")).toEqual({ author: 1, reviewer: 0 });
-    expect(counts.get("count-c")).toEqual({ author: 1, reviewer: 0 });
+    const { userId } = await person(workspaceId, "admin");
+    const using = await store.agentsUsing(workspaceId, userId);
+    expect(using.get("use-a")).toEqual({
+      author: [both, reviewer],
+      reviewer: [reviewer],
+    });
+    expect(using.get("use-b")).toEqual({ author: [both], reviewer: [] });
+    expect(using.get("use-c")).toEqual({ author: [own], reviewer: [] });
   });
 });

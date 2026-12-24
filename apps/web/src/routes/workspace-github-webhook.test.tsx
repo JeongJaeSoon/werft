@@ -19,7 +19,7 @@ const APPS = `/v1/workspaces/${WORKSPACE_ID}/github-apps`;
 const REPOSITORIES = `/v1/workspaces/${WORKSPACE_ID}/github-repositories`;
 const BASE = "https://hooks.example.test/in";
 const URL = `${BASE}/v1/github/webhook`;
-const TITLE = "웹훅 입구 주소";
+const TITLE = "GitHub 알림을 받는 주소";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
 
 const APP_LIST = [
@@ -29,7 +29,7 @@ const APP_LIST = [
 
 const settings = (
   saved: string | null,
-  apps = APP_LIST,
+  apps: GitHubWebhookSettings["apps"] = APP_LIST,
 ): GitHubWebhookSettings => ({
   webhook_public_url: saved,
   webhook_url: saved === null ? null : `${saved}/v1/github/webhook`,
@@ -64,10 +64,10 @@ const section = async () =>
   ) as HTMLElement;
 const field = (area: HTMLElement) =>
   within(area).getByRole("textbox", {
-    name: "입구의 https 주소",
+    name: "https 주소",
   }) as HTMLInputElement;
 
-describe("연동 › GitHub의 웹훅 입구 주소", () => {
+describe("연동 › GitHub 알림을 받는 주소", () => {
   test("저장 전에 바꿀 App과 다른 워크스페이스의 App도 바뀐다는 것을 보인다", async () => {
     renderAt(PATH, routes());
     const user = await setupUser();
@@ -135,7 +135,7 @@ describe("연동 › GitHub의 웹훅 입구 주소", () => {
     );
     expect(failure.textContent).not.toContain("werft-agent");
     await screen.findByText(
-      "웹훅 입구 주소를 저장하고 GitHub App 1개의 webhook URL을 바꿨습니다.",
+      "GitHub 알림을 받는 주소를 저장하고 GitHub App 1개의 webhook URL을 바꿨습니다.",
     );
     await user.click(
       within(failure).getByRole("button", { name: "다시 시도" }),
@@ -152,6 +152,72 @@ describe("연동 › GitHub의 웹훅 입구 주소", () => {
     );
     expect(field(area).value).toBe(BASE);
     expect(document.activeElement === field(area)).toBe(true);
+  });
+
+  test("the webhook shows its delivery state", async () => {
+    const at = new Date(Date.now() - 12 * 60_000).toISOString();
+    const last = {
+      received_at: at,
+      event: "push",
+      repository: "acme/skills",
+      failure: null,
+    };
+    renderAt(
+      PATH,
+      routes({
+        [`GET ${API}`]: () =>
+          json(
+            200,
+            settings(BASE, [
+              {
+                app_id: 1,
+                name: "app-ok",
+                other_workspaces: 0,
+                deliveries: {
+                  state: "ok",
+                  last,
+                  failed_24h: 0,
+                  mismatched: null,
+                },
+              },
+              {
+                app_id: 2,
+                name: "app-failed",
+                other_workspaces: 0,
+                deliveries: {
+                  state: "failing",
+                  last: { ...last, failure: "processing_failed" },
+                  failed_24h: 3,
+                  mismatched: null,
+                },
+              },
+              {
+                app_id: 3,
+                name: "app-mismatched",
+                other_workspaces: 0,
+                deliveries: {
+                  state: "failing",
+                  last: null,
+                  failed_24h: 0,
+                  mismatched: { last_at: at, count_24h: 50, at_least: true },
+                },
+              },
+              // An App only another workspace connects, or an older server.
+              { app_id: 4, name: "app-elsewhere", other_workspaces: 1 },
+            ]),
+          ),
+      }),
+    );
+    const area = await section();
+    const rows = (await within(area).findAllByRole("listitem")).map((row) =>
+      // The whole date a relative time carries for screen readers.
+      row.textContent?.replaceAll(/\d{4}년 [^·]*?GMT\+\d+/g, ""),
+    );
+    expect(rows).toEqual([
+      "app-ok정상마지막 알림 12분 전 · push · acme/skills",
+      "app-failed실패마지막 알림 12분 전 · push · acme/skills이 서버에서 처리하지 못했습니다. GitHub의 App 설정에서 다시 보낼 수 있습니다.최근 24시간에 3번 실패했습니다.",
+      "app-mismatched실패최근 7일 동안 GitHub가 보낸 알림이 없습니다.서명이 맞지 않는 요청이 최근 24시간에 50번 이상 왔습니다. 평소보다 많습니다. GitHub App의 webhook secret이 여기에 저장된 값과 다르거나, GitHub가 아닌 곳에서 보낸 요청일 수 있습니다.서명이 맞지 않은 마지막 요청 12분 전",
+    ]);
   });
 
   test("http, query, 계정 정보는 보내기 전에 막는다", async () => {
@@ -219,7 +285,7 @@ describe("연동 › GitHub의 웹훅 입구 주소", () => {
     expect(api.calls.filter((call) => call.method === "PUT")).toHaveLength(0);
     await user.click(within(area).getByRole("button", { name: "비우기" }));
     await screen.findByText(
-      "웹훅 입구 주소를 비웠습니다. GitHub App에 걸린 webhook URL은 바꾸지 않았습니다.",
+      "GitHub 알림을 받는 주소를 비웠습니다. GitHub App에 걸린 webhook URL은 바꾸지 않았습니다.",
     );
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       webhook_public_url: null,

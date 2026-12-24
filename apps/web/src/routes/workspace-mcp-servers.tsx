@@ -1,11 +1,11 @@
 import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   DiscoverWorkspaceMcpServerResponse,
-  PutWorkspaceMcpToolsRequest,
   WorkspaceMcpLeftOutReason,
   WorkspaceMcpServer,
+  WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -15,24 +15,24 @@ import {
   Badge,
   Button,
   Checkbox,
-  Code,
-  ConfirmDialog,
   EmptyState,
   Field,
   FieldDescription,
   FieldLabel,
-  formatTimestamp,
   Input,
-  KeyValueList,
   NativeSelect,
   NativeSelectOption,
-  RowAction,
-  RowLines,
-  RowList,
-  RowListItem,
   Section,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
+  Link as TextLink,
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
@@ -43,21 +43,22 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { useScreenWrite } from "../components/screen-write.ts";
+import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
+import { AgentNames } from "../components/using-agents.tsx";
 import {
   isMessageKey,
   type MessageKey,
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { useLeave } from "../services.tsx";
-import { markMcpSignIn } from "./mcp-sign-in-mark.ts";
 import { FormDialog } from "./settings-entries.tsx";
-import { WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
     /** The server the OAuth callback page just connected, announced once. */
     readonly workspaceMcpConnected?: string;
+    /** The server its own page just deleted, announced once. */
+    readonly workspaceMcpDeleted?: string;
   }
 }
 
@@ -99,17 +100,22 @@ export const MCP_LEFT_OUT_MESSAGE = {
   session_full: "workspaceMcp.leftOut.session_full",
 } as const satisfies Record<WorkspaceMcpLeftOutReason, MessageKey>;
 
-type Dialogs =
-  | {
-      readonly kind:
-        | "disconnect"
-        | "delete"
-        | "token"
-        | "client"
-        | "accepted"
-        | "layers";
-    }
-  | { readonly kind: "none" };
+/** A kind this version does not know, from a later API, says so. */
+export function authName(t: Translate, kind: string): string {
+  return kind === "oauth" || kind === "bearer" || kind === "none"
+    ? t(`workspaceMcp.auth.${kind}`)
+    : t("workspaceMcp.auth.unsupported");
+}
+
+/** The levels in one order, whatever order the API keeps them in. */
+export function layersText(
+  t: Translate,
+  layers: readonly (keyof typeof LAYER_NAMES)[],
+): string {
+  return CONNECTION_LAYERS.filter((layer) => layers.includes(layer))
+    .map((layer) => t(LAYER_NAMES[layer]))
+    .join(" · ");
+}
 
 export function WorkspaceMcpServers() {
   const { t } = useI18n();
@@ -125,22 +131,34 @@ export function WorkspaceMcpServers() {
   const connected = useLocation({
     select: (location) => location.state.workspaceMcpConnected,
   });
+  const deleted = useLocation({
+    select: (location) => location.state.workspaceMcpDeleted,
+  });
   useEffect(() => {
     if (connected !== undefined)
       setOutcome({
         kind: "notice",
         text: t("workspaceMcp.connected", { name: connected }),
       });
-  }, [connected, t]);
+    else if (deleted !== undefined)
+      setOutcome({
+        kind: "notice",
+        text: t("workspaceMcp.deleted", { name: deleted }),
+      });
+  }, [connected, deleted, t]);
   // The entry stops saying it at the next thing the person does here, so a
   // reload or Back after that does not bring it over newer news.
   const report = (next: Outcome | null) => {
     setOutcome(next);
-    if (next === null && connected !== undefined)
+    if (next === null && (connected ?? deleted) !== undefined)
       void navigate({
         to: ".",
         replace: true,
-        state: ({ workspaceMcpConnected: _, ...rest }) => rest,
+        state: ({
+          workspaceMcpConnected: _,
+          workspaceMcpDeleted: __,
+          ...rest
+        }) => rest,
       });
   };
 
@@ -180,20 +198,7 @@ export function WorkspaceMcpServers() {
         ) : servers.data.items.length === 0 ? (
           <EmptyState framed title={t("workspaceMcp.empty")} />
         ) : (
-          <RowList
-            // The settings layout zeroes the row inset; a framed list needs it.
-            className="[--werft-row-padding-x:var(--werft-space-4)]"
-            aria-label={t("workspaceMcp.title")}
-          >
-            {servers.data.items.map((server) => (
-              <ServerRow
-                key={server.id}
-                server={server}
-                manages={manages}
-                onOutcome={report}
-              />
-            ))}
-          </RowList>
+          <ServersTable servers={servers.data.items} />
         )}
       </div>
       <RegisterServer
@@ -228,563 +233,120 @@ export function useServerWrite<V, R>(
   );
 }
 
-function ServerRow({
-  server,
-  manages,
-  onOutcome,
+/** A server as the list answers it: with the agents it is on for. */
+export type ListedMcpServer = WorkspaceMcpServerList["items"][number];
+
+function ServersTable({
+  servers,
 }: {
-  readonly server: WorkspaceMcpServer;
-  readonly manages: boolean;
-  readonly onOutcome: (outcome: Outcome | null) => void;
+  readonly servers: readonly ListedMcpServer[];
 }) {
-  const { t, locale } = useI18n();
-  const [dialog, setDialog] = useState<Dialogs>({ kind: "none" });
-  const [opener, setOpener] = useState<HTMLElement | null>(null);
-  const close = () => setDialog({ kind: "none" });
-  const refused = (text: string) => onOutcome({ kind: "error", text });
-  const name = server.name;
-  const { connection } = server;
-  const supported =
-    server.auth_kind === "oauth" ||
-    server.auth_kind === "bearer" ||
-    server.auth_kind === "none";
-  const oauth = server.auth_kind === "oauth";
-  const noCredential = server.auth_kind === "none";
-  // An API from before the field: the server takes its own kind alone.
-  const accepted = server.accepted_auth_kinds ?? [server.auth_kind];
-  const takesOauth = accepted.includes("oauth");
-  const takesBearer = accepted.includes("bearer");
-  const manualClient = server.oauth?.client_registration === "manual";
-  // An API from before the field sends none, and takes the workspace's.
-  const layers = server.connection_layers;
-  const workspaceOn = layers?.includes("workspace") ?? true;
-  const needsClient =
-    takesOauth &&
-    server.oauth?.dcr_supported === false &&
-    !server.oauth.client_id;
-
-  const { client } = useWerft();
-  const role = useRole();
-  const [held, leaveFor] = useLeave();
-  const start = useMutation<void, ApiError>({
-    mutationFn: () =>
-      leaveFor(async () => {
-        const { authorization_url } = await unwrap(
-          client.POST("/v1/workspace/mcp-servers/{id}/oauth/start", {
-            params: { path: { id: server.id } },
-          }),
-        );
-        markMcpSignIn(server.id, null);
-        return authorization_url;
-      }),
-    onError: (error) => refused(workspaceMcpRefusal(t, error, role)),
-  });
-  const refresh = useServerWrite(
-    (client) =>
-      unwrap(
-        client.POST("/v1/workspace/mcp-servers/{id}/tools/refresh", {
-          params: { path: { id: server.id } },
-        }),
-      ),
-    {
-      onDone: (answer) =>
-        onOutcome({
-          kind: "notice",
-          text: t("workspaceMcp.refreshed", {
-            name,
-            count: String(answer.tools.length),
-          }),
-        }),
-      onRefused: refused,
-    },
-  );
-  const disconnect = useServerWrite(
-    (client) =>
-      unwrap(
-        client.POST("/v1/workspace/mcp-servers/{id}/disconnect", {
-          params: { path: { id: server.id } },
-        }),
-      ),
-    {
-      onDone: (answer) => {
-        close();
-        onOutcome({
-          kind: "notice",
-          text: t(
-            answer.revoked === false
-              ? "workspaceMcp.disconnectedNotRevoked"
-              : "workspaceMcp.disconnected",
-            { name },
-          ),
-        });
-      },
-      onRefused: (text) => {
-        close();
-        refused(text);
-      },
-    },
-  );
-  const remove = useServerWrite(
-    (client) =>
-      unwrap(
-        client.DELETE("/v1/workspace/mcp-servers/{id}", {
-          params: { path: { id: server.id } },
-        }),
-      ),
-    {
-      onDone: () => {
-        close();
-        onOutcome({
-          kind: "notice",
-          text: t("workspaceMcp.deleted", { name }),
-        });
-      },
-      onRefused: (text) => {
-        close();
-        refused(text);
-      },
-    },
-  );
-  const rules = useServerWrite(
-    (client, body: PutWorkspaceMcpToolsRequest) =>
-      unwrap(
-        client.PUT("/v1/workspace/mcp-servers/{id}/tools", {
-          params: { path: { id: server.id } },
-          body,
-        }),
-      ),
-    {
-      onDone: (answer) =>
-        onOutcome({
-          kind: "notice",
-          text: t(
-            answer.receipt_id === null
-              ? "workspaceMcp.toolRules.unchanged"
-              : "workspaceMcp.toolRules.saved",
-            { name },
-          ),
-        }),
-      onRefused: refused,
-    },
-  );
-  // `held`: another start is on its way out; a second would replace its flow.
-  const busy =
-    held ||
-    start.isPending ||
-    refresh.isPending ||
-    rules.isPending ||
-    disconnect.isPending ||
-    remove.isPending;
-
-  const person =
-    connection.connected_by?.display_name ?? t("workspaceMcp.actingAs.unknown");
-  const reauth =
-    connection.state === "needs_reauth" && connection.reauth_reason !== null
-      ? connection.reauth_reason === "invalid_client" && manualClient
-        ? t("workspaceMcp.reauth.invalid_client_manual")
-        : t(`workspaceMcp.reauth.${connection.reauth_reason}`)
-      : null;
-
+  const { t } = useI18n();
   return (
-    <RowListItem className="items-start">
-      <div className="flex min-w-[min(100%,20rem)] flex-1 flex-col gap-3">
-        <RowLines>
-          <div className="flex flex-wrap items-center gap-2">
-            <Text as="span" weight="medium" className="wrap-anywhere">
-              <Code size="inherit">{name}</Code>
-            </Text>
-            <Badge variant={MCP_STATE_BADGE[connection.state]}>
-              {t(`workspaceMcp.state.${connection.state}`)}
-            </Badge>
-            <Badge>
-              {server.auth_kind === "oauth"
-                ? t("workspaceMcp.auth.oauth")
-                : server.auth_kind === "bearer"
-                  ? t("workspaceMcp.auth.bearer")
-                  : server.auth_kind === "none"
-                    ? t("workspaceMcp.auth.none")
-                    : t("workspaceMcp.auth.unsupported")}
-            </Badge>
-          </div>
-          <Text as="span" variant="meta" className="wrap-anywhere">
-            <Code>{server.url}</Code>
-          </Text>
-          <Text as="span" variant="meta" className="wrap-anywhere">
-            {t("workspaceMcp.tools", { count: String(server.tools.length) })}
-            {server.tools_skipped > 0
-              ? ` · ${t("workspaceMcp.toolsSkipped", {
-                  count: String(server.tools_skipped),
-                })}`
-              : ""}
-            {server.tools_read_at
-              ? ` · ${t("workspaceMcp.toolsReadAt", {
-                  at: formatTimestamp(server.tools_read_at, locale),
-                })}`
-              : ""}
-            {" · "}
-            {t("workspaceMcp.namespace", { namespace: "" })}
-            <Code>{`mcp__${name}__*`}</Code>
-          </Text>
-        </RowLines>
-        {server.session_left_out ? (
-          <Alert variant="amber">
-            <AlertDescription>
-              {t(MCP_LEFT_OUT_MESSAGE[server.session_left_out])}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {reauth ? (
-          <Alert variant="amber">
-            <AlertDescription>{reauth}</AlertDescription>
-          </Alert>
-        ) : null}
-        {workspaceOn ? null : (
-          <Text variant="sub">{t("workspaceMcp.error.layer_off")}</Text>
-        )}
-        {needsClient ? (
-          <Alert variant="blue">
-            <AlertDescription>
-              {t("workspaceMcp.register.foundManual")}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {supported ? null : (
-          <Alert variant="amber">
-            <AlertDescription>
-              {t("workspaceMcp.auth.unsupportedNotice", {
-                kind: server.auth_kind,
-              })}
-            </AlertDescription>
-          </Alert>
-        )}
-        {supported &&
-        workspaceOn &&
-        oauth &&
-        manages &&
-        connection.state === "none" ? (
-          <Alert variant="blue" className="max-w-3xl">
-            <AlertDescription>
-              {t("workspaceMcp.identityNotice")}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {supported && connection.state !== "none" ? (
-          <Alert
-            role="region"
-            aria-label={t(
-              noCredential
-                ? "workspaceMcp.actingAs.noneTitle"
-                : "workspaceMcp.actingAs.title",
-            )}
-            className="max-w-3xl"
-          >
-            <AlertTitle>
-              {t(
-                noCredential
-                  ? "workspaceMcp.actingAs.noneTitle"
-                  : "workspaceMcp.actingAs.title",
-              )}
-            </AlertTitle>
-            <AlertDescription>
-              <div className="flex flex-col gap-2">
-                <Text as="span" variant="sub">
-                  {t(
-                    oauth
-                      ? "workspaceMcp.actingAs.oauth"
-                      : noCredential
-                        ? "workspaceMcp.actingAs.none"
-                        : "workspaceMcp.actingAs.bearer",
-                    { name: person },
-                  )}
-                </Text>
-                <KeyValueList
-                  variant="grid"
-                  stack="sm"
-                  items={[
-                    ...(noCredential
-                      ? []
-                      : [
-                          {
-                            label: t("workspaceMcp.connectedBy"),
-                            value: person,
-                          },
-                        ]),
-                    ...(connection.connected_at
-                      ? [
-                          {
-                            label: t("workspaceMcp.connectedAt"),
-                            value: formatTimestamp(
-                              connection.connected_at,
-                              locale,
-                            ),
-                          },
-                        ]
-                      : []),
-                    ...(noCredential
-                      ? []
-                      : [
-                          oauth
-                            ? {
-                                label: t("workspaceMcp.grantedScope"),
-                                value: connection.granted_scope ? (
-                                  <Code className="wrap-anywhere">
-                                    {connection.granted_scope}
-                                  </Code>
-                                ) : (
-                                  t("workspaceMcp.grantedScopeNone")
-                                ),
-                              }
-                            : {
-                                label: t("workspaceMcp.lastFour"),
-                                value: (
-                                  <Code>{server.bearer?.last4 ?? "—"}</Code>
-                                ),
-                              },
-                        ]),
-                  ]}
-                />
-              </div>
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {supported ? (
-          <WorkspaceMcpTools
-            server={server}
-            manages={manages}
-            busy={busy}
-            onSave={(body, saved) => {
-              onOutcome(null);
-              rules.mutate(body, { onSuccess: saved });
-            }}
-          />
-        ) : null}
-      </div>
-      {manages ? (
-        <div className="flex flex-wrap gap-1">
-          {supported ? (
-            <>
-              {!workspaceOn ? null : oauth ? (
-                <RowAction
-                  disabled={busy || needsClient}
-                  aria-label={t(
-                    connection.state === "none"
-                      ? "workspaceMcp.connectFor"
-                      : "workspaceMcp.reconnectFor",
-                    { name },
-                  )}
-                  onClick={() => {
-                    onOutcome(null);
-                    start.mutate(undefined);
-                  }}
-                >
-                  {start.isPending
-                    ? t("workspaceMcp.connecting")
-                    : t(
-                        connection.state === "none"
-                          ? "workspaceMcp.connect"
-                          : "workspaceMcp.reconnect",
-                      )}
-                </RowAction>
-              ) : noCredential ? null : (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.replaceTokenFor", { name })}
-                  onClick={(event) => {
-                    setOpener(event.currentTarget);
-                    setDialog({ kind: "token" });
-                  }}
-                >
-                  {t("workspaceMcp.replaceToken")}
-                </RowAction>
-              )}
-              {workspaceOn && oauth && takesBearer ? (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.useTokenFor", { name })}
-                  onClick={(event) => {
-                    setOpener(event.currentTarget);
-                    setDialog({ kind: "token" });
-                  }}
-                >
-                  {t("workspaceMcp.useToken")}
-                </RowAction>
-              ) : null}
-              {workspaceOn && !oauth && takesOauth ? (
-                <RowAction
-                  disabled={busy || needsClient}
-                  aria-label={t("workspaceMcp.useOauthFor", { name })}
-                  onClick={() => {
-                    onOutcome(null);
-                    start.mutate(undefined);
-                  }}
-                >
-                  {start.isPending
-                    ? t("workspaceMcp.connecting")
-                    : t("workspaceMcp.useOauth")}
-                </RowAction>
-              ) : null}
-              {takesOauth &&
-              (manualClient || server.oauth?.dcr_supported === false) ? (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.clientFor", { name })}
-                  onClick={(event) => {
-                    setOpener(event.currentTarget);
-                    setDialog({ kind: "client" });
-                  }}
-                >
-                  {t("workspaceMcp.client")}
-                </RowAction>
-              ) : null}
-              {noCredential ? null : (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.acceptedFor", { name })}
-                  onClick={(event) => {
-                    setOpener(event.currentTarget);
-                    setDialog({ kind: "accepted" });
-                  }}
-                >
-                  {t("workspaceMcp.accepted")}
-                </RowAction>
-              )}
-              {noCredential || !layers ? null : (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.layersFor", { name })}
-                  onClick={(event) => {
-                    setOpener(event.currentTarget);
-                    setDialog({ kind: "layers" });
-                  }}
-                >
-                  {t("workspaceMcp.layers")}
-                </RowAction>
-              )}
-              {connection.state === "active" ? (
-                <RowAction
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.refreshFor", { name })}
-                  onClick={() => {
-                    onOutcome(null);
-                    refresh.mutate(undefined);
-                  }}
-                >
-                  {t("workspaceMcp.refresh")}
-                </RowAction>
-              ) : null}
-              {connection.state !== "none" && !noCredential ? (
-                <RowAction
-                  variant="danger"
-                  disabled={busy}
-                  aria-label={t("workspaceMcp.disconnectFor", { name })}
-                  onClick={() => setDialog({ kind: "disconnect" })}
-                >
-                  {t("workspaceMcp.disconnect")}
-                </RowAction>
-              ) : null}
-            </>
-          ) : null}
-          <RowAction
-            variant="danger"
-            disabled={busy}
-            aria-label={t("workspaceMcp.deleteFor", { name })}
-            onClick={() => setDialog({ kind: "delete" })}
-          >
-            {t("workspaceMcp.delete")}
-          </RowAction>
-        </div>
-      ) : null}
-      <ConfirmDialog
-        open={dialog.kind === "disconnect"}
-        onOpenChange={(open) => (open ? null : close())}
-        title={t("workspaceMcp.disconnectTitle", { name })}
-        consequence={t(
-          oauth
-            ? "workspaceMcp.disconnectConsequence"
-            : "workspaceMcp.disconnectTokenConsequence",
-        )}
-        tone="danger"
-        busy={disconnect.isPending}
-        confirmLabel={t("workspaceMcp.disconnect")}
-        cancelLabel={t("common.cancel")}
-        onConfirm={() => {
-          onOutcome(null);
-          disconnect.mutate(undefined);
-        }}
-      />
-      <ConfirmDialog
-        open={dialog.kind === "delete"}
-        onOpenChange={(open) => (open ? null : close())}
-        title={t("workspaceMcp.deleteTitle", { name })}
-        consequence={t("workspaceMcp.deleteConsequence")}
-        tone="danger"
-        busy={remove.isPending}
-        confirmLabel={t("workspaceMcp.delete")}
-        cancelLabel={t("common.cancel")}
-        onConfirm={() => {
-          onOutcome(null);
-          remove.mutate(undefined);
-        }}
-      />
-      <ReplaceToken
-        server={dialog.kind === "token" ? server : null}
-        onClose={close}
-        onOutcome={onOutcome}
-        opener={opener}
-      />
-      <SetClient
-        server={dialog.kind === "client" ? server : null}
-        onClose={close}
-        onOutcome={onOutcome}
-        opener={opener}
-      />
-      <TakenBoxes
-        of="accepted"
-        open={dialog.kind === "accepted"}
-        name={name}
-        values={CONNECTION_KINDS}
-        taken={accepted}
-        label={(kind) => t(`workspaceMcp.auth.${kind}`)}
-        put={(client, chosen, acknowledge) =>
-          unwrap(
-            client.PUT("/v1/workspace/mcp-servers/{id}/accepted-auth-kinds", {
-              params: { path: { id: server.id } },
-              body: { accepted_auth_kinds: chosen, ...acknowledge },
-            }),
-          )
-        }
-        onClose={close}
-        onOutcome={onOutcome}
-        opener={opener}
-      />
-      {layers ? (
-        <TakenBoxes
-          of="layers"
-          open={dialog.kind === "layers"}
-          name={name}
-          values={CONNECTION_LAYERS}
-          taken={layers}
-          label={(layer) => t(LAYER_NAMES[layer])}
-          put={(client, chosen, acknowledge) =>
-            unwrap(
-              client.PUT("/v1/workspace/mcp-servers/{id}/connection-layers", {
-                params: { path: { id: server.id } },
-                body: { connection_layers: chosen, ...acknowledge },
-              }),
-            )
-          }
-          onClose={close}
-          onOutcome={onOutcome}
-          opener={opener}
-        />
-      ) : null}
-    </RowListItem>
+    <TableContainer label={t("workspaceMcp.title")} framed>
+      <Table aria-label={t("workspaceMcp.title")} stackOnPhone>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={4}>
+              {t("workspaceMcp.column.server")}
+            </TableHead>
+            <TableHead scope="col" ratio={2}>
+              {t("workspaceMcp.column.state")}
+            </TableHead>
+            <TableHead scope="col" ratio={1.5}>
+              {t("workspaceMcp.column.auth")}
+            </TableHead>
+            <TableHead scope="col" ratio={0} variant="nowrap">
+              {t("workspaceMcp.column.tools")}
+            </TableHead>
+            <TableHead scope="col" ratio={2}>
+              {t("usingAgents.title")}
+            </TableHead>
+            <TableHead scope="col" ratio={2.5}>
+              {t("workspaceMcp.layers")}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {servers.map((server) => (
+            <ServerRow key={server.id} server={server} />
+          ))}
+        </TableBody>
+      </Table>
+    </TableContainer>
   );
 }
 
-const CONNECTION_KINDS = ["bearer", "oauth"] as const;
-const CONNECTION_LAYERS = ["workspace", "agent", "user"] as const;
-const LAYER_NAMES = {
+const CELL = `${PHONE_LINE} whitespace-normal`;
+
+function ServerRow({ server }: { readonly server: ListedMcpServer }) {
+  const { t } = useI18n();
+  const { state } = server.connection;
+  return (
+    <TableRow className={PHONE_ROW}>
+      <TableCell className={`${CELL} py-2`}>
+        <div className="flex min-w-0 flex-col items-start gap-[var(--werft-row-line-gap)]">
+          <TextLink asChild variant="table" className="wrap-anywhere">
+            <Link
+              to="/settings/workspace/mcp-servers/$serverId"
+              params={{ serverId: server.id }}
+            >
+              {server.name}
+            </Link>
+          </TextLink>
+          <Text as="span" variant="meta" className="wrap-anywhere">
+            {new URL(server.url).host}
+          </Text>
+        </div>
+      </TableCell>
+      <TableCell keepOnPhone className={CELL}>
+        <span className="flex flex-wrap items-center gap-1">
+          <Badge variant={MCP_STATE_BADGE[state]}>
+            {t(`workspaceMcp.state.${state}`)}
+          </Badge>
+          {server.session_left_out ? (
+            <Badge variant="amber">{t("workspaceMcp.leftOut.short")}</Badge>
+          ) : null}
+        </span>
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        className={CELL}
+        data-label={t("workspaceMcp.column.auth")}
+      >
+        {authName(t, server.auth_kind)}
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        variant="nowrap"
+        className={PHONE_LINE}
+        data-label={t("workspaceMcp.column.tools")}
+      >
+        {server.tools.length}
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        className={`${CELL} max-md:group-data-[stack]/table:flex`}
+        data-label={t("usingAgents.title")}
+      >
+        <AgentNames agents={server.agents} />
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        className={CELL}
+        data-label={t("workspaceMcp.layers")}
+      >
+        {server.auth_kind === "none" || !server.connection_layers
+          ? "—"
+          : layersText(t, server.connection_layers)}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+export const CONNECTION_KINDS = ["bearer", "oauth"] as const;
+export const CONNECTION_LAYERS = ["workspace", "agent", "user"] as const;
+export const LAYER_NAMES = {
   workspace: "workspaceMcp.layer.workspace",
   agent: "workspaceMcp.layer.agent",
   user: "workspaceMcp.layer.user",
@@ -808,7 +370,7 @@ const TAKEN_WORDS = {
  * What a server takes, a box each: kinds of sign-in, or whose connections.
  * Taking one out asks first.
  */
-function TakenBoxes<T extends string>({
+export function TakenBoxes<T extends string>({
   of,
   open,
   name,
@@ -970,7 +532,7 @@ export function TokenInput({
   );
 }
 
-function ReplaceToken({
+export function ReplaceToken({
   server,
   onClose,
   onOutcome,
@@ -1041,7 +603,7 @@ function ReplaceToken({
   );
 }
 
-function SetClient({
+export function SetClient({
   server,
   onClose,
   onOutcome,
