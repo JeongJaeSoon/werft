@@ -11,9 +11,12 @@ import {
 } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { launchPlans, workerLaunches } from "../schema.ts";
+import {
+  type LaunchExtensions,
+  launchPlans,
+  workerLaunches,
+} from "../schema.ts";
 import { sessionAgentOf } from "./egress-denials.ts";
-import type { LaunchExtensions } from "./schema-launch-plans.ts";
 
 /** The runtime of the worker that took up the session and still holds its slot. */
 export async function runningRuntimeOf(

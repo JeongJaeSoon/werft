@@ -1,12 +1,12 @@
 # 표 주인
 
-`packages/db/src/schema.ts`의 표마다 주인 폴더를 하나 적습니다. 주인은 `packages/db/src`의 도메인 폴더이고, 비고 칸의 첫 낱말은 그 폴더가 속한 모듈입니다([모듈 지도](modules.md)).
+표의 주인은 그 표를 선언한 폴더입니다. 표는 `packages/db/src`의 도메인 폴더에 있는 `schema.ts`나 `schema-<무엇>.ts`에 선언하고, `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 합니다. 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
 
 - 표에 쓰는 것(insert, update, delete, `MERGE INTO`·`TRUNCATE`·`LOCK TABLE`, `FOR UPDATE`·`FOR NO KEY UPDATE` 잠금)은 주인 폴더만 합니다.
 - 주인이 아닌 폴더가 표를 읽어야 하면, 주인 폴더의 `index.ts`가 내는 함수를 부릅니다.
-- `tests/module-map.test.ts`의 M5가 이 표를 `schema.ts`와 맞춥니다. 주인이 아닌 폴더의 쓰기와 읽기는 시험이 찾지 않고 리뷰가 봅니다.
-- 표를 더하는 PR은 같은 PR에서 이 표에 줄을 더합니다.
-- 표는 주인 폴더의 `schema.ts`에 선언합니다. `sessions`는 `schema.ts`·`schema-executions.ts`·`schema-achievements.ts`·`schema-approval-spends.ts`·`schema-audit-exports.ts`·`schema-cleanups.ts`·`schema-forks.ts`·`schema-scheduler-totals.ts`·`schema-turn-settled-totals.ts`로, `conversations`는 `schema.ts`·`schema-follow-ups.ts`·`schema-runtime-tokens.ts`로, `extensions`는 `skills`·`bundles`·`mcp`·`api-connections` 아래의 `schema.ts`로 나눕니다. `packages/db/src/schema.ts`는 이 파일들을 `export *`로 모으기만 하고, 여러 폴더가 함께 쓰는 열 타입과 enum은 `packages/db/src/schema-shared.ts`에 둡니다.
+- `tests/module-map.test.ts`의 M6이 주인이 아닌 곳의 쓰기를 찾습니다. 지금 있는 것은 `tests/table-writes.baseline.ts`에 까닭과 함께 있고, 그 목록은 줄기만 합니다. 잠금과 읽기, trigger와 DB 함수의 쓰기는 시험이 찾지 않고 리뷰가 봅니다.
+- 아래 표는 선언한 폴더를 읽기 쉽게 옮긴 것이고, M5가 둘을 맞춥니다. 새 표는 주인 말고 적을 말이 있을 때만 줄을 더합니다. 비고 칸의 첫 낱말은 그 폴더가 속한 모듈입니다([모듈 지도](modules.md)).
+- 새 표는 `packages/db/src/migration-safety.ts`의 `GROWING_TABLES`(쓸수록 자라는 표)나 `SMALL_TABLES`(작게 머무는 표, 까닭별)에 더합니다. 나누지 않은 표가 있으면 시험이 실패합니다.
 
 주인은 지금 그 표에 가장 많이 쓰는 폴더로 정했습니다. 설계가 다른 주인을 정한 표와, 아무 폴더도 쓰지 않는 표(trigger가 쓰거나 이전 기능의 표)는 비고에 그 까닭을 적었습니다.
 
@@ -37,6 +37,7 @@
 | `memberships` | `access-control` | Musterrolle |
 | `password_resets` | `access-control` | Musterrolle |
 | `session_share_targets` | `access-control` | Musterrolle |
+| `session_shares` | `access-control` | Musterrolle |
 | `setup_links` | `access-control` | Musterrolle |
 | `user_photos` | `access-control` | Musterrolle. 로그인한 바깥 계정이 준 사람의 사진. 사람마다 하나이고, 그 계정의 연결을 끊으면 지운다 |
 | `users` | `access-control` | Musterrolle |
@@ -148,6 +149,7 @@
 | `routine_proposals` | `routines` | Wache. 사람이 Slack 채널에서 청한 routine의 초안 카드. 모델이 읽은 초안만 두고 스레드 글은 없다. 누가 [시작]을 누르면 routine을 만들고 `started`, 기한이 지나면 `expired`. 제안한 turn이 지워지면 같이 지워진다 |
 | `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다 |
 | `routines` | `routines` | Wache. 정해진 시간 실행. 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |
+| `launch_plans` | `scheduler` | Kiel. 줄에 선 세션에 작업자를 띄울지 멈출지, 띄우면 어느 런타임인지 정한 줄. 지우지 않고, 쓰인 launch와 새 계획이 대신한 때만 한 번씩 채운다(trigger). 세션 정리 뒤에도 남는다 |
 | `secret_values` | `secrets` | Kiel |
 | `achievement_categories` | `sessions` | Kiel |
 | `achievement_judgment_exchanges` | `sessions` | Kiel. proxy가 연 판정 호출. 보고나 추정 정산이 지운다 |
@@ -185,7 +187,6 @@
 | `idempotency_keys` | `sessions` | Kiel |
 | `installation_component_addresses` | `sessions` | Kiel |
 | `installation_config` | `sessions` | Kiel |
-| `launch_plans` | `sessions` | Kiel. 줄에 선 세션에 작업자를 띄울지 멈출지, 띄우면 어느 런타임인지 정한 줄. 지우지 않고, 쓰인 launch와 새 계획이 대신한 때만 한 번씩 채운다(trigger). 세션 정리 뒤에도 남는다 |
 | `neutral_field_progress` | `sessions` | Kiel |
 | `no_approver_notices` | `sessions` | Kiel |
 | `outcome_refresh_quotas` | `sessions` | Kiel |
@@ -207,7 +208,6 @@
 | `session_repository_attachments` | `sessions` | Kiel |
 | `session_repository_commands` | `sessions` | Kiel |
 | `session_repository_pins` | `sessions` | Kiel |
-| `session_shares` | `sessions` | Kiel |
 | `session_stops` | `sessions` | Kiel |
 | `session_title_requests` | `sessions` | Kiel |
 | `sessions` | `sessions` | Kiel |
@@ -237,7 +237,7 @@
 | `session_links` | `surface` | Wache |
 | `slack_apps` | `surface` | Wache |
 | `slack_channel_kind_checks` | `surface` | Wache. 매일 채널 종류 확인이 채널마다 마지막으로 본 시각. 가장 오래 안 본 채널부터 돌게 한다 |
-| `slack_channel_lifecycle` | `surface` | Wache. Slack 채널 연결의 상태. 지금은 access-control이 쓴다 |
+| `slack_channel_lifecycle` | `surface` | Wache. Slack 채널 연결의 상태 |
 | `slack_channel_member_cache` | `surface` | Wache |
 | `slack_config_tokens` | `surface` | Wache |
 | `slack_inbound_events` | `surface` | Wache |

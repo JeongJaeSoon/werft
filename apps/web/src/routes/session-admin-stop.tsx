@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { AgentDetail, SessionSummary } from "@werft-ai/contracts";
-import { agentQuery } from "@werft-ai/core";
+import { agentQuery, ENDED_ADMISSION_STATES } from "@werft-ai/core";
 import { useAdminTerminateSession, useWerft } from "@werft-ai/react";
 import {
   Button,
@@ -26,13 +26,6 @@ import { SessionStopBand } from "./session-stop-band.tsx";
 
 /** contracts justificationSchema's max; apps/web imports contracts as types only. */
 const REASON_MAX = 1000;
-/** contracts ENDED_ADMISSION_STATES: a session ended in one of these is not open. */
-const ENDED: ReadonlySet<SessionSummary["admission_state"]> = new Set([
-  "stopping",
-  "stopped",
-  "closing",
-  "closed",
-]);
 
 /**
  * An admin's stop at the end of a session's row: for whoever may list every
@@ -47,7 +40,8 @@ export function AdminStopButton({
   const controls = useCan("sessions:control");
   const permitted = listsAll && controls;
   const open =
-    !ENDED.has(session.admission_state) && !session.admin_termination;
+    !ENDED_ADMISSION_STATES.includes(session.admission_state) &&
+    !session.admin_termination;
   if (!permitted || !open) return null;
   return <AdminStopDialog session={session} />;
 }
