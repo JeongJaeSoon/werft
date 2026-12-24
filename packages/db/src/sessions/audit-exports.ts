@@ -7,6 +7,7 @@ import {
   auditExportMarks,
   egressAccesses,
   egressDenials,
+  inboundEvents,
   launchPlans,
   receipts,
   toolCallAudits,
@@ -37,6 +38,7 @@ export const AUDIT_EXPORT_TABLES = [
   "egress_denials",
   "egress_accesses",
   "launch_plans",
+  "inbound_events",
 ] as const;
 export type AuditExportTable = (typeof AUDIT_EXPORT_TABLES)[number];
 
@@ -66,6 +68,8 @@ function sourceOf(table: AuditExportTable): AuditSource {
     // operator's.
     case "launch_plans":
       return { table: launchPlans, at: "created_at" };
+    case "inbound_events":
+      return { table: inboundEvents, at: "received_at" };
   }
 }
 
