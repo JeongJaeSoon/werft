@@ -1,7 +1,8 @@
-import type {
-  UsageNarrow,
-  UsageSummaryFilter,
-  UsageTotalsFilter,
+import {
+  HIDDEN_AGENT_ID,
+  type UsageNarrow,
+  type UsageSummaryFilter,
+  type UsageTotalsFilter,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import {
@@ -52,6 +53,18 @@ export function callNarrowed(narrow: UsageNarrow): SQL {
   if (narrow.agentId === undefined && narrow.teamId === undefined) return owned;
   return sql`(${owned} AND EXISTS (SELECT 1 FROM ${agents}
     WHERE ${agents.id} = ${conversationCalls.agentId} AND ${agentNamed(narrow)}))`;
+}
+
+/**
+ * `agentId` as what `filter`'s reader groups by: every agent hidden from them
+ * is one. The ids are literals, as read from `agents.id`: Postgres takes a
+ * select list and its GROUP BY for the same key only with no parameter in it.
+ */
+export function agentKey(filter: UsageTotalsFilter, agentId: SQL): SQL {
+  const hidden = (filter.kind === "user" && filter.hiddenAgentIds) || [];
+  if (hidden.length === 0) return agentId;
+  const ids = sql.raw(hidden.map((id) => `'${id}'`).join(", "));
+  return sql`CASE WHEN ${agentId} IN (${ids}) THEN ${sql.raw(`'${HIDDEN_AGENT_ID}'`)}::uuid ELSE ${agentId} END`;
 }
 
 /** The sessions a usage read counts; undefined is every session. */

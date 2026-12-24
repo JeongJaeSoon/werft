@@ -468,9 +468,7 @@ function MySessionRow({
             {session.agent || session.agent_hidden ? (
               <>
                 <span aria-hidden="true">·</span>
-                <span>
-                  {session.agent?.name ?? t("sessionList.agentHidden")}
-                </span>
+                <span>{session.agent?.name ?? t("session.agent.hidden")}</span>
               </>
             ) : null}
             <span aria-hidden="true">·</span>
@@ -592,7 +590,7 @@ function SessionPanel({
               session.agent || session.agent_hidden ? (
                 <span className="inline-flex min-w-0 items-center gap-1.5">
                   <SessionAgentTile session={session} />
-                  {session.agent?.name ?? t("sessionList.agentHidden")}
+                  {session.agent?.name ?? t("session.agent.hidden")}
                 </span>
               ) : (
                 none

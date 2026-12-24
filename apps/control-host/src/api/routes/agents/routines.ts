@@ -4,6 +4,7 @@ import {
   deleteRoutineResponseSchema,
   getRoutineQuerySchema,
   listRoutinesResponseSchema,
+  pauseRoutineResponseSchema,
   previewRoutineRequestSchema,
   routineCountsSchema,
   routineDetailSchema,
@@ -73,7 +74,7 @@ export function registerRoutineRoutes(
   apiRoute(router, "pauseRoutine", async (context) => {
     const params = requireParams(context, routineIdParamsSchema);
     const paused = await service.pause(context.get("caller"), params.id);
-    return jsonWithSchema(context, routineReceiptResponseSchema, paused);
+    return jsonWithSchema(context, pauseRoutineResponseSchema, paused);
   });
 
   apiRoute(router, "resumeRoutine", async (context) => {

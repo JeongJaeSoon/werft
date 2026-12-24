@@ -52,6 +52,14 @@ export const SETTABLE_SESSION_SHARE_SCOPE_VALUES = [
 
 export const SESSION_SHARE_TARGET_LIMIT = 100;
 
+/** Who a session's `workspace` (or `private_channel`) scope reaches. */
+export const SESSION_AUDIENCE_VALUES = [
+  "workspace",
+  "managing_team",
+  "agent_users",
+  "channel_members",
+] as const;
+
 export const sessionShareSchema = z
   .object({
     session_id: sessionIdSchema,
@@ -64,7 +72,11 @@ export const sessionShareSchema = z
     updated_at: timestampSchema.nullable(),
     audience_limited: z.boolean().meta({
       description:
-        "True when `workspace` reaches only those inside the session's agent, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside. `people` and `team` still reach whom they name.",
+        "True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name.",
+    }),
+    audience: z.enum(SESSION_AUDIENCE_VALUES).optional().meta({
+      description:
+        "Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). Absent for a private channel's session whose `scope` is not `private_channel`, and from a server older than the field.",
     }),
   })
   .strict();

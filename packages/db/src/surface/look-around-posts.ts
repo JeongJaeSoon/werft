@@ -4,20 +4,23 @@ import {
   type TaskProposalId,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type {
-  ConversationTaskDraft,
-  SurfaceOutboxWriter,
+import {
+  type ConversationTaskDraft,
+  type SurfaceOutboxWriter,
+  storedSourceSet,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   createPostgresConversationStore,
   liveHome,
+  lookAroundSources,
   lookedAtChannels,
   offered,
   watchedOtherChannels,
   withdrawUnpostedLookArounds,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { startsOf } from "./conversation-proposals.ts";
 import { noticeLocale } from "./notice-locale.ts";
@@ -52,10 +55,10 @@ type Owed = {
  * agent's home channel, for members alone: a run's one proposal as its card
  * there; more than one under one post listing them, the most important first,
  * each card in its thread once the post is in Slack, in that order. A proposal
- * open past its time, of a run still open, of an agent with no Slack app in the
- * install, or whose run's post is not in Slack is not posted, nor does it take
- * one of the `limit` places. Every row is keyed, so asking again writes nothing
- * twice.
+ * open past its time, of a run still open, of one whose session was cleaned up,
+ * of an agent with no Slack app in the install, or whose run's post is not in
+ * Slack is not posted, nor does it take one of the `limit` places. Every row is
+ * keyed, so asking again writes nothing twice.
  */
 export function createPostgresLookAroundPosts(
   db: Database,
@@ -95,6 +98,7 @@ export function createPostgresLookAroundPosts(
         WHERE p.source_kind = 'look_around' AND p.state = 'open'
           AND p.expires_at > now()
           AND (post.id IS NULL OR post.status = 'sent')
+          AND NOT ${sessionCleanedUp(sql`rr.session_id`)}
           AND NOT EXISTS (SELECT 1 FROM slack_outbox card
             WHERE card.dedupe_key = 'look_around_proposal:' || p.id::text)
         ORDER BY CASE p.importance WHEN 'high' THEN 0 WHEN 'low' THEN 2
@@ -113,9 +117,12 @@ export function createPostgresLookAroundPosts(
         sessionLinkId: null,
         sessionId: null,
       };
-      const card = (threadTs: string) =>
+      const sourcesOf = async (ids: readonly TaskProposalId[]) =>
+        storedSourceSet(await lookAroundSources(db, row.run_id, ids));
+      const card = async (threadTs: string) =>
         outbox.enqueue({
           ...place,
+          sources: await sourcesOf([row.id]),
           kind: "look_around_proposal",
           threadTs,
           body: {
@@ -146,15 +153,17 @@ export function createPostgresLookAroundPosts(
         continue;
       }
       // Every proposal of the run asks for the one post: its key keeps it one.
-      const offers = owed
-        .filter((other) => other.run_id === row.run_id)
-        .map((other, index) => `${index + 1}. ${offered(other.draft)}`);
+      const listed = owed.filter((other) => other.run_id === row.run_id);
+      const offers = listed.map(
+        (other, index) => `${index + 1}. ${offered(other.draft)}`,
+      );
       const heading = slackNoticeText(locale, {
         message: "lookAroundPostHeading",
         count: row.run_count,
       }).replaceAll("{name}", row.routine_name);
       await outbox.enqueue({
         ...place,
+        sources: await sourcesOf(listed.map(({ id }) => id)),
         kind: "look_around_post",
         threadTs: "",
         body: {

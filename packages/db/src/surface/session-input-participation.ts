@@ -68,31 +68,39 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
           };
     },
 
-    async startRefused(tx, { workspaceId, releaseId, from }) {
-      if (from === undefined) return null;
-      const message = from.place;
+    async startRefused(tx, { workspaceId, releaseId, from, readBefore }) {
+      const message = from?.place;
+      const carried =
+        from?.part.sources ?? (readBefore as ReadBefore | undefined)?.restsOn;
+      if (message === undefined && carried == null) return null;
       // A Slack message deleted before its session was made makes none,
-      // nor, for a task, any message its conversation turn read.
+      // nor any message what was handed on with it rests on.
       if (
         workspaceId &&
         (await lockedDeletedSource(tx, {
           workspaceId,
           sessionId: null,
           throughTurn: null,
-          sources: from.part.sources ?? {
+          sources: {
             direct: [
-              {
-                team_id: message.team_id,
-                channel_id: message.channel_id,
-                ts: message.ts,
-              },
+              ...(message === undefined
+                ? []
+                : [
+                    {
+                      team_id: message.team_id,
+                      channel_id: message.channel_id,
+                      ts: message.ts,
+                    },
+                  ]),
+              ...(carried?.direct ?? []),
             ],
-            inherited: [],
+            inherited: carried?.inherited ?? [],
           },
         })) !== null
       ) {
         return "source_deleted";
       }
+      if (message === undefined) return null;
       // The binding's lock is the last this refusal takes.
       if (
         releaseId !== undefined &&
@@ -108,7 +116,8 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
     },
 
     async startSources(tx, { workspaceId, sessionId, from, readBefore }) {
-      // A task's first input carries what its conversation turn read.
+      // A task's first input carries what its conversation turn read; one with
+      // no message behind it, the posts its words rest on.
       return {
         sources:
           from?.part.sources !== undefined
@@ -116,6 +125,8 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
             : await newTurnSources(tx, {
                 sessionId,
                 slackMessage: from?.place ?? null,
+                carried:
+                  (readBefore as ReadBefore | undefined)?.restsOn ?? null,
               }),
         textAuthors: [
           ...(await textAuthorsOfIntake(tx, workspaceId, from?.part)),

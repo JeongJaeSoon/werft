@@ -450,7 +450,7 @@ function SessionNavRow({
       : shortSessionId(session.id));
   const agent =
     session.agent?.name ??
-    (session.agent_hidden ? t("sessionList.agentHidden") : undefined);
+    (session.agent_hidden ? t("session.agent.hidden") : undefined);
   return (
     <AppNavItem
       only="open"

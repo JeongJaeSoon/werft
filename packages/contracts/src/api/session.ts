@@ -627,7 +627,7 @@ export const sessionSummarySchema = z.object({
   }),
   agent_hidden: z.boolean().default(false).meta({
     description:
-      "True when the session has an agent the caller is outside of (not an admin, one of the agent's admins or a member of its managing team) or may not use: `agent` is then null, as are the agent's name and id everywhere else in this session. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.",
+      "True when the session has an agent the caller may not use (for a Slack guest, one they are neither an admin of nor in the managing team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.",
   }),
   created_by: z
     .object({ user_id: userIdSchema, display_name: z.string() })
@@ -884,7 +884,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     }),
   audience_count: z.number().int().nonnegative().nullable().optional().meta({
     description:
-      "How many live members of the workspace read the session by its share: its creator, the people or teams it is shared with, and for `workspace` every member, or only those inside an agent whose managing team limits its audience. Each person once. Null for a session behind a private Slack channel, whose members decide who reads it, and for one in no workspace; the members of a public Slack channel it came from are not counted. Absent from a server older than the field.",
+      "How many live members of the workspace read the session by its share: its creator, the people or teams it is shared with, and for `workspace` every member, or only those inside an agent whose managing team limits its audience (for a public channel's session, whoever may use the agent). Each person once. Null for a session behind a private Slack channel, whose members decide who reads it, and for one in no workspace; the members of a public Slack channel it came from are not counted. Absent from a server older than the field.",
   }),
   wait_position: sessionWaitPositionSchema.nullable().optional().meta({
     description:
@@ -934,6 +934,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   renamable: z.boolean().optional().meta({
     description:
       "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field.",
+  }),
+  controllable: z.boolean().optional().meta({
+    description:
+      "Whether the caller may pause, resume, restart, terminate, close or recover the session now. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field.",
   }),
   reads_only: z.boolean().optional().meta({
     description:

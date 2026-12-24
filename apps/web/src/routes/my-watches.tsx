@@ -169,7 +169,7 @@ function WatchItems({
                   node: (
                     <span className="inline-flex items-center gap-1.5">
                       {agent ? <AgentTile name={agent} /> : <HiddenAgentTile />}
-                      {agent ?? t("sessionList.agentHidden")}
+                      {agent ?? t("session.agent.hidden")}
                     </span>
                   ),
                 },

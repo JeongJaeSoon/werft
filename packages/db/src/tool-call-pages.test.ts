@@ -12,7 +12,7 @@ import {
   type SessionViewer,
   type UsageSummaryFilter,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { servedTitle } from "./conversations/index.ts";
 import { migrate } from "./migrate.ts";
@@ -20,8 +20,11 @@ import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
+  agents,
+  agentUsage,
   agentVersions,
   events,
+  memberships,
   sessionShares,
   sessions,
   users,
@@ -90,6 +93,13 @@ beforeAll(async () => {
     runtimeConfigSnapshot: {},
     effectiveTools: [],
   });
+  await db
+    .update(agents)
+    .set({ activeReleaseId: RELEASE, activationRevision: 0 })
+    .where(eq(agents.id, AGENT));
+  await db
+    .insert(memberships)
+    .values({ workspaceId: WORKSPACE, userId: ME, role: "member" });
 });
 
 afterAll(async () => {
@@ -271,6 +281,21 @@ describe("toolCallPage", () => {
     const bare = await session();
     await use(bare, "tu-1", at(30));
     expect((await page()).calls[0]?.agent).toBeNull();
+  });
+
+  // Keeps an agent the reader may not use from being named by their old calls.
+  test("a call of an agent the reader may no longer use is listed without its name", async () => {
+    await use(await session({ agent: true }), "tu-1");
+    expect((await page()).calls).toMatchObject([
+      { agent: "Bot", agentHidden: false },
+    ]);
+    await db
+      .insert(agentUsage)
+      .values({ agentId: AGENT, workspaceId: WORKSPACE, scope: "private" });
+    expect((await page()).calls).toMatchObject([
+      { agent: null, agentHidden: true },
+    ]);
+    await db.delete(agentUsage).where(eq(agentUsage.agentId, AGENT));
   });
 
   test("a call of a session the caller may not read is left out, page and cursor alike, and counted in the days", async () => {

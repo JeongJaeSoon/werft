@@ -999,7 +999,8 @@ describe("the rows of a purged session", () => {
         result_json: { cost_usd: 0.25 },
         slack_message: null,
         trace_context: null,
-        sources: null,
+        // It had sources, which the purge emptied: no set of none.
+        sources: { direct: [], inherited: [], overflow: true },
         requester_auth: null,
         timed: true,
       },

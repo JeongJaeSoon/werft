@@ -49,7 +49,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AgentTile } from "../components/agent-avatar.tsx";
+import { AgentTile, HiddenAgentTile } from "../components/agent-avatar.tsx";
 import { useInboxProposals } from "../components/inbox-proposals.ts";
 import { StoppedWait } from "../components/stopped-wait.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
@@ -98,6 +98,8 @@ interface Row {
   readonly kind: Kind;
   readonly title: string;
   readonly agent: string;
+  /** `agent` says that there is one and not which. */
+  readonly agentHidden?: boolean;
   /** When it began waiting; a proposal waits on no one, and setup has no start the API tells. */
   readonly since: string | null;
   readonly request?: AnswerablePendingRequest;
@@ -182,7 +184,10 @@ function Inbox() {
       id: `${item.session_id}:${item.request.request_id}`,
       kind: item.request.kind === "permission" ? "approval" : "question",
       title: item.session_title ?? shortSessionId(item.session_id),
-      agent: item.agent_name ?? t("session.agent.none"),
+      agent:
+        item.agent_name ??
+        t(item.agent_hidden ? "session.agent.hidden" : "session.agent.none"),
+      agentHidden: item.agent_name === null && item.agent_hidden === true,
       since: item.request.created_at,
       request: item,
     }));
@@ -203,7 +208,8 @@ function Inbox() {
     id: `stopped:${wait.wait_id}`,
     kind: "stopped",
     title: wait.session_title ?? shortSessionId(wait.session_id),
-    agent: wait.agent_name ?? t("session.agent.none"),
+    agent: wait.agent_name ?? t("session.agent.hidden"),
+    agentHidden: wait.agent_name === null,
     since: wait.stopped_at,
     stopped: wait,
   }));
@@ -515,7 +521,7 @@ function Inbox() {
                       </TableCell>
                       <TableCell>
                         <span className="inline-flex items-center gap-2 align-middle">
-                          <AgentTile name={item.agent} />
+                          <RowAgentTile row={item} />
                           {item.agent}
                         </span>
                       </TableCell>
@@ -583,7 +589,7 @@ function Inbox() {
                   </div>
                   <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-caption text-subtle-foreground">
                     <span className="inline-flex items-center gap-1.5">
-                      <AgentTile name={picked.agent} />
+                      <RowAgentTile row={picked} />
                       {picked.agent}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -729,6 +735,9 @@ const dockerTarget = (agentId: string) =>
     params: { id: agentId },
     search: { tab: "settings" },
   }) as const;
+
+const RowAgentTile = ({ row }: { readonly row: Row }) =>
+  row.agentHidden ? <HiddenAgentTile /> : <AgentTile name={row.agent} />;
 
 /** Where a setup row leads: the agent's Slack tab, or the team that owns the managing channel. */
 function setupTarget({

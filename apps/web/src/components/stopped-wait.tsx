@@ -46,7 +46,7 @@ export function StoppedWait({ wait }: { readonly wait: StoppedWaitItem }) {
           },
         )}
       </p>
-      {wait.reason === "budget" ? (
+      {wait.reason === "budget" && wait.agent_id !== null ? (
         <BudgetStopHelp agentId={wait.agent_id} />
       ) : null}
       <div>

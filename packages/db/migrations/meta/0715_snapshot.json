@@ -1,6 +1,6 @@
 {
-  "id": "4e4da26b-48a7-4c80-b090-df8a6571c3a0",
-  "prevId": "410ae84c-67f2-4ebf-9db1-de791b4cd8e8",
+  "id": "eddd17e4-c807-425b-8193-2afb6bf74c4b",
+  "prevId": "4e4da26b-48a7-4c80-b090-df8a6571c3a0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21181,6 +21181,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "own_input_of": {
+          "name": "own_input_of",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "others_wait": {
+          "name": "others_wait",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {},

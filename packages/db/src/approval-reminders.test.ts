@@ -1055,7 +1055,13 @@ describe("what a parked request's listing says its lapse does (on_expiry)", () =
     const store = createPostgresPendingRequests(db);
     const listed = async () => [
       ((await store.listOpen(owner, w.sessionId)) ?? []).length,
-      (await store.listOpenAcross(owner, 10)).length,
+      (
+        await store.listOpenAcross(
+          owner,
+          { userId: null, apiKeyId: null, agentIds: [] },
+          10,
+        )
+      ).length,
     ];
     expect(await listed()).toEqual([2, 2]);
     expect(await cleanupKeepOf(db, w.sessionId, closeWithoutSurface)).toBe(

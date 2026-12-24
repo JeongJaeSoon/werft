@@ -66,7 +66,7 @@ In the web console, a request card shows its kind (approval or question), how lo
 
 ### Allow for session (`remember: "session"`)
 
-When a permission request proposes a rule, include `remember: "session"` on `allow` (Slack card button **Allow for session**; not on web console) to skip repeated prompts for that rule in this session. The grant stays bound to the approver (re-checked for `session.approve` and private-channel membership on every call) and does not carry across workers unless a parked request moves to a new worker. It cannot be used on `deny`, questions, requests without a suggested rule, `auto`-mode ask rules, or tools outside the server allowlist.
+When a permission request proposes a rule, include `remember: "session"` on `allow` (Slack card button **Allow for session**; not on web console) to skip repeated prompts for that rule in this session. The grant stays bound to the approver (re-checked for `session.approve` and private-channel membership on every call). It lasts only for the worker run it was given to, or, when given after the turn parked, for the next worker run that receives it. Starting the session over ends it. So does denying a later call that the rule covers, and you are then asked again. It cannot be used on `deny`, questions, requests without a suggested rule, `auto`-mode ask rules, or tools outside the server allowlist.
 
 ## 2. Answer a permission request
 

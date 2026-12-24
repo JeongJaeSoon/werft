@@ -473,7 +473,9 @@ export function WaitDetails({
           {next}
         </Text>
       )}
-      {wait.state === "held" && wait.held_reason === "budget" ? (
+      {wait.state === "held" &&
+      wait.held_reason === "budget" &&
+      wait.agent_id !== null ? (
         <BudgetStopHelp agentId={wait.agent_id} />
       ) : null}
     </div>
