@@ -726,6 +726,7 @@ export const pathFixed: readonly string[] = [
   "packages/platform/src/testing/pull-request-mergeable-contract.ts",
   "packages/platform/src/testing/pull-request-readable-contract.ts",
   "packages/platform/src/testing/pull-request-writable-contract.ts",
+  "packages/platform/src/testing/push-scan.ts",
   "packages/platform/src/testing/pushable-contract.ts",
   "packages/platform/src/testing/refusal.ts",
   "packages/platform/src/testing/repository-readable-contract.ts",

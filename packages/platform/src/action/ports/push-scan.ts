@@ -1,5 +1,5 @@
 import { refusedReadNames } from "@werft-ai/runtime-core";
-import type { SecretScanFailure } from "../../extensions/bundles/secret-scan.ts";
+import type { SecretScanFailure } from "../../extensions/index.ts";
 
 /** One file a push adds, written out for the scan. */
 export type PushScanFile = {
