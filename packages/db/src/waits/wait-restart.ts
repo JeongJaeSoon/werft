@@ -89,7 +89,8 @@ export async function restartedWaits(
  * Arms a wait a restart ended again, for the person asking and as `askerRoot`
  * from then on: a new row with its baseline, end date and note, which leaves
  * the ended one. Read at once, so what happened meanwhile wakes the agent
- * now; a reply is one posted from now on. Null when the session has none of that id. Under the session's lock.
+ * now; a reply is one posted from now on. Null when the session has none of
+ * that id. Under the session's lock.
  */
 export async function rearmWait(
   tx: Database,
