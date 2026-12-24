@@ -54,9 +54,8 @@ const MY_TEAMS_HINT =
 const AT = "2026-10-11T00:00:00.000Z";
 // A clock in the year of AT: a date of another year is written with its year.
 const SAME_YEAR = new Date("2026-10-31T00:00:00.000Z");
-const TEAMS_INTRO =
-  "팀은 사람 묶음입니다. 에이전트의 담당 팀이나 관리자로 지정해 함께 관리하고 씁니다.";
-const MEMBERS_DESCRIPTION = "워크스페이스에 속한 사람과 역할입니다.";
+const PAGE_DESCRIPTION =
+  "워크스페이스의 사람과 팀입니다. 에이전트는 팀이 맡습니다.";
 const MEMBERS_WITHHELD = "구성원 초대와 관리는 워크스페이스 어드민이 합니다.";
 
 const mate: MemberView = {
@@ -124,6 +123,39 @@ async function openAdd(user: Awaited<ReturnType<typeof setupUser>>) {
   return { dialog, picker };
 }
 
+/** The members area's tab: a team's page also links 팀 from its breadcrumb. */
+const teamTab = () =>
+  within(screen.getByRole("navigation", { name: "구성원 보기" })).getByRole(
+    "link",
+    { name: "팀" },
+  );
+
+/** An agent of the workspace, as the agents list names it. */
+const agentRow = (over: object) => ({
+  id: AGENT_ID,
+  workspace_id: WORKSPACE_ID,
+  slug: "billing-bot",
+  name: "결제 봇",
+  description: null,
+  managing_team_id: TEAM_ID,
+  managing_team_name: "결제팀",
+  status: "active",
+  active_release_id: null,
+  activation_revision: 0,
+  auto_model_migration: false,
+  packages_enabled: false,
+  security_level: "standard",
+  docker_policy: "repository",
+  dm_enabled: true,
+  model_migration_failure: null,
+  ownerless: false,
+  ownerless_since: null,
+  created_by: USER_ID,
+  created_at: AT,
+  updated_at: AT,
+  ...over,
+});
+
 async function openRename(user: Awaited<ReturnType<typeof setupUser>>) {
   await user.click(
     await screen.findByRole("button", { name: "팀 이름 바꾸기" }),
@@ -139,7 +171,10 @@ function teamServer({
   members = [],
   deleteRefusal,
   publicChannels = null,
+  agents = [],
 }: {
+  /** The agents the caller may see. */
+  agents?: readonly object[];
   refuse?: Record<string, () => Response>;
   members?: TeamDetail["members"];
   deleteRefusal?: () => Response;
@@ -180,6 +215,7 @@ function teamServer({
         );
         return json(200, memberPage({ items, next_cursor: null }));
       },
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
       "GET /v1/teams": () =>
         json(200, { items: team ? [view()] : [], next_cursor: null }),
       "POST /v1/teams": async (request: Request) => {
@@ -316,31 +352,72 @@ describe("팀 화면", () => {
     ).toBeDefined();
   });
 
-  // The team name starts; the member count is a number, so header and count
-  // end, the count just before the arrow that closes the row. The header
-  // keeps the arrow's room so both end at one x.
-  test("팀 표는 팀 이름이 시작에, 구성원 수는 머리글과 함께 끝에 붙고 화살표가 행을 닫는다", async () => {
-    const server = teamServer();
-    renderAt("/members/teams", server.routes);
+  test("팀 표는 리드와 구성원 수, 맡은 에이전트 수를 보이고 보관한 에이전트는 세지 않는다", async () => {
+    const lead = (name: string | null) => ({
+      user_id: crypto.randomUUID(),
+      display_name: name,
+    });
+    const team = (over: object) => ({
+      id: crypto.randomUUID(),
+      workspace_id: WORKSPACE_ID,
+      member_count: 3,
+      created_by: USER_ID,
+      created_at: AT,
+      revision: 1,
+      ...over,
+    });
+    const other = {
+      id: crypto.randomUUID(),
+      managing_team_id: crypto.randomUUID(),
+    };
+    const server = teamServer({
+      agents: [
+        agentRow({}),
+        agentRow({ id: crypto.randomUUID(), status: "paused" }),
+        agentRow({ id: crypto.randomUUID(), status: "archived" }),
+        agentRow(other),
+      ],
+    });
+    renderAt("/members/teams", {
+      ...server.routes,
+      "GET /v1/teams": () =>
+        json(200, {
+          items: [
+            team({
+              id: TEAM_ID,
+              name: "결제팀",
+              leads: [lead("Mate"), lead(null)],
+            }),
+            team({ name: "새 팀", member_count: 0, leads: [] }),
+            // An older API names no leads: the cell does not claim "none".
+            team({ name: "옛 팀" }),
+          ],
+          next_cursor: null,
+        }),
+    });
     await screen.findByRole("link", { name: "팀 열기: 결제팀" });
     const teams = screen.getByRole("table", { name: "팀 표" });
-    for (const row of teams.querySelectorAll("tr"))
-      expect(
-        [...row.querySelectorAll<HTMLElement>("th, td")].map(
-          (cell) => cell.dataset.variant,
-        ),
-      ).toEqual(["default", "numeric"]);
-    const header = within(teams).getByRole("columnheader", { name: "구성원" });
-    expect(header.className.split(/\s+/).includes("pr-6")).toBe(true);
-    const count = within(teams).getAllByText(
-      /^구성원 \d+명$/,
-    )[0] as HTMLElement;
-    expect(count.parentElement?.lastElementChild?.tagName.toLowerCase()).toBe(
-      "svg",
+    const rows = [...teams.querySelectorAll("tbody tr")];
+    await waitFor(() =>
+      expect(rows.map(cellTexts)).toEqual([
+        ["결제팀", "Mate, 이름 없음", "3", "2"],
+        ["새 팀", "없음", "0", "0"],
+        ["옛 팀", "", "3", "0"],
+      ]),
     );
     expect(
-      count.parentElement?.lastElementChild?.getAttribute("class"),
-    ).toContain("size-4");
+      rows[0]?.querySelector("[data-slot=table-summary]")?.textContent,
+    ).toBe("리드 Mate, 이름 없음 · 구성원 3명 · 맡은 에이전트 2");
+  });
+
+  test("에이전트를 못 읽으면 팀 표는 그대로 두고 그 칸만 비운다", async () => {
+    renderAt("/members/teams", {
+      ...teamServer().routes,
+      "GET /v1/agents": () => apiError(500, "INTERNAL", "boom"),
+    });
+    const link = await screen.findByRole("link", { name: "팀 열기: 결제팀" });
+    expect(cellTexts(link.closest("tr") as HTMLElement).at(-1)).toBe("");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   test("팀 표의 행은 링크 밖을 눌러도 팀을 열고, 새 탭을 여는 조합키는 링크에만 맡긴다", async () => {
@@ -359,9 +436,7 @@ describe("팀 화면", () => {
     });
     renderAt("/members/teams", server.routes);
     const link = await screen.findByRole("link", { name: "팀 열기: 결제팀" });
-    const count = within(link.closest("tr") as HTMLElement).getByText(
-      /^구성원 \d+명$/,
-    );
+    const count = within(link.closest("tr") as HTMLElement).getByText("1");
     const user = await setupUser();
     for (const key of ["Meta", "Control", "Shift"]) {
       await user.keyboard(`{${key}>}`);
@@ -384,15 +459,13 @@ describe("팀 화면", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual(["팀", "구성원"]);
+    ).toEqual(["팀", "리드", "구성원", "맡은 에이전트"]);
     // Keyboard reachable, and a list link is not the current page.
     expect(link.getAttribute("tabindex")).toBeNull();
     expect(link.getAttribute("aria-current")).toBeNull();
     const row = link.closest("tr") as HTMLElement;
     expect(row.querySelectorAll("a").length).toBe(1);
     expect(row.textContent).toContain("결제팀");
-    expect(row.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
-    expect(link.querySelector("svg")).toBeNull();
     // The tab carries no form of its own.
     expect(screen.queryByLabelText("팀 이름")).toBeNull();
     expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
@@ -505,10 +578,6 @@ describe("팀 화면", () => {
     const box = await screen.findByRole("searchbox", {
       name: "이름으로 팀 찾기",
     });
-    // The phone toolbar keeps its one row: only the agents list stacks it.
-    const end = document.querySelector("[data-slot=list-toolbar-end]");
-    expect(end).not.toBeNull();
-    expect(end?.className).not.toContain("flex-col");
     await user.type(box, "결제");
     await waitFor(() =>
       expect(api.calls.some((c) => c.search.startsWith("?q="))).toBe(true),
@@ -520,21 +589,13 @@ describe("팀 화면", () => {
     }
   });
 
-  test("팀 페이지 머리말은 팀 탭과 같은 팀 설명이고, 구성원 탭의 설명이 아니다", async () => {
-    const server = teamServer();
-    renderAt(`/members/teams/${TEAM_ID}`, server.routes);
-    await screen.findByRole("heading", { level: 2, name: "결제팀" });
-    expect(screen.getByText(TEAMS_INTRO)).toBeDefined();
-    expect(screen.queryByText(MEMBERS_DESCRIPTION)).toBeNull();
-  });
-
-  test("관리 권한이 없는 구성원에게도 팀 목록과 팀 상세의 머리말은 팀 설명 한 줄이다", async () => {
+  test("관리 권한이 없는 구성원에게도 팀 목록과 팀 상세의 머리말은 화면 설명 한 줄이다", async () => {
     const list = renderAt("/members/teams", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     expect(await screen.findByText("아직 속한 팀이 없습니다.")).toBeDefined();
-    expect(screen.getByText(TEAMS_INTRO)).toBeDefined();
+    expect(screen.getByText(PAGE_DESCRIPTION)).toBeDefined();
     expect(screen.queryByText(MEMBERS_WITHHELD)).toBeNull();
     list.container.remove();
 
@@ -544,48 +605,28 @@ describe("팀 화면", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     await screen.findByRole("heading", { level: 2, name: "결제팀" });
-    expect(screen.getByText(TEAMS_INTRO)).toBeDefined();
+    expect(screen.getByText(PAGE_DESCRIPTION)).toBeDefined();
     expect(screen.queryByText(MEMBERS_WITHHELD)).toBeNull();
   });
 
   test("/members/teams 로 시작할 뿐인 경로는 팀 페이지로 읽지 않는다", async () => {
-    renderAt("/members/teams-x", teamServer().routes);
-    expect(await screen.findByText(MEMBERS_DESCRIPTION)).toBeDefined();
-    expect(screen.queryByText(TEAMS_INTRO)).toBeNull();
+    renderAt("/members/teams-x", {
+      ...teamServer().routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    expect(await screen.findByText(MEMBERS_WITHHELD)).toBeDefined();
+    expect(screen.queryByText(PAGE_DESCRIPTION)).toBeNull();
   });
 
-  test("팀 이름 칸은 페이지에 없고, 제목 옆 연필 버튼이 이름 바꾸기 대화상자를 연다", async () => {
+  test("팀 이름 칸은 페이지에 없고, 이름 줄의 [변경]이 이름 바꾸기 대화상자를 연다", async () => {
     const server = teamServer();
     renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
-    const heading = await screen.findByRole("heading", {
-      level: 2,
-      name: "결제팀",
-    });
-    expect(screen.queryByLabelText("팀 이름")).toBeNull();
-    expect(screen.queryByRole("form", { name: "팀 설정" })).toBeNull();
-    const pencil = screen.getByRole("button", { name: "팀 이름 바꾸기" });
-    // Beside the heading, an icon only: its name is the aria-label.
-    expect(pencil.parentElement === heading.parentElement).toBe(true);
-    expect(pencil.textContent).toBe("");
-    expect(pencil.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
-      "true",
-    );
-    // Smaller and fainter than the heading.
-    expect(pencil.querySelector("svg")?.classList.contains("size-2")).toBe(
-      true,
-    );
-    expect(pencil.querySelector("svg")?.getAttribute("stroke-width")).toBe(
-      "2.5",
-    );
-    const classes = [...pencil.classList];
-    expect(classes).toContain("size-5");
-    expect(classes).not.toContain("size-[var(--werft-control-height-sm)]");
-    expect(classes).toContain("text-subtle-foreground");
-    expect(classes).not.toContain("text-muted-foreground");
-    expect(classes).toContain("hover:text-foreground");
-    expect(classes).toContain("focus-visible:text-foreground");
-    await user.click(pencil);
+    await screen.findByRole("heading", { level: 2, name: "결제팀" });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    const change = screen.getByRole("button", { name: "팀 이름 바꾸기" });
+    expect(change.textContent).toBe("변경");
+    await user.click(change);
     const dialog = await screen.findByRole("dialog", {
       name: "팀 이름 바꾸기",
     });
@@ -594,7 +635,7 @@ describe("팀 화면", () => {
     expect(within(dialog).getByRole("button", { name: "저장" })).toBeDefined();
     await user.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(document.activeElement === pencil).toBe(true));
+    await waitFor(() => expect(document.activeElement === change).toBe(true));
   });
 
   test("팀 이름을 비우거나 공백만 두고 저장하면 칸 아래에서 말하고 아무것도 보내지 않는다", async () => {
@@ -703,17 +744,14 @@ describe("팀 화면", () => {
     expect(await toastSaid()).toBe("팀을 만들었습니다: 지원팀");
   });
 
-  test("팀 상세의 주 버튼은 페이지 머리의 구성원 추가 하나이고 팀 만들기·초대는 없다", async () => {
+  test("구성원 추가는 팀 구성원 구역의 머리에 하나이고 팀 만들기·초대는 없다", async () => {
     const server = teamServer();
     renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     await screen.findByRole("heading", { level: 2, name: "결제팀" });
     const add = await screen.findByRole("button", { name: "구성원 추가" });
-    // At the page head's end, where 구성원 초대 sits on the 구성원 tab.
-    const head = screen.getByRole("heading", { level: 1, name: "구성원" });
-    const header = head.closest("header");
-    expect(header === null).toBe(false);
-    expect(header?.contains(add)).toBe(true);
-    expect(add.closest("section") === null).toBe(true);
+    expect(
+      screen.getByRole("region", { name: "팀 구성원" }).contains(add),
+    ).toBe(true);
     expect(screen.getAllByRole("button", { name: "구성원 추가" })).toHaveLength(
       1,
     );
@@ -728,7 +766,7 @@ describe("팀 화면", () => {
     expect(api.calls.some((c) => c.path.endsWith("/budget-limit"))).toBe(false);
   });
 
-  test("팀 상세를 읽지 못하면 헤더에 구성원 추가 버튼도 없다", async () => {
+  test("팀 상세를 읽지 못하면 구성원 추가 버튼도 없다", async () => {
     const server = teamServer();
     renderAt(`/members/teams/${TEAM_ID}`, {
       ...server.routes,
@@ -741,17 +779,17 @@ describe("팀 화면", () => {
     );
   });
 
-  test("팀 상세에는 팀 목록으로 가는 뒤로가기가 없고, 돌아가는 길은 팀 탭이다", async () => {
+  test("팀 상세에서 돌아가는 길은 길 안내의 팀과 팀 탭이고, 탭이 지금 자리다", async () => {
     const server = teamServer();
     const { history } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     await screen.findByRole("heading", { level: 2, name: "결제팀" });
-    expect(screen.queryByRole("link", { name: "팀 목록" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "팀 목록" })).toBeNull();
-    // The 팀 tab stays current on a team's address and leads back to the list.
-    const tab = screen.getByRole("link", { name: "팀" });
-    expect(tab.getAttribute("aria-current")).toBe("page");
-    expect(tab.getAttribute("href")).toBe("/members/teams");
-    await (await setupUser()).click(tab);
+    expect(teamTab().getAttribute("aria-current")).toBe("page");
+    expect(teamTab().getAttribute("href")).toBe("/members/teams");
+    const crumb = screen
+      .getAllByRole("link", { name: "팀" })
+      .find((link) => link !== teamTab()) as HTMLElement;
+    expect(crumb.getAttribute("aria-current")).toBeNull();
+    await (await setupUser()).click(crumb);
     await waitFor(() =>
       expect(history.location.pathname).toBe("/members/teams"),
     );
@@ -911,16 +949,18 @@ describe("팀 화면", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
-    ).toEqual(["이름", "이메일", "팀 역할", "상태", "추가한 날"]);
+    ).toEqual(["이름", "상태", "이메일", "추가한 날"]);
     expect(
       cellTexts(within(table).getAllByRole("row")[1] as HTMLElement),
     ).toEqual([
-      "Mate",
-      "mate@example.com",
-      "구성원",
+      "MAMate",
       "활성",
+      "mate@example.com",
       "10월 11일 09:0010월 11일",
     ]);
+    // Neither a manager nor in the team: not told which agents it has.
+    expect(screen.queryByRole("region", { name: "맡은 에이전트" })).toBeNull();
+    expect(api.calls.some((c) => c.path === "/v1/agents")).toBe(false);
     for (const control of ["팀 이름 바꾸기", "구성원 추가", "팀 삭제"])
       expect(
         screen.queryByRole("button", { name: control }),
@@ -956,7 +996,7 @@ describe("팀 화면", () => {
     );
     for (const row of table.querySelectorAll("tr")) {
       const cells = [...row.querySelectorAll<HTMLElement>("th, td")];
-      expect(cells).toHaveLength(6);
+      expect(cells).toHaveLength(5);
       expect(cells.at(-1)?.dataset.variant).toBe("actions");
     }
     for (const row of table.querySelectorAll("tbody tr"))
@@ -975,7 +1015,7 @@ describe("팀 화면", () => {
       "이 화면을 볼 권한이 없습니다",
     );
     expect(
-      screen.getByRole("heading", { level: 1, name: "구성원" }),
+      screen.getByRole("heading", { level: 1, name: "구성원·팀" }),
     ).toBeDefined();
     expect(screen.getByRole("heading", { level: 2, name: "팀" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "팀 목록" })).toBeNull();
@@ -1061,8 +1101,8 @@ describe("팀 화면", () => {
     const server = teamServer();
     const list = renderAt("/members/teams", server.routes);
     await screen.findByRole("link", { name: "팀 열기: 결제팀" });
-    const tab = screen.getByRole("link", { name: "팀", current: "page" });
-    expect(tab.getAttribute("href")).toBe("/members/teams");
+    expect(teamTab().getAttribute("aria-current")).toBe("page");
+    expect(teamTab().getAttribute("href")).toBe("/members/teams");
     list.container.remove();
 
     renderAt(`/members/teams/${TEAM_ID}`, server.routes);
@@ -1070,12 +1110,10 @@ describe("팀 화면", () => {
       await screen.findByRole("heading", { level: 2, name: "결제팀" }),
     ).toBeDefined();
     // The team opens inside the 팀 tab, which stays the current one.
-    expect(
-      screen.getByRole("link", { name: "팀", current: "page" }),
-    ).toBeDefined();
+    expect(teamTab().getAttribute("aria-current")).toBe("page");
   });
 
-  test("관리자는 이름이나 이메일로 찾아 여러 명을 고른 뒤 한 번에 추가하고, 표에서 팀 역할과 함께 본다", async () => {
+  test("관리자는 이름이나 이메일로 찾아 여러 명을 고른 뒤 한 번에 추가하고, 표에서 본다", async () => {
     setSystemTime(SAME_YEAR);
     const server = teamServer();
     const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
@@ -1155,7 +1193,7 @@ describe("팀 화면", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
-    ).toEqual(["이름", "이메일", "팀 역할", "상태", "추가한 날", "관리"]);
+    ).toEqual(["이름", "상태", "이메일", "추가한 날", "관리"]);
     // The workspace role is 구성원's; the team page shows only the team role
     // and so never reads the workspace's member list for it.
     expect(within(table).queryByText("워크스페이스 역할")).toBeNull();
@@ -1172,7 +1210,6 @@ describe("팀 화면", () => {
         "default",
         "default",
         "default",
-        "default",
         "nowrap",
         "actions",
       ]);
@@ -1181,14 +1218,13 @@ describe("팀 화면", () => {
           /\b(justify-end|text-end|text-right|ml-auto)\b/,
         );
     }
-    // One line per cell, as on 구성원: the team role is a badge, not a select.
+    // One line per cell, as on 구성원; only a lead has a badge by the name.
     expect(cellTexts(mateRow)).toEqual([
-      "Mate",
-      "mate@example.com",
-      "구성원",
+      "MAMate",
       "활성",
+      "mate@example.com",
       "10월 11일 09:0010월 11일",
-      "",
+      "관리",
     ]);
     expect(within(mateRow).queryByRole("combobox")).toBeNull();
     // The row's only button is its ⋯ menu.
@@ -1196,12 +1232,7 @@ describe("팀 화면", () => {
       within(mateRow)
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["Mate 메뉴"]);
-    // The count sits in the filter, as on 구성원, not beside the heading.
-    expect(
-      screen.getByRole("heading", { level: 3, name: "팀 구성원" })
-        .nextElementSibling === null,
-    ).toBe(true);
+    ).toEqual(["Mate 관리"]);
     const filter = screen.getByRole("group", { name: "팀 역할로 보기" });
     expect(
       within(filter)
@@ -1348,9 +1379,9 @@ describe("팀 화면", () => {
 
     const removeMate = async () => {
       await user.click(
-        await screen.findByRole("button", { name: "Mate 메뉴" }),
+        await screen.findByRole("button", { name: "Mate 관리" }),
       );
-      const menu = await screen.findByRole("menu", { name: "Mate 메뉴" });
+      const menu = await screen.findByRole("menu", { name: "Mate 관리" });
       await user.click(
         within(menu).getByRole("menuitem", { name: "Mate님을 팀에서 제외" }),
       );
@@ -1377,8 +1408,8 @@ describe("팀 화면", () => {
       expect(said()).toContain("Mate님을 팀에서 제외했습니다."),
     );
 
-    const pencil = screen.getByRole("button", { name: "팀 이름 바꾸기" });
-    await user.click(pencil);
+    const change = screen.getByRole("button", { name: "팀 이름 바꾸기" });
+    await user.click(change);
     const renameDialog = await screen.findByRole("dialog", {
       name: "팀 이름 바꾸기",
     });
@@ -1393,10 +1424,10 @@ describe("팀 화면", () => {
         "팀 이름을 바꿨습니다. 지금 이름은 청구팀입니다.",
       ),
     );
-    // Saved: the dialog closes, the keyboard is back on the pencil, and the
+    // Saved: the dialog closes, the keyboard is back on [변경], and the
     // heading shows the new name.
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(document.activeElement === pencil).toBe(true));
+    await waitFor(() => expect(document.activeElement === change).toBe(true));
     await screen.findByRole("heading", { level: 2, name: "청구팀" });
     expect(
       api.calls
@@ -1444,24 +1475,20 @@ describe("팀 화면", () => {
     disabled_at: null,
   };
 
-  /** The team role badge in Mate's row. */
+  /** The badge beside Mate's name; only a lead has one. */
   const roleBadge = async () =>
-    Array.from(
-      within(await screen.findByRole("table", { name: "팀 구성원" }))
-        .getAllByRole("row")
-        .find((row) => row.textContent?.includes("Mate"))
-        ?.querySelectorAll("[data-slot=badge]") ?? [],
-    )
-      .map((badge) => badge.textContent)
-      .find((text) => text === "리드" || text === "구성원");
-  const menuButton = () => screen.findByRole("button", { name: "Mate 메뉴" });
+    within(await screen.findByRole("table", { name: "팀 구성원" }))
+      .getAllByRole("row")
+      .find((row) => row.textContent?.includes("Mate"))
+      ?.querySelector("[data-slot=badge]")?.textContent ?? null;
+  const menuButton = () => screen.findByRole("button", { name: "Mate 관리" });
   /** Opens Mate's ⋯ menu and picks the item named `name`. */
   const choose = async (
     user: Awaited<ReturnType<typeof setupUser>>,
     name: string,
   ) => {
     await user.click(await menuButton());
-    const menu = await screen.findByRole("menu", { name: "Mate 메뉴" });
+    const menu = await screen.findByRole("menu", { name: "Mate 관리" });
     await user.click(within(menu).getByRole("menuitem", { name }));
   };
   const rolePatches = (api: { calls: { method: string; body?: unknown }[] }) =>
@@ -1471,12 +1498,12 @@ describe("팀 화면", () => {
     const server = teamServer({ members: [mateMember] });
     const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
-    await waitFor(async () => expect(await roleBadge()).toBe("구성원"));
+    await waitFor(async () => expect(await roleBadge()).toBeNull());
 
     // The menu offers the other role and removal, nothing else.
     await user.click(await menuButton());
     expect(
-      within(await screen.findByRole("menu", { name: "Mate 메뉴" }))
+      within(await screen.findByRole("menu", { name: "Mate 관리" }))
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
     ).toEqual(["리드로 바꾸기", "제외"]);
@@ -1492,7 +1519,7 @@ describe("팀 화면", () => {
     await user.click(within(ask).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(rolePatches(api)).toHaveLength(0);
-    expect(await roleBadge()).toBe("구성원");
+    expect(await roleBadge()).toBeNull();
 
     await choose(user, "리드로 바꾸기");
     await user.click(
@@ -1556,7 +1583,7 @@ describe("팀 화면", () => {
     await waitFor(async () =>
       expect((await menuButton()).hasAttribute("aria-disabled")).toBe(false),
     );
-    expect(await roleBadge()).toBe("구성원");
+    expect(await roleBadge()).toBeNull();
     expect(server.team?.members[0]?.role).toBe("member");
   });
 
@@ -1581,7 +1608,7 @@ describe("팀 화면", () => {
         }),
     });
     const user = await setupUser();
-    const other = await screen.findByRole("button", { name: "Owner 메뉴" });
+    const other = await screen.findByRole("button", { name: "Owner 관리" });
     await choose(user, "구성원으로 바꾸기");
     await waitFor(() => expect(rolePatches(api)).toHaveLength(1));
     await waitFor(() =>
@@ -1593,7 +1620,7 @@ describe("팀 화면", () => {
     await waitFor(() =>
       expect(
         screen
-          .getByRole("button", { name: "Owner 메뉴" })
+          .getByRole("button", { name: "Owner 관리" })
           .hasAttribute("aria-disabled"),
       ).toBe(false),
     );
@@ -1633,19 +1660,12 @@ describe("팀 화면", () => {
     // On a phone the status column goes and the line under the name says it.
     expect(
       inactiveRow.querySelector("[data-slot=table-summary]")?.textContent,
-    ).toBe(`구성원·정지됨·${owner.email}`);
-    expect(cellTexts(activeRow)[0]).toBe("Mate");
-    expect(table.querySelector('[data-slot="avatar"]')).toBeNull();
-    // The server refuses both changes on a disabled member: its team role
-    // reads as a badge and its ⋯ is there, named and focusable, but inert.
-    expect(within(inactiveRow).queryByRole("combobox")).toBeNull();
-    expect(
-      within(inactiveRow).getAllByText("구성원", {
-        selector: "[data-slot=badge]",
-      }).length,
-    ).toBeGreaterThan(0);
+    ).toBe(`정지됨·${owner.email}`);
+    expect(cellTexts(activeRow)[0]).toBe("MAMate");
+    // The server refuses both changes on a disabled member: its ⋯ is there,
+    // named and focusable, but inert.
     const inert = within(inactiveRow).getByRole("button", {
-      name: "Owner 메뉴",
+      name: "Owner 관리",
     }) as HTMLButtonElement;
     expect(inert.getAttribute("aria-disabled")).toBe("true");
     expect(inert.disabled).toBe(false);
@@ -1657,11 +1677,11 @@ describe("팀 화면", () => {
     await user.keyboard(" ");
     expect(screen.queryByRole("menu")).toBeNull();
     // The active row's ⋯ opens.
-    const active = within(activeRow).getByRole("button", { name: "Mate 메뉴" });
+    const active = within(activeRow).getByRole("button", { name: "Mate 관리" });
     expect(active.hasAttribute("aria-disabled")).toBe(false);
     await user.click(active);
     expect(
-      (await screen.findByRole("menu", { name: "Mate 메뉴" })) === null,
+      (await screen.findByRole("menu", { name: "Mate 관리" })) === null,
     ).toBe(false);
     expect(api.calls.some((c) => c.method !== "GET")).toBe(false);
   });
@@ -1674,11 +1694,62 @@ describe("팀 화면", () => {
     // The Table primitive cuts with "…" and titles a cell it cut.
     for (const cell of cells)
       expect(cell.className.split(" ")).toContain("whitespace-nowrap");
-    expect(cellTexts(table.querySelector("tbody tr") as Element)[1]).toBe(
+    expect(cellTexts(table.querySelector("tbody tr") as Element)[2]).toBe(
       "mate@example.com",
     );
   });
 
+  test("맡은 에이전트를 이름과 상태로 보이고, 있으면 삭제를 막고 까닭을 말한다", async () => {
+    const server = teamServer({
+      agents: [
+        agentRow({}),
+        agentRow({
+          id: crypto.randomUUID(),
+          name: "남의 봇",
+          managing_team_id: crypto.randomUUID(),
+        }),
+      ],
+    });
+    const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+    const table = await screen.findByRole("table", { name: "맡은 에이전트" });
+    const rows = [...table.querySelectorAll("tbody tr")];
+    expect(rows).toHaveLength(1);
+    expect(
+      within(table).getByRole("link", { name: "결제 봇" }).getAttribute("href"),
+    ).toBe(`/agents/${AGENT_ID}`);
+    const button = screen.getByRole("button", {
+      name: "팀 삭제",
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(
+      screen.getByRole("region", { name: "위험 구역" }).textContent,
+    ).toContain(
+      "담당하는 에이전트가 있으면 삭제할 수 없습니다. 먼저 에이전트의 담당 팀을 바꾸세요.",
+    );
+    await (await setupUser()).click(button);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.calls.some((c) => c.method === "DELETE")).toBe(false);
+  });
+
+  test("맡은 에이전트가 없으면 그렇게 말하고, 못 읽으면 다시 시도를 보이며 삭제는 막지 않는다", async () => {
+    const empty = renderAt(`/members/teams/${TEAM_ID}`, teamServer().routes);
+    expect(await screen.findByText("맡은 에이전트가 없습니다.")).toBeDefined();
+    empty.container.remove();
+    renderAt(`/members/teams/${TEAM_ID}`, {
+      ...teamServer().routes,
+      "GET /v1/agents": () => apiError(500, "INTERNAL", "boom"),
+    });
+    const section = await screen.findByRole("region", {
+      name: "맡은 에이전트",
+    });
+    await within(section).findByRole("button", { name: "다시 시도" });
+    expect(
+      (screen.getByRole("button", { name: "팀 삭제" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+  });
+
+  // The list on the page was read before another person gave the team an agent.
   test("담당 팀인 팀을 지우려 하면 지우지 않고 그 에이전트 이름을 링크로 알린다", async () => {
     const OTHER_ID = "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
     const server = teamServer({
@@ -1702,38 +1773,13 @@ describe("팀 화면", () => {
         return json(200, {
           items: ids
             .filter((id) => id === AGENT_ID)
-            .map((id) => ({
-              id,
-              workspace_id: WORKSPACE_ID,
-              slug: "billing-bot",
-              name: "결제 봇",
-              description: null,
-              managing_team_id: TEAM_ID,
-              managing_team_name: "결제팀",
-              status: "active",
-              active_release_id: null,
-              activation_revision: 0,
-              auto_model_migration: false,
-              packages_enabled: false,
-              security_level: "standard" as const,
-              docker_policy: "repository" as const,
-              dm_enabled: true,
-              model_migration_failure: null,
-              ownerless: false,
-              ownerless_since: null,
-              created_by: USER_ID,
-              created_at: AT,
-              updated_at: AT,
-            })),
+            .map((id) => agentRow({ id })),
           next_cursor: null,
         });
       },
     });
     const user = await setupUser();
     const danger = await screen.findByRole("region", { name: "위험 구역" });
-    expect(danger.textContent).toContain(
-      "이 팀이 담당 팀인 에이전트가 있으면 그 에이전트의 담당 팀을 먼저 바꿔야 삭제할 수 있습니다.",
-    );
     await user.click(within(danger).getByRole("button", { name: "팀 삭제" }));
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
@@ -1760,7 +1806,8 @@ describe("팀 화면", () => {
     expect(
       api.calls
         .filter((c) => c.path === "/v1/agents")
-        .map((c) => new URLSearchParams(c.search).get("ids")),
+        .map((c) => new URLSearchParams(c.search).get("ids"))
+        .filter((ids) => ids !== null),
     ).toEqual([[AGENT_ID, OTHER_ID].sort().join(",")]);
     expect(server.team).not.toBeNull();
     expect(history.location.pathname).toBe(`/members/teams/${TEAM_ID}`);
@@ -1781,7 +1828,10 @@ describe("팀 화면", () => {
     });
     renderAt(`/members/teams/${TEAM_ID}`, {
       ...server.routes,
-      "GET /v1/agents": () => apiError(500, "INTERNAL", "boom"),
+      "GET /v1/agents": (request: Request) =>
+        new URL(request.url).searchParams.has("ids")
+          ? apiError(500, "INTERNAL", "boom")
+          : json(200, { items: [], next_cursor: null }),
     });
     const user = await setupUser();
     const danger = await screen.findByRole("region", { name: "위험 구역" });
@@ -1938,10 +1988,17 @@ describe("팀 화면", () => {
     const SEARCH_HINT = "공개 채널은 이름 일부를 입력해 찾아 고릅니다.";
     const PASTE_HINT =
       "채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣어도 정할 수 있고, 비공개 채널은 이렇게만 정할 수 있습니다. Slack에서 채널 이름을 오른쪽 클릭해 [링크 복사]를 누르면 얻습니다.";
-    const field = () => screen.findByRole("textbox", { name: "Slack 채널" });
+    /** Opens the row's [변경] and returns the dialog's channel box. */
+    const field = async () => {
+      (await screen.findByRole("button", { name: "관리 채널 바꾸기" })).click();
+      return within(
+        await screen.findByRole("dialog", { name: "관리 채널 바꾸기" }),
+      ).getByRole("textbox", { name: "Slack 채널" });
+    };
+    const closed = () =>
+      waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const puts = (api: { calls: { method: string; path: string }[] }) =>
       api.calls.filter((c) => c.method === "PUT" && c.path === channelPath);
-    // The section's own [저장]: the budget section beside it has one too.
     const saveButton = (input: HTMLElement) =>
       within(input.closest("form") as HTMLElement).getByRole("button", {
         name: "저장",
@@ -1976,6 +2033,7 @@ describe("팀 화면", () => {
       expect(
         await screen.findByText("관리 채널을 C0123ABCD(으)로 정했습니다."),
       ).toBeDefined();
+      await closed();
       const again = await field();
       await user.clear(again);
       await user.click(saveButton(again));
@@ -2012,6 +2070,7 @@ describe("팀 화면", () => {
       await waitFor(() => expect(puts(api)).toHaveLength(1));
       expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0PAY0002" } });
       expect(await screen.findByText("지정됨: C0PAY0002")).toBeDefined();
+      await closed();
       // Nothing matches: say so, and keep the paste as the way in.
       const again = await field();
       await user.clear(again);
@@ -2093,15 +2152,16 @@ describe("팀 화면", () => {
       expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0123ABCD" } });
     });
 
-    test("바꾸지 않은 칸은 저장해도 보내지 않는다", async () => {
+    test("바꾸지 않고 저장하면 보내지 않고 닫는다", async () => {
       const server = teamServer();
       const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
       const user = await setupUser();
       await user.click(saveButton(await field()));
+      await closed();
       expect(puts(api)).toHaveLength(0);
     });
 
-    test("속한 팀의 구성원은 관리 권한이 없어도 채널 칸과 저장 단추를 받는다", async () => {
+    test("속한 팀의 구성원은 관리 권한이 없어도 채널을 바꿀 수 있고 맡은 에이전트를 본다", async () => {
       const held = {
         id: TEAM_ID,
         workspace_id: WORKSPACE_ID,
@@ -2129,14 +2189,19 @@ describe("팀 화면", () => {
       const routes = (detail: TeamDetail) => ({
         "GET /v1/auth/me": () => json(200, memberMe()),
         [`GET /v1/teams/${TEAM_ID}`]: () => json(200, detail),
+        "GET /v1/agents": () =>
+          json(200, { items: [agentRow({})], next_cursor: null }),
       });
       renderAt(`/members/teams/${TEAM_ID}`, routes(inside));
-      expect(await field()).toBeDefined();
-      expect(screen.getByText("지정됨: C0TEAM000")).toBeDefined();
+      expect(await screen.findByText("지정됨: C0TEAM000")).toBeDefined();
+      expect(
+        await screen.findByRole("link", { name: "결제 봇" }),
+      ).toBeDefined();
+      expect(((await field()) as HTMLInputElement).value).toBe("C0TEAM000");
       expect(screen.getByRole("button", { name: "저장" })).toBeDefined();
     });
 
-    test("속하지 않은 구성원에게는 칸과 저장 단추 없이 정한 채널만 보인다", async () => {
+    test("속하지 않은 구성원에게는 바꾸는 단추 없이 정한 채널만 보인다", async () => {
       const outside: TeamDetail = {
         id: TEAM_ID,
         workspace_id: WORKSPACE_ID,
@@ -2163,11 +2228,12 @@ describe("팀 화면", () => {
         [`GET /v1/teams/${TEAM_ID}`]: () => json(200, outside),
       });
       expect(await screen.findByText("지정됨: C0TEAM000")).toBeDefined();
-      expect(screen.queryByRole("textbox", { name: "Slack 채널" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "관리 채널 바꾸기" }),
+      ).toBeNull();
     });
 
-    test("저장이 거절되면 토스트로 까닭을 알리고 지금 채널은 그대로다", async () => {
+    test("저장이 거절되면 창 안에서 까닭을 알리고 적은 것과 지금 채널은 그대로다", async () => {
       const server = teamServer();
       renderAt(`/members/teams/${TEAM_ID}`, {
         ...server.routes,
@@ -2177,11 +2243,11 @@ describe("팀 화면", () => {
       const input = await field();
       await user.type(input, "C0123ABCD");
       await user.click(saveButton(input));
-      await waitFor(() =>
-        expect(
-          toastRegion()?.textContent?.includes("팀 관리 권한이 있어야"),
-        ).toBe(true),
-      );
+      expect(
+        (await within(screen.getByRole("dialog")).findByRole("alert"))
+          .textContent,
+      ).toContain("팀 관리 권한이 있어야");
+      expect((input as HTMLInputElement).value).toBe("C0123ABCD");
       expect(screen.getByText("아직 정하지 않았습니다")).toBeDefined();
     });
   });
