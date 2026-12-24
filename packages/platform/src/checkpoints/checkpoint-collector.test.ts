@@ -24,6 +24,7 @@ import {
   createGitBundleChain,
 } from "@werft-ai/testkit/git-bundle";
 import { DELETION_RECORDS_PREFIX } from "../ports/deletion-records.ts";
+import { AUDIT_LOG_PREFIX } from "../sessions/audit-export.ts";
 import {
   type CommitCheckpointInput,
   type CommitCheckpointResult,
@@ -1611,6 +1612,33 @@ describe("a session being purged", () => {
       ),
     ).toEqual([]);
     expect(await present(versionOf(record))).toBe(true);
+  });
+
+  test("an audit bundle under audit-log/ stays, held, through a collection and a purge, even one filed under the session's own id", async () => {
+    await filled();
+    const bundles = [
+      await upload(
+        `${AUDIT_LOG_PREFIX}${sessionId}/receipts/2026-12-17/20261217T030405.000006Z-0011223344556677.jsonl.gz`,
+        encode("audit rows\n"),
+      ),
+      await upload(
+        `${AUDIT_LOG_PREFIX}_installation/authz_decisions/2026-12-17/20261217T030405.000006Z-8899aabbccddeeff.jsonl.gz`,
+        encode("audit rows\n"),
+      ),
+    ];
+    for (const { key, version } of bundles)
+      await objects.hold?.(key, version as string);
+
+    await collector({ maxRestoreFallbacks: 0 }).collectSession(sessionId, {
+      dryRun: false,
+    });
+    await collector().purgeSession(sessionId);
+
+    expect(await objects.listVersions(prefix)).toEqual([]);
+    for (const bundle of bundles)
+      expect(await objects.head(bundle.key, bundle.version)).toMatchObject({
+        held: true,
+      });
   });
 
   test("stopped by a delete that failed, its rows stay counted, and the next call deletes the rest", async () => {

@@ -39,7 +39,8 @@ spec:
               bun run apps/control-host/src/wiring/installation-config-carry.ts --before-migrate &&
               bun run --cwd packages/db db:migrate &&
               bun run packages/db/src/app-role.ts &&
-              bun run apps/control-host/src/wiring/installation-config-carry.ts
+              bun run apps/control-host/src/wiring/installation-config-carry.ts &&
+              bun run packages/db/src/sessions/audit-export-key.ts
           env:
             {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
             # The apps' URL, read for its password. Optional here so that a
@@ -63,5 +64,7 @@ spec:
             {{- include "ap.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
             {{- include "ap.tmpMount" . | nindent 12 }}
+            {{- include "ap.auditExportKeyMount" . | nindent 12 }}
       volumes:
         {{- include "ap.tmpVolume" . | nindent 8 }}
+        {{- include "ap.auditExportKeyVolume" . | nindent 8 }}

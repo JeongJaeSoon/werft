@@ -154,7 +154,11 @@ integration("the role the apps connect as, on a real server", () => {
       "moving the audit export past rows from before it started",
       "UPDATE audit_export_backfills SET done_at = now()",
     ],
-    ["rewriting what a receipt was for", "UPDATE receipts SET operation = 'x'"],
+    [
+      "reading the audit export's key",
+      "SELECT value FROM werft_private.audit_export_key",
+    ],
+    ["rewriting what a receipt was for","UPDATE receipts SET operation = 'x'"],
     ["rewriting who asked for a receipt", "UPDATE receipts SET actor = NULL"],
     ["redating a receipt", "UPDATE receipts SET created_at = now()"],
     [

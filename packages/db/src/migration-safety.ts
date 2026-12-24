@@ -133,6 +133,7 @@ export const SMALL_TABLES: Readonly<Record<string, readonly string[]>> = {
   "one row, or one per fixed name": [
     "audit_export_backfills",
     "audit_export_start",
+    "audit_export_status",
     "checkpoint_output_totals",
     "conversation_repository_read_tallies",
     "conversation_runtime_reports",

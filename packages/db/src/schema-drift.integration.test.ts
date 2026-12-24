@@ -96,7 +96,9 @@ const HAND_WRITTEN = [
   // moves on over the rows from before. All by the owner's right, and PUBLIC
   // may not run them.
   "function audit_export_backlog(p_table_name text, p_max_rows integer) TABLE(marked integer, done boolean) language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 1ad9f03a9db34057a542406a99f192d9",
-  "function audit_export_confirm(p_object_key text, p_version_id text, p_sha256 text, p_table_name text, p_workspace_id uuid, p_first_at timestamp with time zone, p_last_at timestamp with time zone, p_rows jsonb) integer language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 d96528bcf92a65e9f20d69b056f29cd7",
+  // 0718: and only with a proof made with the export's key.
+  "function audit_export_confirm(p_bundle text, p_proof text) integer language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 ea28b55dc2348e2968d886d748d9d880",
+  "function audit_export_key_matches(p_text text, p_proof text) boolean language sql volatility=s parallel=u security definer set search_path=pg_catalog, pg_temp body md5 84fb559c2b912eb5b408bc3b08f27982",
   "function audit_export_mark() trigger language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 5f40c8bad3425fdc7bc9a616e24dfb43",
   "function audit_export_start(p_table_name text) void language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp,lock_timeout=200ms body md5 55d796adac2c7daa465043eafd19a90a",
   // 0602: a count that goes up marks its decision row for the audit export
