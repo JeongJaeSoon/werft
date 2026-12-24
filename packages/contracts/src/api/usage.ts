@@ -758,7 +758,8 @@ export const usageToolCallsQuerySchema = usagePeriodQuerySchema
  * `calls` are those of the sessions the caller may read; `per_day` counts
  * every session's, on every UTC date the period touches, zeros included, and
  * is the same whatever `outcome` asks for.
- * `title` is null for an untitled session, `agent` for one made without one.
+ * `title` is null for an untitled session, `agent` for one made without one
+ * or, with `agent_hidden`, by one not named to the caller.
  */
 export const usageToolCallsResponseSchema = z
   .object({
@@ -769,6 +770,7 @@ export const usageToolCallsResponseSchema = z
             session_id: sessionIdSchema,
             title: z.string().nullable(),
             agent: z.string().nullable(),
+            agent_hidden: agentHiddenSchema,
             occurred_at: timestampSchema,
             duration_ms: countSchema.nullable(),
             outcome: z.enum(USAGE_TOOL_CALL_OUTCOME_VALUES),

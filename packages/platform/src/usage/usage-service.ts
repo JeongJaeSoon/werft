@@ -995,6 +995,7 @@ export function createUsageService(deps: {
           session_id: call.sessionId,
           title: call.title,
           agent: call.agent,
+          ...(call.agentHidden ? { agent_hidden: true as const } : {}),
           occurred_at: call.occurredAt.toISOString(),
           duration_ms: call.durationMs,
           outcome: call.outcome,

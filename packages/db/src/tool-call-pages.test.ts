@@ -286,11 +286,15 @@ describe("toolCallPage", () => {
   // Keeps an agent the reader may not use from being named by their old calls.
   test("a call of an agent the reader may no longer use is listed without its name", async () => {
     await use(await session({ agent: true }), "tu-1");
-    expect((await page()).calls.map((call) => call.agent)).toEqual(["Bot"]);
+    expect((await page()).calls).toMatchObject([
+      { agent: "Bot", agentHidden: false },
+    ]);
     await db
       .insert(agentUsage)
       .values({ agentId: AGENT, workspaceId: WORKSPACE, scope: "private" });
-    expect((await page()).calls.map((call) => call.agent)).toEqual([null]);
+    expect((await page()).calls).toMatchObject([
+      { agent: null, agentHidden: true },
+    ]);
     await db.delete(agentUsage).where(eq(agentUsage.agentId, AGENT));
   });
 

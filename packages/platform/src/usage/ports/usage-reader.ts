@@ -478,6 +478,8 @@ export type UsageToolCallRecord = {
   sessionId: string;
   title: string | null;
   agent: string | null;
+  /** The session runs an agent the viewer is not told of; `agent` is null. */
+  agentHidden: boolean;
   occurredAt: Date;
   durationMs: number | null;
   outcome: "ok" | "failed" | "unknown";

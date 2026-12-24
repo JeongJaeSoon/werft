@@ -62,7 +62,8 @@ export async function toolCallPage(
   const result = await db
     .execute(sql`
       SELECT c.use_event_id, c.ord, c.at, c.at::text AS at_text, c.ms, c.outcome,
-        a.name AS agent, s.id AS session_id,
+        a.name AS agent, ar.agent_id IS NOT NULL AND a.id IS NULL AS agent_hidden,
+        s.id AS session_id,
         ${sources.servedTitle("s")} AS title
       FROM tool_calls c
       JOIN sessions s ON s.id = c.session_id
@@ -91,6 +92,7 @@ export async function toolCallPage(
     ms: string | number | null;
     outcome: UsageToolCallRecord["outcome"];
     agent: string | null;
+    agent_hidden: boolean;
     session_id: string;
     title: string | null;
   }>(result);
@@ -119,6 +121,7 @@ export async function toolCallPage(
       sessionId: row.session_id,
       title: row.title,
       agent: row.agent,
+      agentHidden: row.agent_hidden,
       occurredAt: new Date(row.at),
       durationMs: row.ms === null ? null : Number(row.ms),
       outcome: row.outcome,
