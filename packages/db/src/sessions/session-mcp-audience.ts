@@ -2,10 +2,11 @@ import type {
   WorkspaceMcpAudience,
   WorkspaceMcpAudienceChannel,
 } from "@werft-ai/platform";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { inPublicChannel } from "../access-control/index.ts";
 import { audienceLimited } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
-import { agents, sessionShares } from "../schema.ts";
+import { agents, sessionShares, sessions } from "../schema.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 /**
@@ -46,15 +47,22 @@ export async function sessionMcpAudience(
     };
   }
   const [row] = await db
-    .select({ scope: sessionShares.scope, limited: audienceLimited })
+    .select({
+      scope: sessionShares.scope,
+      limited: audienceLimited,
+      inPublic: sql<boolean>`${inPublicChannel}`,
+    })
     .from(agents)
-    .leftJoin(sessionShares, eq(sessionShares.sessionId, input.sessionId))
+    .innerJoin(sessions, eq(sessions.id, input.sessionId))
+    .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
     .where(eq(agents.id, input.agentId))
     .limit(1);
   // No share row is the workspace's, as `session_shares` says.
   const scope = row?.scope ?? "workspace";
   const personal = scope === "private";
-  if (!personal && (scope !== "workspace" || !row?.limited)) {
+  // One a public channel asked for is read by all who may use the agent,
+  // though its answers no longer go there.
+  if (!personal && (scope !== "workspace" || !row?.limited || row.inPublic)) {
     return { kind: "wide_web" };
   }
   if (!(await input.askedInside())) return { kind: "wide_web" };

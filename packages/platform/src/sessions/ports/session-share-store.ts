@@ -4,10 +4,11 @@ import type {
   ListAuditTargetsResponse,
   PendingRequestKind,
   SessionShareScope,
+  SessionShareView,
   SessionStatus,
   WorkspaceRole,
 } from "@werft-ai/contracts";
-import type { Principal } from "../../access-control/index.ts";
+import type { Principal, SessionReachAct } from "../../access-control/index.ts";
 
 /**
  * Who is looking at a session. A key no person stands behind (a service
@@ -117,6 +118,8 @@ export type SessionShare = {
    * the "Unassigned agents" team of migration 0243 (`holds_unassigned`).
    */
   audienceLimited: boolean;
+  /** As the contract's `audience`. */
+  audience?: SessionShareView["audience"];
 };
 
 export type SetSessionShareInput = {
@@ -169,11 +172,15 @@ export type AdminSessionRow = {
 };
 
 export interface SessionShareStore {
-  /** Read now, never cached: a team's members are its members today. */
+  /**
+   * Whether the viewer sees the session, or with `act` may do that to it.
+   * Read now, never cached: a team's members are its members today.
+   */
   visibleTo(
     ownerId: string,
     sessionId: string,
     viewer: SessionViewer,
+    act?: SessionReachAct,
   ): Promise<boolean>;
   /**
    * When the cleanup of unused sessions hid the session (deleted, being

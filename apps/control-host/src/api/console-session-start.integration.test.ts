@@ -80,6 +80,14 @@ integration("starting an agent's session from the console", () => {
         settings: sql`${workspaces.settings} || jsonb_build_object('agent_outsider_access', ${value}::text)`,
       })
       .where(eq(workspaces.id, workspaceId));
+  const setUsage = (scope: "private" | "workspace") =>
+    db
+      .insert(schema.agentUsage)
+      .values({ agentId, workspaceId, scope })
+      .onConflictDoUpdate({
+        target: schema.agentUsage.agentId,
+        set: { scope },
+      });
 
   async function login(email: string) {
     const response = await send(
@@ -260,10 +268,13 @@ integration("starting an agent's session from the console", () => {
   });
 
   // A workspace may still hold the retired agent_outsider_access value;
-  // whatever it says, nobody outside the managing team starts the agent.
+  // whatever it says, who may use the agent decides.
   for (const access of ["use", "view", "none"] as const) {
-    test(`a member outside the managing team is refused, the owner and the team are not (stored \`${access}\`)`, async () => {
+    test(`a member outside the managing team starts what they may use and is refused once it is narrowed, the owner and the team are not (stored \`${access}\`)`, async () => {
       await setAccess(access);
+      await setUsage("workspace");
+      expect((await start(asCookie(cookies.outsider))).status).toBe(201);
+      await setUsage("private");
       const before = await db.$count(sessions);
       // Answered as a release that is not there.
       const refused = await start(asCookie(cookies.outsider));
@@ -277,7 +288,7 @@ integration("starting an agent's session from the console", () => {
     });
   }
 
-  test("to a member outside the managing team the agent does not exist, in the list or by id", async () => {
+  test("to a member outside the managing team the agent is one to start while they may use it, and does not exist to manage or by id", async () => {
     await setAccess("use");
     const ids = async (cookie: string, path: string) => {
       const response = await send("GET", path, asCookie(cookie));
@@ -285,8 +296,14 @@ integration("starting an agent's session from the console", () => {
       const { items } = (await response.json()) as { items: { id: string }[] };
       return items.map((item) => item.id);
     };
+    for (const usage of ["private", "workspace"] as const) {
+      await setUsage(usage);
+      expect(await ids(cookies.outsider, "/v1/agents")).toEqual([]);
+      expect(await ids(cookies.outsider, "/v1/usable-agents")).toEqual(
+        usage === "workspace" ? [agentId] : [],
+      );
+    }
     for (const path of ["/v1/agents", "/v1/usable-agents"]) {
-      expect(await ids(cookies.outsider, path)).toEqual([]);
       expect(await ids(cookies.teammate, path)).toEqual([agentId]);
       expect(await ids(cookies.owner, path)).toEqual([agentId]);
     }

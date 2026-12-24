@@ -147,7 +147,11 @@ export const answerablePendingRequestSchema = z.object({
   }),
   agent_name: z.string().nullable().meta({
     description:
-      "The name of the agent the session runs; null when the session has none.",
+      "The name of the agent the session runs; null when the session has none, or with `agent_hidden`.",
+  }),
+  agent_hidden: z.literal(true).optional().meta({
+    description:
+      "Present when the session has an agent the caller may not use.",
   }),
   request: pendingRequestSchema,
 });
@@ -158,7 +162,8 @@ export const stoppedWaitItemSchema = z.object({
   wait_id: z.guid(),
   session_id: sessionIdSchema,
   session_title: z.string().nullable(),
-  agent_id: agentIdSchema,
+  // Both null for an agent GET /v1/sessions does not name to the caller.
+  agent_id: agentIdSchema.nullable(),
   agent_name: z.string().nullable(),
   reason: z.string(),
   held_cause: z.string().optional(),

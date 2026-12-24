@@ -208,6 +208,10 @@ integration("a session's achievement reviews on PostgreSQL", () => {
     } as unknown as IdentityStore;
     app = createApiApp({
       identity,
+      hiddenAgentRefs: async () => ({
+        agentIds: new Set(),
+        releaseIds: new Set(),
+      }),
       registerRoutes: (router) =>
         registerSessionAchievementRoutes(
           router,

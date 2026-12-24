@@ -183,13 +183,14 @@ describe("pending-request routes", () => {
     const asked: [string, number][] = [];
     const response = await app(
       {
-        listOpenAcross: async (ownerId, limit) => {
+        listOpenAcross: async (ownerId, _viewer, limit) => {
           asked.push([ownerId, limit]);
           return [
             {
               sessionId: SESSION,
               sessionTitle: "Fix README",
               agentName: "docs",
+              agentHidden: false,
               request: {
                 request_id: "req_1",
                 kind: "permission",
