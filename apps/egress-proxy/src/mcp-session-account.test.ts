@@ -1,5 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
+import {
+  type AccountMcpRequest,
+  startAccountMcpServer,
+} from "@werft-ai/testkit/fakes/account-mcp";
+import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { startCredentialProxy } from "./credential.ts";
 import { parseGrant } from "./credential-grant.ts";
 import { createProxyLogger } from "./logger.ts";
@@ -16,101 +21,44 @@ afterEach(() => {
   for (const server of servers.splice(0)) server.stop(true);
 });
 
-type Seen = {
-  method: string;
-  session: string | null;
-  account: string | null;
-};
-
-/** An MCP server that knows its sessions, each its own credential's. */
-function mcpServer() {
-  const seen: Seen[] = [];
-  const sessions = new Map<string, string | null>();
-  const held: Array<() => void> = [];
-  let holding = false;
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const { method, id } = (await request.json()) as {
-        method: string;
-        id: number;
-      };
-      const account = request.headers.get("authorization");
-      const session = request.headers.get("mcp-session-id");
-      seen.push({ method, session, account });
-      if (method === "initialize") {
-        const begun = `s.${randomUUID()}`;
-        sessions.set(begun, account);
-        return Response.json(
-          { jsonrpc: "2.0", id, result: {} },
-          { headers: { "mcp-session-id": begun } },
-        );
-      }
-      if (session === null || sessions.get(session) !== account) {
-        return new Response("whose session is this?", { status: 400 });
-      }
-      if (holding) await new Promise<void>((go) => held.push(go));
-      // Not the credential itself: the proxy relays no answer that has it.
-      const as = account?.replace("Bearer for-", "");
-      return Response.json({ jsonrpc: "2.0", id, result: { as } });
-    },
-  });
-  servers.push(server);
-  return {
-    port: server.port ?? 0,
-    seen,
-    hold: () => {
-      holding = true;
-    },
-    held,
-  };
-}
-
 /** The authorizer: grants on `now.account`, a session of another refused. */
 function world() {
-  const up = mcpServer();
+  const up = startAccountMcpServer();
+  servers.push(up);
   const now: { account: string | undefined } = { account: accountOf() };
   let regrants = 0;
-  const authorizer = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const { regrant } = (await request.json()) as { regrant?: boolean };
-      if (regrant) regrants++;
-      const of = request.headers.get("x-werft-mcp-session-account");
-      if (
-        now.account !== undefined &&
-        of !== null &&
-        of !== now.account &&
-        !regrant
-      ) {
-        return Response.json(
-          {
-            code: "FORBIDDEN",
-            message: "x",
-            details: { reason_code: "mcp_session_moved" },
-          },
-          { status: 403 },
-        );
-      }
-      return Response.json({
-        session_id: "sess-1",
-        attempt_id: "att-1",
-        upstream: {
-          url: `http://upstream.test:${up.port}/mcp`,
-          headers: [["authorization", `Bearer for-${now.account}`]],
-          ...(now.account === undefined ? {} : { account: now.account }),
+  const authorizer = startFakeEgressAuthorizer(({ headers, body }) => {
+    const { regrant } = JSON.parse(body) as { regrant?: boolean };
+    if (regrant) regrants++;
+    const of = headers.get("x-werft-mcp-session-account");
+    if (
+      now.account !== undefined &&
+      of !== null &&
+      of !== now.account &&
+      !regrant
+    ) {
+      return Response.json(
+        {
+          code: "FORBIDDEN",
+          message: "x",
+          details: { reason_code: "mcp_session_moved" },
         },
-      });
-    },
+        { status: 403 },
+      );
+    }
+    return Response.json({
+      session_id: "sess-1",
+      attempt_id: "att-1",
+      upstream: {
+        url: `http://upstream.test:${up.port}/mcp`,
+        headers: [["authorization", `Bearer for-${now.account}`]],
+        ...(now.account === undefined ? {} : { account: now.account }),
+      },
+    });
   });
   servers.push(authorizer);
   const proxy = startCredentialProxy({
-    authorizer: {
-      url: `http://127.0.0.1:${authorizer.port}`,
-      token: AUTHORIZER_SECRET,
-    },
+    authorizer: { url: authorizer.url, token: AUTHORIZER_SECRET },
     hostname: "127.0.0.1",
     logger: createProxyLogger("info", () => {}),
     policy: {
@@ -160,7 +108,7 @@ test("consecutive calls on one account go on in the one session the server gave"
   expect((await send("tools/call")).status).toBe(200);
   const [, first, second] = up.seen;
   expect(first?.session).toStartWith("s.");
-  expect(second).toEqual(first as Seen);
+  expect(second).toEqual(first as AccountMcpRequest);
 });
 
 test("once the account changed, there or back, the server is sent no session of the other's, and a new one begun answers the call", async () => {
