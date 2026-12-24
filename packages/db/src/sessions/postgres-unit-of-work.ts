@@ -119,6 +119,7 @@ import {
   encodeTurnCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
+import { dbNow } from "../db-clock.ts";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
 import { captureGitHubPolicyStart } from "../github/index.ts";
 import { readWorkspaceLimitMode } from "../limits/index.ts";
@@ -140,6 +141,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { auditReads, withheldTitle } from "./audit-reads.ts";
+import { availableActions } from "./available-actions.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
@@ -179,10 +181,10 @@ import {
   READ_AT,
   sessionStanding,
 } from "./pending-status.ts";
-import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
+import { newTurnQueue, personTurn, turnPersonFlags } from "./queue-keys.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
-import { startFreshAvailable } from "./recovery-control.ts";
+import { messageStartsOver, openNewContext } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
@@ -959,7 +961,18 @@ export function createPostgresSessionUnitOfWork(
         if (await participation.sessionHeld(tx, sessionId)) {
           return { outcome: "emergency_stopped" };
         }
-        if (refusesInput(session)) {
+        const requesterAuth =
+          platform === undefined
+            ? await requesterAuthOf(tx, input.principal.actor, requester)
+            : null;
+        // Only a person's own words go on from a session that stopped before
+        // it answered; a bot's or a key's wait for a person's.
+        const startsOver =
+          input.continueTurn === undefined &&
+          personTurn({ ...usageRecord(usage, requester), requesterAuth })
+            ? await messageStartsOver(tx, sessionId)
+            : null;
+        if (startsOver === null && refusesInput(session)) {
           return {
             outcome: "rejected",
             admissionState: session.admissionState,
@@ -973,6 +986,7 @@ export function createPostgresSessionUnitOfWork(
         // advisory reason (the run was not quiescent) holds nothing back.
         const pendingReason = session.checkpointPendingReason;
         if (
+          startsOver === null &&
           pendingReason !== null &&
           storedPendingReasonHoldsWork(pendingReason)
         ) {
@@ -1017,6 +1031,17 @@ export function createPostgresSessionUnitOfWork(
         }
         const refused = await admitInput(tx, { message, limits: input.limits });
         if (refused) return refused;
+        // Past every refusal above: they commit, and none may leave the
+        // session started over with no message to run.
+        if (startsOver !== null) {
+          await openNewContext(
+            tx,
+            startsOver.session,
+            startsOver.plan,
+            "The next message started a new context",
+            await dbNow(tx),
+          );
+        }
         const sequence = await inputSequence(tx, session);
         await insertQueuedTurn(tx, {
           sessionId: sessionId,
@@ -1034,11 +1059,7 @@ export function createPostgresSessionUnitOfWork(
                 channel: input.channel ?? null,
                 place: from.origin?.place ?? null,
                 ...usageRecord(usage, requester),
-                requesterAuth: await requesterAuthOf(
-                  tx,
-                  input.principal.actor,
-                  requester,
-                ),
+                requesterAuth,
                 ...callerRecord(senderLimit, input.callerSubject),
               }
             : {
@@ -1069,8 +1090,9 @@ export function createPostgresSessionUnitOfWork(
           .set({
             // A session the scheduler gave up launching is left
             // `failed` with nothing queued; this input is what launches it
-            // again, so it reads as queued from here.
-            status: sql`CASE WHEN ${sessions.status} = 'failed' THEN 'queued'::session_status ELSE ${sessions.status} END`,
+            // again, so it reads as queued from here. So does one it started
+            // over.
+            status: sql`CASE WHEN ${sessions.status} = 'failed' OR ${startsOver !== null} THEN 'queued'::session_status ELSE ${sessions.status} END`,
             updatedAt: new Date(),
           })
           .where(eq(sessions.id, sessionId));
@@ -1747,7 +1769,7 @@ export function createPostgresSessionReader(
                   ? null
                   : (checkpoint?.transcriptBytes ?? null),
               ),
-            start_fresh_available: await startFreshAvailable(tx, sessionId),
+            ...(await availableActions(tx, row, read.pendingCount)),
             // A removal begun before the close (taken while it was paused)
             // may still be running or have run: no keep to promise then.
             workspace_retained_until:

@@ -13,7 +13,7 @@
 - "거절"이면 상태, 접수증, 알림이 모두 그대로입니다. 뒤의 낱말이 까닭입니다.
 - "일어나지 않음"은 그 상태에서 그 일이 생길 길이 없다는 뜻입니다.
 - 접수증은 그 일이 새로 쓰거나 끝맺은 control 접수증의 `<일> <상태>`입니다.
-- 알림은 세션의 Slack thread에 바깥에서 멈췄다고 알리는 것입니다. `paused`, `pause_failed`, `pause_blocked`, `ended`, `interrupted` 다섯입니다. 결과가 정해진 때에 나갑니다.
+- 알림은 세션의 Slack thread에 바깥에서 멈췄다고 알리는 것입니다. `unanswered`, `paused`, `pause_failed`, `pause_blocked`, `ended`, `interrupted` 여섯입니다. 결과가 정해진 때에 나갑니다.
 
 ### 일
 
@@ -43,6 +43,7 @@
 | `gap` | 위와 같고, `start_fresh`로 포기한 턴도 아님 |
 | `restart_asked` | 사람이 다시 시작을 부탁해, 다음 worker가 쥘 때 지난 context를 포기함 |
 | `work_to_lose` | `start_fresh`가 결과를 모르는 턴 말고도 잃게 할 것이 있음 |
+| `unanswered` | 지금 context에 저장본이 없고, 마지막으로 건넨 요청에 답하지 못함 |
 | `restore_failed` | 저장본 복원이 거듭 실패해 멈춤 |
 | `last_try` | worker가 준비를 마치지 못했고, 그 worker가 마지막 시도였음 |
 | `close_open`, `terminate_open` | 닫기, 종료의 접수증이 아직 끝나지 않음 |
@@ -83,6 +84,7 @@
 | `turn_unknown` | | `recovery_required` | | |
 | `worker_gone` | `interrupt_asked` | `recovery_required` | | |
 | | `gap`, `not restart_asked` | `recovery_required` | | |
+| | `last_try`, `turn_queued`, `not restore_point` | `recovery_required` | | `unanswered` |
 | | `last_try` | `recovery_required` | | |
 | | 그 밖 | `active` | | |
 
@@ -197,7 +199,11 @@
 
 | 일 | 조건 | 다음 상태 | 접수증 | 알림 |
 | --- | --- | --- | --- | --- |
-| `input`, `pause` | | 거절 `rejected` | | |
+| `input` | `worker_bound` | 거절 `rejected` | | |
+| | `unknown_turn`, `work_to_lose` | 거절 `rejected` | | |
+| | `unanswered` | `active` | `append_message accepted` | |
+| | 그 밖 | 거절 `rejected` | | |
+| `pause` | | 거절 `rejected` | | |
 | `resume`, `close`, `restart` | | 거절 `recovery_required` | | |
 | `terminate` | `worker_bound` | `closed` | `terminate accepted` | `ended` |
 | | 그 밖 | `closed` | `terminate succeeded` | `ended` |
@@ -264,7 +270,9 @@
 - `replayed`는 새로 쓰는 것 없이, 아직 끝나지 않은 종료나 닫기의 접수증을 그대로 돌려준다는 뜻입니다.
 - 닫힌 세션에도 실행이 묶여 있을 수 있습니다(`worker_bound`). 종료는 그 자리에서 닫고 worker가 사라진 것은 뒤에 봅니다. 도는 턴의 결과도 그때 정해집니다.
 - `worker_held`가 거짓이면 worker가 부르는 일(`worker_ready`부터 `worker_released`까지)은 상태와 관계없이 `stale_worker`로 거절합니다.
-- 턴이 끝나거나, 결과를 모르던 턴에 결정이 내려지면 Slack 역할을 깨웁니다. `start_fresh`만 깨우지 않습니다. 그 결정은 같은 입력을 새 턴으로 다시 돌립니다.
+- 턴이 끝나거나, 결과를 모르던 턴에 결정이 내려지면 Slack 역할을 깨웁니다.
+- `recovery_required`에서 새 context를 여는 `input`은 사람의 말뿐입니다. 플랫폼이나 API key가 보낸 입력은 지금 상태의 거절을 받습니다. `start_fresh`와 이 `input`은 멈춘 요청을 다시 돌리지 않습니다.
+- 답하지 못한 채 턴이 끝난 뒤에 사람이 이미 다음 말을 했으면, `gap`으로 멈추는 자리에서 그 말로 새 context를 엽니다(`sessions/recovery-control.ts`의 `raiseGapOrStartOver`).
 - 입력과 `interrupt`의 열린 접수증은 턴과 함께 끝납니다. 도는 턴이 없는데 열린 `interrupt`는 남지 않습니다.
 
 ## 표에 없는 것

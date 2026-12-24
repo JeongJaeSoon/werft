@@ -597,9 +597,14 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
   sessionPaused?: boolean;
   /**
    * The turn's outcome is unknown and its session has no committed
-   * checkpoint: its notice offers start_fresh, which runs the turn again.
+   * checkpoint: the thread's next message starts it over, as its notice says.
    */
   startFreshOffered?: boolean;
+  /**
+   * Of the first answer of a session started over: whether what the attempt
+   * before it did outside is unknown. Null or absent for any other turn.
+   */
+  startedOver?: { outsideUnknown: boolean } | null;
   /**
    * Of a turn whose worker went away: `again`, its input runs again by
    * itself, so its notice says that in place of [Continue]; `gave_up`, the
@@ -787,7 +792,8 @@ export type SurfaceProgressDue = SurfaceLinkedTurnTarget & {
  * decision, numbered by its last turn. Each is said once.
  */
 export type SurfaceWorkReportDue = SurfaceLinkedTurnTarget & {
-  report: "started" | "needs_input" | "recovery";
+  /** `unanswered`: the thread's next message starts the session over. */
+  report: "started" | "needs_input" | "recovery" | "unanswered";
   /** Null for `started`. */
   turnId: number | null;
   /** For `needs_input`, the requests that turn has asked; else null. */

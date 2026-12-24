@@ -6,15 +6,27 @@ import {
   ENDED_ATTEMPT_STATES,
   type FinalizeRequest,
   type RecoveryDecisionRequest,
+  webSessionIdSchema,
 } from "@werft-ai/contracts";
-import type { AdmissionEvent, AdmissionFacts } from "@werft-ai/platform";
+import type {
+  AdmissionEvent,
+  AdmissionFacts,
+  Caller,
+} from "@werft-ai/platform";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import { createSessionUnitOfWorkWithoutSurface } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { attempts, receipts, sessions, turns } from "../schema.ts";
+import {
+  agentReleases,
+  agentUsage,
+  attempts,
+  receipts,
+  sessions,
+  turns,
+} from "../schema.ts";
 import {
   contextCoverage,
   contextGap,
@@ -34,6 +46,7 @@ import {
 import { createPostgresSessionStops } from "../sessions/stop-control.ts";
 import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
 import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
+import { joinFixtureTeam } from "./fixture-team.ts";
 import {
   checkpointOf,
   type TestWorker,
@@ -41,8 +54,9 @@ import {
   workerOf,
 } from "./gateway.ts";
 import { launchSession } from "./launches.ts";
+import { idOf, person } from "./people.ts";
 import { queuedSession, sampleAppCatalog } from "./sessions.ts";
-import { fixtureRelease, TEST_MODEL } from "./spec-pins.ts";
+import { makeFixtureRelease, TEST_MODEL } from "./spec-pins.ts";
 
 const CATALOG = sampleAppCatalog([TEST_MODEL]);
 
@@ -85,10 +99,31 @@ const TURN_ENDED = "turn_ended";
 const hasCode = (error: unknown, code: string) =>
   (error as { code?: unknown }).code === code;
 
-export function sessionLifecycle(
-  client: PGlite,
-  principal: Parameters<typeof queuedSession>[1]["principal"],
-) {
+/** The sessions of a workspace admin, started on its agent from the web. */
+export async function sessionLifecycle(client: PGlite) {
+  const setup = drizzle(client, { schema }) as unknown as Database;
+  const workspaceId = crypto.randomUUID();
+  const agentReleaseId = await makeFixtureRelease(setup, { workspaceId });
+  const [release] = await setup
+    .select({ agentId: agentReleases.agentId })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, agentReleaseId));
+  if (!release) throw new Error("no release");
+  await setup
+    .insert(agentUsage)
+    .values({ agentId: release.agentId, workspaceId })
+    .onConflictDoNothing();
+  const admin = await person(setup, workspaceId, "admin");
+  await joinFixtureTeam(setup, workspaceId, idOf(admin));
+  if (!admin.actor) throw new Error("the admin names no one");
+  const principal: Caller = {
+    ...admin,
+    actor: {
+      ...admin.actor,
+      webSessionId: webSessionIdSchema.parse(crypto.randomUUID()),
+    },
+  };
+
   let told: string[] = [];
   const db = drizzle(client, {
     schema,
@@ -416,6 +451,11 @@ export function sessionLifecycle(
     const open = [...(await receiptsOf(tx, sessionId)).values()];
     const coverage = await contextCoverage(tx, row);
     const unknown = all.find((turn) => turn.status === "outcome_unknown");
+    const ofContext = all.filter(
+      ({ sequence, status }) =>
+        sequence > (row.contextResetTurnSequence ?? 0) &&
+        status !== "cancelled",
+    );
     return {
       worker_bound: row.executionId !== null,
       worker_held:
@@ -441,6 +481,13 @@ export function sessionLifecycle(
         (row.contextResetCheckpointRevision === null ||
           row.checkpointRevision > row.contextResetCheckpointRevision ||
           (await ranAfter(tx, sessionId, row.contextResetTurnSequence ?? 0))),
+      unanswered:
+        (row.checkpointRevision === null ||
+          (row.contextResetCheckpointRevision ?? -1) >=
+            row.checkpointRevision) &&
+        ofContext.length > 0 &&
+        ofContext.filter(({ status }) => status !== "queued").at(-1)?.status !==
+          "completed",
       restore_failed:
         hasRestorePoint(row) &&
         row.restoreFailureCount >= RESTORE_FAILURE_LIMIT,
@@ -532,7 +579,7 @@ export function sessionLifecycle(
     let session: LifecycleSession = {
       sessionId: await queuedSession(tx, {
         principal,
-        agentReleaseId: await fixtureRelease(tx),
+        agentReleaseId,
       }),
     };
     for (const step of steps) {
@@ -566,5 +613,15 @@ export function sessionLifecycle(
     return result.value;
   };
 
-  return { db: db as unknown as Database, reach, fire, factsOf, rowOf, undone };
+  return {
+    db: db as unknown as Database,
+    principal,
+    agentReleaseId,
+    agentId: release.agentId,
+    reach,
+    fire,
+    factsOf,
+    rowOf,
+    undone,
+  };
 }

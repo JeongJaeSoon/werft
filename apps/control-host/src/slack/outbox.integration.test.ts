@@ -39,7 +39,6 @@ import {
   DEFAULT_SURFACE_CEILING,
   inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
-  SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   slackMirrorCorrelationIdSchema,
   TASK_CLOSING_DEFAULT,
@@ -820,14 +819,14 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     // An operator's confirm_completed.
     await endTurn(sessionId, 1, "completed", [[text("answer 1")]]);
     expect(await outboxPass()).toMatchObject({ sent: 1 });
-    // No checkpoint yet, so the unknown turn's notice offers start_fresh.
+    // No checkpoint yet, so the unknown turn's notice says how to start over.
     expect(posted().map((message) => message.text.split("\n")[0])).toEqual([
       SLACK_NOTICE_MESSAGES.ko.startFresh,
       "answer 1",
     ]);
   });
 
-  test("an unknown outcome reported after its session closed offers no start_fresh", async () => {
+  test("an unknown outcome reported after its session closed says nothing of its own", async () => {
     const fixture = await agentInSlack();
     await mention(fixture, THREAD);
     const sessionId = await sessionOf(fixture);
@@ -839,12 +838,8 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       .update(sessions)
       .set({ admissionState: "closed", status: "stopped" })
       .where(eq(sessions.id, sessionId));
-    expect(await outboxPass()).toMatchObject({ sent: 1 });
-    const [notice] = posted();
-    expect(notice?.text).not.toContain(SLACK_NOTICE_MESSAGES.ko.startFresh);
-    expect(JSON.stringify(notice?.options ?? {})).not.toContain(
-      SLACK_INTERACTION_ACTIONS.turnStartFresh,
-    );
+    expect(await outboxPass()).toMatchObject({ sent: 0 });
+    expect(posted()).toEqual([]);
   });
 
   test("cancelled, interrupted and pre-link turns move the mark past them", async () => {

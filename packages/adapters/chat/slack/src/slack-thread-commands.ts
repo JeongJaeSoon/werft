@@ -104,6 +104,7 @@ export function slackWorkStatus(
     SessionDetail,
     | "admission_state"
     | "pause_reason"
+    | "stopped_before_answer"
     | "pending_request_count"
     | "last_turn_cut_off"
     | "current_turn_id"
@@ -124,7 +125,11 @@ export function slackWorkStatus(
     const pauseReason = detail.pause_reason ?? null;
     lines.push({ message: stoppedWorkNotice({ admission, pauseReason }) });
   } else if (admission === "recovery_required") {
-    lines.push({ message: "needsPersonRecovery" });
+    lines.push({
+      message: detail.stopped_before_answer
+        ? "startFresh"
+        : "needsPersonRecovery",
+    });
   } else if (detail.pending_request_count > 0) {
     lines.push({
       message: "statusNeedsInput",

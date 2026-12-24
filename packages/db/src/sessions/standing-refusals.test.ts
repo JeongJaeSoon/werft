@@ -9,8 +9,8 @@ import * as schema from "../schema.ts";
 import { pendingRequests, turnContinuations, turns } from "../schema.ts";
 import { queuedSession } from "../testing/sessions.ts";
 import { fixtureRelease } from "../testing/spec-pins.ts";
-import { START_FRESH_RERUN_REASON } from "./recovery-control.ts";
 import { standingRefusals } from "./standing-refusals.ts";
+import { START_FRESH_REASON } from "./stopped-before-answer.ts";
 
 const HASH = "c".repeat(64);
 const OTHER = "d".repeat(64);
@@ -243,7 +243,7 @@ describe("which turn ends the refusals before it", () => {
       .update(turns)
       .set({
         status: "cancelled",
-        terminalReason: START_FRESH_RERUN_REASON,
+        terminalReason: START_FRESH_REASON,
         resultJson: {
           operator_decision: {
             decision: "start_fresh",

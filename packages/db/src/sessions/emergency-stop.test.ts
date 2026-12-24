@@ -124,7 +124,6 @@ const decideRecoveryAtomic = (
   decideRecoveryWith(on, input, {
     ...slackSessionInputParticipation,
     ...slackOutsideStopNotices,
-    notices: slackSessionThreadNotices,
   });
 const resumeAtomic = (on: Database, input: Parameters<typeof resumeWith>[1]) =>
   resumeWith(on, input, {

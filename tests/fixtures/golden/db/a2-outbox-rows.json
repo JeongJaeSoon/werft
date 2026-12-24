@@ -387,32 +387,7 @@
       "events": []
     }
   ],
-  "an execution not yet confirmed": [
-    {
-      "sessionLinkId": "<link: an execution not yet confirmed>",
-      "sessionId": "<session: an execution not yet confirmed>",
-      "workspaceId": "<workspace>",
-      "agentId": "<agent>",
-      "slackAppId": "<slack app>",
-      "installationId": "<installation>",
-      "channelId": "C0A2",
-      "threadTs": "700.000016",
-      "turnId": 1,
-      "sources": null,
-      "terminalReason": null,
-      "endsWait": false,
-      "sessionPaused": false,
-      "startFreshOffered": true,
-      "requesterSlackUserId": null,
-      "locale": null,
-      "budgetRefusal": null,
-      "budgetZeroReader": null,
-      "budgetTellable": false,
-      "sessionLimit": null,
-      "state": "failed",
-      "events": []
-    }
-  ],
+  "an execution not yet confirmed": [],
   "a pod with no execution": [
     {
       "sessionLinkId": "<link: a pod with no execution>",

@@ -269,6 +269,10 @@ export function sessionDetails(
         throw error;
       },
     );
+    // A session paused at its own limits is not resumed until they are raised.
+    const heldPaused =
+      detail.pause_reason === "heavy_token_use" &&
+      (budget === null || budgetExceeded(spend, budget));
     const attached = attachedRepositoriesOf(
       detail.attached_repository_ids,
       catalog.repositories,
@@ -276,6 +280,12 @@ export function sessionDetails(
     const mismatch = detail.attention == null ? catalogMismatch(record) : null;
     return {
       ...detail,
+      ...(heldPaused &&
+        detail.available_actions && {
+          available_actions: detail.available_actions.filter(
+            (action) => action !== "resume",
+          ),
+        }),
       ...(await sessionRoutine(startingRoutine, (id) =>
         wouldAllow(authorization, actor, "agent.read", { kind: "agent", id }),
       )),

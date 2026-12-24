@@ -10,8 +10,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions } from "../schema.ts";
-import { startFreshAvailable } from "../sessions/recovery-control.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { startFreshAvailable } from "../testing/sessions.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -492,7 +492,8 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       "a paused session's unknown turn": [true],
       "a closing session's unknown turn": [],
       "a stopped session's unknown turn": [true],
-      "an execution not yet confirmed": [true],
+      // A message is refused until the worker is seen gone: told after that.
+      "an execution not yet confirmed": [],
       "a pod with no execution": [true],
       "pins the release no longer runs": [true],
       "a completed turn": [false],
@@ -601,7 +602,7 @@ describe("the ended turns a thread is owed, and the start_fresh they offer", () 
       "a paused session's unknown turn": { offered: [[1, true]], plan: false },
       "a closing session's unknown turn": { offered: [], plan: false },
       "a stopped session's unknown turn": { offered: [[1, true]], plan: true },
-      "an execution not yet confirmed": { offered: [[1, true]], plan: false },
+      "an execution not yet confirmed": { offered: [], plan: false },
       "a pod with no execution": { offered: [[1, true]], plan: false },
       "pins the release no longer runs": { offered: [[1, true]], plan: false },
       "a completed turn": { offered: [[1, false]], plan: true },

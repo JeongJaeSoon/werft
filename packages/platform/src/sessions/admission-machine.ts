@@ -57,6 +57,8 @@ export type AdmissionFacts = {
   restart_asked: boolean;
   /** A start_fresh over the unknown turn would give up more than that turn. */
   work_to_lose: boolean;
+  /** Nothing of this context is saved, and its last turn gave no answer. */
+  unanswered: boolean;
   /** Failed restores of its checkpoint are what stopped it. */
   restore_failed: boolean;
   /** The worker never got ready, and was the last one to be tried. */
@@ -66,6 +68,7 @@ export type AdmissionFacts = {
 };
 type Condition = keyof AdmissionFacts | `not ${keyof AdmissionFacts}`;
 type Told =
+  | "unanswered"
   | "paused"
   | "pause_failed"
   | "pause_blocked"
@@ -215,6 +218,11 @@ export const ADMISSION_MOVES: Readonly<
     worker_gone: [
       { when: ["interrupt_asked"], ...go("recovery_required") },
       { when: ["gap", "not restart_asked"], ...go("recovery_required") },
+      {
+        // Nothing to restore, so the thread's next message starts it over.
+        when: ["last_try", "turn_queued", "not restore_point"],
+        ...go("recovery_required", [], "unanswered"),
+      },
       { when: ["last_try"], ...go("recovery_required") },
       go("active"),
     ],
@@ -375,7 +383,12 @@ export const ADMISSION_MOVES: Readonly<
     worker_gone: null,
   },
   recovery_required: {
-    input: always(refuse("rejected")),
+    input: [
+      { when: ["worker_bound"], ...refuse("rejected") },
+      { when: ["unknown_turn", "work_to_lose"], ...refuse("rejected") },
+      { when: ["unanswered"], ...go("active", ["append_message accepted"]) },
+      refuse("rejected"),
+    ],
     pause: always(refuse("rejected")),
     resume: always(refuse("recovery_required")),
     terminate: terminate(),

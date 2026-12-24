@@ -120,6 +120,7 @@ import {
   lastTurnSequence,
   laterTurnEnded,
   laterTurnLeft,
+  messageStartsOver,
   type PassedTurnAlias,
   parentConversationOf,
   parkedGroupWaits,
@@ -138,7 +139,9 @@ import {
   sessionPaused,
   sessionRuntimeKind,
   sessionsJoined,
+  startedOverOfTurn,
   startFreshOffered,
+  startFreshWaits,
   surfacePromptOf,
   taskCloseReason,
   titleSources,
@@ -1277,6 +1280,7 @@ export function createPostgresSlackOutboxStore(
           terminalReason: joinedTurns.terminalReason,
           sessionPaused,
           startFreshOffered,
+          startedOver: startedOverOfTurn,
           cutTurnRetry: cutTurnRetryOf,
           attemptId: joinedTurns.attemptId,
           requesterSlackUserId: linkedAccounts.externalUserId,
@@ -1353,6 +1357,7 @@ export function createPostgresSlackOutboxStore(
             inArray(joinedTurns.status, ENDED_WITH_POST),
             // The turn a session's end cut: the thread hears of the end alone.
             sql`NOT (${joinedTurns.status} = 'outcome_unknown' AND ${joinedSessions.admissionState} IN (${sqlLiterals(CLOSING_ADMISSION_STATES)}))`,
+            sql`NOT ${startFreshWaits}`,
             // A turn from before the thread is not the thread's to answer.
             gte(joinedTurns.createdAt, sessionLinks.createdAt),
             sql`NOT EXISTS (
@@ -1384,9 +1389,13 @@ export function createPostgresSlackOutboxStore(
           status,
           attemptId: _,
           cutTurnRetry,
+          startedOver,
           ...row
         }): SurfaceUnansweredTurn => ({
           ...withoutNullNotes(row),
+          ...(startedOver === null
+            ? {}
+            : { startedOver: { outsideUnknown: startedOver } }),
           ...(cutTurnRetry === null ? {} : { cutTurnRetry }),
           ...outside.get(turnRowId),
           state: status === "completed" ? "completed" : "failed",
@@ -1839,21 +1848,29 @@ export function createPostgresSlackOutboxStore(
           LIMIT ${limit}
         `),
       );
-      return rows.map((row) => ({
-        sessionLinkId: row.session_link_id,
-        sessionId: row.session_id,
-        workspaceId: row.workspace_id,
-        agentId: row.agent_id,
-        slackAppId: row.slack_app_id,
-        installationId: row.installation_id,
-        channelId: row.channel_id,
-        threadTs: row.thread_ts,
-        locale: row.locale,
-        requesterSlackUserId: row.requester_slack_user_id,
-        report: row.report,
-        turnId: row.turn_id === null ? null : Number(row.turn_id),
-        round: row.round === null ? null : Number(row.round),
-      }));
+      const reports: SurfaceWorkReportDue[] = [];
+      for (const row of rows) {
+        reports.push({
+          sessionLinkId: row.session_link_id,
+          sessionId: row.session_id,
+          workspaceId: row.workspace_id,
+          agentId: row.agent_id,
+          slackAppId: row.slack_app_id,
+          installationId: row.installation_id,
+          channelId: row.channel_id,
+          threadTs: row.thread_ts,
+          locale: row.locale,
+          requesterSlackUserId: row.requester_slack_user_id,
+          report:
+            row.report === "recovery" &&
+            (await messageStartsOver(db, row.session_id)) !== null
+              ? "unanswered"
+              : row.report,
+          turnId: row.turn_id === null ? null : Number(row.turn_id),
+          round: row.round === null ? null : Number(row.round),
+        });
+      }
+      return reports;
     },
 
     async unpromptedRequests(limit) {

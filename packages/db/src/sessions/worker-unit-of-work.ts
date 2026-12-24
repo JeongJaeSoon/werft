@@ -164,12 +164,7 @@ import {
   parentRevisionOf,
 } from "./checkpoint-changes.ts";
 import { readCheckpointPointer } from "./checkpoint-pointer.ts";
-import {
-  contextCoverage,
-  contextGap,
-  logContextGap,
-  raiseContextGap,
-} from "./context-gap.ts";
+import { contextCoverage, contextGap, logContextGap } from "./context-gap.ts";
 import {
   applyContextRestart,
   holdsWorkspaceRestore,
@@ -249,6 +244,7 @@ import {
 } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { messageStartsOver, raiseGapOrStartOver } from "./recovery-control.ts";
 import { followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
@@ -1303,7 +1299,12 @@ async function giveUpOnCatalogMismatch(
   // fail it and leave the gap to be found only at the next claim.
   const coverage = await contextCoverage(tx, session);
   if (contextGap(session, coverage)) {
-    await raiseContextGap(tx, { session, coverage, detectedAt: "claim", now });
+    await raiseGapOrStartOver(tx, {
+      session,
+      coverage,
+      detectedAt: "claim",
+      now,
+    });
     await tx
       .update(executions)
       .set({ desiredState: "terminated" })
@@ -1891,7 +1892,7 @@ export function createPostgresWorkerUnitOfWork(
         // go so the scheduler reclaims it rather than rebuilding it.
         const coverage = await contextCoverage(tx, locked);
         if (contextGap(locked, coverage)) {
-          await raiseContextGap(tx, {
+          await raiseGapOrStartOver(tx, {
             session: locked,
             coverage,
             detectedAt: "claim",
@@ -3472,6 +3473,17 @@ export function confirmExecutionGone(
       await writeExitSession(tx, session, settlement, now);
       const startupOutcome = await settleRunEnd(tx, session, settlement, now);
       await noticeIfRefused(tx, sources.notices, session.id, startupOutcome);
+      if (
+        startupOutcome === "recovery_required" &&
+        (await messageStartsOver(tx, session.id)) !== null
+      ) {
+        await sources.stoppedOutside(tx, {
+          sessionId: session.id,
+          kind: "unanswered",
+          actorUserId: null,
+          key: `startup:${settlement.failedStartup}`,
+        });
+      }
       // Stamped no earlier than the observation it rests on.
       const observedAt =
         observed?.observedAt && observed.observedAt > now

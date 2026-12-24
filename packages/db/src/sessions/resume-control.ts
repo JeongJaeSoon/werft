@@ -434,7 +434,7 @@ export async function moveToResuming(
  * with its lease running. Only such an attempt can carry on as if the
  * pause had never been asked for.
  */
-async function liveDrainer(tx: Database, session: SessionRow) {
+export async function liveDrainer(tx: Database, session: SessionRow) {
   if (session.executionId === null) return undefined;
   const [row] = await tx
     .select({

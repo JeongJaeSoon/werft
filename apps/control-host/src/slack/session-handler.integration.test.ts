@@ -110,6 +110,7 @@ import {
   stopSession,
 } from "@werft-ai/db/testing/launches";
 import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
+import { claimLaunch } from "@werft-ai/db/testing/sessions";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -531,6 +532,42 @@ const message = (ts: string, extra: Record<string, unknown> = {}) => ({
   text: "and the next step",
   ...extra,
 });
+
+/** A new worker takes the session's next turn, ends it as `status` with
+ * nothing saved, and goes away. */
+async function runTurn(sessionId: string, status: "completed" | "failed") {
+  const gateway = createWorkerGateway({
+    work: schema.createPostgresWorkerUnitOfWork(db),
+    catalog: await settingsCatalog(db),
+    checkpoints: { verify: async () => ({ status: "verified" }) },
+    options: {
+      sessionBudget: { costUsd: 1_000, tokens: null },
+      leaseTtlMs: 60_000,
+      sleep: async () => {},
+    },
+  });
+  const { worker } = await claimLaunch(db, gateway, sessionId);
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  const turnId = next.input?.turn_id;
+  if (turnId === undefined) throw new Error("no input delivered");
+  await gateway.finalize(worker.principal, {
+    ...worker.scope,
+    turn_id: turnId,
+    finalize_key: `${worker.scope.attempt_id}:${turnId}`,
+    final_source_sequence: 0,
+    terminal: { status, reason: null, result: null, usage: null },
+    checkpoint: null,
+  });
+  await confirmExecutionGone(db, worker.executionId);
+}
+
+const admissionOfSession = async (sessionId: string | undefined) =>
+  (
+    await db
+      .select({ admission: sessions.admissionState })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId ?? ""))
+  )[0]?.admission;
 
 /** The root post again, as the message event Slack sends beside the mention. */
 const rootMessage = (ts: string) =>
@@ -1381,6 +1418,68 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(await inbox.complete(claim, receipt ?? undefined)).toBe(false);
     expect(await inputsOf(fixture)).toHaveLength(1);
   });
+
+  for (const place of ["channel", "DM"] as const) {
+    test(`work that stopped before its first answer goes on with the next post of its ${place} thread, with no mention, and not with one of a person who may not ask it`, async () => {
+      const fixture = await agentInSlack();
+      const { handle } = handler();
+      const thread = "100.000100";
+      const dm =
+        place === "DM" ? { channel: "D0OWNER", channel_type: "im" } : {};
+      await deliver(
+        fixture,
+        place === "DM" ? message(thread, dm) : mention(thread),
+      );
+      await drain(handle);
+      const [session] = await sessionsOf(fixture);
+      await runTurn(session?.id ?? "", "failed");
+      const asked = await turnsOf(session?.id);
+      expect(asked).toHaveLength(1);
+      expect(await admissionOfSession(session?.id)).toBe("recovery_required");
+
+      if (place === "channel") {
+        await deliver(
+          fixture,
+          message("100.000200", { thread_ts: thread, user: "U0STRANGER" }),
+        );
+        await drain(handle);
+        expect(await turnsOf(session?.id)).toEqual(asked);
+        expect(await admissionOfSession(session?.id)).toBe("recovery_required");
+      }
+
+      await deliver(
+        fixture,
+        message("100.000300", {
+          ...dm,
+          thread_ts: thread,
+          text: "please try again",
+        }),
+      );
+      expect(await drain(handle)).toMatchObject({ processed: 1 });
+      expect(await sessionsOf(fixture)).toHaveLength(1);
+      expect(await turnsOf(session?.id)).toEqual([
+        ...asked,
+        {
+          sequence: 2,
+          message: "please try again",
+          actorId: fixture.ownerId,
+        },
+      ]);
+      expect(await admissionOfSession(session?.id)).toBe("active");
+
+      // Its answer says so in the thread, the one that failed does not.
+      await runTurn(session?.id ?? "", "completed");
+      const owed = await schema
+        .createPostgresSlackOutboxStore(db)
+        .unansweredTurns(10);
+      expect(
+        owed.map(({ state, startedOver }) => [state, startedOver]),
+      ).toEqual([
+        ["failed", undefined],
+        ["completed", { outsideUnknown: true }],
+      ]);
+    });
+  }
 
   test("a DM is taken into the person's DM conversation", async () => {
     const fixture = await agentInSlack();
@@ -14318,6 +14417,29 @@ describe.each(ENGINES)(
       db.execute(sql`
         UPDATE conversation_judgments
         SET judged_at = judged_at - interval '31 seconds'`);
+
+    describe("work stopped before its first answer", () => {
+      for (const said of ["speak", "quiet"] as const) {
+        test(`the reply waits for M1 as in open work: ${said === "speak" ? "one meant for the agent starts the work over" : "people's own talk leaves it stopped"}`, async () => {
+          const { fixture, handle, sessionId } = await workThread("queued");
+          await runTurn(sessionId, "failed");
+          await deliver(fixture, reply());
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          expect(await messagesOf(sessionId)).toEqual(["summarize the thread"]);
+          expect((await judgeReplies(said, issuing().speaker)).judged).toBe(1);
+          await due();
+          await drain(handle);
+          expect(await messagesOf(sessionId)).toEqual([
+            "summarize the thread",
+            ...(said === "speak" ? ["and the next step"] : []),
+          ]);
+          expect(await admissionOfSession(sessionId)).toBe(
+            said === "speak" ? "active" : "recovery_required",
+          );
+          expect(await unaskedTurns()).toEqual([]);
+        });
+      }
+    });
 
     describe("work going on (m1_to_task)", () => {
       test("the reply waits for M1, its thread aside; its speak makes it the work's next turn", async () => {

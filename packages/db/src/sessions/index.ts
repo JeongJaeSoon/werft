@@ -158,7 +158,12 @@ export {
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
-export { closeSessionRow, startFreshOffered } from "./recovery-control.ts";
+export {
+  closeSessionRow,
+  messageStartsOver,
+  startFreshOffered,
+  startFreshWaits,
+} from "./recovery-control.ts";
 export {
   CONFIG_WAIT_MS,
   mayHaveRepositories,
@@ -276,6 +281,7 @@ export {
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
 export { stopKeyedAfter } from "./stop-control.ts";
+export { startedOverOfTurn } from "./stopped-before-answer.ts";
 export {
   lastTurnOf,
   type StoppedWork,

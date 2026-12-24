@@ -12,9 +12,24 @@ import {
   sessions,
   unassignedSessions,
 } from "../schema.ts";
+import { availableActions } from "../sessions/available-actions.ts";
 import { type TestWorker, workerOf } from "./gateway.ts";
 import { launchSession } from "./launches.ts";
 import { fixtureRelease, TEST_MODEL, testSessionCatalog } from "./spec-pins.ts";
+
+/** Whether a start_fresh decision would be taken on the session now. */
+export async function startFreshAvailable(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [session] = await tx
+    .select()
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  if (!session) return false;
+  const read = await availableActions(tx, session, 0);
+  return read.start_fresh_available === true;
+}
 
 export type PartitionedSession = {
   sessionId: string;

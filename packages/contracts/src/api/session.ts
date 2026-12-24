@@ -138,6 +138,32 @@ export const PERMISSION_MODE_VALUES = [
   "auto",
 ] as const;
 
+/** What a session may be asked to do, each a route of its own. */
+export const SESSION_ACTION_VALUES = [
+  "message",
+  "pause",
+  "resume",
+  "restart",
+  "terminate",
+  "abandon",
+  "retry_restore",
+  "start_fresh",
+] as const;
+export type SessionAction = (typeof SESSION_ACTION_VALUES)[number];
+
+/**
+ * How the last turn of a session ended that stopped before its first answer:
+ * no worker took it, its worker was lost, it failed, or a person stopped it.
+ */
+export const STOPPED_BEFORE_ANSWER_REASONS = [
+  "not_started",
+  "outcome_unknown",
+  "failed",
+  "interrupted",
+] as const;
+export type StoppedBeforeAnswerReason =
+  (typeof STOPPED_BEFORE_ANSWER_REASONS)[number];
+
 export const sessionStatusSchema = z.enum(SESSION_STATUS_VALUES);
 export const admissionStateSchema = z.enum(ADMISSION_STATE_VALUES);
 export const turnStatusSchema = z.enum(TURN_STATUS_VALUES);
@@ -898,15 +924,33 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   attention: sessionAttentionSchema.nullable(),
   start_fresh_available: z.boolean().optional().meta({
     description:
-      "Whether `POST /v1/sessions/{id}/recovery-decisions` would take `start_fresh` on the session now, judged on its state alone, not on whether the caller may decide it. True also for a session with no committed checkpoint whose turn ended `outcome_unknown`: start_fresh runs that turn's input again. Absent from a server older than the field.",
+      "Whether `POST /v1/sessions/{id}/recovery-decisions` would take `start_fresh` on the session now, judged on its state alone, not on whether the caller may decide it. The turn it leaves behind is not run again. Absent from a server older than the field.",
   }),
+  available_actions: z.array(z.enum(SESSION_ACTION_VALUES)).optional().meta({
+    description:
+      "What the session would take now, judged on its state alone, not on whether the caller may ask it; `abandon`, `retry_restore` and `start_fresh` are recovery decisions. Show a control only for what is listed. Absent from a server older than the field.",
+  }),
+  stopped_before_answer: z
+    .object({
+      reason: z.enum(STOPPED_BEFORE_ANSWER_REASONS),
+      /** The turn whose request was left without an answer. */
+      turn_id: turnIdSchema,
+      outside_unknown: z.boolean(),
+    })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "Set on a session that stopped before its first answer with nothing saved; null on any other. A person's next message starts a new context, and the request of `turn_id` is not run again. `reason` says how that turn ended (`not_started`: no worker took it). `outside_unknown`: it may have done something outside that nobody could confirm. Absent from a server older than the field.",
+    }),
   ending: z.boolean().optional().meta({
     description:
-      "True on a session that was ended while its worker is not yet seen gone. The session takes nothing more, and what its last turn came to is not known until this turns false. Absent from a server older than the field.",
+      "True on a session that was ended while its worker is not yet seen gone: what its last turn came to is not known until this turns false. Absent from a server older than the field.",
   }),
   unconfirmed_work: z.array(unconfirmedWorkSchema).optional().meta({
     description:
-      "What the session was doing outside Werft when a person ended it, whose result nobody could confirm: a push, a pull request, an MCP tool by name, or `other` for a request to an allowed address. It may already have taken effect; the agent does not do it again. Empty until about 15 minutes after the end while a result is still looked for, and an item leaves the list once its result is known. Absent from a server older than the field.",
+      "What the session was doing outside when a person ended it, whose result nobody could confirm (`other`: a request to an allowed address). It may already have taken effect; the agent does not do it again. Filled in up to about 15 minutes after the end; an item leaves once its result is known. Absent from a server older than the field.",
   }),
   durability: sessionDurabilitySchema,
   egress_denials_readable: z.boolean().optional().meta({

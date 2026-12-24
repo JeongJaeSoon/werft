@@ -50,7 +50,7 @@ import {
   retainedIfUnsaved,
 } from "./close-control.ts";
 import { closedSession } from "./closed-session.ts";
-import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
+import { contextCoverage, contextGap } from "./context-gap.ts";
 import { earliestUnknownTurn } from "./control-locks.ts";
 import type { ControlResultEvent } from "./control-observability.ts";
 import {
@@ -83,7 +83,7 @@ import {
   recordLostInputWait,
 } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { closeUnknownInputs } from "./recovery-control.ts";
+import { closeUnknownInputs, raiseGapOrStartOver } from "./recovery-control.ts";
 import {
   recordStartupFailure,
   unsupportedFeaturesEndReason,
@@ -1273,7 +1273,7 @@ export async function raiseExitContextGap(
 ): Promise<boolean> {
   const { coverage } = settlement;
   if (!settlement.contextLost || coverage === null) return false;
-  await raiseContextGap(tx, {
+  await raiseGapOrStartOver(tx, {
     session,
     coverage,
     detectedAt: "execution_gone",

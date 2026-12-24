@@ -135,7 +135,7 @@ describe("session state", () => {
     [row("idle", "resuming"), "idle", "idle"],
     [row("idle", "recovery_required"), "recovery_required", "idle"],
     [row("failed", "recovery_required"), "recovery_required", "failed"],
-    // A terminate that cut a running turn: stopped, yet waiting on a decision.
+    // An emergency stop that cut a running turn: it waits on a decision.
     [row("stopped", "recovery_required"), "recovery_required", "stopped"],
     [row("stopped", "active"), "ended", "stopped"],
     [row("idle", "closed"), "ended", "idle"],
