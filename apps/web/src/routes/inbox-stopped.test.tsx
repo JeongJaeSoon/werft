@@ -152,6 +152,29 @@ test("anyone else is told whom to ask, and no amount is read for them", async ()
   ).toEqual([]);
 });
 
+test("the work of an agent the reader is not told of has the hidden mark, and no way to its budget", async () => {
+  const { api } = renderAt("/inbox", {
+    "GET /v1/auth/me": () => json(200, me()),
+    [LIST]: () =>
+      json(200, {
+        items: [],
+        more: false,
+        stopped_waits: [
+          stopped({ reason: "budget", agent_id: null, agent_name: null }),
+        ],
+      }),
+  });
+  const panel = await detail();
+  const [, row] = within(screen.getByRole("table")).getAllByRole("row");
+  for (const place of [row, panel]) {
+    expect(place?.textContent).toContain("볼 수 없는 에이전트");
+    expect(place?.querySelectorAll("[data-slot=hidden-agent]").length).toBe(1);
+  }
+  expect(
+    api.calls.filter(({ path }) => path.endsWith("/budget-limit")),
+  ).toEqual([]);
+});
+
 test("it stays while it is only looked at, and leaves once its session is opened from it", async () => {
   const user = await setupUser();
   const wait = stopped();
