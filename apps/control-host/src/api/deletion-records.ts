@@ -168,19 +168,32 @@ async function replayDeletions(
   await markDeletionsReplayed(db, since);
 }
 
-/**
- * The deletion records for this API, once every deletion they hold that the
- * database lacks is carried out again: a database restored from an older
- * backup has back what was deleted since. Runs before the API takes a
- * request, so nobody reads it.
- */
-export async function deletionRecordsAtStart(deps: {
+type StartDeps = {
   /** Absent where the installation keeps no object store. */
   objects: Parameters<typeof deletionRecordStore>[0] | undefined;
   db: Database;
   startupWait: StartupWait;
   logger: Pick<StructuredLogger, "error" | "warn">;
-}): Promise<DeletionRecords> {
+};
+
+/**
+ * The deletion records for this API, once every deletion they hold that the
+ * database lacks is carried out again: a database restored from an older
+ * backup has back what was deleted since. Runs before the API takes a
+ * request, so nobody reads it. From then on the API keeps it so.
+ */
+export async function deletionRecordsAtStart(
+  deps: StartDeps,
+): Promise<DeletionRecords> {
+  const records = await replayedAtStart(deps);
+  keepDeletionsReplayed({ ...deps, records });
+  return records;
+}
+
+/** deletionRecordsAtStart without what goes on after it. */
+export async function replayedAtStart(
+  deps: StartDeps,
+): Promise<DeletionRecords> {
   const { db, logger, objects } = deps;
   if (objects === undefined) {
     logger.warn(

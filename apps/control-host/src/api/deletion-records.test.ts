@@ -12,8 +12,8 @@ import { bucketServer } from "../testing/bucket-server.ts";
 import {
   DELETION_RECORD_WRITE_MS,
   deletionRecordStore,
-  deletionRecordsAtStart,
   keepDeletionsReplayed,
+  replayedAtStart,
   withDeletionRecords,
 } from "./deletion-records.ts";
 import { createStartupWait } from "./startup-wait.ts";
@@ -153,7 +153,7 @@ describe("the deletion records when the api starts", () => {
     objects: Objects | undefined,
     log: ReturnType<typeof logged>,
   ) =>
-    deletionRecordsAtStart({
+    replayedAtStart({
       objects,
       db,
       startupWait: createStartupWait({
