@@ -3,6 +3,7 @@ import {
   apiErrorResponseSchema,
   CONVERSATION_RUNTIME_ROUTES,
   CONVERSATION_TURN_BEAT_LEASE_MS,
+  CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationRuntimeTurn,
   type ConversationTurnId,
@@ -162,6 +163,7 @@ function harness(options: { followUps?: false } = {}) {
       ...overrides,
     });
   return {
+    app,
     turns,
     authenticated,
     post,
@@ -990,6 +992,87 @@ describe("the conversation runtime's routes", () => {
       403,
     );
     expect(h.authenticated).toEqual([WORKER]);
+  });
+
+  describe("a turn whose answer never reached the runtime, its connection cut", () => {
+    const FIRST = CONVERSATION_TURN_FIRST_BEAT_LEASE_MS;
+    const expired = { outcome: "failed", reason: "lease_expired" };
+
+    /** A poll through a proxy that goes once `bytes` of the answer passed it. */
+    async function cutPoll(h: ReturnType<typeof harness>, takes?: string[]) {
+      const api = Bun.serve({ port: 0, fetch: h.app.fetch });
+      const proxy = Bun.listen<{ up?: Bun.Socket }>({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+          async open(down) {
+            down.data = {};
+            down.pause();
+            down.data.up = await Bun.connect({
+              hostname: "127.0.0.1",
+              port: api.port as number,
+              socket: {
+                data(up, answer) {
+                  down.write(answer.subarray(0, answer.length - 20));
+                  down.flush();
+                  down.terminate();
+                  up.end();
+                },
+              },
+            });
+            down.resume();
+          },
+          data(down, asked) {
+            down.data.up?.write(asked);
+          },
+        },
+      });
+      try {
+        const url = `http://127.0.0.1:${proxy.port}/internal/conversation-runtime/next-turn`;
+        const read = await fetch(url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${CURRENT}`,
+          },
+          body: JSON.stringify({
+            runtime_id: runtimeId,
+            ...(takes === undefined ? {} : { takes }),
+          }),
+        })
+          .then((response) => response.json())
+          .catch(() => "cut");
+        expect(read).toBe("cut");
+      } finally {
+        proxy.stop(true);
+        await api.stop(true);
+      }
+    }
+
+    test("ends in 10 s for a runtime that beats for a turn as it takes it: and is handed out no more", async () => {
+      expect(FIRST).toBe(10_000);
+      const h = harness();
+      const lost = await h.enqueue();
+      await cutPoll(h, ["beats_at_once"]);
+      expect(await h.outcome(lost)).toBe("pending");
+      expect(await h.next()).toBeNull();
+
+      h.advance(FIRST - 1);
+      expect(await h.outcome(lost)).toBe("pending");
+      h.advance(1);
+      expect(await h.outcome(lost)).toEqual(expired);
+      expect(await h.next()).toBeNull();
+    });
+
+    test("holds its whole lease for a runtime that does not say it beats at once, as before", async () => {
+      const h = harness();
+      const lost = await h.enqueue();
+      await cutPoll(h);
+      h.advance(CONVERSATION_TURN_LEASE_MS - 1);
+      expect(await h.outcome(lost)).toBe("pending");
+      h.advance(1);
+      expect(await h.outcome(lost)).toEqual(expired);
+    });
   });
 
   test("a waiting poll is stopped when its caller leaves, as when the API stops", async () => {

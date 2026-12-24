@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
   CONVERSATION_TURN_BEAT_LEASE_MS,
+  CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationInputId,
   type ConversationRuntimeTurn,
@@ -475,6 +476,65 @@ export function conversationTurnQueueContract(
       expect(await outcomeOf(unbeaten)).toBe("pending");
       h.advance(1);
       expect(await outcomeOf(unbeaten)).toEqual(expired);
+    });
+
+    test("a lease of a runtime that beats at once ends 10 s after it is given with no beat, its late beat and report refused; one beat before then and it goes on as any other, to the whole length it was told", async () => {
+      expect(CONVERSATION_TURN_FIRST_BEAT_LEASE_MS).toBe(10_000);
+      const h = harness(subject);
+      const takes = ["beats_at_once"];
+      const lost = await h.enqueue();
+      const behind = await h.enqueue({ sameTopicAs: lost });
+      const heard = await h.enqueue();
+      const given = h.at().getTime();
+      const taken: ConversationRuntimeTurn[] = [];
+      for (const turn of [lost, heard]) {
+        const next = await h.turns.nextTurn({
+          runtimeId: runtimeA,
+          waitMs: 0,
+          takes,
+        });
+        if (next === null) throw new Error("no turn was taken");
+        expect(next.turn_id).toBe(turn.turn_id);
+        expect(Date.parse(next.lease_expires_at)).toBe(
+          given + CONVERSATION_TURN_LEASE_MS,
+        );
+        taken.push(next);
+      }
+      const [a, b] = taken as [
+        ConversationRuntimeTurn,
+        ConversationRuntimeTurn,
+      ];
+      const outcomeOf = (turn: { turn_id: typeof a.turn_id }) =>
+        h.turns.queue.outcome(turn.turn_id, h.at());
+      const expired = { outcome: "failed", reason: "lease_expired" } as const;
+
+      h.advance(CONVERSATION_TURN_FIRST_BEAT_LEASE_MS - 1);
+      expect(await h.beat([b])).toEqual({ lost: [], expired: [] });
+      expect(await outcomeOf(lost)).toBe("pending");
+      h.advance(1);
+      expect(await outcomeOf(lost)).toEqual(expired);
+      // Its runtime had it after all: neither its beat nor its answer is taken.
+      expect(await h.beat([a, b])).toEqual({
+        lost: [a.turn_id],
+        expired: [a.turn_id],
+      });
+      expect(await h.report(a)).toBe("lease_expired");
+      expect(await outcomeOf(lost)).toEqual(expired);
+      const next = await h.take(runtimeB);
+      expect(next.turn_id).toBe(behind.turn_id);
+      expect(await h.report(next, done, runtimeB)).toBe("recorded");
+
+      while (
+        h.at().getTime() + 20_000 <
+        given + CONVERSATION_TURN_LEASE_MS
+      ) {
+        h.advance(20_000);
+        expect(await h.beat([b])).toEqual({ lost: [], expired: [] });
+      }
+      h.advance(given + CONVERSATION_TURN_LEASE_MS - 1 - h.at().getTime());
+      expect(await outcomeOf(heard)).toBe("pending");
+      h.advance(1);
+      expect(await outcomeOf(heard)).toEqual(expired);
     });
 
     test("each beat moves a lease's end 30 s on, never past the end the lease was given; a beat at that end brings nothing back", async () => {

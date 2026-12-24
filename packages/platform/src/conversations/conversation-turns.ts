@@ -1,5 +1,6 @@
 import {
   CONVERSATION_TURN_BEAT_LEASE_MS,
+  CONVERSATION_TURN_FIRST_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationId,
@@ -417,7 +418,11 @@ export interface ConversationReactionStore {
 const tokenOf = (input: { token?: ConversationRuntimeToken }) =>
   input.token === undefined ? {} : { token: input.token };
 
-const outsideRetryGap = (outsideTries: number) => {
+const outsideRetryGap = (
+  reason: string,
+  { outsideTries, called }: MentionTurnAttempt,
+) => {
+  if (reason === "lease_expired" && !called && outsideTries === 1) return 0;
   const { retryGaps } = MENTION_TURN_OUTSIDE_RETRY;
   return (
     retryGaps[Math.min(outsideTries, retryGaps.length) - 1] ?? retryGaps[0]
@@ -684,11 +689,13 @@ export async function endMentionTurns(deps: {
       "reason" in outcome &&
       (MENTION_TURN_OUTSIDE_REASONS as readonly string[]).includes(
         outcome.reason,
-      );
+      )
+        ? outcome.reason
+        : undefined;
     const delay = placeRefused
       ? MENTION_TURN_PLACE_RETRY_MS
-      : outside
-        ? outsideRetryGap(attempt.outsideTries)
+      : outside !== undefined
+        ? outsideRetryGap(outside, attempt)
         : (MENTION_TURN_RETRY_DELAYS_MS[attempt.counted - 1] ?? 0);
     const nextAt = (attempt.endedAt ?? at).getTime() + delay;
     if (
@@ -1194,6 +1201,10 @@ export function createConversationRuntimeTurns(deps: {
         input.takes?.includes(
           "instructions_bytes" satisfies ConversationTurnTake,
         ) === true;
+      const beatsAtOnce =
+        input.takes?.includes(
+          "beats_at_once" satisfies ConversationTurnTake,
+        ) === true;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         if (input.stop?.aborted === true) return null;
@@ -1204,6 +1215,9 @@ export function createConversationRuntimeTurns(deps: {
             runtimeId: input.runtimeId,
             now: at,
             leaseMs,
+            ...(beatsAtOnce
+              ? { firstBeatMs: CONVERSATION_TURN_FIRST_BEAT_LEASE_MS }
+              : {}),
             ...tokenOf(input),
           });
           if (leased !== null) {

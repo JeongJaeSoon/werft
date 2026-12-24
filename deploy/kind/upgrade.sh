@@ -609,10 +609,11 @@ if [ -n "$FROM_RELEASE" ]; then
   tally="$(tally_of proxy_again)"
   jq -e '.sent >= 5 and .answered_once == .sent and .answered_twice == 0 and .not_started == 0' <<<"$tally" >/dev/null ||
     fail "a DM sent while the egress proxies were replaced was not answered exactly once: ${tally}"
-  # seconds: how long a turn took, whole seconds.
-  seconds='def at: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601; (.ended_at | at) - (.started_at | at)'
-  slowest="$(jq -s "[.[] | select(.phase == \"proxy_again\") | .turns[] | ${seconds}] | max" "$work/dm-turns.jsonl")"
-  echo "slowest turn sent while the egress proxies were replaced: ${slowest} s"
+  # seconds: how long a message took, from its first turn to its last one's
+  # end, whole seconds. A turn cut on its way to a runtime is tried again.
+  seconds='def at: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601; ([.turns[].ended_at | at] | max) - ([.turns[].started_at | at] | min)'
+  slowest="$(jq -s "[.[] | select(.phase == \"proxy_again\") | ${seconds}] | max" "$work/dm-turns.jsonl")"
+  echo "slowest answer to a DM sent while the egress proxies were replaced: ${slowest} s"
   jq -e '(.ends.failed // 0) == 0' <<<"$tally" >/dev/null && [ "$slowest" -lt 25 ] ||
     fail "a model call was held back while a proxy waited for another: ${tally}, slowest ${slowest} s"
   jq -es --argjson restarted "$restarted" 'def at: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
@@ -621,8 +622,11 @@ if [ -n "$FROM_RELEASE" ]; then
       and $held[0][0].decision == "reply" and ($held[0][0].ended_at | at) - $restarted >= 30' \
     "$work/dm-turns.jsonl" >/dev/null ||
     fail "the call held across the proxy restart did not answer at its first attempt: $(grep '"held"' "$work/dm-turns.jsonl")"
+  # A proxy being replaced may cut a turn on its way to a runtime, which is
+  # tried again: only the other phases may lose none.
   tally="$(tally_of "")"
-  jq -e '.answered_twice == 0 and ((.ends.lease_expired // 0) + (.ends.not_taken // 0)) == 0' <<<"$tally" >/dev/null ||
+  lost="$(jq -s '[.[] | select(.phase | startswith("proxy") | not) | .turns[] | select(.end_reason == "lease_expired")] | length' "$work/dm-turns.jsonl")"
+  jq -e --argjson lost "$lost" '.answered_twice == 0 and $lost == 0 and (.ends.not_taken // 0) == 0' <<<"$tally" >/dev/null ||
     fail "the upgrade lost a turn with its runtime, or answered one twice: ${tally}"
   pass
   exit 0
