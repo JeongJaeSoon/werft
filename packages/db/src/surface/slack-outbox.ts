@@ -744,6 +744,16 @@ function createPostgresSlackCardSettleStore(
   };
 }
 
+/** Whether the row `o` waits for a send that may start now, no claim on it. */
+const isDue = (o: string) => {
+  const row = sql.raw(o);
+  // A kind a later release added waits for an image that sends it.
+  return sql`${row}.status = 'pending' AND ${row}.kind IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})
+    AND (${row}.claim_token IS NULL OR ${row}.lease_expires_at <= now())
+    AND (${row}.next_attempt_at IS NULL OR ${row}.next_attempt_at <= now())
+    AND ${row}.held_for_input_id IS NULL`;
+};
+
 export function createPostgresSlackOutboxStore(
   db: Database,
   // Fills the neutral fields of an event stored before they were written,
@@ -2181,13 +2191,20 @@ export function createPostgresSlackOutboxStore(
         })
         .where(
           sql`${t.id} IN (
-            SELECT c.id FROM slack_outbox c
-            -- A kind a later release added waits for an image that sends it.
-            WHERE c.status = 'pending' AND c.kind IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})
-              AND (c.claim_token IS NULL OR c.lease_expires_at <= now())
-              AND (c.next_attempt_at IS NULL OR c.next_attempt_at <= now())
-              AND c.held_for_input_id IS NULL
-              AND NOT EXISTS (${rateBlocks(sql.raw("c"))})
+            SELECT c.id
+            -- The rows due, in order before the rest is asked of them, so it
+            -- is asked of the first until enough are found, not of every row
+            -- that waits: OFFSET 0 keeps the planner from merging the two,
+            -- and CASE from joining what it asks.
+            FROM (
+              SELECT due.id, due.seq FROM slack_outbox due
+              WHERE ${isDue("due")}
+              ORDER BY due.seq OFFSET 0
+            ) o
+            JOIN slack_outbox c ON c.id = o.id
+            -- Whether it is due is asked again of the row once it is locked.
+            WHERE CASE WHEN ${isDue("c")} THEN
+              NOT EXISTS (${rateBlocks(sql.raw("c"))})
               -- What a session told of other channels says waits for what it
               -- said before in the thread: each is asked about on its own. The
               -- threads' waiting rows are read once, and only for such a row.
@@ -2232,7 +2249,8 @@ export function createPostgresSlackOutboxStore(
                       AND p.lease_expires_at > now())
                     OR p.next_attempt_at > now())
               ))
-            ORDER BY c.seq
+              ELSE false END
+            ORDER BY o.seq
             LIMIT ${limit}
             FOR UPDATE OF c SKIP LOCKED
           )`,
