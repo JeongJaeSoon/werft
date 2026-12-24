@@ -732,11 +732,12 @@ export const workerImagePackages = pgTable("worker_image_packages", {
 // Tokens handed out by bootstrapClaim; only their hashes are stored. Each
 // attempt holds one live token per purpose: `gateway` authenticates the
 // worker's own calls, each egress purpose its egress proxy route (`mcp` only
-// for a session whose agent release names a server). `egress_report` carries
-// no credential: the forward proxy reads it to ask what the attempt may reach
-// and to name what it turned away (`egress_denials`), held to the address its
-// worker bound: another is refused. All are issued, extended and revoked
-// together, and a token only ever works for its own purpose.
+// for a session whose agent release names a server). `egress_report` is the
+// egress trace ID, no credential: the forward proxy reads it to ask what the
+// attempt may reach and to name what it turned away (`egress_denials`), held
+// to the address its worker bound: another is refused. All are issued,
+// extended and revoked together, and a token only ever works for its own
+// purpose.
 export const workerCredentials = pgTable(
   "worker_credentials",
   {
@@ -751,8 +752,8 @@ export const workerCredentials = pgTable(
     // refused rather than sent somewhere the attempt never agreed to.
     binding: text("binding"),
     // When the worker's own bind (`egress_start_bind`) first held this
-    // `egress_report` token, written with its binding. A worker whose bind
-    // failed hands its engine no token, so the engine's calls go out unmarked.
+    // egress trace ID, written with its binding. A worker whose bind failed
+    // hands its engine none, so the engine's calls go out unmarked.
     startBoundAt: timestamp("start_bound_at", { withTimezone: true }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -789,7 +790,7 @@ export const workerCredentials = pgTable(
 );
 
 // A destination the forward proxy refused an attempt's engine, reported with
-// its `egress_report` token: host and port only (no path seen in a tunnel),
+// its egress trace ID:host and port only (no path seen in a tunnel),
 // one row per turn (null outside one), host:port, method and reason, counting
 // how often that refusal came again; as many rows as the attempt meets
 // refusals, kept past the attempt and past audit retention: nothing deletes a

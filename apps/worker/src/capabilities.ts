@@ -57,9 +57,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts judges a `boundary_stop` before each tool of the turn it
   // names (boundary-stop.ts), and declines it on a later poll.
   boundary_stop: true,
-  // The gateway client binds the claim's `egress_report` token through the
-  // egress proxy before the claim reaches the host, and hands the host a
-  // claim without the token when that fails (egress-bind.ts).
+  // The gateway client binds the claim's egress trace ID through the egress
+  // proxy before the claim reaches the host, and hands the host a claim
+  // without the ID when that fails (egress-bind.ts).
   egress_start_bind: true,
   // session-checkpoints.ts brings the claim's `workspace_restore` back, its
   // workspace alone, where the volume holds none, and starts a new engine

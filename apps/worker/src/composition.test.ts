@@ -66,7 +66,7 @@ describe("createWorkerHost", () => {
   });
 });
 
-describe("the claim's bound egress report token, as the assembled worker's own git takes it", () => {
+describe("the claim's bound egress trace ID, as the assembled worker's own git takes it", () => {
   const PROXY_VARIABLES = [
     "HTTPS_PROXY",
     "https_proxy",
@@ -164,7 +164,7 @@ describe("the claim's bound egress report token, as the assembled worker's own g
     const fetched: Array<string | undefined> = [];
     const fetch = spyOn(branchInstructions, "fetchBranchInstructions");
     fetch.mockImplementation(async (input) => {
-      fetched.push(input.egressReportToken);
+      fetched.push(input.egressTraceId);
       return null;
     });
     undo.push(() => fetch.mockRestore());

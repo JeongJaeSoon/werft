@@ -509,7 +509,7 @@ const ADDED: Readonly<Record<string, string>> = {
   EXECUTION_WORKER_LOWEST_ISOLATION:
     "an installation setting, not a behavior switch: the chart's `worker.lowestIsolation` value reaches the scheduler Pod and the api Pod through it, by the path EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS takes, because the level below which no worker of the cluster runs is the cluster operator's install-time choice, made before any setting is read and next to the runtimes it needs; Compose passes the same value to both",
   GIT_HTTP_PROXY_AUTHMETHOD:
-    "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
+    "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress trace ID to the proxy with its first request. Its value is a code constant, and no operator sets it",
   GIT_SSL_CAINFO: TOOL_TRUST,
   PGPASSWORD:
     "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",

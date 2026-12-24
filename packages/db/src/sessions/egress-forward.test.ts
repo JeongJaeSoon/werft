@@ -4,7 +4,7 @@ import {
   createEgressForwardService,
   type EgressClientAddress,
   type EgressForwardFinding,
-  type EgressTokenElsewhere,
+  type EgressTraceElsewhere,
   egressClientAddressOf,
   forwardHostOf,
   type SessionCatalog,
@@ -78,7 +78,7 @@ afterEach(async () => {
 
 /**
  * A claimed attempt whose session is its agent's workspace's, and what the
- * proxy's question finds with its `egress_report` token.
+ * proxy's question finds with its egress trace ID.
  */
 async function asking() {
   const worker = await claimedSession(db, gateway, OWNER);
@@ -694,7 +694,7 @@ async function forwarding(bindAt?: string) {
   const asked = await asking();
   await row({ workspaceId: asked.workspaceId });
   const tokenHash = await asked.tokenOf("egress_report");
-  const elsewhere: EgressTokenElsewhere[] = [];
+  const elsewhere: EgressTraceElsewhere[] = [];
   const service = createEgressForwardService({
     read: createPostgresEgressForwardRead(db),
     binding: createPostgresEgressForwardBinding(db),

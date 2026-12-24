@@ -82,11 +82,11 @@ export type RuntimeStartConfig = RuntimeMode & {
    */
   shellEnvironment?: Readonly<Record<string, string>>;
   /**
-   * The claim's `egress_report` token, put into the engine's proxy
-   * variables as their userinfo (`proxyUrlWithReportToken`). Read from the
-   * claim at every start, so never part of a checkpoint's fingerprint.
+   * The claim's egress trace ID, put into the engine's proxy variables as
+   * their userinfo (`proxyUrlWithTraceId`). Read from the claim at every
+   * start, so never part of a checkpoint's fingerprint.
    */
-  egressReportToken?: string;
+  egressTraceId?: string;
   /**
    * Where the claim's inspected-HTTPS authorities were written: `authorities`
    * alone, and `bundle` with the system roots before them. Read from the

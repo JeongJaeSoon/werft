@@ -9,8 +9,8 @@ import {
   denialHintOf,
   type EgressDenial,
   type EgressDenialReason,
+  egressTraceIdOf,
   reportedMethodOf,
-  reportTokenOf,
 } from "./denial-report.ts";
 import type { LeafCerts } from "./leaf-certs.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -124,7 +124,7 @@ export function createHelloGate(deps: {
 export type ReadTarget = {
   host: string;
   port: number;
-  /** The attempt's `egress_report` token; without one nothing is reported. */
+  /** The attempt's egress trace ID; without one nothing is reported. */
   token: string | undefined;
 };
 
@@ -443,7 +443,7 @@ export function createInterceptor(deps: InterceptDeps) {
       rules,
       decision: opened.decision,
       opened,
-      token: reportTokenOf(request.proxyAuthorization()),
+      token: egressTraceIdOf(request.proxyAuthorization()),
       named: false,
       shaken: false,
       failed: false,

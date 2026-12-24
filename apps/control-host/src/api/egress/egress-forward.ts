@@ -21,7 +21,7 @@ import {
   type EgressForwardService,
   type EgressMarkedBy,
   type EgressMarkRefusal,
-  type EgressTokenElsewhere,
+  type EgressTraceElsewhere,
   egressClientAddressOf,
   type GitHubGate,
   hashToken,
@@ -55,12 +55,12 @@ import {
 
 /**
  * Where the egress proxy asks about a destination off its lists: does the
- * workspace of the attempt whose `egress_report` token it read allow it; and
- * where it sends on a worker's bind of that token to the address it saw;
+ * workspace of the attempt whose egress trace ID it read allow it; and
+ * where it sends on a worker's bind of that ID to the address it saw;
  * where it asks whose request a destination on its own lists is before it
- * dials it, marking no turn, found by the token or, for a request without
+ * dials it, marking no turn, found by the ID or, for a request without
  * one, by the peer's address;
- * and whose attempt a token it let a connection through on is. On
+ * and whose attempt an ID it let a connection through on is. On
  * the authorizer's listener, behind the proxy's bearer, beside the denial
  * reports.
  */
@@ -122,14 +122,15 @@ const whoSchema = z
   .strict();
 
 /**
- * The operator's warning about a token held to another address: both addresses, which the
- * session's own list leaves out as the installation's own network.
+ * The operator's warning about a trace ID held to another address: both
+ * addresses, which the session's own list leaves out as the installation's
+ * own network.
  */
-export function egressTokenElsewhereLine(
-  shown: EgressTokenElsewhere,
+export function egressTraceElsewhereLine(
+  shown: EgressTraceElsewhere,
 ): [string, Record<string, unknown>] {
   return [
-    "Egress token refused: it is held to another address",
+    "Egress trace ID refused: it is held to another address",
     {
       attempt_id: shown.attemptId,
       bound_address: shown.boundAddress,
@@ -391,7 +392,7 @@ export function routeEgressReports(
     mark: createPostgresEgressForwardMark(db),
     recordAccess: (access) =>
       recordEgressAccess(db, { ...access, route: "forward", routeRef: null }),
-    shownElsewhere: (shown) => logger.warn(...egressTokenElsewhereLine(shown)),
+    shownElsewhere: (shown) => logger.warn(...egressTraceElsewhereLine(shown)),
     credentialRoute: credential.route,
     credentialHosts: credential.hosts,
     modelEndpoint: credential.modelEndpoint,

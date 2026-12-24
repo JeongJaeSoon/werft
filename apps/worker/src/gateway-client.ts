@@ -126,7 +126,7 @@ export type HttpWorkerGatewayClientOptions = {
   fetch?: FetchLike;
   requestTimeoutMs: number;
   /**
-   * Binds a claim's `egress_report` token through the egress proxy, for a
+   * Binds a claim's egress trace ID through the egress proxy, for a
    * claim that announced `egress_start_bind` to a server that took it.
    */
   egressBind?: EgressBind;

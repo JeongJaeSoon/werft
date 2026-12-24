@@ -128,7 +128,7 @@ api를 여러 개 두는 설치는 시험하지 않았다(코드를 읽으면 �
 | 엔진 메모리 | 읽힘: `wep_…`(provider egress token) | 호스트 `kernel.yama.ptrace_scope`가 `0`일 때. 엔진은 non-dumpable이 아니다 |
 | `~/.config/git/config` | 읽힘: `wer_…`(저장소 route token) | `extraHeader`로 평문 저장 |
 | `.npmrc`, `.bundle/config`, `pip.conf`, `go/env` | 읽힘: `wek_…`(패키지 route token) | 설계된 위치 |
-| 엔진·도구 프로세스의 환경 | 읽힘: `wed_…`(보고용 token) | 어느 route도 허가하지 않는 조회용 |
+| 엔진·도구 프로세스의 환경 | 읽힘: 외부 접속 추적 번호(시험 때는 `wed_…`, 지금은 `egress-trace-…`) | 권한을 주지 않는 번호. 다른 주소에서는 쓸 수 없다 |
 | 첫 프로세스(pid 1)의 환경과 메모리 | 읽힘: `wln_…`(기동 nonce) | claim에 한 번 쓰는 값. 다시 쓸 수 있는지는 시험하지 않았다 |
 | worker 프로세스 | 거절 | non-dumpable |
 | 엔진의 fd `3` | 읽히지 않음 | 이미 닫혀 `/dev/null`을 가리킨다 |
