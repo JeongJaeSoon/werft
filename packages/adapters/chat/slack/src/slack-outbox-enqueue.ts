@@ -46,6 +46,7 @@ import {
   slackInstructionSender,
   slackOutboxGuard,
 } from "./slack-outbox-render.ts";
+import { slackProgressBody } from "./slack-progress-message.ts";
 import {
   consoleLink,
   escapeMrkdwn,
@@ -55,7 +56,6 @@ import {
   slackPromptMessage,
   slackStartFreshNotice,
 } from "./slack-prompts.ts";
-import { slackProgressMessage } from "./slack-session-status.ts";
 
 /** Enqueues the instructions sent from the web or the API, once each. */
 export async function enqueueSlackInstructions(deps: {
@@ -478,22 +478,6 @@ function enqueueProgress(
   },
   row: SurfaceProgressDue,
 ) {
-  const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
-  const locale = row.locale ?? DEFAULT_USER_LOCALE;
-  const message = slackProgressMessage({
-    locale,
-    state: row.state,
-    startedAt: row.startedAt,
-    ...(link_url === undefined ? {} : { linkUrl: link_url }),
-    ...(row.task
-      ? {
-          closes: {
-            sessionId: row.sessionId,
-            sessionLinkId: row.sessionLinkId,
-          },
-        }
-      : {}),
-  });
   return deps.outbox.enqueue({
     workspaceId: row.workspaceId,
     agentId: row.agentId,
@@ -505,12 +489,14 @@ function enqueueProgress(
     surfaceUserId: null,
     sessionId: row.sessionId,
     sessionLinkId: row.sessionLinkId,
-    body: {
-      text: message.text,
-      locale,
-      blocks: message.blocks,
-      ...(link_url === undefined ? {} : { link_url }),
-    },
+    body: slackProgressBody({
+      row,
+      locale: row.locale ?? DEFAULT_USER_LOCALE,
+      linkUrl: sessionUrl(deps.consoleOrigin, row.sessionId),
+      nowSeconds: Date.now() / 1000,
+    }),
+    sources: row.sources,
+    sourcesTurn: row.sourcesTurn,
     dedupeKey: slackProgressDedupeKey(
       row.sessionLinkId,
       row.updates + 1,
@@ -1004,11 +990,15 @@ export async function enqueueSlackPrompts(deps: {
       channelId: row.channelId,
       conversationScope: row.conversationScope ?? null,
     });
+    const { requesterSlackUserId: asker } = row;
+    const mentionUserIds =
+      row.mentionUserIds ?? (asker === null ? [] : [asker]);
     const message = slackPromptMessage(
       { ...row.prompt, sessionId: row.sessionId },
       {
         locale,
         requesterSlackUserId: row.requesterSlackUserId,
+        mentionUserIds,
         ...(link_url === undefined ? {} : { linkUrl: link_url }),
         guard,
       },
@@ -1029,9 +1019,9 @@ export async function enqueueSlackPrompts(deps: {
         locale,
         blocks: message.blocks,
         ...(link_url === undefined ? {} : { link_url }),
-        ...(row.requesterSlackUserId === null
+        ...(mentionUserIds.length === 0
           ? {}
-          : { mention_user_ids: [row.requesterSlackUserId] }),
+          : { mention_user_ids: mentionUserIds }),
       },
       dedupeKey: slackPromptDedupeKey(row.sessionLinkId, row.prompt.requestId),
       sources: row.sources,

@@ -4,9 +4,9 @@ const ko = {
   // A stop asked for in the work's thread (handling table row 12); `{count}`
   // is the number of waiting messages it cancelled.
   sessionStopped:
-    "요청하신 대로 작업을 멈췄어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
+    "요청하신 대로 작업을 멈췄어요. 이어서 하려면 저를 다시 불러 주세요.",
   sessionStoppedQueued:
-    "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 이 스레드에 다시 써 주세요.",
+    "요청하신 대로 작업을 멈췄어요. 기다리던 글 {count}개도 처리하지 않았어요. 이어서 하려면 저를 다시 불러 주세요.",
   // The stop closed a task before its first turn: nothing to carry on.
   // `{count}` is the messages waiting after the task's request.
   taskStoppedBeforeStart:
@@ -67,7 +67,7 @@ const ko = {
   // progress with no person in it: no turn until a person writes there.
   botTalkWaitsForPerson:
     "사람 없이 봇과 같은 말을 되풀이하거나 진전 없이 주고받고 있어 여기서 기다려요. 사람이 이 스레드에 글을 쓰면 이어 가요",
-  stopNotPermitted: "이 스레드의 작업을 멈출 권한이 없어요",
+  stopNotPermitted: "멈출 권한이 없어요. 작업은 계속 중이에요.",
   // A stop made away from the thread; `{name}` only where the company alone
   // reads it.
   outsidePaused:
@@ -95,9 +95,9 @@ export const SLACK_THREAD_NOTICES = {
   ko,
   ja: {
     sessionStopped:
-      "ご依頼どおり作業を止めました。続けるにはこのスレッドにもう一度書いてください。",
+      "ご依頼どおり作業を止めました。続けるには、もう一度私を呼んでください。",
     sessionStoppedQueued:
-      "ご依頼どおり作業を止めました。待っていた{count}件のメッセージも処理していません。続けるにはこのスレッドにもう一度書いてください。",
+      "ご依頼どおり作業を止めました。待っていた{count}件のメッセージも処理していません。続けるには、もう一度私を呼んでください。",
     taskStoppedBeforeStart:
       "ご依頼どおり、作業を始める前に止めて閉じました。もう一度行うには、新しく依頼してください。",
     taskStoppedBeforeStartQueued:
@@ -144,7 +144,7 @@ export const SLACK_THREAD_NOTICES = {
     muteNothing: "このスレッドには、まだ静かにするメッセージがありません。",
     botTalkWaitsForPerson:
       "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
-    stopNotPermitted: "このスレッドの作業を止める権限がありません",
+    stopNotPermitted: "停止する権限がありません。作業は続いています。",
     outsidePaused:
       "この作業は一時停止されました。続けるにはWebのセッションで再開してください。",
     outsidePausedBy:
@@ -165,9 +165,9 @@ export const SLACK_THREAD_NOTICES = {
   },
   en: {
     sessionStopped:
-      "Stopped the task as you asked. Write in this thread again to carry on.",
+      "Stopped the task as you asked. Mention me again to carry on.",
     sessionStoppedQueued:
-      "Stopped the task as you asked. {count} waiting messages were not processed either. Write in this thread again to carry on.",
+      "Stopped the task as you asked. {count} waiting messages were not processed either. Mention me again to carry on.",
     taskStoppedBeforeStart:
       "Stopped and closed the task before it started, as you asked. To do it again, ask for it as a new task.",
     taskStoppedBeforeStartQueued:
@@ -213,8 +213,7 @@ export const SLACK_THREAD_NOTICES = {
     muteNothing: "There's nothing to keep quiet in this thread yet.",
     botTalkWaitsForPerson:
       "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
-    stopNotPermitted:
-      "You don't have permission to stop the work in this thread",
+    stopNotPermitted: "You can't stop this work. It's still going.",
     outsidePaused:
       "This task was paused. Resume it in its session on the web to go on.",
     outsidePausedBy:

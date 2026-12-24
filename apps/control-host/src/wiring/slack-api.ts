@@ -628,6 +628,7 @@ export interface SlackInteractionsStageDeps {
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
     Pick<SessionService, "createSession" | "appendMessage">;
   catalog: Parameters<typeof slackTaskProposalStarter>[0]["catalog"];
+  stops: NonNullable<Param<typeof createSlackInteractionService>["stops"]>;
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
   outbox: Param<typeof createSlackInteractionService>["outbox"];
   consoleOrigin: string | null;
@@ -653,6 +654,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     bindings: deps.bindings,
     pending: deps.pending,
     sessions: deps.sessions,
+    stops: deps.stops,
     tasks: deps.tasks,
     proposals: slackTaskProposalStarter({ ...deps, links }),
     routines: slackRoutinePauser({ ...deps, links }),

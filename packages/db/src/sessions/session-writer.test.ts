@@ -469,6 +469,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(first).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       othersWait: true,
       closed: false,
@@ -496,6 +497,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(await stopBy(user)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: null,
       closed: false,
     });
@@ -508,6 +510,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
     expect(await stopBy(user)).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: "1",
       closed: false,
     });
@@ -629,6 +632,7 @@ describe("a stop by who may interrupt a session but not control it", () => {
       expect(await stopBy(by)).toEqual({
         outcome: "cancelled",
         cancelled: 2,
+        waits: 0,
         runningTurnId: null,
         closed: true,
       });

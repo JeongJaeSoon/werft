@@ -1308,6 +1308,12 @@ export const slackOutbox = pgTable(
       sql`(${table.correlationId} IS NULL OR ${table.kind} = 'input_mirror') AND (${table.heldForInputId} IS NULL OR ${table.kind} <> 'input_mirror')`,
     ),
     // The rows waiting for an input's post, which its settle releases.
+    // The replies that name who is waited for, or are owed a redraw.
+    index("slack_outbox_foot_idx")
+      .on(table.settleNextAt)
+      .where(
+        sql`${table.kind} = 'reply' AND ${table.status} = 'sent' AND (${table.settleState} = 'due' OR ${table.settleUncertainLatestAt} IS NOT NULL OR ${table.settleRendered} LIKE 'foot:wait:%')`,
+      ),
     index("slack_outbox_held_idx")
       .on(table.heldForInputId)
       .where(sql`${table.heldForInputId} IS NOT NULL`),

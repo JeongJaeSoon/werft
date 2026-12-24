@@ -16,6 +16,7 @@ import {
   type LinkedSurfaceStanding,
   type SessionAccess,
   SessionServiceError,
+  type SourcePlace,
   storedStandingOf,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
@@ -226,6 +227,8 @@ export async function answerAs(
     /** What the policy reads of the presser, when the write reads another. */
     judgedAs?: LinkedSurfaceStanding;
     sessions?: (stored: SessionAccess) => SessionAccess;
+    /** The Slack posts a reply in the thread was written in, and its key. */
+    reply?: { posts: readonly SourcePlace[]; idempotencyKey: string };
   } = {},
 ): Promise<string> {
   const stored = createPostgresSessionShareStore(db);
@@ -248,6 +251,7 @@ export async function answerAs(
   try {
     await service.answer(caller, sessionId, {
       idempotencyKey: randomUUID(),
+      ...options.reply,
       body,
     });
     return "ok";

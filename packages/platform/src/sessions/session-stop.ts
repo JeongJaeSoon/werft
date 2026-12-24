@@ -12,7 +12,7 @@ import type { SessionStops } from "./ports/session-stops.ts";
 import { idempotencyConflict } from "./session-service.ts";
 
 export type SessionStopResult =
-  /** The running turn was interrupted, or queued input cancelled, or both. */
+  /** The running turn was interrupted, or queued input or a wait cancelled. */
   | {
       outcome: "stopped";
       interrupted: boolean;
@@ -81,6 +81,7 @@ export function createSessionStop(deps: {
         outcome: "stopped";
         interrupted: boolean;
         cancelled: number;
+        waits: number;
         closed: boolean;
         othersWait?: true;
       }
@@ -148,6 +149,7 @@ export function createSessionStop(deps: {
       outcome: "stopped",
       interrupted,
       cancelled: queued.cancelled,
+      waits: queued.waits,
       closed: queued.closed,
       ...(queued.othersWait ? { othersWait: true as const } : {}),
     };
@@ -165,8 +167,9 @@ export function createSessionStop(deps: {
         return { outcome: "nothing_running" };
       }
       if (stopped.outcome !== "stopped") return { outcome: stopped.outcome };
-      return stopped.interrupted || stopped.cancelled > 0
-        ? stopped
+      const { waits, ...work } = stopped;
+      return stopped.interrupted || stopped.cancelled > 0 || waits > 0
+        ? work
         : {
             outcome: "nothing_running",
             ...(stopped.othersWait ? { othersWait: true as const } : {}),
@@ -190,9 +193,9 @@ export function createSessionStop(deps: {
         ...input,
         restart: true,
       });
-      return stopped.outcome === "stopped"
-        ? { ...stopped, outcome: "restarted" }
-        : { outcome: stopped.outcome };
+      if (stopped.outcome !== "stopped") return { outcome: stopped.outcome };
+      const { waits: _, ...work } = stopped;
+      return { ...work, outcome: "restarted" };
     },
 
     /**

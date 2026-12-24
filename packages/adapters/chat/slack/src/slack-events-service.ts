@@ -277,7 +277,7 @@ type Classified =
   | {
       status: "received" | "processed";
       redact?: { botUserId: string; mention: boolean };
-      /** A stop word alone, its mention of the agent aside. */
+      /** A stop word alone, its mention of the agent aside, or Slack's stop button. */
       stopWord?: true;
     };
 
@@ -807,6 +807,9 @@ export function createSlackEventsService(deps: {
             : { status: "dropped", dropReason: "channel_pending_approval" };
         }
       }
+    }
+    if (event.type === "agent_session_stopped") {
+      return { status: "received", stopWord: true };
     }
     // A bot's is no stop: it keeps its place in its thread.
     return (event.type === "message" || event.type === "app_mention") &&

@@ -51,7 +51,7 @@ describe("agent app manifest", () => {
     for (const event of events) expect(event).not.toMatch(/^reaction_/);
   });
 
-  test("Finalize subscribes to these events, the bot's join and leave, the channel's archive, rename and delete, its sharing with another organization, the Home tab opening and people's kinds changing included", () => {
+  test("Finalize subscribes to these events, the bot's join and leave, the channel's archive, rename and delete, its sharing with another organization, the Home tab opening, Slack's stop button and people's kinds changing included", () => {
     expect([...SLACK_AGENT_BOT_EVENTS]).toEqual([
       "app_mention",
       "message.im",
@@ -72,6 +72,7 @@ describe("agent app manifest", () => {
       "channel_shared",
       "channel_unshared",
       "app_home_opened",
+      "agent_session_stopped",
       "user_change",
       "team_join",
       "app_uninstalled",
@@ -108,6 +109,7 @@ describe("agent app manifest", () => {
           home_tab_enabled: true,
           messages_tab_enabled: true,
           messages_tab_read_only_enabled: false,
+          agent_tasks_enabled: false,
         },
         bot_user: { display_name: "release-notes", always_online: true },
         agent_view: { agent_description: "Writes the release notes" },
@@ -291,6 +293,20 @@ describe("how an exported agent app manifest differs from this build's", () => {
     const more = loose();
     more.settings.event_subscriptions.bot_events.push("reaction_added");
     expect(agentManifestDrift(more)).toBe("events");
+  });
+
+  test("a Tasks tab that is not off, as in an app made before, is sent on its own too", () => {
+    const home = (app_home: Record<string, unknown>) => ({
+      ...built(),
+      features: { ...built().features, app_home },
+    });
+    expect(agentManifestDrift(home({}))).toBe("events");
+    expect(agentManifestDrift(home({ agent_tasks_enabled: true }))).toBe(
+      "events",
+    );
+    expect(agentManifestDrift(home({ agent_tasks_enabled: false }))).toBe(
+      "current",
+    );
   });
 
   test("a scope more or fewer is never sent on its own, events changed or not", () => {

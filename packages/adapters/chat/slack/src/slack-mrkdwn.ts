@@ -1,3 +1,5 @@
+import { CHART_MARK } from "@werft-ai/contracts";
+import { chartOf, SLACK_CHART_MAX, type SlackChart } from "./slack-chart.ts";
 import { isSafeUrl, mapCodeAndText } from "./slack-presentation.ts";
 
 // Code, links and URLs are swapped for these tokens while the rest is
@@ -6,10 +8,10 @@ import { isSafeUrl, mapCodeAndText } from "./slack-presentation.ts";
 const OPEN = "\uE000";
 const CLOSE = "\uE001";
 const TOKEN = /\uE000(\d+)\uE001/g;
-// A table lifted out for a table block leaves this line behind.
+// A table lifted out for a block of its own leaves this line behind.
 const TABLE_OPEN = "\uE002";
 const TABLE_CLOSE = "\uE003";
-const TABLE_MARK = /\n?\uE002\d+\uE003\n?/;
+const TABLE_MARK = /\n?\uE002(\d+)\uE003\n?/;
 
 // Slack formats `*x*` and `~x~` only next to a space or punctuation; a
 // zero-width space in between is enough (checked in 94soon-dev, 2026-11-02).
@@ -304,6 +306,8 @@ export const SLACK_TABLE_MAX = { rows: 100, columns: 20, characters: 10_000 };
 
 export type SlackTable = { rows: string[][] };
 
+type LiftedTable = { table: SlackTable } | { chart: SlackChart };
+
 function fitsTableBlock(rows: readonly string[][]): boolean {
   const columns = rows[0]?.length ?? 0;
   return (
@@ -332,14 +336,15 @@ const LIST_ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 function convertLines(
   text: string,
   kept: Kept,
-  tables: SlackTable[] | null,
+  lifted: LiftedTable[] | null,
 ): string {
   const lines = text.split("\n");
   const output: string[] = [];
   let indents: number[] = [];
+  let charted: { kind: string; title: string; from: number } | null = null;
 
   for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index] ?? "";
+    let line = lines[index] ?? "";
 
     if (isTableStart(lines, index)) {
       const rows = [splitRow(line)];
@@ -350,13 +355,14 @@ function convertLines(
       }
       index -= 1;
       indents = [];
+      const chart = charted;
+      charted = null;
       // One table block fits a message for certain; later tables are lists.
       // The size is checked before the grid is built, so a sparse table
       // thousands of cells wide is never expanded.
       const columns = rows[0]?.length ?? 0;
       if (
-        tables !== null &&
-        tables.length === 0 &&
+        lifted !== null &&
         columns <= SLACK_TABLE_MAX.columns &&
         rows.length <= SLACK_TABLE_MAX.rows
       ) {
@@ -366,14 +372,44 @@ function convertLines(
             (_, column) => cellText(row[column] ?? "", kept) || "—",
           ),
         );
-        if (fitsTableBlock(plain)) {
-          tables.push({ rows: plain });
-          output.push(`${TABLE_OPEN}${tables.length - 1}${TABLE_CLOSE}`);
+        const drawn =
+          chart !== null &&
+          lifted.filter((part) => "chart" in part).length <
+            SLACK_CHART_MAX.charts
+            ? chartOf(chart.kind, chart.title, plain)
+            : null;
+        if (drawn !== null) {
+          // The chart says its title itself.
+          output.length = chart?.from ?? output.length;
+          lifted.push({ chart: drawn });
+        } else if (
+          fitsTableBlock(plain) &&
+          !lifted.some((part) => "table" in part)
+        ) {
+          lifted.push({ table: { rows: plain } });
+        } else {
+          output.push(renderRowList(rows, kept));
           continue;
         }
+        output.push(`${TABLE_OPEN}${lifted.length - 1}${TABLE_CLOSE}`);
+        continue;
       }
       output.push(renderRowList(rows, kept));
       continue;
+    }
+
+    const asked = CHART_MARK.exec(line);
+    if (asked !== null) {
+      line = line.replace(CHART_MARK, "").trimEnd();
+      const next = lines[index + 1]?.trim() === "" ? index + 2 : index + 1;
+      if (isTableStart(lines, next)) {
+        const title = headingTitle(line.replace(/^ {0,3}#{1,6}[ \t]+/, ""));
+        charted = {
+          kind: asked[1] ?? "",
+          from: output.length,
+          title: cellText(title, kept).replace(/[*_~]/g, "").trim(),
+        };
+      }
     }
 
     const heading = /^ {0,3}#{1,6}[ \t]+(.*)$/.exec(line);
@@ -415,7 +451,7 @@ function convertLines(
   return output.join("\n");
 }
 
-function convert(markdown: string, tables: SlackTable[] | null): string {
+function convert(markdown: string, lifted: LiftedTable[] | null): string {
   const kept = keeper();
   const spans = keepDoubleBacktickSpans(markdown, kept);
   const masked = mapCodeAndText(
@@ -424,7 +460,7 @@ function convert(markdown: string, tables: SlackTable[] | null): string {
     (code) => kept.keep(code.replace(/^```[\w+#.-]+\n/, "```\n")),
   );
   return guardCodeUrls(
-    kept.restore(convertLines(keepTildeFences(masked, kept), kept, tables)),
+    kept.restore(convertLines(keepTildeFences(masked, kept), kept, lifted)),
   );
 }
 
@@ -444,23 +480,22 @@ export function markdownToSlackMrkdwn(markdown: string): string {
   return hasReserved(markdown) ? markdown : convert(markdown, null);
 }
 
-export type SlackPart = { text: string } | { table: SlackTable };
+export type SlackPart = { text: string } | LiftedTable;
 
 /**
- * The same conversion with the first table that fits a Slack table block
- * lifted out of the text, so the text around it and the table can be sent as
- * separate blocks. Null when there is no such table.
+ * The same conversion with the first table that fits a Slack table block, and
+ * those asked for as charts, lifted out of the text, so the text around them
+ * and each of them can be sent as separate blocks. Null when there is none.
  */
 export function markdownToSlackParts(markdown: string): SlackPart[] | null {
   if (hasReserved(markdown)) return null;
-  const tables: SlackTable[] = [];
-  const converted = convert(markdown, tables);
-  const [before, after] = converted.split(TABLE_MARK, 2);
-  const table = tables[0];
-  if (table === undefined || before === undefined || after === undefined) {
-    return null;
-  }
-  return [{ text: before }, { table }, { text: after }].filter(
-    (part) => !("text" in part) || part.text.trim() !== "",
-  );
+  const lifted: LiftedTable[] = [];
+  const pieces = convert(markdown, lifted).split(TABLE_MARK);
+  if (lifted.length === 0) return null;
+  // Split on a mark that holds its number: text, number, text, and so on.
+  return pieces.flatMap((piece, index): SlackPart[] => {
+    const part = index % 2 === 1 ? lifted[Number(piece)] : undefined;
+    if (part !== undefined) return [part];
+    return piece.trim() === "" ? [] : [{ text: piece }];
+  });
 }

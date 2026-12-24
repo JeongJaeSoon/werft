@@ -1,6 +1,7 @@
 import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
 import type { SurfaceAiLabel } from "@werft-ai/platform";
 import { slackChannelsReadLine } from "./slack-channels-read-line.ts";
+import { slackContextLine } from "./slack-sections.ts";
 
 const WORDS: Readonly<
   Record<UserLocale, { agent: string; requested: (name: string) => string }>
@@ -63,15 +64,55 @@ function slackAiLabelMrkdwn(locale: UserLocale | undefined): string {
 }
 
 /**
+ * What Werft says of the work under a post, as a post's text takes it: after
+ * the words that say an AI wrote it, never the name, as above.
+ */
+function slackFootText(
+  foot: string,
+  locale: UserLocale | undefined,
+  label: SurfaceAiLabel | undefined,
+): string {
+  return `${label === undefined ? "Werft" : slackAiLabelMrkdwn(locale)} · ${foot}`;
+}
+
+/**
+ * The same line as a block. Whoever asked is named beside it, in plain text
+ * as above, unless their own post opened the thread and so shows it.
+ */
+function slackFootBlock(
+  foot: string,
+  locale: UserLocale | undefined,
+  label: SurfaceAiLabel | undefined,
+): unknown {
+  const asker = label?.askedAbove ? null : (label?.requestedBy ?? null);
+  if (asker === null)
+    return slackContextLine(slackFootText(foot, locale, label));
+  return {
+    type: "context",
+    elements: [
+      {
+        type: "plain_text",
+        text: slackAiLabelText(locale, asker),
+        emoji: false,
+      },
+      { type: "mrkdwn", text: `· ${foot}`, verbatim: true },
+    ],
+  };
+}
+
+/**
  * The blocks with the AI line last, and above it the channels the answer was
- * made from; as they are without one.
+ * made from; as they are without one. `foot`: what the line says of the work,
+ * as escaped mrkdwn.
  */
 export function withSlackAiLabel(
   blocks: unknown[],
   locale: UserLocale | undefined,
   label: SurfaceAiLabel | undefined,
+  foot?: string,
 ): unknown[] {
-  if (label === undefined) return blocks;
+  const said = foot === undefined ? null : slackFootBlock(foot, locale, label);
+  if (label === undefined) return said === null ? blocks : [...blocks, said];
   return [
     ...blocks,
     ...(label.channelsRead === undefined
@@ -87,7 +128,7 @@ export function withSlackAiLabel(
             ],
           },
         ]),
-    slackAiLabelBlock(locale, label.requestedBy ?? undefined),
+    said ?? slackAiLabelBlock(locale, label.requestedBy ?? undefined),
   ];
 }
 
@@ -95,11 +136,16 @@ export function withSlackAiLabel(
 export function slackAiLabelSuffix(
   locale: UserLocale | undefined,
   label: SurfaceAiLabel | undefined,
+  foot?: string,
 ): string {
-  if (label === undefined) return "";
+  if (label === undefined) {
+    return foot === undefined
+      ? ""
+      : `\n\n${slackFootText(foot, locale, label)}`;
+  }
   const read =
     label.channelsRead === undefined
       ? ""
       : `${slackChannelsReadLine(label.channelsRead, locale)}\n`;
-  return `\n\n${read}${slackAiLabelMrkdwn(locale)}`;
+  return `\n\n${read}${foot === undefined ? slackAiLabelMrkdwn(locale) : slackFootText(foot, locale, label)}`;
 }

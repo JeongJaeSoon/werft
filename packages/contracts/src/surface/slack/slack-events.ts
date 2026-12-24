@@ -104,6 +104,7 @@ export const SLACK_INBOUND_EVENT_TYPES = [
   "channel_shared",
   "channel_unshared",
   "app_home_opened",
+  "agent_session_stopped",
   "user_change",
   "team_join",
   "app_uninstalled",

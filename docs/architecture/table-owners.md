@@ -201,6 +201,7 @@
 | `session_event_archives` | `sessions` | Kiel |
 | `session_forks` | `sessions` | Kiel |
 | `session_outcomes` | `sessions` | Kiel |
+| `session_progress_notes` | `sessions` | Kiel. 세션마다 한 행. 에이전트가 진행 글에 쓴 말(할 일, 지금, 바꾼 것, 알아낸 것, 막힌 것)의 마지막 것 |
 | `session_repository_attachments` | `sessions` | Kiel |
 | `session_repository_commands` | `sessions` | Kiel |
 | `session_repository_pins` | `sessions` | Kiel |

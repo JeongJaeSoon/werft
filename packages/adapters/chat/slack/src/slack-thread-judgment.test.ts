@@ -142,6 +142,7 @@ async function receive(options: {
       },
     },
     boundReplies: {
+      progressShown: async () => false,
       stoppedWork: async () => options.stopped ?? null,
       hiddenWork: async () => null,
       heldSince: async () => null,
@@ -492,6 +493,7 @@ describe("once the rollout is on, a bound thread's unmentioned reply is routed b
             episode: "0",
             turns: 1,
             emergencyStopHolds: false,
+            byPerson: false,
             language: null,
           },
         }),

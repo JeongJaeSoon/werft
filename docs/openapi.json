@@ -11887,6 +11887,77 @@
             "description": "Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
             "type": "boolean"
           },
+          "progress": {
+            "description": "What the agent last said it is doing, as in the progress message of the work's Slack thread. Null when it said nothing, when the message its turn came from was deleted. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "now": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The agent's own words, in Markdown."
+                  },
+                  "updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "waits_for": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "question",
+                          "permission",
+                          "pr_review"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "What the work waits on a person for in its Slack thread: an answer (`question`), an approval (`permission`) or a pull request's review (`pr_review`). Null when it waits on nobody, and for a session with no Slack thread."
+                  },
+                  "waits_on_name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The member waited on. Null when `waits_for` is null, or when more than one person may answer."
+                  },
+                  "slack_url": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "uri"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The progress message in Slack. It opens only for someone who can read it there. Null when there is none."
+                  }
+                },
+                "required": [
+                  "now",
+                  "updated_at",
+                  "waits_for",
+                  "waits_on_name",
+                  "slack_url"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "isolation_level": {
             "description": "The isolation level of the worker running the session now. Null while no worker runs it. Absent from a server older than the field.",
             "anyOf": [

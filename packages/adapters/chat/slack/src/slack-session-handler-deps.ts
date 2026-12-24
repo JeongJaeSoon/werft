@@ -24,6 +24,7 @@ import type { BotTalkDeps } from "./slack-bot-talk.ts";
 import type { SlackBotApi, SlackThreadApi } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
+import type { QuestionReplyDeps } from "./slack-question-reply.ts";
 import type { GitHubSetupUrls } from "./slack-start-refusals.ts";
 import type { ThreadCommandDeps } from "./slack-thread-commands.ts";
 
@@ -83,6 +84,8 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   >;
   /** Stops a thread's work when its requester asks. */
   stops: Pick<SessionStop, "stop" | "stoppedBefore">;
+  /** Takes a reply as the answer to what the work asked. */
+  pending: QuestionReplyDeps["pending"];
   /** The agent's active release, which a new thread's session runs. */
   agentDetails: Pick<AgentStore, "get" | "budgetZeroReader">;
   /**

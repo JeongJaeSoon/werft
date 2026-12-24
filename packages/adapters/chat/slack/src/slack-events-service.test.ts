@@ -539,6 +539,33 @@ describe("Slack events service", () => {
     ).toEqual([true, true, undefined, undefined]);
   });
 
+  test("Slack's own stop button on a thread is kept for its thread, and is a stop", async () => {
+    const w = world();
+    await w.install();
+    await w.service.receive(
+      w.signed(
+        w.event(
+          {
+            type: "agent_session_stopped",
+            channel: "C0STOP",
+            thread_ts: "1782234671.392669",
+            user: "U0PRESSER",
+            streaming_message_ts: [],
+            event_ts: "1783536983.783769",
+          },
+          { eventId: "Ev0STOPBUTTON" },
+        ),
+      ),
+    );
+    expect([...w.inbox.rows.values()]).toMatchObject([
+      {
+        status: "received",
+        stopWord: true,
+        conversationKey: `${APP_ROW}:C0STOP:1782234671.392669`,
+      },
+    ]);
+  });
+
   test("the verified-envelope entry records what the HTTP path records", async () => {
     const overHttp = world();
     await overHttp.install();

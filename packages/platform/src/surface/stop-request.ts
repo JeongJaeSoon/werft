@@ -2,9 +2,9 @@
 // the whole message counts: a word inside a longer one ("멈춰 주세요, 그런데 …") is
 // that message, for the work to read.
 export const STOP_REQUEST_WORDS = {
-  ko: ["그만", "그만해", "멈춰", "멈춰줘", "중지"],
-  ja: ["止めて", "やめて", "ストップ", "停止"],
-  en: ["stop"],
+  ko: ["그만", "그만해", "멈춰", "멈춰줘", "멈춰주세요", "중지"],
+  ja: ["止めて", "止めてください", "やめて", "ストップ", "停止"],
+  en: ["stop", "please stop"],
 } as const;
 
 const WORDS: ReadonlySet<string> = new Set(
@@ -13,7 +13,8 @@ const WORDS: ReadonlySet<string> = new Set(
 
 /**
  * Whether the text, the agent's mention already taken out, is one stop
- * word: spaces around it, any case, and closing punctuation are allowed.
+ * word: spaces around it or in a Korean one, any case, and closing
+ * punctuation are allowed.
  */
 export function isStopRequest(text: string): boolean {
   const word = text
@@ -22,5 +23,5 @@ export function isStopRequest(text: string): boolean {
     .replace(/[.!。]+$/u, "")
     .trim()
     .toLowerCase();
-  return WORDS.has(word);
+  return WORDS.has(word) || WORDS.has(word.replace(/^멈춰\s+/u, "멈춰"));
 }

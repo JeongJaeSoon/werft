@@ -42,8 +42,10 @@ import {
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   slackMirrorCorrelationIdSchema,
+  slackWerftWord,
   TASK_CLOSING_DEFAULT,
   TASK_LIMITS_DEFAULT,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -177,6 +179,12 @@ async function refreshedSlackCatalog() {
 afterAll(() => {
   slack.stop();
 });
+
+/** The first words of a progress message with no note of the agent's. */
+const werftWord = (
+  word: Parameters<typeof slackWerftWord>[1],
+  locale: UserLocale = "ko",
+) => slackWerftWord(locale, word).split(" · ")[0] as string;
 
 const ENGINES = testDatabaseUrl() ? ["PostgreSQL"] : ["PGlite"];
 
@@ -7600,17 +7608,14 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     // Nothing changed: no new update.
     await intervalOver();
     await outboxPass();
-    expect(postedLines()).toEqual([ko.progressQueued]);
+    expect(postedLines()).toEqual([werftWord("queued")]);
     const [post] = posted();
     if (!post) throw new Error("no post");
     expect(post.threadTs).toBe(THREAD);
     const blocks = String(
       (post as { options?: { blocks?: string } }).options?.blocks,
     );
-    expect(blocks).toContain(`${ko.progressStarted} <!date^`);
-    expect(blocks).toContain("^{ago}|");
-    expect(blocks).toMatch(/\|\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC>/);
-    expect(blocks).toContain(`<${CONSOLE}/sessions/${sessionId}|`);
+    expect(blocks).toContain(`Werft · ${werftWord("queued")}`);
 
     await setTurn(sessionId, "running");
     await intervalOver();
@@ -7622,13 +7627,13 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await outboxPass();
 
     // One post of the message; the turn's reply is a post of its own.
-    expect(postedLines()).toEqual([ko.progressQueued, "Done."]);
+    expect(postedLines()).toEqual([werftWord("queued"), "Done."]);
     expect(posted().every((message) => message.threadTs === THREAD)).toBe(true);
     expect(
       slack.updates.map(({ ts, text }) => [ts, text.split("\n")[0]]),
     ).toEqual([
-      [post.ts, ko.progressRunning],
-      [post.ts, ko.progressIdle],
+      [post.ts, werftWord("running")],
+      [post.ts, werftWord("done")],
     ]);
     expect(
       (await progressRows()).map(({ status, dedupeKey, threadTs }) => [
@@ -7733,7 +7738,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
         .filter(({ ts }) => ts === posted()[0]?.ts)
         .map(({ text }) => text.split("\n")[0]);
     // Asked: the running turn waits on the person.
-    expect(progressEdits()).toEqual([ko.progressNeedsInput]);
+    expect(progressEdits()).toEqual([werftWord("answerWait")]);
 
     // Parked, the turn has ended and the session is idle: still the wait.
     await gateway.finalize(principal, {
@@ -7760,7 +7765,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       .innerJoin(turns, eq(turns.sessionId, sessions.id))
       .where(eq(sessions.id, sessionId));
     expect(stored).toEqual({ session: "idle", turn: "interrupted" });
-    expect(progressEdits()).toEqual([ko.progressNeedsInput]);
+    expect(progressEdits()).toEqual([werftWord("answerWait")]);
 
     const answered = await createPendingRequestService({
       authorization: createAuthorizationPolicy({
@@ -7784,9 +7789,12 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
 
     // The question's own card is a post of its own; the message only edits.
     expect(postedLines()).toHaveLength(2);
-    expect(postedLines()[0]).toBe(ko.progressRunning);
+    expect(postedLines()[0]).toBe(werftWord("running"));
     // The card's own edit (answered on the web) aside.
-    expect(progressEdits()).toEqual([ko.progressNeedsInput, ko.progressQueued]);
+    expect(progressEdits()).toEqual([
+      werftWord("answerWait"),
+      werftWord("queued"),
+    ]);
     expect(
       (await progressRows()).map(({ status, dedupeKey }) => [
         status,
@@ -7873,9 +7881,9 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     expect(await outboxPass({ closeLinks: true })).toMatchObject({
       claimed: 0,
     });
-    expect(postedLines()).toEqual([ko.progressRunning, "Done."]);
+    expect(postedLines()).toEqual([werftWord("running"), "Done."]);
     expect(slack.updates.map(({ text }) => text.split("\n")[0])).toEqual([
-      ko.progressClosed,
+      werftWord("done"),
     ]);
     expect(
       (await progressRows()).map(({ status, dedupeKey }) => [
@@ -7935,8 +7943,8 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await intervalOver();
     await outboxPass({ closeLinks: true });
     expect(slack.updates.map(({ text }) => text.split("\n")[0])).toEqual([
-      ko.progressIdle,
-      ko.progressClosed,
+      werftWord("done"),
+      werftWord("done"),
     ]);
     expect(await linkClosedAt()).not.toBeNull();
   });
@@ -7957,9 +7965,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       await db.update(users).set({ locale });
       await setTurn(sessionId, "running");
       await outboxPass();
-      expect(postedLines()).toEqual([
-        SLACK_NOTICE_MESSAGES[shownIn].progressRunning,
-      ]);
+      expect(postedLines()).toEqual([werftWord("running", shownIn)]);
     },
   );
 
@@ -8016,7 +8022,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await outboxPass();
     expect(posted()).toHaveLength(1);
     expect(slack.updates.map(({ text }) => text.split("\n")[0])).toEqual([
-      ko.progressRunning,
+      werftWord("running"),
     ]);
   });
 
@@ -8027,7 +8033,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await db.update(surfaceBindings).set({ reportMode: "progress" });
     await setTurn(sessionId, "running");
     await outboxPass();
-    expect(postedLines()).toEqual([ko.progressRunning]);
+    expect(postedLines()).toEqual([werftWord("running")]);
   });
 
   test("a per_step link gets no progress message: a post per turn, and the wait's own notice", async () => {
@@ -8063,7 +8069,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await db.update(sessionLinks).set({ reportMode: "per_step" });
     await intervalOver();
     await outboxPass();
-    expect(postedLines()).toEqual([ko.progressQueued]);
+    expect(postedLines()).toEqual([werftWord("queued")]);
     expect(slack.updates).toEqual([]);
     expect(
       (await progressRows()).map(({ status, dedupeKey }) => [
@@ -8084,7 +8090,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await endTurn(sessionId, 1, "completed");
     await outboxPass();
     expect(slack.updates.map(({ text }) => text.split("\n")[0])).toEqual([
-      ko.progressIdle,
+      werftWord("done"),
     ]);
   });
 
@@ -8106,9 +8112,9 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await outboxPass();
     await intervalOver();
     await outboxPass();
-    expect(postedLines()).toEqual([ko.progressRunning, "Done."]);
+    expect(postedLines()).toEqual([werftWord("running"), "Done."]);
     expect(slack.updates.map(({ text }) => text.split("\n")[0])).toEqual([
-      ko.progressIdle,
+      werftWord("done"),
     ]);
   });
 
@@ -8138,7 +8144,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
   test.each([
     ["off", []],
     ["shadow", []],
-    ["on", [ko.progressRunning]],
+    ["on", [werftWord("running")]],
   ] as const)(
     "rollout %s: a thread that picks no mode keeps a progress message only when on",
     async (rollout, lines) => {
@@ -8178,7 +8184,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     expect(postedLines()).toEqual([]);
     await db.update(surfaceBindings).set({ reportMode: "progress" });
     await outboxPass();
-    expect(postedLines()).toEqual([ko.progressRunning]);
+    expect(postedLines()).toEqual([werftWord("running")]);
   });
 
   test("a first progress post still being sent takes its end when its thread moves off progress", async () => {
@@ -8224,7 +8230,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     }
     expect(
       slack.updates.map(({ ts, text }) => [ts, text.split("\n")[0]]),
-    ).toEqual([["1792800010.000500", ko.progressClosed]]);
+    ).toEqual([["1792800010.000500", werftWord("done")]]);
     const [link] = await db.select().from(sessionLinks);
     expect(link?.closedAt).not.toBeNull();
   });
@@ -8364,7 +8370,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await db.execute(sql`UPDATE agents SET conversation_rollout = 'on'`);
     await setTurn(sessionId, "running");
     await outboxPass();
-    expect(postedLines()).toEqual([ko.progressRunning]);
+    expect(postedLines()).toEqual([werftWord("running")]);
     slack.failures.set("chat.update", "message_not_found");
     await db.update(surfaceBindings).set({ reportMode: "per_step" });
     await endTurn(sessionId, 1, "completed", [[text("Done.")]]);
@@ -8377,7 +8383,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       await outboxPass({ closeLinks: true });
     }
     slack.failures.delete("chat.update");
-    expect(postedLines()).toEqual([ko.progressRunning, "Done."]);
+    expect(postedLines()).toEqual([werftWord("running"), "Done."]);
     const [link] = await db.select().from(sessionLinks);
     expect(link?.closedAt).not.toBeNull();
   });
@@ -8389,7 +8395,7 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await db.execute(sql`UPDATE agents SET conversation_rollout = 'on'`);
     await setTurn(sessionId, "running");
     await outboxPass();
-    expect(postedLines()).toEqual([ko.progressRunning]);
+    expect(postedLines()).toEqual([werftWord("running")]);
     // The channel picks per_step: a post per turn, the message no more
     // running updates, but still the work's end.
     await db.update(surfaceBindings).set({ reportMode: "per_step" });
@@ -8398,9 +8404,9 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
     await outboxPass();
     await intervalOver();
     await outboxPass();
-    expect(postedLines()).toEqual([ko.progressRunning, "Done."]);
+    expect(postedLines()).toEqual([werftWord("running"), "Done."]);
     expect(slack.updates.map(({ text }) => text.split("\n")[0])).toEqual([
-      ko.progressIdle,
+      werftWord("done"),
     ]);
 
     await db
@@ -8412,8 +8418,8 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
       await outboxPass({ closeLinks: true });
     }
     expect(slack.updates.map(({ text }) => text.split("\n")[0])).toEqual([
-      ko.progressIdle,
-      ko.progressClosed,
+      werftWord("done"),
+      werftWord("done"),
     ]);
     const [link] = await db.select().from(sessionLinks);
     expect(link?.closedAt).not.toBeNull();
@@ -8440,7 +8446,6 @@ describe.each(ENGINES)("a progress link's progress message on %s", (engine) => {
 describe.each(ENGINES)("a task's close on %s", (engine) => {
   useDatabase(engine);
 
-  const ko = SLACK_NOTICE_MESSAGES.ko;
   const closes = () => schema.createPostgresTaskCloses(db);
 
   const intervalOver = async () => {
@@ -8550,7 +8555,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
       admission: "closed",
       reason: "completed",
     });
-    expect(await lastWords()).toEqual([ko.progressClosed]);
+    expect(await lastWords()).toEqual([werftWord("done")]);
     expect(await linkOf()).toEqual({ closedReason: "completed" });
     // Closed once: a later pass finds nothing to close.
     expect(await closes().closeOnPullRequests(10)).toBe(0);
@@ -8564,7 +8569,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
       admission: "closed",
       reason: "cancelled",
     });
-    expect(await lastWords()).toEqual([ko.progressCancelled]);
+    expect(await lastWords()).toEqual([werftWord("cancelled")]);
     expect(await linkOf()).toEqual({ closedReason: "cancelled" });
   });
 
@@ -8605,8 +8610,8 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
   );
 
   test.each([
-    ["completed", ko.progressClosed],
-    ["cancelled", ko.progressCancelled],
+    ["completed", werftWord("done")],
+    ["cancelled", werftWord("cancelled")],
   ] as const)(
     "its requester's %s closes it so, once, and the message says it last",
     async (reason, said) => {
@@ -8646,7 +8651,7 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
     expect((await taskOf(sessionId))?.admission).toBe("active");
   });
 
-  test("a task's message carries its close buttons until it closes; another session's has none", async () => {
+  test("a message carries [Stop] while its work may go on, and no button once it is done", async () => {
     const actionsOf = (blocks: unknown) =>
       (typeof blocks === "string" ? JSON.parse(blocks) : blocks) as {
         type: string;
@@ -8658,14 +8663,12 @@ describe.each(ENGINES)("a task's close on %s", (engine) => {
     const buttons = actionsOf(
       (post as { options?: { blocks?: unknown } }).options?.blocks,
     ).find((block) => block.type === "actions")?.elements;
-    expect(buttons?.map((button) => button.action_id)).toEqual([
-      "task.complete",
-      "task.cancel",
-    ]);
-    expect(buttons?.map((button) => JSON.parse(button.value ?? ""))).toEqual([
-      { s: sessionId, r: link?.id },
-      { s: sessionId, r: link?.id },
-    ]);
+    expect(
+      buttons?.map(({ action_id, value }) => [
+        action_id,
+        JSON.parse(value ?? ""),
+      ]),
+    ).toEqual([["work.stop", { s: sessionId, r: link?.id }]]);
     await pullRequest(sessionId, "merged");
     await closes().closeOnPullRequests(10);
     await lastWords();
@@ -8682,7 +8685,6 @@ describe.each(ENGINES)("a DM's thread on %s", (engine) => {
   useDatabase(engine);
 
   const DM = "D0OWNER";
-  const ko = SLACK_NOTICE_MESSAGES.ko;
 
   beforeEach(() => {
     slack.updates.length = 0;
@@ -8760,7 +8762,7 @@ describe.each(ENGINES)("a DM's thread on %s", (engine) => {
     await outboxPass();
 
     const lines = posted().map((message) => message.text.split("\n")[0]);
-    expect(lines).toContain(ko.progressRunning);
+    expect(lines).toContain(werftWord("running"));
     expect(lines).toContain("Done.");
     expect(
       (await rows()).filter((row) => row.kind === "failure_notice"),
@@ -9011,8 +9013,6 @@ describe.each(ENGINES)("a DM's thread on %s", (engine) => {
 describe.each(ENGINES)("a task's time rules on %s", (engine) => {
   useDatabase(engine);
 
-  const ko = SLACK_NOTICE_MESSAGES.ko;
-
   const intervalOver = async () => {
     await db
       .update(slackOutbox)
@@ -9121,7 +9121,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       reason: null,
     });
     expect(await dormantOf(sessionId)).toBe(true);
-    expect(await lastWords()).not.toContain(ko.progressAbandoned);
+    expect(await lastWords()).not.toContain(werftWord("abandoned"));
     const links = () =>
       db
         .select({
@@ -9182,7 +9182,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       if (archived) {
         await db.delete(events).where(eq(events.sessionId, sessionId));
       }
-      expect(await lastWords()).toEqual([ko.progressUndecided]);
+      expect(await lastWords()).toEqual([werftWord("undecided")]);
       const [link] = await db
         .select({ closedReason: sessionLinks.closedReason })
         .from(sessionLinks);

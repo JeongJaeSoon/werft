@@ -1,0 +1,412 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type ProgressNoteText,
+  SLACK_WERFT_LINE,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import type {
+  SurfaceAiLabel,
+  SurfaceOutboxClaim,
+  SurfaceProgressDue,
+} from "@werft-ai/platform";
+import { createRowDelivery } from "./outbox-delivery.ts";
+import type { SlackSendResponse } from "./slack-config-api.ts";
+import { slackProgressBody } from "./slack-progress-message.ts";
+
+// 2026-11-27 05:05:00 UTC, and the work's start 13 minutes before.
+const NOW = 1_795_755_900;
+const STARTED = NOW - 780;
+const at = (seconds: number, utc: string) =>
+  `<!date^${seconds}^{time}|${utc} UTC>`;
+const UPDATED = `${at(NOW, "05:05")} 업데이트`;
+
+const EMPTY: ProgressNoteText = {
+  plan: null,
+  now: null,
+  changed: null,
+  learned: null,
+  blockedOn: null,
+};
+const WORKING: ProgressNoteText = {
+  ...EMPTY,
+  plan: "첫 전송이 실패하면 최대 세 번 더 보내도록 고칠게요.",
+  now: "스테이징에서 확인하는 중",
+  changed: "1분, 6분, 31분 뒤에 다시 보내요.",
+  learned: "전에는 한 번만 다시 보냈어요.",
+};
+
+type Row = Parameters<typeof slackProgressBody>[0]["row"];
+const row = (over: Partial<SurfaceProgressDue> = {}): Row => ({
+  state: "running:1",
+  note: null,
+  startedAt: STARTED,
+  since: null,
+  personName: null,
+  sessionId: "s1",
+  sessionLinkId: "l1",
+  channelId: "C0PAY",
+  ...over,
+});
+
+const answered = (over: Partial<SlackSendResponse> = {}) => ({
+  httpStatus: 200,
+  retryAfterHeader: null,
+  body: { ok: true, ts: "200.000200" },
+  ...over,
+});
+
+type Sent = { ts?: string; text: string; blocks?: Record<string, unknown>[] };
+
+/** The update as Slack is sent it: a first post, or an edit of `ts`. */
+async function sent(
+  due: Row,
+  options: {
+    locale?: UserLocale;
+    ts?: string | null;
+    label?: SurfaceAiLabel;
+    linkUrl?: string;
+    refuse?: (blocks: unknown[] | undefined) => boolean;
+  } = {},
+): Promise<Sent[]> {
+  const calls: Sent[] = [];
+  const take = async (_token: string, input: unknown) => {
+    const { ts, text, blocks } = input as Sent;
+    calls.push({ ...(ts && { ts }), text, ...(blocks && { blocks }) });
+    return options.refuse?.(blocks)
+      ? answered({ body: { ok: false, error: "invalid_blocks" } })
+      : answered();
+  };
+  const delivery = createRowDelivery({
+    slack: {
+      postMessage: take,
+      editMessage: take,
+      postEphemeral: take,
+      userImage: async () => null,
+    } as never,
+    botToken: async () => "bot",
+    consoleOrigin: null,
+  });
+  const claim: SurfaceOutboxClaim = {
+    id: "outbox-1",
+    claimToken: "claim-1",
+    workspaceId: "w1",
+    agentId: "a1",
+    appId: "app-1",
+    installationId: "i1",
+    kind: "progress",
+    channelId: due.channelId,
+    threadTs: "100.000100",
+    surfaceUserId: null,
+    sessionId: due.sessionId,
+    sessionLinkId: due.sessionLinkId,
+    body: slackProgressBody({
+      row: due,
+      locale: options.locale ?? "ko",
+      linkUrl: options.linkUrl,
+      nowSeconds: NOW,
+    }),
+    dedupeKey: "progress:l1:1:x",
+    progressKey: "progress:l1",
+    attempts: 1,
+  };
+  await delivery.direct({
+    row: claim,
+    attempts: 1,
+    begin: async () => ({
+      agentName: "agent",
+      taskTitle: null,
+      progress: { ts: options.ts ?? null, reposted: false },
+      ...(options.label && { aiLabel: options.label }),
+    }),
+  });
+  return calls;
+}
+
+const only = async (...args: Parameters<typeof sent>) => {
+  const calls = await sent(...args);
+  expect(calls).toHaveLength(1);
+  return calls[0] as Sent;
+};
+const section = (text: string) => ({
+  type: "section",
+  text: { type: "mrkdwn", text, verbatim: true },
+});
+const line = (text: string) => ({
+  type: "context",
+  elements: [{ type: "mrkdwn", text, verbatim: true }],
+});
+const lineOf = async (...args: Parameters<typeof sent>) =>
+  ((await only(...args)).blocks ?? []).find(
+    ({ type }) => type === "context",
+  ) as { elements: { text: string }[] };
+const stop = {
+  type: "actions",
+  elements: [
+    {
+      type: "button",
+      action_id: "work.stop",
+      text: { type: "plain_text", text: "멈추기", emoji: false },
+      value: JSON.stringify({ s: "s1", r: "l1" }),
+    },
+  ],
+};
+const divider = { type: "divider" };
+
+describe("a thread's progress message", () => {
+  test("the first post: what the agent will do, in its words, over when the work began", async () => {
+    const note = { ...EMPTY, plan: WORKING.plan };
+    expect((await only(row({ note }))).blocks).toEqual([
+      section(WORKING.plan as string),
+      divider,
+      line(`Werft · 진행 중 · ${at(STARTED, "04:52")} 시작`),
+      stop,
+    ]);
+  });
+
+  test("at work: an edit of the same post, what it does now marked in progress", async () => {
+    const call = await only(row({ note: WORKING }), { ts: "150.1" });
+    expect(call.ts).toBe("150.1");
+    expect(call.blocks).toEqual([
+      { type: "section", text: { type: "mrkdwn", text: "*지금*" } },
+      {
+        type: "task_card",
+        task_id: "now",
+        title: WORKING.now,
+        status: "in_progress",
+      },
+      section(`*바꾼 것*\n${WORKING.changed}`),
+      section(`*알아낸 것*\n${WORKING.learned}`),
+      divider,
+      line(`Werft · 진행 중 · ${UPDATED}`),
+      stop,
+    ]);
+    // Whoever's client shows no blocks still reads all of it.
+    for (const said of [WORKING.now, WORKING.changed, WORKING.learned]) {
+      expect(call.text).toContain(said as string);
+    }
+    expect(call.text).toContain("Werft · 진행 중");
+  });
+
+  test("stopped: where it stopped, by whom and when, the agent's words as they were, and no button", async () => {
+    const stopped = row({
+      note: WORKING,
+      state: `stopped:2:${NOW}~4`,
+      since: NOW,
+    });
+    expect((await only(stopped, { ts: "150.1" })).blocks).toEqual([
+      section(`*멈춘 곳*\n${WORKING.now}`),
+      section(`*바꾼 것*\n${WORKING.changed}`),
+      section(`*알아낸 것*\n${WORKING.learned}`),
+      divider,
+      line(`Werft · ${at(NOW, "05:05")}에 멈췄어요`),
+    ]);
+  });
+
+  test("done: marked complete, and no button", async () => {
+    const note = { ...EMPTY, now: "PR #512가 병합됨", changed: "다시 보내요." };
+    for (const state of ["idle:3", "closed:3"]) {
+      expect((await only(row({ note, state }))).blocks).toEqual([
+        {
+          type: "task_card",
+          task_id: "now",
+          title: note.now,
+          status: "complete",
+        },
+        section("*바꾼 것*\n다시 보내요."),
+        divider,
+        line(`Werft · 마침 · ${UPDATED}`),
+      ]);
+    }
+  });
+
+  test("blocked: what keeps it from going on, marked so", async () => {
+    const note = {
+      ...EMPTY,
+      now: "데이터베이스에 연결되지 않음",
+      blockedOn: "스테이징 연결",
+    };
+    const { blocks } = await only(row({ note }));
+    expect(blocks?.[1]).toMatchObject({ type: "task_card", status: "error" });
+    expect(blocks).toContainEqual(
+      line(`Werft · 스테이징 연결 막힘 · ${UPDATED}`),
+    );
+  });
+
+  test("a [now] with a link reads as text, where a status card could not show it", async () => {
+    const note = {
+      ...EMPTY,
+      now: "[PR #512](https://github.com/hanbit/payments/pull/512)에 올렸어요",
+    };
+    const { blocks } = await only(row({ note }));
+    expect(JSON.stringify(blocks)).not.toContain("task_card");
+    expect(JSON.stringify(blocks?.[0])).toContain("*지금*");
+    expect(JSON.stringify(blocks?.[0])).toContain("/hanbit/payments/pull/512");
+  });
+});
+
+describe("Werft's line of it", () => {
+  test.each([
+    ["queued:1", "곧 시작", true],
+    ["capacity_wait:e1:0", "서버의 빈 곳을 기다리는 중", true],
+    ["provider_wait:2", "모델 회사 한도로 잠시 기다리는 중", true],
+    ["reconnecting:2", `연결이 끊겨 다시 시도하는 중 · ${UPDATED}`, true],
+    ["fresh:2", `새 문맥에서 다시 하는 중 · ${UPDATED}`, true],
+    ["needs_input:2:question", `답 기다림 · ${UPDATED}`, true],
+    ["needs_input:2:permission~1", `승인 기다림 · ${UPDATED}`, true],
+    ["waiting:2:pr_checks", `PR 검사 기다림 · ${UPDATED}`, true],
+    ["waiting:2:pr_review", `검토 기다림 · ${UPDATED}`, true],
+    ["waiting:2:pr_merged", `PR 병합 기다림 · ${UPDATED}`, true],
+    ["paused", "일시 정지됨", false],
+    ["recovery", "이어 갈지 결정 기다림", false],
+    ["source_deleted", `원래 글이 지워져 멈춤 · ${at(NOW, "05:05")}`, false],
+    ["idle:2", `마침 · ${UPDATED}`, false],
+    ["closed:2:cancelled", `취소함 · ${at(NOW, "05:05")}`, false],
+    [
+      "closed:2:abandoned",
+      "오래 답이 없어 닫음 · 이어서 하려면 멘션해 주세요",
+      false,
+    ],
+  ])("%s says %s", async (state, said, stoppable) => {
+    // With no note of the agent's, the line is all there is.
+    expect((await only(row({ state }))).blocks).toEqual([
+      line(`Werft · ${said}`),
+      ...(stoppable ? [stop] : []),
+    ]);
+  });
+
+  test("a person's pause and a decision to make open on the web", async () => {
+    const linkUrl = "https://console.example/sessions/s1";
+    expect(
+      (await lineOf(row({ state: "paused" }), { linkUrl })).elements,
+    ).toEqual(
+      line(`Werft · 일시 정지됨 · <${linkUrl}|웹에서 다시 시작>`).elements,
+    );
+    expect(
+      (await lineOf(row({ state: "recovery" }), { linkUrl })).elements,
+    ).toEqual(
+      line(`Werft · 이어 갈지 결정 기다림 · <${linkUrl}|웹에서 정하기>`)
+        .elements,
+    );
+  });
+
+  test("a name is told in a direct message, and in a channel kept apart for members alone", () => {
+    const due = {
+      state: "needs_input:2:question:U0KIM",
+      personName: "Kim <Dohyun>",
+    };
+    const body = (channelId: string) =>
+      slackProgressBody({
+        row: row({ ...due, channelId }),
+        locale: "ko",
+        nowSeconds: NOW,
+      });
+    const named = `Kim &lt;Dohyun&gt; 님 답 기다림 · ${UPDATED}`;
+    expect(body("D0KIM").foot).toEqual({ text: named });
+    const { foot, ...rest } = body("C0PAY");
+    expect(foot).toEqual({
+      text: `답 기다림 · ${UPDATED}`,
+      for_members: named,
+    });
+    expect(JSON.stringify(rest)).not.toContain("Dohyun");
+  });
+
+  test("a deleted source's words go nowhere: the store gives no note, and none is drawn", async () => {
+    const call = await only(row({ state: "source_deleted", note: null }));
+    expect(call.blocks).toHaveLength(1);
+    expect(call.text).toStartWith("원래 글이 지워져 멈춤");
+  });
+
+  test("says an AI wrote it, and who asked unless their own post opened the thread", async () => {
+    const label = { requestedBy: "https://name.example" };
+    expect(await lineOf(row(), { label })).toEqual({
+      type: "context",
+      elements: [
+        {
+          type: "plain_text",
+          text: "AI 에이전트 · Werft · https://name.example 님 요청",
+          emoji: false,
+        },
+        {
+          type: "mrkdwn",
+          text: `· 진행 중 · ${at(STARTED, "04:52")} 시작`,
+          verbatim: true,
+        },
+      ],
+    } as never);
+    expect(
+      await lineOf(row(), { label: { ...label, askedAbove: true } }),
+    ).toEqual(
+      line(
+        `AI 에이전트 · Werft · 진행 중 · ${at(STARTED, "04:52")} 시작`,
+      ) as never,
+    );
+  });
+
+  test("the agent's words mention nobody and no group, wherever they stand", async () => {
+    const note: ProgressNoteText = {
+      plan: null,
+      now: "<!here> 확인하는 중",
+      changed: "<!channel> @here",
+      learned: "<@U0OTHER>",
+      blockedOn: "<!everyone>",
+    };
+    const call = await only(row({ note }));
+    const all = JSON.stringify([call.text, call.blocks]);
+    expect(all).not.toMatch(/<!(here|channel|everyone)/);
+    expect(all).not.toContain("<@U0OTHER>");
+  });
+
+  test("an unknown state is a mistake, not a line", () => {
+    expect(() =>
+      slackProgressBody({
+        row: row({ state: "napping:1" }),
+        locale: "en",
+        nowSeconds: NOW,
+      }),
+    ).toThrow("Unknown progress state");
+  });
+
+  test("every word is there in each language with the same values", () => {
+    // `{to}` is the particle Korean alone puts after an answer.
+    const holes = (text: string) =>
+      (text.replace("{to}", "").match(/\{\w+\}/g) ?? []).sort();
+    for (const locale of ["ja", "en"] as const) {
+      for (const [word, text] of Object.entries(SLACK_WERFT_LINE[locale])) {
+        const ko =
+          SLACK_WERFT_LINE.ko[word as keyof typeof SLACK_WERFT_LINE.ko];
+        expect([word, holes(text)]).toEqual([word, holes(ko)]);
+      }
+    }
+  });
+});
+
+describe("a workspace that refuses a block", () => {
+  const hasCard = (blocks: unknown[] | undefined) =>
+    JSON.stringify(blocks ?? []).includes("task_card");
+
+  test.each([null, "150.1"])(
+    "the status card gives way to text, [Stop] stays (edit of %p)",
+    async (ts) => {
+      const calls = await sent(row({ note: WORKING }), { ts, refuse: hasCard });
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.blocks).toEqual([
+        section(`*지금*\n${WORKING.now}`),
+        section(`*바꾼 것*\n${WORKING.changed}`),
+        section(`*알아낸 것*\n${WORKING.learned}`),
+        divider,
+        line(`Werft · 진행 중 · ${UPDATED}`),
+        stop,
+      ]);
+    },
+  );
+
+  test("refused whole, it goes as its text, an earlier update's blocks taken off", async () => {
+    const calls = await sent(row({ note: WORKING }), {
+      ts: "150.1",
+      refuse: (blocks) => (blocks?.length ?? 0) > 0,
+    });
+    expect(calls).toHaveLength(3);
+    expect(calls[2]?.blocks).toEqual([]);
+    expect(calls[2]?.text).toContain(WORKING.now as string);
+  });
+});

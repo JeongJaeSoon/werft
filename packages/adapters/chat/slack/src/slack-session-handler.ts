@@ -75,6 +75,8 @@ import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
 import { slackMessageSchema, unreadablePlace } from "./slack-message-place.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
+import { slackPermalinkOf } from "./slack-permalink.ts";
+import { answersQuestion } from "./slack-question-reply.ts";
 import {
   type BatchPost,
   type CarriedBatch,
@@ -1425,14 +1427,10 @@ export function createSlackSessionHandler(
     // them are one stop.
     const stopKey = `${stopKeyPrefix}${event.ts}`;
 
-    // Set once the poster was told they may not stop the work: if the session
-    // then refuses the word as input too, that is not said a second time.
-    let stopRefused = false;
-
     /**
      * Stops the thread's work for the person who wrote the stop word and
-     * says so in the thread. False when the message is input after all: the
-     * person may not stop the work (they are told so, alone), or it closed.
+     * says so in the thread, or to them alone that they may not. False when
+     * the message is input after all: the work closed.
      */
     const stopRequest = async (
       caller: Caller,
@@ -1517,8 +1515,8 @@ export function createSlackSessionHandler(
           },
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop:${event.ts}`,
         });
-        stopRefused = true;
-        return false;
+        // Told, and the work goes on: a word meant to stop it is no input.
+        return true;
       }
       if (stopped.outcome === "nothing_running") {
         // Nothing to stop: the word is no input, and only whoever wrote it is
@@ -1559,10 +1557,17 @@ export function createSlackSessionHandler(
         }
         return true;
       }
-      await deps.notices.recordInThread({
-        ...line,
-        notice: stoppedNotice(stopped),
-      });
+      // The progress message says who stopped it and when, and no more.
+      if (
+        stopped.cancelled > 0 ||
+        stopped.othersWait ||
+        !(await deps.boundReplies.progressShown(link.id))
+      ) {
+        await deps.notices.recordInThread({
+          ...line,
+          notice: stoppedNotice(stopped),
+        });
+      }
       return true;
     };
 
@@ -1649,18 +1654,16 @@ export function createSlackSessionHandler(
         pause_reason: stopped.pauseReason,
         mentioned: called,
       });
-      // Someone just told they may not stop the work is not told a second
-      // thing.
-      const handling = stopRefused
-        ? "nothing"
-        : stoppedWorkHandling({
-            admission: stopped.admission,
-            pauseReason: stopped.pauseReason,
-            called,
-            fromBot,
-            emergencyStopHolds: stopped.emergencyStopHolds,
-          });
+      const handling = stoppedWorkHandling({
+        admission: stopped.admission,
+        pauseReason: stopped.pauseReason,
+        byPerson: stopped.byPerson,
+        called,
+        fromBot,
+        emergencyStopHolds: stopped.emergencyStopHolds,
+      });
       if (handling === "nothing") return true;
+      if (handling === "go_on") return false;
       // A post deleted before it was looked at resumes nothing and has no
       // line enqueued, as its turn would be refused in silence.
       const deleted = await deps.boundReplies.deletedPosts(
@@ -2529,43 +2532,56 @@ export function createSlackSessionHandler(
     // the message is no input. Anyone else's goes on as input.
     // The session recovered above counts too: a task's effect makes one
     // outside this channel's lease, before its link learns it.
+    const bound =
+      found !== null && sessionId !== null && found.openedByTs !== event.ts
+        ? { link: found, sessionId }
+        : null;
     if (
       !fromBot &&
-      found !== null &&
-      sessionId !== null &&
-      found.openedByTs !== event.ts &&
+      bound !== null &&
       isStopRequest(message) &&
       (await stopHandling()) === "stop_session"
     ) {
       // A stop that takes ends here, so the link learns its session first.
-      if (found.sessionId === null) {
-        await deps.threadSessions.attach(found.id, sessionId);
+      if (bound.link.sessionId === null) {
+        await deps.threadSessions.attach(bound.link.id, bound.sessionId);
       }
-      const stopped = await stopRequest(caller, found, sessionId);
-      if (stopped) return;
+      if (await stopRequest(caller, bound.link, bound.sessionId)) return;
     }
-    if (found !== null && sessionId !== null && found.openedByTs !== event.ts) {
-      if (dm) await leaveShared(deps, writer, found.id, sessionId);
-      else if (mentioned) await waitOutClosedWork(found, sessionId);
+    if (bound !== null) {
+      if (dm) await leaveShared(deps, writer, bound.link.id, bound.sessionId);
+      else if (mentioned) await waitOutClosedWork(bound.link, bound.sessionId);
     }
     // Work stopped or paused: no turn and a line, unless this mention resumes
     // it for its turn. A bot's mention waits where the bot talk goes nowhere.
-    if (
-      found !== null &&
-      sessionId !== null &&
-      found.openedByTs !== event.ts &&
-      ((await stoppedWorkEnds(caller, found, sessionId)) ||
-        (fromBot &&
-          (await botTalkWaits(deps, claim, found, sessionId, event.ts))))
-    ) {
-      return;
+    if (bound !== null) {
+      const { link, sessionId } = bound;
+      if (await stoppedWorkEnds(caller, link, sessionId)) return;
+      if (fromBot) {
+        if (await botTalkWaits(deps, claim, link, sessionId, event.ts)) return;
+      } else if (
+        await answersQuestion(deps, {
+          caller,
+          sessionId,
+          text: message,
+          channel,
+          ts: event.ts,
+          beside: (batch?.posts ?? []).map((post) => post.ts),
+        })
+      ) {
+        return;
+      }
     }
     // Read from Slack before the lease is renewed for the turn, so the slow
     // read is not what the turn's write follows.
     const unheard =
-      found !== null && sessionId !== null && found.openedByTs !== event.ts
-        ? await heldReplies(sessionId, botToken, allowedOn?.approvedAt ?? null)
-        : heldOf([]);
+      bound === null
+        ? heldOf([])
+        : await heldReplies(
+            bound.sessionId,
+            botToken,
+            allowedOn?.approvedAt ?? null,
+          );
     const beside = [
       ...(batch?.posts ?? []).filter((post) => post !== batch?.lead),
       ...unheard.posts,
@@ -2583,7 +2599,12 @@ export function createSlackSessionHandler(
       channel_id: event.channel,
       ts: event.ts,
       thread_ts: event.thread_ts ?? null,
-      permalink: await permalinkOf(botToken, event.channel, event.ts, ids),
+      permalink: await slackPermalinkOf(
+        deps,
+        botToken,
+        { channelId: event.channel, ts: event.ts },
+        ids,
+      ),
     };
 
     const held = await deps.inbox.renew(claim, deps.leaseMs);
@@ -2812,17 +2833,9 @@ export function createSlackSessionHandler(
           `a Slack reply a turn carries for reference was deleted: ${event.ts}`,
         );
       }
-      // Slack deleted what the turn would come from, or the poster was already
-      // told of the stop's refusal: nothing is said, the warning above is the
-      // record.
+      // Slack deleted what the turn would come from: nothing is said, the
+      // warning above is the record.
       if (error.code === "SOURCE_DELETED") return;
-      if (stopRefused) {
-        // Nothing more is said, but a storage refusal still ends dropped.
-        if (error.code === "STORAGE_LIMIT_EXCEEDED") {
-          throw new SlackInboundDropped("storage_limit_exceeded");
-        }
-        return;
-      }
       // Stopped or paused since the look above: told as it would have been,
       // never resumed on a turn already refused. Going again by this look,
       // the refusal is told as a failure below.
@@ -2980,21 +2993,5 @@ export function createSlackSessionHandler(
       engagement,
       ...judgment,
     };
-  }
-
-  /** The message's link for the web; a turn goes on without one. */
-  async function permalinkOf(
-    botToken: string,
-    channelId: string,
-    ts: string,
-    ids: Record<string, unknown>,
-  ): Promise<string | null> {
-    try {
-      return await deps.slack.permalink(botToken, { channelId, ts });
-    } catch (error) {
-      const code = error instanceof SlackApiError ? error.code : "error";
-      deps.logger.warn("Slack permalink not given; going on", { ...ids, code });
-      return null;
-    }
   }
 }

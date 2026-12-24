@@ -7,6 +7,7 @@ import type {
   ChannelReadAudience,
   ChannelReadGate,
   DeliveryOutcome,
+  SurfaceOutboxBody,
   SurfaceOutboxCards,
   SurfaceOutboxClaim,
   SurfaceOutboxDelivery,
@@ -57,6 +58,7 @@ import {
   type SlackDmOpenWait,
 } from "./slack-outbox-enqueue.ts";
 import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
+import type { SlackPostFootReader } from "./slack-post-foot.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 import {
   reconcileSlackThreadStatuses,
@@ -122,6 +124,31 @@ export type SlackOutboxDrain = {
 /** How long a row waits for its web input's Slack post before it closes. */
 export const SLACK_INPUT_HOLD_MS = 60 * 60_000;
 
+const saysToMembers = (body: SurfaceOutboxBody) =>
+  body.for_members !== undefined || body.foot?.for_members !== undefined;
+
+/** The body with what it says to members alone in place of what it says to all. */
+function bodyForMembers(body: SurfaceOutboxBody): SurfaceOutboxBody {
+  const { for_members, foot, ...rest } = body;
+  const said = {
+    ...rest,
+    ...(foot && {
+      foot: {
+        text: foot.for_members ?? foot.text,
+        ...(foot.link && { link: foot.link }),
+      },
+    }),
+  };
+  if (for_members === undefined) return said;
+  return rest.tail === undefined
+    ? { ...said, text: for_members }
+    : {
+        ...said,
+        text: rest.text.slice(0, -rest.tail.length) + for_members,
+        tail: for_members,
+      };
+}
+
 /** How long one pass's posts wait, in all, to be told who reads a channel. */
 export const SLACK_MEMBERS_WAIT_MS = 5_000;
 // Past that, long enough for the store to say what it already knows.
@@ -153,6 +180,8 @@ export async function drainSlackOutbox(deps: {
     | null;
   /** How a claimed row reaches the channel; see `createRowDelivery`. */
   delivery: RowDelivery;
+  /** The line under a sent reply, to draw it again; see `RowDeliveryDeps`. */
+  foot?: SlackPostFootReader;
   /** Told when Slack no longer finds a channel a row was sent to. */
   bindings?: Pick<SurfaceChannelLifecycle, "channelNotFound">;
   /**
@@ -485,7 +514,7 @@ export async function drainSlackOutbox(deps: {
     const asked = new Map<string, Promise<boolean>>();
     for (const row of batch) {
       const key = channelKey(row);
-      if (row.body.for_members === undefined || asked.has(key)) continue;
+      if (!saysToMembers(row.body) || asked.has(key)) continue;
       const untoldUntil = readersUntold.get(key);
       if (untoldUntil !== undefined && untoldUntil > now()) continue;
       asked.set(
@@ -505,10 +534,9 @@ export async function drainSlackOutbox(deps: {
     row: SurfaceOutboxClaim,
     asked: Map<string, Promise<boolean>>,
   ): Promise<SurfaceOutboxClaim> => {
-    const { for_members, ...body } = row.body;
     const key = channelKey(row);
     const answer = asked.get(key);
-    if (for_members === undefined || answer === undefined) return row;
+    if (!saysToMembers(row.body) || answer === undefined) return row;
     const began = now();
     const membersAlone = await Promise.race([
       answer,
@@ -527,17 +555,7 @@ export async function drainSlackOutbox(deps: {
     }
     // Someone may have joined since the answer: the stored list says so.
     if (!(await deps.readByMembersOnly?.(row))) return row;
-    return {
-      ...row,
-      body:
-        body.tail === undefined
-          ? { ...body, text: for_members }
-          : {
-              ...body,
-              text: body.text.slice(0, -body.tail.length) + for_members,
-              tail: for_members,
-            },
-    };
+    return { ...row, body: bodyForMembers(row.body) };
   };
   // The kind table picks the port: a notice goes through Notifiable, a
   // decision request through Approvable, the rest the sender posts itself.
@@ -703,6 +721,7 @@ export async function drainSlackOutbox(deps: {
         botToken: botTokenOf,
         logger: deps.logger,
         mayTell,
+        ...(deps.foot === undefined ? {} : { foot: deps.foot }),
         consoleOrigin: deps.consoleOrigin,
         batchSize: SLACK_CARD_SETTLE_TIMING.batchSize,
         deadline: until,

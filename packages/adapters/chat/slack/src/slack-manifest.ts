@@ -54,6 +54,9 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
         home_tab_enabled: true,
         messages_tab_enabled: true,
         messages_tab_read_only_enabled: false,
+        // Slack turns it on by itself. What is scheduled there is no routine:
+        // the console neither lists nor stops it.
+        agent_tasks_enabled: false,
       },
       bot_user: {
         display_name: clip(input.botName, BOT_NAME_MAX),
@@ -92,6 +95,13 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
 
 // Only what the comparison reads; Slack's manifest says much more.
 const exportedManifestSchema = z.object({
+  features: z
+    .object({
+      app_home: z
+        .object({ agent_tasks_enabled: z.boolean().optional() })
+        .optional(),
+    })
+    .optional(),
   oauth_config: z
     .object({
       scopes: z
@@ -113,8 +123,8 @@ const exportedManifestSchema = z.object({
 
 /**
  * How an exported agent app manifest differs from what this build sends.
- * `events`: only the bot events differ, which Slack takes without a new
- * install. `scopes`: the bot scopes differ, or the app has user scopes an
+ * `events`: only the bot events differ, or the Tasks tab is not off, which
+ * Slack takes without a new install. `scopes`: the bot scopes differ, or the app has user scopes an
  * agent app never asks for; either needs an install, so nothing is sent on
  * its own. `unsubscribed`: no event subscription yet, which
  * Finalize adds. `unreadable`: not a manifest this code can read.
@@ -140,7 +150,8 @@ export function agentManifestDrift(exported: unknown): AgentManifestDrift {
   const scopes = parsed.data.oauth_config?.scopes;
   if (!sameSet(scopes?.bot ?? [], BOT_SCOPES) || (scopes?.user ?? []).length)
     return "scopes";
-  return sameSet(subscription.bot_events ?? [], SLACK_AGENT_BOT_EVENTS)
+  return sameSet(subscription.bot_events ?? [], SLACK_AGENT_BOT_EVENTS) &&
+    parsed.data.features?.app_home?.agent_tasks_enabled === false
     ? "current"
     : "events";
 }

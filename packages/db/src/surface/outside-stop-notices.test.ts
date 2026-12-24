@@ -455,3 +455,48 @@ test("a muted thread is told too", async () => {
   }
   expect(going).toEqual([said("outsidePaused")]);
 });
+
+/** The thread keeps a progress message, `up` once Slack took it. */
+async function keepsProgress(status: "pending" | "sent"): Promise<void> {
+  await client.query(
+    "UPDATE session_links SET report_mode = 'progress' WHERE id = $1",
+    [LINK],
+  );
+  await client.query(
+    `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+       installation_id, kind, channel_id, thread_ts, session_id,
+       session_link_id, body, dedupe_key, progress_key, status)
+     VALUES (gen_random_uuid(), $1, $2, $3, $4, 'progress', 'C1',
+       '900.000100', $5, $6::uuid, '{"text":"x"}',
+       'progress:' || $6 || ':0:running:1', 'progress:' || $6, $7)`,
+    [WORKSPACE, AGENT, APP, INSTALLATION, sessionId, LINK, status],
+  );
+}
+
+test("a pause or a stop the progress message says itself is not posted beside it", async () => {
+  await keepsProgress("sent");
+  await interrupt();
+  await pause();
+  expect(await told()).toEqual([]);
+});
+
+test("one the message cannot say, or not yet, is still told", async () => {
+  await keepsProgress("pending");
+  await pause();
+  expect(await told()).toEqual([said("outsidePausedBy", NAME)]);
+});
+
+test("the end of the work, and a stop another turn follows, are told beside it", async () => {
+  await keepsProgress("sent");
+  await client.query(
+    `INSERT INTO turns (session_id, sequence, message, status)
+     VALUES ($1, 2, 'next', 'queued')`,
+    [sessionId],
+  );
+  await interrupt();
+  await terminate();
+  expect(await told()).toEqual([
+    said("outsideInterruptedNextBy", NAME),
+    said("outsideEndedBy", NAME),
+  ]);
+});

@@ -57,6 +57,7 @@ import {
   SLACK_INBOUND_MAX_ATTEMPTS,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
+  slackWerftWord,
   TASK_CLOSING_DEFAULT,
   TASK_PROPOSAL_OPEN_FOR_MS,
 } from "@werft-ai/contracts";
@@ -188,6 +189,8 @@ const BOT_USER = "U0BOT";
 const PERSON = "U0OWNER";
 const CHANNEL = "C0OPS";
 const BOT_CREDENTIAL = "fake-bot-credential";
+/** The first word of a progress message before its turn runs. */
+const QUEUED = slackWerftWord("en", "queued");
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
   SESSION_COST_LIMIT_USD: "25",
@@ -6393,7 +6396,7 @@ describe.each(ENGINES)(
       // Rollout on, the task's thread picks no mode: its one progress
       // message (v1-b/P3), and nothing says the attach failed.
       expect(threadPosts().map((post) => post.text.split("\n")[0])).toEqual([
-        SLACK_NOTICE_MESSAGES.en.progressQueued,
+        QUEUED,
       ]);
       expect(slack.messages).toHaveLength(1);
     });
@@ -7381,12 +7384,12 @@ describe.each(ENGINES)(
       // DM's mode) in the DM thread; the session's earlier turn is not posted.
       expect(dmPosts("100.000100").map((post) => post.text)).toEqual([
         SLACK_NOTICE_MESSAGES.en.routeStandalone,
-        `${SLACK_NOTICE_MESSAGES.en.progressQueued}\n\nAI agent · Werft`,
+        `${QUEUED}\n\nAI agent · Werft · ${QUEUED}`,
       ]);
-      // The progress message carries the task's close buttons.
+      // The progress message carries [Stop].
       expect(
         JSON.stringify(dmPosts("100.000100")[1]?.options.blocks),
-      ).toContain(SLACK_INTERACTION_ACTIONS.taskComplete);
+      ).toContain(SLACK_INTERACTION_ACTIONS.workStop);
       expect(
         slack.messages.filter((posted) => posted.text.includes("earlier work")),
       ).toEqual([]);
@@ -13867,6 +13870,7 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     expect(first).toEqual({
       outcome: "cancelled",
       cancelled: 1,
+      waits: 0,
       runningTurnId: "1",
       closed: false,
     });

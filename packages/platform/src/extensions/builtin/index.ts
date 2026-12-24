@@ -23,6 +23,12 @@ export {
   WERFT_PROPOSE_TASK_TOOL,
 } from "./parts/look-around.ts";
 export {
+  type ProgressCall,
+  type ProgressNoteStore,
+  progressPart,
+  WERFT_PROGRESS_TOOL,
+} from "./parts/progress.ts";
+export {
   type RepositoryCommandStore,
   repositoryCommandsPart,
 } from "./parts/repository-commands.ts";
@@ -31,6 +37,12 @@ export {
   type WerftStatusFacts,
   type WerftStatusStore,
 } from "./parts/status.ts";
+export {
+  type ThreadPeopleReader,
+  type ThreadPerson,
+  threadPeoplePart,
+  WERFT_THREAD_PEOPLE_TOOL,
+} from "./parts/thread-people.ts";
 export { WERFT_WAIT_TOOL, waitPart } from "./parts/wait.ts";
 export {
   createWerftMcpServer,

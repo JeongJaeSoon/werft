@@ -34,7 +34,6 @@ import type {
   LinkedAccountStore,
   McpAccountAskStore,
   PendingRequestService,
-  RequesterCloseReason,
   RoutineProposalStartResult,
   SurfaceBindingLookup,
   SurfaceConversationScope,
@@ -42,7 +41,6 @@ import type {
   SurfaceOutboxWriter,
   SurfacePostedCardKey,
   SurfaceProgressLink,
-  TaskClose,
 } from "@werft-ai/platform";
 import {
   type AuthorizationPolicy,
@@ -93,7 +91,6 @@ import type { Pressed, PressHost } from "./slack-press-host.ts";
 import {
   SLACK_PROMPT_MESSAGES,
   slackNoticeView,
-  slackOptionAnswer,
   slackOwnershipLostNotice,
   slackQuestionAnswers,
   slackQuestionView,
@@ -105,6 +102,7 @@ import {
   ROUTINE_PROPOSAL_NOTICES,
   type TaskProposalStarter,
 } from "./slack-proposal-notice.ts";
+import { slackOptionAnswer } from "./slack-question-card.ts";
 import {
   ROUTINE_PAUSE_NOTICES,
   ROUTINE_RESUME_NOTICES,
@@ -113,6 +111,7 @@ import {
 } from "./slack-routine-notice.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
 import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
+import { createWorkPress, type WorkPressDeps } from "./slack-work-stop.ts";
 
 /** Redraws the card; `via` is "slack" when this press settled it. */
 type SettleCard = () => Promise<void>;
@@ -123,7 +122,7 @@ export type SlackInteractionOutcome =
   | { kind: "bad_request" }
   | { kind: "ok"; body: SlackInteractionResponse; result: string };
 
-export type SlackInteractionDeps = {
+export type SlackInteractionDeps = WorkPressDeps & {
   signingSecrets: Pick<SlackSigningSecrets, "forAgent" | "known">;
   /** The same gate as events: a press counts once its signature holds. */
   gate: SlackEventsGate;
@@ -141,8 +140,6 @@ export type SlackInteractionDeps = {
     "answer" | "listPendingRequests" | "outcome"
   >;
   sessions: Pick<SessionService, "continueTurn" | "startFreshTurn">;
-  /** Closes a task from its progress message's buttons. */
-  tasks?: Pick<TaskClose, "close">;
   /** Starts a proposed task for whoever pressed its [Start]. */
   proposals?: TaskProposalStarter;
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
@@ -339,10 +336,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         cardGuard(pressed, posted.conversationScope),
       );
       if (card === null) return;
+      const { text, blocks, foot } = card;
       await deps.slack.updateMessage(pressed.botToken, {
         channelId: pressed.channelId,
         ts,
-        ...card,
+        text,
+        blocks: withSlackAiLabel(blocks, posted.locale, undefined, foot),
       });
     } catch (error) {
       deps.logger.warn("Slack card update failed", {
@@ -1055,12 +1054,8 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       if (actionId === SLACK_INTERACTION_ACTIONS.turnStartFresh) {
         return ok(await startFreshTurn(pressed, payload.message.ts, value));
       }
-      if (actionId === SLACK_INTERACTION_ACTIONS.taskComplete) {
-        return ok(await closeTask(pressed, value, "completed"));
-      }
-      if (actionId === SLACK_INTERACTION_ACTIONS.taskCancel) {
-        return ok(await closeTask(pressed, value, "cancelled"));
-      }
+      const work = await pressWork(pressed, actionId, value);
+      if (work !== null) return ok(work);
       if (actionId === SLACK_INTERACTION_ACTIONS.permissionAllowNote) {
         await notice(pressed, "noteRetired");
         return ok("note_retired");
@@ -1276,33 +1271,19 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return "started_fresh";
   }
 
-  /**
-   * [Done] or [Cancel] on a task's progress message: the task closes with
-   * that reason for whoever pressed, if they may control its session; anyone
-   * else is told so alone. The message says so on the outbox's next pass.
-   */
-  const closeTask = async (
-    pressed: Pressed,
-    value: SlackInteractionValue,
-    reason: RequesterCloseReason,
-  ): Promise<string> => {
-    if (deps.tasks === undefined) return "ignored";
-    const admitted = await admitOnThread(
-      pressed,
-      value.s,
-      value.r,
-      await deps.outbox.progressLink(value.s),
-      "session.submit",
-    );
-    if ("refused" in admitted) return `refused:${admitted.refused}`;
-    const outcome = await deps.tasks.close(admitted.caller, value.s, reason);
-    if (outcome === "not_permitted") {
-      await notice(pressed, "taskCloseNotPermitted");
-      return "refused:not_permitted";
-    }
-    if (outcome === "refused") await notice(pressed, "failed");
-    return `task_${outcome}`;
-  };
+  // Any button of the session's progress message, judged in its thread.
+  const pressWork = createWorkPress(deps, {
+    admit: async (pressed, value) =>
+      admitOnThread(
+        pressed,
+        value.s,
+        value.r,
+        await deps.outbox.progressLink(value.s),
+        "session.submit",
+      ),
+    tell,
+    newRequestId,
+  });
 
   async function onSubmit(
     agentId: string,

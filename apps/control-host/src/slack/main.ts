@@ -175,6 +175,7 @@ import {
   wireSlackInbound,
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
+import { wireInbox } from "../wiring/waits.ts";
 import {
   slackChannelIntroductionStep,
   slackChannelIntroductions,
@@ -512,6 +513,7 @@ export function slackSessionHandler(deps: {
           store: createPostgresTurnInterrupts(db, { logger }),
         }),
     }),
+    pending: wireInbox(db, authorization).pendingRequests,
     agentDetails: agentStore,
     releaseRepositoryRefusal: async (workspaceId, releaseId) => {
       const release = await agentStore.findRelease(workspaceId, releaseId);
@@ -1140,8 +1142,10 @@ export async function main(
       api: slackApi,
       botToken,
       delivery,
+      foot,
     } = wireSlackOutbound(
       slackOutboundDeps(otel, {
+        posts: outbox,
         apiUrl: slackApiUrlFrom(environment),
         secrets,
         consoleOrigin,
@@ -1306,6 +1310,7 @@ export async function main(
           slack: slackApi,
           botToken,
           delivery: tracedSlackDelivery(tracer, delivery),
+          foot,
           bindings: createPostgresSurfaceBindingStore(db),
           members,
           sharingOf: slackOutboxSharing({ db, secretKey, slack: slackApi }),

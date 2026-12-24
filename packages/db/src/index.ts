@@ -88,11 +88,13 @@ import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
+import { sessionProgressOf } from "./surface/session-progress.ts";
 import { slackSessionPurgeParticipation } from "./surface/session-purge-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { slackWaitNotices } from "./surface/wait-notices.ts";
 import {
+  cancelSessionWaits,
   createPostgresStoppedWaitStore as createStoppedWaitStoreWith,
   createPostgresWaitArmStore as createWaitArmStoreWith,
   createPostgresWaitReadStore as createWaitReadStoreWith,
@@ -334,6 +336,11 @@ export {
 } from "./sessions/post-authors-since.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
 export {
+  createPostgresProgressNoteStore,
+  progressNoteOf,
+  type StoredProgressNote,
+} from "./sessions/progress-notes.ts";
+export {
   claimRepositoryEnvironment,
   createPostgresRepositoryCommandStore,
   repositoryTurnInstructions,
@@ -510,6 +517,7 @@ export const createPostgresSessionReader = (
         emergency_stopped: held,
         agent_emergency_stop: stop,
         audience_count: await sessionAudienceCount(db, session.id),
+        progress: await sessionProgressOf(db, session.id),
         ...(held && session.start_fresh_available !== undefined
           ? { start_fresh_available: false }
           : {}),
@@ -593,9 +601,15 @@ const workerSources = {
 export const createPostgresSessionShareStore = (db: Database) =>
   detachingShareStore(db, createSessionShareStore);
 
-/** The requester's stops: cancelled input changes the thread's status. */
+/**
+ * The requester's stops: cancelled input changes the thread's status, and
+ * what the session waits for outside is taken back with it.
+ */
 export const createPostgresSessionStops = (db: Database) =>
-  createSessionStopsWith(db, slackSessionStopParticipation);
+  createSessionStopsWith(db, {
+    queuedInputCancelled: slackSessionStopParticipation.queuedInputCancelled,
+    waitsTakenBack: cancelSessionWaits,
+  });
 
 /** The workspace MCP egress, judging a session's place by its Slack threads. */
 export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
@@ -852,6 +866,7 @@ export * from "./surface/surface-binding-listen.ts";
 export * from "./surface/surface-bindings.ts";
 export * from "./surface/surface-guest-pause.ts";
 export * from "./surface/task-proposal-messages.ts";
+export { createPostgresThreadPeopleReader } from "./surface/thread-people.ts";
 export * from "./surface/thread-personal-sessions.ts";
 export * from "./surface/unjoined-bindings.ts";
 export * from "./surface/welcome-due.ts";

@@ -48,7 +48,9 @@ export const BOT_SCOPES = [
  * (private), on scopes the app already holds, as does a channel being
  * shared with another organization or no longer (`channel_shared`,
  * `channel_unshared`). `app_home_opened` draws the app's Home tab for the
- * person who opened it; it needs no scope. `user_change` and `team_join`
+ * person who opened it; it needs no scope. `agent_session_stopped` is Slack's
+ * own stop button on a thread at work, which Slack shows only to an app
+ * that takes it (`chat:write`). `user_change` and `team_join`
  * (`users:read`) keep the install's list of who is a guest or of another
  * organization; only those flags are read, never the rest of the profile.
  * An app made before
@@ -75,6 +77,7 @@ export const SLACK_AGENT_BOT_EVENTS = [
   "channel_shared",
   "channel_unshared",
   "app_home_opened",
+  "agent_session_stopped",
   "user_change",
   "team_join",
   "app_uninstalled",

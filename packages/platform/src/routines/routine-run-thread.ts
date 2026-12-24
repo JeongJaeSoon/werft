@@ -58,7 +58,9 @@ export function routineRunThreads(deps: {
     ) {
       return "place_unreachable";
     }
-    const stopped = (await deps.work.stoppedWork(sessionId)) !== null;
+    // A run a person stopped is over; the routine's next one still comes.
+    const stopped =
+      (await deps.work.stoppedWork(sessionId))?.byPerson === false;
     return threadWorkStopped({ stopped, session })
       ? "thread_work_stopped"
       : null;

@@ -37,7 +37,7 @@
         "is_collapsible": true,
         "title": {
           "emoji": false,
-          "text": "입력 원본 (Bash)",
+          "text": "입력 원본",
           "type": "plain_text"
         },
         "type": "container"
@@ -49,7 +49,7 @@
             "style": "primary",
             "text": {
               "emoji": false,
-              "text": "허용",
+              "text": "명령 실행 허용",
               "type": "plain_text"
             },
             "type": "button",
@@ -129,7 +129,7 @@
           "is_collapsible": true,
           "title": {
             "emoji": false,
-            "text": "Raw input (Bash)",
+            "text": "Raw input",
             "type": "plain_text"
           },
           "type": "container"
@@ -141,7 +141,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "Allow",
+                "text": "Allow: Run a command",
                 "type": "plain_text"
               },
               "type": "button",
@@ -162,7 +162,7 @@
                 },
                 "text": {
                   "emoji": false,
-                  "text": "Until this session ends, this is allowed without asking: Bash(git:*)",
+                  "text": "Until this session ends, this is allowed without asking: Run a command(git:*)",
                   "type": "plain_text"
                 },
                 "title": {
@@ -197,7 +197,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "With \"Allow for session\", the same command is not asked about again in this session: Bash(git:*)",
+              "text": "With \"Allow for session\", the same command is not asked about again in this session: Run a command(git:*)",
               "type": "plain_text"
             }
           ],
@@ -262,7 +262,7 @@
           "is_collapsible": true,
           "title": {
             "emoji": false,
-            "text": "入力の原文 (Bash)",
+            "text": "入力の原文",
             "type": "plain_text"
           },
           "type": "container"
@@ -274,7 +274,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "許可",
+                "text": "コマンド実行を許可",
                 "type": "plain_text"
               },
               "type": "button",
@@ -295,7 +295,7 @@
                 },
                 "text": {
                   "emoji": false,
-                  "text": "このセッションが終わるまで、次を確認せずに許可します: Bash(git:*)",
+                  "text": "このセッションが終わるまで、次を確認せずに許可します: コマンド実行(git:*)",
                   "type": "plain_text"
                 },
                 "title": {
@@ -330,7 +330,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "「このセッション中は許可」を押すと、このセッション中は同じコマンドを再び確認しません: Bash(git:*)",
+              "text": "「このセッション中は許可」を押すと、このセッション中は同じコマンドを再び確認しません: コマンド実行(git:*)",
               "type": "plain_text"
             }
           ],
@@ -395,7 +395,7 @@
           "is_collapsible": true,
           "title": {
             "emoji": false,
-            "text": "입력 원본 (Bash)",
+            "text": "입력 원본",
             "type": "plain_text"
           },
           "type": "container"
@@ -407,7 +407,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "허용",
+                "text": "명령 실행 허용",
                 "type": "plain_text"
               },
               "type": "button",
@@ -428,7 +428,7 @@
                 },
                 "text": {
                   "emoji": false,
-                  "text": "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: Bash(git:*)",
+                  "text": "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: 명령 실행(git:*)",
                   "type": "plain_text"
                 },
                 "title": {
@@ -463,7 +463,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "'이 세션 동안 허용'을 누르면 이 세션 동안 같은 명령은 다시 묻지 않아요: Bash(git:*)",
+              "text": "'이 세션 동안 허용'을 누르면 이 세션 동안 같은 명령은 다시 묻지 않아요: 명령 실행(git:*)",
               "type": "plain_text"
             }
           ],
@@ -540,7 +540,7 @@
           "is_collapsible": true,
           "title": {
             "emoji": false,
-            "text": "Raw input (Bash)",
+            "text": "Raw input",
             "type": "plain_text"
           },
           "type": "container"
@@ -552,7 +552,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "Allow",
+                "text": "Allow: Run a command",
                 "type": "plain_text"
               },
               "type": "button",
@@ -641,7 +641,7 @@
           "is_collapsible": true,
           "title": {
             "emoji": false,
-            "text": "入力の原文 (Bash)",
+            "text": "入力の原文",
             "type": "plain_text"
           },
           "type": "container"
@@ -653,7 +653,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "許可",
+                "text": "コマンド実行を許可",
                 "type": "plain_text"
               },
               "type": "button",
@@ -742,7 +742,7 @@
           "is_collapsible": true,
           "title": {
             "emoji": false,
-            "text": "입력 원본 (Bash)",
+            "text": "입력 원본",
             "type": "plain_text"
           },
           "type": "container"
@@ -754,7 +754,7 @@
               "style": "primary",
               "text": {
                 "emoji": false,
-                "text": "허용",
+                "text": "명령 실행 허용",
                 "type": "plain_text"
               },
               "type": "button",
@@ -844,7 +844,7 @@
         "is_collapsible": true,
         "title": {
           "emoji": false,
-          "text": "Raw input (Bash)",
+          "text": "Raw input",
           "type": "plain_text"
         },
         "type": "container"
@@ -856,7 +856,7 @@
             "style": "primary",
             "text": {
               "emoji": false,
-              "text": "Allow",
+              "text": "Allow: Run a command",
               "type": "plain_text"
             },
             "type": "button",
@@ -949,7 +949,7 @@
         "is_collapsible": true,
         "title": {
           "emoji": false,
-          "text": "Raw input (Write)",
+          "text": "Raw input",
           "type": "plain_text"
         },
         "type": "container"
@@ -961,7 +961,7 @@
             "style": "primary",
             "text": {
               "emoji": false,
-              "text": "Allow",
+              "text": "Allow: Write a file",
               "type": "plain_text"
             },
             "type": "button",
@@ -999,8 +999,9 @@
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *답이 필요한 질문이 있어요*",
-            "type": "mrkdwn"
+            "text": "<@U0ASKER> 님, Anything else I should know?",
+            "type": "mrkdwn",
+            "verbatim": true
           },
           "type": "section"
         },
@@ -1026,26 +1027,17 @@
             }
           ],
           "type": "actions"
-        },
-        {
-          "block_id": "prompt.meta",
-          "elements": [
-            {
-              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
-              "type": "mrkdwn"
-            }
-          ],
-          "type": "context"
         }
       ],
-      "text": "<@U0ASKER> 답이 필요한 질문이 있어요\nAnything else I should know?\n<https://console.example/sessions/019a0000|웹에서 열기>"
+      "text": "<@U0ASKER> 님, Anything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?\nAnything else I should know?"
     },
     "hundred-and-one-options": {
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *A question needs your answer*",
-            "type": "mrkdwn"
+            "text": "<@U0ASKER>, Which branch should I rebase onto?",
+            "type": "mrkdwn",
+            "verbatim": true
           },
           "type": "section"
         },
@@ -1071,35 +1063,18 @@
             }
           ],
           "type": "actions"
-        },
-        {
-          "block_id": "prompt.meta",
-          "elements": [
-            {
-              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
-              "type": "mrkdwn"
-            }
-          ],
-          "type": "context"
         }
       ],
-      "text": "<@U0ASKER> A question needs your answer\nWhich branch should I rebase onto?\n<https://console.example/sessions/019a0000|Open on the web>"
+      "text": "<@U0ASKER>, Which branch should I rebase onto?"
     }
   },
   "question-single-buttons": {
     "blocks": [
       {
         "text": {
-          "text": "<@U0ASKER> *A question needs your answer*",
-          "type": "mrkdwn"
-        },
-        "type": "section"
-      },
-      {
-        "text": {
-          "emoji": false,
-          "text": "Which branch should I rebase onto?",
-          "type": "plain_text"
+          "text": "<@U0ASKER>, Which branch should I rebase onto?",
+          "type": "mrkdwn",
+          "verbatim": true
         },
         "type": "section"
       },
@@ -1127,43 +1102,34 @@
           }
         ],
         "type": "actions"
-      },
-      {
-        "block_id": "prompt.meta",
-        "elements": [
-          {
-            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
-            "type": "mrkdwn"
-          }
-        ],
-        "type": "context"
       }
     ],
-    "text": "<@U0ASKER> A question needs your answer\nWhich branch should I rebase onto?\n<https://console.example/sessions/019a0000|Open on the web>"
+    "text": "<@U0ASKER>, Which branch should I rebase onto?"
   },
   "question-two-choices-and-free": {
     "en": {
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *A question needs your answer*",
-            "type": "mrkdwn"
+            "text": "<@U0ASKER>, Which branch should I rebase onto?",
+            "type": "mrkdwn",
+            "verbatim": true
           },
           "type": "section"
         },
         {
           "text": {
-            "emoji": false,
-            "text": "Which branch should I rebase onto?\n• main\n• release/2026-11",
-            "type": "plain_text"
+            "text": "• main\n• release/2026-11",
+            "type": "mrkdwn",
+            "verbatim": true
           },
           "type": "section"
         },
         {
           "text": {
-            "emoji": false,
             "text": "Anything else I should know?",
-            "type": "plain_text"
+            "type": "mrkdwn",
+            "verbatim": true
           },
           "type": "section"
         },
@@ -1182,42 +1148,33 @@
             }
           ],
           "type": "actions"
-        },
-        {
-          "block_id": "prompt.meta",
-          "elements": [
-            {
-              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
-              "type": "mrkdwn"
-            }
-          ],
-          "type": "context"
         }
       ],
-      "text": "<@U0ASKER> A question needs your answer\nWhich branch should I rebase onto?\n<https://console.example/sessions/019a0000|Open on the web>"
+      "text": "<@U0ASKER>, Which branch should I rebase onto?\n• main\n• release/2026-11\nAnything else I should know?"
     },
     "ja": {
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *回答が必要な質問があります*",
-            "type": "mrkdwn"
+            "text": "<@U0ASKER> さん、Which branch should I rebase onto?",
+            "type": "mrkdwn",
+            "verbatim": true
           },
           "type": "section"
         },
         {
           "text": {
-            "emoji": false,
-            "text": "Which branch should I rebase onto?\n• main\n• release/2026-11",
-            "type": "plain_text"
+            "text": "• main\n• release/2026-11",
+            "type": "mrkdwn",
+            "verbatim": true
           },
           "type": "section"
         },
         {
           "text": {
-            "emoji": false,
             "text": "Anything else I should know?",
-            "type": "plain_text"
+            "type": "mrkdwn",
+            "verbatim": true
           },
           "type": "section"
         },
@@ -1236,42 +1193,33 @@
             }
           ],
           "type": "actions"
-        },
-        {
-          "block_id": "prompt.meta",
-          "elements": [
-            {
-              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
-              "type": "mrkdwn"
-            }
-          ],
-          "type": "context"
         }
       ],
-      "text": "<@U0ASKER> 回答が必要な質問があります\nWhich branch should I rebase onto?\n<https://console.example/sessions/019a0000|Webで開く>"
+      "text": "<@U0ASKER> さん、Which branch should I rebase onto?\n• main\n• release/2026-11\nAnything else I should know?"
     },
     "ko": {
       "blocks": [
         {
           "text": {
-            "text": "<@U0ASKER> *답이 필요한 질문이 있어요*",
-            "type": "mrkdwn"
+            "text": "<@U0ASKER> 님, Which branch should I rebase onto?",
+            "type": "mrkdwn",
+            "verbatim": true
           },
           "type": "section"
         },
         {
           "text": {
-            "emoji": false,
-            "text": "Which branch should I rebase onto?\n• main\n• release/2026-11",
-            "type": "plain_text"
+            "text": "• main\n• release/2026-11",
+            "type": "mrkdwn",
+            "verbatim": true
           },
           "type": "section"
         },
         {
           "text": {
-            "emoji": false,
             "text": "Anything else I should know?",
-            "type": "plain_text"
+            "type": "mrkdwn",
+            "verbatim": true
           },
           "type": "section"
         },
@@ -1290,19 +1238,9 @@
             }
           ],
           "type": "actions"
-        },
-        {
-          "block_id": "prompt.meta",
-          "elements": [
-            {
-              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
-              "type": "mrkdwn"
-            }
-          ],
-          "type": "context"
         }
       ],
-      "text": "<@U0ASKER> 답이 필요한 질문이 있어요\nWhich branch should I rebase onto?\n<https://console.example/sessions/019a0000|웹에서 열기>"
+      "text": "<@U0ASKER> 님, Which branch should I rebase onto?\n• main\n• release/2026-11\nAnything else I should know?"
     }
   }
 }

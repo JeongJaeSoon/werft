@@ -30,7 +30,12 @@ export const SLACK_INTERACTION_ACTIONS = {
    * session with no committed checkpoint (start_fresh); `r` is the turn id.
    */
   turnStartFresh: "turn.start_fresh",
-  /** Closes the task of a progress message; `r` is its session link. */
+  /** Stops the work of a progress message; `r` is its session link. */
+  workStop: "work.stop",
+  /**
+   * Retired: closed the task of a progress message. A press on one posted
+   * before still does; `r` is its session link.
+   */
   taskComplete: "task.complete",
   taskCancel: "task.cancel",
   /**

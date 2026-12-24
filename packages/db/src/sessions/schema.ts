@@ -1488,6 +1488,10 @@ export const sessionStops = pgTable(
     ownInputOf: uuid("own_input_of"),
     // Whether that stop left turns queued that they did not ask for.
     othersWait: boolean("others_wait").notNull().default(false),
+    // How many of the session's open waits it took back.
+    waits: integer().notNull().default(0),
+    // The person who asked; null for a key's stop, and in rows from before.
+    askedBy: uuid("asked_by"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

@@ -92,6 +92,7 @@ export const SESSION_TABLES_ON_PURGE = {
   session_model_usage: "keep",
   session_outcomes: "keep",
   session_pre_metering_cost: "keep",
+  session_progress_notes: "purge",
   session_repository_attachments: "purge",
   session_repository_commands: "purge",
   session_repository_pins: "purge",

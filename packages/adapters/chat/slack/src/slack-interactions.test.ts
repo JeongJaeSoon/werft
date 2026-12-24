@@ -1237,9 +1237,9 @@ describe("Slack interactions", () => {
     });
     // The typed answer was the presser's to see; the thread sees that one was given.
     expect(JSON.stringify(update)).not.toContain("MySQL");
-    // The question stays whole, the typed answer only as "直接入力".
+    // The question stays whole, and says that it was answered in words.
     expect(JSON.stringify(update.blocks)).toContain('"text":"Which database?"');
-    expect(JSON.stringify(update.blocks)).toContain('"text":"直接入力を選択"');
+    expect(JSON.stringify(update.blocks)).toContain("文章で回答");
   });
 
   describe("a question pressed in a DM, of a session others see", () => {

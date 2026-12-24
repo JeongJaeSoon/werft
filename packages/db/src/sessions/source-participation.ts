@@ -51,6 +51,18 @@ export type SessionSourceParticipation = {
     tx: Database,
     input: { workspaceId: string; sources: unknown; since: string },
   ): Promise<boolean>;
+  /** Whether a post an answer was written in was deleted, its mark locked. */
+  answerPostDeleted(
+    tx: Database,
+    workspaceId: string | null,
+    posts: readonly SourceMessage[],
+  ): Promise<boolean>;
+  /** Names an answer's posts among the sources of its turn and those after. */
+  nameAnswerPosts(
+    tx: Database,
+    asked: { sessionId: string; turnRowId: number },
+    posts: readonly SourceMessage[],
+  ): Promise<void>;
   /** Whether every input `sources` names directly can still be read where it is kept. */
   inputReadable(tx: Database, sources: TurnSources): Promise<boolean>;
 };

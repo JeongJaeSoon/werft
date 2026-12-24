@@ -6,13 +6,14 @@ import {
 } from "@werft-ai/contracts";
 import { and, eq, like, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { slackOutbox, turns, users } from "../schema.ts";
+import { sessionLinks, slackOutbox, turns, users } from "../schema.ts";
 import type {
   OutsideStop,
   OutsideStopParticipation,
 } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
+import { showsProgressMessage } from "./link-posting.ts";
 import { nameableThread } from "./session-slack-place.ts";
 
 export const OUTSIDE_STOP_KEY_PREFIX = "outside_stop:";
@@ -64,6 +65,27 @@ async function toldSinceLastTurn(
   return told !== undefined;
 }
 
+/** Whether the thread's progress message says the stop: no post beside it. */
+async function progressSaysIt(
+  tx: Database,
+  linkId: string,
+  message: keyof typeof MESSAGES,
+): Promise<boolean> {
+  // The end of the work is its own news, and the message cannot say that only
+  // the turn before the one it now shows was stopped.
+  if (message === "ended" || message === "interruptedNext") return false;
+  const [shown] = await tx
+    .select({ id: sessionLinks.id })
+    .from(sessionLinks)
+    .where(
+      and(
+        eq(sessionLinks.id, linkId),
+        showsProgressMessage(sql.raw('"session_links"')),
+      ),
+    );
+  return shown !== undefined;
+}
+
 const slackEscaped = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
@@ -78,6 +100,11 @@ async function enqueueOutsideStopNotice(
   if (stop.kind === "ended" && (await toldSinceLastTurn(tx, stop, ofKind))) {
     return;
   }
+  const message =
+    stop.kind === "interrupted" && (await messageWaiting(tx, stop.sessionId))
+      ? "interruptedNext"
+      : stop.kind;
+  if (await progressSaysIt(tx, link.id, message)) return;
   const [actor] =
     stop.actorUserId === null || stop.kind === "stopped"
       ? []
@@ -88,12 +115,7 @@ async function enqueueOutsideStopNotice(
             .where(eq(users.id, stop.actorUserId))
             .limit(1)
         : [];
-  const [unnamed, named] =
-    MESSAGES[
-      stop.kind === "interrupted" && (await messageWaiting(tx, stop.sessionId))
-        ? "interruptedNext"
-        : stop.kind
-    ];
+  const [unnamed, named] = MESSAGES[message];
   const locale = link.locale ?? DEFAULT_USER_LOCALE;
   const text = slackNoticeText(locale, { message: unnamed });
   const withName =

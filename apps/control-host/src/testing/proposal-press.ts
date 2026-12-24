@@ -549,6 +549,7 @@ export function wiredProposalPresses(
     pending: {} as SlackInteractionsStageDeps["pending"],
     sessions,
     catalog: PRESS_CATALOG,
+    stops: {} as SlackInteractionsStageDeps["stops"],
     tasks: {} as SlackInteractionsStageDeps["tasks"],
     outbox: createPostgresSlackOutboxStore(db),
     consoleOrigin: "https://console.example",

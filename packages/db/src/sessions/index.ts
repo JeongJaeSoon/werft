@@ -138,6 +138,10 @@ export {
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
+  questionAskedAgain,
+  repliedQuestion,
+} from "./question-replies.ts";
+export {
   attemptEndedTurn,
   newTurnQueue,
   personWaitsOnTurn,
@@ -379,6 +383,13 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export {
+  endedTurnMark,
+  personStop,
+  personStopMark,
+  pickedUpMark,
+  sessionHoldMark,
+} from "./work-standing.ts";
 export {
   readWorkerStartupTotals,
   type WorkerStartupTotals,
