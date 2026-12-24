@@ -1,5 +1,6 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { translate } from "../i18n/i18n.tsx";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -342,6 +343,110 @@ test("a conversation says why text is missing and asks a reason for its session"
   await user.click(screen.getByRole("button", { name: "세션 열람 1" }));
   expect(await screen.findByRole("dialog")).toBeTruthy();
   expect(reads(api.calls)).toHaveLength(1);
+});
+
+const AUTHORS = {
+  ko: ["게스트", "다른 회사", "소속을 확인하지 못함"],
+  en: ["Guest", "Another company", "Company could not be checked"],
+  ja: ["ゲスト", "他社", "所属を確認できませんでした"],
+} as const;
+const badges = () =>
+  [...document.querySelectorAll("article")].map((article) => [
+    article.querySelector("[data-slot=badge]")?.textContent ?? null,
+    article.textContent?.includes("쓴 글") ?? false,
+  ]);
+
+/** Opens the reading of the nth target, with all three parts of a reason. */
+async function openTarget(row: number, spoken: "ko" | "en" | "ja") {
+  const t = (key: Parameters<typeof translate>[1]) => translate(spoken, key);
+  const user = await setupUser();
+  await user.click(
+    await screen.findByRole("button", { name: t("auditView.pick") }),
+  );
+  const read = await screen.findAllByText(t("auditView.read"), {
+    selector: "button",
+  });
+  await user.click(read[row] as HTMLElement);
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.selectOptions(dialog.getByRole("combobox"), "other");
+  for (const name of [
+    "auditView.reason.text",
+    "auditView.reason.reference",
+  ] as const) {
+    await user.type(dialog.getByRole("textbox", { name: t(name) }), "SEC-1");
+  }
+  await user.click(dialog.getByRole("button", { name: t("auditView.read") }));
+}
+
+describe.each(["ko", "en", "ja"] as const)("in %s", (spoken) => {
+  const kinds = ["guest", "external", "unconfirmed", "member", null];
+  const marked = [...AUTHORS[spoken], null, null].map((name) => [name, true]);
+
+  test("a conversation marks who of another company, or a guest, wrote each text", async () => {
+    const said = (author_kind: string | null) => ({
+      body: "쓴 글",
+      body_state: null,
+      slack: null,
+      author_kind,
+    });
+    // One kept message each, then the same of ones whose record is gone.
+    const items = [false, true].flatMap((gone) =>
+      kinds.map((kind, index) => ({
+        turn: { id: `${gone}${index}`, started_at: AT },
+        messages: gone ? [] : [{ id: "m", source: "slack", ...said(kind) }],
+        slack_only: gone ? said(kind) : null,
+        answer: null,
+        session_ids: [],
+      })),
+    );
+    const read = () =>
+      json(200, {
+        conversation: { id: CONVERSATION, kind: "dm", agent_id: AGENT_ID },
+        items,
+        next_cursor: null,
+      });
+    renderAt(
+      "/audit-log/view",
+      {
+        ...routes(),
+        [`POST /v1/conversations/${CONVERSATION}/audit-read`]: read,
+      },
+      spoken,
+      "warn",
+    );
+    await openTarget(0, spoken);
+    await waitFor(() => expect(badges()).toEqual([...marked, ...marked]));
+  });
+
+  test("a session marks who sent each instruction", async () => {
+    const read = () =>
+      json(200, {
+        session: { id: SESSION, title: null },
+        turns: {
+          items: kinds.map((author_kind, index) => ({
+            turn_id: String(index),
+            session_id: SESSION,
+            created_at: AT,
+            message: "쓴 글",
+            message_hidden: false,
+            source_deleted_at: null,
+            slack_permalink: null,
+            answer: null,
+            author_kind,
+          })),
+          next_cursor: null,
+        },
+        title_hidden: false,
+      });
+    renderAt(
+      "/audit-log/view",
+      { ...routes(), [SESSION_READ]: read },
+      spoken,
+      "warn",
+    );
+    await openTarget(1, spoken);
+    await waitFor(() => expect(badges()).toEqual(marked));
+  });
 });
 
 test("hiding Slack originals is confirmed first", async () => {
