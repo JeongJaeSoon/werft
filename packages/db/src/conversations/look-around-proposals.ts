@@ -550,6 +550,7 @@ export async function lookAroundStartable(
     card_thread_ts: string;
     conversation_id: ConversationId;
     closed_to_guests: boolean;
+    looked_at: { id: string }[];
     binding_id: string | null;
     surface_kind: SurfaceChannelKind | null;
   }>(
@@ -585,6 +586,7 @@ export async function lookAroundStartable(
       pastExpiry: row.past_expiry,
       withdrawnReason: row.withdrawn_reason,
       closedToGuests: row.closed_to_guests,
+      channels: row.looked_at.map(({ id }) => id),
       read: await lookAroundRead(db, row.routine_run_id),
     },
     draft: row.draft,

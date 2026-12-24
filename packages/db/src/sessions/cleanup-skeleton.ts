@@ -177,6 +177,7 @@ export const SESSION_SKELETON = {
   agent_release_id: "keep",
   preview: "keep",
   closed_to_guests: "keep",
+  told_channel_ids: NULLED,
   runtime_spec: NULLED,
   spec_source: NULLED,
   spec_source_digest: NULLED,

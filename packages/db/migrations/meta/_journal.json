@@ -3767,6 +3767,13 @@
       "when": 1798116544796,
       "tag": "0712_agent_channel_reading",
       "breakpoints": true
+    },
+    {
+      "idx": 713,
+      "version": "7",
+      "when": 1798122282679,
+      "tag": "0713_session_told_channels",
+      "breakpoints": true
     }
   ]
 }

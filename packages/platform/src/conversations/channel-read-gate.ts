@@ -12,6 +12,7 @@ import {
 } from "../access-control/index.ts";
 import type { ConversationViewer } from "../access-control/ports/conversation-access.ts";
 import type { ChannelSharingNow } from "../surface/index.ts";
+import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
 import type {
   AgentChannel,
   ChannelReadStore,
@@ -51,11 +52,20 @@ export interface ChannelReadAudience {
 
 /**
  * How a turn's reads stand now: whether any was of a channel other than its
- * own, and whether all it read may go where it answers.
+ * own, whether all it read may go where it answers, and the channels it read,
+ * null when that is not known.
  */
-export type ChannelReadStanding = { elsewhere: boolean; open: boolean };
+export type ChannelReadStanding = {
+  elsewhere: boolean;
+  open: boolean;
+  channels: string[] | null;
+};
 
-const CLOSED: ChannelReadStanding = { elsewhere: true, open: false };
+const CLOSED: ChannelReadStanding = {
+  elsewhere: true,
+  open: false,
+  channels: null,
+};
 
 /** Why a read is not made; `withheld` is of one that was. */
 export type ChannelReadGateRefusal = Exclude<ChannelReadRefusal, "withheld">;
@@ -100,7 +110,7 @@ export function createChannelReadGate(deps: {
   ): Promise<SlackChannelSharing | null | "unbound">;
 }) {
   const subjectOf = (
-    turn: ChannelReader,
+    turn: Pick<ChannelReader, "workspaceId">,
     userId: string,
   ): AuthorizationSubject => ({
     // The policy reads the person again and holds them to what it finds.
@@ -115,7 +125,10 @@ export function createChannelReadGate(deps: {
     surface: { kind: "api" },
   });
 
-  const viewerOf = (turn: ChannelReader, userId: string) =>
+  const viewerOf = (
+    turn: Pick<ChannelReader, "workspaceId" | "agentId">,
+    userId: string,
+  ) =>
     conversationViewerFor(
       deps.authorization,
       { subject: subjectOf(turn, userId), ownerId: turn.workspaceId },
@@ -274,7 +287,9 @@ export function createChannelReadGate(deps: {
   ): Promise<ChannelReadStanding> {
     const read = await deps.store.channelsRead(turnId);
     if (read === "withheld") return CLOSED;
-    if (read.length === 0) return { elsewhere: false, open: true };
+    if (read.length === 0) {
+      return { elsewhere: false, open: true, channels: [] };
+    }
     const turn = await deps.store.turnOf(turnId);
     if (turn === null) return CLOSED;
     const { place } = turn;
@@ -294,13 +309,60 @@ export function createChannelReadGate(deps: {
           place.kind !== "channel" || place.channelId !== channelId,
       ),
       open: stands.every(Boolean),
+      channels: [...new Set(read.map(({ channelId }) => channelId))],
     };
+  }
+
+  /**
+   * Whether what was read in one of `channels` may be told in `to` now: in a
+   * channel only members read, any that is public or the same one; in a
+   * person's DM, any they could read where it was written. `unknown` when
+   * Slack does not say.
+   */
+  async function mayTell(
+    to: Pick<ChannelReader, "workspaceId" | "agentId" | "installationId"> & {
+      channelId: string;
+      /** The DM's person; null in a channel. */
+      person: {
+        userId: string;
+        isIn(channelId: string): Promise<ChannelMembership>;
+      } | null;
+    },
+    channels: readonly string[],
+  ): Promise<"yes" | "no" | "unknown"> {
+    const { person } = to;
+    if (person && !seesPublic(await viewerOf(to, person.userId))) return "no";
+    const told = await Promise.all(
+      channels.map(async (channelId) => {
+        if (channelId === to.channelId) return "yes";
+        const channel = await deps.store.agentChannel({
+          turn: to,
+          channelId,
+          viewer: null,
+        });
+        if (channel === null) {
+          const found = await deps.audience.publicChannel({ ...to, channelId });
+          return found === null ? "unknown" : "yes";
+        }
+        if (!channel.private) return "yes";
+        if (person === null) return "no";
+        const membership = await person.isIn(channelId);
+        return membership === "unconfirmed"
+          ? "unknown"
+          : membership === "member"
+            ? "yes"
+            : "no";
+      }),
+    );
+    if (told.includes("no")) return "no";
+    return told.includes("unknown") ? "unknown" : "yes";
   }
 
   return {
     judge,
     searchRefusal,
     foundRefusal,
+    mayTell,
     /**
      * Whether what the turn left may be handed to a task opened now. It keeps
      * nothing: the turn's words stand as they are. What cannot be told is

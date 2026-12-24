@@ -436,21 +436,26 @@ describe("what a turn read, judged again before it goes out", () => {
 });
 
 describe("[보안] how what a turn read stands for what it left", () => {
-  const none = { elsewhere: false, open: true };
-  const open = { elsewhere: true, open: true };
-  const closed = { elsewhere: true, open: false };
+  const none = { elsewhere: false, open: true, channels: [] as string[] };
+  const open = { elsewhere: true, open: true, channels: ["C2"] };
+  const closed = { ...open, open: false };
+  // Which channels it was told of is not known either.
+  const untold = { ...closed, channels: null };
 
   test("is said without letting go of the turn's words", async () => {
     const s = setup();
     const standing = () => s.gate.standing(s.turn.turnId);
     expect(await standing()).toEqual(none);
     s.state.read = ["C1"];
-    expect(await standing()).toEqual(none);
-    s.state.read = ["C1", "C2"];
-    expect(await standing()).toEqual(open);
+    expect(await standing()).toEqual({ ...none, channels: ["C1"] });
+    const channels = ["C1", "C2"];
+    s.state.read = channels;
+    s.state.found = ["C2"];
+    s.state.unjoined = { sharing: "internal" };
+    expect(await standing()).toEqual({ ...open, channels });
     for (const outsiders of ["present", "unknown"] as const) {
       s.state.outsiders = outsiders;
-      expect(await standing()).toEqual(closed);
+      expect(await standing()).toEqual({ ...closed, channels });
     }
     expect(s.seen.withheld).toEqual([]);
   });
@@ -474,14 +479,104 @@ describe("[보안] how what a turn read stands for what it left", () => {
     s.state.read = ["C2"];
     expect(await s.gate.standing(s.turn.turnId)).toEqual(open);
     s.state.turn = null;
-    expect(await s.gate.standing(s.turn.turnId)).toEqual(closed);
+    expect(await s.gate.standing(s.turn.turnId)).toEqual(untold);
     s.state.read = "withheld";
-    expect(await s.gate.standing(s.turn.turnId)).toEqual(closed);
+    expect(await s.gate.standing(s.turn.turnId)).toEqual(untold);
     s.state.readable = false;
     s.state.read = [];
-    expect(await s.gate.standing(s.turn.turnId)).toEqual(closed);
+    expect(await s.gate.standing(s.turn.turnId)).toEqual(untold);
     // A post waits for its next try instead: its words are not let go of.
     await expect(s.gate.recheck(s.turn.turnId)).rejects.toThrow();
     expect(s.seen.withheld).toEqual([]);
+  });
+});
+
+describe("[보안] whether what was read in a channel may be told in a place now", () => {
+  type Membership = "member" | "not_member" | "unconfirmed";
+  // One case per cell of "where what was read may go", in a channel only
+  // members read and in a DM, by who is in the channel it was read in.
+  test.each([
+    ["public", "there", null, "yes"],
+    ["public", "in another channel", null, "yes"],
+    ["public", "in a DM", null, "yes"],
+    ["private", "there", null, "yes"],
+    ["private", "in another channel", null, "no"],
+    ["private", "in a DM", "member", "yes"],
+    ["private", "in a DM", "not_member", "no"],
+    ["private", "in a DM", "unconfirmed", "unknown"],
+    ["not connected and public", "in another channel", null, "yes"],
+    ["not connected and public", "in a DM", null, "yes"],
+    ["not connected and not shown as public", "in a DM", null, "unknown"],
+    [
+      "not connected and not shown as public",
+      "in another channel",
+      null,
+      "unknown",
+    ],
+  ] as const)("one %s, told %s (%p): %s", async (kind, where, isIn, want) => {
+    const s = setup();
+    s.channel.private = kind === "private";
+    if (kind.startsWith("not connected")) s.state.channel = null;
+    if (kind === "not connected and public") {
+      s.state.unjoined = { sharing: "external" };
+    }
+    const asked: string[] = [];
+    const told = await s.gate.mayTell(
+      {
+        ...s.turn,
+        channelId: where === "there" ? "C2" : "C9",
+        person:
+          where === "in a DM"
+            ? {
+                userId: s.turn.requester.id,
+                isIn: async (channelId): Promise<Membership> => {
+                  asked.push(channelId);
+                  return isIn ?? "member";
+                },
+              }
+            : null,
+      },
+      ["C2"],
+    );
+    expect(told).toBe(want);
+    expect(asked).toEqual(isIn === null ? [] : ["C2"]);
+  });
+
+  test("of several channels every one must hold, and one that does not outweighs one not known", async () => {
+    const s = setup();
+    s.channel.private = true;
+    const told = (answers: Membership[]) =>
+      s.gate.mayTell(
+        {
+          ...s.turn,
+          channelId: "D1",
+          person: {
+            userId: s.turn.requester.id,
+            isIn: async (channelId) =>
+              answers[Number(channelId)] ?? "unconfirmed",
+          },
+        },
+        answers.map((_, i) => `${i}`),
+      );
+    expect(await told(["member", "member"])).toBe("yes");
+    expect(await told(["member", "unconfirmed"])).toBe("unknown");
+    expect(await told(["unconfirmed", "not_member", "member"])).toBe("no");
+  });
+
+  test("a person who is a guest now, or may not use the agent, is told none, asked of no channel", async () => {
+    for (const held of [{ guest: true }, { usable: false }]) {
+      const s = setup();
+      Object.assign(s.state, held);
+      expect(
+        await s.gate.mayTell(
+          {
+            ...s.turn,
+            channelId: "D1",
+            person: { userId: s.turn.requester.id, isIn: async () => "member" },
+          },
+          ["C2"],
+        ),
+      ).toBe("no");
+    }
   });
 });

@@ -888,7 +888,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       return async () => {
         const proposed = await startable(id);
         if (!proposed?.lookAround) throw new Error("no card");
-        return proposed.lookAround.read;
+        return proposed.lookAround;
       };
     };
     const first = await run();
@@ -906,8 +906,9 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       direct: [keyAt("C3", "1.000300")],
       inherited: [],
     });
-    const readOfFirst = await carded(first.runId, "100.000300");
-    const read = await readOfFirst();
+    const ofFirst = await carded(first.runId, "100.000300");
+    const { read, channels } = await ofFirst();
+    expect(channels).toEqual(["C1", "C2"]);
     expect(read?.direct).toHaveLength(2);
     expect(read).toEqual({
       direct: expect.arrayContaining([
@@ -920,8 +921,9 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       `UPDATE conversation_turns SET sources = sources || '{"overflow": true}'
        WHERE sources->'direct' @> '[{"channel_id": "C2"}]'`,
     );
-    expect((await readOfFirst())?.overflow).toBe(true);
-    expect(await (await carded(quiet.runId, "100.000400"))()).toBeNull();
+    expect((await ofFirst()).read?.overflow).toBe(true);
+    const ofQuiet = await carded(quiet.runId, "100.000400");
+    expect((await ofQuiet()).read).toBeNull();
   });
 
   test("its task's own post is kept once, for its starter alone, and its card closes as started", async () => {
