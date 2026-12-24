@@ -340,21 +340,13 @@ const SESSION: SessionSummary = {
 };
 
 describe("SessionRow", () => {
-  test("lease를 잃어 끊긴 채 쉬는 세션은 cutOff 문구와 실패 상태로, 다른 상태나 문구가 없으면 그대로 그린다", () => {
-    const cutOff = {
-      ...SESSION,
-      status: "idle",
-      last_turn_cut_off: true,
-    } as const;
-    const statusOf = (
-      session: SessionSummary,
-      messages: SessionRowMessages,
-    ) => {
+  test("the row says the session's state, which its status alone does not tell", () => {
+    const stateOf = (session: SessionSummary) => {
       const { container, unmount } = render(
         <SessionRow
           session={session}
           renderLink={(link) => <a href="/sessions/abc" {...link} />}
-          messages={messages}
+          messages={ROW_MESSAGES}
         />,
       );
       const label = container.querySelector("[data-axis=session]");
@@ -362,15 +354,14 @@ describe("SessionRow", () => {
       unmount();
       return read;
     };
-    const withCutOff = { ...ROW_MESSAGES, cutOff: "cut" };
-    expect(statusOf(cutOff, withCutOff)).toEqual(["failed", "work: cut"]);
-    expect(statusOf({ ...cutOff, status: "running" }, withCutOff)).toEqual([
+    const cutOff = { ...SESSION, status: "idle", last_turn_cut_off: true };
+    expect(stateOf(cutOff as SessionSummary)).toEqual([
+      "cut_off",
+      "work: status:cut_off",
+    ]);
+    expect(stateOf({ ...SESSION, last_turn_cut_off: true })).toEqual([
       "running",
       "work: status:running",
-    ]);
-    expect(statusOf(cutOff, ROW_MESSAGES)).toEqual([
-      "idle",
-      "work: status:idle",
     ]);
   });
 
@@ -700,7 +691,8 @@ describe("SessionOverviewRow", () => {
       ["admission:paused", false],
     ]);
     expect(badges("active")).toEqual([["status:stopped", false]]);
-    expect(badges("closed")).toEqual([["status:stopped", false]]);
+    // Closed after its work: done, with no second badge.
+    expect(badges("closed")).toEqual([["status:finished", false]]);
   });
 
   test("상태 뒤 설명은 노드를 받아 툴팁과 포커스를 행 링크 위에 둔다", () => {

@@ -30,7 +30,7 @@ export function SessionStopBand({
         <Text as="p" className="m-0 font-medium text-foreground">
           {title}
         </Text>
-        <Text as="p" variant="meta" className="m-0">
+        <Text as="p" variant="meta" className="m-0 text-muted-foreground">
           {meta}
         </Text>
       </div>

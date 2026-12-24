@@ -66,6 +66,11 @@ import { MemberKeysScreen } from "./routes/member-keys.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
 import { MoreScreen } from "./routes/more.tsx";
 import { MoreSettingsScreen } from "./routes/more-settings.tsx";
+import {
+  MySessionsScreen,
+  type MySessionsSearch,
+  mySessionsSearch,
+} from "./routes/my-sessions.tsx";
 import { NetworkAccessScreen } from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
@@ -300,18 +305,12 @@ const session = createRoute({
   component: SessionDetailScreen,
 });
 
-// The work side's own list of the sessions the person started has no screen
-// yet; until it has, its address shows that list here.
 const mySessions = createRoute({
   getParentRoute: () => authed,
   path: "/my-sessions",
-  beforeLoad: () => {
-    throw redirect({
-      to: "/sessions",
-      search: { relation: "started" },
-      replace: true,
-    });
-  },
+  validateSearch: (search: Record<string, unknown>): MySessionsSearch =>
+    mySessionsSearch(search),
+  component: MySessionsScreen,
 });
 
 const dm = createRoute({

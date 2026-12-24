@@ -10,7 +10,7 @@ export const sessionControlKo = {
   "session.refused.note.member_approval_only":
     "이 승인은 구성원만 할 수 있습니다. 구성원에게 부탁하세요.",
   "session.control": "세션 제어",
-  "session.control.interrupt": "지금 턴 멈추기",
+  "session.control.interrupt": "지금 하는 일 멈추기",
   "session.control.pause": "일시 정지",
   "session.control.resume": "다시 시작",
   "session.control.terminate": "세션 끝내기",
@@ -41,7 +41,7 @@ export const sessionControlEn: Record<keyof typeof sessionControlKo, string> = {
   "session.refused.note.member_approval_only":
     "Only a member can give this approval. Ask a member to approve it.",
   "session.control": "Session control",
-  "session.control.interrupt": "Stop this turn",
+  "session.control.interrupt": "Stop this work",
   "session.control.pause": "Pause",
   "session.control.resume": "Resume",
   "session.control.terminate": "End session",
@@ -72,7 +72,7 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
   "session.refused.note.member_approval_only":
     "この承認はメンバーだけができます。メンバーに依頼してください。",
   "session.control": "セッション操作",
-  "session.control.interrupt": "このターンを停止",
+  "session.control.interrupt": "今の作業を止める",
   "session.control.pause": "一時停止",
   "session.control.resume": "再開",
   "session.control.terminate": "セッションを終了",
@@ -82,13 +82,14 @@ export const sessionControlJa: Record<keyof typeof sessionControlKo, string> = {
   "session.control.terminate.consequence.recovery":
     "セッションは閉じられ、再び開くことはできません。待機中のメッセージとリクエストは取り消されます。結果が不明なターンはそのまま残り、すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
   "session.control.terminate.confirm": "セッションを終了",
-  "session.control.restart": "新しく始める",
-  "session.control.restart.title": "これまでの会話を忘れて新しく始めますか？",
+  "session.control.restart": "最初からやり直す",
+  "session.control.restart.title":
+    "これまでの会話を忘れて最初からやり直しますか？",
   "session.control.restart.consequence":
     "実行中のターンを停止し、待機中のメッセージとリクエストは処理しません。次のメッセージからは、これまでの会話を引き継ぎません。作業ファイルは、コミットしていないものも含めてそのまま残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
-  "session.control.restart.confirm": "新しく始める",
+  "session.control.restart.confirm": "最初からやり直す",
   "session.control.restart.done":
-    "新しく始めました。これまでの会話は引き継がず、作業ファイルはそのままです。やりたいことをもう一度送ってください。",
+    "最初からやり直します。これまでの会話は引き継がず、作業ファイルはそのままです。やりたいことをもう一度送ってください。",
   "session.control.cancel": "キャンセル",
   "session.control.sent":
     "リクエストを送信しました。変更後の状態はタイトルの横に表示されます。",

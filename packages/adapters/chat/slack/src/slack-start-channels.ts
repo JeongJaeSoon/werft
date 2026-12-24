@@ -29,7 +29,7 @@ export function createSlackStartChannels(deps: {
   members: Pick<ChannelMemberCheckable, "cachedMembership">;
   logger: Pick<SlackInboxLogger, "warn">;
   now?: () => number;
-}): SessionStartChannels {
+}): Pick<SessionStartChannels, "named"> {
   const now = deps.now ?? Date.now;
   const kept = new Map<string, { at: number; read: Read }>();
   const reading = new Map<string, Promise<Read>>();

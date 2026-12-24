@@ -3750,8 +3750,15 @@
     {
       "idx": 710,
       "version": "7",
-      "when": 1798114631461,
-      "tag": "0710_clear_env_start_values",
+      "when": 1798111422842,
+      "tag": "0710_session_closed_unfinished",
+      "breakpoints": true
+    },
+    {
+      "idx": 711,
+      "version": "7",
+      "when": 1798115668025,
+      "tag": "0711_clear_env_start_values",
       "breakpoints": true
     }
   ]

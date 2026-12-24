@@ -224,6 +224,7 @@ export const SESSION_SKELETON = {
   task_closing: "keep",
   task_closed_reason: "keep",
   task_closed_at: "keep",
+  closed_unfinished: "keep",
 } as const satisfies Record<string, Left>;
 
 /**

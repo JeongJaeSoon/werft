@@ -61,6 +61,13 @@ const READS: Record<string, readonly Call[] | string> = {
   "/v1/agents/{id}/follow-ups": [
     [`${DB}/conversations/follow-ups.ts`, "conversationSeenBy("],
   ],
+  "/v1/agents/{id}/dm/messages": [
+    [
+      `${PLATFORM}/conversations/direct-message-reads.ts`,
+      '"conversation.view"',
+    ],
+    [`${DB}/conversations/direct-message-reads.ts`, "sessionVisibleTo("],
+  ],
   "/v1/agents/{id}/dm/topics": [
     [
       `${PLATFORM}/conversations/direct-message-reads.ts`,
@@ -114,6 +121,8 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",
+  "/v1/agents/{id}/emergency-stop":
+    "agent.emergency_stop: totals only, of every session the stop would reach",
   "/v1/achievement-rules": "the title is the achievement's: no session named",
 };
 
@@ -127,6 +136,7 @@ const NAMES = new Set([
   "channel_id",
   "conversation_id",
   "messages",
+  "open_sessions",
 ]);
 
 const schemas = spec.components.schemas as Record<string, unknown>;

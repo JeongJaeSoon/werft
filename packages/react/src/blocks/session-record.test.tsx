@@ -15,9 +15,7 @@ const { render } = await setupDom();
 // whether a DOM exists.
 const { WerftProvider } = await import("../provider.tsx");
 const { SessionRecord } = await import("./session-record.tsx");
-const { SessionChat, sessionEndedAt, sessionFinished } = await import(
-  "./session-chat.tsx"
-);
+const { SessionChat, sessionEndedAt } = await import("./session-chat.tsx");
 const { SessionStepList } = await import("./session-progress.tsx");
 const { formatClockTime } = await import("@werft-ai/ui");
 
@@ -578,7 +576,7 @@ describe("the activity tab's record", () => {
     const later = [null, "메시지", null];
     expect(by("routine", { id: "r", name: "주간 요약" })[1]).toEqual([
       "루틴",
-      "주간 요약",
+      "“주간 요약”",
       "시작함",
     ]);
     expect(by("routine", { deleted: true })).toEqual([
@@ -751,20 +749,6 @@ describe("the activity tab's record", () => {
 });
 
 describe("when a session finished", () => {
-  test("a closed session finished unless it failed; an open one did not", () => {
-    expect(
-      sessionFinished(
-        session({ admission_state: "closed", status: "stopped" }),
-      ),
-    ).toBe(true);
-    expect(
-      sessionFinished(session({ admission_state: "closed", status: "failed" })),
-    ).toBe(false);
-    expect(
-      sessionFinished(session({ admission_state: "active", status: "idle" })),
-    ).toBe(false);
-  });
-
   test("it ended at the last stopped or failed status, else its last event, else its last change", () => {
     const status = (id: string, at: string, phase: string) =>
       frame(

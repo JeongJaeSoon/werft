@@ -48,6 +48,7 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { closedSession } from "./closed-session.ts";
 import {
   contextCoverage,
   contextGap,
@@ -1181,8 +1182,7 @@ export async function closeSessionRow(
       // The epoch moves whether or not something is bound: a worker that
       // was still up is fenced out from here.
       leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
-      admissionState: "closed",
-      status: "stopped",
+      ...closedSession("other"),
       updatedAt: now,
     })
     .where(eq(sessions.id, session.id));
