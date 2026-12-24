@@ -394,6 +394,7 @@ export function decideRecoveryAtomic(
     const write = {
       principal: input.principal,
       action: input.asWriter ? "session.submit" : "session.recover",
+      act: "control",
       justified: input.justified === true,
     } as const;
     const opened = await openControl(tx, attempt, scope, write, {

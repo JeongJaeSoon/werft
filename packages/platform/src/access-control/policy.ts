@@ -582,10 +582,10 @@ export function createAuthorizationPolicy(
   // a private channel adds a live Slack link and current membership, and hides
   // whatever cannot be confirmed. Post: view, and on a channel a live link (the
   // post goes out under the person), not archived, listening not off; a web DM
-  // needs none of those. Spawn: post, and the start a session on that agent
-  // would need. On Slack a spawn is the linked person's, from the very place
-  // the event came from. A guest sees none while their setting is off; while
-  // it is on, a public channel's door is a private one's.
+  // needs none of those. Spawn: as post, and on Slack the linked person's, from
+  // the very place the event came from. A guest sees none while their setting
+  // is off; while it is on, a public channel's door is a private one's, and
+  // only one inside the agent spawns.
   async function conversationReason(
     action: AuthorizationAction,
     reading: Extract<IdentityReading, { status: "ok" }>,
@@ -654,20 +654,12 @@ export function createAuthorizationPolicy(
         return "listening_off";
       }
     }
-    if (action === "conversation.post") return "ok";
-    const reach = decideReach({
-      relation: userRelation(await readInside(reading, workspaceId, agentId)),
-      place:
-        place.kind === "dm"
-          ? "dm"
-          : place.private
-            ? "private_channel"
-            : "public_channel",
-      // A private channel's non-member was refused above.
-      channelMember: true,
-      act: "start",
-    });
-    return reach.allowed ? "ok" : reach.reason;
+    // A spawn asks no more than the use judged above, save of a guest.
+    return action === "task.spawn" &&
+      guest !== null &&
+      !(await readInside(reading, workspaceId, agentId))
+      ? "role"
+      : "ok";
   }
 
   const doorsOf = createChannelDoors({
@@ -872,12 +864,13 @@ export function createAuthorizationPolicy(
         "inline",
       );
       const shut = open.length > 0 && doors.guest?.publicIn.length === 0;
-      const visible = await sessions.visibleTo(owner_scope, id, {
+      const viewer = {
         ...viewerOf(reading),
         agentIds: await usableAgents(reading, owner_scope),
         privateChannels: doors.seen,
         ...(doors.guest && { guest: doors.guest }),
-      });
+      };
+      const visible = await sessions.visibleTo(owner_scope, id, viewer);
       // The reason a key is refused is kept apart from not_found, though
       // it answers the same.
       const hidden: AuthorizationReason =
@@ -930,6 +923,17 @@ export function createAuthorizationPolicy(
         // Nor does a guest answer a card of a channel closed to them.
         if (!approvalCard || shut) return [hidden, []];
         unseen = hidden;
+      }
+      // Seeing a session is not yet controlling it (`decideReach`).
+      const act =
+        resource.session_act ??
+        (action === "session.control" ? "control" : undefined);
+      if (
+        visible &&
+        act !== undefined &&
+        !(await sessions.visibleTo(owner_scope, id, viewer, act))
+      ) {
+        return ["role", []];
       }
     }
 
@@ -1054,10 +1058,10 @@ export function createAuthorizationPolicy(
       action === "session.submit" &&
       principal.workspace_id !== null &&
       (resource.release_id !== undefined || resource.id !== null);
-    // A start on web, api and Slack alike. An agent key is inside its own
-    // agent, the only one the ceiling above lets it reach. A Slack start on an
-    // agent with no release is judged too, so only those who may start it
-    // learn it has none.
+    // A start on web, api and Slack alike, or a routine on a channel. An agent
+    // key is inside its own agent, the only one the ceiling above lets it
+    // reach. A Slack start on an agent with no release is judged too, so only
+    // those who may start it learn it has none.
     const starts =
       (resource.release_id !== undefined ||
         (action === "session.submit" && resource.kind === "surface_binding")) &&
@@ -1067,20 +1071,29 @@ export function createAuthorizationPolicy(
       if (agentId === null) {
         if (starts) return ["error", []];
       } else {
-        const usable =
-          !judgesUse ||
-          (await usageFor(reading, resource.owner_scope, agentId)).allowed;
+        // A guest let in starts work only from inside the agent, as a routine
+        // is made.
+        const asksInside =
+          starts &&
+          (resource.routine === true ||
+            guest !== null ||
+            surface.slack_user_kind === "guest");
+        const { allowed } = await usageFor(
+          reading,
+          resource.owner_scope,
+          agentId,
+        );
         const reach = decideReach({
-          relation: !usable
+          relation: !allowed
             ? "outside"
             : userRelation(
-                starts &&
+                asksInside &&
                   (await readInside(reading, resource.owner_scope, agentId)),
               ),
           place: surface.channel_kind ?? "web",
           // A Slack event comes from inside its channel.
           channelMember: true,
-          act: starts ? "start" : "continue",
+          act: asksInside ? "routine" : starts ? "start" : "continue",
         });
         if (!reach.allowed) return [reach.reason, scopes];
       }

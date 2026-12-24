@@ -512,16 +512,16 @@ describe("conversation.post", () => {
 });
 
 describe("task.spawn", () => {
-  test("is post and today's start on that agent", async () => {
+  test("is whoever may use the agent and post there", async () => {
     await table("task.spawn", [
       ["member", PUBLIC, "ok"],
-      ["user_only", PUBLIC, "role"],
+      ["user_only", PUBLIC, "ok"],
       ["owner", PUBLIC, "ok"],
       ["unlinked", PUBLIC, "unlinked"],
       ["member", ARCHIVED, "conversation_archived"],
       ["member", NOT_LISTENING, "listening_off"],
       ["member", PRIVATE, "ok"],
-      ["user_only", PRIVATE, "role"],
+      ["user_only", PRIVATE, "ok"],
       ["outsider", PRIVATE, "not_found"],
       ["member", MEMBERS_DM, "ok"],
       ["outsider", MEMBERS_DM, "not_found"],
@@ -555,11 +555,6 @@ describe("task.spawn", () => {
         permissions,
       }),
     ).toMatchObject({ outcome: "deny", reason_code: "restricted_by_admin" });
-  });
-
-  test("posting does not let anyone start a task", async () => {
-    expect(await reason("user_only", "conversation.post", PUBLIC)).toBe("ok");
-    expect(await reason("user_only", "task.spawn", PUBLIC)).toBe("role");
   });
 });
 
@@ -834,19 +829,19 @@ const onSlack = async (
     .reason_code;
 
 describe("task.spawn on Slack", () => {
-  test("is post on a channel or the person's own DM, and today's start, as the linked person", async () => {
+  test("is post on a channel or the person's own DM, as the linked person", async () => {
     const rows: Row[] = [
       // A public channel: no membership check.
       ["member", PUBLIC, "ok"],
       ["outsider", PUBLIC, "ok"],
       ["owner", PUBLIC, "ok"],
-      ["user_only", PUBLIC, "role"],
+      ["user_only", PUBLIC, "ok"],
       ["unlinked", PUBLIC, "unlinked"],
       ["member", ARCHIVED, "conversation_archived"],
       ["member", NOT_LISTENING, "listening_off"],
       // A private channel: a member now, and the rest hidden.
       ["member", PRIVATE, "ok"],
-      ["user_only", PRIVATE, "role"],
+      ["user_only", PRIVATE, "ok"],
       ["outsider", PRIVATE, "not_found"],
       ["owner", PRIVATE, "not_found"],
       ["unlinked", PRIVATE, "unlinked"],

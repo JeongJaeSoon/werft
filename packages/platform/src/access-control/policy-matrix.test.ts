@@ -77,7 +77,7 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "session.execution_revoke": [onWorkspace, MANAGERS],
   "conversation.view": [on("conversation"), PEOPLE_ONLY],
   "conversation.post": [on("conversation"), PEOPLE_ONLY],
-  "task.spawn": [on("conversation"), INSIDE],
+  "task.spawn": [on("conversation"), PEOPLE_ONLY],
   "usage.installation_read": [onWorkspace, MANAGERS],
   "usage.agent_read": [onAgent, INSIDE],
   "usage.people_read": [onAgent, MANAGERS],

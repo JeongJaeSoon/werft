@@ -79,7 +79,6 @@ export { callerKindOf, userKindNow } from "./person-kind.ts";
 export {
   keyReaches,
   lockAgentUsage,
-  lockAgentUse,
   lockApprover,
   lockPreviewFeed,
   lockPreviewManager,

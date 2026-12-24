@@ -336,7 +336,7 @@ describe("a session passes the door of where it was asked for, then its share", 
 
   test("a public channel's needs the use of its agent, a share naming someone who has none included", async () => {
     expect(await seenBy("public", [])).toEqual({
-      workspace: ["starter", "inside"],
+      workspace: ["starter", "inside", "usage"],
       people: ["starter"],
       team: ["starter", "usage"],
       private: ["starter"],
@@ -411,6 +411,15 @@ describe("a session passes the door of where it was asked for, then its share", 
     expect(
       await origins({ ...guest([conversation.public]), agentIds: [] }),
     ).toEqual(new Set(["console", "dm", "private"]));
+    // Nor does using the agent open another's session to them.
+    const user = await viewerOf("usage", []);
+    expect(await listed(user)).toContain("public/workspace");
+    expect(
+      await listed({
+        ...user,
+        guest: { publicIn: [conversation.public], dms: true },
+      }),
+    ).toEqual(["console/team", "public/team"]);
     // Which public channels there are to ask about, for one session and all.
     const shares = createPostgresSessionShareStore(db);
     const place = {
@@ -474,7 +483,7 @@ describe("a session passes the door of where it was asked for, then its share", 
       sessionAudienceCount(db, sessionOf.get(name) as string);
     expect(await count("console/people")).toBe(2);
     expect(await count("public/people")).toBe(1);
-    expect(await count("public/workspace")).toBe(2);
+    expect(await count("public/workspace")).toBe(3);
     expect(await count("dm/workspace")).toBe(1);
     expect(await count("private/workspace")).toBeNull();
   });

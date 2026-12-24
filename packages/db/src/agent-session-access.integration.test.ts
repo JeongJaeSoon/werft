@@ -245,13 +245,20 @@ integration("agent access on PostgreSQL", () => {
         slackBotUserId: null,
         routineId: null,
       };
-      return lockSessionReach(tx, requester, {
-        id: row.id,
-        workspaceId: row.workspaceId,
-        createdByUserId: row.createdByUserId,
-        createdByApiKeyId: row.createdByApiKeyId,
-        agentReleaseId: row.agentReleaseId,
-      });
+      return lockSessionReach(
+        tx,
+        requester,
+        {
+          id: row.id,
+          workspaceId: row.workspaceId,
+          createdByUserId: row.createdByUserId,
+          createdByApiKeyId: row.createdByApiKeyId,
+          agentReleaseId: row.agentReleaseId,
+        },
+        // No session here came from a channel, so use of the agent alone
+        // reaches none of them.
+        true,
+      );
     });
   }
 
@@ -594,7 +601,7 @@ integration("agent access on PostgreSQL", () => {
         message: "hello",
       });
 
-    test("those outside the agent are refused whatever the retired setting says; those inside start", async () => {
+    test("whoever the agent's usage lets in starts it, whatever the retired setting says", async () => {
       const c = await cast();
       await db
         .update(agents)
@@ -606,28 +613,22 @@ integration("agent access on PostgreSQL", () => {
       );
       for (const access of ["use", "view", "none"]) {
         await setAccess(c.ws, access);
-        expect((await create(c.outsider, c.releaseId)).outcome, access).toBe(
-          "agent_use_refused",
-        );
-        for (const name of ["owner", "lead", "member", "admin"] as const) {
+        for (const name of [
+          "owner",
+          "lead",
+          "member",
+          "admin",
+          "outsider",
+        ] as const) {
           expect(
             (await create(c[name], c.releaseId)).outcome,
             `${access} ${name}`,
           ).toBe("accepted");
         }
       }
-      // Four starts under each of the three values, none by the outsider.
       expect(
         await db.$count(sessions, eq(sessions.agentReleaseId, c.releaseId)),
-      ).toBe(before + 12);
-      // An agent whose managing team has no one in it: only the workspace's
-      // owners and admins are inside.
-      const bare = await agent(c.ws);
-      await setAccess(c.ws, "use");
-      expect((await create(c.member, bare.releaseId)).outcome).toBe(
-        "agent_use_refused",
-      );
-      expect((await create(c.owner, bare.releaseId)).outcome).toBe("accepted");
+      ).toBe(before + 15);
     });
   });
 });

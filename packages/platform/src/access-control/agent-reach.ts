@@ -14,8 +14,11 @@ export type ReachAct =
   | "list_manage"
   | "list_callable"
   | "start"
+  | "routine"
   | "continue"
-  | "view_session";
+  | SessionReachAct;
+/** What someone does to a session they neither made nor were named on. */
+export type SessionReachAct = "view_session" | "interrupt" | "control";
 export type ReachReason = "agent_private" | "role" | "not_found" | "dm_off";
 
 /** A usage decision with who the facts behind it make the person. */
@@ -51,20 +54,28 @@ const everywhere = (answers: Row): Record<ReachPlace, Row> => ({
   web: answers,
 });
 
-// A `view_session` row is a session at its place's own share (a private
-// channel's follows the channel, any other reads workspace) that the person
-// neither made nor was named on.
+// The rows of a session at its place's own share (a private channel's follows
+// the channel, any other reads workspace) that the person neither made nor was
+// named on, by what someone the agent's usage lets in gets in a public channel.
+const ofSession = (publicChannelUsage: Answer): Record<ReachPlace, Row> => ({
+  public_channel: row("ok", publicChannelUsage, "not_found"),
+  private_channel: row("ok", "ok", "not_found"),
+  dm: row("not_found", "not_found", "not_found"),
+  web: row("ok", "not_found", "not_found"),
+});
+
 const REACH: Record<ReachAct, Record<ReachPlace, Row>> = {
   list_manage: everywhere(row("ok", "not_found", "not_found")),
-  list_callable: everywhere(row("ok", "not_found", "not_found")),
-  start: everywhere(row("ok", "role", "agent_private")),
+  list_callable: everywhere(row("ok", "ok", "not_found")),
+  start: everywhere(row("ok", "ok", "agent_private")),
+  // Making, stopping or turning on a channel's routine.
+  routine: everywhere(row("ok", "role", "agent_private")),
   continue: everywhere(row("ok", "ok", "agent_private")),
-  view_session: {
-    public_channel: row("ok", "not_found", "not_found"),
-    private_channel: row("ok", "ok", "not_found"),
-    dm: row("not_found", "not_found", "not_found"),
-    web: row("ok", "not_found", "not_found"),
-  },
+  view_session: ofSession("ok"),
+  // Whoever may go on with a session may also stop its running turn.
+  interrupt: ofSession("ok"),
+  // Pause, resume, end, close, start over, decide a recovery.
+  control: ofSession("role"),
 };
 
 export type ReachQuestion = {
@@ -94,8 +105,9 @@ function sight(
   relation: AgentRelation,
   place: ReachPlace,
   session: ReachQuestion["session"],
+  act: SessionReachAct = "view_session",
 ): Answer {
-  const shared = REACH.view_session[place][relation];
+  const shared = REACH[act][place][relation];
   if (session === undefined) return shared;
   const follows =
     session.scope ===
@@ -123,8 +135,8 @@ export function decideReach(question: ReachQuestion): Reach {
   // judged on use first.
   if (act === "start" && dm?.enabled === false) return refused("dm_off");
   const answer =
-    act === "view_session"
-      ? sight(relation, place, session)
+    act === "view_session" || act === "interrupt" || act === "control"
+      ? sight(relation, place, session, act)
       : REACH[act][place][relation];
   // Their own DM with an agent they may not use reads as one with a missing
   // agent.

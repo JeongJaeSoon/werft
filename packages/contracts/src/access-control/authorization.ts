@@ -890,6 +890,17 @@ export const authorizationResourceSchema = z
     /** The `session.submit` writes to GitHub, not only to the session. */
     github_write: z.literal(true).optional(),
     /**
+     * The `session.submit` on a channel's binding makes, stops or turns on a
+     * routine there, which asks more of the person than starting one session.
+     */
+    routine: z.literal(true).optional(),
+    /**
+     * What the act does to the session, where that is not its action's own: a
+     * `session.control` that only stops the running turn, or a
+     * `session.submit` that decides a recovery.
+     */
+    session_act: z.enum(["interrupt", "control"]).optional(),
+    /**
      * The permission or question request a `session.approve` answers: the
      * same rule as a push's, for a requester who left a private channel.
      */

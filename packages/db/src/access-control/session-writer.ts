@@ -24,6 +24,8 @@ const SCOPES = {
 export type SessionWrite = {
   principal: Principal;
   action: keyof typeof SCOPES;
+  /** As the policy's `session_act`: left out, the action's own. */
+  act?: "interrupt" | "control";
   /** A manager's, with a reason: the session's share does not limit it. */
   justified?: boolean;
 };
@@ -36,7 +38,12 @@ export type SessionWrite = {
  */
 export async function lockSessionWriter(
   tx: Database,
-  { principal, action, justified = false }: SessionWrite,
+  {
+    principal,
+    action,
+    act = action === "session.submit" ? undefined : "control",
+    justified = false,
+  }: SessionWrite,
 ): Promise<{
   requester: Requester | null;
   refusal(
@@ -61,7 +68,7 @@ export async function lockSessionWriter(
       }
       // Before the reach below takes any team (see lockAgentUsage).
       const usage =
-        action === "session.submit" &&
+        (action === "session.submit" || act === "interrupt") &&
         session.workspaceId !== null &&
         session.agentReleaseId !== null
           ? await lockAgentUsage(
@@ -72,12 +79,21 @@ export async function lockSessionWriter(
             )
           : null;
       if (
-        (await lockSessionReach(tx, requester, session)) !== "ok" &&
+        (await lockSessionReach(
+          tx,
+          requester,
+          session,
+          usage?.allowed === true,
+          act,
+        )) !== "ok" &&
         !(justified && !(await behindDoor(tx, session.id)))
       ) {
         return "not_found";
       }
-      return usage === null || usage.allowed ? null : "actor_inactive";
+      // Whoever may no longer use the agent still stops what they started.
+      return action !== "session.submit" || usage === null || usage.allowed
+        ? null
+        : "actor_inactive";
     },
   };
 }

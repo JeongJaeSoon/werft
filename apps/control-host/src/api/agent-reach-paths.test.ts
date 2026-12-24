@@ -160,7 +160,7 @@ async function slack(
   who: Who,
   channel: { id: string; dm: boolean },
   resource:
-    | { kind: "surface_binding"; releaseId: string }
+    | { kind: "surface_binding"; releaseId: string; routine?: true }
     | { kind: "session_link"; id: string },
 ) {
   const decided = await authorizeSlackInput(
@@ -477,7 +477,7 @@ describe("who reaches an agent, path by path", () => {
           }),
         ),
       ),
-    ).toBe("orp");
+    ).toBe("oop");
     expect(
       await each((who) =>
         outcome(
@@ -487,13 +487,13 @@ describe("who reaches an agent, path by path", () => {
           }),
         ),
       ),
-    ).toBe("onn");
+    ).toBe("oon");
   });
 
   test.each([
-    ["public_channel", PUBLIC, "orp"],
-    ["private_channel", PRIVATE, "orp"],
-    ["dm", DM, "orp"],
+    ["public_channel", PUBLIC, "oop"],
+    ["private_channel", PRIVATE, "oop"],
+    ["dm", DM, "oop"],
   ])("%s × start from Slack", async (_place, channel, letters) => {
     expect(
       await each(async (who) =>
@@ -506,8 +506,8 @@ describe("who reaches an agent, path by path", () => {
   });
 
   test.each([
-    ["public_channel", conversationIds.public, true, "orp"],
-    ["private_channel, a member", conversationIds.private, true, "orn"],
+    ["public_channel", conversationIds.public, true, "oop"],
+    ["private_channel, a member", conversationIds.private, true, "oon"],
     ["private_channel, not a member", conversationIds.private, false, "nnn"],
   ])(
     "%s × start from a conversation (task.spawn)",
@@ -534,7 +534,7 @@ describe("who reaches an agent, path by path", () => {
       await each((who) =>
         followUp(who, PUBLIC, links.public, sessionIds.public),
       ),
-    ).toBe("onp");
+    ).toBe("oop");
   });
 
   test("private_channel × continue: from its Slack thread", async () => {
@@ -559,7 +559,7 @@ describe("who reaches an agent, path by path", () => {
   });
 
   test.each([
-    ["public_channel", sessionIds.public, true, "onn"],
+    ["public_channel", sessionIds.public, true, "oon"],
     ["private_channel, a member", sessionIds.private, true, "oon"],
     ["private_channel, not a member", sessionIds.private, false, "nnn"],
     ["dm, another person's", sessionIds.dm, true, "nnn"],
@@ -572,6 +572,67 @@ describe("who reaches an agent, path by path", () => {
     );
     inChannel = true;
     expect(seen).toBe(letters);
+  });
+
+  // Whoever goes on with a session may stop its running turn; the rest of its
+  // control stays with those inside the agent, but for a private channel's
+  // members and the people a share names, as before.
+  test.each([
+    ["public_channel", sessionIds.public, true, "oon", "orn"],
+    ["private_channel, a member", sessionIds.private, true, "oon", "oon"],
+    ["private_channel, not a member", sessionIds.private, false, "nnn", "nnn"],
+    ["dm, another person's", sessionIds.dm, true, "nnn", "nnn"],
+    ["web", sessionIds.web, true, "onn", "onn"],
+    ["web, named on it", sessionIds.named, true, "ooo", "ooo"],
+  ])(
+    "%s × interrupt and control",
+    async (_place, id, member, interrupt, control) => {
+      inChannel = member;
+      const may = (session_act?: "interrupt" | "control") =>
+        each(async (who) => {
+          const caller = webCaller(users[who]);
+          return letter(
+            await policy().authorize({
+              subject: caller.subject,
+              action: "session.control",
+              resource: {
+                kind: "session",
+                id,
+                owner_scope: ws,
+                ...(session_act && { session_act }),
+              },
+              request_id: caller.requestId,
+            }),
+          );
+        });
+      const got = [
+        await may("interrupt"),
+        await may("control"),
+        // An act no one named is not an interrupt.
+        await may(),
+      ];
+      inChannel = true;
+      expect(got).toEqual([interrupt, control, control]);
+    },
+  );
+
+  test.each([
+    ["public_channel", PUBLIC],
+    ["private_channel", PRIVATE],
+  ])("%s × routine", async (_place, channel) => {
+    expect(
+      await each(async (who) =>
+        letter(
+          (
+            await slack(who, channel, {
+              kind: "surface_binding",
+              releaseId,
+              routine: true,
+            })
+          ).decision,
+        ),
+      ),
+    ).toBe("orp");
   });
 
   test("web × list_manage and list_callable", async () => {
@@ -590,7 +651,7 @@ describe("who reaches an agent, path by path", () => {
         );
         return listed.some((row) => row.agent.id === agentId) ? "o" : "n";
       }),
-    ).toBe("onn");
+    ).toBe("oon");
   });
 
   test("who each person is to it, private or open, published or not", async () => {

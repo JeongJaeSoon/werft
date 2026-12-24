@@ -262,6 +262,119 @@ test("losing the agent refuses what submits work, and no control", async () => {
   });
 });
 
+/** Moves the session to a channel; `null` is one no binding tells the kind of. */
+async function moveToChannel(kind: "public_channel" | null) {
+  const conversationId = randomUUID();
+  const channelId = `C0${randomUUID().slice(0, 8).toUpperCase()}`;
+  const agentId = await agentOf(releaseId);
+  const place = { workspaceId, teamId: "T0WRITER", channelId };
+  await db
+    .insert(schema.channelContexts)
+    .values({ id: randomUUID(), ...place });
+  await db.insert(schema.conversations).values({
+    id: conversationId,
+    agentId,
+    kind: "channel",
+    ...place,
+  });
+  if (kind !== null) {
+    const installationId = randomUUID();
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId,
+      appId: `A0${installationId.slice(0, 8)}`,
+      teamId: "T0WRITER",
+    });
+    await db.insert(schema.surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId,
+      agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: channelId,
+      surfaceKind: kind,
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "summary",
+    });
+  }
+  await db
+    .update(sessions)
+    .set({ parentConversationId: conversationId })
+    .where(eq(sessions.id, sessionId));
+}
+
+// Using the agent, someone goes on with another's session of a public channel
+// and stops its running turn. The rest stays with those inside the agent, and
+// so does everything where the channel is not known to be public.
+test("a public channel's session: whoever may use its agent interrupts it, and controls nothing else", async () => {
+  const user = await person(db, workspaceId, "member");
+  const inside = await person(db, workspaceId, "member");
+  await joinFixtureTeam(db, workspaceId, idOf(inside));
+  await unshare("workspace");
+  const outcomes = async (by: Caller) => {
+    const got: Record<string, string> = {};
+    // Each refused write leaves the session as it was; the queued turn is
+    // cancelled last.
+    for (const name of [
+      "interrupt",
+      "pause",
+      "resume",
+      "terminate",
+      "close",
+      "stop",
+    ] as const) {
+      got[name] = (await CONTROLS[name][1](by)).outcome;
+    }
+    got.recover = (await abandon(by, { asWriter: true })).outcome;
+    return got;
+  };
+  const refused = {
+    interrupt: "not_found",
+    pause: "not_found",
+    resume: "not_found",
+    terminate: "not_found",
+    close: "not_found",
+    stop: "not_found",
+    recover: "not_found",
+  };
+  expect(await outcomes(user)).toEqual(refused);
+  await moveToChannel(null);
+  expect(await outcomes(user)).toEqual(refused);
+  await moveToChannel("public_channel");
+  const narrow = (scope: string) =>
+    db
+      .update(schema.agentUsage)
+      .set({ scope })
+      .where(eq(schema.agentUsage.workspaceId, workspaceId));
+  await db
+    .insert(schema.agentUsage)
+    .values({
+      agentId: await agentOf(releaseId),
+      workspaceId,
+      scope: "private",
+    })
+    .onConflictDoNothing();
+  // Narrowed since the policy decided.
+  await narrow("private");
+  expect(await outcomes(user)).toEqual(refused);
+  await narrow("workspace");
+  for (const scope of ["people", "private"]) {
+    await unshare(scope);
+    expect(await outcomes(user)).toEqual(refused);
+  }
+  await unshare("workspace");
+  await untouched();
+  expect(await outcomes(user)).toEqual({
+    ...refused,
+    interrupt: "not_started",
+    stop: "cancelled",
+  });
+  expect(await CONTROLS.terminate[1](inside)).toMatchObject({
+    outcome: "accepted",
+  });
+});
+
 test("a recovery decided as the operator needs the role that recovers, now", async () => {
   await unshare("workspace");
   expect(await abandon(admin, {})).toMatchObject({

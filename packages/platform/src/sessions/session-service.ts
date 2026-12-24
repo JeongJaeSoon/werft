@@ -441,7 +441,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         authorization,
         actor,
         writerMay ? "session.submit" : "session.recover",
-        resource,
+        writerMay ? { ...resource, session_act: "control" } : resource,
         input.justification,
       );
       // A fresh start queues the turn the session gave up again.

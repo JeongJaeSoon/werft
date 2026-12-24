@@ -175,8 +175,6 @@ export type AcceptSessionResult =
   | { outcome: "accepted" | "replayed"; response: CreateSessionResponse }
   | { outcome: "conflict" | "unsupported" }
   | { outcome: "actor_inactive" }
-  /** Outside the agent while axis A is not `use`, judged in the write. */
-  | { outcome: "agent_use_refused" }
   /** The agent is private and the requester is not among those who use it. */
   | { outcome: "agent_private" }
   | { outcome: "caller_limited"; dimension: CallerLimitDimension }

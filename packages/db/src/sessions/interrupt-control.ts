@@ -199,6 +199,7 @@ export function createPostgresTurnInterrupts(
         const writer = await lockSessionWriter(tx, {
           principal: input.principal,
           action: "session.control",
+          act: "interrupt",
         });
 
         // The session row lock is what finalize and the execution-gone path

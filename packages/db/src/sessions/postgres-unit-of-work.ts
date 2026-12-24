@@ -48,12 +48,13 @@ import type {
   SessionUnitOfWork,
   SessionViewer,
   SessionViewerIdentity,
-  UsageDecision,
+  UsageReading,
 } from "@werft-ai/platform";
 import {
   type CallerLimit,
   callerLimitDigest,
   callerLimitRefusal,
+  decideReach,
   InvalidCursorError,
   projectDurability,
   publicStatus,
@@ -82,7 +83,6 @@ import {
   inputRefusal,
   keyReaches,
   lockAgentUsage,
-  lockAgentUse,
   lockCallerLimit,
   lockPreviewManager,
   lockRequester,
@@ -432,7 +432,7 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "actor_inactive" };
         }
-        let usage: UsageDecision | null = null;
+        let usage: UsageReading | null = null;
         let callerLimit: CallerLimit | null = null;
         let limitedAgentId: string | null = null;
         if (input.agentReleaseId !== undefined && workspaceId) {
@@ -443,23 +443,25 @@ export function createPostgresSessionUnitOfWork(
             workspaceId,
             input.agentReleaseId,
           );
-          if (input.agentPrivate || !usage.allowed) {
+          // Before every refusal that names a limit or the agent's state: the
+          // caller may have left the agent since the policy decided. The start
+          // row is the same in every place.
+          if (
+            input.agentPrivate ||
+            !decideReach({
+              relation: usage.relation,
+              place: "web",
+              act: "start",
+            }).allowed
+          ) {
             return { outcome: "agent_private" };
           }
-          // Before every refusal that names a limit or the agent's state: the
-          // caller may have left the agent since the policy decided.
-          const releaseId = input.agentReleaseId;
-          const useRefused = async () =>
-            !(await lockAgentUse(tx, requester, workspaceId, releaseId));
           if (input.callerLimited !== undefined) {
-            if (await useRefused()) return { outcome: "agent_use_refused" };
             return {
               outcome: "caller_limited",
               dimension: input.callerLimited,
             };
           }
-          // Right after the usage rows, which already hold what lockAgentUse
-          // reads again.
           limitedAgentId = await agentOfRelease(tx, input.agentReleaseId);
           if (limitedAgentId !== null) {
             callerLimit = await lockCallerLimit(tx, {
@@ -469,7 +471,6 @@ export function createPostgresSessionUnitOfWork(
               channelId: input.callerSubject?.surface.channel_id ?? null,
             });
           }
-          if (await useRefused()) return { outcome: "agent_use_refused" };
           if (
             input.preview &&
             (limitedAgentId === null ||
@@ -489,7 +490,13 @@ export function createPostgresSessionUnitOfWork(
         // As a fork that never was, to someone who no longer sees its source.
         if (
           forkSource !== undefined &&
-          (await lockSessionReach(tx, requester, forkSource)) !== "ok"
+          // A fork runs its source's agent, whose use is held above.
+          (await lockSessionReach(
+            tx,
+            requester,
+            forkSource,
+            usage?.allowed === true,
+          )) !== "ok"
         ) {
           return { outcome: "fork_not_copied", status: null };
         }
@@ -897,7 +904,12 @@ export function createPostgresSessionUnitOfWork(
             )));
         if (
           platform === undefined &&
-          (await lockSessionReach(tx, requester, session)) !== "ok"
+          (await lockSessionReach(
+            tx,
+            requester,
+            session,
+            usage?.allowed === true,
+          )) !== "ok"
         ) {
           return { outcome: "not_found" };
         }

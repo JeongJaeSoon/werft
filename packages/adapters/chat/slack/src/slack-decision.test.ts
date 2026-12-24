@@ -449,27 +449,33 @@ describe("the channel's stored binding (94S-177)", () => {
     });
   });
 
-  test("a mention or DM from a member outside the managing team starts nothing and is told so", async () => {
+  test("a mention or DM from a member outside the managing team starts work, and a routine of theirs is refused and told so", async () => {
     link("U0Z", OUTSIDER);
     const start = { kind: "surface_binding", releaseId: "rel-1" } as const;
     bind(null, {});
     for (const dm of [false, true]) {
-      const refused = await judge(
-        input(slackUser("U0Z"), {
-          resource: start,
-          channel: { id: dm ? "D0OUT" : CHANNEL, dm },
-        }),
-      );
-      expect(refused).toMatchObject({
-        actorUserId: null,
-        subject: { actor_user_id: userId(OUTSIDER) },
-        decision: { outcome: "deny", reason_code: "role" },
-        notice: { message: "noRequestRight" },
+      const channel = { id: dm ? "D0OUT" : CHANNEL, dm };
+      expect(
+        await judge(input(slackUser("U0Z"), { resource: start, channel })),
+      ).toMatchObject({
+        actorUserId: userId(OUTSIDER),
+        decision: { outcome: "allow" },
+        notice: null,
       });
     }
     expect(
+      await judge(
+        input(slackUser("U0Z"), { resource: { ...start, routine: true } }),
+      ),
+    ).toMatchObject({
+      actorUserId: null,
+      subject: { actor_user_id: userId(OUTSIDER) },
+      decision: { outcome: "deny", reason_code: "role" },
+      notice: { message: "noRequestRight" },
+    });
+    expect(
       recorded.map((entry) => entry.request.subject.surface?.channel_kind),
-    ).toEqual(["public_channel", "dm"]);
+    ).toEqual(["public_channel", "dm", "public_channel"]);
   });
 
   test("an admin, the agent's admin and its team start it; an unlinked Slack user is told to link", async () => {

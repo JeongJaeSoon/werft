@@ -85,6 +85,7 @@ export function createSessionStop(deps: {
       await requirePermitted(deps.authorization, actor, "session.control", {
         kind: "session",
         id: sessionId,
+        session_act: input.restart ? "control" : "interrupt",
       });
     } catch (error) {
       // NOT_FOUND is how the policy refuses someone the session is hidden

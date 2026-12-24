@@ -85,6 +85,7 @@ export function createPostgresSessionStops(
         const writer = await lockSessionWriter(tx, {
           principal: input.principal,
           action: "session.control",
+          act: input.restart ? "control" : "interrupt",
         });
         // The lock a dispatch and a finalize take too: no queued turn starts
         // and no running one ends while this reads and cancels.

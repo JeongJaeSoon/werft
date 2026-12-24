@@ -40,8 +40,14 @@ describe("decideReach", () => {
     [
       "public_channel × start",
       { place: "public_channel", act: "start" },
+      "oop",
+    ],
+    [
+      "public_channel × routine",
+      { place: "public_channel", act: "routine" },
       "orp",
     ],
+    ["private_channel × routine", { ...member, act: "routine" }, "orp"],
     [
       "public_channel × continue, another's session",
       {
@@ -49,7 +55,7 @@ describe("decideReach", () => {
         act: "continue",
         session: session("workspace"),
       },
-      "onp",
+      "oop",
     ],
     [
       "public_channel × view_session, another's session",
@@ -58,9 +64,60 @@ describe("decideReach", () => {
         act: "view_session",
         session: session("workspace"),
       },
+      "oon",
+    ],
+    [
+      "public_channel × view_session, narrowed to people",
+      {
+        place: "public_channel",
+        act: "view_session",
+        session: session("people"),
+      },
+      "nnn",
+    ],
+    [
+      "public_channel × view_session, only me",
+      {
+        place: "public_channel",
+        act: "view_session",
+        session: session("private"),
+      },
+      "nnn",
+    ],
+    [
+      "public_channel × interrupt, another's session",
+      {
+        place: "public_channel",
+        act: "interrupt",
+        session: session("workspace"),
+      },
+      "oon",
+    ],
+    [
+      "public_channel × control, another's session",
+      {
+        place: "public_channel",
+        act: "control",
+        session: session("workspace"),
+      },
+      "orn",
+    ],
+    [
+      "private_channel × interrupt",
+      { ...member, act: "interrupt", session: session("private_channel") },
+      "oon",
+    ],
+    [
+      "private_channel × control",
+      { ...member, act: "control", session: session("private_channel") },
+      "oon",
+    ],
+    [
+      "web × interrupt, another's session",
+      { place: "web", act: "interrupt", session: session("workspace") },
       "onn",
     ],
-    ["private_channel × start", { ...member, act: "start" }, "orp"],
+    ["private_channel × start", { ...member, act: "start" }, "oop"],
     [
       "private_channel × start, not a member",
       { ...stranger, act: "start" },
@@ -81,7 +138,7 @@ describe("decideReach", () => {
       { ...stranger, act: "view_session", session: session("private_channel") },
       "nnn",
     ],
-    ["dm × start from Slack", { place: "dm", act: "start" }, "orp"],
+    ["dm × start from Slack", { place: "dm", act: "start" }, "oop"],
     ["dm × start, off", { ...offDm, act: "start" }, "ddd"],
     ["dm × continue, the own web DM", { ...ownDm, act: "continue" }, "oon"],
     ["dm × continue, the own web DM off", { ...offDm, act: "continue" }, "ddn"],
@@ -96,7 +153,7 @@ describe("decideReach", () => {
       },
       "nnn",
     ],
-    ["web × start", { place: "web", act: "start" }, "orp"],
+    ["web × start", { place: "web", act: "start" }, "oop"],
     [
       "web × view_session, another's session",
       { place: "web", act: "view_session", session: session("workspace") },
@@ -121,7 +178,7 @@ describe("decideReach", () => {
       "oop",
     ],
     ["web × list_manage", { place: "web", act: "list_manage" }, "onn"],
-    ["web × list_callable", { place: "web", act: "list_callable" }, "onn"],
+    ["web × list_callable", { place: "web", act: "list_callable" }, "oon"],
   ])("%s", (_name, question, expected) => {
     expect(letters(question)).toBe(expected);
   });
@@ -133,8 +190,11 @@ describe("decideReach", () => {
       "list_manage",
       "list_callable",
       "start",
+      "routine",
       "continue",
       "view_session",
+      "interrupt",
+      "control",
     ] as const;
     for (const place of places) {
       for (const act of acts) {
