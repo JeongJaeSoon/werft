@@ -2,6 +2,8 @@ import {
   agentIdParamsSchema,
   listEgressAccessesQuerySchema,
   listEgressAccessSummariesResponseSchema,
+  listEgressRequestsQuerySchema,
+  listEgressRequestsResponseSchema,
   listSessionEgressAccessesResponseSchema,
   sessionIdParamsSchema,
 } from "@werft-ai/contracts";
@@ -28,6 +30,23 @@ export function registerEgressAccessRoutes(
       listSessionEgressAccessesResponseSchema,
       page,
     );
+  });
+
+  apiRoute(router, "listWorkspaceEgressRequests", async (context) => {
+    const query = requireQuery(context, listEgressRequestsQuerySchema);
+    const page = await mapped(() =>
+      service.listWorkspaceEgressRequests(context.get("caller"), query),
+    );
+    return jsonWithSchema(context, listEgressRequestsResponseSchema, page);
+  });
+
+  apiRoute(router, "listAgentEgressRequests", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const query = requireQuery(context, listEgressRequestsQuerySchema);
+    const page = await mapped(() =>
+      service.listAgentEgressRequests(context.get("caller"), params.id, query),
+    );
+    return jsonWithSchema(context, listEgressRequestsResponseSchema, page);
   });
 
   apiRoute(router, "listWorkspaceEgressAccesses", async (context) => {
