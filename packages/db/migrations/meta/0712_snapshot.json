@@ -1,6 +1,6 @@
 {
-  "id": "be8593fb-39ba-4e4d-82db-f1117de82eca",
-  "prevId": "96aa83a4-64b8-4ed7-971b-e9e50fc29d1b",
+  "id": "284f44cd-e965-4637-8f53-a69bd6e2f3db",
+  "prevId": "bfe34a19-3d2e-4941-bbe2-867a1c73da21",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23763,6 +23763,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "text_authors": {
+          "name": "text_authors",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -36551,6 +36557,107 @@
         "inbound_events_settled_check": {
           "name": "inbound_events_settled_check",
           "value": "(\"inbound_events\".\"state\" = 'received') = (\"inbound_events\".\"settled_at\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.slack_post_authors": {
+      "name": "slack_post_authors",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ts": {
+          "name": "ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "author_kind": {
+          "name": "author_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "author_id": {
+          "name": "author_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "slack_post_authors_checked_idx": {
+          "name": "slack_post_authors_checked_idx",
+          "columns": [
+            {
+              "expression": "checked_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "slack_post_authors_workspace_id_workspaces_id_fk": {
+          "name": "slack_post_authors_workspace_id_workspaces_id_fk",
+          "tableFrom": "slack_post_authors",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "slack_post_authors_pk": {
+          "name": "slack_post_authors_pk",
+          "columns": [
+            "workspace_id",
+            "team_id",
+            "channel_id",
+            "ts"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "slack_post_authors_author_check": {
+          "name": "slack_post_authors_author_check",
+          "value": "CASE \"slack_post_authors\".\"author_kind\" WHEN 'slack_user' THEN \"slack_post_authors\".\"author_id\" IS NOT NULL WHEN 'agent' THEN \"slack_post_authors\".\"author_id\" IS NOT NULL WHEN 'bot' THEN true WHEN 'unknown' THEN \"slack_post_authors\".\"author_id\" IS NULL ELSE false END"
         }
       },
       "isRLSEnabled": false
