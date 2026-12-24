@@ -1,5 +1,5 @@
 import type { ApiError } from "@werft-ai/client";
-import { REAUTH_REASONS } from "@werft-ai/contracts";
+import type { REAUTH_REASONS } from "@werft-ai/contracts";
 import { reasonKey } from "../components/refusal.ts";
 import { errorKey, type MessageKey } from "../i18n/i18n.tsx";
 
@@ -24,11 +24,13 @@ declare module "@tanstack/react-router" {
 /** The one refusal that signing in once more cannot change. */
 export const UNPROVEN: MessageKey = "workspace.transfer.unproven";
 
-const REASONS: Readonly<Record<string, MessageKey>> = {
-  [REAUTH_REASONS.loginTimeMissing]: UNPROVEN,
-  [REAUTH_REASONS.loginTimeStale]: UNPROVEN,
-  [REAUTH_REASONS.otherAccount]: "workspace.transfer.otherAccount",
-  [REAUTH_REASONS.passwordRequired]: "workspace.transfer.passwordNow",
+type ReauthReason = (typeof REAUTH_REASONS)[keyof typeof REAUTH_REASONS];
+
+const REASONS: Readonly<Record<ReauthReason | "not_eligible", MessageKey>> = {
+  login_time_missing: UNPROVEN,
+  login_time_stale: UNPROVEN,
+  other_account: "workspace.transfer.otherAccount",
+  password_required: "workspace.transfer.passwordNow",
   not_eligible: "workspace.transfer.notEligible",
 };
 
