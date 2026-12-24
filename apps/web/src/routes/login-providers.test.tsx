@@ -132,7 +132,7 @@ describe("로그인 공급자 목록", () => {
     ).toBe(LIST_PAGE);
   });
 
-  test("a long issuer keeps to one line cut with an ellipsis, the whole of it on hover", async () => {
+  test("a long issuer is one line cut with an ellipsis, the whole of it on hover, and wraps on a phone", async () => {
     const issuer =
       "https://login.example.test/realms/very-long-workspace-name/protocol/openid-connect";
     renderAt(LIST_PAGE, routes([provider({ issuer })]));
@@ -140,9 +140,9 @@ describe("로그인 공급자 목록", () => {
     const code = within(table).getByText(issuer);
     expect(code.tagName).toBe("CODE");
     expect(code.getAttribute("title")).toBe(issuer);
-    expect(code.className).not.toContain("wrap-anywhere");
     // The issuer is the line under the name, and only it is cut.
-    expect(code.className).toContain("truncate");
+    expect(code.classList).toContain("md:truncate");
+    expect(code.classList).toContain("max-md:wrap-anywhere");
     const lines = code.parentElement as HTMLElement;
     expect(lines.closest("td")).toBeTruthy();
     expect(lines.firstElementChild?.textContent).toBe("Acme SSO");
