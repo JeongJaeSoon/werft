@@ -55,6 +55,7 @@ import {
   EGRESS_AUTHORIZER_PATH,
   EGRESS_FEATURES_HEADER,
 } from "../apps/control-host/src/api/egress/egress-authorizer.ts";
+import { routeGitPush } from "../apps/control-host/src/api/egress/git-push.ts";
 import {
   releaseOnConnection,
   TEST_OWNER,
@@ -67,7 +68,6 @@ import {
   denyOf,
   installationHosts,
   installationRefusal,
-  PUSH_NOTICE,
   privateRefusal,
   startCredentialProxy,
 } from "../apps/egress-proxy/src/credential.ts";
@@ -110,6 +110,8 @@ let isolated: IsolatedWorkspace | undefined;
 let scratch: string | undefined;
 // The repositories the gateway asked the gate for, one entry per grant.
 let granted: Array<string | undefined> = [];
+/** What the API's own end of a push was asked. */
+let pushes: Array<{ sessionId: string; attemptId: string; what: string }> = [];
 /** What the Messages server answers; absent, one text reply. */
 let script: ReplyScript | undefined;
 
@@ -138,8 +140,30 @@ afterEach(async () => {
   isolated = undefined;
   scratch = undefined;
   granted = [];
+  pushes = [];
   script = undefined;
 });
+
+/**
+ * The API's end of a push, which checks and sends it (git-push.test.ts):
+ * here it takes no branch, and keeps what reached it and for whom.
+ */
+const PUSH_REFUSED = "the API's own end of the push";
+const packet = (line: string) =>
+  `${(line.length + 4).toString(16).padStart(4, "0")}${line}`;
+const pushEnd: Parameters<typeof routeGitPush>[0]["push"] = {
+  async advertise({ sessionId, attemptId }, repositoryId) {
+    pushes.push({ sessionId, attemptId, what: `${repositoryId} asked` });
+    return `${packet("# service=git-receive-pack\n")}0000${packet(
+      `${"0".repeat(40)} capabilities^{}\0report-status\n`,
+    )}0000`;
+  },
+  async receive({ sessionId, attemptId }, repositoryId, body) {
+    const ref = /refs\/heads\/[\w/]+/.exec(Buffer.from(body).toString())?.[0];
+    pushes.push({ sessionId, attemptId, what: `${repositoryId} ${ref}` });
+    return `${packet("unpack ok\n")}${packet(`ng ${ref} ${PUSH_REFUSED}\n`)}0000`;
+  },
+};
 
 type Topology = {
   claim: BootstrapClaimResponse;
@@ -229,8 +253,10 @@ async function topology(
   });
   const repositoryUrl = `http://${REPOSITORY_HOST}:${repository.port}/app.git`;
 
+  const gitPushGrantKey = crypto.getRandomValues(new Uint8Array(32));
   const gateway = createWorkerGateway({
     work: createPostgresWorkerUnitOfWork(db),
+    gitPushGrantKey,
     catalog: {
       connections: {
         [CLAUDE_CONNECTION]: {
@@ -305,13 +331,20 @@ async function topology(
   authorizer = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch: (request) =>
-      pods === "shipped"
-        ? shipped(request)
-        : pods === "granting" ||
-            new URL(request.url).pathname === EGRESS_AUTHORIZER_PATH
-          ? granting(request)
-          : shipped(request),
+    fetch: routeGitPush(
+      {
+        push: pushEnd,
+        grantKey: gitPushGrantKey,
+        logger: createLogger({ sinks: [] }),
+      },
+      (request) =>
+        pods === "shipped"
+          ? shipped(request)
+          : pods === "granting" ||
+              new URL(request.url).pathname === EGRESS_AUTHORIZER_PATH
+            ? granting(request)
+            : shipped(request),
+    ),
   });
   const upstreams = [
     { host: "127.0.0.1", port: Number(new URL(messages.url).port) },
@@ -982,14 +1015,15 @@ describe("credential routes end to end", () => {
       token: string,
       sandbox: { cwd: string; env: Record<string, string> },
     ) {
-      const { credentialUrl, gateway, credentialRelay } = topology;
+      const { claim, credentialUrl, gateway, credentialRelay } = topology;
       if (repository === undefined || messages === undefined) {
         throw new Error("no topology");
       }
       const bearer = { authorization: `Bearer ${token}` };
       const asked = granted.length;
 
-      // A push from the checkout ends at the notice, before any upstream.
+      // A push from the checkout ends at the API, for this attempt alone and
+      // with no credential of the repository's asked for.
       const commit = await git(
         [
           "-c",
@@ -1012,8 +1046,18 @@ describe("credential routes end to end", () => {
           sandbox.env,
         );
         expect(push.status).not.toBe(0);
-        expect(push.stderr).toContain(PUSH_NOTICE);
+        expect(push.stderr).toContain(PUSH_REFUSED);
       }
+      expect(pushes).toEqual(
+        ["asked", "refs/heads/agent/sandbox", "asked", "refs/heads/main"].map(
+          (what) => ({
+            sessionId: claim.session_id,
+            attemptId: claim.attempt_id,
+            what: `app ${what}`,
+          }),
+        ),
+      );
+      expect(granted).toHaveLength(asked);
 
       // The same relay goes through the gate for another catalog repository.
       const route = `${credentialRelay.originFor(token)}/repository/other/.git`;
@@ -1023,18 +1067,8 @@ describe("credential routes end to end", () => {
       expect(granted.slice(asked)).toContain("other");
 
       const refused: Array<[string, RequestInit, number]> = [
-        // receive-pack itself has no route; an LFS upload batch is refused by
-        // its body before the token is asked about.
-        [
-          "/repository/git-receive-pack",
-          { method: "POST", headers: bearer, body: "0000" },
-          404,
-        ],
-        [
-          "/repository/app/.git/git-receive-pack",
-          { method: "POST", headers: bearer, body: "0000" },
-          404,
-        ],
+        // An LFS upload batch is refused by its body before the token is
+        // asked about.
         [
           "/repository/app/.git/info/lfs/objects/batch",
           {

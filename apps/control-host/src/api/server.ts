@@ -92,9 +92,11 @@ import {
   readSettingsGeneration,
   recordEgressAccess,
   recordPackageHold,
+  recordSessionPush,
   reportComponentAddresses,
   reportedComponentAddresses,
   sessionPackagesSwitch,
+  sessionPushLendRefusal,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
@@ -148,11 +150,13 @@ import {
   createPushExecutor,
   createPushIntentRunner,
   createPushRequestService,
+  createPushSender,
   createRepositoryAttachmentService,
   createSessionAchievementService,
   createSessionAttributionService,
   createSessionOutcomeService,
   createSessionOutputService,
+  createSessionPush,
   createSessionService,
   createSessionShareService,
   createSessionTitler,
@@ -295,6 +299,7 @@ import {
 } from "./egress/egress-authorizer.ts";
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
+import { gitPushGrantKeyOf, routeGitPush } from "./egress/git-push.ts";
 import {
   createPackageHoldHandler,
   routePackageHolds,
@@ -1595,18 +1600,33 @@ const githubMcp = createGitHubMcpServer({
     attachments: repositoryAttachments,
   }),
 });
+const gitPusher = wireGitPusher({
+  maxGitMemoryBytes: checkpointGitMemoryBytes,
+  internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
+});
 const pushExecutor = createPushExecutor({
   store: pushStore,
   catalog,
   gate: github,
   bundles: checkpoints.pushSource,
-  pusher: wireGitPusher({
-    maxGitMemoryBytes: checkpointGitMemoryBytes,
-    internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
-  }),
+  pusher: gitPusher,
   attributions: commitAttributions,
   logger,
 }).start();
+const sessionGitPush = createSessionPush({
+  store: githubMcpStore,
+  lendRefusal: (attempt) => sessionPushLendRefusal(db, attempt),
+  pushRequests: pushRequestsFor,
+  record: (push) => recordSessionPush(db, push),
+  sender: createPushSender({
+    gate: github,
+    pusher: gitPusher,
+    attributions: commitAttributions,
+    logger,
+  }),
+  receiver: gitPusher,
+  logger,
+});
 // The control-host action-broker's intent runner. It makes push requests as
 // the stored actor and approves nothing.
 const pushIntentRunner = createPushIntentRunner({
@@ -1936,6 +1956,7 @@ const workers = createWorkerGateway({
   ...(githubMcpGrantKey === null
     ? {}
     : { githubMcp: { store: githubMcpStore, grantKey: githubMcpGrantKey } }),
+  gitPushGrantKey: gitPushGrantKeyOf(secretKey),
   ...(werftMcpGrantKey === null
     ? {}
     : {
@@ -2004,75 +2025,82 @@ const authorizerListener =
         port: egressAuthorizer.port,
         fetch: countingFront(ambiguousPaths, counters.authorizerRefusals)(
           "egress-authorizer",
-          routePackageHolds(
-            createPackageHoldHandler({
-              record: (report) => recordPackageHold(db, report),
+          routeGitPush(
+            {
+              push: sessionGitPush,
+              grantKey: gitPushGrantKeyOf(secretKey),
               logger,
-              token: egressAuthorizer.token,
-            }),
-            routeEgressReports(
-              {
-                db,
+            },
+            routePackageHolds(
+              createPackageHoldHandler({
+                record: (report) => recordPackageHold(db, report),
                 logger,
-                installationHosts: () => installationHosts(),
-                observePlace: sessionPlace,
-                github,
-                objectStoreUrl,
                 token: egressAuthorizer.token,
-              },
-              routeComponentAddresses(
-                createComponentAddressHandler({
-                  // Always a proxy's row: the bearer is the proxy's alone.
-                  record: (report) =>
-                    reportComponentAddresses(addressDb, {
-                      component: "egress-proxy",
-                      ...report,
-                    }),
+              }),
+              routeEgressReports(
+                {
+                  db,
                   logger,
+                  installationHosts: () => installationHosts(),
+                  observePlace: sessionPlace,
+                  github,
+                  objectStoreUrl,
                   token: egressAuthorizer.token,
-                }),
-                createEgressAuthorizer({
-                  gateway: workers,
-                  logger,
-                  storagePressure,
-                  // Asked before a proxy writes to a private upstream.
-                  privateDeny: () => installationHosts(),
-                  packagesRedirectHosts: () =>
-                    installationConfig.get("packages_redirect_hosts"),
-                  ...wireEgressLedgers(settingsConsole.connectionKeyRefused, {
-                    db,
+                },
+                routeComponentAddresses(
+                  createComponentAddressHandler({
+                    // Always a proxy's row: the bearer is the proxy's alone.
+                    record: (report) =>
+                      reportComponentAddresses(addressDb, {
+                        component: "egress-proxy",
+                        ...report,
+                      }),
                     logger,
-                    sessionBudget: installationConfig.sessionBudget,
-                    modelCallRecordsDropped:
-                      counters.modelCallRecordsDropped.add,
+                    token: egressAuthorizer.token,
                   }),
-                  ...(githubMcpGrantKey === null
-                    ? {}
-                    : {
-                        githubMcp: {
-                          handle: githubMcp,
-                          grantKey: githubMcpGrantKey,
-                        },
-                      }),
-                  ...(werftMcpGrantKey === null
-                    ? {}
-                    : {
-                        werftMcp: {
-                          handle: werftMcp,
-                          grantKey: werftMcpGrantKey,
-                        },
-                      }),
-                  ...(checkpointStorage === "disabled"
-                    ? {}
-                    : {
-                        objectStore:
-                          checkpointObjectRouteSigner(checkpointStorage),
-                        ...(objectStoreAt === undefined
-                          ? {}
-                          : { objectStoreAt }),
-                      }),
-                  token: egressAuthorizer.token,
-                }),
+                  createEgressAuthorizer({
+                    gateway: workers,
+                    logger,
+                    storagePressure,
+                    // Asked before a proxy writes to a private upstream.
+                    privateDeny: () => installationHosts(),
+                    packagesRedirectHosts: () =>
+                      installationConfig.get("packages_redirect_hosts"),
+                    ...wireEgressLedgers(settingsConsole.connectionKeyRefused, {
+                      db,
+                      logger,
+                      sessionBudget: installationConfig.sessionBudget,
+                      modelCallRecordsDropped:
+                        counters.modelCallRecordsDropped.add,
+                    }),
+                    ...(githubMcpGrantKey === null
+                      ? {}
+                      : {
+                          githubMcp: {
+                            handle: githubMcp,
+                            grantKey: githubMcpGrantKey,
+                          },
+                        }),
+                    ...(werftMcpGrantKey === null
+                      ? {}
+                      : {
+                          werftMcp: {
+                            handle: werftMcp,
+                            grantKey: werftMcpGrantKey,
+                          },
+                        }),
+                    ...(checkpointStorage === "disabled"
+                      ? {}
+                      : {
+                          objectStore:
+                            checkpointObjectRouteSigner(checkpointStorage),
+                          ...(objectStoreAt === undefined
+                            ? {}
+                            : { objectStoreAt }),
+                        }),
+                    token: egressAuthorizer.token,
+                  }),
+                ),
               ),
             ),
           ),

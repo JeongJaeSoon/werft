@@ -1,3 +1,4 @@
+import { MAX_REQUEST_BODY_BYTES } from "./credential-constants.ts";
 import { ENGINE_QUERY, PROVIDER_PATHS } from "./granted-request.ts";
 import { packagePathOf } from "./package-age.ts";
 import { AGED_REGISTRIES } from "./package-age-registries.ts";
@@ -8,6 +9,8 @@ export type CredentialRoute = {
   server?: string;
   /** repository only: the catalog id the path named, for another repository. */
   repository?: string;
+  /** repository only: a push, which the API takes and checks itself. */
+  push?: true;
   /**
    * repository only: a Git LFS download batch, or one object the proxy
    * fetches from the location a batch answer names.
@@ -34,12 +37,15 @@ const OBJECT_STORE_PREFIX = "/object-store";
 // The streamable HTTP transport's three methods, on the server's one URL.
 const MCP_METHODS = new Set(["POST", "GET", "DELETE"]);
 export const MCP_PATH = /^\/mcp\/([a-z0-9](?:[a-z0-9-]|_(?!_)){0,31})$/;
-// `/repository/<id>/...`: a repository the session may fetch, named by its
-// catalog id. The id is the authorizer's to judge; this only keeps it one
-// segment. `/.git` is how a `https://github.com/<o>/<r>.git` URL comes out of
-// the worker's `insteadOf`.
+/** Where a push grant sends it: a path on the authorizer's own listener. */
+export const GIT_PUSH_PATH = /^\/git-push\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+// `/repository/...`, the session's own repository, or `/repository/<id>/...`,
+// another named by its catalog id. The id is the authorizer's to judge; this
+// only keeps it one segment. `/.git` is how a
+// `https://github.com/<o>/<r>.git` URL comes out of the worker's `insteadOf`.
 const REPOSITORY_PATH =
-  /^\/repository\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})(?:\/\.git)?(\/info\/refs|\/git-upload-pack)$/;
+  /^\/repository(?:\/([A-Za-z0-9][A-Za-z0-9._-]{0,127})(?:\/\.git)?)?\/(info\/refs|git-upload-pack|git-receive-pack)$/;
+const GIT_SERVICE_QUERY = /^\?service=(git-upload-pack|git-receive-pack)$/;
 // The worker's routes all end in `/.git`, which Git LFS keeps as is when it
 // puts its endpoint at the remote URL plus `/info/lfs`. The object path is the
 // proxy's own: the batch answer's hrefs are rewritten to it.
@@ -140,33 +146,25 @@ export function routeOf(
     }
     return null;
   }
-  // Only upload-pack, the read half: receive-pack (a push) has no route, and
-  // its advertisement gets the push notice before this is asked.
-  if (
-    method === "GET" &&
-    pathname === "/repository/info/refs" &&
-    search === "?service=git-upload-pack"
-  ) {
-    return { purpose: "repository", path: "/info/refs", search };
+  const [, repository, operation] = REPOSITORY_PATH.exec(pathname) ?? [];
+  if (operation !== undefined) {
+    const asked = operation === "info/refs";
+    const service = asked ? GIT_SERVICE_QUERY.exec(search)?.[1] : operation;
+    return service !== undefined &&
+      method === (asked ? "GET" : "POST") &&
+      (asked || search === "")
+      ? {
+          purpose: "repository",
+          ...(repository === undefined ? {} : { repository }),
+          ...(service === "git-receive-pack" ? { push: true } : {}),
+          path: `/${operation}`,
+          search,
+        }
+      : null;
   }
-  if (
-    method === "POST" &&
-    pathname === "/repository/git-upload-pack" &&
-    search === ""
-  ) {
-    return { purpose: "repository", path: "/git-upload-pack", search };
-  }
-  const [, repository, path] = REPOSITORY_PATH.exec(pathname) ?? [];
-  if (repository !== undefined && path !== undefined) {
-    const upload =
-      path === "/info/refs"
-        ? method === "GET" && search === "?service=git-upload-pack"
-        : method === "POST" && search === "";
-    return upload ? { purpose: "repository", repository, path, search } : null;
-  }
-  const [, lfsRepository, operation] = LFS_PATH.exec(pathname) ?? [];
-  if (lfsRepository !== undefined && operation !== undefined) {
-    if (operation === "batch") {
+  const [, lfsRepository, lfsOperation] = LFS_PATH.exec(pathname) ?? [];
+  if (lfsRepository !== undefined && lfsOperation !== undefined) {
+    if (lfsOperation === "batch") {
       return method === "POST" && search === ""
         ? {
             purpose: "repository",
@@ -182,7 +180,7 @@ export function routeOf(
       ? {
           purpose: "repository",
           repository: lfsRepository,
-          lfs: { oid: operation, size: Number(size) },
+          lfs: { oid: lfsOperation, size: Number(size) },
           path: "/info/lfs/objects/batch",
           search: "",
         }
@@ -191,46 +189,22 @@ export function routeOf(
   return null;
 }
 
-export const PUSH_NOTICE =
-  "git push does not reach GitHub here. Push and open pull requests with the platform's GitHub tools (mcp__github__request_push, mcp__github__open_pull_request). If this agent has no GitHub tools, an administrator turns GitHub on in the agent's GitHub tab.";
+const PUSH_TOO_LARGE = `unpack more than ${MAX_REQUEST_BODY_BYTES / 1024 / 1024} MiB of new objects, too large for git push here; push it with the platform's tool mcp__github__request_push\n`;
 
 /**
- * A push's first request, the receive-pack advertisement, on any repository
- * route. Push still has no route; this one request gets {@link pushNotice}.
+ * The end of a push past the largest body, in the shape git prints: it reads
+ * the reason in a report it asked for, never the text of a 413.
  */
-export function isPushAdvertisement(
-  method: string,
-  pathname: string,
-  search: string,
-): boolean {
-  if (method !== "GET" || search !== "?service=git-receive-pack") return false;
-  return (
-    pathname === "/repository/info/refs" ||
-    REPOSITORY_PATH.exec(pathname)?.[2] === "/info/refs"
-  );
-}
-
-/**
- * One `ERR` pkt-line in place of the advertisement, which git prints as
- * `fatal: remote error: <notice>`. The same for every caller, so it asks
- * the authorizer nothing and tells nothing about the token or the session.
- */
-export function pushNotice(): Response {
-  const line = new TextEncoder().encode(`ERR ${PUSH_NOTICE}\n`);
-  const length = (line.length + 4).toString(16).padStart(4, "0");
-  return new Response(new Blob([length, line]), {
-    status: 200,
-    headers: {
-      "content-type": "application/x-git-receive-pack-advertisement",
-      "cache-control": "no-cache",
-    },
+export function pushTooLarge(): Response {
+  const length = (PUSH_TOO_LARGE.length + 4).toString(16).padStart(4, "0");
+  return new Response(`${length}${PUSH_TOO_LARGE}0000`, {
+    headers: { "content-type": "application/x-git-receive-pack-result" },
   });
 }
 
 /**
  * A worker's LFS batch as it goes upstream: a download, of objects named by
- * a SHA-256 and a size, and nothing else it sent. An upload has no route, as
- * receive-pack has none.
+ * a SHA-256 and a size, and nothing else it sent. An upload has no route.
  */
 export function lfsDownloadBatch(body: Uint8Array): Uint8Array | null {
   let parsed: unknown;

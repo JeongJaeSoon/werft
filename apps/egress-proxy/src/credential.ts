@@ -86,7 +86,6 @@ import { createRedirects } from "./credential-redirects.ts";
 import { createCredentialReplies } from "./credential-replies.ts";
 import {
   type CredentialRoute,
-  isPushAdvertisement,
   LFS_MEDIA_TYPE,
   lfsBatchBody,
   lfsBatchForWorker,
@@ -94,7 +93,6 @@ import {
   lfsDownloadHref,
   type McpCall,
   mcpCallOf,
-  pushNotice,
   REDIRECT_STATUSES,
   routeOf,
 } from "./credential-route.ts";
@@ -282,13 +280,11 @@ export {
 } from "./credential-headers.ts";
 export {
   type CredentialRoute,
-  isPushAdvertisement,
   lfsBatchForWorker,
   lfsDownloadBatch,
   lfsDownloadHref,
   type McpCall,
   mcpCallOf,
-  PUSH_NOTICE,
   routeOf,
 } from "./credential-route.ts";
 export { hostKey };
@@ -781,10 +777,12 @@ export function startCredentialProxy(
     // The upstream is the catalog's, not the worker's, and it is still held
     // to the same allowlist and address rules as anything a worker asks for
     // (a registered MCP server, to the address rules for its own host:port).
-    // The one exception is the API's own built-in MCP server, named by a
-    // path on the authorizer's listener: this process's control line, which
-    // no allowlist names on purpose. A catalog URL to that origin is not it.
-    const retryable = route.purpose === "mcp" && grant.builtin;
+    // The one exception is what the API serves itself (a built-in MCP server,
+    // a push), named by a path on the authorizer's listener: this process's
+    // control line, which no allowlist names on purpose. A catalog URL to
+    // that origin is not it.
+    const retryable =
+      grant.builtin && (route.purpose === "mcp" || route.push === true);
     const deadline = Date.now() + BUILTIN_RETRY_BUDGET_MS;
     const dialUpstream = () =>
       dialable(
@@ -991,7 +989,7 @@ export function startCredentialProxy(
       });
       if (wroteNothing(error)) since?.sending?.(false);
       await (wroteNothing(error) ? ledger?.release() : ledger?.cut());
-      const refused = bodyRefused(error, route.purpose);
+      const refused = bodyRefused(error, route);
       if (refused !== null) return refused;
       if (error instanceof RefusedAtConnection) {
         return refusedPrivate(error.verdict, fields, route.purpose);
@@ -1344,9 +1342,6 @@ export function startCredentialProxy(
       if (request.method === "GET" && url.pathname === "/healthz") {
         return reply(200, "ok");
       }
-      if (isPushAdvertisement(request.method, url.pathname, url.search)) {
-        return pushNotice();
-      }
       if (url.pathname === OWN_ADDRESSES_PATH) return ownAddresses(request);
       const route = routeOf(request.method, url.pathname, url.search);
       if (route === null) return reply(404, "no such credential route");
@@ -1381,9 +1376,12 @@ export function startCredentialProxy(
             }
           : route.purpose === "packages"
             ? { registry: route.registry, path: `${route.path}${route.search}` }
-            : route.repository === undefined
-              ? {}
-              : { repository_id: route.repository };
+            : {
+                ...(route.repository === undefined
+                  ? {}
+                  : { repository_id: route.repository }),
+                ...(route.push === undefined ? {} : { push: true }),
+              };
       // Decided before anything is awaited: Bun takes the body off the
       // socket meanwhile, and only a request answered now is never held.
       const reservation = bodyReservation(request.headers, route.purpose);
@@ -1485,7 +1483,13 @@ export function startCredentialProxy(
       let whole =
         route.purpose === "object_store"
           ? null
-          : readWhole(request.body, arriving, reservation.bytes, holdMs);
+          : readWhole(
+              request.body,
+              arriving,
+              reservation.bytes,
+              holdMs,
+              route.push,
+            );
       whole?.catch((error) => {
         if (error instanceof BodyStalledError) stalled(error);
       });
@@ -1878,7 +1882,7 @@ export function startCredentialProxy(
         });
       } catch (error) {
         release();
-        const refused = bodyRefused(error, route.purpose);
+        const refused = bodyRefused(error, route);
         if (refused !== null) return refused;
         if (bodyStall.signal.aborted) {
           return stalledReply(route.purpose, {
