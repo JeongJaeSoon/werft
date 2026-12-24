@@ -60,6 +60,7 @@ import {
 } from "../shared/index.ts";
 import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
 import { permissionGrantSchema, refusedCallSchema } from "./answered-calls.ts";
+import { approvalConfigFields } from "./approval-config.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 import {
@@ -432,10 +433,7 @@ export const runtimeConfigSchema = z
     // (`workspace.settings.web_fetch_preflight`). Only sent to a worker that
     // announced `web_fetch_preflight`, and not part of any fingerprint.
     skip_web_fetch_preflight: z.literal(true).optional(),
-    // A person is asked about a call auto mode refuses; `classifier_park`
-    // parks that wait. For a worker that announced each, in no fingerprint.
-    classifier_approval: z.literal(true).optional(),
-    classifier_park: z.literal(true).optional(),
+    ...approvalConfigFields,
     permission_mode: permissionModeSchema,
     provider: runtimeProviderSchema,
     project_settings: projectSettingsSchema.optional(),

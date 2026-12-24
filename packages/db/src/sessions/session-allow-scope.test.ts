@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  PendingRememberRule,
-  RegisterPendingRequest,
+import {
+  appendEventsRequestSchema,
+  type PendingRememberRule,
+  type RegisterPendingRequest,
+  type ToolDecisionReport,
 } from "@werft-ai/contracts";
 import type {
   Caller,
@@ -11,11 +13,12 @@ import type {
   WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresWorkerPendingStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agentUsage } from "../schema.ts";
+import { agentUsage, pendingRequests, toolCallAudits } from "../schema.ts";
 import {
   answerAs,
   askingWorld,
@@ -58,6 +61,12 @@ const PROVIDER: CatalogProvider = {
   },
 };
 
+const catalog = testSessionCatalog({
+  provider: PROVIDER,
+  models: [ASKING_MODEL],
+  repositories: {},
+});
+
 let client: PGlite;
 let db: Database;
 let gateway: WorkerGateway;
@@ -85,11 +94,6 @@ beforeEach(async () => {
     .insert(agentUsage)
     .values(await releaseAgent(db, releaseId))
     .onConflictDoNothing();
-  const catalog = testSessionCatalog({
-    provider: PROVIDER,
-    models: [ASKING_MODEL],
-    repositories: {},
-  });
   gateway = testWorkerGateway(db, catalog, {
     pending: createPostgresWorkerPendingStore(db),
     authorization: databasePolicy(db),
@@ -148,6 +152,30 @@ async function nextWorker(run: Run, revision: number): Promise<Run> {
   await finalizeTurn(gateway, run.worker, run.turnId, revision);
   await leave(run);
   await sendInput(db, member, run.sessionId, "go on");
+  return claimRun(run.sessionId);
+}
+
+/** Parks the turn on what it asked; the worker that goes on once `answered`. */
+async function carriedOn(run: Run, answered: () => Promise<void>) {
+  await gateway.finalize(run.worker.principal, {
+    ...run.worker.scope,
+    turn_id: run.turnId,
+    finalize_key: `${run.worker.scope.attempt_id}:${run.turnId}`,
+    final_source_sequence: 0,
+    terminal: {
+      status: "interrupted",
+      reason: "input_wait_parked",
+      result: null,
+      usage: null,
+    },
+    checkpoint: {
+      revision: 0,
+      manifest_ref: `manifests/${run.sessionId}/0`,
+      manifest_sha256: "c".repeat(64),
+    },
+  });
+  await leave(run);
+  await answered();
   return claimRun(run.sessionId);
 }
 
@@ -303,28 +331,12 @@ describe("an allow given after the turn parked", () => {
     const run = await started();
     const calls = answers.map(call);
     for (const asked of calls) await ask(run, asked);
-    await gateway.finalize(run.worker.principal, {
-      ...run.worker.scope,
-      turn_id: run.turnId,
-      finalize_key: `${run.worker.scope.attempt_id}:${run.turnId}`,
-      final_source_sequence: 0,
-      terminal: {
-        status: "interrupted",
-        reason: "input_wait_parked",
-        result: null,
-        usage: null,
-      },
-      checkpoint: {
-        revision: 0,
-        manifest_ref: `manifests/${run.sessionId}/0`,
-        manifest_sha256: "c".repeat(64),
-      },
+    const next = await carriedOn(run, async () => {
+      for (const [index, asked] of calls.entries()) {
+        await answer(run, asked, answers[index] ?? "deny");
+      }
     });
-    await leave(run);
-    for (const [index, asked] of calls.entries()) {
-      await answer(run, asked, answers[index] ?? "deny");
-    }
-    return { run: await claimRun(run.sessionId), calls };
+    return { run: next, calls };
   }
   const spent = (run: Run, asked: Call) =>
     gateway.pendingControl(run.worker.principal, {
@@ -376,6 +388,217 @@ describe("an allow given after the turn parked", () => {
       expect(await runs()).toBe(false);
     },
   );
+});
+
+// From the report as a worker sends it to the row that is kept.
+describe("the audit row of a call it covered", () => {
+  const RULES: PendingRememberRule[] = [
+    { tool_name: "Bash", rule_content: "git status:*" },
+    { tool_name: "Read", rule_content: "//srv/**" },
+  ];
+  const UNVERIFIED = {
+    decision: "unknown",
+    basis: "approval_unverified",
+    pendingRequestId: null,
+    answeredBy: null,
+  };
+  const reportOf = (
+    allow: Call,
+    made: Call,
+    rules: PendingRememberRule[] | null = RULES,
+    tool = "Bash",
+  ): ToolDecisionReport => ({
+    call_key: `t:toolu_${made.id}`,
+    tool_name: tool,
+    tool_use_id: `toolu_${made.id}`,
+    decision: "allow",
+    basis: "approval",
+    pending_request_id: allow.id,
+    approval_input_hash: made.hash,
+    ...(rules === null ? {} : { approval_rules: rules }),
+  });
+  /** The rows of `reports`, in their order, and how many the api warns of. */
+  async function audited(
+    run: Run,
+    reports: ToolDecisionReport[],
+    sequence = 1,
+  ) {
+    let unverified = 0;
+    const told = testWorkerGateway(db, catalog, {
+      onToolAudit: (finding) => {
+        expect(finding).toMatchObject({ dropped: 0, conflicts: 0 });
+        unverified += finding.unverified;
+      },
+    });
+    await told.appendEvents(
+      run.worker.principal,
+      appendEventsRequestSchema.parse({
+        ...run.worker.scope,
+        turn_id: run.turnId,
+        batch_key: `${run.worker.scope.attempt_id}:${sequence}-${sequence}`,
+        events: [
+          {
+            event: "status",
+            data: { phase: "running" },
+            occurred_at: "2026-01-01T00:00:00.000Z",
+            source_sequence: sequence,
+          },
+        ],
+        tool_decisions: reports,
+      }),
+    );
+    const rows = await db
+      .select()
+      .from(toolCallAudits)
+      .where(
+        and(
+          eq(toolCallAudits.sessionId, run.sessionId),
+          eq(toolCallAudits.phase, "decided"),
+        ),
+      );
+    return {
+      rows: reports.map((report) =>
+        rows.find((row) => row.callKey === report.call_key),
+      ),
+      unverified,
+    };
+  }
+  async function kept(run: Run, given: "once" | "session" = "session") {
+    const allow = call();
+    await ask(run, allow, RULES, "Bash");
+    await answer(run, allow, given);
+    return allow;
+  }
+  const approvedBy = async (allow: Call) => {
+    const [request] = await db
+      .select()
+      .from(pendingRequests)
+      .where(eq(pendingRequests.requestId, allow.id));
+    expect(request?.answeredBy).toMatchObject({
+      actor_user_id: member.actor?.userId,
+    });
+    return {
+      decision: "allow",
+      basis: "approval",
+      pendingRequestId: allow.id,
+      answeredBy: request?.answeredBy,
+      answerSurface: request?.answerSurface,
+      answerDecisionId: request?.answerDecisionId,
+    };
+  };
+
+  /** The call the allow was given on, then `later` calls it covered. */
+  const firstAndLater = async (allow: Call, later: number) => {
+    const expected = await approvedBy(allow);
+    return [
+      expect.objectContaining(expected),
+      ...Array.from({ length: later }, () =>
+        expect.objectContaining({ ...expected, basis: "session_approval" }),
+      ),
+    ];
+  };
+
+  test("names the allow, who gave it and the first request, whatever the arguments", async () => {
+    const run = await started();
+    const allow = await kept(run);
+    const reports = [
+      reportOf(allow, allow, null),
+      reportOf(allow, sameAs(allow)),
+      reportOf(allow, call(), RULES.slice(0, 1)),
+      reportOf(allow, call(), RULES.slice(1), "Read"),
+    ];
+    const first = await audited(run, reports);
+    expect(first.rows).toEqual(await firstAndLater(allow, 3));
+    expect(first.unverified).toBe(0);
+    // The same reports sent again are the same rows, not a conflict.
+    expect(await audited(run, reports, 2)).toEqual(first);
+  });
+
+  test("does so on the worker a parked allow was carried to, and on no other", async () => {
+    const run = await started();
+    const allow = call();
+    await ask(run, allow, RULES, "Bash");
+    const second = await carriedOn(run, async () => {
+      await answer(run, allow, "session");
+    });
+    await gateway.pendingControl(second.worker.principal, {
+      ...second.worker.scope,
+      turn_id: second.turnId,
+      answers_after: 0,
+      delivered: [{ request_id: allow.id, outcome: "grant_consumed" }],
+    });
+    const { rows, unverified } = await audited(second, [
+      reportOf(allow, allow, null),
+      reportOf(allow, sameAs(allow)),
+      reportOf(allow, call()),
+    ]);
+    expect(rows).toEqual(await firstAndLater(allow, 2));
+    expect(unverified).toBe(0);
+  });
+
+  test("an allow given once backs one call, whatever rules a later report names", async () => {
+    const run = await started();
+    const allow = await kept(run, "once");
+    const { rows, unverified } = await audited(run, [
+      reportOf(allow, allow, null),
+      reportOf(allow, sameAs(allow)),
+      reportOf(allow, call()),
+    ]);
+    expect(rows).toEqual([
+      expect.objectContaining(await approvedBy(allow)),
+      expect.objectContaining(UNVERIFIED),
+      expect.objectContaining(UNVERIFIED),
+    ]);
+    expect(unverified).toBe(2);
+  });
+
+  test.each<[string, PendingRememberRule[] | null, string]>([
+    ["a tool it does not cover", RULES, "Write"],
+    [
+      "another rule",
+      [{ tool_name: "Bash", rule_content: "git push:*" }],
+      "Bash",
+    ],
+    ["one rule more", [...RULES, { tool_name: "Bash" }], "Bash"],
+    ["the tool without the rule's limit", [{ tool_name: "Bash" }], "Bash"],
+    ["no rule", null, "Bash"],
+  ])("a report of %s stays unverified", async (_, rules, tool) => {
+    const run = await started();
+    const allow = await kept(run);
+    const { rows, unverified } = await audited(run, [
+      reportOf(allow, call(), rules, tool),
+    ]);
+    expect(rows).toEqual([expect.objectContaining(UNVERIFIED)]);
+    expect(unverified).toBe(1);
+  });
+
+  test("a report on a refused request, or on one refused since, stays unverified", async () => {
+    const run = await started();
+    const refused = call();
+    await ask(run, refused, RULES, "Bash");
+    await answer(run, refused, "deny");
+    const allow = await kept(run);
+    const later = call();
+    await ask(run, later, RULES, "Bash");
+    await answer(run, later, "deny");
+    const { rows, unverified } = await audited(run, [
+      reportOf(refused, call()),
+      reportOf(allow, call()),
+    ]);
+    expect(rows).toEqual(rows.map(() => expect.objectContaining(UNVERIFIED)));
+    expect(unverified).toBe(2);
+  });
+
+  test("a report on another run's request stays unverified", async () => {
+    const first = await started();
+    const allow = await kept(first);
+    const second = await nextWorker(first, 0);
+    const { rows, unverified } = await audited(second, [
+      reportOf(allow, call()),
+    ]);
+    expect(rows).toEqual([expect.objectContaining(UNVERIFIED)]);
+    expect(unverified).toBe(1);
+  });
 });
 
 describe("a call denied after it", () => {

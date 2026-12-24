@@ -491,7 +491,7 @@ export class WorkerHost {
     const toolAudit = new ToolAuditCollector({
       scrubber: () => this.scrubber,
       turnId: () => this.scope.turn_id,
-      requestIdOf: (localId) => this.pending?.requestIdOf(localId),
+      requestOf: (localId) => this.pending?.requestOf(localId),
       enqueue: (report, turnId) => publisher.audit(report, turnId),
     });
     this.heartbeat = new Heartbeat({

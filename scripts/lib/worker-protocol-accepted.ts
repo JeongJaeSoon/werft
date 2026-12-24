@@ -26,6 +26,11 @@ export const ACCEPTED: readonly {
   why: string;
   proof: string;
 }[] = [
+  ...["runtime_config", "restore_runtime_configs[]"].map((config) => ({
+    problem: `/bootstrap-claim response $.${config}.session_allow_rules: the receiver refuses this key (additionalProperties: false)`,
+    why: "set on the running config alone, for a worker that announces session_allow_rules",
+    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
+  })),
   {
     problem: `${TURN}: ${NO_BRANCH}`,
     why: "the lines under it",

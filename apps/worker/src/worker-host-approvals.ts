@@ -88,6 +88,8 @@ export class TurnApprovals {
    * turn that carries it on.
    */
   private parksRefused = false;
+  /** The server takes the rules a session allow covered a call by. */
+  private reportsRules = false;
   // Grants taken for a call whose /allow-check has not answered: the turn's
   // end reports them unused if the answer never comes back to spend them.
   private grantsInCheck = new Set<PermissionGrant>();
@@ -109,6 +111,7 @@ export class TurnApprovals {
   }: Pick<BootstrapClaimResponse, "grants" | "runtime_config">): void {
     this.grants = [...(grants ?? [])];
     this.parksRefused = config.classifier_park === true;
+    this.reportsRules = config.session_allow_rules === true;
     // Only a server that sent `classifier_approval` parses the digest a
     // registration carries and hands it back on grants.
     this.policyDigest =
@@ -227,7 +230,15 @@ export class TurnApprovals {
           }
           return;
         }
-        now.bind(request.localId, held.requestId);
+        now.bind(
+          request.localId,
+          held.requestId,
+          held.allow === "session" &&
+            this.reportsRules &&
+            request.kind === "permission"
+            ? request.rememberOffer
+            : undefined,
+        );
         this.deps.turn?.spans.granted(request.localId);
         this.deps.turn?.phases.waitEnded(request.localId);
         if (grant === undefined) {
