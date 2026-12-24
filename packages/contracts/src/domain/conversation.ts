@@ -206,6 +206,8 @@ export type ConversationTurnEndReason =
  * routine they asked for as a draft, which runs only once someone starts it.
  * `introduce` is the agent's own turn's in a channel a person invited it to,
  * once: its words to the channel and the tasks it could take on there.
+ * `report_channel` is a look-around run's turn's that read one channel: what
+ * may be worth doing there, for the run alone.
  */
 export const CONVERSATION_TURN_DECISION_VALUES = [
   "reply",
@@ -215,6 +217,7 @@ export const CONVERSATION_TURN_DECISION_VALUES = [
   "propose_task",
   "propose_routine",
   "introduce",
+  "report_channel",
 ] as const;
 export type ConversationTurnDecision =
   (typeof CONVERSATION_TURN_DECISION_VALUES)[number];
@@ -280,6 +283,12 @@ export const SLACK_SCOPE_SEGMENT_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const slackScopeSegmentSchema = z
   .string()
   .regex(SLACK_SCOPE_SEGMENT_PATTERN);
+// Slack's channel ids (`C…`, `G…`); names are resolved by the console.
+export const slackChannelIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[A-Z0-9]+$/);
 /** A Slack message ts: seconds, a dot, the fraction. */
 export const SLACK_TS_PATTERN = /^[0-9]{1,20}\.[0-9]{1,20}$/;
 export const slackTsSchema = z.string().regex(SLACK_TS_PATTERN);

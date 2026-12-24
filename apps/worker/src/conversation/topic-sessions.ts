@@ -45,6 +45,8 @@ export type TopicSession = {
   events: AsyncIterator<RuntimeEvent>;
   /** Its last request and the answer to it, in bytes as a request body carries them: what the next request grows from. */
   bytes: number;
+  /** What its engine was sent and read, of all its turns. */
+  said: string[];
   lastUsedAt: number;
 };
 
@@ -181,6 +183,7 @@ export class TopicSessions {
       engines,
       events: run.events()[Symbol.asyncIterator](),
       bytes: 0,
+      said: [],
       lastUsedAt: this.now(),
     };
     this.live.set(topicId, session);

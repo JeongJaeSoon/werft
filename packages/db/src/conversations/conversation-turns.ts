@@ -18,9 +18,10 @@ import {
 import { type SQL, sql } from "drizzle-orm";
 import { madeBy } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
-import { conversationTurns } from "../schema.ts";
+import { conversationTopics, conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { lockedDeletedSource, lockedReadChanges } from "./deleted-sources.ts";
+import { lockedDeletedSource } from "./deleted-sources.ts";
+import { lockSlackChannelMarks } from "./source-mark-lock.ts";
 
 // A conversation turn has no state past these.
 const ENDED_CONVERSATION_TURN = [
@@ -70,6 +71,42 @@ export async function insertWebInputTurn(
       COALESCE(${input.receivedAt ?? null}::timestamptz, now())
     )`);
   return id;
+}
+
+/**
+ * Writes a running turn no one asked for, the agent's own and charged as root
+ * none, under a channel topic of its own: no other turn goes on from what this
+ * one read. Its topic's id.
+ */
+export async function insertOwnTurn(
+  tx: Database,
+  input: {
+    workspaceId: string;
+    agentId: string;
+    conversationId: ConversationId;
+    turnId: ConversationTurnId;
+    releaseId: string | null;
+    installationId: string;
+  },
+): Promise<ConversationTopicId> {
+  const { workspaceId, agentId, conversationId } = input;
+  const place = { workspaceId, agentId, conversationId };
+  const topicId = randomUUID() as ConversationTopicId;
+  await tx
+    .insert(conversationTopics)
+    .values({ id: topicId, ...place, conversationKind: "channel" });
+  await tx.insert(conversationTurns).values({
+    id: input.turnId,
+    ...place,
+    topicId,
+    origin: "m2",
+    state: "running",
+    requesterKind: "agent",
+    requesterId: agentId,
+    releaseId: input.releaseId,
+    slackInstallationId: input.installationId,
+  });
+  return topicId;
 }
 
 /**
@@ -308,11 +345,12 @@ export function beginConversationTurn(
 /**
  * The check of a conversation turn's decision against deletes: the mark lock of
  * every message the turn read, held to the end of the caller's transaction, and
- * whether one was deleted. A turn whose sources overflowed is held to every
- * delete in its channel since it began; one with no channel to hold that to is
- * void. Takes no row lock: a caller locks the turn after, as a delete takes
- * marks before the rows holding them. `sources` is the set as checked, for a
- * caller to see it unchanged.
+ * whether one was deleted. A turn whose sources overflowed is held as well to
+ * every delete since it began in the channels those past the cut can be of: its
+ * own, each one its conversation's turns read the posts of, and the DM its web
+ * inputs were mirrored in. Takes no row lock: a caller locks the turn after, as
+ * a delete takes marks before the rows holding them. `sources` is the set as
+ * checked, for a caller to see it unchanged.
  */
 export async function lockedTurnReadDeleted(
   tx: Database,
@@ -322,41 +360,67 @@ export async function lockedTurnReadDeleted(
     workspace_id: string;
     sources: unknown;
     created_at: string;
-    team_id: string | null;
-    channel_id: string | null;
   }>(
     await tx.execute(sql`
-      SELECT ct.workspace_id, ct.sources, ct.created_at::text AS created_at,
-        COALESCE(tp.slack_team_id, c.team_id) AS team_id,
-        COALESCE(tp.slack_channel_id, c.channel_id) AS channel_id
-      FROM conversation_turns ct
-      JOIN conversations c ON c.id = ct.conversation_id
-      LEFT JOIN conversation_topics tp ON tp.id = ct.topic_id
-      WHERE ct.id = ${turnId}::uuid AND ct.origin = 'm2'`),
+      SELECT workspace_id, sources, created_at::text AS created_at
+      FROM conversation_turns
+      WHERE id = ${turnId}::uuid AND origin = 'm2'`),
   );
   if (turn === undefined) return null;
-  const set = sourceSetOf(turn.sources);
-  if (turn.team_id === null || turn.channel_id === null) {
-    const deleted =
-      set.overflow ||
-      (await lockedDeletedSource(tx, {
-        workspaceId: turn.workspace_id,
-        sessionId: null,
-        sources: turn.sources,
-        throughTurn: null,
-      })) !== null;
-    return { deleted, sources: turn.sources };
+  const { sources } = turn;
+  const workspaceId = turn.workspace_id;
+  const cutOf = sourceSetOf(sources).overflow
+    ? rowsOf<{ team_id: string; channel_id: string }>(
+        await tx.execute(sql`
+          SELECT team_id, channel_id FROM (
+            SELECT COALESCE(tp.slack_team_id, c.team_id) AS team_id,
+              COALESCE(tp.slack_channel_id, c.channel_id) AS channel_id
+            FROM conversation_turns ct
+            JOIN conversations c ON c.id = ct.conversation_id
+            LEFT JOIN conversation_topics tp ON tp.id = ct.topic_id
+            WHERE ct.id = ${turnId}::uuid
+            UNION
+            SELECT r.team_id, r.channel_id
+            FROM conversation_turns ct
+            JOIN conversation_turns o ON o.conversation_id = ct.conversation_id
+            JOIN conversation_turn_channel_reads r ON r.turn_id = o.id
+            WHERE ct.id = ${turnId}::uuid AND r.method = 'history'
+            UNION
+            SELECT i.slack_team_id, i.slack_channel_id
+            FROM conversation_turns ct
+            JOIN conversation_inputs i ON i.topic_id = ct.topic_id
+            WHERE ct.id = ${turnId}::uuid
+          ) channels
+          WHERE team_id IS NOT NULL AND channel_id IS NOT NULL
+          ORDER BY team_id, channel_id`),
+      )
+    : [];
+  for (const { team_id: teamId, channel_id: channelId } of cutOf) {
+    await tx.execute(
+      lockSlackChannelMarks({ workspaceId, teamId, channelId }, "exclusive"),
+    );
   }
-  const changes = await lockedReadChanges(tx, {
-    workspaceId: turn.workspace_id,
-    teamId: turn.team_id,
-    channelId: turn.channel_id,
-    messages: [],
-    context: [...set.direct, ...set.inherited],
-    readAt: sql`${turn.created_at}::timestamptz`,
-    overflow: set.overflow,
+  const named = await lockedDeletedSource(tx, {
+    workspaceId,
+    sessionId: null,
+    sources,
+    throughTurn: null,
   });
-  return { deleted: changes.contextDeleted, sources: turn.sources };
+  if (named !== null || cutOf.length === 0) {
+    return { deleted: named !== null, sources };
+  }
+  const since = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM deleted_sources
+      WHERE workspace_id = ${workspaceId}::uuid
+        AND (team_id, channel_id) IN (${sql.join(
+          cutOf.map((of) => sql`(${of.team_id}::text, ${of.channel_id}::text)`),
+          sql`, `,
+        )})
+        AND marked_at >= ${turn.created_at}::timestamptz
+      LIMIT 1`),
+  );
+  return { deleted: since.length > 0, sources };
 }
 
 /** A Slack thread some of the turns were in, by the first of them there. */

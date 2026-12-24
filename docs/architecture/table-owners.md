@@ -72,6 +72,7 @@
 | `conversation_runtime_reports` | `conversations` | Wache |
 | `conversation_runtime_tokens` | `conversations` | Wache. 대화 runtime이 turn을 받을 때 내미는 토큰. 원문은 두지 않고 해시만 둔다. api가 뜰 때 자기 env의 값을 `default` 자리의 `env` 토큰으로 올리고, env에서 빠진 `env` 토큰은 거둔다 |
 | `conversation_topics` | `conversations` | Wache |
+| `conversation_turn_channel_reads` | `conversations` | Wache. 턴이 읽은 다른 채널과 방법, 기간, 개수, 못 읽은 까닭만 적는다. 읽은 글, 쓴 사람, 글의 자리는 없다. 볼 수 없는 채널이라 거절한 줄에는 채널도 적지 않는다. 턴이 지워지면 같이 지워진다 |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |
 | `conversation_turn_repository_reads` | `conversations` | Wache. 에이전트가 스스로 도는 턴이 읽은 저장소 위치(저장소, 종류, 경로나 번호, commit)만 적고 읽은 내용도 요약도 없다. 턴이 지워지면 같이 지워진다 |
@@ -146,6 +147,7 @@
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
+| `look_around_channels` | `routines` | Wache. 둘러보기 회차가 볼 채널마다 한 줄: 읽었는지, 못 읽은 까닭, 글의 개수. 읽은 글은 없다. 에이전트가 자기 말로 정리한 몇 줄은 회차의 세션에 넘기거나 회차가 끝날 때 비운다. 회차가 지워지면 같이 지워진다 |
 | `routine_proposals` | `routines` | Wache. 사람이 Slack 채널에서 청한 routine의 초안 카드. 모델이 읽은 초안만 두고 스레드 글은 없다. 누가 [시작]을 누르면 routine을 만들고 `started`, 기한이 지나면 `expired`. 제안한 turn이 지워지면 같이 지워진다 |
 | `routine_runs` | `routines` | Wache. routine의 정해진 시각마다 한 줄(돈 회차, 또는 건너뜀과 그 까닭). 한 routine에 열린 회차는 하나다. 스레드 모드의 회차들은 같은 세션을 가리킬 수 있다 |
 | `routines` | `routines` | Wache. 정해진 시간 실행. 지워도 행은 남고(`state = 'deleted'`) 회차 기록이 그 아래 남는다 |

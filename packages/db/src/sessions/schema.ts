@@ -274,6 +274,7 @@ export const sessions = pgTable(
     // shared with no one, and every input and answer is judged again against
     // the agent's admins. Fixed at create.
     preview: boolean().notNull().default(false),
+    closedToGuests: boolean("closed_to_guests").notNull().default(false),
     // The spec this session runs: its release's `spec_source` with the
     // session's own model, and what it derives. The release stays immutable;
     // a model move rewrites these four with `model` in one statement. Same

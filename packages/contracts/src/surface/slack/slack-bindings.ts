@@ -8,6 +8,7 @@ import {
   surfaceCeilingSchema,
   surfaceChannelKindSchema,
 } from "../../agents/surfaces.ts";
+import { slackChannelIdSchema } from "../../domain/conversation.ts";
 import {
   agentIdSchema,
   receiptIdSchema,
@@ -25,13 +26,6 @@ import {
  */
 export const SLACK_BINDING_MODE_VALUES = ["off", "on"] as const;
 export const slackBindingModeSchema = z.enum(SLACK_BINDING_MODE_VALUES);
-
-// Slack's channel ids (`C…`, `G…`); names are resolved by the console.
-const slackChannelIdSchema = z
-  .string()
-  .min(1)
-  .max(64)
-  .regex(/^[A-Z0-9]+$/);
 
 /**
  * Replaces the binding for one channel, or the install's DM binding, whole:

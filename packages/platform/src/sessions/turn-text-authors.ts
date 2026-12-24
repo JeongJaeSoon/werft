@@ -43,6 +43,17 @@ export const UNRECORDED_AUTHOR: TextAuthor = {
   standing: "unrecorded",
 };
 
+/**
+ * Someone of the workspace, for posts read only once Slack had said so of
+ * each writer, and kept nowhere since: a search's, or one deleted.
+ */
+export const unnamedInsideAuthor = (teamId: string): TextAuthor => ({
+  kind: "bot",
+  team_id: teamId,
+  id: null,
+  standing: "member",
+});
+
 const textAuthorsSchema = z.array(textAuthorSchema);
 
 /** The column read back: one unknown author for a value of no shape this reads. */

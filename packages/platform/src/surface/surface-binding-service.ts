@@ -9,6 +9,7 @@ import {
   type ReenableSlackBindingResponse,
   type ResolveSlackBindingRequest,
   type ResolveSlackBindingResponse,
+  type RoutineChannelRefusal,
   SLACK_BINDING_LIST_LIMIT,
   SLACK_BINDING_MESSAGES,
   SLACK_BINDING_REASON_CODES,
@@ -34,7 +35,15 @@ import type {
   SurfaceBindingAdmin,
   SurfaceBindingLookup,
   SurfaceBindingRecord,
+  UnjoinedBindings,
 } from "./ports/surface-binding-store.ts";
+
+/** A channel a look-around routine of the agent is to read. */
+export type WatchedChannel = {
+  agentId: string;
+  installationId: string;
+  channelId: string;
+};
 
 // `binding.manage` on the agent, which a workspace admin and that agent's admins
 // hold.
@@ -133,6 +142,8 @@ export function createSurfaceBindingService(deps: {
   authorization: AuthorizationPolicy;
   store: SurfaceBindingAdmin &
     Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
+  /** Asked only of a channel `join` did not get the bot into. */
+  unjoined?: UnjoinedBindings;
   channels: ChannelKindReadable & ChannelSharingReadable;
   /** Joins a bound channel; absent where no bot token can be read. */
   join?: ChannelJoinable;
@@ -303,6 +314,58 @@ export function createSurfaceBindingService(deps: {
         receipt_id: result.receiptId,
         dropped_buffered: result.droppedBuffered,
       };
+    },
+
+    /**
+     * Gets a public channel ready for the agent to read: null once its bot is
+     * in it, else why it is not taken. A channel the agent was not set in is
+     * joined listening to mentions alone, a setting its binding holds before
+     * the bot is in; where the join fails no such binding stays.
+     */
+    async watchSlackChannel(
+      caller: Caller,
+      { agentId, installationId, channelId }: WatchedChannel,
+    ): Promise<RoutineChannelRefusal | null> {
+      await permitted(caller, agentId);
+      const kind = await channels.kindOf(caller.ownerId, agentId, channelId);
+      if (kind !== "public_channel") return "private_channel";
+      const sharing = await channels.sharingOf(
+        caller.ownerId,
+        agentId,
+        channelId,
+      );
+      if (sharing === "external") return "external_shared";
+      if (sharing === null) return "sharing_unconfirmed";
+      const live = await store.findLiveSlackChannel(installationId, channelId);
+      if (live !== null) {
+        if (live.mode === "off" || live.listen === "off") return "channel_off";
+        return (await joined(live)).membership?.state === "joined"
+          ? null
+          : "not_in_channel";
+      }
+      const made = await store.set({
+        principal: caller,
+        workspaceId: caller.ownerId,
+        agentId,
+        channelId,
+        channelKind: kind,
+        mode: "on",
+        listen: "mention",
+        home: false,
+        ceiling: DEFAULT_SURFACE_CEILING,
+      });
+      // An emergency stop holds the channel still.
+      if (made.outcome === "reason_required") return "channel_off";
+      const result = accepted(made);
+      if (result.outcome !== "set") throw ACTOR_INACTIVE();
+      const { membership } = await joined(result.binding);
+      if (membership?.state === "joined") return null;
+      await deps.unjoined?.dropUnjoined({
+        principal: caller,
+        bindingId: result.binding.id,
+        revision: result.binding.revision,
+      });
+      return "not_in_channel";
     },
 
     /**

@@ -13,6 +13,7 @@ import type {
   AgentBudgetAlertService,
   AgentBudgetService,
   AgentCallerLimitsService,
+  AgentChannelSearchService,
   AgentEmergencyStopService,
   AgentGitHubService,
   AgentIdentityService,
@@ -128,6 +129,7 @@ import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
+import { registerAgentChannelSearchRoutes } from "./routes/agents/channel-search.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
 import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
@@ -305,6 +307,7 @@ function apiApp() {
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
+      registerAgentChannelSearchRoutes(router, {} as AgentChannelSearchService);
       registerAgentPublicWebReadRoutes(router, {} as AgentPublicWebReadService);
       registerAgentProactiveRoutes(router, {} as AgentProactiveService);
       registerShadowDayResultRoutes(router, {} as ShadowDayResultService);

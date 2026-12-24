@@ -176,6 +176,7 @@ export const SESSION_SKELETON = {
   takeover_required_at: "keep",
   agent_release_id: "keep",
   preview: "keep",
+  closed_to_guests: "keep",
   runtime_spec: NULLED,
   spec_source: NULLED,
   spec_source_digest: NULLED,

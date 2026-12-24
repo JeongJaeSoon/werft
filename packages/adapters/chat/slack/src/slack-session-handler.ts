@@ -58,6 +58,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
+import { SLACK_SEARCH_PASS_FIELD } from "./slack-events-service.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
@@ -1275,12 +1276,7 @@ export function createSlackSessionHandler(
         // their own turns after.
         const joined = slackBatchMessage(read, "mentions");
         if (joined.length > CONVERSATION_TURN_TEXT_MAX) break;
-        if (
-          !messageTextSchema.safeParse(slackBatchMessage(read, "mentions"))
-            .success
-        ) {
-          break;
-        }
+        if (!messageTextSchema.safeParse(joined).success) break;
         posts.push({ ts: next.ts, slackUserId: next.user, text, role });
         if (mentioned) mentions.push(next.ts);
         ended.push(follower.id);
@@ -1356,6 +1352,7 @@ export function createSlackSessionHandler(
           });
         }
       };
+      const searchPass = claim.payload[SLACK_SEARCH_PASS_FIELD];
       const started = await deps.mentionTurns.start(
         {
           workspaceId: agent.workspaceId,
@@ -1378,6 +1375,7 @@ export function createSlackSessionHandler(
           text,
           surfaceSubject: slackSubject,
           ...behind,
+          ...(typeof searchPass === "string" ? { searchPass } : {}),
           ...slackTraceOf(claim),
         },
         processing,
