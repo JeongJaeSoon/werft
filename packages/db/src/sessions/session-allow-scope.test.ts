@@ -202,11 +202,20 @@ async function answer(
   ).toBe("ok");
 }
 
-/** Asked and allowed for the session, and its own call run. */
+/** Asked and allowed for the session, taken by the run, and its own call run. */
 async function allowed(run: Run): Promise<Call> {
   const asked = call();
   await ask(run, asked);
   await answer(run, asked, "session");
+  // Unreported, the request would settle as lost once the worker goes.
+  await gateway.pendingControl(run.worker.principal, {
+    ...run.worker.scope,
+    turn_id: run.turnId,
+    answers_after: 0,
+    settled: [
+      { request_id: asked.id, outcome: "answered", answer_result: "applied" },
+    ],
+  });
   expect((await serverRuns(run, asked)).kind).toBe("spent");
   return asked;
 }
