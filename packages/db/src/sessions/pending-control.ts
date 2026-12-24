@@ -66,6 +66,7 @@ import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { pendingAttachmentWhere } from "./repository-attachments.ts";
 import { sessionAllowCovers } from "./request-places.ts";
+import { allowRunsOwnCall, sessionAllowLasts } from "./session-allow-scope.ts";
 import {
   announceInputWaitEnded,
   inputWaitBefore,
@@ -553,13 +554,18 @@ export function createPostgresWorkerPendingStore(
             subject: grant
               ? pendingRequests.allowSubject
               : pendingRequests.sessionAllowSubject,
-            settled: pendingRequests.settledOutcome,
             settledAt: pendingRequests.settledAt,
             settledReason: pendingRequests.settledReason,
             inputHash: pendingRequests.inputHash,
-            parkedAt: pendingRequests.parkedAt,
-            parkedGrant: permissionGrants.requestId,
-            grantConsumedAt: permissionGrants.consumedAt,
+            stands: sql<boolean>`COALESCE(${
+              grant
+                ? allowRunsOwnCall(tx)
+                : sessionAllowLasts(tx, {
+                    attemptId: fence.attemptId,
+                    inputHash: input.inputHash,
+                    olderWorker: input.olderWorker === true,
+                  })
+            }, false)`,
           })
           .from(pendingRequests)
           .leftJoin(
@@ -614,6 +620,7 @@ export function createPostgresWorkerPendingStore(
           answer.success &&
           answer.data.kind === "permission" &&
           answer.data.decision === "allow" &&
+          row.stands &&
           (grant
             ? // Left for this very turn, handed to this attempt and not spent,
               // for the very call it was asked for.
@@ -626,19 +633,7 @@ export function createPostgresWorkerPendingStore(
                 input.grantRequestId,
                 input.turnId,
               ))
-            : // The worker said the run never took it: it allowed nothing.
-              (row.settled === null || row.settled === "answered") &&
-              // A parked allow covers later calls only once its grant's
-              // call is on record as spent.
-              (input.olderWorker === true
-                ? !(
-                    row.parkedGrant !== null &&
-                    row.grantConsumedAt === null &&
-                    row.settledAt !== null
-                  )
-                : (row.parkedAt === null && row.parkedGrant === null) ||
-                  row.grantConsumedAt !== null) &&
-              answer.data.remember === "session") &&
+            : answer.data.remember === "session") &&
           sessionAllowCovers(
             await requestPlace(
               tx,
@@ -746,6 +741,7 @@ export function createPostgresWorkerPendingStore(
             allowSubject: pendingRequests.allowSubject,
             refusedCall: sql<boolean>`${pendingRequests.payload} ->> 'classifier' IS NOT NULL`,
             settledReason: pendingRequests.settledReason,
+            stands: sql<boolean>`COALESCE(${allowRunsOwnCall(tx)}, false)`,
           })
           .from(pendingRequests)
           .where(
@@ -900,6 +896,7 @@ export function createPostgresWorkerPendingStore(
               subject: row.allowSubject,
               refusedCall: row.refusedCall,
               withdrawn: row.settledReason === ALLOW_WITHDRAWN,
+              ended: !row.stands,
             },
           })),
         };
