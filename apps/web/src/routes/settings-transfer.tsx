@@ -44,6 +44,7 @@ import { reasonCode } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { SectionNavLayout } from "./agent-detail/section-nav.tsx";
 import {
   AddTables,
   KeptLines,
@@ -52,7 +53,14 @@ import {
   ReadyTable,
   ZeroCost,
 } from "./settings-transfer-plan.tsx";
-import { settingsTodoQuery, TodoSection } from "./settings-transfer-todo.tsx";
+import {
+  settingsTodoQuery,
+  TODO_ID,
+  TodoSection,
+} from "./settings-transfer-todo.tsx";
+
+const READY_ID = "settings-transfer-ready";
+const LEFT_ID = "settings-transfer-left";
 
 /** What the server reads of one file; a test keeps it the contract's. */
 export const FILE_MAX_BYTES = 1024 * 1024;
@@ -744,12 +752,7 @@ function Preview({
           <LeaveTable label={t("settingsTransfer.leave")} lines={leave} />
         </>
       )}
-      {add.length === 0 ? null : (
-        <>
-          <PartTitle count={add.length}>{t("settingsTransfer.add")}</PartTitle>
-          <AddTables lines={add} />
-        </>
-      )}
+      <AddTables lines={add} />
       <ZeroCost models={zeroed} added={add} />
       <KeptLines lines={keep} open={add.length === 0 && leave.length === 0} />
       {error === null ? null : (
@@ -808,8 +811,29 @@ function Done({
   const ready = plan.add.filter(
     ({ kind, id }) => !waiting.has(`${kind}:${id}`),
   );
+  const parts = [
+    { id: TODO_ID, label: "settingsTransfer.todo", count: waiting.size },
+    { id: READY_ID, label: "settingsTransfer.ready", count: ready.length },
+    {
+      id: LEFT_ID,
+      label: "settingsTransfer.notImported",
+      count: plan.leave.length,
+    },
+  ] as const;
   return (
-    <>
+    <SectionNavLayout
+      label={t("settingsTransfer.title")}
+      groups={[
+        {
+          items: parts
+            .filter(({ count }) => count > 0)
+            .map(({ id, label, count }) => ({
+              id,
+              label: `${t(label)} ${count}`,
+            })),
+        },
+      ]}
+    >
       <SettingsSection
         title={t("settingsTransfer.import")}
         titleRef={titleRef}
@@ -826,6 +850,9 @@ function Done({
       {children}
       {ready.length === 0 ? null : (
         <SettingsSection
+          id={READY_ID}
+          tabIndex={-1}
+          className="scroll-mt-4"
           title={t("settingsTransfer.ready")}
           badge={<ItemCount count={ready.length} countLabel={undefined} />}
         >
@@ -834,6 +861,9 @@ function Done({
       )}
       {plan.leave.length === 0 ? null : (
         <SettingsSection
+          id={LEFT_ID}
+          tabIndex={-1}
+          className="scroll-mt-4"
           title={t("settingsTransfer.notImported")}
           badge={<ItemCount count={plan.leave.length} countLabel={undefined} />}
           description={t("settingsTransfer.leave.hint")}
@@ -844,6 +874,6 @@ function Done({
           />
         </SettingsSection>
       )}
-    </>
+    </SectionNavLayout>
   );
 }

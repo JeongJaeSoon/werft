@@ -303,6 +303,15 @@ describe("[보안] importing a settings file", () => {
     );
     await choose(fileOf(DOCUMENT));
     const entries = await screen.findByRole("table", { name: "더하는 것" });
+    // Each table's title counts its own rows; the sentence counts them all.
+    for (const name of ["더하는 것", "그 밖의 설정"]) {
+      const rows = within(screen.getByRole("table", { name })).getAllByRole(
+        "row",
+      );
+      expect(
+        screen.getByRole("heading", { name }).parentElement?.textContent,
+      ).toBe(`${name} ${rows.length - 1}`);
+    }
     const gateway = line(entries, "gateway");
     within(gateway).getByText("사설 주소");
     within(gateway).getByText("키 필요");
@@ -576,6 +585,12 @@ describe("after an import", () => {
     within(screen.getByRole("table", { name: "가져오지 않은 것" })).getByText(
       "docs",
     );
+    const parts = screen
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href") ?? "")
+      .filter((href) => href.startsWith("#settings-transfer-"));
+    expect(parts).toHaveLength(3);
+    for (const href of parts) expect(document.querySelector(href)).toBeTruthy();
   });
 
   test("a repository's private key goes in from its file, and the row goes", async () => {

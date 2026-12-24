@@ -44,6 +44,8 @@ const apiConnectionsQuery = (client: ApiClient) =>
     staleTime: 0,
   });
 
+export const TODO_ID = "settings-transfer-todo";
+
 /** Every imported entry nothing uses yet, each with the way to finish it. */
 export function TodoSection({
   items,
@@ -68,6 +70,9 @@ export function TodoSection({
     entering?.item.kind === "repository" ? PrivateKeyDialog : ApiKeyDialog;
   return (
     <SettingsSection
+      id={TODO_ID}
+      tabIndex={-1}
+      className="scroll-mt-4"
       title={t("settingsTransfer.todo")}
       titleRef={titleRef}
       badge={<ItemCount count={items.length} countLabel={undefined} />}

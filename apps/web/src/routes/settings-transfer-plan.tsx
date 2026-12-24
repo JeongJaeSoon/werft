@@ -135,34 +135,40 @@ export function AddTables({ lines }: { readonly lines: readonly PlanAdd[] }) {
   return (
     <>
       {entries.length === 0 ? null : (
-        <LinesTable
-          label={t("settingsTransfer.add")}
-          lines={entries}
-          columns={[
-            {
-              heading: t("settingsTransfer.column.kind"),
-              ratio: 1,
-              cell: (line) => t(`settingsTransfer.kind.${line.kind}`),
-            },
-            {
-              heading: t("settingsTransfer.column.address"),
-              ratio: 3,
-              cell: (line) => (
-                <>
-                  <Text as="span" variant="meta">
-                    {line.address ?? "—"}
-                  </Text>
-                  <Notes notes={line.notes} />
-                </>
-              ),
-            },
-            {
-              heading: t("settingsTransfer.column.then"),
-              ratio: 1.5,
-              cell: (line) => t(`settingsTransfer.need.${line.need ?? "none"}`),
-            },
-          ]}
-        />
+        <>
+          <PartTitle count={entries.length}>
+            {t("settingsTransfer.add")}
+          </PartTitle>
+          <LinesTable
+            label={t("settingsTransfer.add")}
+            lines={entries}
+            columns={[
+              {
+                heading: t("settingsTransfer.column.kind"),
+                ratio: 1,
+                cell: (line) => t(`settingsTransfer.kind.${line.kind}`),
+              },
+              {
+                heading: t("settingsTransfer.column.address"),
+                ratio: 3,
+                cell: (line) => (
+                  <>
+                    <Text as="span" variant="meta">
+                      {line.address ?? "—"}
+                    </Text>
+                    <Notes notes={line.notes} />
+                  </>
+                ),
+              },
+              {
+                heading: t("settingsTransfer.column.then"),
+                ratio: 1.5,
+                cell: (line) =>
+                  t(`settingsTransfer.need.${line.need ?? "none"}`),
+              },
+            ]}
+          />
+        </>
       )}
       {settings.length === 0 ? null : (
         <>
