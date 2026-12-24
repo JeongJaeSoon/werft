@@ -26,7 +26,8 @@ import { Pool } from "pg";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createPostgresWorkspaceKeyStore } from "./access-control/api-keys.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
-import { agentDeleted, createPostgresAgentStore } from "./agents/agents.ts";
+import { agentDeleted } from "./agents/agent-deletion.ts";
+import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresSessionReader } from "./index.ts";
 import * as schema from "./schema.ts";
 import {

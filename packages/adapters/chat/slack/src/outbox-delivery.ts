@@ -24,6 +24,7 @@ import {
   SURFACE_PROGRESS_STOPPED_CODE,
   SURFACE_RATE_LIMITED_CODE,
 } from "@werft-ai/platform";
+import { slackAiLabelSuffix } from "./slack-ai-label.ts";
 import {
   SlackApiError,
   type SlackBotSender,
@@ -36,7 +37,6 @@ import {
   type SlackTextGuard,
   sessionUrl,
   slackAgentSender,
-  slackAiLabelSuffix,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
   slackOutboxGuard,
@@ -507,12 +507,15 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       linkedSession !== null
         ? sessionUrl(deps.consoleOrigin, linkedSession)
         : undefined;
-    // [Open settings] on the Docker notice, to the agent the button blocks.
-    const settingsAgent = claim.body.docker_agent_id;
+    // [Open settings] on the Docker notice, to the agent the button blocks; a
+    // guest pause's line opens where the channel is turned on again.
+    const { docker_agent_id: dockerAgent, channels_agent_id: channelsAgent } =
+      claim.body;
+    const settingsAgent = dockerAgent ?? channelsAgent;
     const link =
       settingsAgent !== undefined && deps.consoleOrigin !== null
         ? new URL(
-            `/agents/${settingsAgent}?tab=settings`,
+            `/agents/${settingsAgent}?tab=${dockerAgent === undefined ? "slack" : "settings"}`,
             deps.consoleOrigin,
           ).toString()
         : modelLink;

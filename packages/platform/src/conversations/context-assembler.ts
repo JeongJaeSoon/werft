@@ -655,7 +655,7 @@ export function topicTurnContexts(
       };
     },
 
-    /** An admin delete removes turns a live session may still hold. */
+    /** Either delete takes answers a live session may still hold. */
     async recordsDeletedAt(topic: TopicRef): Promise<number | null> {
       return (await source.recordsDeletedAt(topic))?.getTime() ?? null;
     },

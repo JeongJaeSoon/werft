@@ -236,7 +236,7 @@ describe("연동 › Slack의 자동으로 만든 Slack 앱", () => {
       screen
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
-    ).toEqual(["Slack", "위험 구역"]);
+    ).toEqual(["Slack", "Slack 채널 읽기", "위험 구역"]);
     expectStackGap(
       document.querySelector("[data-slot=danger-zone]"),
       "var(--werft-space-section)",

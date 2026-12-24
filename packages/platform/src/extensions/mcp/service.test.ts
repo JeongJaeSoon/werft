@@ -215,6 +215,38 @@ describe("who may change workspace MCP servers", () => {
     ).toMatchObject({ code: "BACKEND_UNAVAILABLE" });
   });
 
+  test("an agent's connection is changed from a console session only, and not without the secret store", async () => {
+    const agent = crypto.randomUUID();
+    const runs = (context: ReturnType<typeof setup>, caller: Caller) => [
+      context.service.putAgentBearerToken(caller, agent, KEY, {
+        token: crypto.randomUUID(),
+      }),
+      context.service.startAgentOAuth(caller, agent, KEY),
+      context.service.completeAgentOAuth(caller, agent, KEY, {
+        code: "example-code",
+        state: crypto.randomUUID(),
+      }),
+      context.service.disconnectAgent(caller, agent, KEY),
+    ];
+    const ownerOverApi = callerFor(
+      userPrincipal(OWNER, WORKSPACE, "admin"),
+      { kind: "api" },
+      crypto.randomUUID(),
+    );
+    for (const run of runs(setup(), ownerOverApi)) {
+      expect(await refusal(run)).toEqual({
+        code: "FORBIDDEN",
+        reason: "web_session_required",
+      });
+    }
+    for (const run of runs(setup({ secretStoreOn: false }), owner)) {
+      expect(await refusal(run)).toEqual({
+        code: "BACKEND_UNAVAILABLE",
+        reason: "secret_store_off",
+      });
+    }
+  });
+
   test("without the secret store nothing can be registered", async () => {
     const { service } = setup({ secretStoreOn: false });
     expect(await refusal(service.create(admin, oauthBody))).toMatchObject({

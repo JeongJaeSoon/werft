@@ -1,0 +1,328 @@
+import { randomUUID } from "node:crypto";
+import type {
+  AuthorizationSubject,
+  ChannelReadRefusal,
+  ConversationTurnId,
+  SlackChannelSharing,
+  UserLocale,
+} from "@werft-ai/contracts";
+import {
+  type AuthorizationPolicy,
+  conversationViewerFor,
+} from "../access-control/index.ts";
+import type { ConversationViewer } from "../access-control/ports/conversation-access.ts";
+import type { ChannelSharingNow } from "../surface/index.ts";
+import type {
+  AgentChannel,
+  ChannelReadStore,
+} from "./ports/channel-read-store.ts";
+import type { ChannelReader } from "./ports/conversation-read-tool-store.ts";
+
+/** The reason kept of a decision whose words were withheld. */
+export const CHANNEL_READ_WITHHELD_REASON = "channel_read_withheld";
+
+/** Said in place of an answer whose other channels it may no longer tell of. */
+const CHANNEL_READ_WITHHELD: Record<UserLocale, string> = {
+  ko: "읽은 채널의 내용을 지금 이 자리에 보여도 되는지 확인하지 못해 답을 올리지 않았습니다. 다시 물어봐 주세요.",
+  en: "I did not post this answer: what I read in other channels could not be confirmed as fine to show here now. Please ask again.",
+  ja: "読んだチャンネルの内容を今ここで見せてよいか確認できなかったため、回答を投稿しませんでした。もう一度質問してください。",
+};
+
+/** Who reads a channel, and what Slack says of one the agent is not in. */
+export interface ChannelReadAudience {
+  /**
+   * Whether a guest or someone of another organization is in the channel.
+   * `unknown` whenever that cannot be told.
+   */
+  outsidersIn(channel: {
+    workspaceId: string;
+    agentId: string;
+    installationId: string;
+    teamId: string;
+    channelId: string;
+  }): Promise<"absent" | "present" | "unknown">;
+  /** A public channel's sharing; null for any the bot is not shown as one. */
+  publicChannel(channel: {
+    workspaceId: string;
+    agentId: string;
+    channelId: string;
+  }): Promise<{ sharing: SlackChannelSharing } | null>;
+}
+
+/**
+ * How a turn's reads stand now: whether any was of a channel other than its
+ * own, and whether all it read may go where it answers.
+ */
+export type ChannelReadStanding = { elsewhere: boolean; open: boolean };
+
+const CLOSED: ChannelReadStanding = { elsewhere: true, open: false };
+
+/** Why a read is not made; `withheld` is of one that was. */
+export type ChannelReadGateRefusal = Exclude<ChannelReadRefusal, "withheld">;
+
+export type ChannelReadJudgment =
+  | { outcome: "open"; channel: AgentChannel }
+  | {
+      outcome: "refused";
+      reason: ChannelReadGateRefusal;
+      /** The channel, when the refusal may name it. */
+      channel: { teamId: string; channelId: string } | null;
+    };
+
+const refused = (
+  reason: ChannelReadGateRefusal,
+  channel: { teamId: string; channelId: string } | null = null,
+): ChannelReadJudgment => ({
+  outcome: "refused",
+  reason,
+  channel: channel && { teamId: channel.teamId, channelId: channel.channelId },
+});
+
+/**
+ * Whether a turn may read a channel, and what it read may still go where the
+ * turn answers: one judgement, asked before the read, as the turn decides
+ * and before its answer is posted. What was read goes only to people who could
+ * read it where it was written; who may see a channel is the policy's answer
+ * (`conversation.view`).
+ */
+export function createChannelReadGate(deps: {
+  store: Omit<ChannelReadStore, "record" | "historyOf" | "searchOf">;
+  authorization: Pick<
+    AuthorizationPolicy,
+    "authorize" | "conversationViewerOf"
+  >;
+  audience: ChannelReadAudience;
+  /** Whether another organization shares a channel, as of now. */
+  sharingNow: ChannelSharingNow;
+  /** The same of the turn's own channel; `unbound` when it is not bound. */
+  sharingOf(
+    turn: ChannelReader,
+  ): Promise<SlackChannelSharing | null | "unbound">;
+}) {
+  const subjectOf = (
+    turn: ChannelReader,
+    userId: string,
+  ): AuthorizationSubject => ({
+    // The policy reads the person again and holds them to what it finds.
+    principal: {
+      kind: "user",
+      id: userId,
+      workspace_id: turn.workspaceId,
+      role: "member",
+      scopes: [],
+    },
+    actor_user_id: userId,
+    surface: { kind: "api" },
+  });
+
+  const viewerOf = (turn: ChannelReader, userId: string) =>
+    conversationViewerFor(
+      deps.authorization,
+      { subject: subjectOf(turn, userId), ownerId: turn.workspaceId },
+      [turn.agentId],
+    );
+
+  // The person uses the agent and is held to no channel, as a guest is.
+  const seesPublic = ({ agentIds, guest }: ConversationViewer) =>
+    agentIds.length > 0 && guest === undefined;
+
+  async function mayView(
+    turn: ChannelReader,
+    userId: string,
+    channel: AgentChannel,
+  ): Promise<boolean> {
+    // With no conversation there the policy has nothing to answer of.
+    if (channel.conversationId === null) return false;
+    const decision = await deps.authorization.authorize({
+      subject: subjectOf(turn, userId),
+      action: "conversation.view",
+      resource: {
+        kind: "conversation",
+        id: channel.conversationId,
+        owner_scope: turn.workspaceId,
+      },
+      request_id: randomUUID(),
+    });
+    return decision.outcome === "allow";
+  }
+
+  /**
+   * Whether a guest or another organization reads where the turn answers, or
+   * may. A DM is its own person's.
+   */
+  async function outsidersMayRead(turn: ChannelReader): Promise<boolean> {
+    const { place, installationId } = turn;
+    if (place.kind === "dm") return false;
+    if (installationId === null) return true;
+    if ((await deps.sharingOf(turn)) !== "internal") return true;
+    const outsiders = await deps.audience.outsidersIn({
+      workspaceId: turn.workspaceId,
+      agentId: turn.agentId,
+      installationId,
+      teamId: place.teamId,
+      channelId: place.channelId,
+    });
+    return outsiders !== "absent";
+  }
+
+  /** `channelId` null: none by the name asked, told as one not to be seen. */
+  async function judge(
+    turn: ChannelReader,
+    channelId: string | null,
+  ): Promise<ChannelReadJudgment> {
+    const { workspaceId, agentId, place, requester } = turn;
+    // The agent's own turn reads for the channel it answers in alone.
+    const userId = requester.kind === "user" ? requester.id : null;
+    const hidden = refused(
+      place.kind === "channel" ? "private_elsewhere" : "not_found",
+    );
+    if (channelId === null) return hidden;
+    if (userId === null && requester.kind !== "agent") return hidden;
+    const viewer = userId === null ? null : await viewerOf(turn, userId);
+    const channel = await deps.store.agentChannel({ turn, channelId, viewer });
+    if (channel === null) {
+      // A guest is not told of a public channel they may not be in.
+      if (viewer !== null && !seesPublic(viewer)) return hidden;
+      const found = await deps.audience.publicChannel({
+        workspaceId,
+        agentId,
+        channelId,
+      });
+      if (found?.sharing !== "internal") return hidden;
+      const teamId = await deps.store.teamOf(turn);
+      return teamId === null
+        ? hidden
+        : refused("not_in_channel", { teamId, channelId });
+    }
+    const here = place.kind === "channel" && place.channelId === channelId;
+    // Told elsewhere only in the DM of a person in it, and in a channel said
+    // before anyone is looked up: being in it changes nothing there.
+    if (
+      channel.private &&
+      !here &&
+      (place.kind === "channel" || !channel.joined || userId === null)
+    ) {
+      return hidden;
+    }
+    // Whose membership counts is asked of the policy one channel at a time:
+    // `seen` is read from the cached member lists alone.
+    if (
+      userId !== null &&
+      !(channel.private || viewer?.guest
+        ? await mayView(turn, userId, channel)
+        : channel.seen)
+    ) {
+      return hidden;
+    }
+    // Answered where it was written, it is told to no one new.
+    if (!here && (await outsidersMayRead(turn))) {
+      return refused("outsiders_here", channel);
+    }
+    if (!channel.joined) return refused("not_in_channel", channel);
+    if (!channel.on) return refused("channel_off", channel);
+    const sharing = await deps.sharingNow({ workspaceId, agentId, ...channel });
+    if (sharing === "internal") return { outcome: "open", channel };
+    return refused(
+      sharing === null ? "sharing_unconfirmed" : "external_shared",
+      channel,
+    );
+  }
+
+  /**
+   * Why the turn may search no public channel; null when it may. Only a
+   * person's own turn does, never a guest's, and not where a guest or another
+   * organization reads, though what is found was posted there.
+   */
+  async function searchRefusal(
+    turn: ChannelReader,
+  ): Promise<"search_off" | "outsiders_here" | null> {
+    const { requester } = turn;
+    if (
+      requester.kind !== "user" ||
+      !seesPublic(await viewerOf(turn, requester.id))
+    ) {
+      return "search_off";
+    }
+    return (await outsidersMayRead(turn)) ? "outsiders_here" : null;
+  }
+
+  /**
+   * Why a channel's posts may not be taken from a search, whether the agent
+   * is in it or not; null when they may. `channelId` null: none by the name.
+   */
+  async function foundRefusal(
+    turn: ChannelReader,
+    channelId: string | null,
+  ): Promise<ChannelReadGateRefusal | null> {
+    const hidden =
+      turn.place.kind === "channel" ? "private_elsewhere" : "not_found";
+    if (channelId === null) return hidden;
+    const { workspaceId, agentId } = turn;
+    const [channel, now] = await Promise.all([
+      deps.store.agentChannel({ turn, channelId, viewer: null }),
+      deps.audience.publicChannel({ workspaceId, agentId, channelId }),
+    ]);
+    // Null too when Slack did not say: not known to be public, not told of.
+    if (now === null || channel?.private === true) return hidden;
+    if (channel?.on === false) return "channel_off";
+    return now.sharing === "internal" ? null : "external_shared";
+  }
+
+  /** Judges again all the turn read, of its own channel and of others. */
+  async function judgeAgain(
+    turnId: ConversationTurnId,
+  ): Promise<ChannelReadStanding> {
+    const read = await deps.store.channelsRead(turnId);
+    if (read === "withheld") return CLOSED;
+    if (read.length === 0) return { elsewhere: false, open: true };
+    const turn = await deps.store.turnOf(turnId);
+    if (turn === null) return CLOSED;
+    const { place } = turn;
+    const stands = await Promise.all([
+      read.some(({ method }) => method === "search")
+        ? searchRefusal(turn).then((refusal) => refusal === null)
+        : true,
+      ...read.map(async ({ channelId, method }) =>
+        method === "search"
+          ? (await foundRefusal(turn, channelId)) === null
+          : (await judge(turn, channelId)).outcome === "open",
+      ),
+    ]);
+    return {
+      elsewhere: read.some(
+        ({ channelId }) =>
+          place.kind !== "channel" || place.channelId !== channelId,
+      ),
+      open: stands.every(Boolean),
+    };
+  }
+
+  return {
+    judge,
+    searchRefusal,
+    foundRefusal,
+    /**
+     * Whether what the turn left may be handed to a task opened now. It keeps
+     * nothing: the turn's words stand as they are. What cannot be told is
+     * `CLOSED`, as is a turn whose reads cannot be read.
+     */
+    standing(turnId: ConversationTurnId): Promise<ChannelReadStanding> {
+      return judgeAgain(turnId).catch(() => CLOSED);
+    },
+    /**
+     * Judges again all the turn read of other channels. Null while it may go
+     * where the turn answers; else it is withheld, and this is what is said
+     * in the answer's place. Once withheld, always so.
+     */
+    async recheck(
+      turnId: ConversationTurnId,
+    ): Promise<{ text: string; locale: UserLocale } | null> {
+      if ((await judgeAgain(turnId)).open) return null;
+      const locale = await deps.store.localeOf(turnId);
+      const text = CHANNEL_READ_WITHHELD[locale];
+      await deps.store.withhold(turnId, text);
+      return { text, locale };
+    },
+  };
+}
+export type ChannelReadGate = ReturnType<typeof createChannelReadGate>;

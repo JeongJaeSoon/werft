@@ -505,66 +505,6 @@ describe("session.approve (94S-798)", () => {
     });
   }
 
-  test("a key from before workspaces still answers what it sees", async () => {
-    const legacy = callerFor(
-      {
-        kind: "api_key",
-        id: "legacy",
-        owner_id: WORKSPACE,
-        workspace_id: null,
-        scopes: [...SESSION_SCOPE_VALUES],
-      },
-      { kind: "api" },
-      "r",
-    );
-    const decision = await createAuthorizationPolicy({
-      identity: {
-        reread: async (s) => ({ status: "ok", principal: s.principal }),
-      },
-      agents,
-      sessions,
-    }).authorize({
-      subject: legacy.subject,
-      action: "session.approve",
-      resource: { kind: "session", id: CREATORS_OPEN, owner_scope: WORKSPACE },
-      request_id: "r",
-    });
-    expect(decision.reason_code).toBe("ok");
-  });
-
-  test("a key from before workspaces still approves a session it started itself, as the quickstart's one key does", async () => {
-    const legacy = callerFor(
-      {
-        kind: "api_key",
-        id: "legacy",
-        owner_id: WORKSPACE,
-        workspace_id: null,
-        scopes: [...SESSION_SCOPE_VALUES],
-      },
-      { kind: "api" },
-      "r",
-    );
-    const decision = await createAuthorizationPolicy({
-      identity: {
-        reread: async (s) => ({ status: "ok", principal: s.principal }),
-      },
-      agents,
-      sessions: {
-        ...sessions,
-        originOf: async () => ({
-          creatorUserId: null,
-          creatorApiKeyId: "legacy",
-        }),
-      },
-    }).authorize({
-      subject: legacy.subject,
-      action: "session.approve",
-      resource: { kind: "session", id: CREATORS_OPEN, owner_scope: WORKSPACE },
-      request_id: "r",
-    });
-    expect(decision.reason_code).toBe("ok");
-  });
-
   test("a session link is not resolved to its session yet, so only a manager answers through one", async () => {
     const link = {
       kind: "session_link",

@@ -129,6 +129,12 @@ describe("the acceptance with no surface taking part", () => {
         ORIGIN_REFUSED,
       ],
       [{ task: slackTask() }, "was not taken as an input"],
+      [
+        {
+          readBefore: { sources: { direct: [], inherited: [] }, standings: [] },
+        },
+        NEEDS,
+      ],
     ] satisfies [Partial<AcceptSessionInput>, string][]) {
       await expect(
         alone().acceptInputAtomic(plainStart(s, brought)),

@@ -11,6 +11,7 @@ import {
   SESSION_STATUS_VALUES,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
 import {
@@ -55,6 +56,14 @@ describe("database schema", () => {
   test("uses the contract admission and receipt status values", () => {
     expect(admissionState.enumValues).toEqual([...ADMISSION_STATE_VALUES]);
     expect(receiptStatus.enumValues).toEqual([...RECEIPT_STATUS_VALUES]);
+  });
+
+  // The column is dropped by a later release, whose migration runs beside this
+  // one: a statement that still names it would fail there.
+  test("a whole-row read of a session does not name env_start, which is to be dropped", () => {
+    const read = new QueryBuilder().select().from(sessions).toSQL().sql;
+    expect(read).toContain('"workspace_mcp_start"');
+    expect(read).not.toContain("env_start");
   });
 
   test("grants hold only actions the contract defines", () => {
@@ -161,6 +170,7 @@ describe("database schema", () => {
       "conversation_runtime_reports",
       "conversation_runtime_tokens",
       "conversation_topics",
+      "conversation_turn_channel_reads",
       "conversation_turn_permits",
       "conversation_turn_queue",
       "conversation_turn_repository_reads",
@@ -180,6 +190,7 @@ describe("database schema", () => {
       "egress_cas",
       "egress_denials",
       "egress_requests",
+      // To be dropped soon (schema-drift.integration.test.ts); not in schema.ts.
       "env_variable_grants",
       "env_variables",
       "events",
@@ -211,6 +222,7 @@ describe("database schema", () => {
       "login_methods",
       "login_providers",
       "login_settings",
+      "look_around_channels",
       "lost_checkpoint_notices",
       "mcp_account_asks",
       "member_team_members",

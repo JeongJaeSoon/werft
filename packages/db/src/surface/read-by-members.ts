@@ -1,8 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
-import {
-  channelInside,
-  channelReadByMembersOnly,
-} from "./slack-channel-left.ts";
+import { channelInside } from "./slack-channel-left.ts";
 
 type Reader = {
   installationId: SQL;
@@ -29,8 +26,11 @@ export const readByOutsider = ({
   -- The kind the turn was judged on: a guest may have no row yet.
   OR coalesce(${judgedKind}, 'member') <> 'member')`;
 
-/** Whether a line everyone in the place reads is known to be read by members alone. */
-export const readByMembersAlone = (reader: Reader): SQL<boolean> =>
+/**
+ * Whether a line for members alone may be written for the place and person: a
+ * known member, in a place of the workspace's own. Who is in a channel is
+ * asked as the line is sent, so there it goes in the row's `for_members`.
+ */
+export const forMemberInside = (reader: Reader): SQL<boolean> =>
   sql<boolean>`(coalesce(${reader.judgedKind} = 'member', false)
-    AND NOT ${readByOutsider(reader)}
-    AND ${channelReadByMembersOnly(reader.installationId, reader.channelId)})`;
+    AND NOT ${readByOutsider(reader)})`;

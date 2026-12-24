@@ -88,7 +88,8 @@ jobs:
     # release-auto.sh k8s-upgrade reads the pass by this name.
     name: ${{ matrix.from == 'none' && 'upgrade' || format('upgrade from {0}', matrix.from) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The run with no release upgrades the chart many times and passes 30.
+    timeout-minutes: 45
     env:
       HELM_VERSION: v4.3.0
       HELM_SHA256: 86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb

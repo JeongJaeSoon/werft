@@ -47,6 +47,8 @@ function itemParts(item: LookAroundItem): [string, string | number] {
       return ["task", item.taskId];
     case "connector_item":
       return ["connector_item", item.id];
+    case "message":
+      return ["message", item.ts];
   }
 }
 
