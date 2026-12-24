@@ -20018,7 +20018,8 @@
                     "review",
                     "outcome_refresh",
                     "merge",
-                    "pull_request_read"
+                    "pull_request_read",
+                    "session"
                   ]
                 },
                 "reason_code": {

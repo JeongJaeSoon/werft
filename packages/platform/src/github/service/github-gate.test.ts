@@ -2395,8 +2395,8 @@ describe("sessionGrant", () => {
     },
   } satisfies SessionCatalog;
   const DEFAULTS = {
-    contents: "write",
-    pull_requests: "write",
+    contents: "read",
+    pull_requests: "read",
   } satisfies GitHubPermissions;
   const bundle = (options: Parameters<typeof harness>[0] = {}) => {
     const built = harness({
@@ -2405,24 +2405,29 @@ describe("sessionGrant", () => {
       github: settings({ repositories: ["app", "docs"] }),
       ...options,
     });
-    return { ...built, sessionGrant: () => built.gate.sessionGrant?.(SESSION) };
+    return {
+      ...built,
+      sessionGrant: (wanted: RepoRef | null = null) =>
+        built.gate.sessionGrant?.(SESSION, wanted),
+    };
   };
 
-  test("cuts one token to the session's repository and the attached ones, with the permissions of the features on", async () => {
+  test("cuts one read-only token to the session's repository and the attached ones, CI reads with workflows on", async () => {
     const { sessionGrant, author, receipts } = bundle({
       github: settings({
         repositories: ["app", "docs"],
-        features: features({ workflows: true }),
+        // No switch adds a write.
+        features: features({ workflows: true, actions: true, review: true }),
       }),
     });
     const permissions = {
       ...DEFAULTS,
-      workflows: "write",
       actions: "read",
       checks: "read",
     } satisfies GitHubPermissions;
     expect(await sessionGrant()).toMatchObject({
-      tokens: [{ repositoryIds: ["app", "docs"], permissions }],
+      repositoryIds: ["app", "docs"],
+      permissions,
     });
     expect(author?.sessionIssued).toEqual([
       {
@@ -2447,35 +2452,24 @@ describe("sessionGrant", () => {
     expect(unattended.receipts.at(-1)?.actor).toBeNull();
   });
 
-  test("leaves out the permissions of a switch the agent or the ceiling has off", async () => {
-    const on = settings({
-      repositories: ["app"],
-      features: features({ workflows: true, actions: true }),
+  test("reads no CI when the ceiling has workflows off", async () => {
+    const { sessionGrant } = bundle({
+      github: settings({
+        repositories: ["app"],
+        features: features({ workflows: true }),
+      }),
+      ceiling: GITHUB_CEILING_NONE,
     });
-    const actionsOff = bundle({
-      github: on,
-      ceiling: { ...ALL_ON, actions: false },
-    });
-    expect(
-      (await actionsOff.sessionGrant())?.tokens[0]?.permissions.actions,
-    ).toBe("read");
-    const allOff = bundle({ github: on, ceiling: GITHUB_CEILING_NONE });
-    expect((await allOff.sessionGrant())?.tokens[0]?.permissions).toEqual(
-      DEFAULTS,
-    );
+    expect((await sessionGrant())?.permissions).toEqual(DEFAULTS);
   });
 
   test("leaves out the own repository once the agent's list drops it or the catalog moved it", async () => {
     const dropped = bundle({ github: settings({ repositories: ["docs"] }) });
-    expect((await dropped.sessionGrant())?.tokens).toMatchObject([
-      { repositoryIds: ["docs"] },
-    ]);
+    expect((await dropped.sessionGrant())?.repositoryIds).toEqual(["docs"]);
     const moved = bundle({
       repository: { url: "https://github.com/acme/old.git", branch: "main" },
     });
-    expect((await moved.sessionGrant())?.tokens).toMatchObject([
-      { repositoryIds: ["docs"] },
-    ]);
+    expect((await moved.sessionGrant())?.repositoryIds).toEqual(["docs"]);
   });
 
   test("is null when the agent has GitHub off, and when no App serves the repositories", async () => {
@@ -2498,64 +2492,55 @@ describe("sessionGrant", () => {
     expect(receipts).toEqual([]);
   });
 
-  test("one App under two installations gets one token per installation, each cut to its own repositories", async () => {
+  test("under two installations the token is the wanted repository's, else the session's own; another repository's failure does not matter", async () => {
     const author = fakeConnection("author", {
       unit: (repo) => `installation-${repo.owner}`,
     });
-    const { sessionGrant } = bundle({
-      author,
-      catalog: {
-        ...BUNDLE,
-        repositories: {
-          ...BUNDLE.repositories,
-          docs: {
-            url: "https://github.com/other/docs.git",
-            branch: "main",
-            auth: { kind: "github_app", registered: true },
-          },
+    const catalog = {
+      ...BUNDLE,
+      repositories: {
+        ...BUNDLE.repositories,
+        docs: {
+          url: "https://github.com/other/docs.git",
+          branch: "main",
+          auth: { kind: "github_app", registered: true },
         },
       },
-    });
-    expect((await sessionGrant())?.tokens).toMatchObject([
-      { repositoryIds: ["app"] },
-      { repositoryIds: ["docs"] },
+    } satisfies SessionCatalog;
+    const { sessionGrant } = bundle({ author, catalog });
+    const granted = async (wanted: RepoRef | null) =>
+      (await sessionGrant(wanted))?.repositoryIds;
+    expect(await granted(null)).toEqual(["app"]);
+    expect(await granted({ owner: "Other", name: "Docs" })).toEqual(["docs"]);
+    expect(await granted({ owner: "acme", name: "elsewhere" })).toEqual([
+      "app",
     ]);
     expect(author.sessionIssued.map(({ repos }) => repos)).toEqual([
       [{ owner: "acme", name: "app" }],
       [{ owner: "other", name: "docs" }],
+      [{ owner: "acme", name: "app" }],
     ]);
+    const lookup = author.connection.quotaKey;
+    author.connection.quotaKey = async (repo) => {
+      if (repo.owner === "other") throw new ForgeCredentialError("failed");
+      return lookup(repo);
+    };
+    expect(await granted(null)).toEqual(["app"]);
   });
 
-  test("a GitHub Enterprise Server connection is asked for the default permissions only", async () => {
-    const { sessionGrant, author, ghes } = bundle({
-      github: settings({
-        repositories: ["app", "ghes"],
-        features: features({ workflows: true, actions: true }),
-      }),
+  test("an Enterprise Server's token is never issued: it would go to github.com", async () => {
+    const beside = bundle({
+      github: settings({ repositories: ["app", "ghes"] }),
     });
-    const grant = await sessionGrant();
-    expect(author?.sessionIssued[0]?.permissions).toMatchObject({
-      workflows: "write",
-      actions: "write",
-    });
-    expect(ghes.sessionIssued).toEqual([
-      { repos: [{ owner: "acme", name: "app" }], permissions: DEFAULTS },
-    ]);
-    // What the grant reports is what each token was asked for.
-    expect(grant?.tokens.map(({ permissions }) => permissions)).toMatchObject([
-      { workflows: "write", actions: "write" },
-      DEFAULTS,
-    ]);
-    const onlyHost = bundle({
-      github: settings({
-        repositories: ["ghes"],
-        features: features({ workflows: true, actions: true }),
-      }),
+    expect((await beside.sessionGrant())?.repositoryIds).toEqual(["app"]);
+    const only = bundle({
+      github: settings({ repositories: ["ghes"] }),
       repositoryId: "ghes",
     });
-    expect((await onlyHost.sessionGrant())?.tokens).toEqual([
-      expect.objectContaining({ permissions: DEFAULTS }),
-    ]);
+    expect(await only.sessionGrant()).toBeNull();
+    expect([...beside.ghes.sessionIssued, ...only.ghes.sessionIssued]).toEqual(
+      [],
+    );
   });
 
   test("GitHub refusing the permissions is app_permission_missing, with a failed receipt", async () => {
@@ -2643,9 +2628,12 @@ describe("sessionGrant", () => {
         },
       ]).pins,
     });
+    const app = { owner: "acme", name: "app" };
     expect(
-      (await refused(removed.sessionGrant() as Promise<unknown>)).reason,
+      (await refused(removed.sessionGrant(app) as Promise<unknown>)).reason,
     ).toBe("pinned_app_removed");
+    // Asked for no repository in particular, the other one's App answers.
+    expect((await removed.sessionGrant())?.repositoryIds).toEqual(["docs"]);
     expect(removed.receipts[0]).toMatchObject({
       error: { code: "GITHUB_REFUSED" },
       result: { reason_code: "pinned_app_removed" },
@@ -2662,7 +2650,7 @@ describe("sessionGrant", () => {
         },
       ]).pins,
     });
-    await expect(elsewhere.sessionGrant()).rejects.toBeInstanceOf(
+    await expect(elsewhere.sessionGrant(app)).rejects.toBeInstanceOf(
       ForgeCredentialError,
     );
     expect(elsewhere.receipts[0]).toMatchObject({

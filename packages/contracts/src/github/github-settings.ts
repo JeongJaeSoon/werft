@@ -204,6 +204,8 @@ export const GITHUB_PURPOSE_VALUES = [
   "merge",
   // The agent reading the pull request of its own push request.
   "pull_request_read",
+  // The session's own `gh` and scripts reading api.github.com. Never a write.
+  "session",
 ] as const;
 export const githubPurposeSchema = z.enum(GITHUB_PURPOSE_VALUES);
 
@@ -282,32 +284,17 @@ export function githubPermissionsFor(
         ceilingFeature: "merge",
         permissions: { contents: "write", pull_requests: "read" },
       };
+    case "session":
+      return {
+        role: "author",
+        feature: null,
+        permissions: {
+          contents: "read",
+          pull_requests: "read",
+          ...(features.workflows ? { actions: "read", checks: "read" } : {}),
+        },
+      };
   }
-}
-
-/**
- * What one author App token holds for a whole session: every author purpose
- * whose switch is on, merged at the highest level asked. Review is the
- * reviewer App's and never part of it.
- */
-export function githubSessionPermissions(
-  features: Pick<GitHubFeatures, "workflows" | "actions">,
-): Record<string, GitHubPermissionLevel> {
-  const merged: Record<string, GitHubPermissionLevel> = {};
-  for (const purpose of GITHUB_PURPOSE_VALUES) {
-    const { role, feature, permissions } = githubPermissionsFor(
-      purpose,
-      features,
-    );
-    if (role !== "author") continue;
-    if (feature !== null && !features[feature as "workflows" | "actions"]) {
-      continue;
-    }
-    for (const [name, level] of Object.entries(permissions)) {
-      if (merged[name] !== "write") merged[name] = level;
-    }
-  }
-  return merged;
 }
 
 /**

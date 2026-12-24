@@ -132,6 +132,15 @@ export function envNameProblem(name: string): EnvNameProblem | null {
   return null;
 }
 
+/**
+ * What `gh` and most scripts read a GitHub token from. Reserved, so no one
+ * registers them: the platform alone sets them, to a stand-in.
+ */
+export const GITHUB_STAND_IN_NAMES: readonly string[] = [
+  "GH_TOKEN",
+  "GITHUB_TOKEN",
+];
+
 export const ENV_VARIABLE_KIND_VALUES = ["plain", "secret"] as const;
 
 /**

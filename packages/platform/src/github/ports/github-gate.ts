@@ -166,18 +166,11 @@ export class GitHubUnavailableError extends Error {
   }
 }
 
-/**
- * The tokens a whole session holds: one per installation, each cut to the
- * repositories of the session that installation covers and to its own
- * `permissions` (a GitHub Enterprise Server token holds fewer).
- */
+/** One installation's token, cut to the repositories of the session it covers. */
 export type GitHubSessionGrant = {
-  readonly tokens: ReadonlyArray<{
-    readonly repositoryIds: readonly string[];
-    readonly repos: RepoBundle;
-    readonly permissions: GitHubPermissions;
-    readonly credential: GitCredential;
-  }>;
+  readonly repositoryIds: readonly string[];
+  readonly permissions: GitHubPermissions;
+  readonly credential: GitCredential;
 };
 
 export interface GitHubGate {
@@ -194,18 +187,22 @@ export interface GitHubGate {
    */
   additionalRepositories?(sessionId: string): Promise<string[]>;
   /**
-   * The session's tokens for every repository it may work on now, cut to the
-   * permissions of the features its agent has on (never a reviewer's); a
-   * GitHub Enterprise Server connection gets the default permissions only.
-   * Null when none of them is on GitHub. Unreadable settings are refused
-   * with GitHubGateError and no receipt. Choosing and asking an App leave a
-   * failed receipt as `grant` does: an ambiguous or removed App is the
-   * GitHubGateError of its reason, an App no connection reaches and a failed
-   * token request are ForgeCredentialError (the cause is not named), GitHub
-   * refusing the permissions is app_permission_missing. A connection that
-   * issues no session token is GitHubUnavailableError, with no receipt.
+   * The read-only token the session's own requests to api.github.com carry:
+   * for the installation of `wanted` when the session may work on it, else of
+   * the first repository an App reaches, its own first. It covers every
+   * repository of the session under that installation. Null when no
+   * github.com App serves the session's repositories. Unreadable settings are
+   * refused with GitHubGateError and no receipt. Choosing and asking an App
+   * leave a failed receipt as `grant` does: an ambiguous or removed App is
+   * the GitHubGateError of its reason, an App no connection reaches and a
+   * failed token request are ForgeCredentialError (the cause is not named),
+   * GitHub refusing the permissions is app_permission_missing. A connection
+   * that issues no session token is GitHubUnavailableError, with no receipt.
    */
-  sessionGrant?(sessionId: string): Promise<GitHubSessionGrant | null>;
+  sessionGrant?(
+    sessionId: string,
+    wanted: RepoRef | null,
+  ): Promise<GitHubSessionGrant | null>;
 }
 
 /** What the gate reads of a session at every grant. */
