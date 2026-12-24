@@ -3806,8 +3806,15 @@
     {
       "idx": 718,
       "version": "7",
-      "when": 1798146652856,
-      "tag": "0718_session_found_by_search",
+      "when": 1798145868774,
+      "tag": "0718_api_connection_refusals",
+      "breakpoints": true
+    },
+    {
+      "idx": 719,
+      "version": "7",
+      "when": 1798148943034,
+      "tag": "0719_session_found_by_search",
       "breakpoints": true
     }
   ]
