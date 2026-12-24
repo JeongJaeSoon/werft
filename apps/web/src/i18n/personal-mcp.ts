@@ -16,9 +16,9 @@ export const personalMcpKo = {
   "personalMcp.reauth":
     "저장한 로그인을 더 쓸 수 없습니다. 다시 로그인하기 전에는 에이전트나 워크스페이스의 계정을 씁니다.",
   "personalMcp.unusable.layer_off":
-    "어드민이 이 서버에서 개인 계정을 받지 않게 해 두어 지금은 쓸 수 없습니다. 연결 해제만 할 수 있습니다.",
+    "어드민이 이 서버의 개인 계정을 껐습니다. 연결 해제만 할 수 있습니다.",
   "personalMcp.unusable.no_agent":
-    "내가 쓸 수 있는 에이전트 가운데 이 서버를 쓰는 에이전트가 없어 지금은 쓸 수 없습니다. 연결 해제만 할 수 있습니다.",
+    "내가 쓸 수 있는 에이전트가 이 서버를 쓰지 않습니다. 연결 해제만 할 수 있습니다.",
   "personalMcp.signIn": "로그인",
   "personalMcp.signInFor": "{name}에 내 계정으로 로그인",
   "personalMcp.signInAgain": "다시 로그인",
@@ -77,9 +77,9 @@ export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.reauth":
     "The stored sign-in no longer works. Until you sign in again, the agent's or the workspace's account is used.",
   "personalMcp.unusable.layer_off":
-    "An admin set this server to take no personal accounts, so yours cannot be used now. You can only disconnect it.",
+    "An admin turned off personal accounts for this server. You can only disconnect.",
   "personalMcp.unusable.no_agent":
-    "No agent you can use has this server on, so your account cannot be used now. You can only disconnect it.",
+    "No agent you can use uses this server. You can only disconnect.",
   "personalMcp.signIn": "Sign in",
   "personalMcp.signInFor": "Sign in to {name} with your account",
   "personalMcp.signInAgain": "Sign in again",
@@ -139,9 +139,9 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
   "personalMcp.reauth":
     "保存したログインはもう使えません。再ログインするまでは、エージェントかワークスペースのアカウントを使います。",
   "personalMcp.unusable.layer_off":
-    "管理者がこのサーバーで個人のアカウントを受け付けない設定にしたため、今は使えません。できるのは接続の解除だけです。",
+    "管理者がこのサーバーの個人のアカウントをオフにしました。できるのは接続の解除だけです。",
   "personalMcp.unusable.no_agent":
-    "自分が使えるエージェントの中にこのサーバーを使うものがないため、今は使えません。できるのは接続の解除だけです。",
+    "自分が使えるエージェントは、このサーバーを使っていません。できるのは接続の解除だけです。",
   "personalMcp.signIn": "ログイン",
   "personalMcp.signInFor": "{name} に自分のアカウントでログイン",
   "personalMcp.signInAgain": "再ログイン",

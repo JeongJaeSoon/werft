@@ -221,9 +221,9 @@ async function skillsOnActive(
  * attempt is running a turn of it.
  *
  * Never a preview session, which tries one release (`previewMcpStart`), and
- * never while the
- * turn first in line carries on a parked one: that is the later part of a
- * turn the held settings began, and its grants are for their tools.
+ * never while the turn first in line carries on a parked one: that is the
+ * later part of a turn the held settings began, and its grants are for their
+ * tools.
  *
  * Settings the session cannot run leave it as it is: it carries on with what
  * it holds, and its thread is told once for that release. Every boundary
