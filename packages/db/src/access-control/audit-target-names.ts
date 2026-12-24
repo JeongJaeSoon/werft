@@ -99,7 +99,8 @@ export async function auditTargetNames(
   const names = new Map<string, string>();
   await Promise.all(
     [...byKind].map(async ([kind, ids]) => {
-      const lookup = LOOKUPS[kind] as Lookup;
+      const lookup = LOOKUPS[kind];
+      if (!lookup) return;
       const list = sql`${`{${[...ids].join(",")}}`}::uuid[]`;
       const rows = rowsOf<{ id: string; name: string | null }>(
         await db.execute(lookup(db, workspaceId, viewer, list)),
