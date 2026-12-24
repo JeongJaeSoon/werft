@@ -1,4 +1,5 @@
 import type {
+  ConversationDeleteReason,
   ConversationHideReason,
   ConversationHideRequestState,
   HiddenConversationReason,
@@ -42,6 +43,49 @@ export async function deleteHiddenConversation(
 ): Promise<void> {
   await tx.execute(sql`
     DELETE FROM hidden_conversations WHERE id = ${hiddenId}::uuid`);
+}
+
+/** Books its deletion for `after`; one under way has begun by then. */
+export async function setHiddenDeletion(
+  tx: Database,
+  hiddenId: string,
+  deletion: {
+    state: "delete_scheduled" | "deleting";
+    reason: ConversationDeleteReason;
+    /** Null when begun again after a restore, whose record names no one. */
+    userId: string | null;
+    after: Date;
+  },
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE hidden_conversations SET state = ${deletion.state},
+      delete_reason = ${deletion.reason},
+      delete_by_user_id = ${deletion.userId}::uuid,
+      delete_after = ${deletion.after.toISOString()}::timestamptz
+    WHERE id = ${hiddenId}::uuid`);
+}
+
+export async function clearHiddenDeletion(
+  tx: Database,
+  hiddenId: string,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE hidden_conversations SET state = 'hidden', delete_reason = NULL,
+      delete_by_user_id = NULL, delete_after = NULL
+    WHERE id = ${hiddenId}::uuid`);
+}
+
+/** Moves the deletion on to `deleting` or `deleted`: there is no way back. */
+export async function advanceHiddenDeletion(
+  tx: Database,
+  hiddenId: string,
+  state: "deleting" | "deleted",
+  at: Date,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE hidden_conversations SET state = ${state},
+      deleted_at = ${state === "deleted" ? at.toISOString() : null}::timestamptz
+    WHERE id = ${hiddenId}::uuid`);
 }
 
 /** Writes nothing when one waits for the conversation already. */

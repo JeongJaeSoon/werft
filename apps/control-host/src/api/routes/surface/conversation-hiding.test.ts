@@ -57,6 +57,7 @@ test.each([
   ["list", "GET", ADMIN, null, ALWAYS],
   ["get", "GET", `${ADMIN}/${ID}`, null, FOUND],
   ["restore", "POST", `${ADMIN}/${ID}/restore`, null, CHANGED],
+  ["cancelDeletion", "DELETE", `${ADMIN}/${ID}/deletion`, null, CHANGED],
   ["requests", "GET", REQUESTS, null, ALWAYS],
   ["refuse", "POST", `${REQUESTS}/${ID}/refuse`, null, FOUND],
   [

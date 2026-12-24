@@ -5837,6 +5837,20 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "delete",
+    path: "/v1/admin/hidden-conversations/{id}/deletion",
+    operationId: "cancelConversationDeletion",
+    tag: "Admin",
+    summary: "Call off the deletion of a hidden conversation",
+    description:
+      "The primary owner, signed in, until its `delete_after`. The conversation stays hidden and nothing of it was deleted. Writes a `cancel_conversation_deletion` receipt. `409 REQUEST_STALE` (`wrong_state`) where no deletion is booked, or its days are over.",
+    auth: "session",
+    success: { status: 204, description: "The deletion is called off." },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REQUEST_STALE"] },
+    idempotent: false,
+  },
+  {
     method: "get",
     path: "/v1/admin/conversation-hide-requests",
     operationId: "listConversationHideRequests",

@@ -61,6 +61,12 @@ export function registerConversationHidingRoutes(
     return context.body(null, 204);
   });
 
+  apiRoute(router, "cancelConversationDeletion", async (context) => {
+    const { id } = requireParams(context, hiddenConversationParamsSchema);
+    await mapped(() => hiding.cancelDeletion(context.get("caller"), id));
+    return context.body(null, 204);
+  });
+
   apiRoute(router, "listConversationHideRequests", async (context) => {
     const waiting = await mapped(() => hiding.requests(context.get("caller")));
     return jsonWithSchema(

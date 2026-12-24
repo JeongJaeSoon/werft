@@ -44,16 +44,16 @@ export const topicIdHidden = (topicId: SQL): SQL =>
     WHERE tp.id = ${topicId} AND ${topicHidden("tp")})`;
 
 /**
- * Whether summary line `l` came, in part or whole, from a thread an admin
- * hid. A source whose thread was not kept is told by its input's topic; one
- * whose input is gone too may be of any thread begun before it, so a hidden
- * one takes the line.
+ * Whether summary line `l` came, in part or whole, from the thread of one of
+ * the hidden conversations `which` holds, as `hc`. A source whose thread was
+ * not kept is told by its input's topic; one whose input is gone too may be
+ * of any thread begun before it, so a hidden one takes the line.
  */
-export const summaryLineHidden = sql`EXISTS (
+export const summaryLineOfHidden = (which: SQL): SQL => sql`EXISTS (
   SELECT 1 FROM channel_summary_line_sources hs
   JOIN hidden_conversations hc ON hc.workspace_id = hs.workspace_id
     AND hc.slack_team_id = hs.team_id AND hc.slack_channel_id = hs.channel_id
-  WHERE hs.line_id = l.id
+  WHERE hs.line_id = l.id AND ${which}
     AND CASE WHEN hc.slack_thread_ts = hs.ts THEN true
       ELSE hc.slack_thread_ts = COALESCE(hs.thread_ts,
         (SELECT tp.slack_thread_ts FROM conversation_inputs i
@@ -61,6 +61,47 @@ export const summaryLineHidden = sql`EXISTS (
           WHERE i.id = hs.input_id),
         CASE WHEN hc.slack_thread_ts::numeric < hs.ts::numeric
           THEN hc.slack_thread_ts END) END)`;
+
+/** Whether summary line `l` came from any thread an admin hid. */
+export const summaryLineHidden = summaryLineOfHidden(sql`true`);
+
+/**
+ * Whether the post of `agentId`'s look-around at `at` is in the thread of one
+ * of the hidden conversations `which` holds, as `hc`: it began the thread, or
+ * the agent took it in there.
+ */
+export const postInHidden = (
+  at: Omit<ThreadAt, "threadTs"> & { ts: SQL; agentId: SQL },
+  which: SQL = sql`true`,
+): SQL => sql`EXISTS (
+  SELECT 1 FROM hidden_conversations hc
+  WHERE hc.workspace_id = ${at.workspaceId}
+    AND hc.slack_team_id = ${at.teamId}
+    AND hc.slack_channel_id = ${at.channelId} AND ${which}
+    AND (hc.slack_thread_ts = ${at.ts}
+      OR EXISTS (SELECT 1 FROM conversation_inputs i
+        JOIN conversation_topics tp ON tp.id = i.topic_id
+        WHERE i.agent_id = ${at.agentId} AND i.slack_team_id = ${at.teamId}
+          AND i.slack_channel_id = ${at.channelId} AND i.slack_ts = ${at.ts}
+          AND tp.slack_thread_ts = hc.slack_thread_ts)))`;
+
+/**
+ * Whether proposal `p` is a look-around's of a post in such a thread: its
+ * draft is a reading of what was said there.
+ */
+export const proposalOfHidden = (which?: SQL): SQL => sql`(
+  p.source_kind = 'look_around' AND EXISTS (
+    SELECT 1 FROM task_proposal_sources ps
+    WHERE ps.proposal_id = p.id AND ${postInHidden(
+      {
+        workspaceId: sql`ps.workspace_id`,
+        teamId: sql`ps.team_id`,
+        channelId: sql`ps.channel_id`,
+        ts: sql`ps.ts`,
+        agentId: sql`p.agent_id`,
+      },
+      which,
+    )}))`;
 
 /**
  * Whether judgment `judgment` was of a thread an admin hid: by its turn's
@@ -101,6 +142,21 @@ export const topicsOf = (hidden: "hc"): SQL => {
       AND tp.slack_thread_ts = ${hc}.slack_thread_ts
     WHERE a.workspace_id = ${hc}.workspace_id`;
 };
+
+/** When an admin hid the topic with this id; null while it is not hidden. */
+export const topicHiddenAt = (topicId: SQL): SQL =>
+  sql`(SELECT min(hc.hidden_at) FROM conversation_topics tp
+    JOIN hidden_conversations hc ON hc.workspace_id = tp.workspace_id
+      AND (hc.topic_id = tp.id OR (hc.slack_team_id = tp.slack_team_id
+        AND hc.slack_channel_id = tp.slack_channel_id
+        AND hc.slack_thread_ts = tp.slack_thread_ts))
+    WHERE tp.id = ${topicId})`;
+
+/** When an admin hid the session with this id; null while it is not hidden. */
+export const sessionHiddenAt = (sessionId: SQL): SQL =>
+  sql`(SELECT min(hc.hidden_at) FROM hidden_sessions hs
+    JOIN hidden_conversations hc ON hc.id = hs.hidden_id
+    WHERE hs.session_id = ${sessionId})`;
 
 /** The model exchanges of the turns of the workspace's hidden topics. */
 export const hiddenExchanges = (workspaceId: string): SQL =>

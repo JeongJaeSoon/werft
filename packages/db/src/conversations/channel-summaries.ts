@@ -21,7 +21,10 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
-import { summaryLineHidden } from "./hidden-conversations.ts";
+import {
+  summaryLineHidden,
+  summaryLineOfHidden,
+} from "./hidden-conversations.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
 const placeKey = (place: ChannelSummaryPlace) =>
@@ -202,6 +205,28 @@ export async function dropChannelSummaryLinesOf(
   ).length;
   if (gone > 0) await setVersion(tx, place, version + 1);
   return gone;
+}
+
+/**
+ * Removes, from every version, each line that came from the hidden
+ * conversation, as `dropChannelSummaryLinesOf` does those of a message. A
+ * line that sums up another thread as well goes whole: its text is both's.
+ */
+export async function dropSummaryLinesOfHidden(
+  tx: Database,
+  place: ChannelSummaryPlace,
+  hiddenId: string,
+): Promise<void> {
+  const version = await lockSummary(tx, place, false);
+  if (version === null) return;
+  const gone = rowsOf(
+    await tx.execute(sql`
+      DELETE FROM channel_summary_lines l
+      WHERE (l.workspace_id, l.team_id, l.channel_id) = ${placeKey(place)}
+        AND ${summaryLineOfHidden(sql`hc.id = ${hiddenId}::uuid`)}
+      RETURNING l.id`),
+  );
+  if (gone.length > 0) await setVersion(tx, place, version + 1);
 }
 
 /**

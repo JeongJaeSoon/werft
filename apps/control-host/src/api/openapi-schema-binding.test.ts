@@ -38,6 +38,7 @@ const KNOWN_MISMATCHES: readonly string[] = [
 // Registered handlers that hand none of the helpers a schema, so the scan
 // checks nothing of theirs. Add one here only with a reason it cannot.
 const UNCHECKED_HANDLERS: readonly string[] = [
+  "cancelConversationDeletion",
   "deleteLoginProvider",
   "downloadSessionOutput",
   "getApiRoot",

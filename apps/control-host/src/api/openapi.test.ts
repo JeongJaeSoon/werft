@@ -481,6 +481,7 @@ describe("OpenAPI document", () => {
         "/v1/admin/frozen-sessions",
         "/v1/admin/hidden-conversations",
         "/v1/admin/hidden-conversations/{id}",
+        "/v1/admin/hidden-conversations/{id}/deletion",
         "/v1/admin/hidden-conversations/{id}/restore",
         "/v1/conversations/{conversation_id}/audit-read",
         "/v1/workspaces/{id}/audit-slack-text",

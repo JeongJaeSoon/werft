@@ -1,6 +1,6 @@
 import { TURN_CONVERSATION_HIDDEN_REASON } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
-import { threadHidden } from "../conversations/index.ts";
+import { proposalOfHidden, threadHidden } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
   hideSessions,
@@ -35,8 +35,8 @@ export async function hideJoiningSession(
 const HIDDEN_THREAD_LINE_KEY = "thread_notice:hidden_thread:";
 
 /**
- * Whether outbox row `row` is of work an admin hid: its session's, or one to
- * a hidden thread.
+ * Whether outbox row `row` is of work an admin hid: its session's, one to a
+ * hidden thread, or a look-around's telling of a post there.
  */
 export const postOfHidden = (row: SQL): SQL => sql`(
   NOT starts_with(${row}.dedupe_key, ${HIDDEN_THREAD_LINE_KEY})
@@ -47,4 +47,12 @@ export const postOfHidden = (row: SQL): SQL => sql`(
         WHERE hi.id = ${row}.installation_id)`,
       channelId: sql`${row}.channel_id`,
       threadTs: sql`${row}.thread_ts`,
-    })}))`;
+    })}
+    OR CASE ${row}.kind
+      WHEN 'look_around_proposal' THEN EXISTS (SELECT 1 FROM task_proposals p
+        WHERE p.id = (${row}.body ->> 'proposal_id')::uuid
+          AND ${proposalOfHidden()})
+      WHEN 'look_around_post' THEN EXISTS (SELECT 1 FROM task_proposals p
+        WHERE p.routine_run_id = split_part(${row}.dedupe_key, ':', 2)::uuid
+          AND ${proposalOfHidden()})
+      ELSE false END))`;

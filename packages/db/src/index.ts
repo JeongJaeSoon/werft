@@ -814,6 +814,10 @@ export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
 export * from "./surface/channel-introductions.ts";
 export * from "./surface/channel-scope.ts";
+export {
+  type ConversationDeletionRun,
+  createPostgresConversationDeletion,
+} from "./surface/conversation-deletion.ts";
 export { createPostgresConversationHiding } from "./surface/conversation-hiding.ts";
 export * from "./surface/conversation-proposals.ts";
 export * from "./surface/conversation-reactions.ts";

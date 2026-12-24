@@ -35,7 +35,11 @@ import type { Database } from "../queries.ts";
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { topicHidden, topicIdHidden } from "./hidden-conversations.ts";
+import {
+  proposalOfHidden,
+  topicHidden,
+  topicIdHidden,
+} from "./hidden-conversations.ts";
 import {
   lookAroundPlace,
   lookAroundStartable,
@@ -247,7 +251,7 @@ const listable = (
       : sql`p.state = 'open'`
   }
   AND (p.source_kind = 'conversation' OR l.conversation_id IS NOT NULL)
-  AND NOT ${topicIdHidden(sql`p.topic_id`)}
+  AND NOT ${topicIdHidden(sql`p.topic_id`)} AND NOT ${proposalOfHidden()}
   AND ${insideAgent(db, workspaceId, userId, sql`p.agent_id`)}`;
 
 // One of `placedProposals` as `viewer` may see it: its conversation theirs to

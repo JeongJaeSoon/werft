@@ -126,7 +126,7 @@ function settled(change: HiddenChange): void {
     case "wrong_state":
       throw new SessionServiceError(
         "REQUEST_STALE",
-        "This conversation is to be deleted",
+        "The state of this hidden conversation does not allow this",
         undefined,
         { reason_code: "wrong_state", state: change.state },
       );
@@ -145,7 +145,10 @@ export function createConversationHidingService(deps: {
   /** The signed-in person asking, once the policy lets them. */
   async function person(
     caller: Caller,
-    action: "conversation.hide" | "conversation.hide_request",
+    action:
+      | "conversation.hide"
+      | "conversation.hide_request"
+      | "conversation.delete",
   ) {
     const workspace = { kind: "workspace", id: caller.ownerId } as const;
     await requirePermitted(authorization, caller, action, workspace);
@@ -242,6 +245,22 @@ export function createConversationHidingService(deps: {
 
     async restore(caller: Caller, hiddenId: string): Promise<void> {
       settled(await store.restore({ ...(await act(caller)), hiddenId }));
+    },
+
+    async cancelDeletion(caller: Caller, hiddenId: string): Promise<void> {
+      const { workspaceId, userId } = await person(
+        caller,
+        "conversation.delete",
+      );
+      settled(
+        await store.cancelDeletion({
+          workspaceId,
+          userId,
+          hiddenId,
+          principal: caller,
+          receiptId: newId(),
+        }),
+      );
     },
 
     async requests(

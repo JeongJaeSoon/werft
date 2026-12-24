@@ -8,6 +8,7 @@ import { deleteMemoryAgain } from "./memory/index.ts";
 import type { Database } from "./queries.ts";
 import { appliedDeletionRecords } from "./schema.ts";
 import { purgeSessionAgain } from "./sessions/index.ts";
+import { deleteConversationAgain } from "./surface/conversation-deletion.ts";
 import {
   hideConversationAgain,
   restoreConversationAgain,
@@ -74,8 +75,9 @@ function deleteAgain(db: Database, record: DeletionRecord): Promise<boolean> {
     case "slack_install_purged":
       return purgeSlackInstallAgain(db, record);
     case "conversation_hidden":
-    case "conversation_deleted":
       return hideConversationAgain(db, record);
+    case "conversation_deleted":
+      return deleteConversationAgain(db, record);
     case "conversation_restored":
       return restoreConversationAgain(db, record);
   }

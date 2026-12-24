@@ -2,6 +2,7 @@ import type * as schema from "@werft-ai/db";
 import {
   announceLapsedInputWaits,
   createPostgresConversationCalls,
+  createPostgresConversationDeletion,
   createPostgresConversationRuntimeTokenStore,
   createPostgresLookAroundStops,
   createPostgresRoutinePausedLines,
@@ -257,9 +258,23 @@ export async function reconcilerPass(
     store: createPostgresConversationRuntimeTokenStore(db),
   });
   if (!dryRun) {
-    await withDeletionRecords(logger, environment, (records) =>
-      runPendingDeletionRecords({ db, logger, records }),
-    );
+    await withDeletionRecords(logger, environment, async (records) => {
+      await runPendingDeletionRecords({ db, logger, records });
+      const deleted = await createPostgresConversationDeletion(db, records).run(
+        new Date(),
+        (error) =>
+          logger.warn(purgeFailure("Conversation deletion", error), {
+            error: String(error),
+          }),
+      );
+      if (Object.values(deleted).some((n) => n > 0)) {
+        logger.info("Hidden conversations deleted", {
+          finished_count: deleted.finished,
+          waiting_count: deleted.waiting,
+          failed_count: deleted.failed,
+        });
+      }
+    });
     const finished = await finishEarlierRecordDeletes(db, {
       budgetMs: EARLIER_DELETES_BUDGET_MS,
       onFailure: (conversationId, error) =>

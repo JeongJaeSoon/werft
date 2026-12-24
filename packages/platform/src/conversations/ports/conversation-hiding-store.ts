@@ -152,6 +152,13 @@ export interface ConversationHidingStore {
       ),
   ): Promise<HideResult>;
   restore(input: HidingAct & { hiddenId: string }): Promise<HiddenChange>;
+  /**
+   * Calls off a booked deletion whose days are not over; the conversation
+   * stays hidden. For the primary owner, as the caller has checked.
+   */
+  cancelDeletion(
+    input: Omit<HidingAct, "viewer" | "all"> & { hiddenId: string },
+  ): Promise<HiddenChange>;
   list(
     input: HidingReader & { cursor: string | undefined; limit: number },
   ): Promise<{ items: HiddenConversationRow[]; nextCursor: string | null }>;

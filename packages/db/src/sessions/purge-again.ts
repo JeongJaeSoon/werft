@@ -16,10 +16,7 @@ import { closeSessionRow } from "./recovery-control.ts";
  * Leaves a closed session to the purge, which takes over a claim this old at
  * once. There is no restore from there.
  */
-export async function leaveToPurge(
-  tx: Database,
-  sessionId: string,
-): Promise<void> {
+async function leaveToPurge(tx: Database, sessionId: string): Promise<void> {
   await tx.execute(sql`
     INSERT INTO session_cleanups (session_id, workspace_id, state, notice_id,
       period_days, last_used_at, notified_at, slack_notice, deleted_at,
@@ -32,6 +29,35 @@ export async function leaveToPurge(
       purge_after = now(), purge_claimed_at = 'epoch',
       deferred_at = NULL, deferred_reason = NULL
     WHERE session_cleanups.state NOT IN ('purging', 'purged')`);
+}
+
+/**
+ * Closes the session as an operator's close does and, once nothing runs for
+ * it and its workspace is given up, leaves it to the session purge job, which
+ * also removes its stored objects and records the deletion. The caller holds
+ * the session, and calls again while it answers `waiting`.
+ */
+export async function closeToPurge(
+  tx: Database,
+  session: Parameters<typeof closeSessionRow>[1],
+  now: Date,
+  supersededBy: string,
+): Promise<"waiting" | "handed"> {
+  if (session.admissionState !== "closed") {
+    await closeSessionRow(tx, session, now, supersededBy);
+  }
+  const busy = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM sessions s WHERE s.id = ${session.id}::uuid AND (
+        s.workspace_retained_until > now()
+        OR s.workspace_reclaim_id IS NOT NULL
+        OR EXISTS (SELECT 1 FROM worker_launches wl
+          WHERE (wl.session_id = s.id OR wl.execution_id = s.execution_id)
+            AND wl.slot_released_at IS NULL))`),
+  );
+  if (busy.length > 0) return "waiting";
+  await leaveToPurge(tx, session.id);
+  return "handed";
 }
 
 /**

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type ConversationDeleteReason,
   type HiddenConversationReason,
   type HiddenConversationState,
   type HiddenSessionRelation,
@@ -10,6 +11,7 @@ import {
   type ConversationHidingStore,
   type ConversationReturnRecord,
   type ConversationWithdrawalRecord,
+  type Deletion,
   type DeletionRecord,
   type DeletionRecords,
   type HiddenChange,
@@ -26,6 +28,7 @@ import { sessionVisibleTo } from "../access-control/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   cancelFollowUpsOfTopics,
+  clearHiddenDeletion,
   deleteHiddenConversation,
   insertHiddenConversation,
   insertHideRequest,
@@ -77,7 +80,7 @@ const HIDE = "hide_conversation";
 const RESTORE = "restore_conversation";
 const REFUSE = "refuse_hide_request";
 
-type HiddenRow = {
+export type HiddenRow = {
   id: string;
   session_id: string | null;
   topic_id: string | null;
@@ -90,7 +93,8 @@ type HiddenRow = {
   hider_saw: boolean;
   hidden_at: Date | string;
   hidden_at_text: string;
-  delete_reason: HiddenConversationRow["deleteReason"];
+  delete_reason: ConversationDeleteReason | null;
+  delete_by_user_id: string | null;
   delete_after: Date | string | null;
   deleted_at: Date | string | null;
 };
@@ -98,7 +102,10 @@ type HiddenRow = {
 const HIDDEN_ROW = sql`SELECT hc.*, hc.hidden_at::text AS hidden_at_text
   FROM hidden_conversations hc`;
 
-const placeOfHidden = (workspaceId: string, row: HiddenRow): HidingPlace => ({
+export const placeOfHidden = (
+  workspaceId: string,
+  row: HiddenRow,
+): HidingPlace => ({
   workspaceId,
   thread:
     row.slack_team_id && row.slack_channel_id && row.slack_thread_ts
@@ -113,7 +120,7 @@ const placeOfHidden = (workspaceId: string, row: HiddenRow): HidingPlace => ({
 });
 
 /** The sessions hidden with the conversation, each by how it was. */
-const hiddenWith = async (db: Database, hiddenId: string) =>
+export const hiddenWith = async (db: Database, hiddenId: string) =>
   rowsOf<{ id: string; relation: HiddenSessionRelation }>(
     await db.execute(sql`
       SELECT session_id::text AS id, relation FROM hidden_sessions
@@ -260,6 +267,35 @@ async function withdraw(
   return [...hidden].map(([id, relation]) => ({ id, relation }));
 }
 
+/** What the record of a hiding says, or of the start of its deletion. */
+export const withdrawalOf = (hidden: {
+  kind: ConversationWithdrawalRecord["kind"];
+  at: Date;
+  hiddenId: string;
+  place: HidingPlace;
+  reason: HiddenConversationReason;
+  deleteReason: ConversationDeleteReason | null;
+  sessions: readonly { id: string; relation: HiddenSessionRelation }[];
+}): Deletion => ({
+  kind: hidden.kind,
+  at: hidden.at,
+  workspace_id: hidden.place.workspaceId,
+  hidden_id: hidden.hiddenId,
+  reason: hidden.reason,
+  delete_reason: hidden.deleteReason,
+  session_id: hidden.place.sessionId,
+  topic_id: hidden.place.topicId,
+  thread: hidden.place.thread && {
+    team_id: hidden.place.thread.teamId,
+    channel_id: hidden.place.thread.channelId,
+    thread_ts: hidden.place.thread.threadTs,
+  },
+  sessions: hidden.sessions.map(({ id, relation }) => ({
+    session_id: id,
+    relation,
+  })),
+});
+
 /** The requests, of `r`, for the place or a session hidden with it. */
 const requestsAt = (place: HidingPlace, sessionIds: readonly string[]): SQL =>
   sql`r.workspace_id = ${place.workspaceId}::uuid
@@ -378,25 +414,19 @@ export function createPostgresConversationHiding(
         hidden_at: now.toISOString(),
       },
     });
-    const record = await holdDeletionRecord(tx, records, {
-      kind: "conversation_hidden",
-      at: now,
-      workspace_id: act.workspaceId,
-      hidden_id: id,
-      reason: why.reason,
-      delete_reason: null,
-      session_id: sessionId,
-      topic_id: topicId,
-      thread: place.thread && {
-        team_id: place.thread.teamId,
-        channel_id: place.thread.channelId,
-        thread_ts: place.thread.threadTs,
-      },
-      sessions: held.map((session) => ({
-        session_id: session.id,
-        relation: session.relation,
-      })),
-    });
+    const record = await holdDeletionRecord(
+      tx,
+      records,
+      withdrawalOf({
+        kind: "conversation_hidden",
+        at: now,
+        hiddenId: id,
+        place: { ...place, sessionId, topicId },
+        reason: why.reason,
+        deleteReason: null,
+        sessions: held,
+      }),
+    );
     return {
       result: {
         outcome: "hidden",
@@ -523,6 +553,41 @@ export function createPostgresConversationHiding(
       return change;
     },
 
+    cancelDeletion({ workspaceId, hiddenId, principal, receiptId }) {
+      return db.transaction(async (tx) => {
+        const row = await lockedHidden(tx, workspaceId, hiddenId);
+        if (row === null) return { outcome: "not_found" };
+        const now = await dbNow(tx);
+        // Once the days are over it may have begun, and its record be stored.
+        if (
+          row.state !== "delete_scheduled" ||
+          row.delete_after === null ||
+          new Date(row.delete_after) <= now
+        ) {
+          return { outcome: "wrong_state", state: row.state };
+        }
+        await clearHiddenDeletion(tx, hiddenId);
+        await insertPrincipalReceipt(tx, principal, {
+          id: receiptId,
+          ownerId: workspaceId,
+          actor: receiptActorOf(principal),
+          operation: "cancel_conversation_deletion",
+          targetRef: {
+            session_id: row.session_id,
+            turn_id: null,
+            request_id: null,
+          },
+          status: "succeeded",
+          result: {
+            hidden_id: hiddenId,
+            topic_id: row.topic_id,
+            cancelled_at: now.toISOString(),
+          },
+        });
+        return { outcome: "done" };
+      });
+    },
+
     async list({ cursor, limit, ...reader }) {
       const items: { row: HiddenConversationRow; at: string }[] = [];
       let after: CreatedAtCursor | null =
@@ -645,7 +710,8 @@ export function createPostgresConversationHiding(
         hidden: {
           hiddenAt: new Date(row.hidden_at),
           requestedAt:
-            (await askedAt(db, place, userId, "hidden"))?.requestedAt ?? null,
+            (await askedAt(db, place, userId, row.hidden_at_text))
+              ?.requestedAt ?? null,
           restoredBy: row.hider_saw ? "admin" : "primary_owner",
         },
       };
@@ -685,7 +751,7 @@ export function createPostgresConversationHiding(
 }
 
 /** The hidden conversation, with its thread and its row held. */
-async function lockedHidden(
+export async function lockedHidden(
   tx: Database,
   workspaceId: string,
   hiddenId: string,
@@ -728,18 +794,26 @@ async function startedBy(
   return row?.mine === true;
 }
 
-/** The person's last request for the place, by what became of it. */
+/**
+ * The person's request for the place: the one that waits, or with
+ * `hiddenAt` the one that hiding settled.
+ */
 async function askedAt(
   db: Database,
   place: HidingPlace,
   userId: string,
-  state: "waiting" | "hidden" = "waiting",
+  hiddenAt?: string,
 ) {
   const [row] = rowsOf<{ id: string; requested_at: Date | string }>(
     await db.execute(sql`
       SELECT r.id, r.requested_at FROM conversation_hide_requests r
       WHERE ${requestsAt(place, place.sessionId === null ? [] : [place.sessionId])}
-        AND r.state = ${state} AND r.requested_by_user_id = ${userId}::uuid
+        AND r.requested_by_user_id = ${userId}::uuid
+        AND ${
+          hiddenAt === undefined
+            ? sql`r.state = 'waiting'`
+            : sql`r.state = 'hidden' AND r.settled_at >= ${hiddenAt}::timestamptz`
+        }
       ORDER BY r.requested_at DESC LIMIT 1`),
   );
   return row === undefined
@@ -763,7 +837,7 @@ export function hideConversationAgain(
 }
 
 /** Leaves the conversation of the record hidden, if it is not by now. */
-async function withdrawAgain(
+export async function withdrawAgain(
   tx: Database,
   record: ConversationWithdrawalRecord,
   attempt: number,

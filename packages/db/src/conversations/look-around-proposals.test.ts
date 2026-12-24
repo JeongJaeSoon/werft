@@ -35,6 +35,7 @@ import {
 } from "../testing/routines.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
+import { insertHiddenConversation } from "./hidden-conversation-rows.ts";
 import {
   createPostgresLookAroundProposals,
   lookAroundTargetOf,
@@ -469,6 +470,23 @@ describe("a look-around run's turn", () => {
           item: { kind: "message", ts: "1766500000.000200" },
         }),
       ).toStartWith("Proposed.");
+    });
+
+    test("is refused in the same words once an admin hid its thread", async () => {
+      const { attemptId, teamId } = await watching();
+      await insertHiddenConversation(db, {
+        id: crypto.randomUUID(),
+        workspaceId: world.workspaceId,
+        sessionId: null,
+        topicId: crypto.randomUUID(),
+        thread: { teamId, channelId: SUPPORT.channelId, threadTs: POST },
+        reason: "mistake",
+        userId: null,
+        saw: false,
+        at: new Date(),
+      });
+      expect(await answerOf(attemptId, {})).toContain("was deleted since");
+      expect(await states()).toEqual([]);
     });
   });
 

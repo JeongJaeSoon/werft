@@ -1,0 +1,237 @@
+// Test fixtures only: a word put wherever a conversation's words are kept.
+import { randomUUID } from "node:crypto";
+import { type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
+import { rowsOf } from "../statement-rows.ts";
+import {
+  HIDING_CHANNEL,
+  HIDING_TEAM,
+  type HidingTopic,
+  type HidingWorld,
+} from "./hiding.ts";
+import { routineInput } from "./routines.ts";
+
+/**
+ * Puts `word` in each row the conversation's own words may be in: the turn,
+ * messages, proposals, posts and session, and for a thread the channel's
+ * summary, its introduction and a failed event as well. A second summary line
+ * and judgment are of the thread `besideTs` too.
+ */
+export async function putWords(
+  db: Database,
+  world: HidingWorld,
+  topic: HidingTopic,
+  word: string,
+  at?: { threadTs: string; besideTs: string },
+): Promise<void> {
+  const { topicId, turnId, sessionId, conversationId } = topic;
+  const run = (statement: SQL) => db.execute(statement);
+  const own = sql`${world.workspaceId}::uuid, ${world.agentId}::uuid`;
+  const said = JSON.stringify({ text: word });
+  await run(sql`
+    UPDATE conversation_turns SET answer_text = ${word},
+      decision_reason = ${word} WHERE id = ${turnId}::uuid`);
+  await run(sql`
+    INSERT INTO conversation_turns (id, workspace_id, agent_id,
+      conversation_id, topic_id, origin, state, requester_kind, requester_id,
+      input_text)
+    VALUES (gen_random_uuid(), ${own}, ${conversationId}::uuid,
+      ${topicId}::uuid, 'web_input', 'received', 'user', ${randomUUID()},
+      ${word})`);
+  await run(sql`
+    UPDATE turns SET message = ${word} WHERE session_id = ${sessionId}::uuid`);
+  await run(sql`
+    UPDATE sessions SET title = ${word} WHERE id = ${sessionId}::uuid`);
+  await run(sql`
+    INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+      topic_id, turn_id, source_ts, draft, state, expires_at)
+    VALUES (gen_random_uuid(), ${own}, ${conversationId}::uuid,
+      ${topicId}::uuid, ${turnId}::uuid, '1700000000.000001', ${said}::jsonb,
+      'open', now() + interval '1 day')`);
+  await run(sql`
+    INSERT INTO routine_proposals (id, workspace_id, agent_id,
+      conversation_id, topic_id, turn_id, installation_id, channel_id, draft,
+      state, expires_at)
+    VALUES (gen_random_uuid(), ${own}, ${conversationId}::uuid,
+      ${topicId}::uuid, ${turnId}::uuid, ${world.installationId}::uuid,
+      ${HIDING_CHANNEL}, ${said}::jsonb, 'open', now() + interval '1 day')`);
+  await run(sql`
+    INSERT INTO conversation_calls (id, workspace_id, agent_id, token_hash,
+      root_kind, connection_id, path, model, max_tokens, max_request_bytes,
+      expires_at, state, exchange_id, started_at, ended_at, usage, cost_usd,
+      tokens, call_key, call_class, attempt, conversation_id, topic_id,
+      conversation_turn_id)
+    VALUES (gen_random_uuid(), ${own}, ${Buffer.from(turnId)}, 'none', 'c',
+      '/v1/messages', 'm', 1, 1, now(), 'settled', ${randomUUID()}, now(),
+      now(), '{}'::jsonb, 0.5, 10, ${`${turnId}:m2`}, 'm2', 1,
+      ${conversationId}::uuid, ${topicId}::uuid, ${turnId}::uuid)`);
+
+  const webInput = randomUUID();
+  await run(sql`
+    INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+      seq, requester_kind, requester_id, client_message_id, slack_mirror, body)
+    VALUES (${webInput}::uuid, ${own}, ${topicId}::uuid, 1, 'user',
+      ${randomUUID()}, ${randomUUID()}, 'not_target', ${word})`);
+  const post = (
+    kind: string,
+    more: { columns: SQL; values: SQL },
+    key: string = randomUUID(),
+  ) =>
+    run(sql`
+      INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+        installation_id, kind, channel_id, body, dedupe_key, status,
+        ${more.columns})
+      SELECT gen_random_uuid(), ${own}, a.id, ${world.installationId}::uuid,
+        ${kind}, ${HIDING_CHANNEL}, ${said}::jsonb, ${key}, 'sent',
+        ${more.values}
+      FROM slack_apps a WHERE a.agent_id = ${world.agentId}::uuid`);
+  await post("input_mirror", {
+    columns: sql`thread_ts, input_id`,
+    values: sql`'', ${webInput}::uuid`,
+  });
+  await post("reply", {
+    columns: sql`thread_ts, held_for_input_id`,
+    values: sql`'', ${webInput}::uuid`,
+  });
+  if (at === undefined) return;
+
+  const { threadTs, besideTs } = at;
+  const place = sql`${HIDING_TEAM}, ${HIDING_CHANNEL}`;
+  await run(sql`
+    INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+      seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+      requester_id, body, buffer_expires_at)
+    VALUES (gen_random_uuid(), ${own}, ${topicId}::uuid, 2, ${place},
+      ${threadTs}, 'slack_user', 'U0A', ${word}, now() + interval '1 day')`);
+  await run(sql`
+    INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+      channel_id, ts, kind, conversation_turn_id)
+    VALUES (${own}, ${place}, ${threadTs}, 'mention', ${turnId}::uuid)`);
+  await post("conversation_reply", {
+    columns: sql`thread_ts, conversation_turn_id`,
+    values: sql`${threadTs}, ${turnId}::uuid`,
+  });
+  await post("routine_notice", {
+    columns: sql`thread_ts, slack_ts`,
+    values: sql`'', ${threadTs}`,
+  });
+
+  // What a look-around made of the thread's first post, and its posts of it.
+  const routines = createPostgresRoutineStore(db);
+  const routine = await routines.create(
+    routineInput(
+      { ...world, sessionId },
+      {
+        kind: "look_around",
+        sources: [
+          { id: randomUUID(), kind: "channel", channelId: HIDING_CHANNEL },
+        ],
+        channelId: HIDING_CHANNEL,
+      },
+    ),
+  );
+  const claim = await routines.claim(
+    () => ({
+      start: Date.now(),
+      skipped: null,
+      nextRunAt: Date.now() + 86_400_000,
+    }),
+    { routineId: routine.id },
+  );
+  if (claim?.run == null) throw new Error("no run");
+  const proposalId = randomUUID();
+  await run(sql`
+    INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
+      routine_run_id, target_key, draft, state, expires_at)
+    VALUES (${proposalId}::uuid, ${own}, 'look_around', ${claim.run.id}::uuid,
+      ${`message:${threadTs}`}, ${said}::jsonb, 'open',
+      now() + interval '1 day')`);
+  await run(sql`
+    INSERT INTO task_proposal_sources (proposal_id, workspace_id, team_id,
+      channel_id, ts)
+    VALUES (${proposalId}::uuid, ${world.workspaceId}::uuid, ${place},
+      ${threadTs})`);
+  for (const [kind, id] of [
+    ["look_around_proposal", proposalId],
+    ["look_around_post", claim.run.id],
+  ] as const) {
+    await post(
+      kind,
+      { columns: sql`thread_ts`, values: sql`''` },
+      `${kind}:${id}`,
+    );
+  }
+  await run(sql`
+    INSERT INTO slack_inbound_events (id, workspace_id, agent_id,
+      slack_app_id, team_id, app_id, event_id, event_type, status, payload,
+      conversation_key)
+    SELECT gen_random_uuid(), ${own}, a.id, ${HIDING_TEAM}, a.app_id,
+      ${randomUUID()}, 'message', 'failed', ${said}::jsonb,
+      a.id::text || ${`:${HIDING_CHANNEL}:${threadTs}`}
+    FROM slack_apps a WHERE a.agent_id = ${world.agentId}::uuid`);
+  await run(sql`
+    INSERT INTO channel_introductions (installation_id, channel_id,
+      workspace_id, agent_id, state, queued_at, turn_id, conversation_id,
+      topic_id, drafts, posted_ts)
+    VALUES (${world.installationId}::uuid, ${HIDING_CHANNEL}, ${own},
+      'posted', now(), ${turnId}::uuid, ${conversationId}::uuid,
+      ${topicId}::uuid, ${JSON.stringify([{ text: word }])}::jsonb,
+      ${threadTs})
+    ON CONFLICT DO NOTHING`);
+  await run(sql`
+    INSERT INTO channel_summaries (workspace_id, team_id, channel_id, version)
+    VALUES (${world.workspaceId}::uuid, ${place}, 1) ON CONFLICT DO NOTHING`);
+  await run(sql`
+    INSERT INTO channel_summary_versions (workspace_id, team_id, channel_id,
+      version)
+    VALUES (${world.workspaceId}::uuid, ${place}, 1) ON CONFLICT DO NOTHING`);
+  for (const refs of [[threadTs], [threadTs, besideTs]]) {
+    const line = randomUUID();
+    await run(sql`
+      INSERT INTO channel_summary_lines (id, workspace_id, team_id,
+        channel_id, origin_id, text, written_by_agent_id, from_version)
+      VALUES (${line}::uuid, ${world.workspaceId}::uuid, ${place},
+        ${line}::uuid, ${word}, ${world.agentId}::uuid, 1)`);
+    for (const ts of refs) {
+      await run(sql`
+        INSERT INTO channel_summary_line_sources (line_id, input_id,
+          workspace_id, team_id, channel_id, ts, thread_ts, speaker_kind,
+          speaker_id)
+        VALUES (${line}::uuid, gen_random_uuid(), ${world.workspaceId}::uuid,
+          ${place}, ${ts}, ${ts}, 'slack_user', 'U0A')`);
+    }
+    await run(sql`
+      INSERT INTO conversation_judgments (id, workspace_id, agent_id,
+        slack_team_id, slack_channel_id, conversation_id, grade, refs,
+        prompt_version, outcome, decision, reason, judged_at)
+      VALUES (gen_random_uuid(), ${own}, ${place}, ${conversationId}::uuid,
+        'buffer_m1', ${`{${refs.join(",")}}`}::text[], 1, 'judged', 'quiet',
+        'out_of_scope', now())`);
+  }
+}
+
+/** How many rows of each table hold the text, in any column of theirs. */
+export async function rowsHolding(
+  db: Database,
+  text: string,
+): Promise<Record<string, number>> {
+  const tables = rowsOf<{ name: string }>(
+    await db.execute(sql`
+      SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'`),
+  );
+  const found = rowsOf<{ name: string; n: number }>(
+    await db.execute(
+      sql.join(
+        tables.map(
+          ({ name }) => sql`
+            SELECT ${name} AS name, count(*)::int AS n
+            FROM ${sql.identifier(name)} t
+            WHERE strpos(t::text, ${text}) > 0 HAVING count(*) > 0`,
+        ),
+        sql` UNION ALL `,
+      ),
+    ),
+  );
+  return Object.fromEntries(found.map(({ name, n }) => [name, n]));
+}

@@ -142,8 +142,8 @@ export {
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
 export {
+  closeToPurge,
   emptyJoinedSlackTurns,
-  leaveToPurge,
   purgeSessionAgain,
 } from "./purge-again.ts";
 export { pushStopped, sessionPushStopped } from "./push-stop.ts";
@@ -172,7 +172,7 @@ export {
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
-export { closeSessionRow, startFreshOffered } from "./recovery-control.ts";
+export { startFreshOffered } from "./recovery-control.ts";
 export {
   CONFIG_WAIT_MS,
   mayHaveRepositories,

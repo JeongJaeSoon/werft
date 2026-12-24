@@ -5,6 +5,7 @@ export {
   createChannelSummaryFoldStore,
   deleteChannelSummary,
   dropChannelSummaryLinesOf,
+  dropSummaryLinesOfHidden,
   holdChannelSummary,
 } from "./channel-summaries.ts";
 export {
@@ -99,9 +100,12 @@ export {
 } from "./follow-up-wake.ts";
 export { createPostgresFollowUpStore } from "./follow-ups.ts";
 export {
+  advanceHiddenDeletion,
+  clearHiddenDeletion,
   deleteHiddenConversation,
   insertHiddenConversation,
   insertHideRequest,
+  setHiddenDeletion,
   settleHideRequests,
 } from "./hidden-conversation-rows.ts";
 export {
@@ -110,6 +114,7 @@ export {
   lockedThreadHiding,
   lockedTopicHidden,
   lockThreadHiding,
+  proposalOfHidden,
   threadHidden,
   threadHidingOf,
 } from "./hidden-conversations.ts";
@@ -171,6 +176,10 @@ export {
   turnProposal,
   withdrawForThreadWork,
 } from "./task-proposals.ts";
+export {
+  deleteProposalsOfHidden,
+  deleteTopicContents,
+} from "./topic-contents.ts";
 export { turnClosedToAsker } from "./turn-asker.ts";
 export { answerChannelsRead } from "./turn-channel-reads.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
