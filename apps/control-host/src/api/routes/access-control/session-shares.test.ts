@@ -100,7 +100,10 @@ const fails =
 function app(
   shares: Partial<SessionShareService>,
   sessions: Partial<
-    Pick<SessionService, "auditRead" | "terminateSession" | "decideRecovery">
+    Pick<
+      SessionService,
+      "auditRead" | "auditReadToolCalls" | "terminateSession" | "decideRecovery"
+    >
   > = {},
 ) {
   return createApiApp({
