@@ -133,6 +133,10 @@ function sessionLeftOutView(
   return why === null ? {} : { session_left_out: why };
 }
 
+/** How many tools the server lists to the connection `record` was read with. */
+export const heldToolCount = ({ connection }: WorkspaceMcpServerRecord) =>
+  connection.toolList?.tools.length ?? null;
+
 /** A server read with a person's own connection, as that person sees it. */
 export function personalMcpConnectionViewOf(
   record: WorkspaceMcpServerRecord,
@@ -153,6 +157,7 @@ export function personalMcpConnectionViewOf(
       granted_scope: connection.grantedScope,
       access_expires_at: connection.accessExpiresAt?.toISOString() ?? null,
     },
+    tool_count: heldToolCount(record),
     bearer_last4: authKind === "bearer" ? record.bearerLast4 : null,
   };
 }

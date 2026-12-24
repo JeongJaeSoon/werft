@@ -77,6 +77,7 @@ export const ROUTE_ERROR_EXCEPTIONS: Record<string, string[]> = {
     "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/token",
     "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/start",
     "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete",
+    "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools/refresh",
     "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/disconnect",
   ],
   // The handler builds these operationIds from a template.

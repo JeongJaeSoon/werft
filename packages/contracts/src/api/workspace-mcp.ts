@@ -488,6 +488,11 @@ export const personalMcpConnectionSchema = z
       .strict(),
     /** Last four characters of the caller's static token, if that is how. */
     bearer_last4: z.string().nullable(),
+    /**
+     * How many tools the server lists to the caller's connection; null while
+     * they have not been read since connecting. Absent from a release before it.
+     */
+    tool_count: z.number().int().nonnegative().nullable().optional(),
   })
   .strict();
 export type PersonalMcpConnection = z.infer<typeof personalMcpConnectionSchema>;
@@ -625,6 +630,8 @@ export const agentMcpConnectionSchema = z
     reauth_reason: workspaceMcpReauthReasonSchema.nullable(),
     connected_by: personSchema.nullable(),
     connected_at: timestampSchema.nullable(),
+    /** As a person's `tool_count`, of the agent's own connection. */
+    tool_count: z.number().int().nonnegative().nullable().optional(),
   })
   .strict();
 export type AgentMcpConnection = z.infer<typeof agentMcpConnectionSchema>;

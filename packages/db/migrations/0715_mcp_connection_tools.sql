@@ -1,0 +1,1 @@
+ALTER TABLE "workspace_mcp_connections" ADD COLUMN "tool_list" jsonb;

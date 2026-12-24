@@ -4486,7 +4486,7 @@ export interface paths {
         get?: never;
         /**
          * Put in the caller's own static token for a server
-         * @description Any member signed in to the console as a person, for their own connection only; never an API key. For a server whose `accepted_auth_kinds` names `bearer`; another answers 400 `not_bearer`, and one that takes no person's connection 400 `layer_off`. Replaces the caller's own token or sign-in, and no one else's; the server's tools are not read again. Writes a `set_workspace_mcp_credential` receipt with `subject` `user:<id>`, never the token.
+         * @description Any member signed in to the console as a person, for their own connection only; never an API key. For a server whose `accepted_auth_kinds` names `bearer`; another answers 400 `not_bearer`, and one that takes no person's connection 400 `layer_off`. Replaces the caller's own token or sign-in, and no one else's, then reads the server's tools with it. Writes a `set_workspace_mcp_credential` receipt with `subject` `user:<id>`, never the token.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -4536,6 +4536,28 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["completePersonalMcpOAuth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/linked-accounts/mcp-servers/{id}/tools/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a server's tools again with the caller's own connection
+         * @description Any member signed in to the console as a person, for their own connection only; never an API key. Lists the server's tools with the caller's stored credential, as connecting does. The list is the caller's alone: `tool_count` is all of it any answer gives. A server the caller has not connected answers 400.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["refreshPersonalMcpTools"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6576,6 +6598,28 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["completeAgentMcpOAuth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a workspace MCP server's tools again as the agent
+         * @description Agent managers signed in to the console as a person; never an API key. Lists the server's tools with the agent's own stored credential, as connecting does. The workspace's list stays as it is. An agent not connected to the server answers 400.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["refreshAgentMcpTools"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18747,6 +18791,7 @@ export interface components {
                 access_expires_at: string | null;
             };
             bearer_last4: string | null;
+            tool_count?: number | null;
         };
         PersonalMcpConnectionList: {
             items: components["schemas"]["PersonalMcpConnection"][];
@@ -18794,6 +18839,7 @@ export interface components {
                         display_name: string;
                     } | null;
                     connected_at: string | null;
+                    tool_count?: number | null;
                 };
             }[];
         };
@@ -53895,7 +53941,8 @@ export interface operations {
                      *             "granted_scope": "read:issues",
                      *             "access_expires_at": "2026-11-15T02:00:00.000Z"
                      *           },
-                     *           "bearer_last4": null
+                     *           "bearer_last4": null,
+                     *           "tool_count": 12
                      *         }
                      *       ]
                      *     }
@@ -53984,7 +54031,8 @@ export interface operations {
                      *         "granted_scope": null,
                      *         "access_expires_at": null
                      *       },
-                     *       "bearer_last4": "tial"
+                     *       "bearer_last4": "tial",
+                     *       "tool_count": 12
                      *     }
                      */
                     "application/json": components["schemas"]["PersonalMcpConnection"];
@@ -54273,7 +54321,8 @@ export interface operations {
                      *         "granted_scope": "read:issues",
                      *         "access_expires_at": "2026-11-15T02:00:00.000Z"
                      *       },
-                     *       "bearer_last4": null
+                     *       "bearer_last4": null,
+                     *       "tool_count": 12
                      *     }
                      */
                     "application/json": components["schemas"]["PersonalMcpConnection"];
@@ -54388,6 +54437,146 @@ export interface operations {
             };
         };
     };
+    refreshPersonalMcpTools: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The MCP server's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The server with the caller's connection. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
+                     *       "name": "tracker",
+                     *       "url": "https://mcp.example.com/v1/mcp",
+                     *       "accepted_auth_kinds": [
+                     *         "oauth",
+                     *         "bearer"
+                     *       ],
+                     *       "connection": {
+                     *         "state": "active",
+                     *         "auth_kind": "oauth",
+                     *         "reauth_reason": null,
+                     *         "connected_at": "2026-11-15T01:00:00.000Z",
+                     *         "granted_scope": "read:issues",
+                     *         "access_expires_at": "2026-11-15T02:00:00.000Z"
+                     *       },
+                     *       "bearer_last4": null,
+                     *       "tool_count": 12
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PersonalMcpConnection"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: . Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     disconnectPersonalMcpConnection: {
         parameters: {
             query?: never;
@@ -54428,7 +54617,8 @@ export interface operations {
                      *           "granted_scope": null,
                      *           "access_expires_at": null
                      *         },
-                     *         "bearer_last4": null
+                     *         "bearer_last4": null,
+                     *         "tool_count": 12
                      *       },
                      *       "revoked": true
                      *     }
@@ -69079,7 +69269,8 @@ export interface operations {
                      *             "state": "none",
                      *             "reauth_reason": null,
                      *             "connected_by": null,
-                     *             "connected_at": null
+                     *             "connected_at": null,
+                     *             "tool_count": null
                      *           }
                      *         }
                      *       ]
@@ -69226,7 +69417,8 @@ export interface operations {
                      *               "state": "none",
                      *               "reauth_reason": null,
                      *               "connected_by": null,
-                     *               "connected_at": null
+                     *               "connected_at": null,
+                     *               "tool_count": null
                      *             }
                      *           }
                      *         ]
@@ -69421,7 +69613,8 @@ export interface operations {
                      *               "state": "none",
                      *               "reauth_reason": null,
                      *               "connected_by": null,
-                     *               "connected_at": null
+                     *               "connected_at": null,
+                     *               "tool_count": null
                      *             }
                      *           }
                      *         ]
@@ -69614,7 +69807,8 @@ export interface operations {
                      *               "state": "none",
                      *               "reauth_reason": null,
                      *               "connected_by": null,
-                     *               "connected_at": null
+                     *               "connected_at": null,
+                     *               "tool_count": null
                      *             }
                      *           }
                      *         ]
@@ -69933,7 +70127,8 @@ export interface operations {
                      *               "state": "none",
                      *               "reauth_reason": null,
                      *               "connected_by": null,
-                     *               "connected_at": null
+                     *               "connected_at": null,
+                     *               "tool_count": null
                      *             }
                      *           }
                      *         ]
@@ -70052,6 +70247,175 @@ export interface operations {
             };
         };
     };
+    refreshAgentMcpTools: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The agent's id. */
+                id: string;
+                server_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read; the servers as they are now. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "servers": {
+                     *         "items": [
+                     *           {
+                     *             "server_id": "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40",
+                     *             "name": "tracker",
+                     *             "on": true,
+                     *             "state": "active",
+                     *             "connected_by": {
+                     *               "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *               "display_name": "Ada"
+                     *             },
+                     *             "tool_count": 2,
+                     *             "tool_default": "read_only",
+                     *             "tools": [
+                     *               {
+                     *                 "name": "search_issues",
+                     *                 "read_only": true,
+                     *                 "workspace_allowed": true,
+                     *                 "agent_blocked": false
+                     *               },
+                     *               {
+                     *                 "name": "close_issue",
+                     *                 "read_only": false,
+                     *                 "workspace_allowed": false,
+                     *                 "agent_blocked": false
+                     *               }
+                     *             ],
+                     *             "agent_connection": {
+                     *               "allowed": true,
+                     *               "workspace_allowed": true,
+                     *               "accepted_auth_kinds": [
+                     *                 "bearer",
+                     *                 "oauth"
+                     *               ],
+                     *               "auth_kind": null,
+                     *               "bearer_last4": null,
+                     *               "state": "none",
+                     *               "reauth_reason": null,
+                     *               "connected_by": null,
+                     *               "connected_at": null,
+                     *               "tool_count": null
+                     *             }
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AgentMcpConnectionResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: . Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     disconnectAgentMcp: {
         parameters: {
             query?: never;
@@ -70116,7 +70480,8 @@ export interface operations {
                      *               "state": "none",
                      *               "reauth_reason": null,
                      *               "connected_by": null,
-                     *               "connected_at": null
+                     *               "connected_at": null,
+                     *               "tool_count": null
                      *             }
                      *           }
                      *         ]

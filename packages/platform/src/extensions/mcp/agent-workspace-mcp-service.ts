@@ -26,6 +26,7 @@ import type {
   WorkspaceMcpServerRecord,
   WorkspaceMcpStore,
 } from "../ports/workspace-mcp-store.ts";
+import { heldToolCount } from "./server-view.ts";
 
 const refused = (field: string, reason: string) =>
   new SessionServiceError("BAD_REQUEST", `${field}: ${reason}`, undefined, {
@@ -78,6 +79,7 @@ function connectionOf(record: WorkspaceMcpServerRecord): AgentMcpConnection {
             display_name: connection.connectedBy.displayName,
           },
     connected_at: connection.connectedAt?.toISOString() ?? null,
+    tool_count: heldToolCount(record),
   };
 }
 

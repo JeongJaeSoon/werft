@@ -20,7 +20,7 @@ import {
   workspaceMcpServers,
 } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
-import { toolsReadOnlyOf } from "./tool-rules.ts";
+import { heldToolListOf, toolsReadOnlyOf } from "./tool-rules.ts";
 
 // How a workspace MCP server's secrets and connection rows are named for a
 // subject, and the server read as its record with one subject's connection.
@@ -169,6 +169,7 @@ export async function readRecords(
       accessExpiresAt: connection?.accessExpiresAt ?? null,
       grantedScope: connection?.grantedScope ?? null,
       refreshFailedAt: connection?.refreshFailedAt ?? null,
+      toolList: connection == null ? null : heldToolListOf(connection),
     },
     bearerLast4: secretOf(server.id, "mcp_bearer_token")?.last4 ?? null,
     hasClientSecret: secretOf(server.id, "mcp_client_secret") !== undefined,

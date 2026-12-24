@@ -1,4 +1,4 @@
-import type { SecretPurpose, UserId } from "@werft-ai/contracts";
+import type { AgentId, SecretPurpose, UserId } from "@werft-ai/contracts";
 import {
   type Principal,
   type SecretKey,
@@ -185,6 +185,8 @@ const DISCONNECTED = {
   accessExpiresAt: null,
   grantedScope: null,
   refreshFailedAt: null,
+  // What the server listed to the credential that goes.
+  toolList: null,
 };
 
 /**
@@ -1216,42 +1218,99 @@ export function createPostgresWorkspaceMcpStore(
 
     saveTools(input) {
       const ws = input.workspaceId.toLowerCase();
+      const { check, subject, generation } = input;
+      const ref = workspaceMcpSubjectRef(subject);
+      const { tools, skipped, unlistable, incomplete, readAt } = input;
       return db.transaction(async (tx) => {
-        if (!(await lockManager(tx, ws, input.actorUserId))) {
+        if (
+          check === null
+            ? subject.kind !== "agent"
+            : !(await stillWriter(tx, ws, check, subject))
+        ) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, ws, input.serverId);
         if (server === null) return { outcome: "not_found" as const };
-        const connection = await heldConnection(tx, server.id);
+        const connection = await lockedConnection(tx, server.id, ref);
         // Read with a credential since disconnected or replaced: the list
         // is not that connection's to set.
         if (
-          connection.generation !== input.generation ||
+          connection?.generation !== generation ||
           connection.state !== "active"
         ) {
           return { outcome: "stale" as const };
         }
-        await tx
-          .update(workspaceMcpServers)
-          .set({
-            tools: input.tools.map(({ name, description }) => ({
-              name,
-              description,
-            })),
-            toolsUnlistable: input.unlistable,
-            toolsSkipped: input.skipped,
-            toolsIncomplete: input.incomplete,
-            toolsReadAt: input.readAt,
-            toolsReadOnly: input.tools
-              .filter((tool) => tool.readOnly)
-              .map((tool) => tool.name),
-            toolsHintsReadAt: input.readAt,
-          })
-          .where(eq(workspaceMcpServers.id, server.id));
-        const record = await readRecord(tx, ws, server.id, SUBJECT);
+        if (subject.kind === "workspace") {
+          await tx
+            .update(workspaceMcpServers)
+            .set({
+              tools: tools.map(({ name, description }) => ({
+                name,
+                description,
+              })),
+              toolsUnlistable: unlistable,
+              toolsSkipped: skipped,
+              toolsIncomplete: incomplete,
+              toolsReadAt: readAt,
+              toolsReadOnly: tools
+                .filter((tool) => tool.readOnly)
+                .map((tool) => tool.name),
+              toolsHintsReadAt: readAt,
+            })
+            .where(eq(workspaceMcpServers.id, server.id));
+        } else {
+          await tx
+            .update(workspaceMcpConnections)
+            .set({
+              toolList: {
+                tools: tools.map(({ name, description, readOnly }) => ({
+                  name,
+                  description,
+                  readOnly,
+                })),
+                skipped,
+                unlistable,
+                incomplete,
+                generation,
+                readAt: readAt.toISOString(),
+              },
+            })
+            .where(connectionOf(server.id, ref));
+        }
+        const record = await readRecord(tx, ws, server.id, ref);
         if (record === null) throw new Error("the server is not readable");
         return { outcome: "saved" as const, record };
       });
+    },
+
+    async agentListsUnread() {
+      const rows = await db
+        .select({
+          workspaceId: workspaceMcpServers.workspaceId,
+          serverId: workspaceMcpServers.id,
+          subject: workspaceMcpConnections.subject,
+        })
+        .from(workspaceMcpConnections)
+        .innerJoin(
+          workspaceMcpServers,
+          eq(workspaceMcpServers.id, workspaceMcpConnections.serverId),
+        )
+        .where(
+          and(
+            like(workspaceMcpConnections.subject, "agent:%"),
+            eq(workspaceMcpConnections.state, "active"),
+            sql`(${workspaceMcpConnections.toolList}->>'generation')::int IS DISTINCT FROM ${workspaceMcpConnections.generation}`,
+            notDeleted(workspaceMcpServers),
+          ),
+        )
+        .orderBy(
+          asc(workspaceMcpServers.id),
+          asc(workspaceMcpConnections.subject),
+        );
+      return rows.map(({ subject, ...row }) => ({
+        ...row,
+        agentId: subject.slice("agent:".length) as AgentId,
+      }));
     },
 
     setToolRules(input) {

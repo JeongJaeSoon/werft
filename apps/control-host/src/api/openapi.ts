@@ -1581,6 +1581,7 @@ const EXAMPLE_PERSONAL_MCP_CONNECTION = {
     access_expires_at: "2026-11-15T02:00:00.000Z",
   },
   bearer_last4: null,
+  tool_count: 12,
 };
 const EXAMPLE_WORKSPACE_MCP_SERVER = {
   id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
@@ -1662,6 +1663,7 @@ const EXAMPLE_AGENT_WORKSPACE_MCP_SERVER = {
     reauth_reason: null,
     connected_by: null,
     connected_at: null,
+    tool_count: null,
   },
 };
 const AGENT_MCP_CONNECTION_MANAGERS =
@@ -8672,7 +8674,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putPersonalMcpBearerToken",
     tag: "Linked accounts",
     summary: "Put in the caller's own static token for a server",
-    description: `${PERSONAL_MCP_CALLERS} For a server whose \`accepted_auth_kinds\` names \`bearer\`; another answers 400 \`not_bearer\`, and one that takes no person's connection 400 \`layer_off\`. Replaces the caller's own token or sign-in, and no one else's; the server's tools are not read again. Writes a \`set_workspace_mcp_credential\` receipt with \`subject\` \`user:<id>\`, never the token.`,
+    description: `${PERSONAL_MCP_CALLERS} For a server whose \`accepted_auth_kinds\` names \`bearer\`; another answers 400 \`not_bearer\`, and one that takes no person's connection 400 \`layer_off\`. Replaces the caller's own token or sign-in, and no one else's, then reads the server's tools with it. Writes a \`set_workspace_mcp_credential\` receipt with \`subject\` \`user:<id>\`, never the token.`,
     auth: "session",
     body: "PutWorkspaceMcpBearerTokenRequest",
     requestExample: { token: "example-static-credential" },
@@ -8733,6 +8735,23 @@ export const API_ROUTE_DECLARATIONS = [
       example: EXAMPLE_PERSONAL_MCP_CONNECTION,
     },
     errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/linked-accounts/mcp-servers/{id}/tools/refresh",
+    operationId: "refreshPersonalMcpTools",
+    tag: "Linked accounts",
+    summary: "Read a server's tools again with the caller's own connection",
+    description: `${PERSONAL_MCP_CALLERS} Lists the server's tools with the caller's stored credential, as connecting does. The list is the caller's alone: \`tool_count\` is all of it any answer gives. A server the caller has not connected answers 400.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "PersonalMcpConnection",
+      description: "The server with the caller's connection.",
+      example: EXAMPLE_PERSONAL_MCP_CONNECTION,
+    },
+    errors: [400, 401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -11745,6 +11764,23 @@ export const API_ROUTE_DECLARATIONS = [
       example: { servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER] } },
     },
     errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools/refresh",
+    operationId: "refreshAgentMcpTools",
+    tag: "Agents",
+    summary: "Read a workspace MCP server's tools again as the agent",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} Lists the server's tools with the agent's own stored credential, as connecting does. The workspace's list stays as it is. An agent not connected to the server answers 400.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentMcpConnectionResponse",
+      description: "Read; the servers as they are now.",
+      example: { servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER] } },
+    },
+    errors: [400, 401, 403, 404, 503],
     idempotent: false,
   },
   {

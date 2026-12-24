@@ -249,6 +249,40 @@ describe("POST /v1/linked-accounts/mcp-servers/{id}/oauth/complete", () => {
   });
 });
 
+describe("POST /v1/linked-accounts/mcp-servers/{id}/tools/refresh", () => {
+  test("answers the caller's connection with how many tools it now has", async () => {
+    let asked: unknown;
+    const response = await send(
+      {
+        refreshPersonalTools: async (_caller, id) => {
+          asked = id;
+          return { ...CONNECTION, tool_count: 3 };
+        },
+      },
+      "POST",
+      `${one}/tools/refresh`,
+    );
+    expect(response.status).toBe(200);
+    expect(asked).toBe(SERVER_ID);
+    expect(
+      personalMcpConnectionSchema.parse(await response.json()).tool_count,
+    ).toBe(3);
+  });
+
+  test("refusals keep their codes", async () => {
+    await expectCodes(
+      (failing) =>
+        send({ refreshPersonalTools: failing }, "POST", `${one}/tools/refresh`),
+      [
+        ["BAD_REQUEST", 400],
+        ["FORBIDDEN", 403],
+        ["NOT_FOUND", 404],
+        ["BACKEND_UNAVAILABLE", 503],
+      ],
+    );
+  });
+});
+
 describe("POST /v1/linked-accounts/mcp-servers/{id}/disconnect", () => {
   test("answers the caller's connection and the revocation", async () => {
     const response = await send(

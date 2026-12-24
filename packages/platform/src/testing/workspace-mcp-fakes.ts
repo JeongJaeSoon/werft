@@ -37,6 +37,8 @@ export type FakeRemoteOptions = {
   token?: (form: URLSearchParams) => Answer;
   registration?: () => Answer;
   toolPages?: unknown[][];
+  /** The one page of tools an accepted credential is shown; undefined shows `toolPages`. */
+  toolsOf?: (credential: string) => unknown[] | undefined;
   /** The cursor after page `at`; by default the next page's, none after the last. */
   toolCursor?: (at: number) => string | undefined;
   /** Answer MCP requests as an event stream. */
@@ -145,6 +147,8 @@ export function fakeRemote(options: FakeRemoteOptions = {}) {
     if (message.method === "notifications/initialized")
       return { status: 202, text: "" };
     if (message.method === "tools/list") {
+      const own = options.toolsOf?.(bearer ?? "");
+      if (own !== undefined) return reply({ tools: own });
       const pages = options.toolPages ?? [
         [{ name: "search_issues", description: "Find issues" }],
       ];
@@ -243,6 +247,7 @@ const NO_CONNECTION: WorkspaceMcpServerRecord["connection"] = {
   accessExpiresAt: null,
   grantedScope: null,
   refreshFailedAt: null,
+  toolList: null,
 };
 
 /**
@@ -606,8 +611,13 @@ export function memoryWorkspaceMcpStore(
       }
       return copy(stored);
     },
+    async agentListsUnread() {
+      return [];
+    },
     async saveTools(input) {
-      if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
+      workspaceOnly(input.subject);
+      if (input.check === null || inactive.has(input.check.actorUserId))
+        return { outcome: "actor_inactive" };
       const stored = held(input.workspaceId, input.serverId);
       if (!stored) return { outcome: "not_found" };
       const { connection } = stored.record;

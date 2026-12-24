@@ -135,6 +135,21 @@ export type WorkspaceMcpUnlistableTool = {
  */
 export type WorkspaceMcpToolsIncomplete = "too_large" | "unfinished";
 
+/** A server's tools as one read listed them. */
+export type WorkspaceMcpListedTools = {
+  tools: ListedWorkspaceMcpTool[];
+  skipped: number;
+  unlistable: WorkspaceMcpUnlistableTool | null;
+  incomplete: WorkspaceMcpToolsIncomplete | null;
+};
+
+/** An agent's or a person's list, with the connection it was read with. */
+export type WorkspaceMcpHeldToolList = WorkspaceMcpListedTools & {
+  generation: number;
+  /** ISO 8601. */
+  readAt: string;
+};
+
 export type WorkspaceMcpPerson = { userId: string; displayName: string };
 
 export type WorkspaceMcpConnectionRecord = {
@@ -152,6 +167,11 @@ export type WorkspaceMcpConnectionRecord = {
   accessExpiresAt: Date | null;
   grantedScope: string | null;
   refreshFailedAt: Date | null;
+  /**
+   * What the server lists to this connection; null for the workspace's, whose
+   * list is the server's, and while it has not been read since connecting.
+   */
+  toolList: WorkspaceMcpHeldToolList | null;
 };
 
 export type WorkspaceMcpServerRecord = {
@@ -327,24 +347,31 @@ export interface WorkspaceMcpServerStore {
       }
   >;
   /**
-   * Stores a tool list read with the connection at `generation`, if the
-   * actor still manages the workspace and the connection is still that
-   * one and active (`stale` otherwise).
+   * Stores the tool list `subject`'s connection was given at `generation`,
+   * if the actor may still write that connection and it is still that one
+   * and active (`stale` otherwise). The workspace's is the server's list,
+   * another subject's its own. With `check` null, a list the installation
+   * read by itself: for an agent's connection only.
    */
   saveTools(
-    input: ManagerCheck & {
+    input: WorkspaceMcpListedTools & {
+      check: ManagerCheck | null;
+      subject: WorkspaceMcpSubject;
       workspaceId: string;
       serverId: string;
       generation: number;
-      tools: ListedWorkspaceMcpTool[];
-      skipped: number;
-      unlistable: WorkspaceMcpUnlistableTool | null;
-      incomplete: WorkspaceMcpToolsIncomplete | null;
       readAt: Date;
     },
   ): Promise<
     | { outcome: "saved"; record: WorkspaceMcpServerRecord }
     | { outcome: "not_found" | "actor_inactive" | "stale" }
+  >;
+  /**
+   * The active agents' connections whose tools were not read since they were
+   * made. A person's is never among them: theirs is read when they ask.
+   */
+  agentListsUnread(): Promise<
+    ReadonlyArray<{ workspaceId: string; serverId: string; agentId: AgentId }>
   >;
   /**
    * Replaces the server's default and every admin word, with a receipt of

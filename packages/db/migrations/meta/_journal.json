@@ -3781,6 +3781,13 @@
       "when": 1798123211266,
       "tag": "0714_clear_env_start_values",
       "breakpoints": true
+    },
+    {
+      "idx": 715,
+      "version": "7",
+      "when": 1798126931520,
+      "tag": "0715_mcp_connection_tools",
+      "breakpoints": true
     }
   ]
 }

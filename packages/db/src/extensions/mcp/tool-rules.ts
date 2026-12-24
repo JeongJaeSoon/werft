@@ -1,8 +1,12 @@
-import type { WorkspaceMcpToolRules } from "@werft-ai/platform";
+import type {
+  WorkspaceMcpHeldToolList,
+  WorkspaceMcpToolRules,
+} from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Database } from "../../queries.ts";
 import {
   agentWorkspaceMcpServerTools,
+  type workspaceMcpConnections,
   type workspaceMcpServers,
 } from "../../schema.ts";
 
@@ -34,6 +38,23 @@ export function toolRulesOf(row: RuleColumns): WorkspaceMcpToolRules {
     readOnly: toolsReadOnlyOf(row),
     choices: row.toolChoices,
   };
+}
+
+/**
+ * What the server listed to an agent's or a person's connection as it is now.
+ * Null when it was read with an earlier one: a release that keeps no such
+ * list connects anew and leaves it.
+ */
+export function heldToolListOf(
+  connection: Pick<
+    typeof workspaceMcpConnections.$inferSelect,
+    "state" | "generation" | "toolList"
+  >,
+): WorkspaceMcpHeldToolList | null {
+  const { state, generation, toolList } = connection;
+  return state !== "none" && toolList?.generation === generation
+    ? toolList
+    : null;
 }
 
 /** The tools agent admins blocked for the agent, by server id. */
