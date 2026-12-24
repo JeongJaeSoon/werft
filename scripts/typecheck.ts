@@ -1,9 +1,9 @@
 // Runs every typecheck of the repository, a few at a time. Twenty-nine tsc
 // processes at once need more than a 16 GB runner has and the kernel kills the
 // largest one. CI (the CI variable) runs one per CPU, which fits its runner.
-// Elsewhere the default is LOCAL_JOBS: a tsc takes up to 3.7 GB, and one per
-// CPU of a 18-core Mac peaked near 17 GB, enough to restart a machine that
-// several agents share. `--jobs` overrides either.
+// Elsewhere they run one after another (LOCAL_JOBS): a tsc takes up to 3.7 GB,
+// and several agents that share a machine each start their own. `--jobs`
+// overrides either.
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
@@ -20,7 +20,7 @@ export const HEAVIEST_FIRST = [
   "apps/web",
 ];
 
-export const LOCAL_JOBS = 3;
+export const LOCAL_JOBS = 1;
 
 export function defaultJobs(env = process.env) {
   return env.CI && env.CI !== "false" ? availableParallelism() : LOCAL_JOBS;

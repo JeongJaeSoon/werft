@@ -166,6 +166,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // neither why nor who.
   threadEndedHere:
     "이 대화는 여기서 끝났어요. 다시 부르면 새 세션으로 시작해요.",
+  // A thread that does not show all its work says. Said to all, as above.
+  continuesOnWeb: "이 작업은 웹에서 이어서 볼 수 있어요.",
   // An allow-with-instruction button on a card posted before it was retired.
   noteRetired:
     "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거부를 눌러 주세요",
@@ -619,6 +621,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     threadMovedOnAlone: "この会話は新しいセッションで続けます。",
     threadEndedHere:
       "この会話はここで終わりました。もう一度呼びかけると、新しいセッションで始めます。",
+    continuesOnWeb: "この作業の続きはWebで見られます。",
     noteRetired:
       "「指示を付けて許可」は提供を終了しました。カードの「許可」か「拒否」を押してください",
     budgetAccountUser:
@@ -971,6 +974,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     threadMovedOnAlone: "This conversation continues in a new session.",
     threadEndedHere:
       "This conversation ended here. Mention me again to start a new session.",
+    continuesOnWeb: "You can keep following this work on the web.",
     noteRetired:
       "Allow with instruction is no longer offered. Press Allow or Deny on the card",
     budgetAccountUser:

@@ -2635,10 +2635,13 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
     const own = channelRead({ channelId: "C0OPS" });
     expect(await closed([])).toBeUndefined();
     expect(await closed([own])).toBeUndefined();
-    expect(await closed([own, channelRead()])).toBe(true);
+    // With the channels it is told of: those that were read.
+    expect(await closed([own, channelRead()])).toEqual({
+      channels: ["C0OPS", "C0SUPPORT"],
+    });
     expect(
       await closed([channelRead({ state: "skipped", findings: [] })]),
-    ).toBe(true);
+    ).toEqual({ channels: [] });
   });
 
   test("a channel skipped is named with why, and keeps the rest from nothing", async () => {

@@ -545,14 +545,16 @@ export function createConversationReadTools(deps: {
       ...new Set(items.flatMap(({ data }) => data.turn_id ?? [])),
     ];
     const deleted = await deps.store.deletedReplyTurns({ sessionId, turnIds });
-    // Outside an internal channel a step tells no more than its thread was.
-    const posted = internal
-      ? null
-      : await deps.store.postedReplies({
-          turn,
-          sessionId,
-          turnIds: turnIds.filter((id) => !deleted.includes(id)),
-        });
+    // Outside an internal channel a step tells no more than its thread was,
+    // nor does one of a task told of other channels anywhere.
+    const posted =
+      internal && !task.told
+        ? null
+        : await deps.store.postedReplies({
+            turn,
+            sessionId,
+            turnIds: turnIds.filter((id) => !deleted.includes(id)),
+          });
     const steps = items.flatMap((item) => {
       // Said on to a channel, whose readers may not all see the budget.
       const step = stepOf(withoutBudgetAmounts(item));

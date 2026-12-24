@@ -384,7 +384,7 @@ beforeEach(() => {
   PRESSER = presser();
   outsiders = "absent";
   outsidersAsked = 0;
-  reads = { elsewhere: false, open: true };
+  reads = { elsewhere: false, open: true, channels: [] };
   readsAsked = [];
   proposal = {
     proposalId: crypto.randomUUID() as TaskProposalId,
@@ -583,14 +583,16 @@ describe("a press of a proposal's [Start]", () => {
   for (const how of ["a press", "a reply"] as const) {
     test.each([
       ["no other channel", { elsewhere: false, open: true }, false, undefined],
-      ["others, open", { elsewhere: true, open: true }, false, true],
-      ["others, not open", { elsewhere: true, open: false }, true, true],
+      ["others, open", { elsewhere: true, open: true }, false, ["C0READ"]],
+      ["others, not open", { elsewhere: true, open: false }, true, ["C0READ"]],
+      ["others, not known which", { elsewhere: true, open: false }, true, null],
       ["its own, not open", { elsewhere: false, open: false }, true, undefined],
     ] as const)(
-      `[보안] ${how} of one whose turn read %s asks its task as that stands`,
-      async (_name, standing, cardAlone, closedToGuests) => {
+      `[보안] ${how} of one whose turn read %s asks its task, and keeps the channels it is told of, as that stands`,
+      async (_name, standing, cardAlone, told) => {
         asMember();
-        reads = standing;
+        const channels = told === null ? null : ["C0READ"];
+        reads = { ...standing, channels };
         const words =
           how === "a reply"
             ? { text: "go ahead", ts: "1761300000.000900" }
@@ -608,14 +610,16 @@ describe("a press of a proposal's [Start]", () => {
           !cardAlone,
         ]);
         expect(handed).toContain(proposal.offered);
-        expect(opening?.closedToGuests).toBe(closedToGuests);
+        expect(opening?.closedToGuests).toEqual(
+          told === undefined ? undefined : { channels },
+        );
         expect(readsAsked).toEqual([proposal.turnId as string]);
       },
     );
   }
 
   test("[보안] one whose turn read other channels is a member's alone to start", async () => {
-    reads = { elsewhere: true, open: true };
+    reads = { elsewhere: true, open: true, channels: ["C0READ"] };
     for (const kind of ["guest", "external"] as const) {
       asMember(kind);
       expect(await run()).toBe("refused");
@@ -630,7 +634,7 @@ describe("a press of a proposal's [Start]", () => {
   test("[보안] with nothing on its card to ask, one whose reads are not open starts nothing", async () => {
     asMember();
     proposal.offered = " ";
-    reads = { elsewhere: true, open: false };
+    reads = { elsewhere: true, open: false, channels: ["C0READ"] };
     expect(await run()).toBe("refused");
     expect(told).toEqual([{ message: "proposalNotStarted" }]);
     expect([starts, opened, proposal.state]).toEqual([[], [], "open"]);
@@ -639,7 +643,7 @@ describe("a press of a proposal's [Start]", () => {
   test("a card longer than a draft's goal still opens a task whose terms can be read", async () => {
     asMember();
     proposal.offered = `${"가".repeat(3_999)}😀 more`;
-    reads = { elsewhere: true, open: false };
+    reads = { elsewhere: true, open: false, channels: ["C0READ"] };
     expect(await run()).toBe("started");
     const { message, task } = opened[0]?.opening ?? {};
     expect(message).toContain(proposal.offered);
@@ -1550,6 +1554,7 @@ describe("a press of a look-around proposal's card", () => {
       pastExpiry: false,
       withdrawnReason: null,
       closedToGuests: false,
+      channels: ["C0OTHER"],
       read: null,
     };
     proposal.thread.threadTs = where === "alone" ? CARD : LIST;
@@ -1675,7 +1680,9 @@ describe("a press of a look-around proposal's card", () => {
     }
     expect([proposal.state, starts, authorized]).toEqual(["open", [], []]);
     expect(await pressedBy("member")).toBe("started");
-    expect(opened[0]?.opening.closedToGuests).toBe(true);
+    expect(opened[0]?.opening.closedToGuests).toEqual({
+      channels: ["C0OTHER"],
+    });
   });
 
   test.each([

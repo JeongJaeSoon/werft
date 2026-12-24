@@ -34,6 +34,7 @@ import {
   sessionAlias,
   sessionCleanedUp,
   shareScopeOf,
+  toldSession,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -106,6 +107,13 @@ type AdmitRow = ToolTurnRow & {
 /** What a turn with no one to see for may name: nothing a guest is kept from. */
 const seenByNoOne = (s: SQL) =>
   sql`(${shareScopeOf("sessions")} IN ('workspace', 'private_channel') AND NOT ${s}.closed_to_guests)`;
+
+/**
+ * A task's title as a turn may say it on in the channel: none of one told of
+ * other channels, which may name what was read there.
+ */
+const taskTitle = (s: SQL) =>
+  sql`CASE WHEN NOT (${toldSession(s)}) THEN ${servedTitle("sessions")} END`;
 
 /** Every source of a stored set, as directSourceDeletedAt reads direct ones. */
 const allSources = (sources: string) =>
@@ -560,7 +568,7 @@ export function createPostgresConversationReadToolStore(
         created_at: Date | string;
       }>(
         await db.execute(sql`
-          SELECT ${s}.id, ${servedTitle("sessions")} AS title,
+          SELECT ${s}.id, ${taskTitle(s)} AS title,
             CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
               ${firstTurnSources("sessions")}
             ) END AS title_sources,
@@ -612,9 +620,11 @@ export function createPostgresConversationReadToolStore(
         title_sources: unknown;
         status: string;
         created_at: Date | string;
+        told: boolean;
       }>(
         await db.execute(sql`
-          SELECT ${s}.id, ${s}.owner_id, ${servedTitle("sessions")} AS title,
+          SELECT ${s}.id, ${s}.owner_id, ${taskTitle(s)} AS title,
+            (${toldSession(s)}) AS told,
             CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
               ${firstTurnSources("sessions")}
             ) END AS title_sources,
@@ -631,6 +641,7 @@ export function createPostgresConversationReadToolStore(
       return {
         sessionId: row.id,
         ownerId: row.owner_id,
+        told: row.told,
         title: shown ? row.title : null,
         titleSources: shown ? [...set.direct, ...set.inherited] : [],
         status: row.status,

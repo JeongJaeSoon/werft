@@ -825,7 +825,12 @@ describe("createConversationReadTools", () => {
         outcome: "refused",
         reason: "unknown_task",
       });
-      s.state.threadTask = { ...own, ownerId: "o", eventsAfter: undefined };
+      s.state.threadTask = {
+        ...own,
+        ownerId: "o",
+        told: false,
+        eventsAfter: undefined,
+      };
       expect(await s.data("list_open_tasks")).toMatchObject({
         tasks: [{ name: "this thread's task" }],
       });
@@ -847,6 +852,7 @@ describe("createConversationReadTools", () => {
       s.state.threadTask = {
         ...openTask("this thread's task"),
         ownerId: "o",
+        told: false,
         eventsAfter: undefined,
       };
       expect((await s.call(tool)).outcome).toBe("read");
@@ -923,6 +929,7 @@ describe("read_task_progress", () => {
     titleSources: [placeSource(at("90.0"))],
     status: "running",
     createdAt: new Date("2026-12-08T01:00:00.000Z"),
+    told: false,
     eventsAfter: "ev_9",
     ...overrides,
   });
@@ -1057,6 +1064,17 @@ describe("read_task_progress", () => {
           { text: "Looking." },
           { message: "The build failed." },
           {},
+          {},
+          {},
+        ],
+      });
+      // One told of other channels says no more there than outside it.
+      s.state.threadTask = taskOf({ told: true });
+      expect(await s.data("read_task_progress")).toMatchObject({
+        events: [
+          { at: at(11), kind: "said", withheld: true },
+          { at: at(12), kind: "error", withheld: true },
+          { at: at(13), kind: "said", text: "The docs are up." },
           {},
           {},
         ],

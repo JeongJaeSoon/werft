@@ -35,6 +35,8 @@ Right before posting, the channels read are checked again. If it cannot be confi
 
 Task sessions do not read other channels. To hand over work based on them, ask in a short chat first, then start the task. An answer that read more than 256 messages cannot start or propose a task. The agent says why, so ask again about fewer channels or a shorter time.
 
+Each time a task started that way posts to Slack, whether what was read may be shown there is checked again. If it may not, or that cannot be confirmed, the message is not posted, and one line in the thread, left once, says the work can be followed on the web. The task goes on, and the messages and questions not posted are in the console. Once the place is fine again, later messages are posted there.
+
 ## App Home tab
 
 Open the agent's app in Slack and its **Home** tab shows a fixed guide. It is a tab, not a message, so no DM is opened and no model is called.
