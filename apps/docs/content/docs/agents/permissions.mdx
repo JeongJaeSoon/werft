@@ -276,7 +276,6 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 
 - Slack 글을 쓴 사람은 그 글이 턴에 전해질 때 Slack이 알려 준 대로 판정한다. Slack이 답하지 않거나 누가 썼는지 알 수 없으면 확인되지 않은 사람으로 본다. 그 실행이 끝난 뒤 다시 부르면 새로 묻는다.
 - 에이전트와 같은 워크스페이스의 봇이 쓴 글은 세지 않는다. 다른 조직의 봇이 쓴 글은 그 조직 사람의 글로 본다. 어느 조직의 봇인지 Slack이 알려 주지 않으면, 외부 조직과 공유하지 않은 채널에서만 같은 워크스페이스의 봇으로 본다.
-- 글쓴이를 남기지 않던 옛 판이 읽은 글은 세지 않는다.
 
 내장 `github` 서버의 도구도 같은 사유로 거절된다(`forbidden`, `details.reason_code`). 허락된 저장소를 보고 붙이는 `list_repositories`, `attach_repository`와 clone·fetch·LFS는 그대로 쓴다.
 
