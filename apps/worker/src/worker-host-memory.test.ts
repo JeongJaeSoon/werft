@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -430,6 +431,47 @@ describe("the agent's memory folder through the worker host", () => {
     expect(
       warned.filter((event) => event === "worker.memory.not_opened"),
     ).toHaveLength(1);
+  });
+
+  test("an off turn has no folder after a read-write turn whose hand-in was refused, on the same worker", async () => {
+    const home = realpathSync(
+      mkdtempSync(join(tmpdir(), "worker-host-memory-")),
+    );
+    try {
+      const folder = join(home, ".memory");
+      const had: boolean[] = [];
+      const { gateway, worker } = setup({
+        agentMemory: true,
+        memory: sessionMemoryFolder(home, {
+          memoryFiles: async () => ({
+            files: [
+              {
+                path: "notes.md",
+                body: "favorite color: teal\n",
+                revision: 1,
+                body_sha256: "0".repeat(64),
+              },
+            ],
+          }),
+          memoryHarvest: async () => ({ refused: "turn_not_read_write" }),
+        }),
+        onInput: (message) => {
+          had.push(existsSync(folder));
+          if (message === "one") writeFileSync(join(folder, "new.md"), "x\n");
+        },
+      });
+      gateway.enqueue("one", { memoryAccess: "read_write" });
+      gateway.enqueue("two", { memoryAccess: "off" });
+      const summary = await worker.runLoop();
+
+      expect(summary.turns.map((turn) => turn.status)).toEqual([
+        "completed",
+        "completed",
+      ]);
+      expect(had).toEqual([true, false]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("an off turn whose folder cannot be taken out is not started: the engine never gets its input, and the attempt stops", async () => {

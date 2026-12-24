@@ -5,9 +5,15 @@ import {
 } from "@werft-ai/contracts";
 import type { AttemptRequesters } from "@werft-ai/platform";
 import { and, asc, eq, type SQL, sql } from "drizzle-orm";
-import { heldRequesterKind, storedRequester } from "../access-control/index.ts";
+import {
+  heldRequesterKind,
+  insideAgent,
+  storedRequester,
+} from "../access-control/index.ts";
+import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 type TurnRequesterKind = SlackUserKind | "unknown" | null;
 
@@ -89,6 +95,82 @@ export async function creditedRequesterKindOf(
     : turnRequesterKindOf(db, workspaceId, turn);
 }
 
+/**
+ * Whether everyone whose words the turns take in is known to be inside the
+ * agent now (`insideAgent`): who asked, and for a session's turn (`id`) also
+ * who wrote a post it was asked with and who answered what it asked. A key
+ * and a routine are their maker's. A turn of the agent's own is the one's it
+ * counts with (`turnRequestersOf`). False when nobody is known to have asked.
+ */
+export async function askedInsideAgent(
+  db: Database,
+  agent: { workspaceId: string; agentId: string },
+  asked: readonly (AskedTurn & { id?: number })[],
+): Promise<boolean> {
+  const askers = asked
+    .filter(
+      (turn) =>
+        turn.requesterKind !== "agent" ||
+        ROOTED_REQUESTER_METHODS.has(
+          (turn.requesterAuth as { method?: unknown } | null)?.method,
+        ),
+    )
+    .map(askerOf);
+  const ids = JSON.stringify(asked.flatMap((turn) => turn.id ?? []));
+  const [row] = rowsOf<{ inside: boolean | null }>(
+    await db.execute(sql`
+      WITH turn AS (
+        SELECT t.id, t.session_id, t.sources FROM turns t
+        WHERE t.id IN (
+          SELECT value::bigint FROM jsonb_array_elements_text(${ids}::jsonb))
+      ), who AS (
+        SELECT a.kind, a.id
+        FROM jsonb_to_recordset(${JSON.stringify(askers)}::jsonb)
+          AS a (kind text, id text)
+        UNION ALL
+        SELECT i.requester_kind, i.requester_id
+        FROM turn
+        CROSS JOIN LATERAL jsonb_array_elements(turn.sources->'direct') post
+        JOIN conversation_inputs i ON i.workspace_id = ${agent.workspaceId}::uuid
+          AND i.slack_team_id = post->>'team_id'
+          AND i.slack_channel_id = post->>'channel_id'
+          AND i.slack_ts = post->>'ts'
+          AND i.turn_id = turn.id
+        UNION ALL
+        SELECT 'user', p.answered_by->>'actor_user_id'
+        FROM turn
+        JOIN pending_requests p ON p.session_id = turn.session_id
+          AND p.turn_id = turn.id AND p.answer_sequence IS NOT NULL
+      ), person AS (
+        SELECT CASE
+          WHEN who.kind = 'slack_user' THEN (
+            SELECT la.user_id FROM linked_accounts la
+            WHERE la.workspace_id = ${agent.workspaceId}::uuid
+              AND la.provider = 'slack' AND la.status <> 'revoked'
+              AND la.external_user_id = who.id
+            LIMIT 1)
+          WHEN who.id !~* ${UUID.source} THEN NULL
+          WHEN who.kind = 'user' THEN who.id::uuid
+          WHEN who.kind = 'api_key' THEN (
+            SELECT k.created_by_user_id FROM api_keys k
+            WHERE k.id = who.id::uuid)
+          WHEN who.kind = 'routine' THEN (
+            SELECT r.created_by_user_id FROM routines r
+            WHERE r.id = who.id::uuid)
+          END AS id
+        FROM who
+      )
+      SELECT bool_and(person.id IS NOT NULL AND ${insideAgent(
+        db,
+        agent.workspaceId,
+        sql`person.id`,
+        agent.agentId,
+      )}) AS inside
+      FROM person`),
+  );
+  return row?.inside === true;
+}
+
 const outside = (kind: TurnRequesterKind) =>
   kind === "guest" || kind === "external" || kind === "unknown";
 
@@ -147,6 +229,7 @@ async function countedTurns(db: Database, sessionId: string, from: SQL) {
     SELECT counted.sequence FROM counted)`;
   const rows = await db
     .select({
+      id: turns.id,
       sequence: turns.sequence,
       status: turns.status,
       attemptId: turns.attemptId,

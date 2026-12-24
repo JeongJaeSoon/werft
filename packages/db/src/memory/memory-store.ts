@@ -34,6 +34,7 @@ import {
   memoryRevisions,
 } from "../schema.ts";
 import {
+  askedInsideAgent,
   creditedRequesterKindOf,
   type MemoryReaders,
   markMemoryMounted,
@@ -238,16 +239,19 @@ export function createMemoryStoreWith(
         ceiling: MemoryAccess;
       }>(await db.execute(sql`SELECT ${memoryLevelsOf(agentId, workspaceId)}`));
       if (!row || row.agent_access === null) return "off";
+      const { requesterKind, requesterId } = turn;
+      const asked = { requesterKind, requesterId, requesterAuth: null };
       return turnMemoryAccess({
         agentAccess: row.agent_access,
         ceiling: row.ceiling,
         scope: "workspace",
         requesterKind:
-          requesterKindSchema.safeParse(turn.requesterKind).data ?? "unknown",
-        slackUserKind: await creditedRequesterKindOf(db, workspaceId, {
-          ...turn,
-          requesterAuth: null,
-        }),
+          requesterKindSchema.safeParse(requesterKind).data ?? "unknown",
+        slackUserKind: await creditedRequesterKindOf(db, workspaceId, asked),
+        // Who wrote the other posts a turn answers together is not kept.
+        askedInside:
+          (turn.sources?.direct.length ?? 0) <= 1 &&
+          (await askedInsideAgent(db, { workspaceId, agentId }, [asked])),
         companyOnly: await readers.companyOnly(db, {
           sessionId: null,
           agentId,

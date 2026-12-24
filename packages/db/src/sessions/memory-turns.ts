@@ -5,12 +5,24 @@ import {
   type SessionShareScope,
 } from "@werft-ai/contracts";
 import { type MemoryTurnPlace, turnMemoryAccess } from "@werft-ai/platform";
-import { and, asc, desc, eq, isNull, lt, ne, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { agentIdOfRelease, memoryLevelsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, queueMessages, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { turnRequestersOf } from "./attempt-requesters.ts";
+import { askedInsideAgent, turnRequestersOf } from "./attempt-requesters.ts";
+import { notBeforeInput } from "./cut-off-input.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 /** `MemoryTurnPlace.turnOrigin` of the session's turn at `sequence`. */
@@ -122,8 +134,8 @@ export type MemoryReaders = Pick<SessionPlaceParticipation, "companyOnly">;
 /**
  * `memoryAccessNow` of the turn an attempt takes next, before it is handed
  * out: the folder an attempt lays out goes ahead of its first turn. Off when
- * nothing waits. A failed turn right before it counts, whose input it may be
- * delivered with.
+ * nothing waits. A failed turn before it counts, whose input it may be
+ * delivered with (`cutOffInput`).
  */
 export async function memoryAccessOfNext(
   db: Database,
@@ -152,6 +164,7 @@ export async function memoryAccessOfNext(
         eq(turns.sessionId, sessionId),
         lt(turns.sequence, next.turn.sequence),
         ne(turns.status, "cancelled"),
+        notBeforeInput,
       ),
     )
     .orderBy(desc(turns.sequence))
@@ -218,11 +231,28 @@ export async function memoryAccessNow(
   );
   if (!row || row.agent_id === null || row.agent_access === null) return "off";
   const scope = row.scope ?? "workspace";
+  const agent = { workspaceId: session.workspaceId, agentId: row.agent_id };
   const asked = await turnRequestersOf(tx, {
     sessionId: session.id,
     sequence: turn.sequence,
     prepended: input.prepended,
   });
+  // Someone may have answered an earlier turn after it was judged.
+  const earlier = await tx
+    .select({
+      id: turns.id,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, session.id),
+        lt(turns.sequence, turn.sequence),
+        isNotNull(turns.startedAt),
+      ),
+    );
   return turnMemoryAccess({
     agentAccess: row.agent_access,
     ceiling: row.ceiling,
@@ -238,9 +268,12 @@ export async function memoryAccessNow(
       agentId: row.agent_id,
       parentConversationId: session.parentConversationId,
     }),
+    askedInside: await askedInsideAgent(tx, agent, asked),
     turnOrigin: row.turn_origin,
     preview: session.preview,
     conversation: false,
-    earlierBelowReadWrite: row.earlier_below,
+    earlierBelowReadWrite:
+      row.earlier_below ||
+      (earlier.length > 0 && !(await askedInsideAgent(tx, agent, earlier))),
   });
 }

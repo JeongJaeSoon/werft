@@ -3,6 +3,7 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export {
+  askedInsideAgent,
   attemptRequestersOf,
   creditedRequesterKindOf,
 } from "./attempt-requesters.ts";

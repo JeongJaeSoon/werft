@@ -22,6 +22,11 @@ export type MemoryTurnPlace = {
    * is known, now, to be of the company; true for a turn in none.
    */
   companyOnly: boolean;
+  /**
+   * Whether everyone whose words the turn takes in is known to be inside the
+   * agent now: an admin of it, or one of its managing team.
+   */
+  askedInside: boolean;
   /** Where the turn's message, or any before it in the session, was written. */
   turnOrigin: "direct_message" | "other";
   preview: boolean;
@@ -33,17 +38,18 @@ export type MemoryTurnPlace = {
 /**
  * How the agent's memory folder reaches the turn: never above the agent's
  * setting or the workspace ceiling, and not at all for a turn someone outside
- * the company asked for or reads, or may. It is read-write only for a
- * member's turn in a session the whole workspace sees, with nothing said in a
- * direct message. Within a session it only goes down: what a read-only turn
- * let in stays in the transcript for later turns to write down.
+ * the agent asked for, or someone outside the company reads, or may. It is
+ * read-write only for a member's turn in a session the whole workspace sees,
+ * with nothing said in a direct message. Within a session it only goes down:
+ * what a read-only turn let in stays in the transcript for later turns to
+ * write down.
  */
 export function turnMemoryAccess(place: MemoryTurnPlace): MemoryAccess {
   const inCompany =
     place.companyOnly &&
     place.scope !== "unknown" &&
     (place.slackUserKind === null || place.slackUserKind === "member");
-  if (!inCompany) return "off";
+  if (!inCompany || !place.askedInside) return "off";
   const open =
     place.scope === "workspace" &&
     place.requesterKind === "user" &&

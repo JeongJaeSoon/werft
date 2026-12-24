@@ -16,6 +16,7 @@ const DOMAINS = {
   requesterKind: [...REQUESTER_KIND_VALUES, "unknown"],
   slackUserKind: [...SLACK_USER_KIND_VALUES, "unknown", null],
   companyOnly: [false, true],
+  askedInside: [false, true],
   turnOrigin: ["direct_message", "other"],
   preview: [false, true],
   conversation: [false, true],
@@ -63,6 +64,7 @@ function expected(place: MemoryTurnPlace): MemoryAccess {
     place.slackUserKind === "guest" || place.slackUserKind === "external",
     place.slackUserKind === "unknown",
     !place.companyOnly, // read by someone outside, or not known not to be
+    !place.askedInside, // asked by someone outside the agent, or by nobody known
   ];
   if (offBecause.some(Boolean)) return "off";
   const readOnlyBecause = [
@@ -81,8 +83,8 @@ const cells = [...everyPlace()].map((place) => [place] as [MemoryTurnPlace]);
 
 describe("the memory access a turn is handed", () => {
   test("every cell of the place table judges as the table says", () => {
-    // 3 x 3 x 6 x 6 x 5 x 2 x 2 x 2 x 2 x 2: the whole table, not a sample.
-    if (cells.length !== 51_840) throw new Error(`${cells.length} cells`);
+    // 3 x 3 x 6 x 6 x 5 x 2 x 2 x 2 x 2 x 2 x 2: the whole table, not a sample.
+    if (cells.length !== 103_680) throw new Error(`${cells.length} cells`);
     assertProperty(
       fc.property(
         placeArb,
@@ -124,6 +126,7 @@ describe("the memory access a turn is handed", () => {
           scope: "workspace",
           requesterKind: "user",
           companyOnly: true,
+          askedInside: true,
           turnOrigin: "other",
           preview: false,
           conversation: false,

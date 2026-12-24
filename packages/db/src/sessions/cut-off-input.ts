@@ -24,7 +24,7 @@ import {
 } from "./session-wakeups.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
-const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
+export const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
   BEFORE_INPUT_TURN_REASONS.map((reason) => sql`${reason}`),
   sql`, `,
 )})`;
