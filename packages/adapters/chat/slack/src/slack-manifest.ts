@@ -1,5 +1,9 @@
 import { BOT_SCOPES, SLACK_AGENT_BOT_EVENTS } from "@werft-ai/contracts";
 import { z } from "zod";
+import {
+  CODE_CHANNEL_SCOPE,
+  isCodeChannelTrial,
+} from "./slack-code-channel-trial.ts";
 
 // Slack's limits on what a manifest may say about an app.
 const APP_NAME_MAX = 35;
@@ -13,6 +17,8 @@ export const AGENT_DESCRIPTION_FALLBACK = "Werft 에이전트";
 export const SLACK_AUTHORIZE_URL = "https://slack.com/oauth/v2/authorize";
 
 export type AgentAppManifestInput = {
+  /** Whose app it is, for what one agent's app alone asks. */
+  agentId?: string | null;
   /** The agent's name, shown as the app's. */
   name: string;
   /** The agent's slug: a bot display name allows only a-z, 0-9, `-_.`. */
@@ -65,10 +71,13 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
           AGENT_DESCRIPTION_MAX,
         ),
       },
+      ...(isCodeChannelTrial(input.agentId)
+        ? { code_channels: { enabled: true } }
+        : {}),
     },
     oauth_config: {
       redirect_urls: [input.redirectUrl],
-      scopes: { bot: [...BOT_SCOPES] },
+      scopes: { bot: askedBotScopes(input.agentId) },
     },
     settings: {
       org_deploy_enabled: false,
@@ -168,6 +177,11 @@ export function slackAppGrants(
   return app.botScopes?.includes(scope) ?? false;
 }
 
+const askedBotScopes = (agentId: string | null | undefined): string[] => [
+  ...BOT_SCOPES,
+  ...(isCodeChannelTrial(agentId) ? [CODE_CHANNEL_SCOPE] : []),
+];
+
 /** The console page Slack sends the installer back to. */
 export function slackAppRedirectUrl(
   consoleOrigin: string,
@@ -187,10 +201,11 @@ export function slackAuthorizeUrl(input: {
   clientId: string;
   redirectUrl: string;
   state?: string;
+  agentId?: string;
 }): string {
   const params = new URLSearchParams({
     client_id: input.clientId,
-    scope: BOT_SCOPES.join(","),
+    scope: askedBotScopes(input.agentId).join(","),
     redirect_uri: input.redirectUrl,
   });
   if (input.state !== undefined) params.set("state", input.state);

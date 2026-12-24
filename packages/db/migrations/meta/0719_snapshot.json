@@ -1,6 +1,6 @@
 {
-  "id": "34f037e3-348e-4625-b341-1ea8a2678fd7",
-  "prevId": "6792fb0c-2b19-4741-9053-2738fb49f1c0",
+  "id": "cde18bfd-3fef-41ef-938e-a1630292c8df",
+  "prevId": "db2639cd-3b74-42b2-a9dd-bfdb3663cb8b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11771,6 +11771,27 @@
           ],
           "isUnique": false,
           "where": "\"egress_requests\".\"key_subject\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "egress_requests_workspace_idx": {
+          "name": "egress_requests_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "allowed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -27328,6 +27349,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "connection_reason": {
+          "name": "connection_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -27437,6 +27464,10 @@
         "egress_denials_host_check": {
           "name": "egress_denials_host_check",
           "value": "char_length(\"egress_denials\".\"host\") <= 253"
+        },
+        "egress_denials_connection_reason_check": {
+          "name": "egress_denials_connection_reason_check",
+          "value": "\"egress_denials\".\"connection_reason\" IS NULL OR (\"egress_denials\".\"reason\" IS NULL AND \"egress_denials\".\"connection_reason\" IN ('not_connected', 'foreign_key', 'keyless', 'look_around', 'two_connections', 'place', 'no_key', 'key_unusable'))"
         }
       },
       "isRLSEnabled": false

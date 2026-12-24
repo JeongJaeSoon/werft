@@ -283,6 +283,10 @@ export const egressRequests = pgTable(
       "egress_requests_value_check",
       sql`(${table.keySubject} IS NULL) = (${table.keyVersion} IS NULL) AND ${table.port} BETWEEN 1 AND 65535 AND char_length(${table.host}) <= 253 AND octet_length(${table.path}) <= 2048`,
     ),
+    index("egress_requests_workspace_idx").on(
+      table.workspaceId,
+      table.allowedAt,
+    ),
     index("egress_requests_agent_idx").on(
       table.workspaceId,
       table.agentId,

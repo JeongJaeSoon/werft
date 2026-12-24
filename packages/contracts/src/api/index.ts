@@ -16,6 +16,7 @@ export * from "./egress-ca.ts";
 export * from "./egress-denials.ts";
 export * from "./egress-destinations.ts";
 export * from "./egress-presets.ts";
+export * from "./egress-requests.ts";
 export * from "./event.ts";
 export * from "./frozen-sessions.ts";
 export * from "./github-work.ts";

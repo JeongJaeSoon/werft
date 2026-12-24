@@ -1,161 +1,246 @@
 ---
-title: "SDK のインストールから最初のセッションまで"
-description: "@werft-ai/sdk をインストールしてクライアントを作り、セッション作成・ストリーミング・承認・クローズまでを一通り動かします。"
+title: "API で最初のセッションまで"
+description: "curl でセッション作成・回答の読み取り・承認・クローズまでを一通り動かします。"
 ---
 
-このページでは、SDK・HTTP API 開発者が `@werft-ai/sdk` をインストールしてクライアントを作り、セッション開始・イベントストリーミング・権限承認・後続メッセージ・セッションのクローズまでを一通り終える手順を説明します。
+{/*
+Every ```bash block on this page runs, in order, in one `bash -euo pipefail`,
+in CI (the `quickstart` job, tests/e2e/quickstart.sh). The hidden ones in
+comments answer as the demo owner and check results. Keep illustrative commands
+in `sh`, `json`, or `text` blocks. Code blocks must stay byte-identical in the
+en and ja pages, and no comment may hold a star-slash.*/}
+
+このページでは、HTTP API 開発者が `curl` だけでセッションを作り、回答を読み、権限リクエストを人に承認してもらい、セッションを閉じるまでの手順を説明します。一つのターミナルで順番に実行します。
 
 ## 準備するもの
 
-| 項目 | 値または条件 |
-| --- | --- |
-| サーバーアドレス | Werft サーバーの URL（開発用サーバー: `http://127.0.0.1:3000`） |
-| API キー | `csp_` で始まり、`sessions:read`・`sessions:write`・`sessions:control` を持つキー |
-| ランタイム | Node 20.3 以上または Bun |
-| エージェント ID | 環境変数 `WERFT_AGENT_ID` |
+`curl`、`jq`、`uuidgen` と Werft サーバーが必要です。サーバーがない場合は手順 1 でローカル試験サーバーを起動します。そのときは `git` と Docker も必要です（[準備するもの](/run-server/dev-server#必要なもの)）。
 
-サーバーがない場合は[開発用サーバー](/run-server/dev-server)を `--fake-model` で起動し、[API キー](/run-server/dev-server#api-キーを取得する)を取得します。運用中のサーバーでは Webコンソールで発行します（[API キー](/api-keys)）。エージェントがまだない場合は、Webコンソールで[エージェントの作成](/agents/create)の手順に従い、`fake-messages` 接続を使うエージェントを作り、月間予算を設定して **公開** を押します。公開していないエージェントでセッションを作成すると `404 NOT_FOUND` になります。[月間予算](/usage-and-limits)が $0 の場合は `409 AGENT_NOT_RUNNABLE`（`agent_budget_zero`）になります。エージェント ID は `GET /v1/usable-agents` が返す `id` です。
+## 1. サーバーとキーを用意する [#server-and-key]
 
-## 1. パッケージをインストールする
-
-作業ディレクトリを作り、npm から `@werft-ai/sdk` のリリース（`latest` dist-tag）をインストールします。SDK パッケージは Apache License 2.0、サーバーとリポジトリの残りは PolyForm Small Business License 1.0.0 です。
+**サーバーがない場合**は、リポジトリを取得してローカル試験サーバーを起動します。台本どおりに答える fake モデルを使うので、モデルのアカウントは要りません。初回はイメージをビルドするため数分かかります。
 
 ```sh
-mkdir my-werft-app && cd my-werft-app
-npm init -y
-npm pkg set type=module
-npm install @werft-ai/sdk
+git clone https://github.com/JeongJaeSoon/werft.git
+cd werft
 ```
-
-## 2. クライアントを作って接続を確認する [#create-a-client]
-
-`new Werft()` にサーバーアドレス（`baseUrl`）と API キー（`apiKey`）を渡します。`baseUrl` には `/v1` を付けません。省略すると環境変数 `WERFT_BASE_URL` と `WERFT_API_KEY` を読み込み、どちらか欠けていると `TypeError` になります。キーの漏えいを防ぐため、ブラウザー環境と loopback 以外の `http://` は既定で拒否されます。リトライ・timeout・エラークラスは [TypeScript SDK リファレンス](/sdk)にあります。
-
-1. `werft.ts` を作成します。
-
-```ts title="werft.ts"
-import { Werft } from "@werft-ai/sdk";
-
-export const werft = new Werft({
-  baseUrl: process.env.WERFT_BASE_URL ?? "http://127.0.0.1:3000",
-  apiKey: process.env.WERFT_API_KEY,
-});
-```
-
-2. キーの持ち主とスコープを確認する `check.ts` を作成します。
-
-```ts title="check.ts"
-import { werft } from "./werft.ts";
-
-const me = await werft.auth.me();
-console.log(me.principal.kind, me.scopes);
-```
-
-3. 実行します。Node 22.18 以上と Bun は `.ts` を直接実行でき、それ以前の Node では `npx tsx check.ts` を使います。キーが違うと `APIError`（401）、サーバーに届かないと `ConnectionError` になります。
 
 ```bash
-WERFT_API_KEY=csp_… node check.ts
+scripts/local.sh up --fake-model
+API=http://127.0.0.1:3000
+KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:write,sessions:control)
 ```
 
-## 3. セッションを作って返答を読む
+**運用中のサーバーがある場合**は、上の 2 つのブロックの代わりに、サーバーのアドレスと Webコンソールで発行したキーを入れます（[API キー](/api-keys)）。キーには `sessions:read`、`sessions:write`、`sessions:control` の scope が必要です。アドレスに `/v1` は付けません。キーはサーバー側だけで使い、ブラウザーのコード、リポジトリ、ログに入れないでください。
 
-セッションはエージェントの現在の設定で動き、その設定が固定した接続・モデル・ランタイム・権限モードを引き継ぎます。現在の設定が変わると、新しいセッションはすぐに、未完了のセッションは次のターンからその設定を使います（プレビューセッションは除く）。以下の例は開発用サーバーの `--fake-model` と読み取り専用リポジトリ `sample-app` 向けに `GATE-SPEC {…}` の台本を送ります。実際の Claude が動くサーバーでは通常の文を送ります。
-
-1. セッションを作成し、ターン 1 の終了を待ってイベントストリームから応答を読む `first-session.ts` を作成します。
-
-```ts title="first-session.ts"
-import { waitForTurn } from "@werft-ai/sdk";
-import { werft } from "./werft.ts";
-
-const created = await werft.sessions.create({
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  repository_id: "sample-app",
-  message: 'GATE-SPEC {"id":"hello","steps":[],"final":"hello from Werft"}',
-});
-console.log(created.session_id, created.status);
-
-const turn = await waitForTurn(werft, created.session_id, created.turn_id, {
-  signal: AbortSignal.timeout(5 * 60_000),
-});
-console.log(`turn ${turn.turn_id}: ${turn.status}`);
-
-const stream = werft.sessions.events.stream(created.session_id);
-for await (const event of stream) {
-  if (event.kind === "assistant") {
-    console.log((event.payload as { text?: string }).text);
-  }
-  if (event.kind === "result") break;
-}
-stream.close();
+```sh
+API=https://werft.example.com
+KEY=<api-key>
 ```
 
-2. `WERFT_API_KEY=csp_… WERFT_AGENT_ID=… node first-session.ts` で実行します。
+## 2. キーを確認してエージェントを選ぶ [#create-a-client]
 
-`sessions.create` は受付（`status: "queued"`）のみを行い、SDK が自動生成した `Idempotency-Key` をリトライ時にも再利用します。初回は worker 起動と clone のため数十秒かかります。`waitForTurn` は 2 秒ごとに確認し、終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）で戻ります。`failed` も例外ではなく状態値なのでイベントで結果を確認し、読み終えたら `stream.close()` で閉じます。
+すべてのリクエストに付けるヘッダーを `H` に入れ、キーを確認します。`owner_id` が返れば使えます。
 
-## 4. 権限承認、後続メッセージ、クローズ
-
-ワークスペース規則は Write・Edit ツールによる `.kube/` 等の認証情報フォルダ配下への書き込みを権限モードにかかわらず人に回します。`auto` でも分類器に渡さないため、この例は `.kube/hello.txt` への書き込みで権限リクエストを示します。`.claude/` 配下への書き込みは `auto` で分類器が判定します（[権限](/agents/permissions#workspace-rule-groups)）。権限待ちになると状態が `needs_input` になりますが、個人・エージェント API キーは応答できません（`403 FORBIDDEN`、`reason_code: web_session_required`）。スクリプトがターンを待つ間に Webコンソールか Slack でログインした人が許可するとターンが終わります（30 分応答がなければ拒否で終了）。
-
-1. `.kube/hello.txt` の書き込み承認、後続メッセージ、セッションのクローズまでを行う `approve-and-close.ts` を作成します。
-
-```ts title="approve-and-close.ts"
-import { closeResult, waitForReceipt, waitForTurn } from "@werft-ai/sdk";
-import { werft } from "./werft.ts";
-
-const signal = AbortSignal.timeout(5 * 60_000);
-
-const created = await werft.sessions.create({
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  repository_id: "sample-app",
-  message: `GATE-SPEC ${JSON.stringify({
-    id: "first",
-    steps: [{ tool: "Write", input: { file_path: ".kube/hello.txt", content: "alpha\n" } }],
-    final: "wrote .kube/hello.txt",
-  })}`,
-});
-const sessionId = created.session_id;
-
-let pending = await werft.sessions.requests.list(sessionId, { signal });
-while (pending.length === 0) {
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-  pending = await werft.sessions.requests.list(sessionId, { signal });
-}
-if (pending[0]?.kind === "permission") {
-  console.log("asked:", pending[0].tool, pending[0].input);
-}
-
-// A workspace key cannot answer: allow the request in the web console or Slack.
-const first = await waitForTurn(werft, sessionId, created.turn_id, { signal });
-console.log(`turn ${first.turn_id}: ${first.status}`);
-
-const sent = await werft.sessions.messages.send(sessionId, {
-  message:
-    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .kube/hello.txt","description":"read .kube/hello.txt"}}],"final":"read it"}',
-});
-const second = await waitForTurn(werft, sessionId, sent.turn_id, { signal });
-console.log(`turn ${second.turn_id}: ${second.status}`);
-
-const { revision } = await werft.sessions.get(sessionId);
-const accepted = await werft.sessions.close(sessionId, {
-  expected_revision: revision,
-  reason: "first session done",
-});
-const receipt = await waitForReceipt(werft, accepted.receipt_id, { signal });
-console.log(`close: ${receipt.status}`, closeResult(receipt));
+```bash
+H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+curl -sS "$API/v1" "${H[@]}" | jq .
 ```
 
-2. 実行して `asked: Write` が出たら、Webコンソールか Slack でリクエストを許可します。
+このキーで使えるエージェントを確認します。
 
-同じセッションへの後続メッセージは同じ作業ツリーと Claude Code の会話で続き、読み取りコマンドは権限を求めません。`sessions.close` には現在の `revision` を `expected_revision` として渡し（`REVISION_CONFLICT` は自動再送しません）、実行中のターンを終えて checkpoint を保存したあと `closed` に移ります。閉じたセッションにはメッセージを送れません（`409 SESSION_CLOSED`）。
+```bash
+curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
+```
 
-<Callout type="info" title="HTTP API で同じ流れを実行する場合">
-この手順では、`POST /v1/sessions/{id}/answers` 以外のリクエストに `Authorization: Bearer <key>` を付けます。すべての POST リクエストに `Idempotency-Key` が必要です。対応するエンドポイントは [`POST /v1/sessions`](/reference/http-api/sessions/createSession) → [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn) → [`GET /v1/sessions/{id}/events`](/reference/http-api/events/streamSessionEvents) → [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests) → [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)（Web ログイン Cookie + `X-Requested-With: werft-web`）→ [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage) → [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession) です。実行可能な `curl` 例は [API ユースケースガイド](/reference/api-guide)にあります。
-</Callout>
+仕事を任せるエージェントの id を `WERFT_AGENT_ID` に入れます。`release-notes` はローカル試験サーバーのエージェントです。運用中のサーバーでは、上の一覧の `slug` に置き換えます。
+
+```bash
+AGENT_SLUG=release-notes
+export WERFT_AGENT_ID=$(curl -sS "$API/v1/usable-agents" "${H[@]}" |
+  jq -r --arg slug "$AGENT_SLUG" '.items[] | select(.slug == $slug) | .id')
+echo "$WERFT_AGENT_ID"
+```
+
+{/*
+```bash
+curl -sS "$API/v1" "${H[@]}" | jq -e '.owner_id != null'
+test -n "$WERFT_AGENT_ID"
+```
+*/}
+
+一覧が空の場合は、Webコンソールで[エージェントを作り](/agents/create)、月間予算を設定して **公開** を押します。
+
+## 3. セッションを作って回答を読む
+
+セッションを作ると、最初のメッセージがターン 1 になります。`GATE-SPEC {…}` はローカル試験サーバーの fake モデルが読む台本です。実際のモデルを使うサーバーでは、`MESSAGE` に普通の文を入れます。
+
+```bash
+MESSAGE='GATE-SPEC {"id":"hello","steps":[],"final":"hello from Werft"}'
+created=$(curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d "$(jq -nc --arg m "$MESSAGE" '{agent_id: env.WERFT_AGENT_ID, message: $m}')")
+echo "$created" | jq .
+SID=$(echo "$created" | jq -r .session_id)
+```
+
+```json
+{
+  "session_id": "…",
+  "turn_id": "1",
+  "receipt_id": "…",
+  "receipt_status": "accepted",
+  "status": "queued"
+}
+```
+
+{/*
+```bash
+echo "$created" | jq -e '.status == "queued" and .turn_id == "1"'
+```
+*/}
+
+`queued` は受け付けたという意味です。作業用コンテナを起動するため、最初のターンは数十秒かかることがあります。ターンが終わるまで待ちます。
+
+```bash
+wait_turn() {
+  until curl -sS "$API/v1/sessions/$SID/turns/$1" "${H[@]}" |
+    jq -e '.status | IN("completed", "failed", "interrupted", "cancelled", "outcome_unknown")' >/dev/null; do
+    sleep 2
+  done
+  curl -sS "$API/v1/sessions/$SID/turns/$1" "${H[@]}" | jq -r .status
+}
+wait_turn 1
+```
+
+`completed` と出たら、イベントからエージェントの回答を読みます。ストリームは自分では閉じないので、5 秒後に切断します。そのとき出る `curl: (28) … timed out` はエラーではありません。
+
+```bash
+read_answers() {
+  { curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" "${H[@]}" || true; } |
+    awk '/^event: assistant/ { getline; sub(/^data: /, ""); print }' |
+    jq -r '.data.text // empty'
+}
+read_answers
+```
+
+```text
+hello from Werft
+```
+
+{/*
+```bash
+test "$(wait_turn 1)" = completed
+read_answers | grep -qx 'hello from Werft'
+```
+*/}
+
+`completed` はターンが正常に終わったという意味だけです。仕事が済んだかどうかは、回答とツールの結果で判断します。`failed` と出たら、同じストリームの `error` イベントを確認します。
+
+## 4. 続けてメッセージを送り、承認をもらう
+
+同じセッションにメッセージを送ると、同じ作業スペースと会話で続きを行います。この例は `.kube/` の下にファイルを書きます。認証情報のフォルダーへの書き込みは必ず人に確認するため（[権限](/agents/permissions#workspace-rule-groups)）、ターンが止まり、権限リクエストができます。
+
+```bash
+MESSAGE='GATE-SPEC {"id":"write","steps":[{"tool":"Write","input":{"file_path":".kube/hello.txt","content":"hello\n"}}],"final":"wrote .kube/hello.txt"}'
+TURN=$(curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d "$(jq -nc --arg m "$MESSAGE" '{message: $m}')" | jq -r .turn_id)
+```
+
+{/*
+```bash
+test "$TURN" = 2
+```
+*/}
+
+リクエストができるまで待ってから読みます。
+
+```bash
+until curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}" |
+  jq -e '.items | length > 0' >/dev/null; do
+  sleep 2
+done
+curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}" |
+  jq '.items[] | {request_id, kind, tool, input}'
+```
+
+API キーでは回答できません（`403 FORBIDDEN`）。Webコンソールにログインし、**受信トレイ**でこのリクエストを許可します。ローカル試験サーバーのコンソールは `http://127.0.0.1:3000` で、ログインに使うアカウントは[デモアカウント](https://github.com/JeongJaeSoon/werft/blob/main/docs/quickstart.md#웹-콘솔-데모-계정)にあります。
+
+{/*
+```bash
+OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
+  sed -n 's#^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*#\1#p')
+test -n "$OWNER_COOKIE"
+WEB=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
+REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}" | jq -r '.items[0].request_id')
+curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "allow"}')" |
+  jq -e '.receipt_status == "accepted"'
+```
+*/}
+
+許可するとターンが続きます。終わるまで待ってから回答を読みます。ストリームは最初から届き直すので、前のターンの回答も一緒に出ます。
+
+```bash
+wait_turn "$TURN"
+read_answers
+```
+
+```text
+completed
+hello from Werft
+wrote .kube/hello.txt
+```
+
+{/*
+```bash
+test "$(wait_turn "$TURN")" = completed
+read_answers | grep -qx 'wrote .kube/hello.txt'
+```
+*/}
+
+## 5. セッションを閉じる
+
+現在の `revision` を `expected_revision` に入れて閉じます。クローズは受け付けの後に進むので、receipt が終わるまで待ちます。
+
+```bash
+REV=$(curl -sS "$API/v1/sessions/$SID" "${H[@]}" | jq .revision)
+RECEIPT=$(curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d "{\"expected_revision\":$REV,\"reason\":\"first session done\"}" | jq -r .receipt_id)
+until curl -sS "$API/v1/receipts/$RECEIPT" "${H[@]}" |
+  jq -e '.status | IN("succeeded", "failed")' >/dev/null; do
+  sleep 2
+done
+curl -sS "$API/v1/sessions/$SID" "${H[@]}" | jq -r .admission_state
+```
+
+{/*
+```bash
+curl -sS "$API/v1/sessions/$SID" "${H[@]}" | jq -e '.admission_state == "closed"'
+```
+*/}
+
+`closed` と出たら完了です。閉じたセッションにはメッセージを送れません（`409 SESSION_CLOSED`）。
+
+ローカル試験サーバーを使い終わったら停止します。このコマンドはそのサーバーの**すべてのデータ**を削除します。
+
+```bash
+scripts/local.sh down
+```
+
+## うまくいかないとき
+
+| 応答 | 対処 |
+| --- | --- |
+| `401 UNAUTHORIZED` | キーがない、間違っている、または取り消されています。`KEY` を入れ直し、`H` を作り直します |
+| `403 FORBIDDEN` | キーに必要な scope がありません。scope を付けて新しいキーを発行します |
+| `404 NOT_FOUND`（セッション作成） | エージェントの id が違うか、まだ公開していないエージェントです |
+| `409 AGENT_NOT_RUNNABLE` | エージェントは今仕事ができません。`agent_budget_zero` なら[月間予算](/usage-and-limits)を設定します |
+| `429`・`503` | `Retry-After` の秒数だけ待ち、同じ `Idempotency-Key` と本文で送り直します |
 
 ## 次のステップ
 
-- [TypeScript SDK リファレンス](/sdk): クライアントオプション、エラークラス、リトライ、メソッド一覧
+- [HTTP API ガイド](/reference/api-guide): 質問への回答、停止、push、成果物の取得まで、作業ごとの例
+- [HTTP API の概要](/reference): 認証、エラー形式、リトライ、ページネーションのルール
 - [セッション開始](/sessions/start): セッション作成のフィールドとエラー
-- [承認待ちと再開](/sessions/waiting-and-resume): 権限リクエスト・質問への回答と再開
-- [ストリーミングの受信](/messages/streaming): SSE イベントの種類と再接続
+- [イベントのストリーミング受信](/messages/streaming): イベントの種類と再接続
