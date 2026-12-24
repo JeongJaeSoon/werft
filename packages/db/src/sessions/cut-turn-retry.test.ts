@@ -350,6 +350,28 @@ describe("a cut-off turn that left no trace", () => {
     expect((receipt?.result as { turn_id: string }).turn_id).toBe("2");
   });
 
+  test("runs again with the authors of the posts the cut-off turn was given", async () => {
+    const run = await firstRun();
+    const given = [
+      {
+        kind: "slack_user" as const,
+        team_id: "T0OPS",
+        id: "U0GUEST",
+        standing: "guest" as const,
+      },
+    ];
+    await db
+      .update(turns)
+      .set({ textAuthors: given })
+      .where(eq(turns.sessionId, run.sessionId));
+    await cutOff(run);
+    const kept = await db
+      .select({ textAuthors: turns.textAuthors })
+      .from(turns)
+      .where(eq(turns.sessionId, run.sessionId));
+    expect(kept).toEqual([{ textAuthors: given }, { textAuthors: given }]);
+  });
+
   test("a worker that went away with no word (worker_gone) runs it again too", async () => {
     const run = await firstRun();
     await goneAway(run);

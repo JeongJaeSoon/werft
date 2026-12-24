@@ -1,9 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import type {
-  AdmissionState,
-  SessionStatus,
-  SessionSummary,
-} from "@werft-ai/contracts";
+import type { SessionStatus, SessionSummary } from "@werft-ai/contracts";
+import { QUIET_ADMISSION_STATES } from "@werft-ai/core";
 import { usePendingRequests } from "@werft-ai/react";
 import {
   OPERATIONS_MESSAGES,
@@ -47,12 +44,6 @@ const AT_WORK: ReadonlySet<SessionStatus> = new Set([
   "queued",
   "running",
   "needs_input",
-]);
-
-/** Admission states that say nothing beyond the status. */
-const QUIET_ADMISSION: ReadonlySet<AdmissionState> = new Set([
-  "active",
-  "closed",
 ]);
 
 /** The page's cost: what its rows cost, or null when none says (an older server). */
@@ -166,7 +157,8 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
   const waitKey = shownWait ? sessionWaitMessage(shownWait) : undefined;
   const { dot, label } = sessionState(session);
   const admission =
-    stateSaysAdmission(session) || QUIET_ADMISSION.has(session.admission_state)
+    stateSaysAdmission(session) ||
+    QUIET_ADMISSION_STATES.includes(session.admission_state)
       ? null
       : t(`sessions.admission.${session.admission_state}`);
   const reminder = sessionReminderOf(session);

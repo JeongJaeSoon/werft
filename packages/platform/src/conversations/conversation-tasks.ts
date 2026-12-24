@@ -33,6 +33,7 @@ import type {
 import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
+import type { CarriedAuthors } from "./text-authors.ts";
 import type { ThreadOpening, ThreadSessionRouter } from "./thread-sessions.ts";
 
 /**
@@ -210,6 +211,7 @@ export async function spawnConversationTask(
     threads: Pick<ThreadSessionRouter, "reserveLink" | "open" | "attach">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
     repositoriesOf: AgentRepositoriesOf;
+    carriedAuthors: CarriedAuthors;
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
       task: PendingConversationTask,
@@ -373,6 +375,7 @@ async function openPendingTask(
   if (requestText === null) {
     return told("failed", "taskFailed", "request_gone");
   }
+  const standings = await deps.carriedAuthors(task, task.sources);
 
   link ??= await deps.threads.reserveLink({
     workspaceId: task.workspaceId,
@@ -419,6 +422,7 @@ async function openPendingTask(
       {
         topic: { topicId: task.topicId, engagement: "mention" },
         sources: task.sources,
+        standings,
       },
     ),
     task: taskTerms(requestText, task.draft),

@@ -121,6 +121,11 @@ import {
   wireLinkedSlackKinds,
 } from "../wiring/authorization.ts";
 import {
+  type SlackAuthorApi,
+  slackCarriedAuthors,
+} from "../wiring/carried-authors.ts";
+import {
+  agentSlackBotToken,
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
   createSlackBotApi,
@@ -664,7 +669,7 @@ export function slackConversationTasks(deps: {
   logger: StructuredLogger;
   secretKey: SecretKey;
   catalog: ReturnType<typeof slackCatalog>;
-  slack: Pick<SlackOutbound["api"], "postEphemeral">;
+  slack: Pick<SlackOutbound["api"], "postEphemeral"> & SlackAuthorApi;
   botToken: SlackOutbound["botToken"];
   outbox: SurfaceOutboxWriter;
   slackApiUrl?: string;
@@ -679,6 +684,20 @@ export function slackConversationTasks(deps: {
     links: createPostgresSessionLinkStore(db),
     authorization,
     sessions,
+    carriedAuthors: slackCarriedAuthors({
+      db,
+      slack: deps.slack,
+      botToken: (workspaceId, agentId) =>
+        agentSlackBotToken(
+          {
+            apps: createPostgresSlackAppStore(db, deps.secretKey),
+            secrets: createPostgresSecretStore(db, deps.secretKey),
+          },
+          workspaceId,
+          agentId,
+        ),
+      logger,
+    }),
     connectUrl: slackConnectUrl(consoleOriginFrom(deps.environment)),
     logger,
     tellRequester: (task: TaskRequester, notice: SlackNotice) =>

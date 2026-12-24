@@ -13,6 +13,9 @@ import type {
 import type { FollowUpTurnWrite } from "../../conversations/ports/follow-up-store.ts";
 import type { ShadowDay } from "../shadow-day.ts";
 
+/** A message an introduction's turn reads: its Slack ts and who wrote it. */
+export type ChannelIntroductionSource = { ts: string; slackUserId: string };
+
 /**
  * Where a channel's one introduction stands. Its row is written before any
  * model is asked, so a channel a person invited the agent to, or chose in the
@@ -202,8 +205,8 @@ export interface ChannelIntroductionTurnStore {
       conversationId: ConversationId;
       topicId: ConversationTopicId;
     };
-    /** Slack ts of the channel's messages whose text the turn holds. */
-    sources: readonly string[];
+    /** The channel's messages whose text the turn holds. */
+    sources: readonly ChannelIntroductionSource[];
     turn: FollowUpTurnWrite;
   }): Promise<ChannelIntroductionWake>;
   /**

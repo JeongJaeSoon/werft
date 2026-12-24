@@ -813,8 +813,6 @@ describe("a turn given an earlier turn's input before its own", () => {
   test("counts its own requester alone when that input was left out", async () => {
     await turn(1, { attemptId: earlier, status: "failed", ...person("guest") });
     for (const prependSkipReason of [
-      "continuation",
-      "retry",
       "left_trace",
       "deleted_source",
       "edited_source",
@@ -830,6 +828,28 @@ describe("a turn given an earlier turn's input before its own", () => {
       expect((await read()).attemptRequesters).toBe("inside");
     }
   });
+
+  for (const again of ["continuation", "retry"] as const) {
+    test(`counts with all a cut-off turn was given when it takes that turn up again: ${again}`, async () => {
+      const cut = { attemptId: earlier, status: "failed" };
+      const takes = {
+        status: "running",
+        ...person("member"),
+        prependedTurn: 2,
+        prependSkipReason: again,
+      };
+      for (const [first, second, expected] of [
+        ["member", "guest", "outside"],
+        ["guest", "member", "outside"],
+        ["member", "member", "inside"],
+      ] as const) {
+        await turn(1, { ...cut, ...person(first) });
+        await turn(2, { ...cut, ...person(second), ...given(1) });
+        await turn(3, takes);
+        expect((await read()).attemptRequesters).toBe(expected);
+      }
+    });
+  }
 
   test("is given the turn's own input, not the one that turn was given", async () => {
     await turn(1, { attemptId: earlier, status: "failed", ...person("guest") });
@@ -1226,6 +1246,24 @@ describe("whoever answers what a turn asked", () => {
       kind: "guest",
       seenAt: new Date(),
     });
+    expect((await read()).attemptRequesters).toBe("outside");
+  });
+
+  test("a web input a turn was given counts whoever wrote it, by what they are now", async () => {
+    const { workspaceId, agentId } = world;
+    const userId = idOf(await member(db, workspaceId, "admin"));
+    await db
+      .update(sessions)
+      .set({ workspaceId })
+      .where(eq(sessions.id, world.sessionId));
+    await turn(1, {
+      status: "running",
+      ...person("member"),
+      textAuthors: [{ kind: "user", id: userId }],
+    });
+    expect((await read()).attemptRequesters).toBe("inside");
+    const kind = "external";
+    await linkSlackAccount(db, { workspaceId, agentId, userId, kind });
     expect((await read()).attemptRequesters).toBe("outside");
   });
 

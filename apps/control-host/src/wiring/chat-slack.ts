@@ -8,6 +8,7 @@ export {
   type ChannelGuests,
   classifySlackSendResult,
   composeSlackFinalize,
+  createCarriedAuthors,
   createOutboxSlackNoticeSink,
   createRowDelivery,
   createSlackAppHomeHandler,

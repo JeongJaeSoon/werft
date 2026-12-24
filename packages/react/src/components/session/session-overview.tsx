@@ -1,5 +1,6 @@
 import {
   type AdmissionState,
+  QUIET_ADMISSION_STATES,
   type SessionStatus,
   type SessionSummary,
   type SessionWakeup,
@@ -215,12 +216,6 @@ const AT_WORK: ReadonlySet<SessionStatus> = new Set([
   "needs_input",
 ]);
 
-/** Admission states that say nothing beyond the status. */
-const QUIET_ADMISSION: ReadonlySet<AdmissionState> = new Set([
-  "active",
-  "closed",
-]);
-
 const CHANNEL_ICON = { web: Globe, api: SquareTerminal } as const;
 
 function ChannelIcon({
@@ -274,7 +269,8 @@ export function SessionOverviewRow({
   const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
   const state = sessionStateName(session);
   const admission =
-    stateSaysAdmission(session) || QUIET_ADMISSION.has(session.admission_state)
+    stateSaysAdmission(session) ||
+    QUIET_ADMISSION_STATES.includes(session.admission_state)
       ? null
       : session.admission_state;
   const atWork = AT_WORK.has(session.status);
