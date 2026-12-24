@@ -150,6 +150,8 @@ The agent's own follow-up turn is judged by the last input before it that was no
 
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
 
+A guest can't answer an approval request ([Guest use](/integrations/slack#guest-use)). Someone who can't be confirmed as a member can't approve a member's work, even with the right to approve. A session counts as a member's work when a member asked for any of its turns, or when it isn't known who asked for one. The refusal is `403 FORBIDDEN` (`reason_code: member_approval_only`), and the card stays for a member to answer. Answering questions and stopping work are not limited this way.
+
 When a person allows a tool call, the server checks that person's rights again as it passes the answer to the running session. If they can no longer approve, or their rights cannot be confirmed, the call does not run and the agent is told it needs a new approval. A call that already ran is not undone. A GitHub tool call is checked once more when the server receives it, just before it runs. If they can no longer approve, the call is refused and needs a new approval ([Tool calls a person approved](/integrations/github#approved-tool-calls)).
 
 Opening a PR is separate from approval eligibility: any caller allowed to send input to the session (including via share) can open a PR. [Preview](/sessions/start#preview) sessions are the exception: only the creator sees them, and only a signed-in web console user who can currently manage the agent can open or comment on their PR (never an API key or Slack). See [Waiting for approval and resuming](/sessions/waiting-and-resume) for how to answer.
@@ -267,7 +269,7 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 | --- | --- |
 | Slack channel shared with another organization or with a pending invitation to one, or turn requested by a Slack guest | `mcp_place_external` |
 | Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
-| Work a guest or an unconfirmed person took part in, until the run doing that work ends | `attempt_outside_requester` |
+| Work that includes a turn requested by a guest or an unconfirmed person, until the run doing that work ends | `attempt_outside_requester` |
 | Tool call before the first turn starts (connecting and listing tools still work) | `attempt_no_turn` |
 
 The tools of the built-in `github` server are refused for the same reasons (`forbidden`, `details.reason_code`). `list_repositories` and `attach_repository`, which list and attach an allowed repository, and clone, fetch and LFS work as usual.

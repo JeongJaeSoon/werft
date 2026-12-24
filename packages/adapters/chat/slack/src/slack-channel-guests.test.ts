@@ -124,7 +124,7 @@ function setup(
   const kinds = createMemorySlackPeopleKindStore(clock);
   // A sleep that ends when the test says so; each wait asked is kept.
   const slept: number[] = [];
-  let wake = () => {};
+  const wakes = new Map<number, () => void>();
   const guests = createSlackChannelGuests({
     members: lists,
     fillMembers: (ref) => members.fill(ref),
@@ -136,7 +136,7 @@ function setup(
     sleep: (ms) =>
       new Promise<void>((done) => {
         slept.push(ms);
-        wake = done;
+        wakes.set(ms, done);
       }),
   });
   const refOf = (name: string) => {
@@ -178,7 +178,8 @@ function setup(
     guests,
     warnings,
     slept,
-    wake: () => wake(),
+    /** Ends the wait of that long, or the last asked. */
+    wake: (ms = slept.at(-1) ?? 0) => wakes.get(ms)?.(),
     refOf,
     ask,
     settle,
@@ -361,6 +362,32 @@ describe("Slack channel guests", () => {
     expect(await t.ask("members")).toBe("absent");
   });
 
+  test("asked to wait, a cold channel is read and answered at once; a read not done in that time answers unknown and goes on behind", async () => {
+    const people = {
+      U0MEMBER: MEMBER,
+      U0GUEST: { teamId: TEAM, isRestricted: true },
+    };
+    const channels = { members: ["U0MEMBER"], guests: ["U0MEMBER", "U0GUEST"] };
+    const t = setup(people, channels);
+    const within = (name: string) => t.guests.guestsWithin(t.refOf(name), 500);
+    expect(await within("members")).toBe("absent");
+    expect(await within("guests")).toBe("present");
+    expect([t.memberCalls(), t.peopleCalls()]).toEqual([2, 1]);
+
+    const slow = setup(people, channels);
+    slow.slack.rateLimit("users.list", 30);
+    const waited = slow.guests.guestsWithin(slow.refOf("members"), 500);
+    for (let i = 0; i < 20 && slow.slept.length < 2; i += 1) {
+      await Bun.sleep(1);
+    }
+    expect(slow.slept).toEqual([500, 30_000]);
+    slow.wake(500);
+    expect(await waited).toBe("unknown");
+    slow.wake(30_000);
+    await slow.guests.idle();
+    expect(await slow.ask("members")).toBe("absent");
+  });
+
   test("turns crowding a cold channel read its members once, and the channels of an install read its people once", async () => {
     const t = setup({ U0MEMBER: MEMBER }, { a: ["U0MEMBER"], b: ["U0MEMBER"] });
     const crowd = (names: string[]) =>
@@ -494,7 +521,7 @@ describe("Slack channel guests", () => {
     const own = new Error("storage unavailable");
     const failing = createSlackChannelGuests({
       members: t.lists,
-      fillMembers: () => {},
+      fillMembers: () => Promise.resolve(),
       people: {
         ...t.kinds.store,
         kindsOf: async () => {
@@ -509,7 +536,7 @@ describe("Slack channel guests", () => {
     await expect(failing.guests(t.refOf("team"))).rejects.toBe(own);
     const other = createSlackChannelGuests({
       members: t.lists,
-      fillMembers: () => {},
+      fillMembers: () => Promise.resolve(),
       people: {
         ...t.kinds.store,
         kindsOf: async () => {

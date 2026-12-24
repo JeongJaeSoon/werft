@@ -1629,7 +1629,7 @@ describe("the declared rules choose a pull request's integration domains when th
     ],
     [
       ["packages/storage/src/a.ts"],
-      '["api","storage","docker","egress","worker","policy"]',
+      '["api","surface","storage","docker","egress","worker","policy"]',
       "true",
       "",
     ],

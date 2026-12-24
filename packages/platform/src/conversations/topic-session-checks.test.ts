@@ -493,6 +493,43 @@ describe("a topic session and its agent's instructions", () => {
   });
 });
 
+describe("a topic session that may hold the agent's memory", () => {
+  const withMemory = (): ConversationRuntimeTurn => ({
+    ...turnOf(),
+    memory: { files: [{ path: "note.md", body: "kept" }] },
+  });
+
+  test("a turn carrying none starts anew after one that carried it, and the one after goes on", async () => {
+    const s = setup();
+    await s.serve(withMemory());
+    expect((await s.serve(withMemory())).topic_session).toBe("keep");
+    const lower = await s.serve();
+    expect(lower.topic_session).toBe("drop");
+    expect(lower).not.toHaveProperty("memory");
+    expect((await s.serve()).topic_session).toBe("keep");
+  });
+
+  test("a turn carrying it goes on after one that carried none, and is what the next is held to", async () => {
+    const s = setup();
+    await s.serve();
+    expect((await s.serve(withMemory())).topic_session).toBe("keep");
+    expect((await s.serve()).topic_session).toBe("drop");
+  });
+
+  test("an empty folder is one carried", async () => {
+    const s = setup();
+    await s.serve({ ...turnOf(), memory: { files: [] } });
+    expect((await s.serve()).topic_session).toBe("drop");
+  });
+
+  test("a turn starts anew after one another process handed out", async () => {
+    const s = setup();
+    await s.serve();
+    s.elsewhere(withMemory());
+    expect((await s.serve()).topic_session).toBe("drop");
+  });
+});
+
 describe("createTopicSessionChecks", () => {
   test("drops when another runtime than the one the last turn went to takes the topic's next turn, and again when the first one takes the turn after", async () => {
     const s = setup();

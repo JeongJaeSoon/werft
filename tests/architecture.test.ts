@@ -4881,7 +4881,10 @@ describe("architecture", () => {
     ]);
     expect(await callers("requesterSlackKindOf")).toEqual([
       "packages/db/src/sessions/attempt-requesters.ts",
-      "packages/db/src/sessions/memory-turns.ts",
+    ]);
+    expect(await callers("creditedRequesterKindOf")).toEqual([
+      "packages/db/src/memory/memory-store.ts",
+      "packages/db/src/sessions/attempt-requesters.ts",
     ]);
   });
 

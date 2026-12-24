@@ -19,15 +19,16 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
+import { createPostgresMemoryStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { agentOf, memoryScenes } from "../testing/memory-scenes.ts";
+import { teamPerson } from "../testing/people.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
   sessionPinSqlValues,
 } from "../testing/spec-pins.ts";
-import { createPostgresMemoryStore } from "./memory-store.ts";
 
 /**
  * Real PostgreSQL: a NUL its text type cannot hold, and a savepoint per file
@@ -40,6 +41,7 @@ integration("a memory harvest on PostgreSQL", () => {
   let pool: Pool;
   let db: Database;
   let memory: MemoryService;
+  let asker: string;
   const workspaceId = randomUUID() as WorkspaceId;
 
   beforeAll(async () => {
@@ -51,6 +53,7 @@ integration("a memory harvest on PostgreSQL", () => {
       "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
       [workspaceId, `ws-${workspaceId}`],
     );
+    asker = await teamPerson(db, workspaceId);
   }, 60_000);
 
   afterAll(async () => {
@@ -82,8 +85,8 @@ integration("a memory harvest on PostgreSQL", () => {
     // Handed the agent's folder, empty as it is: its turn may hand files in.
     await memory.recordMount(attemptId, []);
     await pool.query(
-      "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id) VALUES ($1, 1, 'hi', 'completed', 'read_write', $2)",
-      [sessionId, attemptId],
+      "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id, requester_kind, requester_id) VALUES ($1, 1, 'hi', 'completed', 'read_write', $2, 'user', $3)",
+      [sessionId, attemptId, asker],
     );
     return { agentId, sessionId, attemptId, turn: 1 };
   }
@@ -247,8 +250,8 @@ integration("a memory harvest on PostgreSQL", () => {
       const handed: { turn: MemoryTurnRef; file: MemoryHandedFile }[] = [];
       for (const [at, session] of sessions.entries()) {
         await pool.query(
-          "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id) VALUES ($1, $2, 'hi', 'completed', 'read_write', $3)",
-          [session.sessionId, round + 1, session.attemptId],
+          "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id, requester_kind, requester_id) VALUES ($1, $2, 'hi', 'completed', 'read_write', $3, 'user', $4)",
+          [session.sessionId, round + 1, session.attemptId, asker],
         );
         handed.push({
           turn: { ...session, agentId: first.agentId, turn: round + 1 },
