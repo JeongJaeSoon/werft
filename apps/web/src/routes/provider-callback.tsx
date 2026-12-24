@@ -86,6 +86,7 @@ function linkRefusalKey(error: ApiError): MessageKey {
 type Finished =
   | { readonly outcome: "signed_in" }
   | { readonly outcome: "linked" }
+  | { readonly outcome: "reauthenticated" }
   | {
       readonly outcome: "tested";
       readonly provider_id: string;
@@ -260,6 +261,12 @@ export function ProviderCallbackScreen() {
       // read stand, and the answer is shown here.
       if (answer.outcome === "tested") return;
       if (answer.outcome === "linked") return backToLoginMethods();
+      if (answer.outcome === "reauthenticated")
+        return navigate({
+          to: "/settings/workspace",
+          hash: "danger",
+          replace: true,
+        });
       queryClient.clear();
       await navigate({ to: takePostLoginPath(), replace: true });
     },

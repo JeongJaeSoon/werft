@@ -437,6 +437,7 @@ export const responseSchemas = {
   "GET /v1/auth/me": authMeResponseSchema,
   "GET /v1/auth/me/login-methods": listMyLoginMethodsResponseSchema,
   "POST /v1/auth/me/login-methods/{provider_id}/link/start": startProviderLoginResponseSchema,
+  "POST /v1/auth/me/reauth/start": startProviderLoginResponseSchema,
   "DELETE /v1/auth/me/login-methods/{id}": unlinkMyLoginMethodResponseSchema,
   "GET /v1/auth/me/login-sessions": listLoginSessionsResponseSchema,
   "POST /v1/auth/me/login-sessions/revoke-others": revokeOtherLoginSessionsResponseSchema,

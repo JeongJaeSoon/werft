@@ -26,6 +26,7 @@ import {
   writeUserWorkspaceReceipt,
 } from "./login-settings.ts";
 import { deletePhotoFrom } from "./profiles.ts";
+import { reauthMethod } from "./reauth.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 /**
@@ -351,6 +352,7 @@ export function createPostgresLoginMethodStore(db: Database): LoginMethodStore {
     inviteForSignUp: (tokenHash) => inviteForSignUp(db, tokenHash),
     signUpWithInvite: (input) => signUpWithInvite(db, input),
     sessionIsFresh: (input) => sessionIsFresh(db, input),
+    reauthMethod: (input) => reauthMethod(db, input),
     link: (input) => linkLoginMethod(db, input),
     list: (userId) => listLoginMethods(db, userId),
     unlink: (input) => unlinkLoginMethod(db, input),

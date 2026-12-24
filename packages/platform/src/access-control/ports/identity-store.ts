@@ -8,6 +8,7 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal } from "../index.ts";
 import { refusals, type UnrecordedAllow } from "./decision-log.ts";
+import type { ReauthProof, ReauthRefusal } from "./reauth-proof.ts";
 
 export type IdentityUser = {
   id: string;
@@ -108,22 +109,21 @@ export type TransferPrimaryOwnerInput = {
   workspaceId: string;
   fromUserId: string;
   toUserId: string;
-  /** The hash the sender's current password was just checked against. */
-  fromPasswordHash: string;
+  /** What showed that the sender is there now. */
+  proof: ReauthProof;
   receiptId: string;
   requestId: string;
 };
 
 /**
- * `not_primary_owner`: the sender no longer is one. `sender_changed`: their
- * password changed after it was checked. `not_live_admin`: the recipient is
- * not a live admin of this workspace.
+ * `not_primary_owner`: the sender no longer is one. `not_live_admin`: the
+ * recipient is not a live admin of this workspace.
  */
 export type TransferPrimaryOwnerResult = {
   outcome:
     | "transferred"
     | "not_primary_owner"
-    | "sender_changed"
+    | ReauthRefusal
     | "not_live_admin";
 };
 
