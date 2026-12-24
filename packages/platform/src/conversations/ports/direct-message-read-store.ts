@@ -2,11 +2,24 @@ import type {
   ConversationId,
   ConversationRollout,
   ConversationTopicId,
+  DmConversationMessage,
   DmMessage,
   DmTopicItem,
   ReadDmTopicResponse,
 } from "@werft-ai/contracts";
 import type { SourcePlace } from "../source-sets.ts";
+
+/** Where a topic's Slack messages are read from. */
+export interface DirectMessageTopicPlace {
+  agentId: string;
+  /** The topic's chat thread; null when it has none. */
+  thread: SourcePlace | null;
+  /**
+   * The topic's own row is a DM conversation's: its thread is the app's
+   * one-to-one DM with the person, which Slack placed there.
+   */
+  dm: boolean;
+}
 
 /**
  * A DM's topics and messages as Werft's rows hold them; never Slack's text.
@@ -38,19 +51,32 @@ export interface DirectMessageReadStore {
     topicId: ConversationTopicId;
     cursor: string | undefined;
     limit: number;
+  }): Promise<
+    | (DirectMessageTopicPlace & {
+        topic: ReadDmTopicResponse["topic"];
+        messages: DmMessage[];
+        nextCursor: string | null;
+      })
+    | null
+  >;
+  /**
+   * The newest `limit` messages of all the conversation's topics before the
+   * cursor, oldest first, each with `not_started` null. `places` names the
+   * topics they are in. A cursor is only a point in time, so one minted for
+   * another conversation reads this one's messages before that point.
+   */
+  messages(input: {
+    workspaceId: string;
+    conversationId: ConversationId;
+    cursor: string | undefined;
+    limit: number;
   }): Promise<{
-    agentId: string;
-    /** The topic's chat thread, which its Slack messages are read from. */
-    thread: SourcePlace | null;
-    /**
-     * The topic's own row is a DM conversation's: its thread is the app's
-     * one-to-one DM with the person, which Slack placed there.
-     */
-    dm: boolean;
-    topic: ReadDmTopicResponse["topic"];
-    messages: DmMessage[];
+    places: Map<ConversationTopicId, DirectMessageTopicPlace>;
+    messages: DmConversationMessage[];
     nextCursor: string | null;
-  } | null>;
+    /** A turn of the conversation waits or runs. */
+    open: boolean;
+  }>;
   /** The live agent's conversation rollout; null when there is none. */
   rollout(input: {
     workspaceId: string;

@@ -1,43 +1,10 @@
-import type { TurnContext, TurnSummary, TurnTiming } from "@werft-ai/contracts";
-import { cn, Meter, Text } from "@werft-ai/ui";
+import type { TurnSummary, TurnTiming } from "@werft-ai/contracts";
+import { cn, Text } from "@werft-ai/ui";
 import type { CSSProperties } from "react";
 import type { ModuleMessageKey } from "../messages/index.ts";
 import { useBlockText } from "./text.ts";
 
 type Locale = ReturnType<typeof useBlockText>["locale"];
-
-/**
- * How full the context is against where the engine summarizes on its own.
- * The engine's own compaction window is the whole: it can be smaller than
- * the model's window, and the summary starts there, not at the model's end.
- */
-export function contextGauge(context: TurnContext) {
-  const max = context.compaction?.max_tokens ?? context.window;
-  const threshold = context.compaction?.threshold_tokens ?? null;
-  const warnAt =
-    threshold !== null ? threshold * 0.9 : max !== null ? max * 0.85 : null;
-  return {
-    tokens: context.tokens,
-    max,
-    percent: max === null ? null : Math.round((context.tokens / max) * 100),
-    warn: warnAt !== null && context.tokens >= warnAt,
-  };
-}
-
-/**
- * The context the session held after its last ended turn: null when that
- * turn did not report one (no call of its own, or from before it was
- * recorded), undefined before any turn ended.
- */
-export function latestContext(
-  turns: readonly TurnSummary[] | undefined,
-): TurnContext | null | undefined {
-  const last = (turns ?? [])
-    .filter((turn) => turn.ended_at !== null && turn.status !== "cancelled")
-    .at(-1);
-  // A server from before the field sends none.
-  return last === undefined ? undefined : (last.context ?? null);
-}
 
 /** "980", "124k", "1.2M". */
 export function formatTokenCount(tokens: number): string {
@@ -171,62 +138,6 @@ export function timingParts(timing: TurnTiming) {
       seconds: tenths ? toTenths(totalMs) : Math.round(totalMs / 1000),
     },
   };
-}
-
-/**
- * The head's context line: how full the session's context is against where
- * the engine summarizes, with a warning as it nears that point.
- */
-export function SessionContextMeter({
-  turns,
-}: {
-  readonly turns: readonly TurnSummary[] | undefined;
-}) {
-  const { t } = useBlockText();
-  const context = latestContext(turns);
-  if (context === undefined) return null;
-  const label = t("session.context.label");
-  if (context === null) {
-    return (
-      <Text variant="meta" data-slot="session-context" className="m-0">
-        {label}: {t("session.context.unknown")}
-      </Text>
-    );
-  }
-  const gauge = contextGauge(context);
-  const tokens = formatTokenCount(gauge.tokens);
-  const figure =
-    gauge.max === null || gauge.percent === null
-      ? t("session.context.tokens", { tokens })
-      : t("session.context.usage", {
-          percent: gauge.percent,
-          tokens,
-          max: formatTokenCount(gauge.max),
-        });
-  return (
-    <div
-      data-slot="session-context"
-      className="flex min-w-0 flex-wrap items-center gap-x-[var(--werft-space-2)] gap-y-[var(--werft-space-1)] text-caption text-muted-foreground"
-    >
-      <span>{label}</span>
-      {gauge.max === null ? null : (
-        <Meter
-          value={gauge.tokens}
-          max={gauge.max}
-          label={label}
-          aria-valuetext={figure}
-          tone={gauge.warn ? "caution" : undefined}
-          className="w-24 shrink-0"
-        />
-      )}
-      <span className="tabular-nums">{figure}</span>
-      {gauge.warn ? (
-        <span className="text-(color:--werft-tone-caution-fg)">
-          {t("session.context.warn")}
-        </span>
-      ) : null}
-    </div>
-  );
 }
 
 /**

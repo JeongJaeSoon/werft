@@ -234,6 +234,44 @@ describe("a task's closing rules and closed reason", () => {
     },
   );
 
+  test.each([
+    [
+      "failed, on its pull request's merge",
+      "completed",
+      "pull_request_event",
+      "작업이 닫혔습니다.PR이 병합되어 닫혔습니다.",
+    ],
+    [
+      "waiting on a recovery decision, on its time rules",
+      "abandoned",
+      "idle_rule",
+      "오랫동안 활동이 없어 작업을 닫았습니다.닫는 조건에 따라 저절로 닫혔습니다.",
+    ],
+  ] as const)(
+    "a task closed %s reads as failed in the head, and as closed in its line alone",
+    async (_was, reason, by, line) => {
+      show({
+        admission_state: "closed",
+        status: "stopped",
+        closed_unfinished: true,
+        task: {
+          ...open,
+          estimated_close_at: null,
+          estimated_close_rule: null,
+          closed_reason: reason,
+          closed_by: by,
+        },
+      });
+      const box = await screen.findByRole("region", { name: "닫힌 이유" });
+      expect(box.textContent).toBe(line);
+      const head = await screen.findByRole("heading", { level: 1 });
+      expect(head.textContent).toContain("실패");
+      expect(head.textContent).not.toContain("마침");
+      expect(head.textContent).not.toContain("보관됨");
+      expect(document.querySelector("[data-slot=session-finished]")).toBeNull();
+    },
+  );
+
   test("a session that is no task, or from a server before the field, shows neither", async () => {
     for (const task of [null, undefined]) {
       show(task === null ? { task } : {});

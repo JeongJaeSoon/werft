@@ -156,7 +156,7 @@ export function SessionRecord({
             // A routine the reader may not read is named nothing, deleted or not.
             what:
               routine && "name" in routine
-                ? routine.name
+                ? t("session.record.routineName", { name: routine.name })
                 : routine && "deleted" in routine
                   ? t("session.head.routineDeleted")
                   : undefined,
