@@ -1075,35 +1075,28 @@ type ControlAction = Exclude<SessionControl["action"], "interrupt">;
 
 const CONTROL_ACTIONS = ["pause", "resume", "restart", "terminate"] as const;
 
-/**
- * The commands the session takes now, as the server says; for a server that
- * does not say, the ones its admission state takes. Recovery decisions are
- * their own screen.
- */
+/** What each admission state takes, for a server that does not say. */
+const ACTIONS_BY_ADMISSION: Partial<
+  Record<SessionDetailData["admission_state"], readonly ControlAction[]>
+> = {
+  active: ["pause", "restart", "terminate"],
+  pausing: ["resume", "terminate"],
+  // A restart leaves the admission as it is: the new context starts with
+  // the resume.
+  paused: ["resume", "restart", "terminate"],
+  resuming: ["terminate"],
+  recovery_required: ["terminate"],
+  closing: ["terminate"],
+  stopped: ["resume", "restart"],
+};
+
+/** The commands the session takes now; recovery has its own screen. */
 function actionsFor(session: SessionDetailData): readonly ControlAction[] {
   const taken = session.available_actions;
   if (taken) return CONTROL_ACTIONS.filter((action) => taken.includes(action));
   // An admin's stop is not resumed or restarted: only a new session goes on.
   if (session.admin_termination) return [];
-  switch (session.admission_state) {
-    case "active":
-      return ["pause", "restart", "terminate"];
-    case "pausing":
-      return ["resume", "terminate"];
-    // A restart leaves the admission as it is: the new context starts with
-    // the resume.
-    case "paused":
-      return ["resume", "restart", "terminate"];
-    case "resuming":
-    case "recovery_required":
-    case "closing":
-      return ["terminate"];
-    case "stopped":
-      return ["resume", "restart"];
-    case "stopping":
-    case "closed":
-      return [];
-  }
+  return ACTIONS_BY_ADMISSION[session.admission_state] ?? [];
 }
 
 function commandFor(
@@ -1113,19 +1106,12 @@ function commandFor(
   decidedOn: SessionDetailData["admission_state"] = session.admission_state,
 ): SessionControl {
   const expected_revision = session.revision;
-  switch (action) {
-    case "pause":
-      return { action, body: { expected_revision } };
-    case "terminate":
-      return {
-        action,
-        body: { expected_revision, expected_admission_state: decidedOn },
-      };
-    case "resume":
-      return { action, body: { expected_revision } };
-    case "restart":
-      return { action };
-  }
+  if (action === "restart") return { action };
+  if (action !== "terminate") return { action, body: { expected_revision } };
+  return {
+    action,
+    body: { expected_revision, expected_admission_state: decidedOn },
+  };
 }
 
 /** The commands that say what they cost in a dialog before they run. */
