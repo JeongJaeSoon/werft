@@ -335,46 +335,51 @@ describe("구성원 화면", () => {
       "プライマリーオーナーは、管理者の操作に加えて、監査閲覧とログイン方法を担当します。1名です。",
       "このワークスペースにはプライマリーオーナーがいません。運用者コマンドでプライマリーオーナーを決めてください。",
     ],
-  ] as const)("in %s, says what the primary owner does, and only while there is none how to name one", async (locale, prefix, role, none) => {
-    const who = me();
-    let primary: object | null | undefined = null;
-    const { services } = renderAt(
-      "/members",
-      {
-        "GET /v1/auth/me": () =>
-          json(200, {
-            ...who,
-            user: { ...who.user, locale },
-            ...(primary === undefined
-              ? {}
-              : { workspace_primary_owner: primary }),
-          }),
-        "GET /v1/members": () =>
-          json(200, memberPage({ items: [owner], next_cursor: null })),
-        ...noInvites,
-      },
-      locale,
-    );
-    await screen.findByText(role);
-    const notice = await screen.findByText(none, { exact: false });
-    expect(
-      within(notice).getByRole("link").getAttribute("href"),
-    ).toEndWith(`/${prefix}run-server/self-hosting/recover/`);
-    // A server from before the field says nothing of it, so neither does this.
-    for (const next of [
-      { user_id: USER_ID, display_name: "Owner" },
-      undefined,
-    ]) {
-      primary = next;
-      await act(() => services.queryClient.invalidateQueries());
-      await waitFor(() =>
-        expect(screen.queryByText(none, { exact: false }) === null).toBe(true),
+  ] as const)(
+    "in %s, says what the primary owner does, and only while there is none how to name one",
+    async (locale, prefix, role, none) => {
+      const who = me();
+      let primary: object | null | undefined = null;
+      const { services } = renderAt(
+        "/members",
+        {
+          "GET /v1/auth/me": () =>
+            json(200, {
+              ...who,
+              user: { ...who.user, locale },
+              ...(primary === undefined
+                ? {}
+                : { workspace_primary_owner: primary }),
+            }),
+          "GET /v1/members": () =>
+            json(200, memberPage({ items: [owner], next_cursor: null })),
+          ...noInvites,
+        },
+        locale,
       );
-      primary = null;
-      await act(() => services.queryClient.invalidateQueries());
-      await screen.findByText(none, { exact: false });
-    }
-  });
+      await screen.findByText(role);
+      const notice = await screen.findByText(none, { exact: false });
+      expect(within(notice).getByRole("link").getAttribute("href")).toEndWith(
+        `/${prefix}run-server/self-hosting/recover/`,
+      );
+      // A server from before the field says nothing of it, so neither does this.
+      for (const next of [
+        { user_id: USER_ID, display_name: "Owner" },
+        undefined,
+      ]) {
+        primary = next;
+        await act(() => services.queryClient.invalidateQueries());
+        await waitFor(() =>
+          expect(screen.queryByText(none, { exact: false }) === null).toBe(
+            true,
+          ),
+        );
+        primary = null;
+        await act(() => services.queryClient.invalidateQueries());
+        await screen.findByText(none, { exact: false });
+      }
+    },
+  );
 
   test("비활성 구성원의 행은 열리지 않고, 얼린 세션과 다시 활성화가 남는다", async () => {
     renderAt("/members", {
