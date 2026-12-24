@@ -45,20 +45,8 @@ export const sessionListKo = {
   "mySessions.when": "때",
   "mySessions.empty":
     "아직 세션이 없습니다. 에이전트에게 일을 맡기거나, 대화하다 길어지는 일을 세션으로 이어 갈 수 있습니다.",
-  "session.takeover.notice":
-    "요청자가 비활성화되어 이 세션은 인계를 기다립니다. 인계하면 내가 요청자가 되고, 쌓인 입력이 다시 실행됩니다.",
-  "session.takeover.open": "세션 인계하기",
-  "session.takeover.title": "이 세션을 인계할까요?",
-  "session.takeover.description": "사유는 감사 기록에 남습니다.",
-  "session.takeover.reason": "사유",
-  "session.takeover.reasonOptional": "사유 (선택)",
-  "session.takeover.reasonRequired":
-    "나에게 공유되지 않은 세션이라 사유가 필요합니다.",
-  "session.takeover.reasonTooLong": "사유는 {max}자까지 쓸 수 있습니다.",
-  "session.takeover.cancel": "취소",
-  "session.takeover.submit": "인계하기",
-  "session.takeover.submitting": "인계하는 중…",
-  "session.takeover.done": "세션을 인계했습니다. 이제 내가 요청자입니다.",
+  "sessionList.departed": "요청자가 나간 열린 세션만 보는 중입니다.",
+  "sessionList.departed.clear": "필터 지우기",
   "sessionList.adminStop": "관리자 종료",
   "sessionList.adminStop.label": "관리자 종료: {name}",
   "session.adminStop.what":
@@ -163,22 +151,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "mySessions.when": "When",
   "mySessions.empty":
     "No sessions yet. Start a session with an agent, or continue a longer conversation as a session.",
-  "session.takeover.notice":
-    "This session's requester was disabled, so it waits for a takeover. Take it over to become its requester; its queued input then runs again.",
-  "session.takeover.open": "Take over session",
-  "session.takeover.title": "Take over this session?",
-  "session.takeover.description": "The reason is kept in the audit log.",
-  "session.takeover.reason": "Reason",
-  "session.takeover.reasonOptional": "Reason (optional)",
-  "session.takeover.reasonRequired":
-    "This session is not shared with you, so a reason is required.",
-  "session.takeover.reasonTooLong":
-    "The reason can be at most {max} characters.",
-  "session.takeover.cancel": "Cancel",
-  "session.takeover.submit": "Take over",
-  "session.takeover.submitting": "Taking over…",
-  "session.takeover.done":
-    "You took over the session and are now its requester.",
+  "sessionList.departed": "Showing only open sessions whose requester left.",
+  "sessionList.departed.clear": "Clear filter",
   "sessionList.adminStop": "Admin stop",
   "sessionList.adminStop.label": "Admin stop: {name}",
   "session.adminStop.what":
@@ -284,21 +258,9 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "mySessions.when": "日時",
   "mySessions.empty":
     "セッションはまだありません。エージェントに作業を依頼するか、長くなる会話をセッションとして続けられます。",
-  "session.takeover.notice":
-    "依頼者が無効化されたため、このセッションは引き継ぎを待っています。引き継ぐとあなたが依頼者になり、たまっている入力がまた実行されます。",
-  "session.takeover.open": "セッションを引き継ぐ",
-  "session.takeover.title": "このセッションを引き継ぎますか？",
-  "session.takeover.description": "理由は監査記録に残ります。",
-  "session.takeover.reason": "理由",
-  "session.takeover.reasonOptional": "理由（任意）",
-  "session.takeover.reasonRequired":
-    "あなたに共有されていないセッションのため、理由が必要です。",
-  "session.takeover.reasonTooLong": "理由は{max}文字までです。",
-  "session.takeover.cancel": "キャンセル",
-  "session.takeover.submit": "引き継ぐ",
-  "session.takeover.submitting": "引き継ぎ中…",
-  "session.takeover.done":
-    "セッションを引き継ぎました。あなたが依頼者になりました。",
+  "sessionList.departed":
+    "依頼者がいなくなった進行中のセッションのみ表示しています。",
+  "sessionList.departed.clear": "フィルターを解除",
   "sessionList.adminStop": "管理者による終了",
   "sessionList.adminStop.label": "管理者による終了: {name}",
   "session.adminStop.what":

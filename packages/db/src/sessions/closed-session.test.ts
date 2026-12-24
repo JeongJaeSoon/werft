@@ -7,7 +7,10 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionReader } from "../index.ts";
+import {
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessions } from "../schema.ts";
@@ -106,6 +109,32 @@ describe("closed_unfinished", () => {
       expect(await shown(sessionId)).toEqual(closedAs(unfinished));
     },
   );
+
+  test("an admin's end of a departed member's failed session is a person's", async () => {
+    const { sessionId } = await newPartitionedSession(db, "1");
+    await db
+      .update(sessions)
+      .set({
+        status: "failed",
+        admissionState: "recovery_required",
+        takeoverRequiredAt: new Date(),
+      })
+      .where(eq(sessions.id, sessionId));
+    const { ownerId, revision } = await sessionRow(db, sessionId);
+    const reason = "The member left";
+    const ended = await createPostgresSessionControl(db).terminateAtomic({
+      principal: { ownerId },
+      sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: "admin_end",
+      expectedRevision: revision,
+      reason,
+      adminReason: reason,
+      now: new Date(),
+    });
+    expect(ended.outcome).toBe("accepted");
+    expect(await shown(sessionId)).toEqual(closedAs(false));
+  });
 
   // The turn the worker finishes while it drains is the one that tells.
   test.each([

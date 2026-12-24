@@ -359,7 +359,6 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "agent.manage",
   // Stopping all of an agent's work at once, and turning it on again.
   "agent.emergency_stop",
-  "agent.restore",
   "agent.admin.manage",
   // The workspace's agents no one administers, and naming an admin of one:
   // the workspace's admins.
@@ -370,11 +369,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // workspace's managers and the agent's admins, set by the managers alone.
   "agent.budget_read",
   "agent.budget.manage",
-  "credential.bind",
-  // User variables: a workspace's own, and one agent's.
-  "variable.workspace.manage",
   "api_connection.manage",
-  "variable.agent.manage",
   "binding.manage",
   "binding.approve",
   // Turning an emergency-stopped private channel on again as one of its
@@ -408,6 +403,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Revoking and restoring any session's execution Grant by its id, share
   // and private channel aside: it stops the run and opens no content.
   "session.execution_revoke",
+  // Closing a frozen session's open pull requests; it opens no content.
+  "session.admin_close_pull_requests",
   // A conversation's topics, threads, summary and turns.
   "conversation.view",
   // A new topic or a thread reply from the web, posted under the person.
@@ -492,17 +489,13 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.settings_read": new Set(["agent"]),
   "agent.manage": new Set(["workspace", "agent"]),
   "agent.emergency_stop": new Set(["agent"]),
-  "agent.restore": new Set(["agent"]),
   "agent.admin.manage": new Set(["agent"]),
   "agent.ownerless.manage": new Set(["workspace"]),
   "agent.usage.manage": new Set(["agent"]),
   "agent.budget_read": new Set(["agent", "workspace"]),
   // On the workspace: a budget given with a new agent.
   "agent.budget.manage": new Set(["workspace", "agent"]),
-  "credential.bind": new Set(["agent"]),
-  "variable.workspace.manage": new Set(["workspace"]),
   "api_connection.manage": new Set(["workspace"]),
-  "variable.agent.manage": new Set(["agent"]),
   "binding.manage": new Set(["workspace", "agent", "surface_binding"]),
   "binding.approve": new Set(["workspace", "agent", "surface_binding"]),
   "binding.reenable": new Set(["surface_binding"]),
@@ -521,6 +514,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
   "session.execution_revoke": new Set(["workspace"]),
+  "session.admin_close_pull_requests": new Set(["session"]),
   "conversation.view": new Set(["conversation"]),
   "conversation.post": new Set(["conversation"]),
   "task.spawn": new Set(["conversation"]),
@@ -892,12 +886,22 @@ export const authorizationResourceSchema = z
      */
     release_id: agentReleaseIdSchema.optional(),
     /**
+     * The session's turn an audit read of tool calls opens. It decides
+     * nothing; the decision row keeps it.
+     */
+    turn_id: z.number().int().positive().max(INT4_MAX).optional(),
+    /**
      * The push request a `session.approve` decides: on a private channel's
      * session, the channel's members decide a push whose requester left.
      */
     push_request_id: z.string().min(1).optional(),
     /** The `session.submit` writes to GitHub, not only to the session. */
     github_write: z.literal(true).optional(),
+    /**
+     * The `session.control` is an admin ending the session with a reason, and
+     * not a pause, an interrupt or a resume.
+     */
+    admin_end: z.literal(true).optional(),
     /**
      * The permission or question request a `session.approve` answers: the
      * same rule as a push's, for a requester who left a private channel.
@@ -912,6 +916,7 @@ export const authorizationResourceSchema = z
       "push_request_id",
       "pending_request_id",
       "github_write",
+      "admin_end",
     ] as const) {
       if (
         resource[key] !== undefined &&

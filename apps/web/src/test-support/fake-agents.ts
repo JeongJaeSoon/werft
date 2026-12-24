@@ -285,8 +285,6 @@ export function agentServer({
     "GET /v1/agents": () =>
       json(200, { items: [detail().agent], next_cursor: null }),
     "GET /v1/connections": () => json(200, { items: CONNECTIONS }),
-    // The detail warning reads it for admins; none waits unless a test says.
-    "GET /v1/takeovers": () => json(200, { items: [], total: 0 }),
     "GET /v1/teams": () => json(200, { items: [TEAM], next_cursor: null }),
     [`GET /v1/teams/${TEAM_ID}`]: () =>
       json(200, {
@@ -389,6 +387,8 @@ export function agentServer({
       return json(200, { dm_enabled: dmEnabled });
     },
     [`GET ${path}/admins`]: () => json(200, { users: [], teams: [] }),
+    [`GET ${path}/departed-requester-sessions`]: () =>
+      json(200, { items: [], total: 0 }),
     [`PATCH ${path}`]: async (request: Request) => {
       const body = (await request.json()) as {
         name?: string;

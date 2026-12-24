@@ -127,6 +127,29 @@ describe("app shell", () => {
     });
   }
 
+  test("an open console drops the admin rows once told its rights changed, with no reload", async () => {
+    let signedInAs = me();
+    let push = (_frame: string) => {};
+    renderAt("/agents", {
+      "GET /v1/auth/me": () => json(200, signedInAs),
+      "GET /v1/console/stream": () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              push = (frame) =>
+                controller.enqueue(new TextEncoder().encode(frame));
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    });
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await waitFor(() => expect(rows(nav)).toEqual(ADMIN_ROWS));
+    signedInAs = memberMe();
+    push("event: resync\ndata: {}\n\n");
+    await waitFor(() => expect(rows(nav)).toEqual(MEMBER_ROWS));
+  });
+
   test("the 현황 row draws the grid icon of the design, not a house", async () => {
     renderAt("/agents", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });

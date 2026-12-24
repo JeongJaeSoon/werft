@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Agent, Takeover } from "@werft-ai/contracts";
+import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { shortSessionId } from "@werft-ai/react/components";
 import {
   Alert,
   AlertActions,
@@ -10,14 +9,13 @@ import {
   AlertTitle,
   Badge,
   Button,
-  CompactList,
-  CompactRow,
-  formatTimestamp,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { useId } from "react";
-import { agentCountsQuery, takeoversQuery } from "../api/queries.ts";
+import {
+  agentCountsQuery,
+  departedRequesterSessionsQuery,
+} from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import type { Attention } from "./skill-pending-marker.tsx";
@@ -47,111 +45,68 @@ export function OwnerlessBadge({
 
 /**
  * The detail page's warning on an agent no one administers, which keeps
- * running: the way to the admins tab where someone is named. To whoever may
- * read the takeover list it also lists the agent's sessions awaiting a
- * takeover, which succession leaves waiting, so it stays while any remain.
+ * running: the way to the admins tab where someone is named.
  */
 export function OwnerlessAlert({
   agent,
   onAdmins,
 }: {
-  readonly agent: Pick<Agent, "id" | "ownerless">;
+  readonly agent: Pick<Agent, "ownerless">;
   readonly onAdmins: () => void;
 }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const readsTakeovers = useHasPermission("member.manage");
-  const takeovers = useQuery({
-    ...takeoversQuery(client, { agentId: agent.id }),
-    enabled: readsTakeovers,
-  });
-  const page = readsTakeovers ? takeovers.data : undefined;
-  const waiting = page?.items ?? [];
-  // Unknown after succession is not "none": the reader is told and may retry.
-  const failed = readsTakeovers && takeovers.isError;
-  if (!agent.ownerless && waiting.length === 0 && !failed) return null;
+  if (!agent.ownerless) return null;
   return (
     <Alert variant="amber" className="border-0">
-      {agent.ownerless || waiting.length > 0 ? (
-        <AlertTitle>
-          {agent.ownerless
-            ? t("agent.ownerless.title")
-            : t("agent.takeovers.title")}
-        </AlertTitle>
-      ) : null}
+      <AlertTitle>{t("agent.ownerless.title")}</AlertTitle>
       <AlertDescription className="flex flex-col gap-2">
-        {agent.ownerless ? (
-          <Text as="span" variant="sub">
-            {t("agent.ownerless.keepsRunning")}{" "}
-            {t("agent.ownerless.takeoverHint")}
-          </Text>
-        ) : null}
-        {page && waiting.length > 0 ? (
-          <TakeoverList items={waiting} total={page.total} />
-        ) : failed ? (
-          <Text as="span" variant="sub" role="alert">
-            {t("agent.takeovers.failed")}{" "}
-            <Button
-              size="sm"
-              variant="link"
-              onClick={() => void takeovers.refetch()}
-            >
-              {t("common.retry")}
-            </Button>
-          </Text>
-        ) : null}
-        {agent.ownerless ? (
-          <AlertActions>
-            <Button size="sm" variant="outline" onClick={onAdmins}>
-              {t("agent.ownerless.toAdmins")}
-            </Button>
-          </AlertActions>
-        ) : null}
+        <Text as="span" variant="sub">
+          {t("agent.ownerless.keepsRunning")}
+        </Text>
+        <AlertActions>
+          <Button size="sm" variant="outline" onClick={onAdmins}>
+            {t("agent.ownerless.toAdmins")}
+          </Button>
+        </AlertActions>
       </AlertDescription>
     </Alert>
   );
 }
 
-function TakeoverList({
-  items,
-  total,
+/**
+ * For the agent's admins: how many of its open sessions have a requester who
+ * left, linking to the session list filtered to them.
+ */
+export function DepartedRequesterSessions({
+  agentId,
 }: {
-  readonly items: readonly Takeover[];
-  readonly total: number;
+  readonly agentId: string;
 }) {
-  const { t, locale } = useI18n();
-  const labelId = useId();
-  return (
-    <>
-      <Text as="span" id={labelId} variant="body" weight="medium">
-        {t("agent.takeovers.count", { count: total })}
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const departed = useQuery(departedRequesterSessionsQuery(client, agentId));
+  if (departed.isError) {
+    return (
+      <Text variant="sub" role="alert">
+        {t("agent.departed.failed")}{" "}
+        <Button
+          size="sm"
+          variant="link"
+          onClick={() => void departed.refetch()}
+        >
+          {t("common.retry")}
+        </Button>
       </Text>
-      {total > items.length ? (
-        <Text as="span" variant="meta">
-          {t("agent.takeovers.oldestOnly", { shown: items.length })}
-        </Text>
-      ) : null}
-      <CompactList aria-labelledby={labelId}>
-        {items.map((item) => (
-          <CompactRow key={item.session_id}>
-            <Text as="span" variant="sub">
-              <TextLink asChild className="font-mono font-normal">
-                <Link
-                  to="/sessions/$id"
-                  params={{ id: item.session_id }}
-                  title={item.session_id}
-                >
-                  {shortSessionId(item.session_id)}
-                </Link>
-              </TextLink>
-              {" · "}
-              {t("agent.takeovers.since", {
-                at: formatTimestamp(item.takeover_required_at, locale),
-              })}
-            </Text>
-          </CompactRow>
-        ))}
-      </CompactList>
-    </>
+    );
+  }
+  if (!departed.data?.total) return null;
+  return (
+    <Text variant="sub">
+      <TextLink asChild>
+        <Link to="/sessions" search={{ agent_id: agentId, left: 1 }}>
+          {t("agent.departed.count", { count: departed.data.total })}
+        </Link>
+      </TextLink>
+    </Text>
   );
 }

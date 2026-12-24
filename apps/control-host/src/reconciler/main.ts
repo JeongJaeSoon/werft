@@ -32,8 +32,10 @@ import {
   reconcileExpiredLeases,
   reconcileOverdueInterrupts,
   reconcileProviderExchanges,
+  recordUnreportedModelCalls,
   releaseSharedTakeoverMarks,
   remindParkedGroups,
+  runWaitWakes,
   settleEndedAttemptExchanges,
   settleExpiredJudgmentExchanges,
   syncHandOffClosing,
@@ -65,6 +67,7 @@ import {
 import { runConversationCallReconciler } from "./conversation-calls.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
 import { runJudgmentExchangeSettle } from "./judgment-exchanges.ts";
+import { runUnreportedModelCalls } from "./model-calls.ts";
 import { runPendingDeletionRecords } from "./pending-deletion-records.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
@@ -79,6 +82,7 @@ import {
 } from "./session-fork-copy.ts";
 import { runSharedTakeoverRelease } from "./shared-takeover-release.ts";
 import { runTaskProposalExpiry } from "./task-proposal-expiry.ts";
+import { runWaitWakePass } from "./wait-wakes.ts";
 
 // Measured on 18M events (packages/db/bench/tool-calls.ts, deleted in
 // 06c9dc351; read it at 06c9dc351^): a batch of results alone took 4s at
@@ -137,6 +141,12 @@ export async function reconcilerPass(
   const unread: { error?: InstallationConfigUnavailableError } = {};
   await reconcileOnce(db, environment, logger, dryRun, (error) => {
     unread.error = error;
+  });
+  // Before the passes that settle such calls, which take their rows away.
+  await runUnreportedModelCalls({
+    dryRun,
+    logger,
+    record: (options) => recordUnreportedModelCalls(db, options),
   });
   // Before the ledger's pass, so a call it settles is not first logged
   // as expired unsettled.
@@ -220,6 +230,11 @@ export async function reconcilerPass(
       });
     }
   }
+  await runWaitWakePass({
+    logger,
+    dryRun,
+    wake: (onError) => runWaitWakes(db, onError),
+  });
   await runSharedTakeoverRelease({
     logger,
     dryRun,

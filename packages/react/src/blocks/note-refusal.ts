@@ -8,6 +8,14 @@ const NOTE_REFUSALS = {
   FORBIDDEN: ["member_approval_only"],
 } as const;
 
+export function reasonCode({ details }: ApiError) {
+  return typeof details === "object" &&
+    details !== null &&
+    "reason_code" in details
+    ? details.reason_code
+    : undefined;
+}
+
 export function noteRefusal(error: ApiError) {
   if (
     error.code !== "BAD_REQUEST" &&
@@ -16,11 +24,7 @@ export function noteRefusal(error: ApiError) {
   ) {
     return undefined;
   }
-  const { details } = error;
-  const reason =
-    typeof details === "object" && details !== null && "reason_code" in details
-      ? details.reason_code
-      : undefined;
+  const reason = reasonCode(error);
   const known: readonly (typeof NOTE_REFUSALS)[keyof typeof NOTE_REFUSALS][number][] =
     NOTE_REFUSALS[error.code];
   return known.find((one) => one === reason);

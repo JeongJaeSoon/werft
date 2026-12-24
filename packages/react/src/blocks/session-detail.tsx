@@ -125,10 +125,9 @@ export interface SessionDetailProps extends SessionActionProps {
    */
   readonly phoneHeaderSlot?: HTMLElement | null | undefined;
   /**
-   * The host's notice under the header, such as a takeover a manager may
-   * make. It is given undefined when the session is not found for the
-   * caller, and drawn under that message, since a manager may act on a
-   * session it cannot read.
+   * The host's notice under the header, such as an admin's stop. It is given
+   * undefined when the session is not found for the caller, and drawn under
+   * that message.
    */
   readonly notice?: (session: SessionDetailData | undefined) => ReactNode;
   /**

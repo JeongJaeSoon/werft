@@ -109,6 +109,10 @@ export const CREDENTIAL_REFUSAL_REASONS = new Map([
     "attempt_outside_requester",
     "connected tools cannot be used for now, because a guest or someone who could not be confirmed took part in this work; call again later, or start the work as a new session",
   ],
+  [
+    "session_outside_requester",
+    "connected tools cannot be used while you carry on by yourself, because a guest or someone who could not be confirmed took part in this work; it can go on with them once a member of the workspace writes here",
+  ],
 ]);
 /**
  * What a packages_off refusal tells the worker, by the authorizer's

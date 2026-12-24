@@ -24,6 +24,7 @@ import {
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
+import { slackWaitArmedBlocks } from "./slack-wait-notice.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
 export const SLACK_TEXT_MAX = 40_000;
@@ -356,6 +357,19 @@ export function slackOutboxPresentation(
         locale: locale ?? DEFAULT_USER_LOCALE,
         bindingId,
         said: [line],
+      });
+      return { kind: "blocks", blocks, fallback: false };
+    }
+  }
+  // What the thread's agent waits for, as Werft's line with its [Turn off].
+  if (claim.kind === "failure_notice" && claim.body.wait_id !== undefined) {
+    const text = slackOutboxText(claim.body, guard);
+    const line = slackWerftNoticeLine(text, locale, guard);
+    if (line !== null) {
+      const blocks = slackWaitArmedBlocks({
+        locale: locale ?? DEFAULT_USER_LOCALE,
+        waitId: claim.body.wait_id,
+        line,
       });
       return { kind: "blocks", blocks, fallback: false };
     }

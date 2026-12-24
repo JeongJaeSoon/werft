@@ -47,7 +47,7 @@ import {
   useSessionControl,
 } from "../sessions.ts";
 import { useSlowPending } from "../slow-pending.ts";
-import { noteRefusal } from "./note-refusal.ts";
+import { noteRefusal, reasonCode } from "./note-refusal.ts";
 import { type Outcome, OutcomeLine } from "./outcome-line.tsx";
 import { useBlockText } from "./text.ts";
 
@@ -266,6 +266,11 @@ export function useRefusal(refusal: SessionActionProps["refusal"]) {
   return (error: ApiError) => {
     const note = noteRefusal(error);
     if (note) return t(`session.refused.note.${note}`);
+    if (
+      error.code === "FORBIDDEN" &&
+      reasonCode(error) === "requester_inactive"
+    )
+      return t("session.refused.requester_inactive");
     const code = SESSION_REFUSALS.find((known) => known === error.code);
     if (code) return t(`session.refused.${code}`);
     return refusal?.(error) ?? t("session.command.refused");

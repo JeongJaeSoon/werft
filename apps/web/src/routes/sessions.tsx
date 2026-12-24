@@ -26,6 +26,9 @@ import {
 } from "@werft-ai/react/blocks";
 import { piledCountText } from "@werft-ai/react/components";
 import {
+  Alert,
+  AlertActions,
+  AlertDescription,
   Button,
   EmptyState,
   type ItemCountTone,
@@ -72,7 +75,6 @@ import { useAgentStopOnSession } from "./session-agent-stop.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
 import { SessionShareAction } from "./session-share-change.tsx";
-import { SessionTakeover } from "./session-takeover.tsx";
 import { SessionTaskClosing } from "./session-task.tsx";
 
 export function loadError(error: unknown, onRetry: () => void) {
@@ -148,6 +150,11 @@ export interface SessionsSearch {
   readonly relation?: SessionRelationFilter;
   /** One agent's sessions; absent for every agent's. */
   readonly agent_id?: string;
+  /**
+   * With `agent_id`, only its open sessions whose requester left, as the
+   * agent's page links to them.
+   */
+  readonly left?: 1;
   /** Absent on the first page. */
   readonly page?: number;
 }
@@ -165,7 +172,8 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /**
  * The address after a filter change: a field left out keeps its value, null
- * clears it, and the page goes back to the first.
+ * clears it, and the page goes back to the first. `left` is of the agent it
+ * came with, so another agent, or none, ends it.
  */
 export function withSessionsFilter(
   current: SessionsFilterState,
@@ -189,6 +197,9 @@ export function withSessionsFilter(
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
     ...(agentId ? { agent_id: agentId } : {}),
+    ...(current.left && change.agent_id === undefined
+      ? { left: current.left }
+      : {}),
   };
 }
 
@@ -203,7 +214,10 @@ export function sessionsSearch(
     ...(status ? { status } : {}),
     ...(relation ? { relation } : {}),
     ...(typeof agentId === "string" && UUID.test(agentId)
-      ? { agent_id: agentId }
+      ? {
+          agent_id: agentId,
+          ...(search.left === 1 ? { left: 1 as const } : {}),
+        }
       : {}),
     ...(page ? { page } : {}),
   };
@@ -308,7 +322,7 @@ export function SessionsScreen() {
   // unknown `status` still reaches this route's search.
   const address = sessionsSearch(useSearch({ from: "/authed/sessions" }));
   const tab = address.status ?? "all";
-  const { status, relation, agent_id: agentId } = address;
+  const { status, relation, agent_id: agentId, left } = address;
   const navigate = useNavigate({ from: "/sessions" });
   const [query, setQuery] = useState("");
   const q = useSearchTerm(query);
@@ -316,6 +330,7 @@ export function SessionsScreen() {
   const narrowed = {
     ...(relation ? { relation } : {}),
     ...(agentId ? { agent_id: agentId } : {}),
+    ...(left ? { requester_departed: "true" as const } : {}),
     ...(q ? { q } : {}),
   };
   const counts = useSessionCounts(narrowed);
@@ -339,11 +354,12 @@ export function SessionsScreen() {
           ...(status ? { status } : {}),
           ...(relation ? { relation } : {}),
           ...(agentId ? { agent_id: agentId } : {}),
+          ...(left ? { left } : {}),
           ...(page > 1 ? { page } : {}),
         },
         replace: options?.replace ?? false,
       }),
-    [navigate, status, relation, agentId],
+    [navigate, status, relation, agentId, left],
   );
   const pickRelation = (next: string) =>
     go(
@@ -406,6 +422,23 @@ export function SessionsScreen() {
               }
             />
           </div>
+          {left ? (
+            <Alert>
+              <AlertDescription>{t("sessionList.departed")}</AlertDescription>
+              <AlertActions>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    go(withSessionsFilter(address, { agent_id: null }));
+                    search.current?.focus();
+                  }}
+                >
+                  {t("sessionList.departed.clear")}
+                </Button>
+              </AlertActions>
+            </Alert>
+          ) : null}
           <SessionsView
             filter={{
               ...(status ? { status } : {}),
@@ -524,10 +557,12 @@ function useFollowListRefresh() {
   }, [client, queryClient]);
 }
 
-interface SessionsFilter extends Omit<SessionsFilterState, "status"> {
+interface SessionsFilter
+  extends Pick<SessionsFilterState, "relation" | "agent_id"> {
   /** One status, or several with commas between, as the API takes them. */
   readonly status?: string;
   readonly admission_state?: string;
+  readonly requester_departed?: "true";
   readonly q?: string;
 }
 
@@ -707,7 +742,6 @@ export function SessionDetailScreen() {
   const unavailable = useUnavailable();
   const agentStop = useAgentStopOnSession(id);
   const budgetZero = useBudgetZeroOnSession(id);
-  const [takenOver, setTakenOver] = useState<string | null>(null);
   const principal = useMe()?.principal;
   const phoneHeaderSlot = usePhoneHeaderSlot();
   return (
@@ -742,12 +776,6 @@ export function SessionDetailScreen() {
             {budgetZero.notice}
             {session ? <AdminStopNotice session={session} /> : null}
             {session ? <SessionTaskClosing session={session} /> : null}
-            <SessionTakeover
-              id={id}
-              session={session}
-              done={takenOver === id}
-              onDone={() => setTakenOver(id)}
-            />
           </>
         )}
         shareAction={(session, share) => (

@@ -2135,6 +2135,43 @@ describe("sessions list", () => {
     expect(screen.getByRole("button", { name: "필터 지우기" })).toBeTruthy();
   });
 
+  test("an agent's sessions whose requester left keep to it across the other filters, and end with its pick", async () => {
+    const user = await setupUser();
+    const agent = "0a000000-0000-4000-8000-0000000000a9";
+    const { api, history } = renderAt(`/sessions?agent_id=${agent}&left=1`, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [agentListItem({ id: agent, name: "리뷰 도우미" })],
+          next_cursor: null,
+        }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
+      "GET /v1/sessions/counts": () => json(200, sessionCounts(1)),
+    });
+    const said = "요청자가 나간 열린 세션만 보는 중입니다.";
+    const last = (path: string) =>
+      api.calls.filter((call) => call.path === path).at(-1)?.search;
+    await screen.findByText(said);
+    await user.click(screen.getByRole("tab", { name: /^실패/ }));
+    await waitFor(() => {
+      expect(last("/v1/sessions")).toBe(
+        `?status=failed&agent_id=${agent}&requester_departed=true&limit=12`,
+      );
+      expect(last("/v1/sessions/counts")).toBe(
+        `?agent_id=${agent}&requester_departed=true`,
+      );
+    });
+    expect(history.location.search).toBe(
+      `?status=failed&agent_id=${agent}&left=1`,
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "에이전트" }),
+      "all",
+    );
+    await waitFor(() => expect(history.location.search).toBe("?status=failed"));
+    await waitFor(() => expect(screen.queryByText(said)).toBeNull());
+  });
+
   test("a row whose idle session a lost lease cut off says so, and only while idle", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
