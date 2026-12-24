@@ -21,6 +21,7 @@ import {
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
 import { attemptRequestersOf } from "./attempt-requesters.ts";
+import { cancelQueuedInput } from "./control-unit-of-work.ts";
 
 // The turn boundary where a worker is asked to go so that a new one takes a
 // turn with fewer limits than its attempt has.
@@ -440,6 +441,35 @@ describe("a worker asked to go", () => {
     await queue("member");
     expect(await poll()).toMatchObject(ASKED);
   });
+
+  test.each(["member", "guest"] as const)(
+    "for a turn that is cancelled then is judged by the next in line, one of %s",
+    async (next) => {
+      await ran("guest");
+      await queue("member");
+      expect(await poll()).toMatchObject(ASKED);
+      const [asked] = await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.sessionId, worker.sessionId),
+            eq(turns.sequence, sequence),
+          ),
+        );
+      if (asked === undefined) throw new Error("no turn");
+      await cancelQueuedInput(db, worker.sessionId, {
+        by: "permission revocation",
+        turnId: asked.id,
+        now: new Date(),
+      });
+      await queue(next);
+      if (next === "member") expect(await poll()).toMatchObject(ASKED);
+      const handed = await poll();
+      expect(handed.stop_background).toBeUndefined();
+      expect(handed.input?.turn_id).toBe("3");
+    },
+  );
 
   test.each(["guest", "look-around"] as const)(
     "that goes leaves the turn after one of %s to the next worker, and the session active",
