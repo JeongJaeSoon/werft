@@ -32,6 +32,7 @@ import {
   reconcileExpiredLeases,
   reconcileOverdueInterrupts,
   reconcileProviderExchanges,
+  recordUnreportedModelCalls,
   releaseSharedTakeoverMarks,
   remindParkedGroups,
   settleEndedAttemptExchanges,
@@ -66,6 +67,7 @@ import {
 import { runConversationCallReconciler } from "./conversation-calls.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
 import { runJudgmentExchangeSettle } from "./judgment-exchanges.ts";
+import { runUnreportedModelCalls } from "./model-calls.ts";
 import { runPendingDeletionRecords } from "./pending-deletion-records.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
@@ -138,6 +140,12 @@ export async function reconcilerPass(
   const unread: { error?: InstallationConfigUnavailableError } = {};
   await reconcileOnce(db, environment, logger, dryRun, (error) => {
     unread.error = error;
+  });
+  // Before the passes that settle such calls, which take their rows away.
+  await runUnreportedModelCalls({
+    dryRun,
+    logger,
+    record: (options) => recordUnreportedModelCalls(db, options),
   });
   // Before the ledger's pass, so a call it settles is not first logged
   // as expired unsettled.

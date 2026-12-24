@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every ghcr.io/<owner>/werft-ci/<name>@sha256 reference in the tracked tree
-# names the digest the last successful CI image mirror run on main copied for
+# names a digest the last successful CI image mirror run on main copied for
 # <name> (the ci-image-mirror.yml matrix at that run's commit), and ghcr serves
 # it without a login. A reference to an image the mirror never copied, or to
 # another digest of it, fails: a release would pull what CI never ran.
@@ -36,11 +36,12 @@ while read -r ref; do
   digest="${ref#*@}"
   name="${image##*/werft-ci/}"
   name="${name%%:*}"
-  want="$(awk -v name="$name" '$1 == name { print $2 }' <<<"$mirrored")"
+  # One name may be mirrored under several digests: any one of them counts.
+  want="$(awk -v name="$name" '$1 == name { printf "%s%s", sep, $2; sep = ", " }' <<<"$mirrored")"
   if [ -z "$want" ]; then
     echo "::error::${ref}: the mirror run of ${mirror_sha} copied no ${name}"
     failed=1
-  elif [ "$want" != "$digest" ]; then
+  elif ! grep -qxF "$name $digest" <<<"$mirrored"; then
     echo "::error::${ref}: the mirror run of ${mirror_sha} copied ${name}@${want}"
     failed=1
   elif ! skopeo inspect --raw "docker://${image%%:*}@${digest}" >/dev/null; then

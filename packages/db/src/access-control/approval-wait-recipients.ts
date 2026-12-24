@@ -69,8 +69,9 @@ const narrowedShareReaches = (sessionId: SQL, userId: SQL) => sql`EXISTS (
 /**
  * SQL: the outbox row `row` is an approval wait's direct message
  * (`approval_dm`), and its person (the fourth part of its key) may still be
- * told: see `approvalWaitRecipientHolds`. They still see the session; told as
- * the requester, they need not administer the agent.
+ * told: see `approvalWaitRecipientHolds`. They still see the session, a
+ * private one only whose it is (`RequestPlace.holderUserId`); told as the
+ * requester, they need not administer the agent.
  */
 export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
   approvalWaitRecipientHolds(db, {

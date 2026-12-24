@@ -1,10 +1,11 @@
 import type { SessionScope, WorkspaceRole } from "@werft-ai/contracts";
 import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import {
-  type ApprovalPlace,
   approverRule,
   decideReach,
   type Principal,
+  type RequestPlace,
+  requesterAt,
   type UsageReading,
 } from "@werft-ai/platform";
 import { and, arrayContains, asc, eq, inArray, isNull, ne } from "drizzle-orm";
@@ -583,12 +584,7 @@ export async function lockApprover(
   tx: Database,
   principal: Principal,
   requester: Requester,
-  at: {
-    workspaceId: string | null;
-    place: ApprovalPlace;
-    agentId: string | null;
-    requesterUserId: string | null;
-  },
+  at: Omit<RequestPlace, "channels">,
 ): Promise<"ok" | "role"> {
   // A caller from before workspaces, as the policy has it.
   if (!principal.actor?.workspaceId || at.workspaceId === null) return "ok";
@@ -602,7 +598,7 @@ export async function lockApprover(
     return "role";
   }
   const rule = approverRule(at.place);
-  if (rule.requester && same(at.requesterUserId, userId)) return "ok";
+  if (rule.requester && same(requesterAt(at), userId)) return "ok";
   if (
     rule.managers &&
     requester.role !== null &&

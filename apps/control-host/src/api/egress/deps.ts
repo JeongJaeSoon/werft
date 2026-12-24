@@ -1,3 +1,4 @@
+import type { EndedModelCall } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   BuiltinMcpGrant,
@@ -66,6 +67,14 @@ export type EgressAuthorizerDeps = {
     call: EndedProviderCall;
     status: 401 | 403;
   }) => Promise<unknown>;
+  /**
+   * Keeps how a model call ended, and counts the records a proxy gave up.
+   * Absent, the route answers 404 as an older API does.
+   */
+  modelCalls?: {
+    record: (call: EndedModelCall) => Promise<"recorded" | "unknown_call">;
+    dropped: (count: number) => void;
+  };
   /** The provider answered the call: a refusal from before it is over. */
   providerCallWorked?: (call: EndedProviderCall) => Promise<unknown>;
   /** A conversation call its provider answered was too large for it (413). */
