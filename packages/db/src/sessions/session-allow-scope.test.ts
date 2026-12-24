@@ -5,17 +5,13 @@ import type {
   PendingRememberRule,
   RegisterPendingRequest,
 } from "@werft-ai/contracts";
-import {
-  type Caller,
-  type CatalogProvider,
-  createAuthorizationPolicy,
-  type WorkerGateway,
+import type {
+  Caller,
+  CatalogProvider,
+  WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
-import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
-import { createPostgresSessionShareStore } from "../access-control/session-shares.ts";
 import { createPostgresWorkerPendingStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -32,6 +28,7 @@ import {
   testWorkerGateway,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
+import { databasePolicy } from "../testing/policy.ts";
 import { claimLaunch, queuedSession, sendInput } from "../testing/sessions.ts";
 import {
   makeFixtureRelease,
@@ -95,11 +92,7 @@ beforeEach(async () => {
   });
   gateway = testWorkerGateway(db, catalog, {
     pending: createPostgresWorkerPendingStore(db),
-    authorization: createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(db),
-      agents: createDatabaseAgentAuthority(db),
-      sessions: createPostgresSessionShareStore(db),
-    }),
+    authorization: databasePolicy(db),
   });
 }, 60_000);
 
@@ -189,15 +182,14 @@ async function ask(
 async function answer(
   run: Run,
   asked: Call,
-  given: "session" | "deny",
+  given: "once" | "session" | "deny",
 ): Promise<void> {
   expect(
     await answerAs(db, member, run.sessionId, {
       kind: "permission",
       request_id: asked.id,
-      ...(given === "deny"
-        ? { decision: "deny" }
-        : { decision: "allow", remember: "session" }),
+      decision: given === "deny" ? "deny" : "allow",
+      ...(given === "session" ? { remember: "session" } : {}),
     }),
   ).toBe("ok");
 }
@@ -397,22 +389,32 @@ describe("a call denied after it", () => {
     expect(await checks(run, allow, call(), "Bash")).toEqual(COVERED);
   });
 
-  test("asked again and denied, the call it was given on does not run; denied beside it, it does", async () => {
-    const run = await started();
-    const allow = call();
-    const twin = { id: `req_${randomUUID()}`, hash: allow.hash };
-    await ask(run, allow);
-    await ask(run, twin);
-    await answer(run, allow, "session");
-    await answer(run, twin, "deny");
-    expect((await serverRuns(run, allow)).kind).toBe("spent");
+  describe.each(["once", "session"] as const)("allowed (%s)", (given) => {
+    const sameAs = (asked: Call): Call => ({ ...call(), hash: asked.hash });
 
-    const later = call();
-    await ask(run, later);
-    await answer(run, later, "session");
-    const again = { id: `req_${randomUUID()}`, hash: later.hash };
-    await ask(run, again);
-    await answer(run, again, "deny");
-    expect((await serverRuns(run, later)).kind).toBe("none");
+    test("asked again and denied, the call it was given on does not run", async () => {
+      const run = await started();
+      const allow = call();
+      await ask(run, allow);
+      await answer(run, allow, given);
+      const again = sameAs(allow);
+      await ask(run, again);
+      await answer(run, again, "deny");
+      expect((await serverRuns(run, allow)).kind).toBe("none");
+    });
+
+    test("denied beside it, or asked again and not denied, that call runs once", async () => {
+      const run = await started();
+      const allow = call();
+      const twin = sameAs(allow);
+      await ask(run, allow);
+      await ask(run, twin);
+      await answer(run, allow, given);
+      await answer(run, twin, "deny");
+      // A call that never arrived is asked again; no one has answered yet.
+      await ask(run, sameAs(allow));
+      expect((await serverRuns(run, allow)).kind).toBe("spent");
+      expect((await serverRuns(run, allow)).kind).not.toBe("spent");
+    });
   });
 });

@@ -67,21 +67,19 @@ export function sessionAllowLasts(
 }
 
 /**
- * Whether an allow may run the very call it was given on. One kept for the
- * session may not once the session was started over, or once the same call was
- * asked again and denied; a denial of a twin asked beside it is the twin's.
+ * Whether an allow, given once or kept for the session, may run the very call
+ * it was given on: not once the same call was asked again and denied. A denial
+ * of a twin asked beside it is the twin's. One kept for the session also ends
+ * when the session is started over.
  */
-export function sessionAllowRunsOwnCall(db: Database): SQL | undefined {
-  return or(
-    isNull(pendingRequests.sessionAllowSubject),
-    and(
-      notStartedOver(db),
-      notDeniedSince(
-        db,
-        and(
-          eq(denied.inputHash, pendingRequests.inputHash),
-          gt(denied.createdAt, pendingRequests.answeredAt),
-        ),
+export function allowRunsOwnCall(db: Database): SQL | undefined {
+  return and(
+    or(isNull(pendingRequests.sessionAllowSubject), notStartedOver(db)),
+    notDeniedSince(
+      db,
+      and(
+        eq(denied.inputHash, pendingRequests.inputHash),
+        gt(denied.createdAt, pendingRequests.answeredAt),
       ),
     ),
   );

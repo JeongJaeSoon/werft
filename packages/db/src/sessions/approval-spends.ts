@@ -15,10 +15,7 @@ import {
   turns,
 } from "../schema.ts";
 import { sessionAllowCovers } from "./request-places.ts";
-import {
-  sessionAllowLasts,
-  sessionAllowRunsOwnCall,
-} from "./session-allow-scope.ts";
+import { allowRunsOwnCall, sessionAllowLasts } from "./session-allow-scope.ts";
 import { turnCallerRefusal } from "./turn-caller-limit.ts";
 
 /**
@@ -133,7 +130,7 @@ export async function spendCallApproval(
         eq(pendingRequests.inputHash, input.inputHash),
         // An allow given before the column allows nothing.
         sql`${pendingRequests.allowSubject} IS NOT NULL`,
-        sessionAllowRunsOwnCall(db),
+        allowRunsOwnCall(db),
         or(
           and(
             eq(pendingRequests.attemptId, input.attemptId),
