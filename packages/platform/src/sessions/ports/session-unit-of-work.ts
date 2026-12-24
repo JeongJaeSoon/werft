@@ -186,8 +186,6 @@ export type AcceptSessionResult =
   | { outcome: "accepted" | "replayed"; response: CreateSessionResponse }
   | { outcome: "conflict" | "unsupported" }
   | { outcome: "actor_inactive" }
-  /** Outside the agent while axis A is not `use`, judged in the write. */
-  | { outcome: "agent_use_refused" }
   /** The agent is private and the requester is not among those who use it. */
   | { outcome: "agent_private" }
   | { outcome: "caller_limited"; dimension: CallerLimitDimension }
@@ -472,14 +470,14 @@ export interface SessionReader {
   // null when the receipt does not exist or belongs to another owner.
   getReceipt(ownerId: string, receiptId: string): Promise<ReceiptRead | null>;
   /**
-   * Which of these agents and releases `viewer` may not use: the ids
+   * Which of these agents and releases `viewer` is not told of: the ids
    * given that name such an agent or a release of one, and, when `sessionId`
    * is given, that session's own agent and release when it is one. An id of
    * no agent is not hidden; there is nothing to hide.
    */
   hiddenAgentRefs(
     ownerId: string,
-    viewer: SessionViewerIdentity,
+    viewer: SessionViewerIdentity & Pick<SessionViewer, "guest">,
     refs: {
       agentIds: readonly string[];
       releaseIds: readonly string[];

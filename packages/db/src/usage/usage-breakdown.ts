@@ -1,4 +1,5 @@
 import type { UsageBreakdownBy } from "@werft-ai/contracts";
+import type { UsageSummaryFilter } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
   agentReleases,
@@ -9,6 +10,7 @@ import {
   sessions,
 } from "../schema.ts";
 import { pairTokenSums } from "./cache-hour-writes.ts";
+import { agentKey } from "./usage-filter.ts";
 
 export type BreakdownFiguresRow = {
   key: string | null;
@@ -81,10 +83,14 @@ export type UnknownPriceGroupRow = {
 // model the proxy recorded, or what the session counts under; the total row
 // is the GROUPING SETS () one. The rows are few
 // (provider_usage_session_price_unknown_idx holds them alone).
-export function unknownPriceByKey(inPeriod: SQL, by: UsageBreakdownBy) {
+export function unknownPriceByKey(
+  filter: UsageSummaryFilter,
+  inPeriod: SQL,
+  by: UsageBreakdownBy,
+) {
   const key = {
     model: sql`${providerUsage.model}`,
-    agent: sql`${agentReleases.agentId}`,
+    agent: agentKey(filter, sql`${agentReleases.agentId}`),
     user: sql`${sessions.createdByUserId}`,
     team: sql`${agents.managingTeamId}`,
   }[by];

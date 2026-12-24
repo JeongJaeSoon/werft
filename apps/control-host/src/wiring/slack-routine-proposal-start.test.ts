@@ -148,7 +148,10 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     expect(judged).toHaveLength(1);
     // As [Pause] is: on the channel's binding. Turning a routine on starts no
     // session; each run is judged when it runs.
-    expect(judged[0]?.resource).toMatchObject({ kind: "surface_binding" });
+    expect(judged[0]?.resource).toMatchObject({
+      kind: "surface_binding",
+      channel_change: true,
+    });
     const made = await routinesOf(stage.workspaceId);
     expect(made).toEqual([
       { id: expect.any(String), created_by_user_id: userId, name: DRAFT.name },
