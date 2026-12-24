@@ -2,9 +2,13 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { startModelCallFakes } from "@werft-ai/testkit/fakes/model-calls";
 import { startCredentialProxy } from "./credential.ts";
+import type { EgressGrant } from "./credential-grant.ts";
 import { drainThenStop } from "./drain.ts";
 import { createProxyLogger } from "./logger.ts";
-import { createModelCallReporter } from "./model-call-report.ts";
+import {
+  createModelCallReporter,
+  modelCallRecord,
+} from "./model-call-report.ts";
 
 // What the control host is told of how each model call ended, through the
 // routes the calls take. What it keeps of that is
@@ -464,6 +468,23 @@ describe("which calls are told", () => {
       }
     },
   );
+
+  test("a call its caller ended is told only if any of it went out", () => {
+    const told: string[] = [];
+    const call = modelCallRecord(
+      {
+        exchangeId: "ex-1",
+        grant: { headers: [] as [string, string][] } as EgressGrant,
+        model: "m-call",
+        sentAt: performance.now(),
+      },
+      (_, { ended_as }) => told.push(ended_as),
+    );
+    call.unanswered({ ended: true, held: false, sent: false });
+    expect(told).toEqual([]);
+    call.unanswered({ ended: true, held: false, sent: true });
+    expect(told).toEqual(["cut"]);
+  });
 
   test("counting tokens is no model call", async () => {
     const it = stack([() => Response.json({ input_tokens: 5 })]);

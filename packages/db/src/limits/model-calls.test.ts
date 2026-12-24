@@ -353,6 +353,38 @@ describe("a call's record", () => {
     expect(await rows()).toEqual([]);
   });
 
+  test.each(["in flight", "settled"] as const)(
+    "a judgment that names another judgment's call, %s, is refused and the call is kept for its own",
+    async (state) => {
+      const [here, there] = [await world(), await world()];
+      const claimant = await judgmentCall(here);
+      const theirs = await judgmentCall(there);
+      if (state === "settled") {
+        await db
+          .delete(achievementJudgmentExchanges)
+          .where(
+            eq(achievementJudgmentExchanges.exchangeId, theirs.exchangeId),
+          );
+        await db.insert(achievementJudgmentUsage).values({
+          exchangeId: theirs.exchangeId,
+          judgmentId: theirs.owner.judgmentId,
+          workspaceId: there.workspaceId,
+          inputTokens: 1,
+          costUsd: 0.1,
+        });
+      }
+      const { exchangeId } = theirs;
+      expect(await record({ exchangeId, owner: claimant.owner })).toBe(
+        "unknown_call",
+      );
+      expect(await rows()).toEqual([]);
+      expect(await record(theirs)).toBe("recorded");
+      expect(await rows()).toMatchObject([
+        { workspaceId: there.workspaceId, sessionId: theirs.sessionId },
+      ]);
+    },
+  );
+
   test("said twice it is one row, and the first word stands; only one nobody knew the end of is replaced", async () => {
     const it = await world();
     const call = await sessionCall(it, { leaseMs: -1_000 });
