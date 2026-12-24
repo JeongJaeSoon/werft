@@ -24,3 +24,20 @@ export const rateBlocks = (row: SQL) => sql`
         ELSE 'channel:' || ${row}.channel_id END,
       CASE WHEN ${row}.kind = 'progress' THEN 'chat.update' END)
     AND b.blocked_until > now()`;
+
+/**
+ * The rows that wait, or are being sent, behind one of their thread that is no
+ * progress update. Each status is read by itself, by its own partial index: the
+ * two asked for at once would read every row ever sent.
+ */
+export const rowsBehindInThread = sql`
+  SELECT w.id FROM (
+    SELECT o.id, o.seq > min(o.seq) FILTER (WHERE o.kind <> 'progress')
+      OVER (PARTITION BY o.session_link_id) AS behind
+    FROM (
+      SELECT * FROM slack_outbox WHERE status = 'pending'
+      UNION ALL
+      SELECT * FROM slack_outbox WHERE status = 'sending'
+    ) o
+    WHERE o.session_link_id IS NOT NULL AND o.held_for_input_id IS NULL
+  ) w WHERE w.behind`;

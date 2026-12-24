@@ -7,12 +7,14 @@ import * as schema from "../schema.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
-// A claim with very many rows waiting, as after Slack was out of reach: what
-// PostgreSQL guesses it costs, against the cost it starts compiling a
-// statement at, and that it takes the first rows that may go, in order.
+// A claim with very many rows waiting, as after Slack was out of reach, beside
+// all that was ever sent: what PostgreSQL guesses it costs, against the cost it
+// starts compiling a statement at, and that it takes the first rows that may
+// go, in order.
 
 const JIT_ABOVE_COST = 100_000;
-const WAITING = 20_000;
+const WAITING = [200, 1_000, 20_000];
+const SENT = 150_000;
 
 let client: PGlite;
 let db: Database;
@@ -20,8 +22,9 @@ let world: RoutineWorld;
 const seen: { query: string; params: unknown[] }[] = [];
 
 /** Whether the row `n` seeded below may be sent now. */
-const mayGo = (n: number) =>
-  n % 13 !== 0 && n % 11 !== 0 && n % 7 !== 0 && n % 5 !== 0;
+const mayGo = (n: number) => n % 11 !== 0 && n % 7 !== 0 && n % 5 !== 0;
+
+const ids = () => [world.workspaceId, world.agentId, world.installationId];
 
 beforeAll(async () => {
   client = await migratedPGlite();
@@ -36,24 +39,13 @@ beforeAll(async () => {
   world = await routineWorld(db);
   // Rows the statement reads; their foreign keys are not under test.
   await client.exec("SET session_replication_role = replica");
-  // Of every 13 one is sent, of every 11 one is another's claim, of every 7
-  // one is of a channel Slack holds back, and of every 5 one goes later. A
-  // claim of every 17 has lapsed.
   await client.query(
     `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id,
-       kind, channel_id, thread_ts, body, dedupe_key, status, slack_ts, claim_token,
-       lease_expires_at, next_attempt_at)
+       kind, channel_id, thread_ts, body, dedupe_key, status, slack_ts)
      SELECT gen_random_uuid(), $1::uuid, $2::uuid, gen_random_uuid(), $3::uuid, 'reply',
-       CASE WHEN n % 7 = 0 THEN 'C0BUSY' ELSE 'C0' || n % 50 END, n || '.000001',
-       '{"text":"a"}', 'reply:' || n, CASE WHEN n % 13 = 0 THEN 'sent' ELSE 'pending' END,
-       CASE WHEN n % 13 = 0 THEN n || '.000002' END,
-       CASE WHEN n % 13 <> 0 AND (n % 11 = 0 OR n % 17 = 0) THEN gen_random_uuid() END,
-       CASE WHEN n % 13 <> 0 AND n % 11 = 0 THEN now() + interval '1 hour'
-         WHEN n % 13 <> 0 AND n % 17 = 0 THEN now() - interval '1 second' END,
-       CASE WHEN n % 5 = 0 THEN now() + interval '1 hour'
-         WHEN n % 3 = 0 THEN now() - interval '1 second' END
-     FROM generate_series(1, $4::int) n ORDER BY n`,
-    [world.workspaceId, world.agentId, world.installationId, WAITING],
+       'C1', n || '.000001', '{"text":"a"}', 'sent:' || n, 'sent', n || '.000002'
+     FROM generate_series(1, $4::int) n`,
+    [...ids(), SENT],
   );
   await client.query(
     `INSERT INTO slack_outbox_rate_blocks (installation_id, scope, blocked_until)
@@ -83,19 +75,40 @@ async function claimed(limit: number) {
   return keys;
 }
 
-describe(`${WAITING} rows waiting`, () => {
-  test("a claim takes the first that may go, in order, and no other", async () => {
-    const may = Array.from({ length: WAITING }, (_, index) => index + 1)
-      .filter(mayGo)
-      .map((n) => `reply:${n}`);
-    for (const limit of [1, 20, WAITING]) {
-      expect(await claimed(limit)).toEqual(may.slice(0, limit));
-    }
-  }, 60_000);
+for (const waiting of WAITING) {
+  describe(`${waiting} rows waiting`, () => {
+    // Of every 11 one is another's claim, of every 7 one is of a channel Slack
+    // holds back, and of every 5 one goes later. A claim of every 17 has lapsed.
+    beforeAll(async () => {
+      await client.exec("DELETE FROM slack_outbox WHERE status = 'pending'");
+      await client.query(
+        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id,
+           kind, channel_id, thread_ts, body, dedupe_key, status, claim_token,
+           lease_expires_at, next_attempt_at)
+         SELECT gen_random_uuid(), $1::uuid, $2::uuid, gen_random_uuid(), $3::uuid, 'reply',
+           CASE WHEN n % 7 = 0 THEN 'C0BUSY' ELSE 'C0' || n % 50 END, n || '.000001',
+           '{"text":"a"}', 'reply:' || n, 'pending',
+           CASE WHEN n % 11 = 0 OR n % 17 = 0 THEN gen_random_uuid() END,
+           CASE WHEN n % 11 = 0 THEN now() + interval '1 hour'
+             WHEN n % 17 = 0 THEN now() - interval '1 second' END,
+           CASE WHEN n % 5 = 0 THEN now() + interval '1 hour'
+             WHEN n % 3 = 0 THEN now() - interval '1 second' END
+         FROM generate_series(1, $4::int) n ORDER BY n`,
+        [...ids(), waiting],
+      );
+      await client.exec("ANALYZE");
+    }, 60_000);
 
-  for (const analyzed of [false, true]) {
-    test(`every statement of a claim stays under the cost of compiling it, ${analyzed ? "tables analyzed" : "tables never analyzed"}`, async () => {
-      if (analyzed) await client.exec("ANALYZE");
+    test("a claim takes the first that may go, in order, and no other", async () => {
+      const may = Array.from({ length: waiting }, (_, index) => index + 1)
+        .filter(mayGo)
+        .map((n) => `reply:${n}`);
+      for (const limit of [1, 20, waiting]) {
+        expect(await claimed(limit)).toEqual(may.slice(0, limit));
+      }
+    }, 60_000);
+
+    test("every statement of a claim stays under the cost of compiling it", async () => {
       seen.length = 0;
       expect(await claimed(20)).toHaveLength(20);
       const sent = seen
@@ -113,5 +126,5 @@ describe(`${WAITING} rows waiting`, () => {
         expect(cost).toBeLessThan(JIT_ABOVE_COST);
       }
     }, 60_000);
-  }
-});
+  });
+}

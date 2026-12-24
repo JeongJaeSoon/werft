@@ -196,7 +196,11 @@ import {
   heldRowPlace,
   mirrorPosted,
 } from "./slack-input-holds.ts";
-import { outboxRowDue, rateBlocks } from "./slack-outbox-due.ts";
+import {
+  outboxRowDue,
+  rateBlocks,
+  rowsBehindInThread,
+} from "./slack-outbox-due.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
 import {
   introductionCardOf,
@@ -2169,6 +2173,7 @@ export function createPostgresSlackOutboxStore(
         })
         .where(
           sql`${t.id} IN (
+            WITH behind AS MATERIALIZED (${rowsBehindInThread})
             SELECT c.id
             -- The rows due, in order before the rest is asked of them, so it
             -- is asked of the first until enough are found, not of every row
@@ -2188,14 +2193,7 @@ export function createPostgresSlackOutboxStore(
               -- threads' waiting rows are read once, and only for such a row.
               AND (NOT EXISTS (
                   SELECT 1 ${fromToldSession("c")})
-                OR c.id NOT IN (SELECT w.id FROM (
-                  SELECT o.id, o.seq > min(o.seq) FILTER (WHERE o.kind <> 'progress')
-                    OVER (PARTITION BY o.session_link_id) AS behind
-                  FROM slack_outbox o
-                  WHERE o.status IN ('pending', 'sending')
-                    AND o.session_link_id IS NOT NULL
-                    AND o.held_for_input_id IS NULL) w
-                  WHERE w.behind))
+                OR c.id NOT IN (SELECT id FROM behind))
               -- An emergency stop's line goes after every send of its agent
               -- to the channel already under way through an install it covers,
               -- a send's own retries included, is done or its lease is.
