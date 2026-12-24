@@ -350,6 +350,37 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     },
   );
 
+  test("[보안] the list post and each card have as their sources the posts their proposals are about, and a card not sent as one of those was deleted takes its proposal back", async () => {
+    const { runId } = await run();
+    const post0 = { team_id: "T1", channel_id: "C0OTHER", ts: "1.000100" };
+    const post1 = { ...post0, ts: "2.000100" };
+    const ids = [await proposal(runId, "one"), await proposal(runId, "two")];
+    for (const [at, { team_id, channel_id, ts }] of [post0, post1].entries()) {
+      await client.query(
+        "INSERT INTO task_proposal_sources (proposal_id, workspace_id, team_id, channel_id, ts) VALUES ($1, $2, $3, $4, $5)",
+        [ids[at], world.workspaceId, team_id, channel_id, ts],
+      );
+    }
+    await post();
+    await sent(lookAroundPostKey(runId), "100.000200");
+    await post();
+    const kept = await client.query<{ sources: unknown }>(
+      "SELECT sources FROM slack_outbox WHERE kind LIKE 'look_around_%' ORDER BY seq",
+    );
+    expect(kept.rows.map(({ sources }) => sources)).toEqual(
+      [[post0, post1], [post0], [post1]].map((direct) => ({
+        direct,
+        inherited: [],
+      })),
+    );
+    await failed(lookAroundProposalKey(ids[0] ?? ""), null, "voided_by_delete");
+    await post();
+    expect(await statesOf(runId)).toEqual([
+      ["withdrawn", "target_gone"],
+      ["open", null],
+    ]);
+  });
+
   test("the post a run's cards go under not going up takes all of them back; one card of a post that did, that one alone, and never one already over", async () => {
     const unlisted = await run();
     await proposal(unlisted.runId, "one");

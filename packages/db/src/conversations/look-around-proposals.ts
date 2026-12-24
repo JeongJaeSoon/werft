@@ -1,16 +1,18 @@
-import type {
-  ConversationId,
-  LookAroundItem,
-  LookAroundSource,
-  LookAroundTargetKey,
-  LookAroundTargetState,
-  LookAroundWithdrawnReason,
-  SurfaceChannelKind,
-  TaskProposalId,
-  TaskProposalState,
+import {
+  type ConversationId,
+  type LookAroundItem,
+  type LookAroundSource,
+  type LookAroundTargetKey,
+  type LookAroundTargetState,
+  type LookAroundWithdrawnReason,
+  parseSessionId,
+  type SurfaceChannelKind,
+  type TaskProposalId,
+  type TaskProposalState,
 } from "@werft-ai/contracts";
 import {
   type ConversationTaskDraft,
+  EMPTY_SOURCE_SET,
   LOOK_AROUND_CHANNEL_SHARED_CODE,
   LOOK_AROUND_SHARING_UNCONFIRMED_CODE,
   type LookAroundProposalStore,
@@ -18,10 +20,15 @@ import {
   lookAroundTargetKey,
   OUTSIDERS_PRESENT_CODE,
   OUTSIDERS_UNCONFIRMED_CODE,
+  placeSource,
+  type SourceSet,
   type StartableTaskProposal,
   type StoredSourceSet,
+  sourceSetOf,
+  storedSourceSet,
   type TaskProposalStore,
   type WerftMcpCall,
+  withDirectSources,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import {
@@ -39,7 +46,7 @@ import {
   turns,
 } from "../schema.ts";
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
-import { closedTaskReasonOf } from "../sessions/index.ts";
+import { closedTaskReasonOf, latestTurnSources } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
@@ -437,6 +444,7 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
   await db.execute(sql`
     UPDATE task_proposals p SET state = 'withdrawn', ended_at = now(),
       withdrawn_reason = CASE
+        WHEN o.status = 'voided_by_delete' THEN 'target_gone'
         WHEN o.error_code IN (${LOOK_AROUND_CHANNEL_SHARED_CODE},
           ${OUTSIDERS_PRESENT_CODE}) THEN 'home_outsiders'
         WHEN o.error_code IN (${LOOK_AROUND_SHARING_UNCONFIRMED_CODE},
@@ -447,7 +455,7 @@ export async function withdrawUnpostedLookArounds(db: Database): Promise<void> {
       AND rr.id = p.routine_run_id AND r.id = rr.routine_id
       AND o.dedupe_key IN ('look_around_proposal:' || p.id::text,
         'look_around_post:' || p.routine_run_id::text)
-      AND o.status = 'failed'
+      AND o.status IN ('failed', 'voided_by_delete')
       AND coalesce(o.error_code, '') <> 'missing_ts'
       AND (${watchedOtherChannels} OR coalesce(o.error_code, '') NOT IN (
         ${LOOK_AROUND_CHANNEL_SHARED_CODE},
@@ -518,6 +526,44 @@ export async function lookAroundRead(
   };
 }
 
+/**
+ * What proposals of a look-around run came from: what its session did, and the
+ * posts they are about.
+ */
+export async function lookAroundSources(
+  db: Database,
+  runId: string,
+  proposalIds: readonly TaskProposalId[],
+): Promise<SourceSet> {
+  const [run] = rowsOf<{ session_id: string | null }>(
+    await db.execute(sql`
+      SELECT session_id FROM routine_runs WHERE id = ${runId}::uuid`),
+  );
+  const posts = rowsOf<{ team_id: string; channel_id: string; ts: string }>(
+    await db.execute(sql`
+      SELECT team_id, channel_id, ts FROM task_proposal_sources
+      WHERE proposal_id IN (${sql.join(
+        proposalIds.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )})
+      ORDER BY team_id, channel_id, ts`),
+  );
+  return withDirectSources(
+    run?.session_id == null
+      ? EMPTY_SOURCE_SET
+      : sourceSetOf(
+          await latestTurnSources(db, parseSessionId(run.session_id)),
+        ),
+    posts.map((post) =>
+      placeSource({
+        teamId: post.team_id,
+        channelId: post.channel_id,
+        ts: post.ts,
+      }),
+    ),
+  );
+}
+
 /** What the channel reads of a look-around's draft: never how its task ends. */
 export const offered = (draft: ConversationTaskDraft) =>
   draft.offer ?? draft.goal;
@@ -572,6 +618,7 @@ export async function lookAroundStartable(
         AND p.agent_id = ${input.agentId}::uuid AND l.card_ts IS NOT NULL`),
   );
   if (row === undefined) return null;
+  const sources = await lookAroundSources(db, row.routine_run_id, [row.id]);
   return {
     proposalId: row.id,
     workspaceId: row.workspace_id,
@@ -595,8 +642,8 @@ export async function lookAroundStartable(
     startReplyTs: null,
     siblingSessionId: null,
     sourceTs: row.card_ts,
-    sources: null,
-    sourcesOverflow: false,
+    sources: storedSourceSet(sources),
+    sourcesOverflow: sources.overflow,
     repositoryReads: [],
     releaseId: row.release_id,
     thread: {

@@ -350,6 +350,17 @@ describe("a look-around run's turn", () => {
 
     test("is proposed by the id and ts its run's words give, kept, and there to be started from its card", async () => {
       const { attemptId, teamId } = await watching();
+      // Its run's session rests on another post of the channel as well.
+      const post = (ts: string) => ({
+        team_id: teamId,
+        channel_id: SUPPORT.channelId,
+        ts,
+      });
+      const other = post("1766500000.000200");
+      await db
+        .update(turns)
+        .set({ sources: { direct: [other], inherited: [] } })
+        .where(eq(turns.sessionId, world.sessionId as never));
       const words = lookAroundRunInput(
         { instructions: "look", sources: [SUPPORT] },
         [],
@@ -397,6 +408,8 @@ describe("a look-around run's turn", () => {
         state: "open",
         offered: "The login page fails; may I look into it?",
         draft: { goal: "find why the login page fails" },
+        sources: { direct: [other, post(POST)], inherited: [] },
+        sourcesOverflow: false,
         lookAround: { withdrawnReason: null },
       });
     });

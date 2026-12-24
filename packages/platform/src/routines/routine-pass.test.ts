@@ -594,6 +594,8 @@ function stage(
     keptMarks: [] as (LookAroundRunMark[] | undefined)[],
     /** Sessions a look-around run opened on its own: [caller, input]. */
     created: [] as [Caller, Parameters<SessionService["createSession"]>[1]][],
+    /** What opening one is refused with; null opens it. */
+    createRefusal: null as SessionServiceError | null,
     /** The run's session waits for a person's answer. */
     awaitsInput: false,
   };
@@ -744,6 +746,7 @@ function stage(
     },
     sessions: {
       createSession: async (caller, input) => {
+        if (world.createRefusal !== null) throw world.createRefusal;
         const sessionId = world.open(caller, {} as SessionLinkRecord);
         world.created.push([caller, input]);
         world.sessionTokens.set(sessionId, 0);
@@ -2507,7 +2510,76 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
     expect(world.created[0]?.[1].readBefore).toEqual({
       sources: world.read,
       standings: world.standings,
+      restsOn: {
+        direct: [
+          {
+            team_id: PLACE.teamId,
+            channel_id: "C0SUPPORT",
+            ts: "1766000000.000100",
+          },
+        ],
+        inherited: [],
+      },
     });
+  });
+
+  test("[보안] its session is given no finding past 255 posts, which leaves room for the reply that starts a task of it, and is told how many were left out", async () => {
+    const { world, pass } = watching([
+      ...SOURCES,
+      CHANNEL_SOURCE,
+      { ...CHANNEL_SOURCE, id: "s-news", channelId: "C0NEWS" },
+    ]);
+    world.watched = marked("abc");
+    const found = (seconds: number, posts: number) => ({
+      text: `finding ${seconds} of ${posts}.`,
+      posts: Array.from(
+        { length: posts },
+        (_, at) => `${seconds}.${String(at).padStart(6, "0")}`,
+      ),
+    });
+    world.channels = [
+      channelRead({
+        findings: [found(1766000001, 200), found(1766000002, 100)],
+      }),
+      channelRead({
+        sourceId: "s-news",
+        channelId: "C0NEWS",
+        findings: [
+          found(1766000003, 100),
+          found(1766000004, 55),
+          found(1766000005, 1),
+        ],
+      }),
+    ];
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    const input = world.created[0]?.[1];
+    const lines = (input?.body.message ?? "").split("\n");
+    const leftOut = (count: number) =>
+      `Left out of what was found there, as a run rests on no more than 255 posts: ${count}.`;
+    expect(
+      lines.flatMap((line) => /finding (\d+) of/.exec(line)?.[1] ?? []),
+    ).toEqual(["1766000001", "1766000004"]);
+    expect(lines.filter((line) => line.startsWith("Left out"))).toEqual([
+      leftOut(1),
+      leftOut(2),
+    ]);
+    expect(input?.readBefore?.restsOn?.direct).toHaveLength(255);
+    expect(world.logged).toContain(
+      "Look-around findings left out: too many posts",
+    );
+  });
+
+  test("[보안] when a post it was to rest on is deleted as it opens, the next pass opens it on what is left", async () => {
+    const { world, pass } = watching([...SOURCES, CHANNEL_SOURCE]);
+    world.watched = marked("abc");
+    world.channels = [channelRead()];
+    world.createRefusal = new SessionServiceError("SOURCE_DELETED", "gone");
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    expect(world.runs).toMatchObject([{ state: "open" }]);
+    world.createRefusal = null;
+    world.channels = [channelRead({ findings: [] })];
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.created[0]?.[1].readBefore).toBeUndefined();
   });
 
   test("[보안] its session is closed to guests once it watches a channel other than its own, read or skipped, and not for its own alone", async () => {

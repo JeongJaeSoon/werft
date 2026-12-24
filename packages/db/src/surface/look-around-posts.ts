@@ -4,14 +4,16 @@ import {
   type TaskProposalId,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type {
-  ConversationTaskDraft,
-  SurfaceOutboxWriter,
+import {
+  type ConversationTaskDraft,
+  type SurfaceOutboxWriter,
+  storedSourceSet,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   createPostgresConversationStore,
   liveHome,
+  lookAroundSources,
   lookedAtChannels,
   offered,
   watchedOtherChannels,
@@ -113,9 +115,12 @@ export function createPostgresLookAroundPosts(
         sessionLinkId: null,
         sessionId: null,
       };
-      const card = (threadTs: string) =>
+      const sourcesOf = async (ids: readonly TaskProposalId[]) =>
+        storedSourceSet(await lookAroundSources(db, row.run_id, ids));
+      const card = async (threadTs: string) =>
         outbox.enqueue({
           ...place,
+          sources: await sourcesOf([row.id]),
           kind: "look_around_proposal",
           threadTs,
           body: {
@@ -146,15 +151,17 @@ export function createPostgresLookAroundPosts(
         continue;
       }
       // Every proposal of the run asks for the one post: its key keeps it one.
-      const offers = owed
-        .filter((other) => other.run_id === row.run_id)
-        .map((other, index) => `${index + 1}. ${offered(other.draft)}`);
+      const listed = owed.filter((other) => other.run_id === row.run_id);
+      const offers = listed.map(
+        (other, index) => `${index + 1}. ${offered(other.draft)}`,
+      );
       const heading = slackNoticeText(locale, {
         message: "lookAroundPostHeading",
         count: row.run_count,
       }).replaceAll("{name}", row.routine_name);
       await outbox.enqueue({
         ...place,
+        sources: await sourcesOf(listed.map(({ id }) => id)),
         kind: "look_around_post",
         threadTs: "",
         body: {
