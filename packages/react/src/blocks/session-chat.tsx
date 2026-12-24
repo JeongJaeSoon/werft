@@ -18,6 +18,7 @@ import {
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnEventMessageKey,
   type TurnSummary,
+  type UnconfirmedWork,
   unrestoredPathsOf,
   type WakeupDropReason,
   wakeupNoticeOf,
@@ -56,6 +57,7 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { cutOffReasonWords } from "./session-steps.ts";
+import { UnconfirmedWorkLine } from "./session-stopped.tsx";
 import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 import { toolLabel, toolTarget } from "./tool-line.ts";
@@ -460,6 +462,18 @@ export function chatItems(
     }
     if (
       payload.event === "status" &&
+      payload.data.stopped_before_answer === true
+    ) {
+      items.push({
+        kind: "notice",
+        id: frame.id,
+        at: frame.occurredAt,
+        text: formatMessage({ key: "session.event.startedOver" }),
+      });
+      continue;
+    }
+    if (
+      payload.event === "status" &&
       payload.data.pause_reason === "heavy_token_use"
     ) {
       items.push({
@@ -628,8 +642,10 @@ export interface SessionChatProps {
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
-  /** When a finished session ended: its last line says so. */
+  /** When a closed session ended: its last line says so. */
   readonly finishedAt?: string | undefined;
+  /** Under that line: what it was doing outside, its result not known. */
+  readonly unconfirmed?: readonly UnconfirmedWork[] | undefined;
   /**
    * The routine that opened the session, its name null when withheld: the
    * opening instruction is then a centred line naming it, opening to its words.
@@ -929,6 +945,7 @@ export function SessionChat({
   lostTurnAction,
   noApproverAction,
   finishedAt,
+  unconfirmed = [],
   routine,
   ended = false,
   onTurnOff,
@@ -1193,6 +1210,9 @@ export function SessionChat({
             >
               {t("session.chat.finished")} · {when(finishedAt)}
             </Text>
+            {unconfirmed.map((work) => (
+              <UnconfirmedWorkLine key={JSON.stringify(work)} work={work} />
+            ))}
           </li>
         ) : null}
       </ChatList>

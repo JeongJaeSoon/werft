@@ -48,6 +48,7 @@ export const inboxKo = {
   "inbox.stopped.newPr": "새 PR",
   "inbox.stopped.since": "멈춘 지 {wait}",
   "inbox.stopped.open": "세션 열기",
+  "inbox.ending.seen": "확인함",
   "inbox.setup.title": "에이전트 ‘{agent}’의 Slack 설정이 필요합니다",
   "inbox.setup.inviteTitle":
     "에이전트 ‘{agent}’의 Slack 앱을 채널에 초대해 주세요",
@@ -139,6 +140,7 @@ export const inboxEn: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.newPr": "new PR",
   "inbox.stopped.since": "stopped {wait} ago",
   "inbox.stopped.open": "Open session",
+  "inbox.ending.seen": "Got it",
   "inbox.setup.title": "Agent '{agent}' needs Slack setup",
   "inbox.setup.inviteTitle": "Invite agent '{agent}' Slack app to its channel",
   "inbox.setup.role": "My role: agent admin",
@@ -230,6 +232,7 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.stopped.newPr": "新しいPR",
   "inbox.stopped.since": "停止から{wait}",
   "inbox.stopped.open": "セッションを開く",
+  "inbox.ending.seen": "確認しました",
   "inbox.setup.title": "エージェント「{agent}」のSlack設定が必要です",
   "inbox.setup.inviteTitle":
     "エージェント「{agent}」のSlackアプリをチャンネルに招待してください",

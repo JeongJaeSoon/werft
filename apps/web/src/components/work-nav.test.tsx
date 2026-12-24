@@ -470,11 +470,26 @@ describe("the work side's rows", () => {
     pull_request_number: 1,
     stopped_at: "2026-12-18T01:00:00.000Z",
   });
-  for (const [items, more, shown, name, stopped] of [
-    [0, false, "0", "수신함 할 일 0개", undefined],
-    [2, false, "2", "수신함 할 일 2개", undefined],
-    [100, true, "100+", "수신함 할 일 100개 이상", undefined],
-    [1, false, "3", "수신함 할 일 3개", [stoppedWait(), stoppedWait()]],
+  const sessionEnding = () => ({
+    id: crypto.randomUUID(),
+    session_id: crypto.randomUUID(),
+    session: null,
+    agent_name: null,
+    asked_as: "requester",
+    told_at: "2026-12-18T01:00:00.000Z",
+  });
+  for (const [items, more, shown, name, stopped, endings] of [
+    [0, false, "0", "수신함 할 일 0개", undefined, undefined],
+    [2, false, "2", "수신함 할 일 2개", undefined, undefined],
+    [100, true, "100+", "수신함 할 일 100개 이상", undefined, undefined],
+    [
+      1,
+      false,
+      "4",
+      "수신함 할 일 4개",
+      [stoppedWait(), stoppedWait()],
+      [sessionEnding()],
+    ],
   ] as const) {
     test(`the inbox's badge: ${shown}`, async () => {
       renderAt("/dm", {
@@ -500,6 +515,7 @@ describe("the work side's rows", () => {
             })),
             more,
             stopped_waits: stopped,
+            session_endings: endings,
           }),
       });
       const inbox = await screen.findByRole("link", { name });

@@ -2984,7 +2984,7 @@ describe("session detail", () => {
       if (!found) throw new Error("no finished line yet");
       return found;
     });
-    expect(line.textContent).toMatch(/^세션을 마쳤습니다 · .+$/);
+    expect(line.textContent).toMatch(/^세션을 닫음 · .+$/);
     expect(line.className).toContain("text-center");
     expect(line.querySelector("time")?.getAttribute("dateTime")).toBe(ended);
     // The last line of the conversation.
@@ -4389,9 +4389,10 @@ describe("a session waiting on a recovery decision", () => {
     const dialog = await screen.findByRole("alertdialog", {
       name: "이 세션을 끝낼까요?",
     });
-    // It says the close is for good, not the plain close's words.
-    expect(dialog.textContent).toContain("세션이 닫히고 다시 열 수 없습니다.");
-    expect(dialog.textContent).not.toContain("기록은 남습니다");
+    // It says the end is for good, and what to use instead.
+    expect(dialog.textContent).toContain(
+      "닫은 세션은 다시 이어 갈 수 없습니다. 나중에 이어 가려면 일시 정지를 쓰세요.",
+    );
     await user.click(
       within(dialog).getByRole("button", { name: "세션 끝내기" }),
     );

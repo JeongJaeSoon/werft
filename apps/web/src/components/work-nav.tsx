@@ -249,8 +249,8 @@ export function useInboxCount() {
   const canRead = useCan("sessions:read");
   const requests = useQuery({
     ...answerablePendingRequestsQuery(client),
-    select: ({ items, stopped_waits = [], more }) => ({
-      count: items.length + stopped_waits.length,
+    select: ({ items, stopped_waits = [], session_endings = [], more }) => ({
+      count: items.length + stopped_waits.length + session_endings.length,
       more,
     }),
     enabled: canRead,

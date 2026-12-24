@@ -1,3 +1,4 @@
+export { endingNoticeText } from "@werft-ai/contracts";
 export { ApprovalInbox, type ApprovalInboxProps } from "./approval-inbox.tsx";
 export {
   InboxContext,

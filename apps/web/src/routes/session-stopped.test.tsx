@@ -1,0 +1,316 @@
+import { describe, expect, test } from "bun:test";
+import type { SessionDetail } from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { json, me } from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const ID = "0a000000-0000-4000-8000-0000000000b7";
+const AT = "2026-12-24T05:20:00.000Z";
+const ASKED = "결제 웹훅 재시도 간격을 늘려 줘";
+const OUTSIDE = "바깥에 한 일이 있는지는 확인하지 못했습니다";
+
+const session = (over: Partial<SessionDetail> = {}) =>
+  ({
+    id: ID,
+    revision: 4,
+    title: "결제 웹훅",
+    admission_state: "recovery_required",
+    pause_reason: null,
+    channel: "web",
+    status: "failed",
+    runtime: null,
+    repository_id: "demo",
+    current_turn_id: null,
+    queued_turn_count: 0,
+    model: null,
+    last_event_at: AT,
+    created_at: AT,
+    updated_at: AT,
+    execution: null,
+    checkpoint_revision: null,
+    pending_request_count: 0,
+    attention: {
+      code: "CONTEXT_GAP",
+      last_ran_turn_id: "1",
+      checkpointed_turn_id: null,
+    },
+    agent: null,
+    durability: {
+      last_transcript_persisted_at: null,
+      checkpoint_committed_at: null,
+      checkpoint_revision: null,
+      last_completed_turn_id: null,
+      last_checkpointed_turn_id: null,
+      checkpoint_pending_reason: null,
+      checkpoint_fallback_revision: null,
+      context_reset_turn_id: null,
+    },
+    start_fresh_available: true,
+    available_actions: ["message", "terminate", "start_fresh"],
+    stopped_before_answer: {
+      reason: "outcome_unknown",
+      turn_id: "1",
+      outside_unknown: false,
+    },
+    ...over,
+  }) as SessionDetail;
+
+/** A stream that stays open and sends nothing. */
+function quietStream(request: Request) {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      request.signal.addEventListener("abort", () =>
+        controller.error(new DOMException("aborted", "AbortError")),
+      );
+    },
+  });
+  return new Response(body, {
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+function show(
+  shown: SessionDetail | (() => SessionDetail),
+  more: Parameters<typeof renderAt>[1] = {},
+  path = `/sessions/${ID}?tab=info`,
+) {
+  return renderAt(path, {
+    "GET /v1/auth/me": () => json(200, me()),
+    [`GET /v1/sessions/${ID}`]: () =>
+      json(200, typeof shown === "function" ? shown() : shown),
+    [`GET /v1/sessions/${ID}/pending-requests`]: () =>
+      json(200, { answerable: true, items: [] }),
+    [`GET /v1/sessions/${ID}/turns`]: () =>
+      json(200, {
+        items: [
+          {
+            turn_id: "1",
+            session_id: ID,
+            status: "outcome_unknown",
+            message: ASKED,
+            channel: "web",
+            created_by: null,
+            slack_permalink: null,
+            terminal_reason: null,
+            checkpoint_revision: null,
+            created_at: AT,
+            started_at: AT,
+            ended_at: null,
+          },
+        ],
+        next_cursor: null,
+      }),
+    [`GET /v1/sessions/${ID}/events`]: quietStream,
+    ...more,
+  });
+}
+
+const notice = () =>
+  screen.findByRole("region", { name: "답하기 전에 멈췄습니다" });
+const field = () =>
+  screen.queryByRole("textbox", {
+    name: "다음 지시",
+  }) as HTMLTextAreaElement | null;
+const buttonsOf = (element: HTMLElement) =>
+  within(element)
+    .queryAllByRole("button")
+    .map((button) => button.textContent);
+const written = (api: ReturnType<typeof show>["api"]) =>
+  api.calls
+    .filter(({ method }) => method !== "GET")
+    .map(({ path, body }) => ({ path, body }));
+
+describe("a session that stopped before its first answer", () => {
+  test("says why and offers two ways on, nothing else; the first only fills the composer in, and sending starts it", async () => {
+    const user = await setupUser();
+    const { api } = show(session(), {
+      [`POST /v1/sessions/${ID}/messages`]: () =>
+        json(202, {
+          turn_id: "2",
+          receipt_id: crypto.randomUUID(),
+          receipt_status: "accepted",
+        }),
+    });
+    const card = await notice();
+    expect(card.textContent).toContain("첫 답을 하기 전에 연결이 끊겼습니다.");
+    expect(card.textContent).not.toContain(OUTSIDE);
+    expect(buttonsOf(card)).toEqual(["새 문맥으로 시작", "세션 끝내기"]);
+    expect(field() === null).toBe(true);
+    for (const name of [
+      "일시 정지",
+      "새로 시작",
+      "다시 시작",
+      "그 일은 두고 이어 가기",
+    ]) {
+      expect(screen.queryAllByRole("button", { name })).toHaveLength(0);
+    }
+
+    await user.click(
+      within(card).getByRole("button", { name: "새 문맥으로 시작" }),
+    );
+    await waitFor(() => expect(field()?.value).toBe(ASKED));
+    expect(document.activeElement === field()).toBe(true);
+    expect((await notice()).textContent).toContain("보내야 시작합니다.");
+    expect(buttonsOf(await notice())).toEqual(["세션 끝내기"]);
+    expect(written(api)).toEqual([]);
+
+    await user.type(field() as HTMLElement, "!");
+    await user.click(screen.getByRole("button", { name: "보내기" }));
+    await waitFor(() =>
+      expect(written(api)).toMatchObject([
+        { path: `/v1/sessions/${ID}/messages`, body: { message: `${ASKED}!` } },
+      ]),
+    );
+  });
+
+  test("what is not known of the earlier attempt is said before and after the request is filled in", async () => {
+    const user = await setupUser();
+    show(
+      session({
+        stopped_before_answer: {
+          reason: "failed",
+          turn_id: "1",
+          outside_unknown: true,
+        },
+      }),
+    );
+    const card = await notice();
+    expect(card.textContent).toContain("첫 답을 만들다가 오류가 났습니다.");
+    expect(card.textContent).toContain(OUTSIDE);
+    await user.click(
+      within(card).getByRole("button", { name: "새 문맥으로 시작" }),
+    );
+    await waitFor(() => expect(field()).toBeTruthy());
+    expect((await notice()).textContent).toContain(OUTSIDE);
+  });
+
+  test("one left stopped opens the new context first, then sends", async () => {
+    const user = await setupUser();
+    const { api } = show(
+      session({
+        admission_state: "stopped",
+        status: "stopped",
+        available_actions: ["terminate", "start_fresh"],
+      }),
+      {
+        [`POST /v1/sessions/${ID}/recovery-decisions`]: () =>
+          json(202, {
+            receipt_id: crypto.randomUUID(),
+            receipt_status: "succeeded",
+          }),
+        [`POST /v1/sessions/${ID}/messages`]: () =>
+          json(202, {
+            turn_id: "2",
+            receipt_id: crypto.randomUUID(),
+            receipt_status: "accepted",
+          }),
+      },
+    );
+    await user.click(
+      within(await notice()).getByRole("button", { name: "새 문맥으로 시작" }),
+    );
+    await waitFor(() => expect(field()?.value).toBe(ASKED));
+    await user.click(screen.getByRole("button", { name: "보내기" }));
+    await waitFor(() => expect(written(api)).toHaveLength(2));
+    expect(written(api)).toMatchObject([
+      {
+        path: `/v1/sessions/${ID}/recovery-decisions`,
+        body: { decision: "start_fresh", expected_revision: 4 },
+      },
+      { path: `/v1/sessions/${ID}/messages`, body: { message: ASKED } },
+    ]);
+  });
+
+  test("whoever may only read it is told who can start it again, with no button", async () => {
+    show(session(), {
+      "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")),
+    });
+    const card = await notice();
+    expect(card.textContent).toContain(
+      "대화할 수 있는 사람이 다시 시작할 수 있습니다.",
+    );
+    expect(buttonsOf(card)).toEqual([]);
+    expect(field() === null).toBe(true);
+  });
+});
+
+describe("the controls a session is shown", () => {
+  test("only what the server lists is drawn", async () => {
+    show(
+      session({
+        admission_state: "active",
+        status: "idle",
+        attention: null,
+        stopped_before_answer: null,
+        available_actions: ["message", "restart"],
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "새로 시작" }),
+    ).toBeTruthy();
+    expect(field()?.disabled).toBe(false);
+    for (const name of ["일시 정지", "세션 끝내기"]) {
+      expect(screen.queryAllByRole("button", { name })).toHaveLength(0);
+    }
+  });
+});
+
+describe("a session a person ended", () => {
+  const closed = (over: Partial<SessionDetail> = {}) =>
+    session({
+      admission_state: "closed",
+      status: "stopped",
+      attention: null,
+      stopped_before_answer: null,
+      available_actions: [],
+      ...over,
+    });
+  const finished = () =>
+    document.querySelector<HTMLElement>("[data-slot=session-finished]");
+
+  test("while its worker is not yet gone it is ending, with no time of its end; then it is closed", async () => {
+    let shown = closed({ ending: true });
+    const { services } = show(() => shown);
+    const head = await screen.findByRole("heading", { level: 1 });
+    expect(head.textContent).toContain("종료 중");
+    expect(finished() === null).toBe(true);
+    shown = closed({ ending: false });
+    await services.queryClient.invalidateQueries();
+    await waitFor(() =>
+      expect(finished()?.textContent).toMatch(/^세션을 닫음 · /),
+    );
+    expect(document.body.textContent).toContain(
+      "닫은 세션에는 더 쓸 수 없습니다.",
+    );
+  });
+
+  test("whoever sees it reads what nobody could confirm, each with its place on GitHub", async () => {
+    const url = "https://github.com/hanbit/payments/tree/fix";
+    show(
+      closed({
+        unconfirmed_work: [
+          { kind: "push", repository: "hanbit/payments", branch: "fix", url },
+          { kind: "tool", server: "이슈 관리", tool: "create_issue" },
+          { kind: "other" },
+        ],
+      }),
+      { "GET /v1/auth/me": () => json(200, me(["sessions:read"], "member")) },
+    );
+    await waitFor(() => expect(finished()).toBeTruthy());
+    const lines = [
+      ...document.querySelectorAll<HTMLElement>(
+        "[data-slot=session-unconfirmed]",
+      ),
+    ].map((line) => line.textContent);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain("GitHub hanbit/payments에 브랜치 fix 올리기");
+    expect(lines[1]).toContain("MCP 서버 이슈 관리의 create_issue");
+    expect(
+      screen
+        .getAllByRole("link", { name: "GitHub에서 확인" })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([url]);
+  });
+});

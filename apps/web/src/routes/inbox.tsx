@@ -1,14 +1,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import type { ApiClient } from "@werft-ai/client";
 import type {
   AgentListItem,
   AgentSlackAction,
   AnswerablePendingRequest,
+  EndingNoticeItem,
   StoppedWaitItem,
 } from "@werft-ai/contracts";
 import { answerablePendingRequestsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { InboxContext, InboxRequest } from "@werft-ai/react/blocks";
+import {
+  endingNoticeText,
+  InboxContext,
+  InboxRequest,
+} from "@werft-ai/react/blocks";
 import { shortSessionId, useMinute } from "@werft-ai/react/components";
 import {
   Badge,
@@ -102,6 +108,7 @@ interface Row {
   readonly since: string | null;
   readonly request?: AnswerablePendingRequest;
   readonly stopped?: StoppedWaitItem;
+  readonly ending?: EndingNoticeItem;
   readonly proposal?: InboxProposal;
   readonly setup?: {
     readonly agent: AgentListItem;
@@ -207,6 +214,16 @@ function Inbox() {
     since: wait.stopped_at,
     stopped: wait,
   }));
+  const endingRows: Row[] = (read.data?.session_endings ?? []).map(
+    (ending) => ({
+      id: `ending:${ending.id}`,
+      kind: "stopped",
+      title: ending.session?.title ?? shortSessionId(ending.session_id),
+      agent: ending.agent_name ?? t("session.agent.none"),
+      since: ending.told_at,
+      ending,
+    }),
+  );
   const dockerRows: Row[] = useInboxDockerNotices().map((notice) => ({
     id: `docker:${notice.agent_id}:${notice.repository_id}`,
     kind: "setup",
@@ -230,6 +247,7 @@ function Inbox() {
   const items = [
     ...requestRows,
     ...stoppedRows,
+    ...endingRows,
     ...proposalRows,
     ...setupRows,
     ...dockerRows,
@@ -606,7 +624,7 @@ function Inbox() {
                     ) : (
                       <span className={cn(isLate(picked.since, now) && LATE)}>
                         {t(
-                          picked.stopped
+                          picked.kind === "stopped"
                             ? "inbox.stopped.since"
                             : "inbox.waitedSuffix",
                           { wait: waitText(picked.since, now) },
@@ -672,6 +690,8 @@ function Inbox() {
                   </>
                 ) : picked.stopped ? (
                   <StoppedDetail wait={picked.stopped} />
+                ) : picked.ending ? (
+                  <EndingDetail ending={picked.ending} />
                 ) : picked.proposal ? (
                   <ProposalInboxDetail
                     key={picked.id}
@@ -750,6 +770,75 @@ function setupTarget({
       } as const);
 }
 
+/** Takes a row out of the list, by its own route. */
+function useSeen(mark: (client: ApiClient) => Promise<unknown>) {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => mark(client),
+    onSettled: () =>
+      queryClient.invalidateQueries(answerablePendingRequestsQuery(client)),
+  });
+}
+
+function OpenSession({
+  sessionId,
+  onOpen,
+}: {
+  readonly sessionId: string;
+  readonly onOpen: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div>
+      <Button asChild size="sm">
+        <Link to="/sessions/$id" params={{ id: sessionId }} onClick={onOpen}>
+          {t("inbox.stopped.open")}
+          <ArrowRight aria-hidden="true" />
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * That a session the reader asked for was closed on work outside nobody could
+ * confirm, in the words its Slack notice has. Someone who cannot see the
+ * session now has nothing to open.
+ */
+function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
+  const { t, locale } = useI18n();
+  const seen = useSeen((client) =>
+    client.POST("/v1/session-endings/{id}/seen", {
+      params: { path: { id: ending.id } },
+    }),
+  );
+  return (
+    <>
+      <p className="m-0 whitespace-pre-line [overflow-wrap:anywhere]">
+        {endingNoticeText(locale, {
+          as: ending.asked_as,
+          agentName: ending.agent_name ?? t("session.agent.none"),
+          session: ending.session,
+          sessionId: ending.session_id,
+        })}
+      </p>
+      {ending.session === null ? (
+        <div>
+          <Button type="button" size="sm" onClick={() => seen.mutate()}>
+            {t("inbox.ending.seen")}
+          </Button>
+        </div>
+      ) : (
+        <OpenSession
+          sessionId={ending.session_id}
+          onOpen={() => seen.mutate()}
+        />
+      )}
+    </>
+  );
+}
+
 /**
  * Why the work stopped and what to do about it. The row leaves the list once
  * its session is opened from here, not when it is drawn: the first row is
@@ -757,16 +846,11 @@ function setupTarget({
  */
 function StoppedDetail({ wait }: { readonly wait: StoppedWaitItem }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  const seen = useMutation({
-    mutationFn: () =>
-      client.POST("/v1/waits/{wait_id}/seen", {
-        params: { path: { wait_id: wait.wait_id } },
-      }),
-    onSettled: () =>
-      queryClient.invalidateQueries(answerablePendingRequestsQuery(client)),
-  });
+  const seen = useSeen((client) =>
+    client.POST("/v1/waits/{wait_id}/seen", {
+      params: { path: { wait_id: wait.wait_id } },
+    }),
+  );
   const number = wait.pull_request_number;
   return (
     <>
@@ -791,18 +875,7 @@ function StoppedDetail({ wait }: { readonly wait: StoppedWaitItem }) {
       {wait.reason === "budget" ? (
         <BudgetStopHelp agentId={wait.agent_id} />
       ) : null}
-      <div>
-        <Button asChild size="sm">
-          <Link
-            to="/sessions/$id"
-            params={{ id: wait.session_id }}
-            onClick={() => seen.mutate()}
-          >
-            {t("inbox.stopped.open")}
-            <ArrowRight aria-hidden="true" />
-          </Link>
-        </Button>
-      </div>
+      <OpenSession sessionId={wait.session_id} onOpen={() => seen.mutate()} />
     </>
   );
 }

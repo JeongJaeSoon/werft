@@ -248,7 +248,7 @@ describe("a task's closing rules and closed reason", () => {
       "오랫동안 활동이 없어 작업을 닫았습니다.닫는 조건에 따라 저절로 닫혔습니다.",
     ],
   ] as const)(
-    "a task closed %s reads as failed in the head, and as closed in its line alone",
+    "a task closed %s reads as failed in the head, and only as closed below it",
     async (_was, reason, by, line) => {
       show({
         admission_state: "closed",
@@ -268,7 +268,9 @@ describe("a task's closing rules and closed reason", () => {
       expect(head.textContent).toContain("실패");
       expect(head.textContent).not.toContain("마침");
       expect(head.textContent).not.toContain("보관됨");
-      expect(document.querySelector("[data-slot=session-finished]")).toBeNull();
+      expect(
+        document.querySelector("[data-slot=session-finished]")?.textContent,
+      ).toMatch(/^세션을 닫음 · /);
     },
   );
 

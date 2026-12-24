@@ -244,7 +244,7 @@ export const sessionsKo = {
   "session.chat.running": "실행 중",
   "session.chat.failed": "실패",
   "session.chat.turnFailed": "턴이 실패했습니다",
-  "session.chat.finished": "세션을 마쳤습니다",
+  "session.chat.finished": "세션을 닫음",
   "session.chat.notRun": "실행 안 함",
   "session.chat.workspaceQuotaExceeded":
     "작업 공간이 한도를 넘어 이 요청을 멈췄습니다. 파일을 줄인 뒤 다시 요청해 주세요.",
@@ -722,7 +722,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.chat.running": "Running",
   "session.chat.failed": "Failed",
   "session.chat.turnFailed": "The turn failed",
-  "session.chat.finished": "Session finished",
+  "session.chat.finished": "Session closed",
   "session.chat.notRun": "Not run",
   "session.chat.workspaceQuotaExceeded":
     "The workspace passed its limit, so this request stopped. Remove some files, then ask again.",
@@ -1198,7 +1198,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.chat.running": "実行中",
   "session.chat.failed": "失敗",
   "session.chat.turnFailed": "ターンが失敗しました",
-  "session.chat.finished": "セッションを終えました",
+  "session.chat.finished": "セッションを閉じました",
   "session.chat.notRun": "未実行",
   "session.chat.workspaceQuotaExceeded":
     "作業スペースが上限を超えたため、この依頼を止めました。ファイルを減らしてから、もう一度依頼してください。",
