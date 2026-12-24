@@ -1622,9 +1622,21 @@ describe("the read tools' store on PostgreSQL", () => {
       .set({ closedToGuests: true })
       .where(eq(sessions.id, ids.workspace));
     expect(await listed(null)).toEqual([]);
+    const member = { userId, apiKeyId: null, agentIds: [agentId] };
+    expect(await listed(member)).toEqual([ids.workspace, ids.mine].sort());
+    // A member's turn is given it without its title, which may name them.
+    await db
+      .update(sessions)
+      .set({ title: "deploy the docs", titleSource: "user" })
+      .where(inArray(sessions.id, [ids.workspace, ids.mine]));
+    const named = await store().openTasks({
+      turn: admitted.turn,
+      viewer: member,
+      limit: 20,
+    });
     expect(
-      await listed({ userId, apiKeyId: null, agentIds: [agentId] }),
-    ).toEqual([ids.workspace, ids.mine].sort());
+      Object.fromEntries(named.map((task) => [task.sessionId, task.title])),
+    ).toEqual({ [ids.workspace]: null, [ids.mine]: "deploy the docs" });
   });
 
   test("open tasks: one the cleanup of unused sessions hid is not listed until it is restored", async () => {
