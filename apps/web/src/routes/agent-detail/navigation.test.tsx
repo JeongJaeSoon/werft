@@ -44,12 +44,13 @@ describe("agentSearch", () => {
     expect(agentSearch({ judgment_reason: ["timed_out"] })).toEqual({});
   });
 
-  test("each of the eight tabs but the overview is a tab value; the four old ones are not", () => {
+  test("each tab but the overview is a tab value; the four old ones are not", () => {
     for (const tab of [
       "settings",
       "permissions",
       "memory",
       "routines",
+      "connect",
       "slack",
       "github",
       "conversations",
@@ -66,17 +67,39 @@ describe("movedTab", () => {
   test("each old tab names the tab and section that took it in, and nothing else is moved", () => {
     expect(
       ["card", "instructions", "release", "access", "admins"].map((tab) =>
-        movedTab(tab),
+        movedTab(tab, ""),
       ),
     ).toEqual([
       { tab: "settings", section: "set-basic" },
       { tab: "settings", section: "set-instr" },
       { tab: "settings", section: "set-release" },
-      { tab: "settings", section: "set-mcp" },
-      { tab: "permissions", section: "acc-people" },
+      { tab: "connect", section: "con-mcp" },
+      { tab: "permissions", section: "acc-admins" },
     ]);
-    for (const tab of ["settings", "slack", "toString", undefined, ["card"]])
-      expect(movedTab(tab)).toBeUndefined();
+    for (const tab of ["settings", "slack", "toString", undefined])
+      expect(movedTab(tab, "")).toBeUndefined();
+  });
+
+  test("the settings section that moved out names its new tab, and the others stay", () => {
+    expect(movedTab("settings", "set-mcp")).toEqual({
+      tab: "connect",
+      section: "con-mcp",
+    });
+    expect(movedTab("settings", "set-skills")).toBeUndefined();
+  });
+
+  test("the permissions sections that moved out name the connections tab, and the people's sections stay", () => {
+    expect(
+      ["acc-addr", "acc-secret", "acc-web"].map((section) =>
+        movedTab("permissions", section),
+      ),
+    ).toEqual([
+      { tab: "connect", section: "con-addr" },
+      { tab: "connect", section: "con-addr" },
+      { tab: "connect", section: "con-web" },
+    ]);
+    for (const section of ["", "acc-people", "acc-admins"])
+      expect(movedTab("permissions", section)).toBeUndefined();
   });
 });
 
@@ -98,9 +121,6 @@ describe("useAgentTabs", () => {
       return [at, result.current.tab];
     });
     expect(opened.slice(1)).toEqual([
-      ["card", "settings"],
-      ["workspaceMcp", "settings"],
-      ["skills", "settings"],
       ["releases", "settings"],
       ["admins", "permissions"],
     ]);

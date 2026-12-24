@@ -8,7 +8,7 @@ import {
   AlertDescription,
   NativeSelect,
   NativeSelectOption,
-  Section,
+  SettingsSection,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -25,7 +25,6 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 import type { Outcome } from "./outcome.tsx";
 import { reasonCode } from "./refusal.ts";
-import { SECTION_BODY } from "./section-body.ts";
 import type { Notify } from "./toast.tsx";
 
 export interface TeamChoice {
@@ -64,30 +63,28 @@ export function ManagingTeam({
 }) {
   const { t } = useI18n();
   return (
-    <Section
+    <SettingsSection
       title={t("managingTeam.title")}
       description={t("managingTeam.intro")}
     >
-      <div className={SECTION_BODY}>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <TextLink asChild className="[overflow-wrap:anywhere]">
-            <RouterLink
-              to="/members/teams/$teamId"
-              params={{ teamId: agent.managing_team_id }}
-            >
-              {agent.managing_team_name}
-            </RouterLink>
-          </TextLink>
-          {manages ? (
-            <ChangeTeam agent={agent} notify={notify} onOutcome={onOutcome} />
-          ) : null}
-        </div>
-        <NoActiveMemberNotice teamId={agent.managing_team_id} />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <TextLink asChild className="[overflow-wrap:anywhere]">
+          <RouterLink
+            to="/members/teams/$teamId"
+            params={{ teamId: agent.managing_team_id }}
+          >
+            {agent.managing_team_name}
+          </RouterLink>
+        </TextLink>
         {manages ? (
-          <Text variant="meta">{t("managingTeam.audience")}</Text>
+          <ChangeTeam agent={agent} notify={notify} onOutcome={onOutcome} />
         ) : null}
       </div>
-    </Section>
+      <NoActiveMemberNotice teamId={agent.managing_team_id} />
+      {manages ? (
+        <Text variant="meta">{t("managingTeam.audience")}</Text>
+      ) : null}
+    </SettingsSection>
   );
 }
 

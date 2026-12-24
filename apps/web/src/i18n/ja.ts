@@ -21,6 +21,7 @@ import { agentReleasesJa } from "./agent-releases.ts";
 import { agentRoutinesJa } from "./agent-routines.ts";
 import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
+import { agentSlackJa } from "./agent-slack.ts";
 import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
@@ -206,26 +207,18 @@ export const slackJa = {
     "まず、エージェントが紹介やお知らせを投稿するホームチャンネルを選んでください。選んだチャンネルはすぐに使用中になります。非公開チャンネルはチャンネルで /invite を使ってボットを招待してください。",
   "slack.channelHome": "{channel} をホームに設定",
   "slack.channelConnect": "{channel} に接続",
-  "slack.connectedChannels": "接続済みチャンネル",
   "slack.channelsAudience":
     "このチャンネルの全員が返信を読めます。担当チーム外の人も含まれます。",
   "slack.noConnectedChannels": "接続済みチャンネルはありません",
   "slack.addChannelHint":
     "「チャンネルを追加」から、このエージェントが応答するチャンネルを選んでください。",
   "slack.addChannel": "チャンネルを追加",
-  "slack.cardHint":
-    "このエージェントが Slack で使うアプリ、アドレス、チャンネルです。",
   "slack.tokenHint":
     "このエージェントの Slack アプリを作るときに使うワークスペースの {token} です。登録と差し替えはアプリ連携 > Slack で行います。",
   "slack.tokenManage": "アプリ連携 > Slack で管理",
-  "slack.addressesHint":
-    "このエージェントのアプリが使うイベントリクエスト URL です。コンソールがアプリを作るときに自動で設定し、Slack がこのアドレスを確認するとチャンネルの投稿を受け取れます。",
-  "slack.appsHint":
-    "このコンソールがこのエージェントのために作った Slack アプリです。インストールと再インストールはここで、接続解除と削除は危険な操作で行います。",
   "slack.appsEmpty": "このエージェントの Slack アプリはまだありません。",
   "slack.appName": "{name} アプリ",
   "slack.appMenu": "Slack アプリのメニュー",
-  "slack.basicHint": "このエージェントが Slack で応答するボットを決めます。",
   "slack.proactive": "先に提案する",
   "slack.proactive.sentence.mixed":
     "このエージェントは {proposing} では先に提案し、{calling} では呼ばれたときだけ答えます。",
@@ -246,16 +239,8 @@ export const slackJa = {
   "slack.proactive.more": "{names} ほか {count} 件",
   "slack.proactive.offNote":
     "オフにすると、すべてのチャンネルが「呼ばれたときだけ答える」と同じになります。すでに始めた作業と待っている返事はそのまま続きます。",
-  "slack.proactive.listCap": "呼ばれたときだけ答えるチャンネル {count}",
-  "slack.proactive.addNote":
-    "チャンネルは Slack の提案の投稿にあるボタンで追加します。",
   "slack.proactive.threadNote":
     "すでに会話しているスレッドでは、呼ばなくても続けて答えます。",
-  "slack.proactive.revert": "元に戻す",
-  "slack.proactive.revertOf": "{channel} を元に戻す",
-  "slack.proactive.reverted": "そのチャンネルでまた先に提案します。",
-  "slack.proactive.revertFailed": "元に戻せませんでした: {channel}。{reason}",
-  "slack.proactive.shared": "他の組織と共有中、または招待中のチャンネル",
   "slack.proactive.changedSlackBy": "{name} さんが Slack で変更",
   "slack.proactive.changedSlack": "Slack で変更",
   "slack.proactive.changedWebBy": "{name} さんがウェブで変更",
@@ -272,9 +257,9 @@ export const slackJa = {
   "slack.reportColumn": "報告方式",
   "slack.report.notify_only": "通知のみ",
   "slack.report.progress": "進行メッセージ1件",
-  "slack.report.per_step": "ステップごとに新しい投稿",
-  "slack.report.default": "既定 (現在: {mode})",
-  "slack.report.defaultPlain": "既定",
+  "slack.report.per_step": "ステップごとに投稿",
+  "slack.report.default": "既定",
+  "slack.report.defaultNow": "現在: {mode}",
   "slack.reportOf": "{channel} の報告方式",
   "slack.reportSaved":
     "報告方式を保存しました。個別に設定していない進行中の作業にもすぐ反映されます。",
@@ -292,6 +277,8 @@ export const slackJa = {
     "ゲストや他の組織の人がいるチャンネルでは、エージェントのアカウントをオンにできません。",
   "slack.agentAccount.guestUnknown":
     "Slack でこのチャンネルにゲストや他の組織の人がいるか確認できなかったため、オンにしませんでした。しばらくしてからもう一度お試しください。",
+  "slack.agentAccount.pausedShort": "停止中",
+  "slack.agentAccount.pausedOf": "停止中: {channel} で停止した理由を見る",
   "slack.agentAccount.paused": "停止中: ゲストか他の組織の人が参加しました",
   "slack.agentAccount.pausedAt":
     "{at} から停止中。ゲストと他の組織の人が全員いなくなると再びオンにできます",
@@ -385,7 +372,6 @@ export const slackJa = {
   "slack.judgments.reason.unreachable": "モデルに届かない",
   "slack.judgments.reason.provider_error": "モデル提供元のエラー",
   "slack.judgments.reason.malformed": "回答を読めない",
-  "slack.basic": "基本",
   "slack.advanced": "詳細",
   "slack.homeChannel": "ホームチャンネル",
   "slack.homeUnset": "未選択",
@@ -393,7 +379,6 @@ export const slackJa = {
   "slack.archivedChannel": "#{name}(アーカイブ済み)",
   "slack.channelsLoading": "チャンネルを読み込み中",
   "slack.botId": "ボット ID",
-  "slack.dm": "ダイレクトメッセージ",
   "slack.public": "公開",
   "slack.private": "非公開",
   "slack.off": "オフ",
@@ -424,6 +409,7 @@ export const slackJa = {
     "U または W で始まる Slack ユーザー ID を入力してください。",
   "slack.search": "チャンネルを検索",
   "slack.privateInvite": "/invite が必要",
+  "slack.joinTroubleOf": "{state}: {channel} の理由を見る",
   "slack.joinFailed": "参加失敗",
   "slack.joinFailedWhy":
     "アーカイブされたチャンネルか、ワークスペースのポリシーがボットの参加を止めました。",
@@ -441,10 +427,10 @@ export const slackJa = {
   "slack.approve": "承認",
   "slack.approveChannel": "チャンネルを承認: {channel}",
   "slack.approved": "チャンネルを承認しました。",
-  "slack.left": "退出",
   "slack.inactive": "無効",
+  "slack.channelMenu": "{channel} のメニュー",
   "slack.emergencyStop.action": "緊急停止",
-  "slack.emergencyStop.actionOf": "{channel} で緊急停止",
+  "slack.emergencyStop.lift": "緊急停止を解除",
   "slack.emergencyStop.badge": "緊急停止中",
   "slack.emergencyStop.by": "{who} が {at} に停止しました。理由: {reason}",
   "slack.emergencyStop.byUnknown": "{at} に停止しました。理由: {reason}",
@@ -468,10 +454,6 @@ export const slackJa = {
   "slack.emergencyStop.resumeSubmitting": "オンにしています",
   "slack.emergencyStop.resumed": "{channel} を再びオンにしました。",
   "slack.gone": "削除済み",
-  "slack.goneHint":
-    "Slack でチャンネルが削除されたため、メッセージを受け取りも送りもしません。",
-  "slack.leftHint":
-    "ボットがチャンネルから退出したため、メッセージの受信も送信もしません。チャンネルに再度招待すると承認待ちに戻ります。",
   "slack.add": "接続",
   "slack.noChannels":
     "一致するチャンネルがありません。非公開チャンネルには、先に /invite でボットを招待してください。",
@@ -554,6 +536,7 @@ export const ja: Record<MessageKey, string> = {
   ...skillRepositorySkillsJa,
   ...skillReviewJa,
   ...agentSkillsJa,
+  ...agentSlackJa,
   ...skillRepositoryWaitJa,
   ...githubJa,
   ...githubDeliveriesJa,

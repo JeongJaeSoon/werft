@@ -602,6 +602,126 @@ describe("a setting made for a channel the bot could not join", () => {
   });
 });
 
+describe("a change of some settings", () => {
+  beforeEach(() => seat("free"));
+
+  const store = () => createPostgresSurfaceBindingStore(db);
+  const at = (channelId = CHANNEL) => ({
+    principal: inputOf(admin, { kind: "undo", bindingId }).principal,
+    workspaceId,
+    agentId,
+    channelId,
+    channelKind: "public_channel" as const,
+  });
+  const stored = (channelId = CHANNEL) =>
+    store().findLiveSlackChannel(installationId, channelId);
+
+  test("keeps what someone else changed since the caller read the channel", async () => {
+    const before = await stored();
+    if (!before) throw new Error("no binding");
+    expect(before.mode).toBe("on");
+    // Someone turns the channel off, makes it home and narrows its ceiling.
+    const ceiling = {
+      actions: ["session.read" as const],
+      disclosure: "summary" as const,
+    };
+    expect(
+      await store().set({ ...at(), mode: "off", home: true, ceiling }),
+    ).toMatchObject({ outcome: "set" });
+    const kept = { mode: "off", home: true, ceiling };
+
+    for (const [change, written] of [
+      [{ listen: "mention" as const }, { listen: "mention" }],
+      [{ reportMode: "per_step" as const }, { reportMode: "per_step" }],
+      [{ agentAccount: true }, { agentAccount: true }],
+    ] as const) {
+      expect(await store().change({ ...at(), ...change })).toMatchObject({
+        outcome: "set",
+        binding: { ...kept, ...written },
+      });
+    }
+    // Every change is still there, each one's own.
+    expect(await stored()).toMatchObject({
+      ...kept,
+      listen: "mention",
+      reportMode: "per_step",
+      agentAccount: true,
+    });
+    expect(await store().change({ ...at(), mode: "on" })).toMatchObject({
+      outcome: "set",
+      binding: { ...kept, mode: "on", listen: "mention" },
+    });
+  });
+
+  test("a moved home stays moved, and a change that names the home moves it", async () => {
+    const other = "C0OTHER";
+    await store().change({ ...at(), home: true });
+    await store().set({
+      ...at(other),
+      mode: "on",
+      home: true,
+      ceiling: DEFAULT_SURFACE_CEILING,
+    });
+    await store().change({ ...at(), listen: "mention" });
+    expect([(await stored())?.home, (await stored(other))?.home]).toEqual([
+      false,
+      true,
+    ]);
+    await store().change({ ...at(), home: true });
+    expect([(await stored())?.home, (await stored(other))?.home]).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  test("on a stopped channel it neither ends the stop nor what the stop puts back", async () => {
+    const stop = () =>
+      store().emergencyStop({ ...at(), bindingId, reason: "leak" });
+    const resume = () =>
+      store().endEmergencyStop({ ...at(), bindingId, reason: "checked" });
+    await stop();
+    await store().change({ ...at(), listen: "mention" });
+    expect(await stored()).toMatchObject({
+      mode: "off",
+      listen: "mention",
+      emergencyStop: { reason: "leak" },
+    });
+    expect(await store().change({ ...at(), mode: "on" })).toEqual({
+      outcome: "reason_required",
+    });
+    await resume();
+    expect((await stored())?.mode).toBe("on");
+
+    // Turned off while stopped, it stays off after.
+    await stop();
+    await store().change({ ...at(), mode: "off" });
+    await resume();
+    expect((await stored())?.mode).toBe("off");
+  });
+
+  test("a channel with no live binding is not found, and none is made", async () => {
+    for (const change of [
+      { listen: "mention" as const },
+      { mode: "on" as const, home: true },
+    ])
+      expect(await store().change({ ...at("C0NONE"), ...change })).toEqual({
+        outcome: "not_found",
+      });
+    expect(await stored("C0NONE")).toBeNull();
+  });
+
+  test("someone without the right changes nothing", async () => {
+    const { principal } = inputOf(member, { kind: "undo", bindingId });
+    const { outcome } = await store().change({
+      ...at(),
+      principal,
+      listen: "mention",
+    });
+    expect(outcome).not.toBe("set");
+    expect((await stored())?.listen).toBe("free");
+  });
+});
+
 describe("the console's save", () => {
   beforeEach(() => seat("free"));
 

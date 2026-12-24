@@ -21,6 +21,7 @@ import { agentReleasesKo } from "./agent-releases.ts";
 import { agentRoutinesKo } from "./agent-routines.ts";
 import { agentSettingsKo } from "./agent-settings.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
+import { agentSlackKo } from "./agent-slack.ts";
 import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
@@ -213,24 +214,17 @@ export const slackKo = {
     "에이전트가 소개와 알림을 올릴 홈 채널을 먼저 고르세요. 고른 채널은 바로 사용으로 켜집니다. 비공개 채널은 채널에서 /invite로 봇을 초대해야 합니다.",
   "slack.channelHome": "{channel} 홈 지정",
   "slack.channelConnect": "{channel} 연결",
-  "slack.connectedChannels": "연결된 채널",
   "slack.channelsAudience":
     "이 채널의 모든 사람이 답을 읽습니다. 담당 팀 밖 사람도 포함됩니다.",
   "slack.noConnectedChannels": "연결된 채널이 없습니다",
   "slack.addChannelHint": "채널 추가에서 이 에이전트가 반응할 채널을 고르세요.",
   "slack.addChannel": "채널 추가",
-  "slack.cardHint": "이 에이전트가 Slack에서 쓰는 앱, 주소, 채널입니다.",
   "slack.tokenHint":
     "이 에이전트의 Slack 앱을 만들 때 쓰는 워크스페이스의 {token}입니다. 등록과 교체는 앱 연동 > Slack에서 합니다.",
   "slack.tokenManage": "앱 연동 > Slack에서 관리",
-  "slack.addressesHint":
-    "이 에이전트의 앱이 쓰는 이벤트 요청 URL입니다. 콘솔이 앱을 만들 때 자동으로 넣고, Slack이 이 주소를 확인해야 채널 글을 받습니다.",
-  "slack.appsHint":
-    "이 콘솔이 이 에이전트를 위해 만든 Slack 앱입니다. 설치와 다시 설치는 여기서, 연결 해제와 삭제는 위험 구역에서 합니다.",
   "slack.appsEmpty": "이 에이전트의 Slack 앱이 아직 없습니다.",
   "slack.appName": "{name} 앱",
   "slack.appMenu": "Slack 앱 메뉴",
-  "slack.basicHint": "이 에이전트가 Slack에서 답하는 봇을 정합니다.",
   "slack.proactive": "먼저 제안하기",
   "slack.proactive.sentence.mixed":
     "이 에이전트는 {proposing}에서는 먼저 제안하고, {calling}에서는 부를 때만 답합니다.",
@@ -251,15 +245,8 @@ export const slackKo = {
   "slack.proactive.more": "{names} 외 {count}개",
   "slack.proactive.offNote":
     "끄면 모든 채널이 '부를 때만 답'과 같아집니다. 이미 시작한 일과 기다리는 답은 그대로 이어집니다.",
-  "slack.proactive.listCap": "부를 때만 답하는 채널 {count}",
-  "slack.proactive.addNote": "채널은 Slack 제안 글의 단추로 더합니다.",
   "slack.proactive.threadNote":
     "이미 대화하던 스레드에서는 부르지 않아도 이어서 답합니다.",
-  "slack.proactive.revert": "되돌리기",
-  "slack.proactive.revertOf": "{channel} 되돌리기",
-  "slack.proactive.reverted": "그 채널에서 다시 먼저 제안합니다.",
-  "slack.proactive.revertFailed": "되돌리지 못했습니다: {channel}. {reason}",
-  "slack.proactive.shared": "다른 조직에 공유했거나 초대 중인 채널",
   "slack.proactive.changedSlackBy": "{name} 님이 Slack에서 바꿈",
   "slack.proactive.changedSlack": "Slack에서 바꿈",
   "slack.proactive.changedWebBy": "{name} 님이 웹에서 바꿈",
@@ -277,8 +264,8 @@ export const slackKo = {
   "slack.report.notify_only": "알림만",
   "slack.report.progress": "진행 메시지 하나",
   "slack.report.per_step": "단계마다 새 글",
-  "slack.report.default": "기본 (지금: {mode})",
-  "slack.report.defaultPlain": "기본",
+  "slack.report.default": "기본",
+  "slack.report.defaultNow": "지금: {mode}",
   "slack.reportOf": "{channel} 보고 방식",
   "slack.reportSaved":
     "보고 방식을 저장했습니다. 따로 고르지 않은 진행 중인 작업에도 바로 쓰입니다.",
@@ -296,6 +283,8 @@ export const slackKo = {
     "게스트나 다른 조직 사람이 있는 채널에서는 에이전트 계정을 켤 수 없습니다.",
   "slack.agentAccount.guestUnknown":
     "Slack에서 이 채널에 게스트나 다른 조직 사람이 있는지 확인하지 못해 켜지 않았습니다. 잠시 뒤 다시 시도하세요.",
+  "slack.agentAccount.pausedShort": "멈춤",
+  "slack.agentAccount.pausedOf": "멈춤: {channel}에서 멈춘 까닭 보기",
   "slack.agentAccount.paused": "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
   "slack.agentAccount.pausedAt":
     "{at}부터 멈춤. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다",
@@ -388,7 +377,6 @@ export const slackKo = {
   "slack.judgments.reason.unreachable": "모델에 닿지 못함",
   "slack.judgments.reason.provider_error": "모델 제공자 오류",
   "slack.judgments.reason.malformed": "답을 읽지 못함",
-  "slack.basic": "기본",
   "slack.advanced": "고급",
   "slack.homeChannel": "홈 채널",
   "slack.homeUnset": "선택 안 됨",
@@ -396,7 +384,6 @@ export const slackKo = {
   "slack.archivedChannel": "#{name} (보관됨)",
   "slack.channelsLoading": "채널을 불러오는 중입니다",
   "slack.botId": "봇 ID",
-  "slack.dm": "다이렉트 메시지",
   "slack.public": "공개",
   "slack.private": "비공개",
   "slack.off": "꺼짐",
@@ -426,6 +413,7 @@ export const slackKo = {
   "slack.botIdInvalid": "U 또는 W로 시작하는 Slack 사용자 ID를 넣으세요.",
   "slack.search": "채널 찾기",
   "slack.privateInvite": "/invite 필요",
+  "slack.joinTroubleOf": "{state}: {channel}의 까닭 보기",
   "slack.joinFailed": "참여 실패",
   "slack.joinFailedWhy":
     "보관된 채널이거나 워크스페이스 정책이 봇의 참여를 막았습니다.",
@@ -443,10 +431,10 @@ export const slackKo = {
   "slack.approve": "승인",
   "slack.approveChannel": "채널 승인: {channel}",
   "slack.approved": "채널을 승인했습니다.",
-  "slack.left": "나감",
   "slack.inactive": "비활성",
+  "slack.channelMenu": "{channel} 메뉴",
   "slack.emergencyStop.action": "긴급 정지",
-  "slack.emergencyStop.actionOf": "{channel}에서 긴급 정지",
+  "slack.emergencyStop.lift": "긴급 정지 풀기",
   "slack.emergencyStop.badge": "긴급 정지됨",
   "slack.emergencyStop.by": "{who}님이 {at}에 멈췄습니다. 이유: {reason}",
   "slack.emergencyStop.byUnknown": "{at}에 멈췄습니다. 이유: {reason}",
@@ -469,10 +457,6 @@ export const slackKo = {
   "slack.emergencyStop.resumeSubmitting": "켜는 중",
   "slack.emergencyStop.resumed": "{channel} 사용을 다시 켰습니다.",
   "slack.gone": "삭제됨",
-  "slack.goneHint":
-    "Slack에서 채널이 삭제되어 메시지를 받지도 보내지도 않습니다.",
-  "slack.leftHint":
-    "봇이 채널에서 나가 메시지를 받지도 보내지도 않습니다. 채널에 다시 초대하면 승인 대기로 돌아옵니다.",
   "slack.add": "연결",
   "slack.noChannels":
     "찾은 채널이 없습니다. 비공개 채널은 먼저 /invite로 초대하세요.",
@@ -554,6 +538,7 @@ export const ko = {
   ...skillRepositorySkillsKo,
   ...skillReviewKo,
   ...agentSkillsKo,
+  ...agentSlackKo,
   ...skillRepositoryWaitKo,
   ...githubKo,
   ...githubDeliveriesKo,

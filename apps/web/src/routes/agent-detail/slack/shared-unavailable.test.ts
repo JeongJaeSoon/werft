@@ -36,7 +36,7 @@ test("공유했거나 초대 중인 채널이라 거절된 듣기는 그 까닭�
       ),
       t,
     );
-  const shared = "다른 조직에 공유했거나 초대 중인 채널";
+  const shared = "다른 조직에 공유했거나 초대 중인 채널이라 멘션만 듣습니다.";
   expect(await refused("external_shared_channel")).toBe(shared);
   expect(await refused("something_new")).not.toBe(shared);
 });

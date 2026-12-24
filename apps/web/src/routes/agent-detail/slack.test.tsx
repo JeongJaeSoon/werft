@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { components } from "@werft-ai/client";
 import { READ_ONCE_MORE_MS } from "@werft-ai/core";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import {
   AGENT_ID,
   agentServer,
@@ -169,11 +169,14 @@ function routes(app: typeof APP | null = null, installed = false) {
   };
 }
 
-/** Refresh sits behind the app row's ⋯ menu. */
-async function refreshSlack(user: Awaited<ReturnType<typeof setupUser>>) {
-  await user.click(screen.getByRole("button", { name: "Slack 앱 메뉴" }));
-  await user.click(await screen.findByRole("menuitem", { name: "새로고침" }));
-}
+/** The row of the conversation section under this title. */
+const settingRow = (title: string) =>
+  waitFor(() => {
+    // Its title is drawn anew as the row gains or loses its button.
+    const row = screen.getByText(title).closest("[data-slot=setting-row]");
+    expect(row === null).toBe(false);
+    return row as HTMLElement;
+  });
 
 describe("Slack management", () => {
   test("a failed read asks again for that query only and saves nothing", async () => {
@@ -217,7 +220,7 @@ describe("Slack management", () => {
         down ? apiError(500, "INTERNAL_ERROR", "down") : json(200, PROACTIVE),
     });
     const user = await setupUser();
-    const line = await screen.findByRole("region", { name: "먼저 제안하기" });
+    const line = await screen.findByRole("region", { name: "대화 스위치" });
     const again = await within(line).findByRole("button", {
       name: "다시 시도",
     });
@@ -281,18 +284,15 @@ describe("Slack management", () => {
     await screen.findByRole("navigation", { name: "Slack 구역" });
     await screen.findByRole("heading", { name: "홈 채널 지정" });
     // Channels and basic settings wait for the home; the app sections stay.
-    expect(screen.queryByRole("region", { name: "기본" })).toBeNull();
+    expect(screen.queryByText("답할 봇") === null).toBe(true);
     expect(screen.queryByRole("button", { name: "채널 추가" })).toBeNull();
     expect(screen.queryByText("연결된 채널이 없습니다")).toBeNull();
-    expect(
-      screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
-    ).toBeDefined();
+    expect(screen.getByRole("region", { name: "Slack 앱" })).toBeDefined();
     expect(screen.getByRole("region", { name: "위험 구역" })).toBeDefined();
     expectStackGap(
       screen.getByRole("region", { name: "위험 구역" }),
       "var(--werft-space-section)",
     );
-    expect(screen.queryByRole("link", { name: "기본" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "홈 채널 고르기" }));
     await screen.findByText(
       "찾은 채널이 없습니다. 비공개 채널은 먼저 /invite로 초대하세요.",
@@ -332,13 +332,13 @@ describe("Slack management", () => {
         return json(200, { items: [] });
       },
     });
-    await screen.findByRole("region", { name: "자동으로 만든 Slack 앱" });
+    await screen.findByRole("region", { name: "Slack 앱" });
     expect(screen.queryByRole("button", { name: "채널 추가" })).toBeNull();
     expect(screen.queryByRole("button", { name: "홈 지정" })).toBeNull();
     release();
     await screen.findByRole("button", { name: "홈 채널 고르기" });
     expect(screen.queryByRole("button", { name: "채널 추가" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "기본" })).toBeNull();
+    expect(screen.queryByText("답할 봇") === null).toBe(true);
   });
 
   test("shows one-to-one conversations at once but keeps the home placeholder until channel names arrive", async () => {
@@ -447,7 +447,7 @@ describe("Slack management", () => {
         }),
     });
     await screen.findByRole("navigation", { name: "Slack 구역" });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     expect(await within(list).findByText("채널 ID: C123")).toBeDefined();
     await waitFor(() =>
       expect(
@@ -489,7 +489,7 @@ describe("Slack management", () => {
       within(status)
         .getByRole("link", { name: "개인 대화 꺼짐" })
         .getAttribute("href"),
-    ).toBe(`/agents/${AGENT_ID}?tab=conversations`);
+    ).toBe(`/agents/${AGENT_ID}?tab=settings#set-basic`);
     const nav = screen.getByRole("navigation", { name: "Slack 구역" });
     expect(
       within(nav)
@@ -497,13 +497,11 @@ describe("Slack management", () => {
         .map((link) => link.textContent),
     ).toEqual([
       "Slack",
-      "먼저 제안하기",
+      "대화 스위치",
       "채널",
       "판단 기록",
-      "기본",
       "Slack 앱 생성",
-      "Slack 앱에 넣을 주소",
-      "자동으로 만든 Slack 앱",
+      "Slack 앱",
       "위험 구역",
     ]);
     // As on the GitHub tab, Manage holds the danger zone alone.
@@ -585,42 +583,44 @@ describe("Slack management", () => {
     await user.click(
       within(screen.getByRole("dialog", { name: "Slack 구역" })).getByRole(
         "link",
-        { name: "자동으로 만든 Slack 앱" },
+        { name: "Slack 앱" },
       ),
     );
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     await new Promise((done) => setTimeout(done, 20));
-    expect(toggle.textContent).toContain("자동으로 만든 Slack 앱");
+    expect(toggle.textContent).toContain("Slack 앱");
     expect(
       document.activeElement ===
-        screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
+        screen.getByRole("region", { name: "Slack 앱" }),
     ).toBe(true);
   });
 
-  test("gives a channel one switch, its use, and no listening choice of its own", async () => {
+  test("gives a channel one switch, its use, and a pick each for what it hears and how it reports", async () => {
     let row: typeof BINDING = { ...BINDING };
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
-      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+      [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
         row = { ...row, mode: (await request.json()).mode };
         return json(200, { slack_binding: row, receipt_id: ID });
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const use = await within(list).findByRole("switch", {
       name: "채널 ID: C123에서 사용",
     });
     expect(within(list).getAllByRole("switch")).toEqual([use]);
-    // The agent's speaking first is not a channel's.
-    expect(list.textContent).not.toContain("듣기");
-    expect(within(list).queryAllByRole("combobox")).toHaveLength(1);
+    expect(
+      within(list)
+        .getAllByRole("combobox")
+        .map((pick) => pick.getAttribute("aria-label")),
+    ).toEqual(["채널 ID: C123 듣기", "채널 ID: C123 보고 방식"]);
     expect(list.textContent).not.toContain("꺼짐");
     expect(use.getAttribute("aria-checked")).toBe("true");
     const puts = () =>
       api.calls
-        .filter((call) => call.method === "PUT")
+        .filter((call) => call.method === "PATCH")
         .map((call) => (call.body as { mode: string }).mode);
     await user.click(use);
     await waitFor(() => expect(use.getAttribute("aria-checked")).toBe("false"));
@@ -634,14 +634,14 @@ describe("Slack management", () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
-      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+      [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
         const body = await request.json();
         row = { ...row, mode: body.mode, listen: body.listen ?? row.listen };
         return json(200, { slack_binding: row, receipt_id: ID });
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const use = await within(list).findByRole("switch");
     // Its mode says on, but a channel that hears nothing is not in use.
     expect(use.getAttribute("aria-checked")).toBe("false");
@@ -649,15 +649,13 @@ describe("Slack management", () => {
     await waitFor(() => expect(use.getAttribute("aria-checked")).toBe("true"));
     expect(
       api.calls
-        .filter((call) => call.method === "PUT")
+        .filter((call) => call.method === "PATCH")
         .map((call) => call.body),
     ).toEqual([
       {
         channel_id: "C123",
         mode: "on",
         listen: "free",
-        home: true,
-        ceiling: BINDING.ceiling,
       },
     ]);
   });
@@ -667,24 +665,27 @@ describe("Slack management", () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
-      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+      [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
         row = { ...row, mode: (await request.json()).mode };
         return json(200, { slack_binding: row, receipt_id: ID });
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const use = await within(list).findByRole("switch");
     await user.click(use);
     await waitFor(() => expect(use.getAttribute("aria-checked")).toBe("false"));
     await user.click(use);
     await waitFor(() => expect(use.getAttribute("aria-checked")).toBe("true"));
-    const bodies = api.calls
-      .filter((call) => call.method === "PUT")
-      .map((call) => call.body as Record<string, unknown>);
-    expect(bodies.map((body) => body.mode)).toEqual(["off", "on"]);
     // The channel the server moved to mention is never put back to free.
-    expect(bodies.some((body) => "listen" in body)).toBe(false);
+    expect(
+      api.calls
+        .filter((call) => call.method === "PATCH")
+        .map((call) => call.body),
+    ).toEqual([
+      { channel_id: "C123", mode: "off" },
+      { channel_id: "C123", mode: "on" },
+    ]);
   });
 
   test("shows each channel's report mode, its default by what applies now, and sends report_mode only when it is changed", async () => {
@@ -697,7 +698,7 @@ describe("Slack management", () => {
           can_approve: true,
         }),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
-      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+      [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
         const body = await request.json();
         row = {
           ...row,
@@ -708,7 +709,7 @@ describe("Slack management", () => {
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const report = (await within(list).findByRole("combobox", {
       name: "채널 ID: C123 보고 방식",
     })) as HTMLSelectElement;
@@ -717,29 +718,32 @@ describe("Slack management", () => {
       expect(
         [...report.options].map((option) => [option.value, option.textContent]),
       ).toEqual([
-        ["default", "기본 (지금: 진행 메시지 하나)"],
+        ["default", "기본"],
         ["notify_only", "알림만"],
         ["progress", "진행 메시지 하나"],
         ["per_step", "단계마다 새 글"],
       ]),
     );
+    const now = await within(list).findByText("지금: 진행 메시지 하나");
+    expect(report.getAttribute("aria-describedby")).toBe(now.id);
     const bodies = () =>
       api.calls
-        .filter((call) => call.method === "PUT")
+        .filter((call) => call.method === "PATCH")
         .map((call) => call.body as Record<string, unknown>);
 
     await user.click(within(list).getByRole("switch"));
     await waitFor(() => expect(bodies()).toHaveLength(1));
-    expect("report_mode" in (bodies()[0] ?? {})).toBe(false);
+    expect(bodies()[0]).toEqual({ channel_id: "C123", mode: "off" });
 
     await user.selectOptions(report, "per_step");
     await waitFor(() => expect(report.value).toBe("per_step"));
-    expect(bodies()[1]).toMatchObject({
+    // What the default stands for is said only while it is the pick.
+    expect(within(list).queryByText(/^지금:/)).toBeNull();
+    expect(report.getAttribute("aria-describedby")).toBeNull();
+    expect(bodies()[1]).toEqual({
       channel_id: "C123",
       report_mode: "per_step",
-      home: true,
     });
-    expect("listen" in (bodies()[1] ?? {})).toBe(false);
     await waitFor(() =>
       expect(
         screen.getByText(
@@ -751,7 +755,7 @@ describe("Slack management", () => {
     // Back to the default: stored as none picked.
     await user.selectOptions(report, "default");
     await waitFor(() => expect(report.value).toBe("default"));
-    expect(bodies()[2]).toMatchObject({ report_mode: null });
+    expect(bodies()[2]).toEqual({ channel_id: "C123", report_mode: null });
     expect(bodies()).toHaveLength(3);
   });
 
@@ -764,22 +768,15 @@ describe("Slack management", () => {
           can_approve: true,
         }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
-    const report = (await within(list).findByRole("combobox", {
-      name: "채널 ID: C123 보고 방식",
-    })) as HTMLSelectElement;
-    await waitFor(() =>
-      expect(report.options[0]?.textContent).toBe(
-        "기본 (지금: 단계마다 새 글)",
-      ),
-    );
+    const list = await screen.findByRole("table", { name: "채널" });
+    expect(await within(list).findByText("지금: 단계마다 새 글")).toBeDefined();
   });
 
   // happy-dom computes no layout, so this pins the classes that let a long
   // option label shrink inside its cell instead of widening the page.
   test("lets the report select shrink inside its cell", async () => {
     renderAt(DETAIL, routes(APP, true));
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const select = await within(list).findByRole("combobox", {
       name: "채널 ID: C123 보고 방식",
     });
@@ -797,11 +794,11 @@ describe("Slack management", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [{ ...BINDING, report_mode: "notify_only" }] }),
-      [`PUT ${PATH}/slack-bindings`]: () =>
+      [`PATCH ${PATH}/slack-bindings`]: () =>
         apiError(409, "REVISION_CONFLICT", "internal message", false),
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const report = (await within(list).findByRole("combobox", {
       name: "채널 ID: C123 보고 방식",
     })) as HTMLSelectElement;
@@ -825,8 +822,9 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [{ ...BINDING, listen: "off" }] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await waitFor(() => expect(list.textContent).toContain("꺼짐"));
+    expect(list.textContent).toContain("듣지 않음");
     // Its report mode too: none picked, so the default.
     expect(list.textContent).toContain("기본");
     expect(within(list).queryAllByRole("combobox")).toHaveLength(0);
@@ -841,8 +839,30 @@ describe("Slack management", () => {
     };
     const bodies = (api: { calls: { method: string; body: unknown }[] }) =>
       api.calls
-        .filter((call) => call.method === "PUT")
+        .filter((call) => call.method === "PATCH")
         .map((call) => call.body as Record<string, unknown>);
+    const PAUSE = { name: "멈춤: 채널 ID: C123에서 멈춘 까닭 보기" };
+    // The row says it in a word; the reason, the time and what ends it open.
+    const readsPause = async (
+      user: Awaited<ReturnType<typeof setupUser>>,
+      list: HTMLElement,
+    ) => {
+      const pause = await within(list).findByRole("button", PAUSE);
+      expect(pause.textContent).toBe("멈춤");
+      expect(document.body.textContent).not.toContain("다른 조직 사람이 모두");
+      await user.click(pause);
+      const note = await screen.findByRole("dialog");
+      expect(
+        within(note).getByText("멈춤: 게스트나 다른 조직 사람이 들어왔습니다"),
+      ).toBeDefined();
+      expect(
+        within(note).getByText(
+          /^.+부터 멈춤\. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다$/,
+        ),
+      ).toBeDefined();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
 
     test("an admin turns it on and off per channel, and each save names it", async () => {
       let row: typeof BINDING = {
@@ -853,13 +873,13 @@ describe("Slack management", () => {
       const { api } = renderAt(DETAIL, {
         ...routes(APP, true),
         [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
-        [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+        [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
           row = { ...row, agent_account: (await request.json()).agent_account };
           return json(200, { slack_binding: row, receipt_id: ID });
         },
       });
       const user = await setupUser();
-      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      const list = await screen.findByRole("table", { name: "채널" });
       expect(
         within(list).getByRole("columnheader", { name: "에이전트 계정" }),
       ).toBeDefined();
@@ -867,9 +887,7 @@ describe("Slack management", () => {
         name: "채널 ID: C123에서 에이전트 계정 사용",
       });
       expect(account.getAttribute("aria-checked")).toBe("false");
-      expect(list.textContent).not.toContain(
-        "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
-      );
+      expect(within(list).queryByRole("button", PAUSE)).toBeNull();
       await user.click(account);
       await waitFor(() =>
         expect(account.getAttribute("aria-checked")).toBe("true"),
@@ -880,20 +898,8 @@ describe("Slack management", () => {
         expect(account.getAttribute("aria-checked")).toBe("false"),
       );
       expect(bodies(api)).toEqual([
-        {
-          channel_id: "C123",
-          mode: "on",
-          agent_account: true,
-          home: true,
-          ceiling: BINDING.ceiling,
-        },
-        {
-          channel_id: "C123",
-          mode: "on",
-          agent_account: false,
-          home: true,
-          ceiling: BINDING.ceiling,
-        },
+        { channel_id: "C123", agent_account: true },
+        { channel_id: "C123", agent_account: false },
       ]);
     });
 
@@ -902,7 +908,7 @@ describe("Slack management", () => {
       const { api } = renderAt(DETAIL, {
         ...routes(APP, true),
         [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
-        [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+        [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
           const body = await request.json();
           row = {
             ...row,
@@ -913,15 +919,8 @@ describe("Slack management", () => {
         },
       });
       const user = await setupUser();
-      const list = await screen.findByRole("table", { name: "연결된 채널" });
-      await within(list).findByText(
-        "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
-      );
-      expect(
-        within(list).getByText(
-          /^.+부터 멈춤\. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다$/,
-        ),
-      ).toBeDefined();
+      const list = await screen.findByRole("table", { name: "채널" });
+      await readsPause(user, list);
       // The stored switch stays on: the pause is the channel's state.
       expect(
         within(list)
@@ -934,9 +933,7 @@ describe("Slack management", () => {
         }),
       );
       await waitFor(() =>
-        expect(list.textContent).not.toContain(
-          "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
-        ),
+        expect(within(list).queryByRole("button", PAUSE)).toBeNull(),
       );
       expect(
         within(list).queryByRole("button", {
@@ -944,13 +941,7 @@ describe("Slack management", () => {
         }),
       ).toBeNull();
       expect(bodies(api)).toEqual([
-        {
-          channel_id: "C123",
-          mode: "on",
-          agent_account: true,
-          home: true,
-          ceiling: BINDING.ceiling,
-        },
+        { channel_id: "C123", agent_account: true },
       ]);
     });
 
@@ -966,13 +957,13 @@ describe("Slack management", () => {
         ...routes(APP, true),
         [`GET ${PATH}/slack-bindings`]: () =>
           json(200, { items: [PAUSED, other] }),
-        [`PUT ${PATH}/slack-bindings`]: () =>
+        [`PATCH ${PATH}/slack-bindings`]: () =>
           apiError(400, "BAD_REQUEST", "internal message", false, {
             reason_code: reason,
           }),
       });
       const user = await setupUser();
-      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      const list = await screen.findByRole("table", { name: "채널" });
       const resume = await within(list).findByRole("button", {
         name: "채널 ID: C123에서 에이전트 계정 다시 켜기",
       });
@@ -994,9 +985,7 @@ describe("Slack management", () => {
           .getAttribute("aria-invalid"),
       ).toBe("false");
       expect(
-        within(list).getAllByText(
-          "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
-        ),
+        within(list).getAllByRole("button", { name: /에서 멈춘 까닭 보기$/ }),
       ).toHaveLength(2);
       expect(document.body.textContent).not.toContain("internal message");
 
@@ -1031,15 +1020,8 @@ describe("Slack management", () => {
         "GET /v1/my-teams": () => json(200, { items: [] }),
         [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [PAUSED] }),
       });
-      const list = await screen.findByRole("table", { name: "연결된 채널" });
-      await within(list).findByText(
-        "멈춤: 게스트나 다른 조직 사람이 들어왔습니다",
-      );
-      expect(
-        within(list).getByText(
-          /^.+부터 멈춤\. 게스트와 다른 조직 사람이 모두 나가면 다시 켤 수 있습니다$/,
-        ),
-      ).toBeDefined();
+      const list = await screen.findByRole("table", { name: "채널" });
+      await readsPause(await setupUser(), list);
       // In use, and the agent's account.
       expect(within(list).getAllByText("켜짐")).toHaveLength(2);
       expect(within(list).queryAllByRole("switch")).toHaveLength(0);
@@ -1064,7 +1046,7 @@ describe("Slack management", () => {
         }),
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const use = within(list).getByRole("switch");
     const connected = within(use.closest("tr, [role=row]") as HTMLElement);
     const tag = connected.getByText("공개");
@@ -1103,7 +1085,7 @@ describe("Slack management", () => {
           stale: false,
           truncated: false,
         }),
-      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+      [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
         const body = await request.json();
         items = [{ ...BINDING, mode: body.mode, home: body.home }];
         return json(200, { slack_binding: items[0], receipt_id: ID });
@@ -1111,7 +1093,7 @@ describe("Slack management", () => {
     });
     const user = await setupUser();
     // The bound channel is listed while the home step leads.
-    await screen.findByRole("table", { name: "연결된 채널" });
+    await screen.findByRole("table", { name: "채널" });
     await user.click(screen.getByRole("button", { name: "홈 채널 고르기" }));
     const dialog = screen.getByRole("dialog");
     // A private channel tells how to let the bot in before it is picked.
@@ -1120,17 +1102,165 @@ describe("Slack management", () => {
     await user.click(
       within(dialog).getByRole("button", { name: "#general 홈 지정" }),
     );
-    await screen.findByRole("region", { name: "기본" });
+    await screen.findByText("답할 봇");
     expect(screen.queryByRole("button", { name: "홈 채널 고르기" })).toBeNull();
-    expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
       channel_id: "C123",
       mode: "on",
       home: true,
-      ceiling: BINDING.ceiling,
     });
   });
 
-  test("changes home from the picker while preserving the channel mode and ceiling", async () => {
+  // The row as someone else left it after this screen read it: off, no longer
+  // home, held to less.
+  const MOVED_ON = {
+    mode: "off" as const,
+    home: false,
+    ceiling: { actions: [], disclosure: "summary" as const },
+  };
+  const EDITS = [
+    ["듣기", "mention", { listen: "mention" }],
+    ["보고 방식", "per_step", { report_mode: "per_step" }],
+    ["에이전트 계정 사용", null, { agent_account: true }],
+  ] as const;
+  const press = async (
+    user: Awaited<ReturnType<typeof setupUser>>,
+    control: string,
+    value: string | null,
+  ) => {
+    const table = await screen.findByRole("table", { name: "채널" });
+    if (value === null)
+      await user.click(
+        await within(table).findByRole("switch", {
+          name: `채널 ID: C123에서 ${control}`,
+        }),
+      );
+    else
+      await user.selectOptions(
+        await within(table).findByRole("combobox", {
+          name: `채널 ID: C123 ${control}`,
+        }),
+        value,
+      );
+  };
+
+  for (const [control, value, changed] of EDITS) {
+    test(`a channel someone else turned off stays off when this screen saves its ${Object.keys(changed)[0]}`, async () => {
+      let row: typeof BINDING = {
+        ...BINDING,
+        agent_account: false,
+        agent_account_guest_paused_at: null,
+      };
+      const { api } = renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack-bindings`]: () =>
+          json(200, { items: [row, HOME_ROW] }),
+        [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
+          const { channel_id: _channel, ...named } = await request.json();
+          row = { ...row, ...named };
+          return json(200, { slack_binding: row, receipt_id: ID });
+        },
+      });
+      const user = await setupUser();
+      const use = await screen.findByRole("switch", {
+        name: "채널 ID: C123에서 사용",
+      });
+      expect(use.getAttribute("aria-checked")).toBe("true");
+      row = { ...row, ...MOVED_ON };
+      await press(user, control, value);
+      await waitFor(() =>
+        expect(use.getAttribute("aria-checked")).toBe("false"),
+      );
+      expect(
+        api.calls
+          .filter((call) => call.method !== "GET")
+          .map(({ method, body }) => ({ method, body })),
+      ).toEqual([
+        { method: "PATCH", body: { channel_id: "C123", ...changed } },
+      ]);
+      expect(row).toMatchObject({ ...MOVED_ON, ...changed });
+    });
+
+    test(`a server with no PATCH is sent the ${Object.keys(changed)[0]} with the rest as that server has it now`, async () => {
+      let row: typeof BINDING = {
+        ...BINDING,
+        agent_account: false,
+        agent_account_guest_paused_at: null,
+      };
+      const { api } = renderAt(DETAIL, {
+        ...routes(APP, true),
+        [`GET ${PATH}/slack-bindings`]: () =>
+          json(200, { items: [row, HOME_ROW] }),
+        [`PATCH ${PATH}/slack-bindings`]: () =>
+          apiError(404, "NOT_FOUND", "Resource not found", false),
+        [`PUT ${PATH}/slack-bindings`]: () =>
+          json(200, { slack_binding: row, receipt_id: ID }),
+      });
+      const user = await setupUser();
+      await screen.findByRole("switch", { name: "채널 ID: C123에서 사용" });
+      row = { ...row, ...MOVED_ON };
+      await press(user, control, value);
+      await waitFor(() =>
+        expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
+          channel_id: "C123",
+          ...MOVED_ON,
+          ...changed,
+        }),
+      );
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  }
+
+  test("a channel unbound since it was read is told, and not bound again", async () => {
+    let items = [BINDING, HOME_ROW];
+    const { api } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () => json(200, { items }),
+      [`PATCH ${PATH}/slack-bindings`]: () =>
+        apiError(404, "NOT_FOUND", "internal message", false),
+    });
+    const user = await setupUser();
+    await screen.findByRole("switch", { name: "채널 ID: C123에서 사용" });
+    items = [HOME_ROW];
+    await press(user, "보고 방식", "per_step");
+    await screen.findByRole("alert");
+    expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
+  });
+
+  test("a channel someone else bound since the list was read keeps their settings when it is picked here", async () => {
+    let items = [HOME_ROW];
+    const { api } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () => json(200, { items }),
+      [`GET ${PATH}/slack/channels`]: () =>
+        json(200, {
+          items: [
+            { id: "C123", name: "general", is_private: false, is_member: true },
+          ],
+          next_cursor: null,
+          stale: false,
+          truncated: false,
+        }),
+      [`PATCH ${PATH}/slack-bindings`]: () =>
+        json(200, { slack_binding: BINDING, receipt_id: ID }),
+    });
+    const user = await setupUser();
+    await screen.findByRole("navigation", { name: "Slack 구역" });
+    await user.click(await screen.findByRole("button", { name: "홈 지정" }));
+    const pick = await screen.findByRole("button", {
+      name: "#general 홈 지정",
+    });
+    items = [HOME_ROW, { ...BINDING, ...MOVED_ON }];
+    await user.click(pick);
+    await screen.findByText("홈 채널을 지정했습니다.");
+    expect(
+      api.calls
+        .filter((call) => call.method !== "GET")
+        .map(({ method, body }) => ({ method, body })),
+    ).toEqual([{ method: "PATCH", body: { channel_id: "C123", home: true } }]);
+  });
+
+  test("changes home from the picker and names no other setting", async () => {
     let row = { ...BINDING, home: false, mode: "off" as const };
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
@@ -1145,7 +1275,7 @@ describe("Slack management", () => {
           stale: false,
           truncated: false,
         }),
-      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+      [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
         const body = await request.json();
         row = { ...row, home: body.home };
         return json(200, { slack_binding: row, receipt_id: ID });
@@ -1164,11 +1294,9 @@ describe("Slack management", () => {
           screen.getByRole("button", { name: "홈 지정" }),
       ).toBe(true),
     );
-    expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
       channel_id: "C123",
-      mode: "off",
       home: true,
-      ceiling: BINDING.ceiling,
     });
   });
 
@@ -1266,7 +1394,7 @@ describe("Slack management", () => {
         }),
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findByText("#priv-waiting");
     const hinted = (scope: HTMLElement) =>
       within(scope)
@@ -1368,17 +1496,30 @@ describe("Slack management", () => {
             }),
         });
         const user = await setupUser();
-        const list = await screen.findByRole("table", { name: "연결된 채널" });
-        const said = (scope: HTMLElement) => {
-          for (const line of each.lines)
-            expect(within(scope).getByText(line)).toBeDefined();
+        const list = await screen.findByRole("table", { name: "채널" });
+        // The badge alone at rest; the reason opens on a press.
+        const said = async (scope: HTMLElement) => {
           expect(
             BADGES.filter((badge) => within(scope).queryByText(badge)),
           ).toEqual([each.badge]);
+          for (const line of each.lines)
+            expect(screen.queryByText(line)).toBeNull();
+          if (each.lines.length === 0) return;
+          const badge = within(scope).getByRole("button", {
+            name: new RegExp(`^${each.badge}: #trouble.*의 까닭 보기$`),
+          });
+          await user.click(badge);
+          for (const line of each.lines)
+            expect(await screen.findByText(line)).toBeDefined();
+          await user.keyboard("{Escape}");
+          await waitFor(() =>
+            expect(screen.queryByText(each.lines[0] ?? "")).toBeNull(),
+          );
+          expect(document.activeElement).toBe(badge);
         };
         const archived =
           each.membership.error === "is_archived" ? " (보관됨)" : "";
-        said(
+        await said(
           (await within(list).findByText(`#trouble${archived}`)).closest(
             "tr, [role=row]",
           ) as HTMLElement,
@@ -1387,7 +1528,7 @@ describe("Slack management", () => {
           await screen.findByRole("button", { name: "채널 추가" }),
         );
         const dialog = screen.getByRole("dialog");
-        said(
+        await said(
           (await within(dialog).findByText("#trouble")).closest(
             "[data-slot=setting-row], li",
           ) as HTMLElement,
@@ -1425,12 +1566,117 @@ describe("Slack management", () => {
           [`GET ${PATH}/slack-channels`]: () =>
             json(200, { items: [lookedUp.item] }),
         });
-        const list = await screen.findByRole("table", { name: "연결된 채널" });
+        const list = await screen.findByRole("table", { name: "채널" });
         expect(await within(list).findByText(lookedUp.shown)).toBeDefined();
       });
     }
 
-    test("lets a 64-character Slack code wrap inside the table column", async () => {
+    test("a phone's channel is one compact row; its error and its settings show in the sheet a press opens", async () => {
+      setViewport({ width: 390, height: 844 });
+      let failed: typeof BINDING = {
+        ...BINDING,
+        home: false,
+        membership: { state: "join_failed", error: "restricted_action" },
+      };
+      const saves: unknown[] = [];
+      try {
+        renderAt(DETAIL, {
+          ...routes(APP, true),
+          [`GET ${PATH}/slack-bindings`]: () =>
+            json(200, {
+              items: [
+                HOME_ROW,
+                failed,
+                {
+                  ...BINDING,
+                  id: "00000000-0000-4000-8000-0000000000bb",
+                  external_surface_id: "C9",
+                  surface_kind: "private_channel",
+                  home: false,
+                  status: "left",
+                },
+              ],
+            }),
+          [`GET ${PATH}/slack/channels`]: () =>
+            json(200, {
+              items: [
+                {
+                  id: "C123",
+                  name: "trouble",
+                  is_private: false,
+                  is_member: false,
+                },
+              ],
+              next_cursor: null,
+              stale: false,
+              truncated: false,
+            }),
+          [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
+            const body = await request.json();
+            saves.push(body);
+            if ("report_mode" in body)
+              return apiError(403, "FORBIDDEN", "refused");
+            failed = { ...failed, listen: body.listen };
+            return json(200, { slack_binding: failed, receipt_id: ID });
+          },
+        });
+        const user = await setupUser();
+        const row = await screen.findByRole("button", {
+          name: /^#trouble\s*참여 실패$/,
+        });
+        expect(screen.queryByRole("table", { name: "채널" })).toBeNull();
+        expect(screen.queryByText(new RegExp(JOIN_FAILED_WHY))).toBeNull();
+        expect(screen.queryByRole("combobox", { name: /#trouble/ })).toBeNull();
+        // A dead channel says why and what mends it without a press.
+        expect(
+          screen.getByRole("button", {
+            name: /C9\s*다시 쓰려면 Slack에서 초대하세요/,
+          }),
+        ).toBeDefined();
+
+        row.focus();
+        await user.keyboard("{Enter}");
+        const sheet = await screen.findByRole("dialog", { name: "#trouble" });
+        expect(
+          within(sheet).getByText(
+            `${JOIN_FAILED_WHY} (Slack 오류: restricted_action)`,
+          ),
+        ).toBeDefined();
+        expect(within(sheet).getByText(JOIN_FAILED_RETRY)).toBeDefined();
+        expect(
+          within(sheet).getByRole("switch", { name: "#trouble에서 사용" }),
+        ).toBeDefined();
+        expect(
+          within(sheet).getByRole("button", { name: "#trouble 메뉴" }),
+        ).toBeDefined();
+
+        // What a save says is in the sheet, which covers the page.
+        const [listen, report] = within(sheet).getAllByRole("combobox");
+        await user.selectOptions(listen as HTMLElement, "mention");
+        await waitFor(() =>
+          expect(within(sheet).getByRole("status").textContent).not.toBe(""),
+        );
+        await user.selectOptions(report as HTMLElement, "progress");
+        const alert = await within(sheet).findByRole("alert");
+        // Said once: the page behind the sheet does not say it too.
+        expect(document.querySelectorAll(`[id="${alert.id}"]`)).toHaveLength(1);
+        expect((report as HTMLElement).getAttribute("aria-describedby")).toBe(
+          alert.id,
+        );
+        expect(saves).toEqual([
+          { channel_id: "C123", listen: "mention" },
+          { channel_id: "C123", report_mode: "progress" },
+        ]);
+
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(document.activeElement).toBe(row);
+      } finally {
+        setViewport({ width: 1440, height: 900 });
+      }
+    });
+
+    test("lets a 64-character Slack code wrap in the reason", async () => {
       const code = "a".repeat(64);
       renderAt(DETAIL, {
         ...routes(APP, true),
@@ -1447,8 +1693,12 @@ describe("Slack management", () => {
             ],
           }),
       });
-      const list = await screen.findByRole("table", { name: "연결된 채널" });
-      const why = await within(list).findByText(
+      const list = await screen.findByRole("table", { name: "채널" });
+      const user = await setupUser();
+      await user.click(
+        await within(list).findByRole("button", { name: /^참여 실패: / }),
+      );
+      const why = await screen.findByText(
         `${JOIN_FAILED_WHY} (Slack 오류: ${code})`,
       );
       expect(why.className).toContain("[overflow-wrap:anywhere]");
@@ -1523,7 +1773,7 @@ describe("Slack management", () => {
       },
     });
     const user = await setupUser();
-    const basic = await screen.findByRole("region", { name: "기본" });
+    const basic = await settingRow("답할 봇");
     await within(basic).findByText("1개");
     expect(within(basic).getByText("Slack에서 사라짐")).toBeDefined();
     await user.click(within(basic).getByRole("button", { name: "변경" }));
@@ -1576,7 +1826,7 @@ describe("Slack management", () => {
         }),
     });
     const user = await setupUser();
-    const basic = await screen.findByRole("region", { name: "기본" });
+    const basic = await settingRow("답할 봇");
     expect(await within(basic).findByText("확인 안 됨")).toBeDefined();
     expect(
       within(basic).getByText(
@@ -1621,7 +1871,7 @@ describe("Slack management", () => {
         }),
     });
     const user = await setupUser();
-    const basic = await screen.findByRole("region", { name: "기본" });
+    const basic = await settingRow("답할 봇");
     await within(basic).findByText("없음");
     await user.click(within(basic).getByRole("button", { name: "변경" }));
     const dialog = await screen.findByRole("dialog", {
@@ -1671,7 +1921,7 @@ describe("Slack management", () => {
       },
     });
     const user = await setupUser();
-    const basic = await screen.findByRole("region", { name: "기본" });
+    const basic = await settingRow("답할 봇");
     await within(basic).findByText("1개");
     await user.click(within(basic).getByRole("button", { name: "변경" }));
     const dialog = await screen.findByRole("dialog", {
@@ -1765,7 +2015,7 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack/app/bots`]: () =>
         apiError(409, "SLACK_NOT_INSTALLED", "internal message"),
     });
-    const basic = await screen.findByRole("region", { name: "기본" });
+    const basic = await settingRow("답할 봇");
     await waitFor(() =>
       expect(within(basic).getAllByText("—").length).toBeGreaterThan(0),
     );
@@ -1915,7 +2165,7 @@ describe("Slack management", () => {
       });
       try {
         await screen.findByRole("navigation", { name: "Slack 구역" });
-        const list = await screen.findByRole("table", { name: "연결된 채널" });
+        const list = await screen.findByRole("table", { name: "채널" });
         await user.click(
           await within(list).findByRole("button", {
             name: "/invite 명령 복사",
@@ -1951,22 +2201,18 @@ describe("Slack management", () => {
     });
   }
 
-  test("lists the agent's app as App integrations > Slack does, with reinstall on its row", async () => {
+  test("shows the agent's one app on one row: its ID, state and reinstall, and no address", async () => {
     renderAt(DETAIL, routes(APP, true));
     await screen.findByRole("navigation", { name: "Slack 구역" });
     const section = await screen.findByRole("region", {
-      name: "자동으로 만든 Slack 앱",
+      name: "Slack 앱",
     });
-    const table = within(section).getByRole("table", { name: "앱 목록" });
-    expect(
-      within(table)
-        .getAllByRole("columnheader")
-        .map((header) => header.textContent),
-    ).toEqual(["앱", "상태", "갱신", "Slack 앱 메뉴"]);
-    const [row] = within(table).getAllByRole("row").slice(1);
-    const cells = within(row as HTMLElement);
+    const rows = within(section).getAllByRole("listitem");
+    expect(rows).toHaveLength(1);
+    const cells = within(rows[0] as HTMLElement);
     expect(cells.getByText("A123")).toBeDefined();
-    expect(cells.getAllByText("연결됨").length).toBeGreaterThan(0);
+    expect(cells.getAllByText("연결됨")).toHaveLength(1);
+    expect(section.textContent).not.toContain("https://events.test");
     const reinstall = cells.getByRole("button", { name: "다시 설치" });
     expect(
       document.getElementById(reinstall.getAttribute("aria-describedby") ?? "")
@@ -1974,27 +2220,25 @@ describe("Slack management", () => {
     ).toBe(
       "권한이나 이벤트 설정이 바뀌었을 때 다시 설치합니다. Slack 동의 화면으로 이동합니다.",
     );
-    // The bot ID is the card's; the table keeps to the workspace's columns.
+    // The bot ID is the card's.
     expect(section.textContent?.includes("봇 ID")).toBe(false);
     expect(screen.getByRole("region", { name: "Slack" }).textContent).toContain(
       "봇 ID",
     );
   });
 
-  test("names the shared sections as App integrations > Slack does, in its order", async () => {
+  test("lists its sections in order, with the token's state and link on its own title line", async () => {
     renderAt(DETAIL, routes(APP, true));
-    await screen.findByRole("region", { name: "자동으로 만든 Slack 앱" });
+    await screen.findByRole("region", { name: "Slack 앱" });
     const headings = screen
       .getAllByRole("heading", { level: 3 })
       .map((heading) => heading.textContent);
     expect(headings).toEqual([
-      "먼저 제안하기",
-      "연결된 채널",
+      "대화 스위치",
+      "채널",
       "판단 기록",
-      "기본",
       "Slack 앱 생성",
-      "Slack 앱에 넣을 주소",
-      "자동으로 만든 Slack 앱",
+      "Slack 앱",
       "위험 구역",
     ]);
     const token = screen.getByRole("region", { name: "Slack 앱 생성" });
@@ -2031,7 +2275,7 @@ describe("Slack management", () => {
       try {
         // The section first; the table's scroller inside it shares the name.
         const [advanced] = (await screen.findAllByRole("region", {
-          name: "연결된 채널",
+          name: "채널",
         })) as [HTMLElement];
         const button = within(advanced).getByRole("button", {
           name: "/invite 명령 복사",
@@ -2223,7 +2467,7 @@ describe("Slack management", () => {
     });
     const user = await setupUser();
     const app = await screen.findByRole("region", {
-      name: "자동으로 만든 Slack 앱",
+      name: "Slack 앱",
     });
     await within(app).findByText("불러오지 못했습니다");
     expect(
@@ -2273,10 +2517,10 @@ describe("Slack management", () => {
       subscribed({ state: "pending", checked_at: AT, url: SENT }),
     );
     const channels = await screen.findByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     });
     const lock = await within(channels).findByRole("group", { name: LOCK });
-    await screen.findByRole("table", { name: "앱 목록" });
+    await screen.findByRole("button", { name: "다시 설치" });
     expect(lock.getAttribute("aria-describedby")).toBeTruthy();
     // The warning surface the status card's callout had.
     expect(lock.getAttribute("data-slot")).toBe("alert");
@@ -2289,7 +2533,6 @@ describe("Slack management", () => {
     expect(lock.textContent).toContain(
       "'다시 확인'은 지금 주소를 Slack에 다시 보낼 뿐이고, 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다",
     );
-    expect(lock.textContent).not.toContain("Slack 앱에 넣을 주소");
     expect(lock.textContent).toContain(
       "확인 대기가 이어지면 앱 설정의 Event Subscriptions에서 Verify(또는 Retry)를 누르세요",
     );
@@ -2335,9 +2578,23 @@ describe("Slack management", () => {
     test(`shows no Verify request ${name}`, async () => {
       renderAt(DETAIL, subscribed(events, eventUrl));
       // The app table reads the same query, so the tab has it too.
-      await screen.findByRole("table", { name: "앱 목록" });
+      await screen.findByRole("button", { name: "다시 설치" });
       expect(document.body.textContent).not.toContain("Event Subscriptions");
       expect(screen.queryByText(LOCK)).toBeNull();
+    });
+  }
+
+  for (const [state, text] of [
+    ["pending", "이벤트 Request URL: 아직 보내지 않음"],
+    ["failed", "이벤트 Request URL: 등록 실패"],
+  ] as const) {
+    test(`says of a Request URL not recorded and ${state}: ${text}`, async () => {
+      renderAt(
+        DETAIL,
+        subscribed({ state, checked_at: null, url: null }, undefined),
+      );
+      const app = await screen.findByRole("region", { name: "Slack 앱" });
+      expect(await within(app).findByText(text)).toBeDefined();
     });
   }
 
@@ -2346,14 +2603,15 @@ describe("Slack management", () => {
       DETAIL,
       subscribed({ state: "verified", checked_at: AT, url: null }, undefined),
     );
-    const addresses = await screen.findByRole("region", {
-      name: "Slack 앱에 넣을 주소",
-    });
-    await within(addresses).findByText("Slack 확인됨");
-    expect(within(addresses).queryByText("아직 보내지 않음")).toBeNull();
+    const app = await screen.findByRole("region", { name: "Slack 앱" });
+    await within(app).findByText("A123");
+    expect(app.textContent).not.toContain("아직 보내지 않음");
+    expect(
+      within(app).queryByRole("button", { name: "다시 확인" }) === null,
+    ).toBe(true);
   });
 
-  test("sends the Request URL again from the address section", async () => {
+  test("sends the Request URL again from the app section", async () => {
     let read: components["schemas"]["GetSlackAppResponse"]["events"] = {
       state: "pending",
       checked_at: AT,
@@ -2376,30 +2634,25 @@ describe("Slack management", () => {
       },
     });
     const user = await setupUser();
-    const addresses = await screen.findByRole("region", {
-      name: "Slack 앱에 넣을 주소",
-    });
-    // The agent's one URL sits in the section itself, with no box of rows.
-    expect(addresses.textContent).toContain("이벤트 요청 URL입니다");
-    expect(within(addresses).getByText(SENT)).toBeDefined();
-    expect(within(addresses).queryByRole("list") === null).toBe(true);
+    const app = await screen.findByRole("region", { name: "Slack 앱" });
+    await within(app).findByText(/Slack 확인 대기/);
     // The hint answers Slack's check only when Slack sends one.
-    expect(addresses.textContent).toContain(
+    expect(app.textContent).toContain(
       "다시 확인하면 앱 설정에 지금 주소를 다시 보냅니다. Slack이 확인 요청을 보내면 자동으로 답합니다.",
     );
-    await within(addresses).findByText("Slack 확인 대기");
-    await user.click(
-      within(addresses).getByRole("button", { name: "다시 확인" }),
-    );
+    await user.click(within(app).getByRole("button", { name: "다시 확인" }));
     await screen.findByText("Slack이 Request URL을 확인했습니다.");
-    await within(addresses).findByText("Slack 확인됨");
+    // Nothing is left to say about the address once Slack has checked it.
+    await waitFor(() =>
+      expect(within(app).queryByText(/Slack 확인 대기/) === null).toBe(true),
+    );
     expect(posts).toEqual(["recheck"]);
     await waitFor(() =>
       expect(screen.queryByText("Event Subscriptions 열기")).toBeNull(),
     );
   });
 
-  test("says a recheck's outcome and failure in the address section, beside its button", async () => {
+  test("says a recheck's outcome and failure in the app section, where its button is", async () => {
     let fail = true;
     renderAt(DETAIL, {
       ...routes(APP, true),
@@ -2420,23 +2673,21 @@ describe("Slack management", () => {
             }),
     });
     const user = await setupUser();
-    const addresses = await screen.findByRole("region", {
-      name: "Slack 앱에 넣을 주소",
-    });
-    const app = screen.getByRole("region", { name: "자동으로 만든 Slack 앱" });
-    const recheck = within(addresses).getByRole("button", {
+    const app = await screen.findByRole("region", { name: "Slack 앱" });
+    const channels = screen.getByRole("region", { name: "채널" });
+    const recheck = await within(app).findByRole("button", {
       name: "다시 확인",
     });
     await user.click(recheck);
-    expect(await within(addresses).findByRole("alert")).toBeDefined();
-    expect(within(app).queryByRole("alert")).toBeNull();
+    expect(await within(app).findByRole("alert")).toBeDefined();
+    expect(within(channels).queryByRole("alert") === null).toBe(true);
     fail = false;
     await user.click(recheck);
-    const sent = await within(addresses).findByText(
+    const sent = await within(app).findByText(
       "Request URL을 Slack에 다시 보냈습니다. 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 앱 설정의 Event Subscriptions에서 Retry를 누르세요.",
     );
     await waitFor(() => expect(document.activeElement === sent).toBe(true));
-    expect(app.textContent).not.toContain("다시 보냈습니다");
+    expect(channels.textContent).not.toContain("다시 보냈습니다");
   });
 
   test("says a reinstall is needed when the recheck's manifest adds permissions", async () => {
@@ -2454,16 +2705,18 @@ describe("Slack management", () => {
         }),
     });
     const user = await setupUser();
-    const addresses = await screen.findByRole("region", {
-      name: "Slack 앱에 넣을 주소",
-    });
+    const app = await screen.findByRole("region", { name: "Slack 앱" });
+    // A checked app has no line about its address: the menu asks again.
     await user.click(
-      within(addresses).getByRole("button", { name: "다시 확인" }),
+      await within(app).findByRole("button", { name: "Slack 앱 메뉴" }),
     );
-    await within(addresses).findByText(
+    await user.click(
+      await screen.findByRole("menuitem", { name: "상태 다시 확인" }),
+    );
+    await within(app).findByText(
       "manifest를 Slack에 다시 보냈습니다. 앱에 새 권한이 더해져, 앱을 다시 설치해야 적용됩니다.",
     );
-    expect(addresses.textContent).not.toContain("Request URL을 확인했습니다");
+    expect(app.textContent).not.toContain("Request URL을 확인했습니다");
   });
 
   test("says in the app section that the app needs an update, why, and clears it with a recheck there", async () => {
@@ -2496,7 +2749,7 @@ describe("Slack management", () => {
     });
     const user = await setupUser();
     const app = await screen.findByRole("region", {
-      name: "자동으로 만든 Slack 앱",
+      name: "Slack 앱",
     });
     await within(app).findByText("갱신 필요");
     within(app).getByText(
@@ -2519,7 +2772,7 @@ describe("Slack management", () => {
         }),
     });
     const app = await screen.findByRole("region", {
-      name: "자동으로 만든 Slack 앱",
+      name: "Slack 앱",
     });
     await within(app).findByText("A123");
     expect(within(app).queryByText("갱신 필요")).toBeNull();
@@ -2569,7 +2822,7 @@ describe("Slack management", () => {
           json(200, { ...appResponse(APP), missing_features }),
       });
       const app = await screen.findByRole("region", {
-        name: "자동으로 만든 Slack 앱",
+        name: "Slack 앱",
       });
       await within(app).findByText("A123");
       expect(screen.queryAllByText("승인 필요")).toHaveLength(0);
@@ -2586,7 +2839,7 @@ describe("Slack management", () => {
           missing_features: REACTIONS_OFF,
         }),
     });
-    await screen.findByRole("table", { name: "연결된 채널" });
+    await screen.findByRole("table", { name: "채널" });
     expect(screen.queryByText("승인 필요")).toBeNull();
     expect(screen.queryByRole("button", { name: "Slack에서 승인" })).toBeNull();
   });
@@ -2612,7 +2865,7 @@ describe("Slack management", () => {
     test("no switch shows while the apps Werft makes do not ask for the search", async () => {
       channelSearch.open = false;
       const { api } = renderAt(DETAIL, routes(APP, true));
-      await screen.findByRole("table", { name: "연결된 채널" });
+      await screen.findByRole("table", { name: "채널" });
       expect(document.body.textContent).not.toContain("Slack 채널 검색");
       expect(api.calls.some((call) => call.path === SEARCH)).toBe(false);
     });
@@ -2708,7 +2961,7 @@ describe("Slack management", () => {
       });
       expect(toggle.hasAttribute("disabled")).toBe(true);
       expect(box.textContent).toContain(
-        "워크스페이스 관리자만 바꿀 수 있습니다.",
+        "워크스페이스 어드민만 바꿀 수 있습니다.",
       );
     });
   });
@@ -2772,15 +3025,14 @@ describe("Slack management", () => {
       "Slack이 Request URL을 확인했습니다.",
     );
     await waitFor(() => expect(document.activeElement === done).toBe(true));
-    const addresses = screen.getByRole("region", {
-      name: "Slack 앱에 넣을 주소",
-    });
-    expect(addresses.textContent).not.toContain("확인했습니다");
+    expect(
+      screen.getByRole("region", { name: "Slack 앱" }).textContent,
+    ).not.toContain("확인했습니다");
     const pick = await within(channels).findByText("홈 채널 고르기");
     expect(pick.closest("[inert]")).toBeNull();
   });
 
-  test("the notice's Recheck is the address section's: one request, both wait, its failure stays in the notice", async () => {
+  test("the notice's Recheck is the app section's: one request, both wait, its failure stays in the notice", async () => {
     let release!: () => void;
     let fail = true;
     renderAt(DETAIL, {
@@ -2800,15 +3052,13 @@ describe("Slack management", () => {
     });
     const user = await setupUser();
     const channels = await screen.findByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     });
     const lock = await within(channels).findByRole("group", { name: LOCK });
-    const addresses = screen.getByRole("region", {
-      name: "Slack 앱에 넣을 주소",
-    });
+    const app = screen.getByRole("region", { name: "Slack 앱" });
     await user.click(within(lock).getByRole("button", { name: "다시 확인" }));
     expect(await within(lock).findByRole("alert")).toBeDefined();
-    expect(within(addresses).queryByRole("alert")).toBeNull();
+    expect(within(app).queryByRole("alert")).toBeNull();
     fail = false;
     await user.click(within(lock).getByRole("button", { name: "다시 확인" }));
     // Pending: the notice's button says so, and neither can send again.
@@ -2818,7 +3068,7 @@ describe("Slack management", () => {
     expect((working as HTMLButtonElement).disabled).toBe(true);
     expect(
       (
-        within(addresses).getByRole("button", {
+        within(app).getByRole("button", {
           name: "다시 확인",
         }) as HTMLButtonElement
       ).disabled,
@@ -2829,7 +3079,7 @@ describe("Slack management", () => {
       "Request URL을 Slack에 다시 보냈습니다. 주소가 그대로면 Slack은 다시 확인하지 않을 수 있습니다. 확인 대기가 이어지면 앱 설정의 Event Subscriptions에서 Retry를 누르세요.",
     );
     await waitFor(() => expect(document.activeElement === sent).toBe(true));
-    expect(addresses.textContent).not.toContain("다시 보냈습니다");
+    expect(app.textContent).not.toContain("다시 보냈습니다");
   });
 
   test("keeps the lock's way out when the app has no event URL", async () => {
@@ -2848,16 +3098,10 @@ describe("Slack management", () => {
     ).findByRole("group", {
       name: LOCK,
     });
-    expect(
-      screen.queryByRole("region", { name: "Slack 앱에 넣을 주소" }) === null,
-    ).toBe(true);
-    const nav = screen.getByRole("navigation", { name: "Slack 구역" });
-    expect(
-      within(nav)
-        .getAllByRole("link")
-        .some((link) => link.textContent === "Slack 앱에 넣을 주소"),
-    ).toBe(false);
-    // Without the address section there is no Recheck to point to or name.
+    // Without an address there is nothing to send again, here or in the app.
+    expect(screen.queryAllByRole("button", { name: "다시 확인" })).toHaveLength(
+      0,
+    );
     expect(within(lock).queryByRole("button")).toBeNull();
     expect(lock.textContent).not.toContain("다시 확인");
     expect(
@@ -2876,12 +3120,12 @@ describe("Slack management", () => {
       [`GET ${PATH}/admins`]: () => json(200, { users: [], teams: [] }),
     });
     const channels = await screen.findByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     });
     const lock = await within(channels).findByRole("group", { name: LOCK });
-    expect(
-      screen.queryByRole("region", { name: "Slack 앱에 넣을 주소" }) === null,
-    ).toBe(true);
+    expect(screen.queryByRole("region", { name: "Slack 앱" }) === null).toBe(
+      true,
+    );
     expect(within(lock).queryByRole("button")).toBeNull();
     expect(lock.textContent).not.toContain("다시 확인");
     expect(
@@ -2942,7 +3186,7 @@ describe("Slack management", () => {
       subscribed({ state: "pending", checked_at: AT, url: SENT }),
     );
     const channels = await screen.findByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     });
     await within(channels).findByRole("group", {
       name: LOCK,
@@ -2956,11 +3200,8 @@ describe("Slack management", () => {
       within(channels).queryByRole("button", { name: "채널 추가" }),
     ).toBeNull();
     // The way out is never locked.
-    const addresses = screen.getByRole("region", {
-      name: "Slack 앱에 넣을 주소",
-    });
     expect(
-      within(addresses)
+      within(screen.getByRole("region", { name: "Slack 앱" }))
         .getByRole("button", { name: "다시 확인" })
         .closest("[inert]"),
     ).toBeNull();
@@ -2972,9 +3213,9 @@ describe("Slack management", () => {
       subscribed({ state: "verified", checked_at: AT, url: SENT }),
     );
     const [channels] = (await screen.findAllByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     })) as [HTMLElement];
-    await screen.findByRole("table", { name: "앱 목록" });
+    await screen.findByRole("button", { name: "다시 설치" });
     const add = await within(channels).findByRole("button", {
       name: "채널 추가",
     });
@@ -2994,7 +3235,7 @@ describe("Slack management", () => {
         json(200, { ...appResponse(APP), event_url: SENT, events: read }),
     });
     const channels = await screen.findByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     });
     const lock = await within(channels).findByRole("group", {
       name: LOCK,
@@ -3049,7 +3290,7 @@ describe("Slack management", () => {
 
   test("shows no repository warning when the release has no warning", async () => {
     renderAt(DETAIL, routes(APP, true));
-    await screen.findByRole("table", { name: "앱 목록" });
+    await screen.findByRole("button", { name: "다시 설치" });
     expect(document.body.textContent).not.toContain(
       "Slack에서는 세션을 시작할 수 없습니다",
     );
@@ -3088,10 +3329,10 @@ describe("Slack management", () => {
     // The side list's app link still lands on a section of that name.
     const nav = screen.getByRole("navigation", { name: "Slack 구역" });
     const link = within(nav).getByRole("link", {
-      name: "자동으로 만든 Slack 앱",
+      name: "Slack 앱",
     });
     expect(
-      screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }).id ===
+      screen.getByRole("region", { name: "Slack 앱" }).id ===
         link.getAttribute("href")?.slice(1),
     ).toBe(true);
     expect(
@@ -3145,7 +3386,7 @@ describe("Slack management", () => {
     });
   }
 
-  test("Basic has no DM row; the status row's one-to-one setting opens the Conversations tab", async () => {
+  test("the status row's one-to-one setting opens the Settings tab, which holds it", async () => {
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
@@ -3163,17 +3404,13 @@ describe("Slack management", () => {
         }),
     });
     const user = await setupUser();
-    const basic = await screen.findByRole("region", { name: "기본" });
-    await within(basic).findByRole("button", { name: "변경" });
-    expect(within(basic).queryByText("DM 받기") === null).toBe(true);
-    expect(within(basic).queryAllByRole("switch")).toHaveLength(0);
-    const status = screen.getByRole("region", { name: "Slack" });
+    const status = await screen.findByRole("region", { name: "Slack" });
     await user.click(
-      within(status).getByRole("link", { name: "개인 대화 켜짐" }),
+      await within(status).findByRole("link", { name: "개인 대화 켜짐" }),
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("tab", { name: "대화" }).getAttribute("aria-selected"),
+        screen.getByRole("tab", { name: "설정" }).getAttribute("aria-selected"),
       ).toBe("true"),
     );
     expect(
@@ -3258,7 +3495,7 @@ describe("Slack management", () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
-      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+      [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
         writes += 1;
         if (writes === 2) await gate;
         if (writes === 3) return apiError(403, "FORBIDDEN", "internal");
@@ -3321,18 +3558,14 @@ describe("Slack management", () => {
       if (installed) expect(card.textContent).toContain("·");
       // The app's row reads its state from the same tone table.
       if (app) {
-        const rows = within(
-          screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
-        )
+        const rows = within(screen.getByRole("region", { name: "Slack 앱" }))
           .getAllByText(label)
           .filter((node) => node.dataset.slot === "badge");
-        // The row draws its badge once per layout (wide cell, narrow line).
         expect(rows.length).toBeGreaterThan(0);
         for (const row of rows)
           expect(row.className.includes(`--werft-tone-${tone}-bg`)).toBe(true);
       }
-      // Before an install there are no channels to list, and before an app
-      // no address to put in it.
+      // Before an install there are no channels to list.
       const nav = screen.getByRole("navigation", { name: "Slack 구역" });
       expect(
         within(nav)
@@ -3340,17 +3573,11 @@ describe("Slack management", () => {
           .map((link) => link.textContent),
       ).toEqual([
         "Slack",
-        ...(installed ? ["먼저 제안하기", "채널", "판단 기록", "기본"] : []),
+        ...(installed ? ["대화 스위치", "채널", "판단 기록"] : []),
         "Slack 앱 생성",
-        ...(app ? ["Slack 앱에 넣을 주소"] : []),
-        "자동으로 만든 Slack 앱",
+        "Slack 앱",
         ...(app ? ["위험 구역"] : []),
       ]);
-      expect(
-        (screen.queryByRole("region", { name: "Slack 앱에 넣을 주소" }) ===
-          null) ===
-          (app === null),
-      ).toBe(true);
       // The /invite hint belongs to the channel picker alone.
       expect(screen.queryByText(/비공개 채널은 \/invite/)).toBeNull();
       if (installed) {
@@ -3366,13 +3593,69 @@ describe("Slack management", () => {
       }
     });
   }
-  test("does not load Slack endpoints from the overview tab", async () => {
+  test("the overview tab reads where the agent is reached, none of this tab's settings", async () => {
     const { api } = renderAt(`/agents/${AGENT_ID}`, routes());
     await screen.findByRole("tab", { name: "Slack" });
+    await waitFor(() =>
+      expect(api.calls.some((call) => call.path.includes("/slack"))).toBe(true),
+    );
     expect(
-      api.calls.some((call) => call.path.startsWith(`${PATH}/slack`)),
-    ).toBe(false);
+      api.calls.filter((call) =>
+        /\/slack\/(app|notice|proactive|judgments)/.test(call.path),
+      ),
+    ).toEqual([]);
   });
+
+  test("the overview names the managing team's size and where the agent is connected, and says what it could not read", async () => {
+    renderAt(`/agents/${AGENT_ID}`, {
+      ...routes(APP, true),
+      [`GET ${PATH}/admins`]: () =>
+        json(200, {
+          users: [],
+          teams: [],
+          managing_team: {
+            team_id: ID,
+            name: "플랫폼 팀",
+            member_names: ["Ada", "Grace"],
+          },
+        }),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, {
+          items: [
+            BINDING,
+            {
+              ...BINDING,
+              id: crypto.randomUUID(),
+              surface_kind: "dm",
+              external_surface_id: null,
+              home: false,
+            },
+          ],
+        }),
+      [`GET ${PATH}/github`]: () => apiError(500, "INTERNAL_ERROR", "boom"),
+    });
+    await screen.findByText(/\(2명\)$/);
+    const list = await screen.findByRole("list", { name: "연결" });
+    const lines = () =>
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+    await waitFor(() =>
+      expect(lines()).toEqual([
+        expect.stringMatching(/^Slack채널 1.*연결됨$/),
+        "GitHub불러오지 못함",
+      ]),
+    );
+    expect(
+      within(list)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([
+      `/agents/${AGENT_ID}?tab=slack`,
+      `/agents/${AGENT_ID}?tab=github`,
+    ]);
+  });
+
   test("starts an existing app installation and leaves through app services", async () => {
     const { left, api } = renderAt(DETAIL, {
       ...routes(APP),
@@ -3587,7 +3870,7 @@ describe("Slack management", () => {
       }
     },
   );
-  test("keeps the saved ceiling and home when switching a channel off with the keyboard", async () => {
+  test("switching a channel off with the keyboard names no other setting", async () => {
     let row = BINDING;
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
@@ -3601,7 +3884,7 @@ describe("Slack management", () => {
           stale: false,
           truncated: false,
         }),
-      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+      [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
         const body = await request.json();
         row = { ...row, mode: body.mode };
         return json(200, { slack_binding: row, receipt_id: ID });
@@ -3617,11 +3900,9 @@ describe("Slack management", () => {
     await waitFor(() =>
       expect(toggle.getAttribute("aria-checked")).toBe("false"),
     );
-    expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
       channel_id: "C123",
       mode: "off",
-      home: true,
-      ceiling: BINDING.ceiling,
     });
     expect(
       await screen.findByText("채널 사용 설정을 저장했습니다."),
@@ -3694,9 +3975,9 @@ describe("Slack management", () => {
     );
     expect(await screen.findByText("Slack 앱을 삭제했습니다.")).toBeDefined();
     expect(
-      await within(
-        screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
-      ).findByText("이 에이전트의 Slack 앱이 아직 없습니다."),
+      await within(screen.getByRole("region", { name: "Slack 앱" })).findByText(
+        "이 에이전트의 Slack 앱이 아직 없습니다.",
+      ),
     ).toBeDefined();
   });
 
@@ -3981,7 +4262,7 @@ describe("Slack private channel states", () => {
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findByText("승인 대기");
     expect(
       within(list).getByText(
@@ -4001,20 +4282,59 @@ describe("Slack private channel states", () => {
     ).toBeNull();
   });
 
-  test("offers no approve button to a workspace admin who is not one of the agent's admins", async () => {
+  test("rejects a waiting channel with the revision it read, and says the bot is still in it", async () => {
+    let row: typeof BINDING | null = pending;
+    const { api } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, { items: row ? [BINDING, row] : [BINDING] }),
+      [`POST ${PATH}/slack-bindings/${PRIVATE_ID}/reject`]: () => {
+        row = null;
+        return json(200, {
+          slack_binding: {
+            ...pending,
+            status: "revoked",
+            revoked_at: AT,
+            revision: 4,
+          },
+          receipt_id: ID,
+        });
+      },
+    });
+    const user = await setupUser();
+    const list = await screen.findByRole("table", { name: "채널" });
+    await user.click(
+      await within(list).findByRole("button", { name: /^채널 거절/ }),
+    );
+    await screen.findByText(
+      /채널 연결을 거절했습니다. 봇은 채널에 남아 있으니/,
+    );
+    expect(
+      api.calls
+        .filter((call) => call.method === "POST")
+        .map((call) => [call.path, call.body]),
+    ).toEqual([
+      [`${PATH}/slack-bindings/${PRIVATE_ID}/reject`, { revision: 3 }],
+    ]);
+    await waitFor(() =>
+      expect(within(list).queryByText("승인 대기") === null).toBe(true),
+    );
+  });
+
+  test("offers neither answer to a workspace admin who is not one of the agent's admins", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       ...notAdmin,
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, pending] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findByText("승인 대기");
     // An owner still manages the channel; only the approval is the admins'.
     expect(within(list).getAllByRole("switch")).toHaveLength(2);
     expect(
-      within(list).queryByRole("button", { name: /^채널 승인/ }),
-    ).toBeNull();
+      within(list).queryAllByRole("button", { name: /^채널 (승인|거절)/ }),
+    ).toHaveLength(0);
   });
 
   test("offers the approve button to a member of a team that administers the agent", async () => {
@@ -4042,7 +4362,7 @@ describe("Slack private channel states", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, pending] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     expect(
       await within(list).findByRole("button", { name: /^채널 승인/ }),
     ).toBeDefined();
@@ -4061,13 +4381,13 @@ describe("Slack private channel states", () => {
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await user.click(
       await within(list).findByRole("button", { name: /^채널 승인/ }),
     );
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("다른 곳에서 먼저 바꿨습니다");
-    await within(list).findByText("나감");
+    await within(list).findByText("채널에서 내보내짐");
     expect(within(list).queryByText("승인 대기")).toBeNull();
     expect(
       within(list).queryByRole("button", { name: /^채널 승인/ }),
@@ -4096,7 +4416,7 @@ describe("Slack private channel states", () => {
         }),
     });
     const user = await setupUser();
-    await screen.findByRole("table", { name: "연결된 채널" });
+    await screen.findByRole("table", { name: "채널" });
     await user.click(screen.getByRole("button", { name: "홈 지정" }));
     const dialog = await screen.findByRole("dialog");
     const secret = await within(dialog).findByRole("button", {
@@ -4116,11 +4436,11 @@ describe("Slack private channel states", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, left] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
-    await within(list).findByText("나감");
+    const list = await screen.findByRole("table", { name: "채널" });
+    await within(list).findByText("채널에서 내보내짐");
     expect(within(list).getByText("비활성")).toBeDefined();
     expect(
-      within(list).getByText(/채널에 다시 초대하면 승인 대기로 돌아옵니다/),
+      within(list).getByText("다시 쓰려면 Slack에서 초대하세요."),
     ).toBeDefined();
     expect(
       within(list).getByRole("button", { name: "/invite 명령 복사" }),
@@ -4146,13 +4466,11 @@ describe("Slack private channel states", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, gone] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findByText("삭제됨");
     expect(within(list).getByText("비활성")).toBeDefined();
     expect(
-      within(list).getByText(
-        "Slack에서 채널이 삭제되어 메시지를 받지도 보내지도 않습니다.",
-      ),
+      within(list).getByText("Slack에서 삭제된 채널입니다."),
     ).toBeDefined();
     expect(
       within(list).queryByRole("button", { name: "/invite 명령 복사" }),
@@ -4168,16 +4486,18 @@ describe("Slack private channel states", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, { ...pending, status: "ready" }] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findAllByRole("switch");
     expect(within(list).queryByText("승인 대기")).toBeNull();
-    expect(within(list).queryByText("나감")).toBeNull();
+    expect(within(list).queryByText("채널에서 내보내짐")).toBeNull();
     expect(within(list).queryByText("비활성")).toBeNull();
     expect(within(list).getAllByRole("switch")).toHaveLength(2);
   });
 });
 
-describe("M1 shadow records on the Slack tab", () => {
+describe("M1 judgment records behind the Slack tab", () => {
+  const TAB = `/agents/${AGENT_ID}?tab=slack`;
+  const DETAIL = `${TAB}&judge=all`;
   const JUDGMENTS: components["schemas"]["GetSlackJudgmentsResponse"] = {
     window_days: 7,
     since: "2026-10-17T00:00:00.000Z",
@@ -4334,6 +4654,30 @@ describe("M1 shadow records on the Slack tab", () => {
         ["미룸", "0"],
       ],
     ]);
+  });
+
+  test("a judged channel goes by its name in Slack, and by its ID when Slack does not know it", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          channels: ["C123", "C456"].map((channel_id) => ({
+            ...JUDGMENTS.channels[0],
+            channel_id,
+          })),
+        }),
+      [`GET ${PATH}/slack-channels`]: () =>
+        json(200, {
+          items: [
+            { id: "C456", name: "unknown", state: "unknown" },
+            { id: "C123", name: "team-ops", state: "known" },
+          ],
+        }),
+    });
+    const table = await screen.findByRole("table", { name: "채널별 판단" });
+    expect(await within(table).findByText("#team-ops")).toBeDefined();
+    expect(within(table).getByText("채널 ID: C456")).toBeDefined();
   });
 
   test("each channel's posts dropped as listening stopped are a column of their own; an api that sends none reads as 0", async () => {
@@ -4982,7 +5326,7 @@ describe("M1 shadow records on the Slack tab", () => {
     });
   }
 
-  test("hides the notice when a later read fails, and a Slack refresh does not read GitHub", async () => {
+  test("hides the notice when a later read fails", async () => {
     let head = () =>
       json(200, { state: "read", commit: "f".repeat(40), newer: true });
     const { api, services } = renderAt(DETAIL, {
@@ -4995,13 +5339,6 @@ describe("M1 shadow records on the Slack tab", () => {
     const heads = () =>
       api.calls.filter((call) => call.path.endsWith("/slack/instructions-head"))
         .length;
-    const user = await setupUser();
-    await refreshSlack(user);
-    await waitFor(() =>
-      expect(
-        api.calls.filter((call) => call.path.endsWith("/slack/app")).length,
-      ).toBeGreaterThan(1),
-    );
     expect(heads()).toBe(1);
     head = () =>
       json(503, {
@@ -5052,17 +5389,44 @@ describe("M1 shadow records on the Slack tab", () => {
     ).toBe(false);
   });
 
-  test("the connected channels have no judgments-per-hour column to set", async () => {
-    renderAt(DETAIL, {
+  test("the tab lists the newest four only; the link opens them all with the filters, and back returns to the section", async () => {
+    const [first] = JUDGMENTS.recent;
+    if (!first) throw new Error("fixture");
+    const { history } = renderAt(TAB, {
       ...routes(APP, true),
-      [`GET ${PATH}/slack/judgments`]: () => json(200, JUDGMENTS),
+      [`GET ${PATH}/slack/judgments`]: () =>
+        json(200, {
+          ...JUDGMENTS,
+          recent: Array.from({ length: 6 }, (_, n) => ({
+            ...first,
+            id: `00000000-0000-4000-8000-0000000000c${n}`,
+          })),
+        }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
-    await within(list).findAllByRole("switch");
-    expect(within(list).queryByRole("spinbutton")).toBeNull();
-    expect(
-      within(list).queryByRole("columnheader", { name: "시간당 판단" }),
-    ).toBeNull();
+    const user = await setupUser();
+    const rows = async () =>
+      within(await screen.findByRole("table", { name: "최근 판단" }))
+        .getAllByRole("row")
+        .slice(1).length;
+    expect(await rows()).toBe(4);
+    expect(screen.queryByRole("table", { name: "채널별 판단" }) === null).toBe(
+      true,
+    );
+    expect(screen.queryByLabelText("이유로 거르기") === null).toBe(true);
+
+    await user.click(screen.getByRole("link", { name: "모두 보기" }));
+    await screen.findByRole("table", { name: "채널별 판단" });
+    expect(await rows()).toBe(6);
+    expect(history.location.search).toContain("judge=all");
+    const focused = () => document.activeElement?.id;
+    await waitFor(() => expect(focused()).toBe("slack-judgments"));
+
+    const page = document.getElementById("slack-judgments") as HTMLElement;
+    await user.click(within(page).getByRole("link", { name: "Slack" }));
+    await screen.findByRole("table", { name: "채널" });
+    expect(history.location.search).not.toContain("judge=");
+    expect(await rows()).toBe(4);
+    await waitFor(() => expect(focused()).toBe("slack-judgments"));
   });
 });
 
@@ -5104,9 +5468,12 @@ describe("Slack emergency stop", () => {
       },
     });
     const user = await setupUser();
-    await user.click(
-      await screen.findByRole("button", { name: "#general에서 긴급 정지" }),
-    );
+    const menu = await screen.findByRole("button", { name: "#general 메뉴" });
+    await user.click(menu);
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["긴급 정지"]);
+    await user.click(screen.getByRole("menuitem", { name: "긴급 정지" }));
     const dialog = await screen.findByRole("dialog", {
       name: "#general에서 긴급 정지",
     });
@@ -5125,9 +5492,67 @@ describe("Slack emergency stop", () => {
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await screen.findByText("긴급 정지됨")).toBeDefined();
+    await waitFor(() => expect(document.activeElement).toBe(menu));
+    await user.click(menu);
     expect(
-      screen.queryByRole("button", { name: "#general에서 긴급 정지" }),
-    ).toBeNull();
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["긴급 정지 풀기"]);
+  });
+
+  test("the row's menu opens, leaves and stops by keyboard, and has the focus back", async () => {
+    const { api } = renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack/channels`]: listed,
+    });
+    const user = await setupUser();
+    const menu = await screen.findByRole("button", { name: "#general 메뉴" });
+    expect(menu.getAttribute("aria-haspopup")).toBe("menu");
+    menu.focus();
+    await user.keyboard("{Enter}");
+    const item = await screen.findByRole("menuitem", { name: "긴급 정지" });
+    await waitFor(() => expect(document.activeElement).toBe(item));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(menu));
+    await user.keyboard("{Enter}");
+    await screen.findByRole("menuitem", { name: "긴급 정지" });
+    await user.keyboard("{Enter}");
+    await screen.findByRole("dialog", { name: "#general에서 긴급 정지" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(menu));
+    expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
+  });
+
+  test("a stopped channel's menu lifts the stop through the same dialog as its switch", async () => {
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, {
+          items: [
+            {
+              ...BINDING,
+              mode: "off",
+              emergency_stop: {
+                stopped_at: AT,
+                stopped_by: { user_id: USER_ID, name: "관리자" },
+                reason: "유출 의심",
+              },
+            },
+          ],
+        }),
+      [`GET ${PATH}/slack/channels`]: listed,
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "#general 메뉴" }),
+    );
+    expect(screen.queryByRole("menuitem", { name: "긴급 정지" })).toBeNull();
+    await user.click(screen.getByRole("menuitem", { name: "긴급 정지 풀기" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "#general 다시 켜기",
+    });
+    expect(dialog.textContent).toContain("이유: 유출 의심");
   });
 
   test("with no home yet, a bound channel is still listed with its stop beside the home step", async () => {
@@ -5139,10 +5564,10 @@ describe("Slack emergency stop", () => {
         }),
       [`GET ${PATH}/slack/channels`]: listed,
     });
-    const table = await screen.findByRole("table", { name: "연결된 채널" });
+    const table = await screen.findByRole("table", { name: "채널" });
     expect(
       await within(table).findByRole("button", {
-        name: "#general에서 긴급 정지",
+        name: "#general 메뉴",
       }),
     ).toBeDefined();
     expect(
@@ -5154,14 +5579,14 @@ describe("Slack emergency stop", () => {
       "section",
     ) as HTMLElement;
     expect(
-      within(section).getByRole("heading", { name: "연결된 채널" }),
+      within(section).getByRole("heading", { name: "채널" }),
     ).toBeDefined();
     expect(within(section).getByText(/홈 채널을 먼저 고르세요/)).toBeDefined();
     expect(
       within(section).getByRole("button", { name: "홈 채널 고르기" }),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "채널 추가" })).toBeNull();
-    expect(screen.queryByRole("region", { name: "기본" })).toBeNull();
+    expect(screen.queryByText("답할 봇") === null).toBe(true);
     expect(screen.queryByRole("region", { name: "판단 기록" })).toBeNull();
     expect(screen.queryByRole("link", { name: "판단 기록" })).toBeNull();
   });
@@ -5171,17 +5596,17 @@ describe("Slack emergency stop", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack/channels`]: listed,
     });
-    const table = await screen.findByRole("table", { name: "연결된 채널" });
+    const table = await screen.findByRole("table", { name: "채널" });
     expect(
       await within(table).findByRole("button", {
-        name: "#general에서 긴급 정지",
+        name: "#general 메뉴",
       }),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "홈 채널 고르기" })).toBeNull();
     expect(screen.queryByText(/홈 채널을 먼저 고르세요/)).toBeNull();
     expect(screen.getByRole("button", { name: "홈 지정" })).toBeDefined();
     expect(screen.getByRole("button", { name: "채널 추가" })).toBeDefined();
-    expect(await screen.findByRole("region", { name: "기본" })).toBeDefined();
+    expect(await screen.findByText("답할 봇")).toBeDefined();
     // The names the home-step test looks for, so its absence checks can fail.
     expect(screen.getByRole("region", { name: "판단 기록" })).toBeDefined();
     expect(screen.getByRole("link", { name: "판단 기록" })).toBeDefined();
@@ -5195,9 +5620,10 @@ describe("Slack emergency stop", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [{ ...BINDING, home: false }] }),
     });
-    const table = await screen.findByRole("table", { name: "연결된 채널" });
+    const table = await screen.findByRole("table", { name: "채널" });
     await waitFor(() => expect(table.textContent).toContain("켜짐"));
-    expect(screen.queryByRole("button", { name: /긴급 정지/ })).toBeNull();
+    // The channel's name is not known here, so any row's menu button counts.
+    expect(within(table).queryByRole("button", { name: /메뉴$/ })).toBeNull();
     expect(within(table).queryAllByRole("switch")).toHaveLength(0);
     expect(screen.queryByRole("button", { name: "홈 채널 고르기" })).toBeNull();
   });
@@ -5216,7 +5642,7 @@ describe("Slack emergency stop", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
       [`GET ${PATH}/slack/channels`]: listed,
-      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+      [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
         const body = await request.json();
         row = { ...row, mode: body.mode, emergency_stop: null };
         return json(200, { slack_binding: row, receipt_id: ID });
@@ -5232,20 +5658,18 @@ describe("Slack emergency stop", () => {
     expect(dialog.textContent).toContain("관리자님이");
     expect(dialog.textContent).toContain("이유: 유출 의심");
     // Nothing is written by the switch itself.
-    expect(api.calls.filter((call) => call.method === "PUT")).toEqual([]);
+    expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "다시 켜기" }));
     expect(within(dialog).getByText("이유를 입력하세요.")).toBeDefined();
-    expect(api.calls.filter((call) => call.method === "PUT")).toEqual([]);
+    expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
     await user.type(within(dialog).getByLabelText("이유"), "확인 끝");
     await user.click(within(dialog).getByRole("button", { name: "다시 켜기" }));
     expect(
       await screen.findByText("#general 사용을 다시 켰습니다."),
     ).toBeDefined();
-    expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
       channel_id: "C123",
       mode: "on",
-      home: true,
-      ceiling: BINDING.ceiling,
       reason: "확인 끝",
     });
     await waitFor(() => expect(screen.queryByText("긴급 정지됨")).toBeNull());

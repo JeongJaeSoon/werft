@@ -88,6 +88,29 @@ export const putSlackBindingRequestSchema = z
     }
   });
 
+/**
+ * Changes only what it names on one bound channel. Everything left out keeps
+ * what the server has when it saves, so a screen read a while ago never puts
+ * back what someone else changed since.
+ */
+export const patchSlackBindingRequestSchema = z
+  .object({
+    channel_id: slackChannelIdSchema,
+    mode: slackBindingModeSchema.optional(),
+    listen: bindingListenSchema.optional(),
+    report_mode: reportModeChoiceSchema.nullable().optional(),
+    agent_account: z.boolean().optional(),
+    home: z.boolean().optional(),
+    /** As in the PUT: required to turn on an emergency-stopped channel. */
+    reason: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict()
+  .refine(
+    ({ channel_id: _channel, reason: _reason, ...changes }) =>
+      Object.values(changes).some((value) => value !== undefined),
+    { message: "name at least one setting to change" },
+  );
+
 export const putSlackBindingResponseSchema = z
   .object({
     slack_binding: surfaceBindingSchema,
@@ -231,6 +254,9 @@ export const SLACK_BINDING_REASON_CODES = {
 
 export type PutSlackBindingRequest = z.infer<
   typeof putSlackBindingRequestSchema
+>;
+export type PatchSlackBindingRequest = z.infer<
+  typeof patchSlackBindingRequestSchema
 >;
 export type PutSlackBindingResponse = z.infer<
   typeof putSlackBindingResponseSchema
