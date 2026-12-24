@@ -273,7 +273,6 @@ export {
   SETTLED_TURN_STATUSES,
   UNSETTLED_TURN_STATUSES,
 } from "./status-sets.ts";
-export { readTaskFields } from "./task-fields.ts";
 export { stopKeyedAfter } from "./stop-control.ts";
 export {
   lastTurnOf,
@@ -285,6 +284,7 @@ export {
   markAwaitingTakeover,
   releaseAwaitingTakeover,
 } from "./takeover-marks.ts";
+export { readTaskFields } from "./task-fields.ts";
 export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
 export {
   HEAVY_TOKEN_USE,

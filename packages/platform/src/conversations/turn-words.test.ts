@@ -4,6 +4,7 @@ import { conversationInputIdSchema } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import { draftBlock } from "./conversation-tasks.ts";
 import {
+  CARD_DONE_WHEN,
   PROPOSED_TASK_LINE,
   readPlacesBlock,
   STARTER_WORDS_LABEL,
@@ -23,6 +24,7 @@ const reads: RepositoryReadLocation[] = [
 ];
 const proposal = (over: Partial<StartedProposal> = {}): StartedProposal => ({
   draft,
+  offered: "I can look into it",
   startedByReply: true,
   turnSequences: [],
   repositoryReads: [],
@@ -70,19 +72,22 @@ describe("the person's words of a turn's message", () => {
   test("a proposal's start: the reply alone, and none for its button", () => {
     const places = readPlacesBlock(reads);
     const short = `${PROPOSED_TASK_LINE}\n${draftBlock({ goal: draft.goal })}`;
-    for (const start of [head, short]) {
+    for (const [start, told] of [
+      [head, brief],
+      [short, { ...brief, doneWhen: null }],
+    ] as const) {
       expect(
         opened(
           `${start}${said("check the cache")}${places}`,
           proposal({ repositoryReads: reads }),
         ),
-      ).toEqual({ personMessage: "check the cache", brief });
+      ).toEqual({ personMessage: "check the cache", brief: told });
       expect(
         opened(
           `${start}${places}`,
           proposal({ startedByReply: false, repositoryReads: reads }),
         ),
-      ).toEqual({ personMessage: null, brief });
+      ).toEqual({ personMessage: null, brief: told });
     }
     // The places were left out for the message's size.
     expect(
@@ -93,14 +98,31 @@ describe("the person's words of a turn's message", () => {
     ).toEqual({ personMessage: "check the cache", brief });
   });
 
+  test("a start whose thread may not be told the goal says what its card did, and nothing of the draft", () => {
+    const card = { goal: "I can look into it", doneWhen: CARD_DONE_WHEN };
+    const of = proposal();
+    const start = `${PROPOSED_TASK_LINE}\n${draftBlock(card)}`;
+    expect(opened(`${start}${said("go")}`, of)).toEqual({
+      personMessage: "go",
+      brief: card,
+    });
+    // An introduction's card shows the goal: only when it is done is held.
+    const shown = proposal({ offered: draft.goal });
+    const introduced = { goal: draft.goal, doneWhen: CARD_DONE_WHEN };
+    expect(
+      opened(`${PROPOSED_TASK_LINE}\n${draftBlock(introduced)}`, shown),
+    ).toEqual({ personMessage: null, brief: introduced });
+  });
+
   test("a session opened by an earlier release: its goal alone, then the reply", () => {
     const label = "What the person who started this said:";
+    const told = { ...brief, doneWhen: null };
     expect(
       opened(`${draft.goal}\n\n${label}\ncheck the cache`, proposal()),
-    ).toEqual({ personMessage: "check the cache", brief });
+    ).toEqual({ personMessage: "check the cache", brief: told });
     expect(opened(draft.goal, proposal({ startedByReply: false }))).toEqual({
       personMessage: null,
-      brief,
+      brief: told,
     });
   });
 

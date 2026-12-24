@@ -97,12 +97,12 @@ const shape = (items: ReturnType<typeof chatItems>) =>
             : item.kind === "reminded"
               ? ["reminded", item.text]
               : [
-                "tool",
-                item.name,
-                item.input,
-                item.result,
-                item.withheld ?? false,
-              ],
+                  "tool",
+                  item.name,
+                  item.input,
+                  item.result,
+                  item.withheld ?? false,
+                ],
   );
 
 describe("a refused destination's address", () => {
@@ -1225,12 +1225,9 @@ describe("SessionChat's sides for an instruction, by who asked", async () => {
   });
 
   test("a turn that went on by itself says from what in place of the platform's words", () => {
-    const item = show(
-      { requester: asked("agent", {}) },
-      "ko",
-      undefined,
-      { continued: new Map([["2", "PR #498의 CI가 끝나 이어서 함"]]) },
-    );
+    const item = show({ requester: asked("agent", {}) }, "ko", undefined, {
+      continued: new Map([["2", "PR #498의 CI가 끝나 이어서 함"]]),
+    });
     expect(item.querySelector("summary")?.textContent).toStartWith(
       "PR #498의 CI가 끝나 이어서 함",
     );

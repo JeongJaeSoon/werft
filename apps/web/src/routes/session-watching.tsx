@@ -174,7 +174,7 @@ function useWatchCard(
       tabIndex={-1}
       aria-label={t("agent.followUps.title")}
       data-slot="session-watching"
-      className="mt-4 flex w-[min(--spacing(170),100%)] min-w-0 flex-col gap-3 outline-none"
+      className="flex w-[min(--spacing(170),100%)] min-w-0 flex-col gap-3 outline-none"
     >
       {cards.map(({ watch, title }) => {
         const { dot, label } = watchState(t, watch);
@@ -199,7 +199,9 @@ function useWatchCard(
                 {next}
               </Text>
             </div>
-            <p className="m-0 mt-2 [overflow-wrap:anywhere]">{title}</p>
+            <p className="m-0 mt-2 text-control [overflow-wrap:anywhere]">
+              {title}
+            </p>
             <Text as="div" variant="meta" className="mt-1">
               {t("agent.followUps.askedBy", {
                 name: askerText(t, names, watch),
@@ -218,7 +220,7 @@ function useWatchCard(
                   <Link
                     to="/my-sessions"
                     search={{ tab: "watching" }}
-                    className="inline-flex items-center gap-0.5 text-control text-muted-foreground no-underline hover:text-foreground"
+                    className="inline-flex items-center gap-0.5 text-control text-link no-underline hover:underline"
                   >
                     {t("agent.followUps.title")}
                     <ChevronRight

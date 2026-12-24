@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import type { TurnSummary } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import type { Watch } from "../components/watched-wait.tsx";
-import { json, me, memberPage, USER_ID } from "../test-support/fake-api.ts";
+import {
+  json,
+  me,
+  memberMe,
+  memberPage,
+  USER_ID,
+} from "../test-support/fake-api.ts";
 import {
   followUp,
   wait,
@@ -47,7 +53,8 @@ const routes = (
   over: Routes = {},
 ): Routes => ({
   "GET /v1/auth/me": () => json(200, me()),
-  "GET /v1/members": () => json(200, memberPage({ items: [] })),
+  "GET /v1/members": () =>
+    json(200, memberPage({ items: [], next_cursor: null })),
   "GET /v1/watches": list,
   [`GET ${PATH.replace("/sessions", "/v1/sessions")}`]: () =>
     json(200, workSessionDetail(SESSION)),
@@ -78,16 +85,6 @@ const routes = (
   ...over,
 });
 
-/** The signed-in person as a member who manages no agent. */
-const member = () => {
-  const admin = me();
-  return json(200, {
-    ...admin,
-    user: admin.user && { ...admin.user, role: "member" },
-    principal: { ...admin.principal, role: "member", permissions: [] },
-  });
-};
-
 const cards = () => screen.findByRole("region", { name: "지켜보는 일" });
 
 /** The log's lines of what is watched: the state, then the words under it. */
@@ -95,15 +92,16 @@ const logLines = async () => {
   await screen.findByRole("tab", { name: "활동" });
   return [
     ...document.querySelectorAll<HTMLElement>("[data-slot=session-record-row]"),
-  ].map((row) => row.textContent ?? "");
+  ].map((row) => {
+    // The first of a day carries the day's heading.
+    const day = row.querySelector("h3")?.textContent ?? "";
+    return (row.textContent ?? "").slice(day.length);
+  });
 };
 
 describe("what a session watches", () => {
   test("the chat ends with each open line: when it goes on, who asked and the ways out", async () => {
-    renderAt(
-      PATH,
-      routes(watchServer([followUp({}, SESSION.id), wait()])),
-    );
+    renderAt(PATH, routes(watchServer([followUp({}, SESSION.id), wait()])));
     const [first, second] = within(await cards()).getAllByRole("article");
     expect(first?.textContent).toContain("지켜보는 중");
     expect(first?.textContent).toContain("다음 리마인드 12월 17일 09:00");
@@ -130,7 +128,7 @@ describe("what a session watches", () => {
     const { api } = renderAt(
       PATH,
       routes((request) => watchServer(open, ended)(request), {
-        "GET /v1/auth/me": member,
+        "GET /v1/auth/me": () => json(200, memberMe()),
         [cancel]: () => {
           const off = {
             ...mine.follow_up,
@@ -142,7 +140,7 @@ describe("what a session watches", () => {
           open = [theirs];
           ended = [{ ...mine, follow_up: off }];
           return json(200, {
-            follow_up: off,
+            follow_up: { ...off, withheld: false },
             receipt_id: crypto.randomUUID(),
           });
         },
@@ -152,11 +150,13 @@ describe("what a session watches", () => {
     // The other person's line is another's to turn off, and in their list.
     const other = within(box).getByRole("article", { name: "배포를 본다" });
     expect(within(other).queryByRole("button")).toBeNull();
-    expect(within(other).queryByRole("link", { name: "지켜보는 일" })).toBeNull();
+    expect(
+      within(other).queryByRole("link", { name: "지켜보는 일" }),
+    ).toBeNull();
 
     const user = await setupUser();
     await user.click(within(box).getByRole("button", { name: /끄기/ }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "이 일을 더 지켜보지 않을까요?",
     });
     const posted = () => api.calls.filter((call) => call.method === "POST");
@@ -205,9 +205,12 @@ describe("what a session watches", () => {
         ),
       ),
     );
+    // The open and the ended are two lists, read apart.
     await waitFor(async () => {
       const lines = await logLines();
-      expect(lines.some((line) => line.startsWith("지켜보는 중"))).toBe(true);
+      expect(
+        lines.filter((line) => line.startsWith("지켜보는 중")),
+      ).toHaveLength(2);
     });
     const lines = await logLines();
     const of = (tag: string) => lines.filter((line) => line.startsWith(tag));

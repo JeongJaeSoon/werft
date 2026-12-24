@@ -401,7 +401,13 @@ describe("the activity tab's record", () => {
       return who.className.includes("line-clamp-1");
     };
     expect(clamped({ requests: [request({})] })).toBe(true);
-    expect(clamped({ watching: watching({ rows: [watch("1")] }) })).toBe(false);
+    // A routine the reader may not read says nothing to open.
+    const unnamed = turn("1", "2026-12-19T01:00:00.000Z", {
+      requester: { kind: "routine", id: "x" } as TurnSummary["requester"],
+      created_by: null,
+      routine: null,
+    });
+    expect(clamped({ turns: [unnamed] })).toBe(false);
   });
 
   test("an opened line repeats who and when only if they did not fit", () => {

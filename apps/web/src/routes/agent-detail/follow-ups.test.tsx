@@ -18,7 +18,6 @@ import {
   watchPage as page,
   SET_AT,
   WATCHED_SESSION_ID,
-  type WaitEvent,
   wait,
 } from "../../test-support/fake-watches.ts";
 import { appHarness } from "../../test-support/render-app.tsx";

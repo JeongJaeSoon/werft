@@ -32,7 +32,14 @@ export function BriefText({ brief }: { readonly brief: Brief }) {
       className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
       items={[
         { label: t("session.brief.goal"), value: words(brief.goal) },
-        { label: t("session.brief.doneWhen"), value: words(brief.done_when) },
+        ...(brief.done_when === null
+          ? []
+          : [
+              {
+                label: t("session.brief.doneWhen"),
+                value: words(brief.done_when),
+              },
+            ]),
       ]}
     />
   );

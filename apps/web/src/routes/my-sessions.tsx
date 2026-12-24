@@ -16,6 +16,7 @@ import {
 } from "@werft-ai/react/components";
 import {
   Button,
+  cn,
   DetailLayout,
   DetailPanel,
   DetailPanelRoot,
@@ -183,7 +184,13 @@ export function MySessionsScreen() {
     <Page title={t("shell.mySessions")} description={t("mySessions.intro")}>
       <DetailPanelRoot open={open} onOpenChange={setOpen}>
         <DetailLayout>
-          <div className="flex min-w-0 flex-col gap-4 md:gap-6">
+          <div
+            className={cn(
+              "flex min-w-0 flex-col gap-4 md:gap-6",
+              // No row to pick, so no panel beside it.
+              tab === "watching" && "col-span-full",
+            )}
+          >
             <Tabs
               value={tab}
               activationMode="manual"

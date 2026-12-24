@@ -268,7 +268,7 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "mySessions.tab.ended": "終了",
   "mySessions.watching": "見守り中",
   "mySessions.watching.hint":
-    "エージェントが作業中に設定したものです。PRに動きがあれば続けます。時間をおいてスレッドをもう一度見ると決めたものは、現時点では時刻になったかを記録するだけです。",
+    "エージェントが作業の途中で見守ると決めたものです。PRに動きがあれば続けます。時間をおいてスレッドをもう一度見ると決めたものは、現時点では時刻になったかを記録するだけです。",
   "mySessions.stopped": "人の確認が必要",
   "mySessions.count": "{count}件",
   "mySessions.when": "日時",

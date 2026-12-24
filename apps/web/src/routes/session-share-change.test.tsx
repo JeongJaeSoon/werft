@@ -495,7 +495,7 @@ describe("세션 공유 바꾸기: 나만 보는 세션", () => {
     );
     await user.click(within(dialog).getByRole("radio", { name: "나만 보기" }));
     expect(hint()).toBe(
-      "나만 봅니다. 내 연결이 있으면 내 계정으로 읽습니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
+      "나만 봅니다.나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
     );
     expect(within(dialog).queryByText(/다음 새 세션도/)).toBeNull();
     await user.click(within(dialog).getByRole("radio", { name: "팀이 보기" }));

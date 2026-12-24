@@ -41,7 +41,7 @@ import {
   withdrawLookAroundForTarget,
 } from "./look-around-proposals.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
-import { proposalReads } from "./turn-words.ts";
+import { offeredByTurn, proposalReads } from "./turn-words.ts";
 
 /**
  * The proposal of the turn `turnId` names, as a subquery of one row or none:
@@ -504,10 +504,7 @@ export function createPostgresTaskProposalStore(
       >(
         await db.execute(sql`
           SELECT p.*, t.sources,
-            -- An introduction's card shows each task's goal; another's shows
-            -- the turn's answer alone.
-            CASE t.decision WHEN 'introduce' THEN p.draft ->> 'goal'
-              ELSE coalesce(t.answer_text, '') END AS offered,
+            ${offeredByTurn} AS offered,
             (SELECT q.started_session_id FROM task_proposals q
               WHERE q.turn_id = p.turn_id AND q.id <> p.id
                 AND q.started_session_id IS NOT NULL

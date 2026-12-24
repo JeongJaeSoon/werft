@@ -2,6 +2,7 @@ import type { TaskInterpretation, TaskRequest } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import { draftBlock } from "./conversation-tasks.ts";
 import {
+  CARD_DONE_WHEN,
   PROPOSED_TASK_LINE,
   readPlacesBlock,
   STARTER_WORDS_LABEL,
@@ -10,6 +11,8 @@ import {
 /** A proposal that started a session, as far as it wrote one of its turns. */
 export type StartedProposal = {
   draft: { goal: string; doneWhen: string };
+  /** What its card shows: the goal where its thread may not be told more. */
+  offered: string;
   /** Whether a person's reply started it, whose words its message carries. */
   startedByReply: boolean;
   /** The session's turns kept as coming from the message it was made from. */
@@ -21,7 +24,11 @@ export type StartedProposal = {
 export type TurnWords = {
   /** What the person wrote; null when they wrote nothing, as with [Start]. */
   personMessage: string | null;
-  brief: { goal: string; doneWhen: string };
+  /**
+   * What the message itself says and no more: a draft can hold what those who
+   * see the session may not be told.
+   */
+  brief: { goal: string; doneWhen: string | null };
 };
 
 // The label a release before the draft was a block put before the words.
@@ -53,22 +60,31 @@ function proposalWords(
   first: boolean,
 ): TurnWords | null {
   const { goal, doneWhen } = proposal.draft;
-  const heads = [
-    [
-      `${PROPOSED_TASK_LINE}\n${draftBlock({ goal, doneWhen })}`,
+  for (const brief of [
+    { goal, doneWhen },
+    { goal, doneWhen: null },
+    { goal: proposal.offered, doneWhen: CARD_DONE_WHEN },
+    { goal: proposal.offered, doneWhen: null },
+  ]) {
+    const block = draftBlock({
+      goal: brief.goal,
+      ...(brief.doneWhen !== null && { doneWhen: brief.doneWhen }),
+    });
+    const words = wordsAfter(
+      message,
+      `${PROPOSED_TASK_LINE}\n${block}`,
       STARTER_WORDS_LABEL,
-    ],
-    [`${PROPOSED_TASK_LINE}\n${draftBlock({ goal })}`, STARTER_WORDS_LABEL],
-    // Only a session's first turn was ever written so.
-    ...(first ? [[goal, EARLIER_STARTER_WORDS_LABEL] as const] : []),
-  ] as const;
-  for (const [head, label] of heads) {
-    const words = wordsAfter(message, head, label, proposal);
-    if (words !== undefined) {
-      return { personMessage: words, brief: { goal, doneWhen } };
-    }
+      proposal,
+    );
+    if (words !== undefined) return { personMessage: words, brief };
   }
-  return null;
+  // Only a session's first turn was ever written so.
+  const words = first
+    ? wordsAfter(message, goal, EARLIER_STARTER_WORDS_LABEL, proposal)
+    : undefined;
+  return words === undefined
+    ? null
+    : { personMessage: words, brief: { goal, doneWhen: null } };
 }
 
 /** Whether the turn's message may be one a proposal wrote. */

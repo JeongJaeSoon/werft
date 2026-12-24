@@ -10,6 +10,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { readTaskFields } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { offered } from "./look-around-proposals.ts";
 
 /**
  * The places the turn `p.turn_id` names read, as JSON, in the one order a
@@ -25,6 +26,15 @@ export const proposalReads = sql`(
   FROM conversation_turn_repository_reads r
   WHERE r.turn_id = p.turn_id)`;
 
+/**
+ * What the card of the proposal `p` shows, of the turn `t` it came from: an
+ * introduction's card shows each task's goal, another's the turn's answer
+ * alone.
+ */
+export const offeredByTurn = sql`
+  CASE t.decision WHEN 'introduce' THEN p.draft ->> 'goal'
+    ELSE coalesce(t.answer_text, '') END`;
+
 /** The proposals started into the session, the one that opened it first. */
 async function startedProposals(
   db: Database,
@@ -32,12 +42,15 @@ async function startedProposals(
 ): Promise<StartedProposal[]> {
   const rows = rowsOf<{
     draft: ConversationTaskDraft;
+    offered: string | null;
     by_reply: boolean;
     turn_sequences: number[];
     repository_reads: RepositoryReadLocation[];
   }>(
     await db.execute(sql`
       SELECT p.draft, p.start_reply_ts IS NOT NULL AS by_reply,
+        (SELECT ${offeredByTurn} FROM conversation_turns t
+          WHERE t.id = p.turn_id) AS offered,
         (SELECT coalesce(json_agg(st.sequence), '[]'::json) FROM turns st
           WHERE st.session_id = p.started_session_id
             AND st.slack_message ->> 'ts' = p.source_ts) AS turn_sequences,
@@ -50,6 +63,7 @@ async function startedProposals(
   );
   return rows.map((row) => ({
     draft: row.draft,
+    offered: row.offered ?? offered(row.draft),
     startedByReply: row.by_reply,
     turnSequences: row.turn_sequences,
     repositoryReads: row.repository_reads,

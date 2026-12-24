@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  CARD_DONE_WHEN,
   draftBlock,
   PROPOSAL_READS_LABEL,
   PROPOSED_TASK_LINE,
@@ -162,6 +163,47 @@ describe("what a person wrote of a session's turns", () => {
         "1",
       ),
     ).toMatchObject({ person_message: "check the cache", brief });
+  });
+
+  test("a proposal whose thread was told only what its card shows, of a turn and of a look-around", async () => {
+    const card = (goal: string) =>
+      `${PROPOSED_TASK_LINE}\n${draftBlock({ goal, doneWhen: CARD_DONE_WHEN })}`;
+    const told = (goal: string) => ({
+      message: card(goal),
+      person_message: null,
+      brief: { goal, done_when: CARD_DONE_WHEN },
+    });
+    const turnId = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind,
+         requester_id, decision, decision_reason, answer_text, ended_at)
+       VALUES ($1, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+         gen_random_uuid(), 'm2', 'decided', 'slack_user', 'U0ASKER',
+         'propose_task', 'asked', 'I can look into it.', now())`,
+      [turnId],
+    );
+    const asked = await newSession(card("I can look into it."));
+    await newTurn(asked.id, 1, card("I can look into it."));
+    await newProposal(asked, draft, 0, turnId);
+    expect(await turnsOf(asked)).toEqual([told("I can look into it.")]);
+
+    const found = await newSession(card("tidy the logs"));
+    await newTurn(found.id, 1, card("tidy the logs"));
+    await client.query(
+      `INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
+         routine_run_id, target_key, seq, draft, state, expires_at,
+         started_by_user_id, started_at, started_session_id)
+       VALUES (gen_random_uuid(), $1, gen_random_uuid(), 'look_around',
+         gen_random_uuid(), 'logs', 0, $2::jsonb, 'started',
+         now() + interval '1 day', gen_random_uuid(), now(), $3)`,
+      [
+        found.workspaceId,
+        JSON.stringify({ ...draft, offer: "tidy the logs" }),
+        found.id,
+      ],
+    );
+    expect(await turnsOf(found)).toEqual([told("tidy the logs")]);
   });
 
   test("a turn whose source was deleted says neither the words nor the goal", async () => {

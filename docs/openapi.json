@@ -12382,14 +12382,17 @@
             ]
           },
           "brief": {
-            "description": "What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done. Present exactly when `person_message` is.",
+            "description": "What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is.",
             "type": "object",
             "properties": {
               "goal": {
                 "type": "string"
               },
               "done_when": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -12951,14 +12954,17 @@
             ]
           },
           "brief": {
-            "description": "What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done. Present exactly when `person_message` is.",
+            "description": "What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is.",
             "type": "object",
             "properties": {
               "goal": {
                 "type": "string"
               },
               "done_when": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -16198,14 +16204,17 @@
                       ]
                     },
                     "brief": {
-                      "description": "What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done. Present exactly when `person_message` is.",
+                      "description": "What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is.",
                       "type": "object",
                       "properties": {
                         "goal": {
                           "type": "string"
                         },
                         "done_when": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [

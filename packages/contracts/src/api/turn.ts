@@ -134,10 +134,13 @@ export const turnSummarySchema = z.object({
     description:
       "What a person wrote of `message`, when the platform wrote the rest: the request a conversation handed over, or the reply that started a task proposal. Null when no person wrote any of it, as for a proposal started by its button. Absent when `message` is the person's as it stands, when the parts cannot be told apart for certain, for a deleted source, and from a server before the field.",
   }),
-  brief: z.object({ goal: z.string(), done_when: z.string() }).optional().meta({
-    description:
-      "What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done. Present exactly when `person_message` is.",
-  }),
+  brief: z
+    .object({ goal: z.string(), done_when: z.string().nullable() })
+    .optional()
+    .meta({
+      description:
+        "What the agent made of the request, which `message` gives it beside the person's own words: the goal, and when it is done, null where `message` does not say. Present exactly when `person_message` is.",
+    }),
   channel: surfaceKindSchema.nullable().default(null).meta({
     description:
       "Where the instruction came from: `slack` (a mention, DM or thread reply), `web` (the console) or `api` (an API key). Null for a turn from before it was recorded, or one the platform queued itself, such as an approval answered after its worker was gone, or the follow-up to a turn whose push request came before the session had a checkpoint.",

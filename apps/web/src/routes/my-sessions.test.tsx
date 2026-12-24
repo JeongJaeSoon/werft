@@ -213,9 +213,7 @@ describe("my sessions (/my-sessions)", () => {
     await user.click(await section.findByRole("button", { name: /자세히/ }));
     expect(section.getByText("아직 들어온 것이 없습니다.")).toBeTruthy();
     await user.click(section.getByRole("button", { name: /끝난 것\s*1/ }));
-    expect(
-      await section.findByText(/12월 14일 · 기한이 지남/),
-    ).toBeTruthy();
+    expect(await section.findByText(/12월 14일 · 기한이 지남/)).toBeTruthy();
   });
 
   test("turning one off asks first", async () => {
@@ -228,7 +226,7 @@ describe("my sessions (/my-sessions)", () => {
     });
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: /끄기/ }));
-    const dialog = await screen.findByRole("alertdialog", {
+    const dialog = await screen.findByRole("dialog", {
       name: "이 일을 더 지켜보지 않을까요?",
     });
     const posted = () => api.calls.filter((call) => call.method === "POST");
@@ -277,9 +275,8 @@ describe("my sessions (/my-sessions)", () => {
   test("a session of an agent out of the viewer's sight says so in place of a name", async () => {
     renderAt(
       "/my-sessions",
-      server([
-        session("가린 일", "idle", { agent: null, agent_hidden: true }),
-      ]).routes,
+      server([session("가린 일", "idle", { agent: null, agent_hidden: true })])
+        .routes,
     );
     const row = within(await table()).getAllByRole("row")[1] as HTMLElement;
     expect(row.querySelector("[data-slot=hidden-agent]") === null).toBe(false);
@@ -426,6 +423,9 @@ describe("the address", () => {
       page: 3,
     });
     expect(mySessionsSearch({ tab: "all", page: 1 })).toEqual({});
-    expect(mySessionsSearch({ tab: "watching", page: "x" })).toEqual({});
+    expect(mySessionsSearch({ tab: "watching", page: "x" })).toEqual({
+      tab: "watching",
+    });
+    expect(mySessionsSearch({ tab: "nope" })).toEqual({});
   });
 });

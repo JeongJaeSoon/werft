@@ -147,11 +147,18 @@ function WatchItems({
             key: "when",
             node: (
               <span>
-                {watch.type === "wait"
-                  ? waitWhen(t, locale, watch.wait)
-                  : watch.follow_up.state === "pending"
-                    ? `${t("agent.followUps.nextReminder")} ${formatTableDateTime(watch.follow_up.due_at, locale)}`
-                    : followUpSince(t, locale, watch.follow_up).join(" · ")}
+                {watch.type === "wait" ? (
+                  waitWhen(t, locale, watch.wait)
+                ) : watch.follow_up.state === "pending" ? (
+                  <>
+                    {t("agent.followUps.nextReminder")}{" "}
+                    <b className="font-medium whitespace-nowrap text-foreground">
+                      {formatTableDateTime(watch.follow_up.due_at, locale)}
+                    </b>
+                  </>
+                ) : (
+                  followUpSince(t, locale, watch.follow_up).join(" · ")
+                )}
               </span>
             ),
           },
@@ -190,7 +197,9 @@ function WatchItems({
           >
             <p
               className={
-                turnOff ? "m-0 font-medium wrap-anywhere" : "m-0 wrap-anywhere"
+                turnOff
+                  ? "m-0 font-medium text-control wrap-anywhere"
+                  : "m-0 text-control wrap-anywhere"
               }
             >
               {watchTitle(t, watch)}
@@ -271,7 +280,7 @@ function WatchActions({
             to="/sessions/$id"
             params={{ id: sessionId }}
             aria-label={`${t("agent.followUps.openSession")}: ${title}`}
-            className="inline-flex items-center gap-0.5 text-control text-muted-foreground no-underline hover:text-foreground"
+            className="inline-flex items-center gap-0.5 text-control text-link no-underline hover:underline"
           >
             {t("agent.followUps.openSession")}
             <ChevronRight
