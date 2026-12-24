@@ -209,6 +209,7 @@ function harness(
     } as never,
     catalog: CATALOG,
     gate,
+    branches: undefined as never,
     redact: (line) => line,
     attribution: {
       attribution: async () => null,

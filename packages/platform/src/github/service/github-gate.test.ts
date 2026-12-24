@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import {
   type AgentGitHub,
   type AgentGitHubFeatures,
@@ -256,6 +256,8 @@ function harness(
     dispatches?: GitHubDispatchRecord[];
     /** The branches an agent has pushed to. */
     pushedBranches?: string[] | "unreadable";
+    /** Called as a branch is held for a run. */
+    onHold?: () => void;
     catalog?: SessionCatalog;
     registered?: Partial<
       Record<GitHubAppRole, readonly RegisteredGitHubConnection[]>
@@ -350,6 +352,7 @@ function harness(
     holdForRun: async (repository, branch) => {
       if (options.pushedBranches === "unreadable") throw new Error("down");
       held.push([repository, branch]);
+      options.onHold?.();
       return !options.pushedBranches?.includes(branch);
     },
     recordReceipt: async (receipt) => {
@@ -1013,6 +1016,21 @@ describe("refusals", () => {
         expect(other.held).toEqual([[1, "release/1"]]);
         const unread = harness({ ...allowed, pushedBranches: "unreadable" });
         await expect(unread.grant(work)).rejects.toThrow("down");
+      });
+
+      test(`a ${work.purpose} must have been sent well within the minute its branch is held, counted from before the hold`, async () => {
+        const start = 1_800_000_000_000;
+        setSystemTime(start);
+        try {
+          const { grant } = harness({
+            ...allowed,
+            // The answer takes the hold's whole minute to arrive.
+            onHold: () => setSystemTime(start + 60_000),
+          });
+          expect((await grant(work))?.sendBefore).toBe(start + 30_000);
+        } finally {
+          setSystemTime();
+        }
       });
 
       test(`GitHub not naming the repository stops a ${work.purpose}, with a receipt`, async () => {

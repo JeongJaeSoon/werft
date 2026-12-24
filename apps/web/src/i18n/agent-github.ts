@@ -180,7 +180,7 @@ export const agentGitHubKo = {
   "agentGitHub.refusal.workflow_not_allowed": "허용 목록 밖",
   "agentGitHub.refusal.agent_ref_refused": "agent/ 브랜치 실행 거절",
   "agentGitHub.refusal.pushed_ref_refused":
-    "에이전트가 push한 브랜치에서는 워크플로를 실행하지 않습니다. 실행이 필요하면 GitHub에서 직접 실행하세요.",
+    "에이전트가 push하거나 병합한 브랜치에서는 워크플로를 실행하지 않습니다. 실행이 필요하면 GitHub에서 직접 실행하세요.",
   "agentGitHub.refusal.run_ref_unprovable": "플랫폼이 실행하지 않은 run",
   "agentGitHub.refusal.actions_off":
     "이 에이전트는 workflow 직접 실행이 꺼져 있습니다. 관리자가 에이전트 GitHub 설정에서 켤 수 있습니다.",
@@ -388,7 +388,7 @@ export const agentGitHubEn: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.workflow_not_allowed": "Not on the allow list",
   "agentGitHub.refusal.agent_ref_refused": "agent/ branch refused",
   "agentGitHub.refusal.pushed_ref_refused":
-    "Agents run no workflow on a branch an agent has pushed to. If you need the run, start it on GitHub.",
+    "Agents run no workflow on a branch an agent has pushed to or merged into. If you need the run, start it on GitHub.",
   "agentGitHub.refusal.run_ref_unprovable": "A run the platform did not start",
   "agentGitHub.refusal.actions_off":
     "Direct workflow runs are off for this agent. An admin can turn them on in the agent's GitHub settings.",
@@ -595,7 +595,7 @@ export const agentGitHubJa: Record<keyof typeof agentGitHubKo, string> = {
   "agentGitHub.refusal.workflow_not_allowed": "許可リスト外",
   "agentGitHub.refusal.agent_ref_refused": "agent/ ブランチの実行拒否",
   "agentGitHub.refusal.pushed_ref_refused":
-    "エージェントが push したブランチではワークフローを実行しません。必要な場合は GitHub で直接実行してください。",
+    "エージェントが push またはマージしたブランチではワークフローを実行しません。必要な場合は GitHub で直接実行してください。",
   "agentGitHub.refusal.run_ref_unprovable":
     "プラットフォームが始めていない run",
   "agentGitHub.refusal.actions_off":

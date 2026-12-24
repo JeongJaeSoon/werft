@@ -1940,6 +1940,7 @@ describe("the built-in github MCP server in a session a routine opened", () => {
             store: createPostgresPullRequests(db),
             catalog,
             gate: { grant: async () => null } as never,
+            branches: undefined as never,
             redact: (line) => line,
             attribution: {
               attribution: async () => null,

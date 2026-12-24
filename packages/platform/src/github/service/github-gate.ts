@@ -58,6 +58,12 @@ import {
   type GitHubConnectionResolver,
 } from "./github-connection-resolver.ts";
 
+/**
+ * How long a run may wait to be sent: its branch is held for a minute, and
+ * the request itself may take 15 seconds of that.
+ */
+const RUN_SENT_WITHIN_MS = 30_000;
+
 const ANOTHER_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
   "clone",
   "push",
@@ -658,6 +664,7 @@ export function createGitHubGate(deps: {
         );
       }
       const api = connection.api(repo, gitCredential);
+      let sendBefore: number | undefined;
       // Last, with nothing but the request that starts the run after it: a
       // push after an approval, and one side by side with this, count too.
       if (branchToRun !== null) {
@@ -673,6 +680,8 @@ export function createGitHubGate(deps: {
             ),
           );
         });
+        // Counted from before the hold is asked for, so it never outlasts it.
+        sendBefore = Date.now() + RUN_SENT_WITHIN_MS;
         if (!(await store.holdForRun(id, branchToRun))) {
           return await refuse("pushed_ref_refused");
         }
@@ -685,6 +694,7 @@ export function createGitHubGate(deps: {
         api,
         unit: () => connection.quotaKey(repo),
         allowedBy,
+        ...(sendBefore === undefined ? {} : { sendBefore }),
         ...(work.purpose !== "push" || features.workflows
           ? {}
           : {

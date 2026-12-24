@@ -79,6 +79,8 @@ export class GitHubCallError extends OutsideError {
     readonly rateLimit: GitHubRateLimit | null = null,
     /** GitHub's rate limit refused it: when it lets the next request through. */
     readonly retryAt: Date | null = null,
+    /** Its turn came after the time it had to be sent by: GitHub got nothing. */
+    readonly unsent = false,
   ) {
     super(
       "github",
@@ -102,6 +104,11 @@ export interface GitHubGrant {
   unit(): Promise<string>;
   /** dispatch and rerun: the allow-list entry that matched. */
   readonly allowedBy: AgentGitHub["actions_allow"][number] | null;
+  /**
+   * dispatch and rerun: when the run must have been sent by, in epoch
+   * milliseconds. Later its branch may take a push again.
+   */
+  readonly sendBefore?: number;
   /**
    * Which side has `workflows` off, when it is off: the agent's GitHub
    * settings, the workspace ceiling, or both. Only a push names it, so the
@@ -138,7 +145,7 @@ export const AGENT_DELETED_REFUSAL =
 export const githubRefusalMessage = (reason: GitHubRefusal): string => {
   if (reason === "agent_deleted") return AGENT_DELETED_REFUSAL;
   return reason === "pushed_ref_refused"
-    ? "An agent has pushed to this branch, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub"
+    ? "An agent has pushed to this branch or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub"
     : `GitHub work refused: ${reason}`;
 };
 

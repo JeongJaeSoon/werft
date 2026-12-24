@@ -251,9 +251,19 @@ export function createGitHubWorkService(deps: {
         ...result,
         status: error.status,
         github_request_id: error.requestId,
+        ...(error.unsent ? { unsent: true } : {}),
       },
       error: null,
     });
+    if (error.unsent) {
+      const message =
+        "Nothing was started: other writes to GitHub were ahead of this one for too long. Ask for the run again";
+      throw new SessionServiceError("BACKEND_UNAVAILABLE", message, undefined, {
+        receipt_id: receiptId,
+        // A tool's answer has the details alone.
+        hint: message,
+      });
+    }
     throw unavailable(receiptId);
   }
 
@@ -280,6 +290,7 @@ export function createGitHubWorkService(deps: {
           workflow: body.workflow,
           ref: body.ref,
           inputs,
+          sendBefore: grant.sendBefore ?? 0,
         });
       } catch (error) {
         if (error instanceof GitHubCallError) {
@@ -451,7 +462,7 @@ export function createGitHubWorkService(deps: {
         workflow: grant.allowedBy?.workflow ?? null,
       };
       try {
-        await grant.api.rerunWorkflow(runId, failedOnly);
+        await grant.api.rerunWorkflow(runId, failedOnly, grant.sendBefore ?? 0);
       } catch (error) {
         if (error instanceof GitHubCallError) {
           return await failed(grant, actor, "rerun_workflow", result, error);

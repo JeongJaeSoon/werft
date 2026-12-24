@@ -169,7 +169,7 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 | PR 열기·고치기·댓글·리뷰·머지 | App | 서버(내장 `github` 도구) | receipt | 기능 스위치, 도구 권한, 사람의 승인 |
 | REST 읽기(`gh api`, `gh pr view`) | App, 읽기 전용 token | egress proxy | 요청마다 한 줄 | `GET`·`HEAD` 밖의 메서드 |
 | GraphQL(`POST /graphql`) | App, 읽기 전용 token | egress proxy | 요청마다 한 줄 | 쓰기 권한이 없는 token만 붙는다 |
-| Actions 실행·재실행 | App | 서버(내장 `github` 도구) | receipt | **workflow 직접 실행** 스위치, 허용한 workflow, [에이전트가 push한 브랜치](#git-push) |
+| Actions 실행·재실행 | App | 서버(내장 `github` 도구) | receipt | **workflow 직접 실행** 스위치, 허용한 workflow, [에이전트가 push하거나 병합한 브랜치](#git-push) |
 
 다른 종류의 세션은 이렇다.
 
@@ -189,7 +189,7 @@ REST와 GraphQL에 붙는 token은 세션이 쓸 수 있는 저장소의 내용�
 - 강제로 덮어쓰지 않는다. 원격 브랜치의 commit이 사라지는 push는 `--force`, `--force-with-lease`, `+` refspec 중 무엇을 써도 어느 브랜치든 거절한다. 원격 브랜치를 받아 그 위에서 다시 push한다.
 - **push 규칙**이 `allow`일 때만 나간다.
 - workflow 파일을 바꾼 push는 **workflow 파일 수정과 CI 결과 보기**가 켜져 있을 때만 그 권한이 있는 token으로 나간다.
-- 에이전트가 한 번이라도 push한 브랜치로는 어느 에이전트도 workflow를 실행하거나 재실행하지 않는다(`pushed_ref_refused`). 실행이 필요하면 사람이 GitHub에서 직접 실행한다. 에이전트가 workflow를 실행한 브랜치에는 `1`분 동안 push하지 못하니 잠시 뒤 다시 push한다.
+- 에이전트가 한 번이라도 push했거나 PR을 병합한 브랜치로는 어느 에이전트도 workflow를 실행하거나 재실행하지 않는다(`pushed_ref_refused`). 기본 브랜치에 병합한 것은 세지 않는다. 실행이 필요하면 사람이 GitHub에서 직접 실행한다. 에이전트가 workflow를 실행한 브랜치에는 `1`분 동안 push하거나 병합하지 못하니 잠시 뒤 다시 한다. GitHub에 쓰는 일이 밀려 제때 보내지 못한 실행은 시작하지 않으니 다시 실행한다.
 - 한 번에 보내는 새 내용은 `32` MiB까지다. 더 크면 내장 도구 `request_push`를 쓴다. 브랜치는 한 번에 `50`개까지 보내고, 더 많으면 나누어 push한다. Git LFS 파일은 올리지 못한다.
 - 브랜치마다 `push` receipt가 남는다. 세션, 턴, 브랜치, 앞뒤 commit과 `identity: github_app`이 실린다.
 

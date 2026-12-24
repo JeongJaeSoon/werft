@@ -36715,6 +36715,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "merges_open": {
+          "name": "merges_open",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "run_starts_before": {
           "name": "run_starts_before",
           "type": "timestamp with time zone",
