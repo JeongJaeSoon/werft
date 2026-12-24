@@ -152,6 +152,7 @@ Who can allow a tool or answer a question depends on where the request came up. 
 
 | Where the request came up | Requester | Agent admin or responsible team member | Workspace admin | Other members |
 | --- | --- | --- | --- | --- |
+| "Only me" session | Yes | — | — | — |
 | Web console | Yes | Yes | Yes | — |
 | API | Yes | Yes | Yes | — |
 | Slack public channel | Yes | Yes | Yes | — |
@@ -159,7 +160,7 @@ Who can allow a tool or answer a question depends on where the request came up. 
 | DM | Yes | — | — | — |
 | Routine | — | Yes | — | — |
 
-Only people who are in the private channel now answer its requests. An API key cannot answer.
+Only the person who started an "Only me" session sees and answers its requests, wherever they came up. Changing a session to "Only me" applies to requests that are already open. A session no person started, such as one from an agent key or a routine, cannot be created as or changed to "Only me". One that is already "Only me" stays so, and no one answers its requests. Only people who are in the private channel now answer its requests. An API key cannot answer.
 
 ## All actions [#all-actions]
 
