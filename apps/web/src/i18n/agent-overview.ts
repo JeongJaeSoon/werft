@@ -30,7 +30,7 @@ export const agentOverviewKo = {
   "agent.newSession.share.private": "나만 보기",
   "agent.newSession.share.workspace": "담당 팀이 보기",
   "agent.newSession.share.privateHint":
-    "나만 봅니다. 내 연결이 있으면 내 계정으로 읽습니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
+    "나만 봅니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
   "agent.newSession.share.teamHint":
     "이 에이전트의 담당 팀과 관리자가 봅니다. 말을 보탠 사람이 모두 담당 팀이나 관리자이면 MCP 서버를 에이전트 계정으로 부릅니다.",
   "agent.newSession.share.workspaceHint":
@@ -109,7 +109,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.share.private": "Only me",
   "agent.newSession.share.workspace": "Responsible team",
   "agent.newSession.share.privateHint":
-    "Only you can see it. Your own connections are used when you have them. To carry on with your team later, open a new team session.",
+    "Only you can see it. To carry on with your team later, open a new team session.",
   "agent.newSession.share.teamHint":
     "This agent's responsible team and admins can see it. MCP servers are called with the agent's account while everyone who had a say is on that team or an admin.",
   "agent.newSession.share.workspaceHint":
@@ -179,7 +179,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.share.private": "自分だけ",
   "agent.newSession.share.workspace": "担当チーム",
   "agent.newSession.share.privateHint":
-    "自分だけが見られます。自分の接続があれば自分のアカウントを使います。後でチームと続けるには、新しいチームのセッションを開きます。",
+    "自分だけが見られます。後でチームと続けるには、新しいチームのセッションを開きます。",
   "agent.newSession.share.teamHint":
     "このエージェントの担当チームと管理者が見られます。発言した人が全員担当チームの人か管理者なら、MCP サーバーをエージェントのアカウントで呼び出します。",
   "agent.newSession.share.workspaceHint":
