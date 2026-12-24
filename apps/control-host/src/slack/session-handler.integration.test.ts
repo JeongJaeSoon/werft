@@ -19644,3 +19644,179 @@ describe.each(ENGINES)("`!mute` and `!unmute` on %s", (engine) => {
     ]);
   });
 });
+
+// A session shown to fewer people than its channel leaves its thread, which is
+// free for a new one, as a closed session's is.
+describe.each(ENGINES)("a thread its session has left on %s", (engine) => {
+  useDatabase(engine);
+  const ROOT = "100.000100";
+  const OTHER_PERSON = "U0SECOND";
+  const say = (text: string, extra: Record<string, unknown> = {}) => ({
+    text: `<@${BOT_USER}> ${text}`,
+    thread_ts: ROOT,
+    ...extra,
+  });
+
+  async function secondPerson(fixture: Fixture) {
+    const userId = randomUUID();
+    await db.insert(users).values({
+      id: userId,
+      email: `${userId}@example.invalid`,
+      displayName: "second",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId: fixture.workspaceId, userId, role: "admin" });
+    await db.insert(linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId: fixture.workspaceId,
+      userId,
+      provider: "slack",
+      externalTenant: TEAM,
+      externalUserId: OTHER_PERSON,
+      verifiedVia: "slack_oidc",
+      verifiedAt: new Date(),
+    });
+    return userId;
+  }
+
+  /** ROOT's work, asked by PERSON, its first turn still running. */
+  async function work(rollout: "off" | "on" = "off") {
+    const fixture = await agentInSlack();
+    const second = await secondPerson(fixture);
+    const view = handler();
+    const post = async (...events: Record<string, unknown>[]) => {
+      for (const event of events) await deliver(fixture, event);
+      expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    };
+    await post(mention(ROOT, { text: `<@${BOT_USER}> plan the offsite` }));
+    const [session] = await sessionsOf(fixture);
+    if (session === undefined) throw new Error("no session was opened");
+    await db
+      .update(turns)
+      .set({ status: "running", attemptId: "attempt-1", startedAt: new Date() })
+      .where(eq(turns.sessionId, session.id));
+    await db
+      .update(agents)
+      .set({ conversationRollout: rollout })
+      .where(eq(agents.id, fixture.agentId));
+    const [team] = await db.select().from(schema.memberTeams);
+    const share = async (scope: "private" | "people" | "team" | "workspace") =>
+      expect(
+        await schema.createPostgresSessionShareStore(db).set({
+          principal: fixture.owner,
+          ownerId: fixture.workspaceId,
+          workspaceId: fixture.workspaceId,
+          sessionId: session.id,
+          scope,
+          userIds: scope === "people" ? [second] : [],
+          teamIds: scope === "team" && team !== undefined ? [team.id] : [],
+          updatedBy: fixture.ownerId,
+          receiptId: randomUUID(),
+        }),
+      ).toMatchObject({ outcome: "changed" });
+    return { fixture, view, post, session, share };
+  }
+
+  test.each(["private", "people", "team"] as const)(
+    "shown to %s: a mention there opens a new session with nothing of the first, and replies go to it",
+    async (scope) => {
+      const { fixture, post, session, share } = await work();
+      await share(scope);
+      await post(mention("100.000200", say("and the budget?")));
+      await post(message("100.000300", { text: "in euros", thread_ts: ROOT }));
+      expect(await turnsOf(session.id)).toHaveLength(1);
+      const opened = (await sessionsOf(fixture)).filter(
+        ({ id }) => id !== session.id,
+      );
+      expect(opened).toHaveLength(1);
+      const asked = await turnsOf(opened[0]?.id);
+      expect(asked).toMatchObject([{ sequence: 1 }, { message: "in euros" }]);
+      expect(asked[0]?.message).toContain("and the budget?");
+      expect(asked[0]?.message).not.toContain("plan the offsite");
+    },
+  );
+
+  test("shown to the workspace again, a mention there still opens a new session", async () => {
+    const { fixture, post, session, share } = await work();
+    await share("people");
+    await share("workspace");
+    await post(mention("100.000200", say("and the budget?")));
+    expect(await turnsOf(session.id)).toHaveLength(1);
+    expect(await sessionsOf(fixture)).toHaveLength(2);
+  });
+
+  test("a mention goes to the session of a thread whose share did not change", async () => {
+    const { fixture, post, session } = await work();
+    await post(mention("100.000200", say("and the budget?")));
+    expect(await turnsOf(session.id)).toHaveLength(2);
+    expect(await sessionsOf(fixture)).toHaveLength(1);
+  });
+
+  test.each([
+    ["still there", false],
+    ["gone", true],
+  ] as const)(
+    "with conversations on, a plain reply waits on a session %s: %p",
+    async (_, left) => {
+      const { post, session, share } = await work("on");
+      if (left) await share("private");
+      await post(message("100.000200", { text: "one more", thread_ts: ROOT }));
+      expect(
+        await db
+          .select({ session: schema.conversationJudgments.workSessionId })
+          .from(schema.conversationJudgments),
+      ).toEqual([{ session: left ? null : session.id }]);
+      expect(await turnsOf(session.id)).toHaveLength(1);
+    },
+  );
+
+  test("a thread command answers only the people its session is shown to", async () => {
+    const { fixture, view, post, session } = await work();
+    // Shared as a host of an earlier release writes it: the link still open.
+    await db
+      .insert(sessionShares)
+      .values({
+        sessionId: session.id,
+        ownerId: fixture.workspaceId,
+        workspaceId: fixture.workspaceId,
+        scope: "private",
+      })
+      .onConflictDoUpdate({
+        target: sessionShares.sessionId,
+        set: { scope: "private" },
+      });
+    const by = (user: string, ts: string, text: string) =>
+      mention(ts, say(text, { user }));
+    await post(by(OTHER_PERSON, "100.000200", "!mute"));
+    await post(by(OTHER_PERSON, "100.000300", "!unmute"));
+    await post(by(OTHER_PERSON, "100.000400", "!status"));
+    const [link] = await db
+      .select()
+      .from(sessionLinks)
+      .where(eq(sessionLinks.sessionId, session.id));
+    expect(link).toMatchObject({ muted: false, revision: 1 });
+    expect(view.threadNotices).toEqual([]);
+    expect(
+      view.notices.map(({ slackUserId, notice, more }) => [
+        slackUserId,
+        notice,
+        more,
+      ]),
+    ).toEqual([
+      [OTHER_PERSON, { message: "muteNotPermitted" }, undefined],
+      [OTHER_PERSON, { message: "muteNotPermitted" }, undefined],
+      [OTHER_PERSON, { message: "statusNoRead" }, undefined],
+    ]);
+    expect(await sessionsOf(fixture)).toHaveLength(1);
+    await post(by(PERSON, "100.000500", "!mute"));
+    expect(
+      (
+        await db
+          .select()
+          .from(sessionLinks)
+          .where(eq(sessionLinks.sessionId, session.id))
+      )[0]?.muted,
+    ).toBe(true);
+  });
+});
