@@ -134,6 +134,13 @@ describe("a person's own MCP connections", () => {
       connection: { state: "active", auth_kind: "bearer" },
       bearer_last4: own.slice(-4),
     });
+    expect(Object.keys(saved).sort()).toEqual([
+      "accepted_auth_kinds",
+      "bearer_last4",
+      "connection",
+      "name",
+      "server_id",
+    ]);
     expect((await context.service.listPersonal(member)).items).toEqual([saved]);
     expect(
       (await context.service.listPersonal(admin)).items.map((item) => [

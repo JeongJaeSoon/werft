@@ -1,22 +1,16 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { generateApiKey } from "../api/keys.ts";
-import { parseCloseSessionArgs } from "./admin.ts";
 import { parseBudgetUnknownCommand } from "./budget-unknown.ts";
 import { parseGrantsCommand } from "./grants.ts";
 
 const PASTED = generateApiKey();
-const SESSION = crypto.randomUUID();
 const WRITTEN = `leaked ${PASTED}`;
 
 const PARSERS: readonly [string, (reason: string) => unknown][] = [
   [
-    "admin close-session",
+    "grants restore",
     (reason) =>
-      parseCloseSessionArgs(["close-session", SESSION, "--reason", reason]),
-  ],
-  [
-    "grants revoke",
-    (reason) => parseGrantsCommand(["revoke", SESSION, "--reason", reason]),
+      parseGrantsCommand(["restore", crypto.randomUUID(), "--reason", reason]),
   ],
   [
     "budget-unknown resolve",
@@ -25,8 +19,6 @@ const PARSERS: readonly [string, (reason: string) => unknown][] = [
         "resolve",
         "--call",
         "call-1",
-        "--by",
-        "admin@example.invalid",
         "--reason",
         reason,
       ]),

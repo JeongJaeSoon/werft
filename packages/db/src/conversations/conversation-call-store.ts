@@ -257,7 +257,7 @@ const dmOffIn = (conversationId: string) =>
  * its conversation, and the topic, held so the buffer does not drop it
  * before the turn holds it.
  */
-async function turnScopeIn(
+export async function turnScopeIn(
   tx: Database,
   input: Pick<
     ConversationTurnPermitInput,
@@ -340,7 +340,7 @@ export async function allowTurnRequestBytes(
 /** The permit of a turn written in `tx`. */
 export async function insertTurnPermitIn(
   tx: Database,
-  input: Omit<ConversationTurnPermitInput, "requester" | "root">,
+  input: ConversationTurnPermitInput,
   root: BudgetRoot,
 ): Promise<ConversationTurnPermitIssue> {
   const [permit] = await tx
@@ -403,31 +403,6 @@ export function createPostgresConversationCalls(
     ...createPostgresCallLedger(db, { unknownEnded: tellPlaceFreed }),
     providerRefused: (call) => providerRefused(db, call),
     issueAtomic: (input) => issueIn(db, input),
-
-    issueTurnPermitAtomic(input) {
-      return db.transaction(
-        async (tx): Promise<ConversationTurnPermitIssue> => {
-          const { stopped } = await shareAgentRow(tx, input.agentId);
-          const refused = await turnScopeIn(tx, input);
-          if (refused !== null) return refused;
-          // The agent as a whole stopped: no turn, as in a stopped channel.
-          if (stopped) return { outcome: "channel_stopped" };
-          await tx.insert(conversationTurns).values({
-            id: input.turnId,
-            workspaceId: input.workspaceId,
-            agentId: input.agentId,
-            conversationId: input.conversationId,
-            topicId: input.topicId,
-            origin: "m2",
-            state: "running",
-            requesterKind: input.requester.kind,
-            requesterId: input.requester.id,
-            releaseId: input.releaseId,
-          });
-          return insertTurnPermitIn(tx, input, input.root);
-        },
-      );
-    },
 
     issueMentionTurnAtomic(input) {
       const { message } = input;
