@@ -32,9 +32,9 @@ The primary owner is always an active admin. They differ from other admins as fo
 | Action | Primary owner | Other admins |
 | --- | --- | --- |
 | audit retention | Yes | — |
-| Audit sessions outside sharing | Yes | — |
-| Find what an audit can read | Yes | — |
-| Hide Slack text in audit reads | Yes | — |
+| Audit view of sessions outside sharing | Yes | — |
+| Find what Audit view can open | Yes | — |
+| Hide Slack text in Audit view | Yes | — |
 | sign-in methods | Yes | — |
 | session cleanup | Yes | — |
 | primary owner transfer | Yes | — |
@@ -128,7 +128,7 @@ A member who can use an agent is listed under its **Who can use it** but is neit
 | Private channel | Conditional | Conditional | Conditional | Conditional | Conditional |
 | Public channel | Yes | — | Yes | Yes | — |
 
-For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. A DM's session is visible only to that person. A public channel's session is visible only to people who can use the agent. A private channel's session is visible only to people who are in that channel now and can use the agent. The person who started it stops seeing it when they leave the channel. Slack guests follow the [guest setting](/integrations/slack#enable-guest-use). For how a workspace admin handles a session outside its share, see [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
+For a session that came from Slack, where it came from is checked first, and its share applies only to those who pass. A DM's session is visible only to that person. A public channel's session is visible only to people who can use the agent. A private channel's session is visible only to people who are in that channel now and can use the agent. The person who started it stops seeing it when they leave the channel. A [Slack guest](/integrations/slack#guest-use) cannot see a session that came from Slack. For how a workspace admin handles a session outside its share, see [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션).
 
 ## What you can do on a session you see [#session-acts]
 
@@ -174,8 +174,8 @@ Action names match the console's **Matrix**. The workspace admin and agent admin
 | Stop workspace activity | Yes | — | — | — | |
 | List and export audit records | Yes | — | — | Yes | |
 | audit retention | Primary owner only | — | — | — | |
-| Find what an audit can read | Primary owner only | — | — | — | |
-| Hide Slack text in audit reads | Primary owner only | — | — | — | |
+| Find what Audit view can open | Primary owner only | — | — | — | |
+| Hide Slack text in Audit view | Primary owner only | — | — | — | |
 | session cleanup | Primary owner only | — | — | — | |
 | sign-in methods | Primary owner only | — | — | — | |
 | primary owner transfer | Primary owner only | — | — | — | |
@@ -231,7 +231,7 @@ Action names match the console's **Matrix**. The workspace admin and agent admin
 | Recover sessions | Conditional | — | — | — | Recovers [sessions you can see](#session-acts). One outside its share needs a reason. |
 | Change session sharing | Conditional | Conditional | Conditional | — | The [person who started it](#session-acts) changes it. |
 | Rename sessions | Conditional | Conditional | Conditional | — | It must be a [session you can see](#session-acts), and a member renames only the ones they started. |
-| Audit sessions outside sharing | Primary owner only | — | — | — | Needs a reason, a category and a reference. |
+| Audit view of sessions outside sharing | Primary owner only | — | — | — | Needs a reason, a category and a reference. |
 | List sessions for administration | Yes | — | — | — | Titles and messages are not shown. |
 | Restore a cleaned-up session | Yes | — | — | — | |
 | Revoke session execution | Yes | — | — | — | |

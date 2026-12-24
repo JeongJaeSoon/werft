@@ -1,0 +1,178 @@
+import { randomUUID } from "node:crypto";
+import {
+  ALLOWED_BY_PUBLIC_WEB_READ,
+  brandedAgentIdSchema,
+  brandedWorkspaceIdSchema,
+} from "@werft-ai/contracts";
+import type { ApiConnectionRequestStore, SecretKey } from "@werft-ai/platform";
+import { egressHostsOpening } from "@werft-ai/system";
+import { and, eq, inArray } from "drizzle-orm";
+import { attemptReadsOnly, causeOfTurn } from "../../github/index.ts";
+import type { Database } from "../../queries.ts";
+import {
+  egressBundleEntries,
+  egressBundlePlaces,
+  egressRequests,
+  sessions,
+  turns,
+} from "../../schema.ts";
+import {
+  attemptRequestersOf,
+  createPostgresEgressForwardRead,
+  placedFor,
+  type SessionPlaceParticipation,
+} from "../../sessions/index.ts";
+import { agentApiConnectionFields } from "./agent-fields.ts";
+import { readApiConnectionKey } from "./api-connections.ts";
+
+const PATH_MAX_BYTES = 2048;
+
+/** The whole characters of `path` that fit the column. */
+function pathKept(path: string): { path: string; pathTruncated: boolean } {
+  const bytes = Buffer.from(path);
+  if (bytes.length <= PATH_MAX_BYTES) return { path, pathTruncated: false };
+  let end = PATH_MAX_BYTES;
+  while (((bytes[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  return { path: bytes.toString("utf8", 0, end), pathTruncated: true };
+}
+
+export function createPostgresApiConnectionRequestStore(
+  db: Database,
+  deps: {
+    secretKey: () => SecretKey;
+    participation: Pick<SessionPlaceParticipation, "place">;
+  },
+): ApiConnectionRequestStore {
+  const read = createPostgresEgressForwardRead(db);
+  return {
+    async caller(tokenHash) {
+      const identity = await read.identity({ tokenHash });
+      if (identity === null) return null;
+      const { workspaceId, agentId, sessionId, attemptId } = identity;
+      if (workspaceId === null || agentId === null) return null;
+      const [session] = await db
+        .select({ parentConversationId: sessions.parentConversationId })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId));
+      const [turn] = await db
+        .select({
+          id: turns.id,
+          sequence: turns.sequence,
+          requesterKind: turns.requesterKind,
+          requesterId: turns.requesterId,
+        })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.sessionId, sessionId),
+            eq(turns.attemptId, attemptId),
+            eq(turns.status, "running"),
+          ),
+        )
+        .limit(1);
+      const { requesterSlackKind, attemptRequesters } =
+        await attemptRequestersOf(db, { sessionId, attemptId });
+      return {
+        workspaceId,
+        agentId,
+        sessionId,
+        attemptId,
+        turnId: turn?.id ?? null,
+        requesterKind: turn?.requesterKind ?? null,
+        requesterId: turn?.requesterId ?? null,
+        requesterSlackKind,
+        attemptRequesters,
+        place: await deps.participation.place(db, {
+          sessionId,
+          agentId,
+          parentConversationId: session?.parentConversationId ?? null,
+        }),
+        readOnly: await attemptReadsOnly(db, {
+          sessionId,
+          attemptId,
+          agentId,
+          running:
+            turn === undefined
+              ? undefined
+              : await causeOfTurn(db, {
+                  sessionId,
+                  turn: { sequence: turn.sequence },
+                }),
+        }),
+      };
+    },
+
+    fields: (of) => agentApiConnectionFields(db, { ...of, address: of }),
+
+    async allowedApart(of) {
+      const found = await read.find({
+        ...of,
+        entryRules: true,
+        apiConnections: false,
+      });
+      // Public web read names no destination, so it sends no key.
+      return (
+        found.outcome === "listed" &&
+        found.allowedBy !== ALLOWED_BY_PUBLIC_WEB_READ
+      );
+    },
+
+    async blocked({ workspaceId, agentId, host, port }) {
+      const found = await db
+        .select({ id: egressBundleEntries.id })
+        .from(egressBundleEntries)
+        .innerJoin(
+          egressBundlePlaces,
+          eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
+        )
+        .where(
+          and(
+            eq(egressBundleEntries.workspaceId, workspaceId),
+            eq(egressBundleEntries.kind, "block"),
+            inArray(egressBundleEntries.host, egressHostsOpening(host)),
+            eq(egressBundleEntries.port, port),
+            placedFor(agentId),
+          ),
+        )
+        .limit(1);
+      return found.length > 0;
+    },
+
+    async key({ workspaceId, agentId, connectionId, level }) {
+      return readApiConnectionKey(
+        db,
+        deps.secretKey(),
+        brandedWorkspaceIdSchema.parse(workspaceId),
+        connectionId,
+        level === "workspace"
+          ? { kind: "workspace" }
+          : { kind: "agent", agentId: brandedAgentIdSchema.parse(agentId) },
+      );
+    },
+
+    async record(row) {
+      await db.insert(egressRequests).values({
+        id: randomUUID(),
+        workspaceId: row.workspaceId,
+        agentId: row.agentId,
+        sessionId: row.sessionId,
+        attemptId: row.attemptId,
+        turnId: row.turnId,
+        requesterKind: row.requesterKind,
+        requesterId: row.requesterId,
+        connectionId: row.connectionId,
+        keySubject:
+          row.key === null
+            ? null
+            : row.key.level === "workspace"
+              ? "workspace"
+              : `agent:${row.agentId.toLowerCase()}`,
+        keyVersion: row.key?.version ?? null,
+        method: row.method,
+        host: row.host,
+        port: row.port,
+        ...pathKept(row.path),
+      });
+    },
+  };
+}

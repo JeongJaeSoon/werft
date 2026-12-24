@@ -31,7 +31,7 @@ import {
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import { withoutBotMention } from "./slack-mention.ts";
+import { placeOf, withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import {
   sessionUrl,
@@ -441,7 +441,8 @@ export async function unmuteOnRequest(
  * then no turn, no input of the thread's work and never judged. False where
  * the table does not (the binding's mode off, a lifecycle stop, no binding),
  * for no command, and for someone from another organization, whose post goes
- * on as their mention, which the decision to submit refuses.
+ * on as their mention, which the decision to submit refuses. So does a
+ * guest's, whose command runs once that decision has let them in (`letIn`).
  */
 export async function runThreadCommand(
   deps: ThreadCommandDeps,
@@ -463,11 +464,11 @@ export async function runThreadCommand(
     /** The inbox row's ids, for the log. */
     ids: Record<string, unknown>;
   },
+  letIn = false,
 ): Promise<boolean> {
   if (command === null) return false;
-  if (slackUserKindOf(asked.user, asked.claim.teamId) === "external") {
-    return false;
-  }
+  const kind = slackUserKindOf(asked.user, asked.claim.teamId);
+  if (kind === "external" || (kind === "guest") !== letIn) return false;
   const post = {
     ...asked,
     slackAppId: asked.claim.slackAppId,
@@ -534,7 +535,7 @@ export async function runThreadCommand(
       installationId: post.installationId,
       slackAppId: post.slackAppId,
       teamId: post.teamId,
-      channelId: post.channelId,
+      ...placeOf(post.channelId, post.dm, post.threadTs, post.ts),
       threadTs: post.threadTs,
       slackUserId: post.event.user,
       reason: `command_${name}`,

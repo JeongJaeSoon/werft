@@ -18,14 +18,19 @@
     "./testing/fixture-agent": "./src/testing/fixture-agent.ts",
     "./testing/fixture-team": "./src/testing/fixture-team.ts",
     "./testing/launches": "./src/testing/launches.ts",
+    "./testing/linked-slack": "./src/testing/linked-slack.ts",
     "./testing/member-manage-allow": "./src/testing/member-manage-allow.ts",
+    "./testing/people": "./src/testing/people.ts",
+    "./testing/sessions": "./src/testing/sessions.ts",
     "./testing/setup-link": "./src/testing/setup-link.ts",
     "./testing/login-provider": "./src/testing/login-provider.ts",
     "./testing/retired-catalog": "./src/testing/retired-catalog.ts",
+    "./testing/session-thread": "./src/testing/session-thread.ts",
     "./testing/spec-pins": "./src/testing/spec-pins.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
+    "a2:generate": "bun run scripts/generate-a2-statements.ts",
     "db:generate": "bun run scripts/generate-migration.ts",
     "db:migrate": "bun run src/migrate.ts",
     "db:restack": "bun run scripts/restack-migration.ts"

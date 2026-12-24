@@ -85,7 +85,16 @@ export type PermissionDecision =
       /** The request a person answered, for a call let through on it later. */
       approval?: { localId: string; inputHash: string };
     }
-  | { behavior: "deny"; message: string; interrupt?: boolean };
+  | {
+      behavior: "deny";
+      message: string;
+      interrupt?: boolean;
+      /**
+       * Of a call auto mode refused (`classifier`): a person denied it, or
+       * nobody answered in time, rather than the platform refusing it.
+       */
+      byPeople?: true;
+    };
 
 export type RuntimeHooks = {
   onPermission(request: PermissionRequest): Promise<PermissionDecision>;

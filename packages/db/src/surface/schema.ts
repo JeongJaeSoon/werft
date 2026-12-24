@@ -512,7 +512,8 @@ export const slackInboundEvents = pgTable(
 // A Slack message someone deleted: where it was and when, never its text. A
 // mark of a message nothing Werft keeps points at (knownSlackSource) is
 // removed SLACK_SOURCE_MARK_UNKNOWN_RETENTION_MS after `marked_at`, long
-// enough for the message itself to arrive after its delete.
+// enough for the message itself to arrive after its delete. An admin's mark
+// (`admin_deleted`) is never removed: Slack still gives its message.
 export const deletedSources = pgTable(
   "deleted_sources",
   {
@@ -1242,8 +1243,8 @@ export const slackOutbox = pgTable(
     /**
      * The conversation turn a `conversation_reply` row answers, or a
      * `task_proposal` row's proposal was made in; set on those alone. No
-     * foreign key: deleting conversation records takes the turn and leaves
-     * what was already sent.
+     * foreign key: deleting conversation records takes the row by its turn
+     * being gone.
      */
     conversationTurnId: uuid(
       "conversation_turn_id",

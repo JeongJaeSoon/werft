@@ -337,6 +337,14 @@ async function stopSession(
     attempt: input.attempt,
   });
   if (session === null) return { paused: false, cut: 0 };
+  // A suspect volume is restored from the checkpoint, never reused, whatever
+  // state the stop finds the session in.
+  if (session.workspaceStamp !== null) {
+    await tx
+      .update(sessions)
+      .set({ workspaceStamp: null })
+      .where(eq(sessions.id, session.id));
+  }
   const from = session.admissionState;
   // Paused already: it stays so, under the stop, until the channel is on,
   // and what waited for its resume never runs.

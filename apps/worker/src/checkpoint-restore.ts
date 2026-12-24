@@ -1,4 +1,4 @@
-import { lstat, opendir, rename, rm } from "node:fs/promises";
+import { chmod, lstat, opendir, readdir, rename, rm } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import type { BootstrapClaimResponse } from "@werft-ai/contracts";
 import {
@@ -202,7 +202,7 @@ export async function stagedRefs(
  * so a run that wants the file fails instead of resuming without it.
  */
 export async function stagedInstructions(
-  staged: StagedCheckpoint,
+  staged: Pick<StagedCheckpoint, "repository" | "instructions">,
   files: readonly string[],
   signal: AbortSignal,
 ): Promise<CommittedInstructions> {
@@ -446,8 +446,28 @@ export async function clearWorkspace(
     if (batch.length === 0) break;
     for (const name of batch) {
       signal.throwIfAborted();
-      await rm(join(root, name), { force: true, recursive: true });
+      await remove(join(root, name));
     }
+  }
+}
+
+async function remove(path: string): Promise<void> {
+  const options = { force: true, recursive: true };
+  // An engine may leave a directory nothing can be unlinked from; what the
+  // failure is called differs by runtime, so any one gets a second try.
+  await rm(path, options).catch(async () => {
+    await openDirectories(path);
+    await rm(path, options);
+  });
+}
+
+/** Gives the owner back every directory under `path`; a link is not entered. */
+async function openDirectories(path: string): Promise<void> {
+  const found = await lstat(path);
+  if (!found.isDirectory()) return;
+  await chmod(path, found.mode | 0o700);
+  for (const entry of await readdir(path, { withFileTypes: true })) {
+    if (entry.isDirectory()) await openDirectories(join(path, entry.name));
   }
 }
 

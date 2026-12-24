@@ -48,6 +48,7 @@ import {
   workerOf,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
+import { withGuestUseOpen } from "../testing/linked-slack.ts";
 import { idOf, person } from "../testing/people.ts";
 import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
@@ -363,7 +364,7 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
       const gateway = gatewayAt(place);
       const worker = await memberSession(gateway, "read_write");
       await narrow(worker);
-      await handOut(gateway, worker);
+      await withGuestUseOpen(() => handOut(gateway, worker));
       expect({ what, judged: await judged(worker.sessionId) }).toEqual({
         what,
         judged: ["read_only"],

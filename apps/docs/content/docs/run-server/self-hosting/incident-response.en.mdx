@@ -35,7 +35,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
   -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-For an open session in the console's session list, press **Admin stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an admin stops it through `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`), a path for the admin's console sign-in only. API keys and scripts are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. Push requests are also refused with `409` while the stop holds. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns. The audit-read screen is not ready yet; until then, as an exception, call the API from an admin sign-in session ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
+For an open session in the console's session list, press **Admin stop** at the end of its row and enter a reason. For a session outside the share scope, which the list does not show, an admin stops it through `POST /v1/admin/sessions/{id}/terminate` (`{"expected_revision": …, "justification": "…"}`), a path for the admin's console sign-in only. API keys and scripts are refused. Either way, the requester cannot resume that session. If several sessions of one agent look suspicious, [emergency-stop the agent](/agents/create#emergency-stop) to stop all of its sessions at once and refuse new ones. Push requests are also refused with `409` while the stop holds. Read the revision from the session detail that `POST /v1/sessions/{id}/audit-read` returns. The Audit view screen in the console does not show the revision, so call the API from the primary owner's sign-in session ([Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)).
 
 ### 2. Revoke the execution rights [#2-실행-권한-회수]
 
@@ -111,6 +111,14 @@ The scheduler removes the worker container or Pod after a terminate, so only the
 ### 5. Close the session and move to a new one [#5-세션을-닫고-새-세션으로]
 
 Do not carry on a session involved in an incident. A resume empties the work folder and brings it back from the last checkpoint (its git bundle and untracked files), so files the session planted in the work folder come back too. The recovery decision `start_fresh` restores no checkpoint, but while the session's workspace volume still exists the new worker mounts that same volume. For a sound checkout of the same repository it only checks out the fetched branch, so changed and untracked files stay. Use neither path; close the session instead. A closed session is never opened again.
+
+**A session that rested comes back to the folder it left.** Where the workspace volume left behind still matches the last checkpoint, the new worker uses it as it is instead of emptying it, and the files git ignores (`node_modules`, build caches) stay (the session rule "Reuse the disk left from before", key `workspace_reuse`). What to do about a suspicious volume depends on how far the suspicion goes.
+
+- **One session**: there is no button that discards only that session's volume. Close the session.
+- **The whole agent**: use the [agent emergency stop](/agents/create#emergency-stop). A stopped session that starts again empties its volume and restores from the checkpoint. To turn reuse off for the whole installation, turn `workspace_reuse` off; volumes already marked are not used either.
+- **The saved version too**: a restore puts back the files the checkpoint carries. Close the session and start a new one.
+
+A session a person paused or ended is not used as it is: it is restored from the checkpoint, and so is one after a recovery decision.
 
 ```sh
 # KEY: an API key with the sessions:read, sessions:control and sessions:recover scopes

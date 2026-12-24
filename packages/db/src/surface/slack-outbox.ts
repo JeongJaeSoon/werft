@@ -179,8 +179,7 @@ import {
 } from "./slack-channel-notices.ts";
 import {
   closeHeldOfFailedMirror,
-  inputMirrorThread,
-  mirrorFailed,
+  heldRowPlace,
   mirrorPosted,
 } from "./slack-input-holds.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
@@ -868,6 +867,18 @@ export function createPostgresSlackOutboxStore(
         ) {
           return "link_closed";
         }
+        // A turn deleted with its conversation's records has no more to say.
+        // Locked: a delete under way is waited for, a later one sees the row.
+        if (
+          input.conversationTurnId != null &&
+          rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM conversation_turns
+              WHERE id = ${input.conversationTurnId}::uuid FOR KEY SHARE`),
+          ).length === 0
+        ) {
+          return "duplicate";
+        }
         // A row of no session (an input's mirror) keeps its sources as given.
         const sources =
           input.sources == null
@@ -875,21 +886,10 @@ export function createPostgresSlackOutboxStore(
             : input.sessionId === null
               ? input.sources
               : await outboxSources(tx, input.sessionId, input.sources);
-        // A row bound for a web input's thread waits for its post, unless
-        // the thread is known, or its mirror failed for good. The share
-        // lock orders this against a settle, which locks the input before
-        // it frees or closes the rows held for it.
-        let place = {};
-        if (input.heldForInputId != null) {
-          await tx.execute(sql`
-            SELECT 1 FROM conversation_inputs
-            WHERE id = ${input.heldForInputId}::uuid FOR SHARE`);
-          const thread = await inputMirrorThread(tx, input.heldForInputId);
-          if (thread !== null) place = { ...thread, heldForInputId: null };
-          else if (await mirrorFailed(tx, input.heldForInputId)) {
-            place = { status: "failed", errorCode: "input_unplaced" };
-          }
-        }
+        const place =
+          input.heldForInputId == null
+            ? {}
+            : await heldRowPlace(tx, input.heldForInputId);
         const [row] = await tx
           .insert(t)
           .values({ ...rowOf(input), ...place, sources, id: randomUUID() })

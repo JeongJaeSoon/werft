@@ -36,6 +36,7 @@ import {
   type AuditLogSearch,
   auditLogSearch,
 } from "./routes/audit-log.tsx";
+import { AuditViewScreen } from "./routes/audit-view.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import { ConversationRuntimesScreen } from "./routes/conversation-runtimes.tsx";
 import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
@@ -521,6 +522,12 @@ const auditLog = createRoute({
   component: AuditLogScreen,
 });
 
+const auditView = createRoute({
+  getParentRoute: () => authed,
+  path: "/audit-log/view",
+  component: AuditViewScreen,
+});
+
 const workspacePermissions = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/permissions",
@@ -720,6 +727,7 @@ const routeTree = root.addChildren([
     conversationRuntimes,
     runtimePackages,
     auditLog,
+    auditView,
     ownerlessAgents,
     workspacePermissions,
     sessionCleanups,

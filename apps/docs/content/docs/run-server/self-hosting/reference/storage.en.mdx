@@ -80,6 +80,7 @@ Each session mounts a Docker `local` volume `werft-ws-<installationId>-<sessionI
 | Fresh fetch (reuse without checkpoint) | Existing `W, I, T, U` + bare mirror `M` + `Δ` | Session usage + `M + Δ` |
 
 - **Reclamation rules and TTLs**: scheduler lists volumes first, then queries PostgreSQL for fail-safe GC. Volumes younger than the session rule "New workspace protection" (default `3600`s) or still mounted (`409`) are skipped. `stopped` sessions (`sessions.updated_at`, legacy `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`) and restorable `paused` sessions (`sessions.paused_at`, legacy `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`) expire after `86400`s (`24`h) by default. An open session whose worker left is the same once the session rule "Idle sessions' workspaces" (`workspace_detached_ttl_sec`, default `86400`s) has passed and its checkpoint covers its last turn. Sessions closed by task rules without recovery decision stay until `sessions.workspace_retained_until` (`14`d).
+- **Reuse of the workspace left behind**: a session that starts again before its volume is reclaimed uses it as it is, without emptying it, where it still matches the last checkpoint (`workspace_reuse`, on by default). Files git ignores (`node_modules`, build caches) stay. It is emptied and restored from the checkpoint as before when the worker did not leave cleanly or could not finish the check, the content differs, the worker image changed, a person paused or ended the session, after an emergency stop or a recovery decision, for a session with Docker, when an additional repository cannot be fetched again, and after a worker that started on the volume left behind without restoring a checkpoint. The volume's lifetime and size do not change.
 - **Serialization with resume**: before deletion, scheduler records a DB claim (`workspace_reclaim_id`); resume and parked answers arriving during a claim receive `503 BACKEND_UNAVAILABLE` (`retryable: true`). A mismatched byte-size label aborts replacement with `WorkspaceQuotaError` while keeping the running worker intact ([Migrate workspaces](/run-server/self-hosting/docker-host-maintenance#1-기존-workspace-이전)).
 
 ## Shared object-store protection [#공통-object-store-보호]
@@ -106,9 +107,9 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Conversation turns (`conversation_turns`) and permits (`conversation_turn_permits`) | PostgreSQL | Indefinite (permits follow turn lease) | [Admin delete](#대화-기록의-관리자-삭제) (keeps web input rows) | None |
 | Channel summaries (`channel_summaries`, etc.) | PostgreSQL | Current indefinite; old versions `7`d | Reconciler, source delete/edit, [Admin delete](#대화-기록의-관리자-삭제) | None |
 | Conversation turn queue (`conversation_turn_queue`) | PostgreSQL | Encrypted while queued (effect wait `<= 60`m, cleared `10`m post-end) | Sweep | None |
-| Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge | None |
+| Slack outbox (`slack_outbox`) | PostgreSQL | Indefinite | Unused session cleanup purge, [Admin delete](#대화-기록의-관리자-삭제) (posts of conversation turns) | None |
 | Web DM / turn-detail Slack body cache | API memory | `30`s (max `1,000` threads) | Expiry, LRU, or API restart | None |
-| Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced) | Reconciler | None |
+| Source delete/edit markers (`deleted_sources`, `edited_sources`) | PostgreSQL | `70`m (kept while referenced; an admin's `admin_deleted` mark is kept until Slack reports the delete) | Reconciler | None |
 | API keys, users, invites, links, encrypted secrets | PostgreSQL | Indefinite | Secrets deleted with connection/App | None |
 | Transcript and checkpoint objects | Bucket `sessions/<id>/` | Pointer + `3` parents + open push pins | [Checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc), purge job | `checkpointGc.*`, Session rules |
 | Archived session events | Bucket `session-archive/` | Indefinite | Purge job | Session rule "Unused session cleanup" |
@@ -139,14 +140,16 @@ If settings cannot be read, reconciler skips cleanup and the purge job exits `1`
 <a id="대화-기록의-관리자-삭제" />
 ## Admin delete of conversation records
 
-Operator CLI to delete one channel conversation's engagement records, channel summary (all versions), conversation turns, and judgment buffer at an organization admin's request (no API route; DMs return `dm_not_supported`). Preview counts with `--dry-run` first.
+Operator CLI to delete one channel conversation's engagement records, channel summary (all versions), conversation turns (routine turns included), the outbox rows (`slack_outbox`) of what those turns posted to Slack, and judgment buffer at an organization admin's request (no API route; DMs return `dm_not_supported`). A post not sent yet is not sent. Preview counts with `--dry-run` first.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com
 ```
 
-Find the conversation ID via `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';`. Sessions, input text, checkpoints, receipts, and web-input rows remain; sessions sourced from deleted records stop with `admin_deleted` (`SOURCE_DELETED`). `--by` must name an active workspace admin; completion writes audit receipt `delete_conversation_records` and prints JSON (exit `0` ok, `1` error, `2` usage, `3` not found, `4` refused). If the [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) cannot be written to the object store, nothing is deleted and it exits `4` (`deletion_record_not_written`). It also exits `4` (`deletion_record_unconfirmed`) when no answer came and the record may have been written. If it was written, the deletion is made the next time the API starts.
+Find the conversation ID via `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';`. Sessions, input text, checkpoints, receipts, and web-input rows remain; sessions sourced from deleted records stop with `admin_deleted` (`SOURCE_DELETED`). That mark is kept for as long as Slack still has the message, so the message is not used as a source or as context again. Once Slack reports the message deleted, the mark is cleaned up like any other delete mark. A mark holds no message text. `--by` must name an active workspace admin; completion writes audit receipt `delete_conversation_records` and prints JSON (exit `0` ok, `1` error, `2` usage, `3` not found, `4` refused). If the [record of the deletion](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용) cannot be written to the object store, nothing is deleted and it exits `4` (`deletion_record_not_written`). It also exits `4` (`deletion_record_unconfirmed`) when no answer came and the record may have been written. If it was written, the deletion is made the next time the API starts.
+
+Messages already in Slack stay, and so do the outbox rows of the replies a session posted in its thread. The turn of a routine run that has not started its work also stays, so run the same command again once it has. The same command can be run any number of times: it deletes what is there at the time within the scope above, or ends with `unchanged` when there is nothing.
 
 ## Resolving unknown-end budget reservations [#끝을-모르는-예산-예약-풀기]
 

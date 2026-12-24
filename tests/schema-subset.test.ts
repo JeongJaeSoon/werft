@@ -85,6 +85,37 @@ describe("subsetProblems on responses", () => {
     expect(found[1]).toBe('  $<1>.kind: the receiver refuses "y"');
   });
 
+  // `null` and the other tag refuse in fewer words than the branch meant.
+  test("the closest branch of a union is one the sender could be", () => {
+    const short = z.object({ a: z.string().max(1), b: z.string().max(1) });
+    const long = z.object({ a: z.string().max(2), b: z.string().max(2) });
+    expect(response(long.nullable(), short.nullable())).toEqual([
+      "$<0>: no branch of the receiver's union accepts the sender; the closest one refuses:",
+      "  $<0>.a: the receiver's maxLength is 1; the sender's is 2",
+      "  $<0>.b: the receiver's maxLength is 1; the sender's is 2",
+    ]);
+    const answer = (refused: z.ZodObject) =>
+      z.union([z.object({ kind: z.literal("ok") }).strict(), refused]);
+    const why = (...reasons: string[]) =>
+      z.object({ kind: z.literal("no"), why: z.enum(reasons) }).strict();
+    expect(
+      response(answer(why("a", "b", "c", "d")), answer(why("a"))).slice(1),
+    ).toEqual([
+      '  $<1>.why: the receiver refuses "b"',
+      '  $<1>.why: the receiver refuses "c"',
+      '  $<1>.why: the receiver refuses "d"',
+    ]);
+  });
+
+  test("of two branches the sender could be, the one refusing less is named", () => {
+    const sent = z.string().max(9);
+    const fewer = z.string().max(1);
+    const more = z.string().max(1).regex(/x/);
+    expect(response(sent, z.union([fewer, more])).slice(1)).toEqual([
+      "  $: the receiver's maxLength is 1; the sender's is 9",
+    ]);
+  });
+
   test("lengths and bounds", () => {
     const short = z.object({
       s: z.string().max(10),

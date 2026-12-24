@@ -1,4 +1,5 @@
 import {
+  agentBudgetUrl,
   BUDGET_ACCOUNT_NOTICE,
   type BudgetZeroReader,
   budgetReserveNotice,
@@ -229,12 +230,13 @@ function budgetRefusalText(
   refusal: NonNullable<SurfaceUnansweredTurn["budgetRefusal"]>,
   /** Who reads a refusal over no budget; null outside the workspace. */
   zeroReader: BudgetZeroReader | null,
-  /** Whether the thread may be told that too little is left. */
+  /** Whether the thread may be told why the budget refused. */
   tellable: boolean,
 ): string {
   if (refusal.zero) {
     return slackNoticeText(locale, budgetZeroNotice(zeroReader));
   }
+  if (!tellable) return SLACK_NOTICE_MESSAGES[locale].budgetUntold;
   return costUsdSchema.safeParse(refusal.reserveCost).success
     ? SLACK_NOTICE_MESSAGES[locale][budgetReserveNotice(tellable)]
     : inBudgetTimeZone(
@@ -342,6 +344,7 @@ export function createOutboxSlackNoticeSink(
           locale,
           ...link,
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
+          ...(notice.aloneInChannel ? { alone_in_channel: true } : {}),
         },
         dedupeKey: notice.unlessThreadLine
           ? slackThreadNoticeDedupeKey(notice.onceKey)
@@ -712,6 +715,18 @@ export async function enqueueSlackTurnAnswers(deps: {
               ...(link_url === undefined ? {} : { linkUrl: link_url }),
             })
           : null;
+    // A workspace admin reading a budget line no one else does is given the
+    // page that sets the budget, in place of the session's link.
+    const budgetUrl =
+      refusal != null &&
+      turn.budgetZeroReader?.role === "admin" &&
+      (alone !== null || turn.channelId.startsWith("D")) &&
+      (refusal.zero === true ||
+        (turn.budgetTellable === true &&
+          refusal.owner === "agent" &&
+          !costUsdSchema.safeParse(refusal.reserveCost).success))
+        ? agentBudgetUrl(deps.consoleOrigin, turn.agentId)
+        : undefined;
     const answer =
       turn.state === "completed" ? finalReplyText(turn.events) : "";
     const text =
@@ -762,6 +777,10 @@ export async function enqueueSlackTurnAnswers(deps: {
               } as const
             )[turn.workspaceToolsSkipped]
           ];
+    const githubRefused =
+      turn.githubRefused !== true || card !== null || retrying || alone !== null
+        ? null
+        : SLACK_NOTICE_MESSAGES[locale].githubRefused;
     const denied =
       !turn.egressDenied?.length || card !== null || retrying || alone !== null
         ? null
@@ -773,7 +792,8 @@ export async function enqueueSlackTurnAnswers(deps: {
               agentAccessUrl(deps.consoleOrigin, turn.agentId),
             );
     const direct = turn.channelId.startsWith("D");
-    const below = [direct ? skipped : null, denied].filter(
+    const unused = [skipped, githubRefused].filter((line) => line !== null);
+    const below = [...(direct ? unused : []), denied].filter(
       (line) => line !== null,
     );
     const place = {
@@ -797,8 +817,10 @@ export async function enqueueSlackTurnAnswers(deps: {
       surfaceUserId: alone,
       body: {
         text: [text, ...below].join("\n\n"),
+        ...(below.length === 0 ? {} : { tail: below.join("\n\n") }),
         locale,
         ...(link_url === undefined ? {} : { link_url }),
+        ...(budgetUrl === undefined ? {} : { link_url: budgetUrl }),
         ...(card === null ? {} : { blocks: card.blocks }),
         ...(retrying ? { progress_only: true as const } : {}),
         // Nothing is asked of whoever asked while the turn runs again.
@@ -818,12 +840,12 @@ export async function enqueueSlackTurnAnswers(deps: {
       sources: turn.sources,
       sourcesTurn: turn.turnId,
     });
-    if (skipped !== null && !direct && turn.requesterSlackUserId !== null) {
+    if (unused.length > 0 && !direct && turn.requesterSlackUserId !== null) {
       await deps.outbox.enqueue({
         ...place,
         kind: "notice",
         surfaceUserId: turn.requesterSlackUserId,
-        body: { text: skipped, locale },
+        body: { text: unused.join("\n\n"), locale },
         dedupeKey: `workspace_tools:${turn.sessionLinkId}:${turn.turnId}`,
       });
     }

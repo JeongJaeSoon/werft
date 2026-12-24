@@ -3690,6 +3690,20 @@
       "when": 1798050683450,
       "tag": "0701_user_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 702,
+      "version": "7",
+      "when": 1798055606821,
+      "tag": "0702_api_connection_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 703,
+      "version": "7",
+      "when": 1798064659043,
+      "tag": "0703_workspace_stamp",
+      "breakpoints": true
     }
   ]
 }

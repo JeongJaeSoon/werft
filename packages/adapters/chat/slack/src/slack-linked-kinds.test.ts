@@ -64,7 +64,7 @@ describe("what a person's linked Slack accounts are", () => {
     for (const [kind, expected] of [
       ["guest", "guest"],
       ["member", "member"],
-      ["external", "member"],
+      ["external", "external"],
     ] as const) {
       for (const installs of [account().installs, []]) {
         const w = world([account({ kind, installs, ask: false })], () =>

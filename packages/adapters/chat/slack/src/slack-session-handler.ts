@@ -69,7 +69,7 @@ import {
   slackTaskReplyWaitMs,
   slackTraceOf,
 } from "./slack-inbox.ts";
-import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
+import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
 import { slackMessageSchema, unreadablePlace } from "./slack-message-place.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
@@ -86,6 +86,7 @@ import {
   budgetZeroNoticeTo,
   callerLimitedNotice,
   githubConnectNotice,
+  releaseNotice,
 } from "./slack-start-refusals.ts";
 import {
   closedNotice,
@@ -227,7 +228,7 @@ export function createSlackSessionHandler(
       ...agent,
       slackAppId: claim.slackAppId,
       teamId: claim.teamId,
-      channelId: event.channel,
+      ...placeOf(event.channel, dm, threadTs, event.ts),
     };
     // Not told who wrote, to the last try: the post ends with no turn made,
     // and its writer is told so once in the thread.
@@ -2424,8 +2425,7 @@ export function createSlackSessionHandler(
       await dayLine(mentionTable.notice, {});
       return;
     }
-    // After the channel checks, before the decision to submit: `!help` asks
-    // for no linked account.
+    // After the channel checks, before the submit: `!help` needs no account.
     const asked = { ...agent, claim, event, user, threadTs, dm, ids, route };
     if (await runThreadCommand(deps, command, asked)) return;
     let release: { id: string } | null = null;
@@ -2488,6 +2488,7 @@ export function createSlackSessionHandler(
       }
       return;
     }
+    if (await runThreadCommand(deps, command, asked, true)) return;
     if (found === null && release === null) {
       deps.logger.warn("Slack agent has no active release; refused", ids);
       await notice("no_active_release", { message: "noActiveRelease" });
@@ -2515,9 +2516,8 @@ export function createSlackSessionHandler(
       });
       return;
     }
-    // A held text an edit changed is decoded already, so it is not decoded
-    // again; the agent's mention is still taken out of it, as an edit may add
-    // one (a stop, say).
+    // A held text an edit changed is decoded already; the agent's mention is
+    // still taken out of it, as an edit may add one (a stop, say).
     const message =
       batch !== undefined
         ? slackBatchMessage(batch.posts)
@@ -2899,7 +2899,7 @@ export function createSlackSessionHandler(
           connectCard: true,
         });
       } else if (error.code === "RELEASE_SPEC_UNAVAILABLE") {
-        await notice("release_unavailable", { message: "releaseUnavailable" });
+        await notice("release_unavailable", releaseNotice(error.details));
       } else if (reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON) {
         await notice(
           AGENT_BUDGET_ZERO_REASON,

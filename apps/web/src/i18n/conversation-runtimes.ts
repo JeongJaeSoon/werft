@@ -22,6 +22,7 @@ export const conversationRuntimesKo = {
   "conversationRuntimes.envNotice":
     "API의 env 값으로 연결한 응답 서버가 있습니다. 응답 서버가 스스로 등록하기 전부터 쓰던 방식입니다. 스스로 등록하는 판으로 올리면 이 연결은 더 쓰이지 않습니다.",
   "conversationRuntimes.state.live": "연결됨",
+  "conversationRuntimes.state.silent": "응답 없음",
   "conversationRuntimes.state.revoked": "연결 끊김",
   "conversationRuntimes.via.kubernetes": "등록 방식: Kubernetes",
   "conversationRuntimes.via.socket": "등록 방식: 소켓(Compose)",
@@ -80,6 +81,7 @@ export const conversationRuntimesEn: Record<
   "conversationRuntimes.envNotice":
     "A response server here is connected with the API's env values, the way they connected before they enrolled themselves. Once it runs a version that enrolls, this connection is no longer used.",
   "conversationRuntimes.state.live": "Connected",
+  "conversationRuntimes.state.silent": "Not responding",
   "conversationRuntimes.state.revoked": "Disconnected",
   "conversationRuntimes.via.kubernetes": "Enrolled through: Kubernetes",
   "conversationRuntimes.via.socket": "Enrolled through: socket (Compose)",
@@ -143,6 +145,7 @@ export const conversationRuntimesJa: Record<
   "conversationRuntimes.envNotice":
     "API の env の値で接続している応答サーバーがあります。自分で登録するようになる前の方式です。登録する版に上げると、この接続は使われなくなります。",
   "conversationRuntimes.state.live": "接続中",
+  "conversationRuntimes.state.silent": "応答なし",
   "conversationRuntimes.state.revoked": "切断済み",
   "conversationRuntimes.via.kubernetes": "登録方式: Kubernetes",
   "conversationRuntimes.via.socket": "登録方式: ソケット(Compose)",

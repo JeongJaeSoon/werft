@@ -160,6 +160,21 @@ export async function remoteHolds(
   }
 }
 
+/** `commit` in a new bare repository at `into`; false where it is gone. */
+export async function fetchCommitAlone(
+  access: RepositoryAccess,
+  into: string,
+  commit: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const remote = repositoryGit(access, into, signal);
+  await check(
+    remote.git(["init", "--quiet", "--bare", "--template=", into]),
+    "init",
+  );
+  return fetchCommits(remote, [commit], { depth: "--depth=1" });
+}
+
 /** The history a light bundle leaves out, fetched into the bare repository `into`. */
 export async function fetchRemoteBase(
   access: RepositoryAccess,

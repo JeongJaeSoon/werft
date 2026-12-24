@@ -20,6 +20,8 @@ export const DEFAULT_AUTHORIZE_TIMEOUT_MS = 12_000;
  * retractions in it: past this the list is answered without them.
  */
 export const DEFAULT_GO_RETRACTIONS_TIMEOUT_MS = 5_000;
+/** How often a drain looks whether the last call ended. */
+export const DRAIN_LOOK_MS = 50;
 /**
  * One request to the exchange ledger. A billed call waits this long for its
  * open; renewals and releases are waited on by nothing.
@@ -85,8 +87,6 @@ export const BUILTIN_RETRY_AFTER_SECONDS = 5;
 export const DEFAULT_UNDECIDED_HOLD_MS = 20_000;
 export const UNDECIDED_RETRY_AFTER_SECONDS = 1;
 export const MAX_ERROR_BODY_BYTES = 64 * 1024;
-/** How much of a refusing provider's error body the warn log keeps. */
-export const REFUSAL_EXCERPT_CHARS = 512;
 export const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
 export const BUDGET_EXCEEDED_ERROR_CODE = "budget_exceeded";
 // The authorizer's reason_code for a call of a turn a person stopped.

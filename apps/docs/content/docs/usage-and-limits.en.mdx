@@ -34,6 +34,8 @@ All of the agent's model calls count against its budget. Months follow the **Bud
 
 A call is also refused before 100% when its highest expected cost is more than what is left of the budget. Members and the agent's admins are then told, "Ask a workspace admin to raise its monthly budget." In the console, only admins and the agent's own admins see the expected cost and what is left. Admins also get a **Change the budget** link, and the agent's admins a **View the budget** link. Slack threads never name the amounts.
 
+When the agent cannot answer because its budget is short or used up, Slack gives the reason only to a member asking in a DM or in a channel your organization alone uses. A guest, a person of another organization, and anyone in a channel that is shared with another organization or whose sharing is not confirmed, sees only "I can't answer right now. Please tell whoever manages this agent." A line only a workspace admin reads (one shown to them alone, or a DM) links to the page that sets the budget. An installation with no address of its own sends it without the link.
+
 ### Set the budget
 
 1. As an admin, open **Agents**, select the agent, and go to **Monthly budget** on the **Settings** tab.

@@ -19,6 +19,7 @@ import {
   type AuditChatTextSettingStore,
   type AuditRetentionStore,
   type AuthorizationPolicy,
+  guestUse,
   NOT_FOUND,
   type PersonalMcpReviewSettingStore,
   type PublicWebReadSettingStore,
@@ -160,6 +161,12 @@ export function registerWorkspaceRoutes(
       );
     }
     const body = await parseJsonBody(context, slackGuestRequestSchema);
+    if (body.slack_guest_enabled && !guestUse.open) {
+      throw new SessionServiceError(
+        "UNSUPPORTED_CAPABILITY",
+        "Slack guests cannot use agents in this version, so the setting cannot be turned on",
+      );
+    }
     if (
       !(await deps.slackGuests.setSlackGuestEnabled({
         workspaceId,

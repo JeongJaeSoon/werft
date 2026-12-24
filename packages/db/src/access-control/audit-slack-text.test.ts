@@ -64,20 +64,104 @@ test("audit read fills a turn whose Slack source was deleted", async () => {
     .update(schema.turns)
     .set({ message: "deleted in Slack", terminalReason: "because" })
     .where(eq(schema.turns.sessionId, id));
+  const [first] = await db
+    .select({ id: schema.turns.id })
+    .from(schema.turns)
+    .where(eq(schema.turns.sessionId, id));
+  const said = (type: string, text: string, parent: string | null = null) => ({
+    sessionId: id,
+    turnId: first?.id,
+    type,
+    payload: { type, parent_tool_use_id: parent },
+    neutral: { text },
+  });
+  await db
+    .insert(schema.events)
+    .values([
+      said("assistant", "the answer"),
+      said("assistant", "a subagent's words", "toolu_1"),
+      said("tool_result", "a tool's output"),
+      said("assistant", ""),
+      said("assistant", "and its end"),
+    ]);
   // Its turn has the same number and must stay out of the first one's read.
   const other = await session(workspaceId, "slack", "derived");
   await db
     .update(schema.turns)
     .set({ message: "another session's" })
     .where(eq(schema.turns.sessionId, other));
+  const [otherTurn] = await db
+    .select({ id: schema.turns.id })
+    .from(schema.turns)
+    .where(eq(schema.turns.sessionId, other));
+  await db.insert(schema.events).values({
+    ...said("assistant", "another session's answer"),
+    sessionId: other,
+    turnId: otherTurn?.id,
+  });
   const read = (ownerId: string, sessionId = id) =>
-    auditReads(db).auditDeletedTexts(ownerId, sessionId, ["1"]);
+    auditReads(db).auditStoredTexts(ownerId, sessionId, ["1"]);
   expect([...(await read(workspaceId))]).toEqual([
-    ["1", { message: "deleted in Slack", terminal_reason: "because" }],
+    [
+      "1",
+      {
+        message: "deleted in Slack",
+        terminal_reason: "because",
+        answer: "the answer\n\nand its end",
+      },
+    ],
   ]);
   // Both, since rows of two sessions would come in either order.
   expect((await read(workspaceId, other)).get("1")?.message).toBe(
     "another session's",
+  );
+  expect(await read(randomUUID())).toEqual(new Map());
+});
+
+test("an audit read counts each tool call of the session's turns once", async () => {
+  const workspaceId = randomUUID();
+  const id = await session(workspaceId, "web", "derived");
+  const other = await session(workspaceId, "web", "derived");
+  const call = (
+    sessionId: string,
+    callKey: string,
+    toolName: string,
+    phase: "asked" | "decided" = "decided",
+  ) => ({
+    ownerId: workspaceId,
+    sessionId,
+    turnId: 1,
+    attemptId: "attempt",
+    callKey,
+    phase,
+    toolName,
+    decision: phase === "asked" ? "require_approval" : "allow",
+    basis: phase === "asked" ? "approval_asked" : "trusted_tool",
+    source: "platform",
+    recordVersion: 1,
+  });
+  await db.insert(schema.toolCallAudits).values([
+    // Asked about and then decided: one call.
+    call(id, "t:1", "Bash", "asked"),
+    call(id, "t:1", "Bash"),
+    call(id, "t:2", "Bash"),
+    call(id, "t:3", "Read"),
+    call(other, "t:4", "Write"),
+    // A turn that was not asked for.
+    { ...call(id, "t:5", "Write"), turnId: 2 },
+  ]);
+  const read = (ownerId: string) =>
+    auditReads(db).auditToolCalls(ownerId, id, ["1"]);
+  expect(await read(workspaceId)).toEqual(
+    new Map([
+      [
+        "1",
+        [
+          { name: "Bash", count: 2 },
+          { name: "Read", count: 1 },
+        ],
+      ],
+    ]),
   );
   expect(await read(randomUUID())).toEqual(new Map());
 });
