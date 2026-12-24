@@ -212,7 +212,9 @@ export function DmConversation({
         aria-label={t("dm.messages.title")}
         // A keyboard needs a stop to scroll it once it overflows.
         tabIndex={follow.scrollable ? 0 : -1}
-        className="flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto py-2 pr-1 [overflow-anchor:none]"
+        // `relative` keeps its hidden words (`sr-only`, placed absolutely) in
+        // this scroll: out of it they stretch the page past the window.
+        className="relative flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto py-2 pr-1 [overflow-anchor:none]"
       >
         {read.hasNextPage ? (
           <Button

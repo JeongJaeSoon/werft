@@ -177,7 +177,7 @@ describe("BarChart", () => {
     ).toEqual([TIPS[12] ?? ""]);
   });
 
-  test("y 눈금 다섯 개와 x 라벨 처음·가운데·끝", () => {
+  test("y 눈금 다섯 개와, 시안의 간격으로 고른 x 라벨", () => {
     const { container } = render(<Chart />);
     const [yAxis, , xAxis] = [
       ...(container.querySelector("[data-slot=bar-chart]")?.children ?? []),
@@ -191,7 +191,8 @@ describe("BarChart", () => {
     ]);
     expect([...(xAxis?.children ?? [])].map((n) => n.textContent)).toEqual([
       "10/1",
-      "10/16",
+      "10/9",
+      "10/17",
       "10/30",
     ]);
   });

@@ -7,6 +7,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  not,
   or,
   type SQL,
   type SQLWrapper,
@@ -471,6 +472,24 @@ export async function agentsNamedInSessions(
       ),
     );
   return new Set(rows.map((row) => row.id));
+}
+
+/** The workspace's agents `who` is not told of by name. */
+export async function agentsHiddenFrom(
+  db: Database,
+  workspaceId: string,
+  who: NameReader,
+): Promise<string[]> {
+  const rows = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        not(agentNamedInSession(db, workspaceId, who, agents.id)),
+      ),
+    );
+  return rows.map((row) => row.id);
 }
 
 /** True while `userId` is an enabled member of `workspaceId`: a disabled member administers nothing. */

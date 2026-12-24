@@ -11,7 +11,7 @@ import { useOperationsMessages } from "./use-messages.ts";
 type Bucket = UsageSeriesResponse["buckets"][number];
 type Unit = UsageSeriesResponse["bucket"];
 
-export type UsageTrendKind = "sessions" | "runTime" | "tokens";
+export type UsageTrendKind = "sessions" | "runTime";
 
 // A small BarChart's height with its labels, so the lines sit in the same box.
 const CHART_HEIGHT = "calc(var(--spacing) * 35)";
@@ -20,13 +20,6 @@ const PLOT = 100;
 const TREND_STROKE = "stroke-chart-mark";
 
 const DAY_MS = 86_400_000;
-
-/** Tokens as the usage mockup writes them in every language: "27.4M", "512K". */
-export function tokenFigure(n: number): string {
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (n >= 1e3) return `${Math.round(n / 1e3)}K`;
-  return String(Math.round(n));
-}
 
 /**
  * A y axis as the usage mockup draws it: a step of 1, 2 or 5 times a power
@@ -62,13 +55,15 @@ function axisNumber(value: number, step: number): string {
 export const monthDay = (date: string) =>
   `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
+/** The UTC hour an instant is in. */
+export const hourLabel = (since: string) => `${since.slice(11, 13)}:00`;
+
 /**
  * A bucket's UTC hour, its day, or a week's first and last day, so the
  * short first week reads as short on the axis too.
  */
 export function bucketLabel(bucket: Bucket, unit: Unit): string {
-  if (unit === "hour" && bucket.since)
-    return `${bucket.since.slice(11, 13)}:00`;
+  if (unit === "hour" && bucket.since) return hourLabel(bucket.since);
   const days = bucket.days ?? 1;
   if (unit !== "week" || days === 1) return monthDay(bucket.date);
   const last = new Date(Date.parse(bucket.date) + (days - 1) * DAY_MS);
@@ -101,14 +96,6 @@ function kindOf(
         unit: 3600,
         tick: (seconds: number, step: number) =>
           messages.hours(axisNumber(seconds / 3600, step)),
-      };
-    case "tokens":
-      return {
-        pick: (b: Bucket) => b.token_count,
-        text: tokenFigure,
-        integer: false,
-        unit: 1,
-        tick: (value: number) => tokenFigure(value),
       };
   }
 }
@@ -296,7 +283,7 @@ export interface UsageTrendCardProps {
 }
 
 /**
- * A period's sessions (bars), run time or tokens (lines) over the buckets
+ * A period's sessions (bars) or run time (a line) over the buckets
  * the API picked for it, with the total above. The chart is the card's one
  * view; the same buckets are in a table for screen readers.
  */
