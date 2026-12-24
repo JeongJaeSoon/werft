@@ -94,7 +94,7 @@ const TABLES = [
   modelCallDayPlaces,
   modelCallDaySums,
   modelCallDayHours,
-];
+] as const;
 
 /** Of one session, another and the channel: who may see them follows. */
 type Doors = {
@@ -513,7 +513,7 @@ test("a day's figures are parted as its own places are, whatever another day's w
     db
       .select({ day: table.day, calls: sql<string>`sum(${table.calls})` })
       .from(table)
-      .where(table.open)
+      .where(eq(table.open, true))
       .groupBy(table.day)
       .orderBy(table.day);
   const places = await opened(modelCallDayPlaces);

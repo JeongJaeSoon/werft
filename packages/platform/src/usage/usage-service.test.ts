@@ -1329,6 +1329,9 @@ describe("usage service", () => {
         usageToolDays: async () => {
           throw new Error("not read");
         },
+        usageToolHours: async () => {
+          throw new Error("not read");
+        },
         usageOutcomes: async () => {
           throw new Error("not read");
         },
@@ -1688,6 +1691,9 @@ describe("usage service", () => {
         usageToolDays: async () => {
           throw new Error("not read");
         },
+        usageToolHours: async () => {
+          throw new Error("not read");
+        },
         usageOutcomes: async () => {
           throw new Error("not read");
         },
@@ -1789,6 +1795,7 @@ describe("usage service", () => {
             usageToolFindings: notRead,
             usageToolCalls: notRead,
             usageToolDays: notRead,
+            usageToolHours: notRead,
             usageOutcomes: notRead,
             usageAchievements: notRead,
           },
@@ -1934,6 +1941,7 @@ describe("usage service", () => {
         usageToolFindings: notRead,
         usageToolCalls: notRead,
         usageToolDays: notRead,
+        usageToolHours: notRead,
         usageOutcomes: notRead,
         usageAchievements: notRead,
       },
@@ -2285,6 +2293,7 @@ describe("usage service", () => {
         usageToolFindings: notRead,
         usageToolCalls: notRead,
         usageToolDays: notRead,
+        usageToolHours: notRead,
         usageOutcomes: notRead,
         usageAchievements: async () => ({
           readAt: new Date("2026-10-08T00:00:00.000Z"),
