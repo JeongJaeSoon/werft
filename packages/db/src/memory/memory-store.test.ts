@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentId,
   type AttemptId,
+  conversationTurnIdSchema,
   MEMORY_BODY_MAX_BYTES,
   type MemoryDocumentId,
   type SessionId,
@@ -21,15 +22,20 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresMemoryStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { memoryRowsOf, memoryScenes } from "../testing/memory-scenes.ts";
+import {
+  conversationTurnOf,
+  memoryRowsOf,
+  memoryScenes,
+} from "../testing/memory-scenes.ts";
+import { teamPerson } from "../testing/people.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
   sessionPinSqlValues,
 } from "../testing/spec-pins.ts";
-import { createPostgresMemoryStore } from "./memory-store.ts";
 
 // Built here, so no file holds a value shaped like a credential.
 const token = `gh${"p"}_${"A1b2C3d4".repeat(5)}`;
@@ -42,6 +48,8 @@ describe("an agent's memory folder in the database", () => {
   const workspaceId = randomUUID() as WorkspaceId;
   const userId = randomUUID();
   let person: Principal;
+  /** Who asks for the turns: someone of the agents' team. */
+  let asker: string;
 
   beforeAll(async () => {
     client = await migratedPGlite();
@@ -55,6 +63,7 @@ describe("an agent's memory folder in the database", () => {
       "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'person')",
       [userId, `${userId}@example.invalid`],
     );
+    asker = await teamPerson(db, workspaceId);
     person = {
       ownerId: workspaceId,
       actor: {
@@ -86,6 +95,26 @@ describe("an agent's memory folder in the database", () => {
       agentId,
       access,
     ]);
+    // The thread its turns' posts are of, each a post of the asker's.
+    const channelId = `C${randomUUID().slice(0, 8)}`;
+    const { scope } = await conversationTurnOf(
+      db,
+      { workspaceId, agentId, userId: asker },
+      { teamId: PLACE.team_id, channelId },
+    );
+    await client.query(
+      "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'channel', $5, $6, $7)",
+      [
+        scope.topic_id,
+        workspaceId,
+        agentId,
+        scope.conversation_id,
+        PLACE.team_id,
+        channelId,
+        PLACE.ts,
+      ],
+    );
+    let posts = 0;
     const session = async () => {
       const sessionId = randomUUID() as SessionId;
       await client.query(
@@ -106,12 +135,25 @@ describe("an agent's memory folder in the database", () => {
        */
       const turn = async (
         judged: string | null = "read_write",
-        sources: unknown = { direct: [PLACE], inherited: [] },
+        sources: {
+          direct: (typeof PLACE)[];
+          inherited: (typeof PLACE)[];
+          overflow?: true;
+        } | null = {
+          // The agent's first is PLACE; no two turns come from one post.
+          direct: [
+            {
+              ...PLACE,
+              ts: `1700000000.${String(100 + posts).padStart(6, "0")}`,
+            },
+          ],
+          inherited: [],
+        },
         handedOut = false,
       ) => {
         sequence += 1;
-        await client.query(
-          "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources, attempt_id, started_at) VALUES ($1, $2, 'hi', 'completed', $3, $4, $5, CASE WHEN $6 THEN now() END)",
+        const { rows: written } = await client.query<{ id: string }>(
+          "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources, attempt_id, started_at, requester_kind, requester_id) VALUES ($1, $2, 'hi', 'completed', $3, $4, $5, CASE WHEN $6 THEN now() END, 'user', $7) RETURNING id::text AS id",
           [
             sessionId,
             sequence,
@@ -119,8 +161,27 @@ describe("an agent's memory folder in the database", () => {
             sources === null ? null : JSON.stringify(sources),
             attemptId,
             handedOut,
+            asker,
           ],
         );
+        for (const post of sources?.direct ?? []) {
+          posts += 1;
+          await client.query(
+            "INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq, slack_team_id, slack_channel_id, slack_ts, requester_kind, requester_id, turn_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'user', $9, $10)",
+            [
+              randomUUID(),
+              workspaceId,
+              agentId,
+              scope.topic_id,
+              posts,
+              post.team_id,
+              post.channel_id,
+              post.ts,
+              asker,
+              written[0]?.id,
+            ],
+          );
+        }
         return { agentId, sessionId, attemptId, turn: sequence };
       };
       return { sessionId, attemptId, turn };
@@ -557,6 +618,13 @@ describe("an agent's memory folder in the database", () => {
       [attemptId, on.sessionId],
     );
     expect(await memory.sessionMounts(on.sessionId)).toBe(true);
+    // With no turn waiting there is nobody the folder is for.
+    expect(await memory.mountFolder(on.sessionId, attemptId)).toEqual([]);
+    const { turn } = await on.turn();
+    await client.query(
+      "INSERT INTO queue_messages (session_id, turn_id, kind, payload) SELECT session_id, id, 'message', '{}' FROM turns WHERE session_id = $1 AND sequence = $2",
+      [on.sessionId, turn],
+    );
     expect(
       (await memory.mountFolder(on.sessionId, attemptId)).map((f) => f.path),
     ).toEqual(["a.md"]);
@@ -574,33 +642,32 @@ describe("an agent's memory folder in the database", () => {
   });
 
   test("a conversation turn reads the folder and never writes it, whatever the agent's setting; off stays off", async () => {
-    const access = async (setting: string) => {
-      const { agentId } = await agentWithSession(setting);
-      return createPostgresMemoryStore(db, "disabled").conversationAccess(
-        workspaceId,
-        agentId,
+    const asked = (agentId: AgentId) =>
+      conversationTurnOf(db, { workspaceId, agentId, userId: asker });
+    const store = createPostgresMemoryStore(db, "disabled");
+    const access = async (setting: string) =>
+      store.conversationAccess(
+        (await asked((await agentWithSession(setting)).agentId)).turnId,
       );
-    };
     expect(await access("read_write")).toBe("read_only");
     expect(await access("read_only")).toBe("read_only");
     expect(await access("off")).toBe("off");
     expect(
-      await createPostgresMemoryStore(db, "disabled").conversationAccess(
-        workspaceId,
-        randomUUID() as AgentId,
+      await store.conversationAccess(
+        conversationTurnIdSchema.parse(randomUUID()),
       ),
     ).toBe("off");
+    const folderOf = async (agentId: AgentId) => {
+      const { turnId, scope } = await asked(agentId);
+      return memory.conversationFolder(turnId, scope);
+    };
     const on = await agentWithSession("read_write");
     await memory.harvest(await on.turn(), [put("a.md", "a note\n")]);
-    expect(
-      (await memory.conversationFolder(workspaceId, on.agentId))?.map(
-        (file) => file.path,
-      ),
-    ).toEqual(["a.md"]);
+    expect((await folderOf(on.agentId))?.map((file) => file.path)).toEqual([
+      "a.md",
+    ]);
     const off = await agentWithSession("off");
-    expect(
-      await memory.conversationFolder(workspaceId, off.agentId),
-    ).toBeNull();
+    expect(await folderOf(off.agentId)).toBeNull();
   });
 
   test("an instruction pattern holds a file out of the folder until a person lets it in", async () => {

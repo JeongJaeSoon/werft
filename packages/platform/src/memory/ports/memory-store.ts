@@ -1,6 +1,7 @@
 import type {
   AgentId,
   AttemptId,
+  ConversationTurnId,
   MemoryAccess,
   MemoryDocumentId,
   MemoryDropped,
@@ -156,11 +157,10 @@ export interface MemoryStore {
   folder(workspaceId: WorkspaceId, agentId: AgentId): Promise<MemoryFile[]>;
   /** Null for a session with no agent or workspace: it has no folder. */
   sessionAgent(sessionId: SessionId): Promise<MemorySessionAgent | null>;
+  /** How the agent's folder reaches the turn the session's next attempt takes. */
+  nextAccess(sessionId: SessionId): Promise<MemoryAccess>;
   /** How the agent's folder reaches a conversation turn of it: never to write. */
-  conversationAccess(
-    workspaceId: WorkspaceId,
-    agentId: AgentId,
-  ): Promise<MemoryAccess>;
+  conversationAccess(turnId: ConversationTurnId): Promise<MemoryAccess>;
   /**
    * Writes what a turn handed in, in one transaction, after reading the
    * turn's row again. Each of `unread` is recorded as refused.
