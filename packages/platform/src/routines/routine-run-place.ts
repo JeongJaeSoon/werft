@@ -10,7 +10,7 @@ import {
 } from "../surface/index.ts";
 import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
-import type { RoutineRecord } from "./ports/routine-store.ts";
+import type { RoutineRecord, RoutineStore } from "./ports/routine-store.ts";
 import type {
   RoutinePassDeps,
   RoutineRunBlock,
@@ -22,8 +22,9 @@ const IDENTITIES_READ = 20;
 
 /**
  * Reads, for a routine, why none of its runs may open now, or where one
- * opens. Checked in order: the agent (stopped, or stopped in an emergency in
- * the channel), someone administering it, the channel (the install, the
+ * opens. Checked in order: whose word its instructions are, the agent (stopped,
+ * or stopped in an emergency in the channel), someone administering it, the
+ * channel (the install, the
  * binding, the bot in it, and for a look-around whether another organization
  * shares it), the thread of a routine made in one, the agent's own budget, its
  * model connection. The channel's listen setting and the agent's conversation
@@ -31,6 +32,7 @@ const IDENTITIES_READ = 20;
  * heard in the channel.
  */
 export function routineRunPlaces(deps: {
+  holdOf: RoutineStore["holdOf"];
   agents: Pick<AgentStore, "get">;
   identities: Pick<AgentIdentityStore, "list" | "resolveSlackEvent">;
   bindings: Pick<SurfaceBindingLookup, "findLiveSlackChannel">;
@@ -52,6 +54,8 @@ export function routineRunPlaces(deps: {
 }): RoutinePassDeps["placeOf"] {
   return async (routine: RoutineRecord) => {
     const { workspaceId, agentId, installationId, channelId } = routine;
+    const hold = await deps.holdOf(routine.id);
+    if (hold !== null) return { block: hold };
     const detail = await deps.agents.get(workspaceId, agentId);
     const release = detail?.active_release ?? null;
     if (

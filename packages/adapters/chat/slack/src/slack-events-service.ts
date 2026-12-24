@@ -412,14 +412,17 @@ type SourceChange = {
 /**
  * The message an edit or a delete changed. A parent with replies becomes a
  * tombstone instead of being deleted; a `message_changed` without `edited`
- * (an unfurl, a reply count) is no one's edit and changes nothing here.
+ * (an unfurl, a reply count) is no one's edit and changes nothing here, nor
+ * does one that repeats the edit and the text it had before.
  */
 function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
   if (event.type !== "message") return null;
   const tsOf = (value: unknown) =>
     typeof value === "string" && SLACK_TS.test(value) ? value : undefined;
   const channelId = shortString(event.channel);
-  const previous = event.previous_message as { ts?: unknown } | undefined;
+  const previous = event.previous_message as
+    | { ts?: unknown; text?: unknown; edited?: { ts?: unknown } | null }
+    | undefined;
   let kind: SourceChange["kind"];
   let ts: string | undefined;
   let at: string | undefined;
@@ -443,6 +446,14 @@ function sourceChange(event: SlackEventCallback["event"]): SourceChange | null {
     } else if (typeof inner?.edited === "object" && inner.edited !== null) {
       kind = "edited";
       at = tsOf(inner.edited.ts);
+      if (
+        at !== undefined &&
+        at === tsOf(previous?.edited?.ts) &&
+        typeof inner.text === "string" &&
+        inner.text === previous?.text
+      ) {
+        return null;
+      }
       if (typeof inner.text === "string") text = unescapeSlackText(inner.text);
     } else return null;
     ts = tsOf(inner.ts) ?? tsOf(previous?.ts);

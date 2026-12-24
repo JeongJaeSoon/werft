@@ -71,6 +71,7 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
+import { nextInputStops } from "./next-input-stops.ts";
 import {
   replacedBaseSchema,
   stashLeftOutSchema,
@@ -775,11 +776,7 @@ export const nextInputResponseSchema = z.object({
     })
     .nullable(),
   lease_expires_at: timestampSchema,
-  // Nothing more comes to this attempt: release and exit. `reason` says why
-  // when it is not its own drain. Optional so older workers still parse it.
-  draining: z.boolean().optional(),
-  reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
-  stop_background: z.literal(true).optional(), // a turn waits for the slot
+  ...nextInputStops,
   start_commands: z.array(z.string()).optional(), // `start` lines a resume runs
 });
 

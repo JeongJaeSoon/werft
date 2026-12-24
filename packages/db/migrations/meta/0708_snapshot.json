@@ -1,6 +1,6 @@
 {
-  "id": "6cbabe59-4955-457a-981e-633f616e68d6",
-  "prevId": "bdfa62f5-4cb2-4f7f-abb1-db5efe506ecd",
+  "id": "23785c5a-2bd8-40f6-a6d8-1d8b3176a23f",
+  "prevId": "2af797ac-f231-4bdc-9779-6be979520869",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19321,7 +19321,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('agent_stopped','awaited_input','budget_refused','budget_zero','channel_shared','failed','membership_unconfirmed','no_agent_admin','place_unreachable','previous_run_open','provider_refused','server_down','sharing_unconfirmed','source_unreadable','thread_work_stopped','unchanged'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('agent_stopped','awaited_input','budget_refused','budget_zero','channel_shared','failed','guest_instructions','membership_unconfirmed','no_agent_admin','place_unreachable','previous_run_open','provider_refused','server_down','sharing_unconfirmed','source_unreadable','thread_work_stopped','unchanged','writer_unconfirmed'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
@@ -19475,6 +19475,18 @@
         "deleted_at": {
           "name": "deleted_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "instructions_by_user_id": {
+          "name": "instructions_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "instructions_by_kind": {
+          "name": "instructions_by_kind",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -20517,6 +20529,12 @@
         },
         "checkpoint_ref": {
           "name": "checkpoint_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "answered_by_kind": {
+          "name": "answered_by_kind",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -23917,7 +23935,7 @@
         },
         "turns_prepend_skip_reason_check": {
           "name": "turns_prepend_skip_reason_check",
-          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped','retry','left_trace'))"
+          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped','retry','left_trace','edited_source'))"
         }
       },
       "isRLSEnabled": false
@@ -25935,6 +25953,12 @@
         "forward_allowed_at": {
           "name": "forward_allowed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stop_asked_turn_id": {
+          "name": "stop_asked_turn_id",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         }

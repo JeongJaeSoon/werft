@@ -263,6 +263,10 @@ export type AppendMessageResult =
   | { outcome: "already_queued" }
   /** A continuation of a lost turn that a later turn of the session follows. */
   | { outcome: "superseded" }
+  /** A continuation of a turn whose message was edited after the turn took it. */
+  | { outcome: "source_edited" }
+  /** A continuation asked for on the console, of a turn that names no person. */
+  | { outcome: "writer_unnamed" }
   /** A session the requester sees, of an agent they may not use. */
   | { outcome: "agent_private" }
   /** No admin has given the session's agent a budget. */

@@ -109,6 +109,11 @@ beforeEach(async () => {
     [INSTALLATION],
   );
   await client.query(
+    `INSERT INTO slack_people_reads (installation_id, read_at)
+     VALUES ($1, now())`,
+    [INSTALLATION],
+  );
+  await client.query(
     `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
        installation_id, surface_binding_id, surface_ref, channel_id,
        thread_id, opened_by_ts, agent_id, release_id, created_at)
@@ -349,6 +354,15 @@ for (const [place, change] of [
     "DELETE FROM slack_people_kinds",
   ],
   ["a channel with a guest", "UPDATE slack_people_kinds SET kind = 'guest'"],
+  [
+    "a channel whose member list has grown old",
+    "UPDATE slack_channel_member_cache SET fetched_at = now() - interval '6 minutes'",
+  ],
+  [
+    "a workspace whose people were read too long ago",
+    "UPDATE slack_people_reads SET read_at = now() - interval '61 minutes'",
+  ],
+  ["a workspace whose people were never read", "DELETE FROM slack_people_reads"],
   [
     "a channel no longer connected",
     "UPDATE surface_bindings SET status = 'revoked', revoked_at = now()",

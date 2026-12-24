@@ -1,7 +1,9 @@
 import type {
+  SessionStatus,
   UsageBreakdownBy,
   UsageSeriesTopKind,
   UsageSeriesUnit,
+  WorkerRuntime,
 } from "@werft-ai/contracts";
 import type { LimitsReader } from "../../limits/index.ts";
 import type {
@@ -36,6 +38,18 @@ export type SessionUsageRecord = {
    * its own cost; null when no turn opened it.
    */
   openingTurn: { costUsd: string; incompleteCallCount: number } | null;
+};
+
+/** A session that holds an execution slot now. */
+export type SeatSessionRecord = {
+  sessionId: string;
+  /** Null for none, or withheld. */
+  title: string | null;
+  agent: { id: string; name: string } | null;
+  /** Null when no person started it. */
+  createdBy: { userId: string; displayName: string } | null;
+  status: SessionStatus;
+  heldSince: Date;
 };
 
 /**
@@ -348,6 +362,40 @@ export type UsagePeopleRecord = {
   totals: Omit<UsagePersonRecord, "userId" | "label">;
 };
 
+export type UsageSessionsFilter = {
+  period: { since: Date; until?: Date };
+  limit: number;
+  /** Only this owner's sessions that `viewer` may read, cost included. */
+  ownerId: string;
+  viewer: SessionViewer;
+};
+
+/** One session with what it cost over its whole life. */
+export type UsageSessionRecord = {
+  sessionId: string;
+  /** Null for none, or withheld. */
+  title: string | null;
+  agent: { id: string; name: string } | null;
+  /** It has an agent the session list does not name to the viewer either. */
+  agentHidden: boolean;
+  /** Null when no person started it. */
+  createdBy: { userId: string; displayName: string } | null;
+  createdAt: Date;
+  costUsd: string;
+  /** No turn without a reported cost, and no call without a price. */
+  costComplete: boolean;
+  providerTokens: number;
+  runSeconds: number;
+};
+
+/** The time worker launches of one team's agents held a seat in one runtime. */
+export type UsageSeatTimeRow = {
+  team: { id: string; name: string } | null;
+  runtime: WorkerRuntime;
+  agentCount: number;
+  seatSeconds: number;
+};
+
 export type UsageBreakdownFiguresRecord = {
   sessionCount: number;
   inputTokens: number;
@@ -426,6 +474,8 @@ export type UsageToolCallRecord = {
 export type UsageToolCallsFilter = UsageToolsFilter & {
   name: string;
   sort: "recent" | "slowest";
+  /** Only the calls that ended so; every call without it. */
+  outcome?: UsageToolCallRecord["outcome"];
   limit: number;
   /** Opaque; a malformed one is InvalidCursorError. */
   cursor?: string;
@@ -506,6 +556,22 @@ export interface UsageReader extends LimitsReader {
     reach: UsageNarrow,
     period: { since: Date; until?: Date },
   ): Promise<UsagePeopleRecord>;
+  /**
+   * The seats the owner's sessions held within [since, until), each cut at
+   * the period's ends; most time first.
+   */
+  usageSeatTime(
+    reach: UsageNarrow,
+    period: { since: Date; until?: Date },
+  ): Promise<{ until: Date; readAt: Date; rows: UsageSeatTimeRow[] }>;
+  /**
+   * The sessions created within [since, until) that cost the most, largest
+   * cost first, at most `limit` of them. One with no cost is not listed.
+   */
+  usageSessions(
+    filter: UsageSummaryFilter,
+    options: UsageSessionsFilter,
+  ): Promise<{ until: Date; readAt: Date; sessions: UsageSessionRecord[] }>;
   /** The most-called tools first, at most `limit` of them. */
   usageTools(
     filter: UsageSummaryFilter,
@@ -517,6 +583,14 @@ export interface UsageReader extends LimitsReader {
     filter: UsageSummaryFilter,
     tools: UsageToolsFilter,
   ): Promise<UsageToolFindingRecord[]>;
+  /**
+   * The owner's sessions holding an execution slot that `viewer` may read,
+   * the slot held longest first.
+   */
+  seatSessions(
+    ownerId: string,
+    viewer: SessionViewer,
+  ): Promise<SeatSessionRecord[]>;
   usageToolCalls(
     filter: UsageSummaryFilter,
     calls: UsageToolCallsFilter,

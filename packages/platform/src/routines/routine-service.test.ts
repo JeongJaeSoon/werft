@@ -7,6 +7,7 @@ import {
   createRoutineRequestSchema,
   type LookAroundSource,
   type RoutineChannelRefusal,
+  type RoutineHold,
   type RoutineLocalTime,
   type RoutineTimeZone,
   scopesForRole,
@@ -186,6 +187,8 @@ function world(
   const checks: boolean[] = [];
   const runs: RoutineRunRead[] = [];
   const summedSince: string[] = [];
+  const saves: string[] = [];
+  const holds = new Map<string, RoutineHold>();
   const unused = () => {
     throw new Error("not used by the console");
   };
@@ -241,7 +244,7 @@ function world(
         receiptId: audit.receiptId,
       };
     },
-    setChannelsAudited: async (_workspaceId, id, channelIds, audit) => {
+    setChannelsAudited:async (_workspaceId, id, channelIds, audit) => {
       channelSets.push([...channelIds]);
       const found = routines.find((r) => r.id === id);
       if (found === undefined) return null;
@@ -252,6 +255,17 @@ function world(
       }));
       return {
         routine: { ...found, sources },
+        receiptId: audit.receiptId,
+      };
+    },
+    holdOf: async (id) => holds.get(id) ?? null,
+    saveInstructionsAudited: async (_workspaceId, id, instructions, audit) => {
+      saves.push(`${id} ${audit.principal.actor?.userId} ${instructions}`);
+      holds.delete(id);
+      const found = routines.find((r) => r.id === id);
+      if (found === undefined) return null;
+      return {
+        routine: { ...found, instructions },
         receiptId: audit.receiptId,
       };
     },
@@ -323,6 +337,8 @@ function world(
     created,
     moves,
     checks,
+    saves,
+    holds,
     runs,
     runViewers,
     summedSince,
@@ -1471,7 +1487,7 @@ describe("what the list and the detail say the caller may do", () => {
   ];
 
   test.each(callers.slice(0, 4))(
-    "$who: the same three answers the server gives to stopping, turning on again and deleting",
+    "$who: the same answers the server gives to stopping, turning on again, deleting and saving the instructions",
     async ({ id }) => {
       const made = routine();
       const { service } = world(rules, [made]);
@@ -1482,6 +1498,10 @@ describe("what the list and the detail say the caller may do", () => {
         pause: (await outcome(service.pause(caller, made.id))) === "ok",
         resume: (await outcome(service.resume(caller, made.id))) === "ok",
         delete: (await outcome(service.remove(caller, made.id))) === "ok",
+        save_instructions:
+          (await outcome(
+            service.saveInstructions(caller, made.id, { instructions: "sum" }),
+          )) === "ok",
       };
       expect(said).toEqual(tried);
       const listed = (await service.list(caller, AGENT)).items[0]?.allowed;
@@ -1502,15 +1522,19 @@ describe("what the list and the detail say the caller may do", () => {
         )?.routine.allowed ?? null,
       );
     }
-    const all = { pause: true, resume: true, delete: true };
-    const none = { pause: false, resume: false, delete: false };
-    expect(answers).toEqual([
-      all,
-      all,
-      { pause: true, resume: false, delete: false },
-      none,
-      null,
-    ]);
+    const all = {
+      pause: true,
+      resume: true,
+      delete: true,
+      save_instructions: true,
+    };
+    const none = {
+      pause: false,
+      resume: false,
+      delete: false,
+      save_instructions: false,
+    };
+    expect(answers).toEqual([all, all, { ...none, pause: true }, none, null]);
   });
 
   test("an ended routine offers only deleting, to the same callers", async () => {
@@ -1521,10 +1545,38 @@ describe("what the list and the detail say the caller may do", () => {
       const detail = await service.get(person(id), made.id, { limit: 50 });
       answers.push(detail.routine.allowed);
     }
+    const none = { pause: false, resume: false, save_instructions: false };
     expect(answers).toEqual([
-      { pause: false, resume: false, delete: true },
-      { pause: false, resume: false, delete: false },
+      { ...none, delete: true },
+      { ...none, delete: false },
     ]);
+  });
+
+  test("a held routine says why in the list and the detail until its instructions are saved; an ended one says nothing", async () => {
+    const made = routine();
+    const ended = routine({ state: "ended" });
+    const { service, holds, saves } = world(rules, [made, ended]);
+    holds.set(made.id, "writer_unconfirmed");
+    holds.set(ended.id, "writer_unconfirmed");
+    const caller = person(MANAGER);
+    const said = async () =>
+      (await service.list(caller, AGENT)).items.map((r) => r.held_reason);
+    expect(await said()).toEqual(["writer_unconfirmed", null]);
+    expect(
+      (await service.get(caller, made.id, { limit: 50 })).routine.held_reason,
+    ).toBe("writer_unconfirmed");
+    const saved = await service.saveInstructions(caller, made.id, {
+      instructions: made.instructions,
+    });
+    expect(saved.routine.held_reason).toBeNull();
+    expect(saves).toEqual([`${made.id} ${MANAGER} ${made.instructions}`]);
+    expect(await said()).toEqual([null, null]);
+    expect(
+      await outcome(
+        service.saveInstructions(caller, ended.id, { instructions: "x" }),
+      ),
+    ).not.toBe("ok");
+    expect(saves).toHaveLength(1);
   });
 
   test.each([
@@ -1550,6 +1602,7 @@ describe("what the list and the detail say the caller may do", () => {
         pause: true,
         resume,
         delete: true,
+        save_instructions: resume,
       });
       expect(memberAsks).toEqual(Array(asks).fill(`cached C4 ${MAKER}`));
     },
@@ -1563,6 +1616,7 @@ describe("what the list and the detail say the caller may do", () => {
       pause: false,
       resume: false,
       delete: false,
+      save_instructions: false,
     });
   });
 

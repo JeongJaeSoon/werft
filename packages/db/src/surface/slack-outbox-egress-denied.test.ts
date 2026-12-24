@@ -222,6 +222,9 @@ beforeAll(async () => {
   await db.execute(sql`
     INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
     VALUES (${installationId}::uuid, ${WORKSPACE}::uuid, 'A0D1EGRESS', 'T0D1')`);
+  await db.execute(sql`
+    INSERT INTO slack_people_reads (installation_id, read_at)
+    VALUES (${installationId}::uuid, now())`);
   let thread = 0;
   const threads: [string, Thread][] = Object.entries({ ...SCENES, ...PLACES });
   for (const [name, scene] of threads) {

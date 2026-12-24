@@ -455,6 +455,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "create_routine",
   "pause_routine",
   "resume_routine",
+  "save_routine_instructions",
   "delete_routine",
   // The public channels a look-around routine watches, changed by a person:
   // their ids before and after.

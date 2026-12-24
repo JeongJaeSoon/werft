@@ -530,6 +530,11 @@ export type NextInputResult =
        */
       stopBackground?: true;
       /**
+       * With `stopBackground`: a turn does wait, and a new worker is to take
+       * it. One that stays, its capture failed, is handed it at its next poll.
+       */
+      workerChange?: true;
+      /**
        * A seat handover is asked of the attempt's launch, and another
        * transaction held the launch row: nothing was read of the ask and
        * nothing handed out. The poll reads again at its next wake, a short

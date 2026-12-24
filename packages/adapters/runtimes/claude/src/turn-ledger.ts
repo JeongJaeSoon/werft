@@ -317,6 +317,13 @@ export class TurnLedger {
     });
   }
 
+  /** The live background tasks that are no shell command. */
+  backgroundSubagentIds(): string[] {
+    return this.backgroundTasks.flatMap((task) =>
+      task.shell ? [] : [task.id],
+    );
+  }
+
   /** What PreToolUse awaits before it admits a call, while a host holds one. */
   get admissionGuard(): ((toolUseId: string) => Promise<void>) | undefined {
     return this.#admissionGuard;

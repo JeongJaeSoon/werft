@@ -115,6 +115,15 @@ export const agentRoutinesKo = {
     "모델 연결에 문제가 있어 이번 회차를 건너뛰었습니다. 워크스페이스 어드민에게 알려 주세요.",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
+  "agent.routines.run.reason.guest_instructions":
+    "게스트가 만든 루틴이라 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
+  "agent.routines.run.reason.writer_unconfirmed":
+    "만든 사람이 구성원인지 확인할 수 없어 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
+  "agent.routines.held.read": "할 일 확인하기",
+  "agent.routines.held.title": "할 일을 확인하고 저장하세요",
+  "agent.routines.held.hint":
+    "저장하면 이 할 일은 저장한 사람이 시킨 일이 되고, 다음 회차부터 그대로 보냅니다.",
+  "agent.routines.held.save": "저장",
   "agent.routines.run.reason.channel_shared":
     "다른 조직에 공유했거나 초대 중인 채널이었습니다",
   "agent.routines.run.reason.sharing_unconfirmed":
@@ -361,6 +370,15 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "This run was skipped because of a problem with the model connection. Please let a workspace admin know.",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
+  "agent.routines.run.reason.guest_instructions":
+    "Stopped because a guest made this routine. It runs again once a member checks and saves it.",
+  "agent.routines.run.reason.writer_unconfirmed":
+    "Stopped because it can't be confirmed that a member made this routine. It runs again once a member checks and saves it.",
+  "agent.routines.held.read": "Check the task",
+  "agent.routines.held.title": "Check the task and save it",
+  "agent.routines.held.hint":
+    "Once saved, the task is asked for by whoever saved it, and is sent as it reads from the next run on.",
+  "agent.routines.held.save": "Save",
   "agent.routines.run.reason.channel_shared":
     "The channel was shared with another organization, or an invitation was pending",
   "agent.routines.run.reason.sharing_unconfirmed":
@@ -612,6 +630,15 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "モデル接続に問題があるため、今回の実行をスキップしました。ワークスペース管理者に知らせてください。",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
+  "agent.routines.run.reason.guest_instructions":
+    "ゲストが作ったルーティンのため停止しました。メンバーが確認して保存すると、再び動きます。",
+  "agent.routines.run.reason.writer_unconfirmed":
+    "作った人がメンバーか確認できないため停止しました。メンバーが確認して保存すると、再び動きます。",
+  "agent.routines.held.read": "タスクを確認",
+  "agent.routines.held.title": "タスクを確認して保存してください",
+  "agent.routines.held.hint":
+    "保存すると、このタスクは保存した人の依頼になり、次回の実行からこの内容で送ります。",
+  "agent.routines.held.save": "保存",
   "agent.routines.run.reason.channel_shared":
     "他の組織と共有中、または招待中のチャンネルでした",
   "agent.routines.run.reason.sharing_unconfirmed":

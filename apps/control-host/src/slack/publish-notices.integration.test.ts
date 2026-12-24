@@ -179,7 +179,7 @@ describe("the publish notices' step", () => {
     slackPublishNotices({
       db,
       secretKey: key,
-      members: { fill() {} },
+      members: { fill: () => Promise.resolve() },
       apiUrl: slack.url,
       logger,
       turn,

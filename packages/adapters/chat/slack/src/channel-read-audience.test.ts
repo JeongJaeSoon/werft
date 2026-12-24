@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { createChannelReadAudience } from "./channel-read-audience.ts";
-import type { ChannelGuests } from "./slack-channel-guests.ts";
 import { SlackApiError } from "./slack-config-api.ts";
 
 const CHANNEL = {
@@ -11,51 +10,46 @@ const CHANNEL = {
   channelId: "C1",
 };
 
+type Place = {
+  kind: "public_channel" | "private_channel";
+  sharing: "internal" | "external";
+};
+
 function setup() {
   const state = {
-    answers: [] as ChannelGuests[],
     connected: true,
     // Null: Slack does not answer.
-    place: null as {
-      kind: "public_channel" | "private_channel";
-      sharing: "internal" | "external";
-    } | null,
+    place: null as Place | null,
+    asked: [] as unknown[],
   };
-  let clock = 0;
   const audience = createChannelReadAudience({
-    guests: { guests: async () => state.answers.shift() ?? "unknown" },
-    slack: {
-      async channelPlace() {
-        if (state.place === null) {
-          throw new SlackApiError(
-            "conversations.info",
-            "channel_not_found",
-            true,
-          );
-        }
-        return state.place;
+    guests: {
+      guestsWithin: (question, waitMs) => {
+        state.asked.push([question, waitMs]);
+        return Promise.resolve("present");
       },
     },
-    botToken: async () => (state.connected ? "bot" : null),
-    now: () => clock,
-    sleep: async (ms) => {
-      clock += ms;
+    slack: {
+      channelPlace: () =>
+        state.place === null
+          ? Promise.reject(
+              new SlackApiError(
+                "conversations.info",
+                "channel_not_found",
+                true,
+              ),
+            )
+          : Promise.resolve(state.place),
     },
+    botToken: () => Promise.resolve(state.connected ? "bot" : null),
   });
-  return { state, audience, waited: () => clock };
+  return { state, audience };
 }
 
-test("waits a while for who is in the channel, then answers what it says", async () => {
+test("who is in the channel is the guest check's word, waited for five seconds", async () => {
   const s = setup();
-  s.state.answers = ["unknown", "unknown", "absent"];
-  expect(await s.audience.outsidersIn(CHANNEL)).toBe("absent");
-  expect(s.waited()).toBeGreaterThan(0);
-});
-
-test("answers unknown once the wait is over", async () => {
-  const s = setup();
-  expect(await s.audience.outsidersIn(CHANNEL)).toBe("unknown");
-  expect(s.waited()).toBe(5_000);
+  expect(await s.audience.outsidersIn(CHANNEL)).toBe("present");
+  expect(s.state.asked).toEqual([[CHANNEL, 5_000]]);
 });
 
 test("a channel is told of only as Slack shows it public", async () => {

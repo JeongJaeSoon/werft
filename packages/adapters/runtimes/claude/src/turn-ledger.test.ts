@@ -391,7 +391,7 @@ describe("checkpoint quiescence", () => {
     expect(ledger.prepareCheckpoint()).toEqual(ready);
   });
 
-  test("only the shell commands among the live background tasks are offered to be stopped", () => {
+  test("the live background tasks are offered to be stopped by kind", () => {
     const ledger = new TurnLedger("s1");
     ledger.observe({
       type: "system",
@@ -403,6 +403,7 @@ describe("checkpoint quiescence", () => {
       ],
     });
     expect(ledger.backgroundShellTaskIds()).toEqual(["sh"]);
+    expect(ledger.backgroundSubagentIds()).toEqual(["sub"]);
   });
 
   test("a background shell is known by the command of the call that started it", () => {

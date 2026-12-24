@@ -1160,6 +1160,11 @@ test.each([
         [install, user, kind],
       );
     }
+    await client.query(
+      `INSERT INTO slack_people_reads (installation_id, read_at)
+       VALUES ($1, now()), ($2, now())`,
+      [other, INSTALLATION],
+    );
     for (const [install, at, list] of [
       [other, channel, "read"],
       [INSTALLATION, "C2", "read"],

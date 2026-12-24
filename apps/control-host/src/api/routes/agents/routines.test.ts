@@ -386,6 +386,28 @@ describe("the other routine routes", () => {
     ]);
   });
 
+  test("saving the instructions passes them as they were sent, and answers whether it still waits", async () => {
+    const saves: unknown[] = [];
+    const saved = {
+      routine: { ...ROUTINE_VIEW, held_reason: null },
+      receipt_id: RECEIPT,
+    };
+    const routes = app({
+      saveInstructions: async (_caller, routineId, body) => {
+        saves.push([routineId, body]);
+        return saved;
+      },
+    });
+    const path = `/v1/routines/${ROUTINE}/instructions`;
+    const body = { instructions: "  sum up\nthe week " };
+    const response = await routes.request(path, send("PUT", body));
+    expect([response.status, await response.json()]).toEqual([200, saved]);
+    for (const wrong of [{}, { instructions: "" }, { ...body, name: "x" }]) {
+      expect((await routes.request(path, send("PUT", wrong))).status).toBe(400);
+    }
+    expect(saves).toEqual([[ROUTINE, body]]);
+  });
+
   test("turning on a one-time routine whose time is past is 400 with its reason code", async () => {
     const response = await app({
       resume: async () => {
@@ -482,6 +504,12 @@ describe("the other routine routes", () => {
         `/v1/routines/${ROUTINE}/channels`,
         { channel_ids: ["C0WATCHED"] },
       ],
+      [
+        "saveInstructions",
+        "PUT",
+        `/v1/routines/${ROUTINE}/instructions`,
+        { instructions: "sum up" },
+      ],
       ["remove", "DELETE", `/v1/routines/${ROUTINE}`],
     ];
     const seen: string[] = [];
@@ -524,7 +552,11 @@ describe("the other routine routes", () => {
         `/v1/routines/${ROUTINE}/channels`,
         send("PUT", { pad }),
       ),
+      await routes.request(
+        `/v1/routines/${ROUTINE}/instructions`,
+        send("PUT", { instructions: pad }),
+      ),
     ].map((r) => r.status);
-    expect(statuses).toEqual([400, 400, 413, 413, 400, 413]);
+    expect(statuses).toEqual([400, 400, 413, 413, 400, 413, 413]);
   });
 });

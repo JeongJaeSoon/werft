@@ -129,7 +129,7 @@ export function UsageFilters({
   const picked = team?.value !== undefined || agent?.value !== undefined;
   const picks = useRef<HTMLDivElement>(null);
   // On a phone the picks share a line of their own, half each.
-  const pickClass = "flex-1 sm:w-48 sm:flex-none";
+  const pickClass = "flex-1 sm:max-w-48 sm:flex-none";
   return (
     <div
       data-slot="usage-filters"

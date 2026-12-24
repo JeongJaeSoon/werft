@@ -1,8 +1,4 @@
-import {
-  type AgentId,
-  EGRESS_TURN_STOPPED_REASON,
-  type WorkspaceId,
-} from "@werft-ai/contracts";
+import { EGRESS_TURN_STOPPED_REASON } from "@werft-ai/contracts";
 import {
   agentDeleted,
   COMPONENT_ADDRESS_TIMES,
@@ -62,7 +58,6 @@ import {
   createPostgresSessionControl,
   createPostgresSessionFleet,
   createPostgresSessionOutcomes,
-  createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
   createPostgresSessionShareStore,
   createPostgresSessionStops,
@@ -750,7 +745,9 @@ const {
 const sessionPlace = wireSlackSessionPlace({
   ...slackReads,
   bindings: surfaceBindingStore,
-  channels: createPostgresSessionPlaceChannels(db),
+  db,
+  members: slackChannelMembers,
+  logger,
 });
 const githubSettingsStore = createPostgresGitHubSettingsStore(db);
 const extensionDeps = extensionDepsFor(db);
@@ -1838,15 +1835,12 @@ const conversationTurnNotifier =
     : startConversationTurnNotifier(databaseUrl, db, logger);
 const agentMemory = createMemoryService(
   createPostgresMemoryStore(db, deletionRecords),
+  sessionPlace,
 );
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
   beats: turnQueueOn(heartbeatDb),
-  memory: (scope) =>
-    agentMemory.conversationFolder(
-      scope.workspace_id as WorkspaceId,
-      scope.agent_id as AgentId,
-    ),
+  memory: agentMemory.conversationFolder,
   earlierReads: conversationReadToolStore.earlierReads,
   wakeup: conversationTurnNotifier,
   leased: (turn) =>

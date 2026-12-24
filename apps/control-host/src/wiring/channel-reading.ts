@@ -1,8 +1,6 @@
 import {
-  createPostgresChannelMemberStore,
   createPostgresChannelReadStore,
   createPostgresConversationReadToolStore,
-  createPostgresSlackPeopleKindStore,
   createPostgresSurfaceBindingStore,
   readByMembersOnly,
 } from "@werft-ai/db";
@@ -21,12 +19,11 @@ import {
   createSlackAudience,
   createSlackAudienceCache,
   createSlackBotApi,
-  createSlackChannelGuests,
   createSlackChannelPosts,
   createSlackChannelSharingReader,
   type drainSlackOutbox,
 } from "./chat-slack.ts";
-import { slackApiOptions } from "./slack-api.ts";
+import { slackApiOptions, wireSlackChannelGuests } from "./slack-api.ts";
 
 /**
  * A turn's reads of its chat's other channels: the gate, and the tools that
@@ -72,25 +69,19 @@ export function wireChannelReadAudience(
     access: Pick<ReturnType<typeof wireAuthorization>, "channelMembers">;
   },
 ) {
-  const { db, appStore, secrets, logger } = deps;
-  const slack = createSlackBotApi(slackApiOptions(deps));
-  const botToken = (workspaceId: string, agentId: string) =>
-    agentSlackBotToken(
-      { apps: appStore, secrets: secrets() },
-      workspaceId,
-      agentId,
-    );
+  const { appStore, secrets } = deps;
   return createChannelReadAudience({
-    guests: createSlackChannelGuests({
-      members: createPostgresChannelMemberStore(db),
-      fillMembers: (ref) => deps.access.channelMembers.fill(ref),
-      people: createPostgresSlackPeopleKindStore(db),
-      slack,
-      botToken,
-      logger,
+    guests: wireSlackChannelGuests({
+      ...deps,
+      members: deps.access.channelMembers,
     }),
-    slack,
-    botToken,
+    slack: createSlackBotApi(slackApiOptions(deps)),
+    botToken: (workspaceId, agentId) =>
+      agentSlackBotToken(
+        { apps: appStore, secrets: secrets() },
+        workspaceId,
+        agentId,
+      ),
   });
 }
 

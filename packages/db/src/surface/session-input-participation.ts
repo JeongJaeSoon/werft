@@ -1,5 +1,6 @@
 import { type MessageIntake, readMessageOrigin } from "@werft-ai/platform";
 import {
+  directSourceEditedSince,
   handOffTurnEnded,
   lockedDeletedSource,
   newTurnSources,
@@ -140,6 +141,8 @@ export const slackSessionInputParticipation: SessionInputParticipation<MessageIn
       }
       return { deleted: false, sources };
     },
+
+    directSourceEditedSince,
 
     /** Takes a Slack turn's message as its topic's input, beside the turn. */
     async takeInput(tx, { workspaceId, agentOf, sessionId, sequence, from }) {

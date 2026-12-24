@@ -35,7 +35,6 @@ export {
 } from "./limits.ts";
 export {
   type MemoryTurnPlace,
-  OPEN_MEMORY_PLACE,
   turnMemoryAccess,
 } from "./memory-access.ts";
 export type {
@@ -61,4 +60,5 @@ export {
   createMemoryService,
   type MemoryHandedFile,
   type MemoryService,
+  type WorkerMemory,
 } from "./service.ts";

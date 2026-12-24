@@ -95,7 +95,7 @@ type NavPath =
   | "/agents/ownerless"
   | "/dm"
   | "/teams"
-  | "/operations"
+  | "/operations/usage"
   | "/achievements"
   | "/achievements/rules"
   | "/members"
@@ -222,7 +222,12 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   admin.push(
     { to: "/agents", label: "nav.agents", icon: Bot },
     { to: "/sessions", label: "nav.sessions", icon: ListIcon },
-    { to: "/operations", label: "nav.operations", icon: Gauge },
+    {
+      to: "/operations/usage",
+      label: "nav.operations",
+      icon: Gauge,
+      match: "/operations",
+    },
     { to: "/achievements", label: "nav.achievements", icon: Trophy },
   );
   // Members, the audit log and settings are the workspace managers'. A

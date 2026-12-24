@@ -201,6 +201,8 @@ type SessionPlaceChannelsInput = Omit<SessionPlaceInput, "sessionId"> & {
 export type SessionPlaceChannel = {
   workspaceId: string;
   agentId: string;
+  installationId: string | null;
+  teamId: string | null;
   channelId: string | null;
   surfaceKind: string | null;
   externalShared: boolean;
@@ -209,7 +211,8 @@ export type SessionPlaceChannel = {
 
 /**
  * Where a session's answers land, read by the Slack side: the threads it is
- * linked to and the channel of its parent conversation.
+ * linked to and the channel of its parent conversation. `companyOnly` says
+ * whether all who read there are known, now, to be of the company.
  */
 export type SessionPlaceParticipation = {
   place: (
@@ -220,6 +223,10 @@ export type SessionPlaceParticipation = {
     db: Database,
     input: SessionPlaceChannelsInput,
   ) => Promise<SessionPlaceChannel[]>;
+  companyOnly: (
+    db: Database,
+    input: SessionPlaceChannelsInput,
+  ) => Promise<boolean>;
 };
 
 /**
@@ -348,15 +355,14 @@ export function createPostgresWorkspaceMcpEgressStore(
               ).get(started.id) ?? [],
             );
       // A look-around run reads only, whatever an admin allowed: a tool the
-      // server did not mark read-only is refused in its turn and between
-      // turns after it.
+      // server did not mark read-only is refused in its turn and for as long
+      // as the attempt that ran it lasts.
       if (
         row !== undefined &&
         (await attemptReadsOnly(db, {
           sessionId: input.sessionId,
           attemptId: input.attemptId,
           agentId: release.agentId,
-          running: turnId === null ? undefined : cause,
         }))
       ) {
         const prefix = `mcp__${started.name}__`;

@@ -2,10 +2,16 @@ import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { conversationChannelOf } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { sessionLinks, surfaceBindings, turns } from "../schema.ts";
+import {
+  routineRuns,
+  routines,
+  sessionLinks,
+  surfaceBindings,
+  turns,
+} from "../schema.ts";
 import { turnAskedByOutsider, turnNoteColumns } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { channelReadByMembersOnly } from "./slack-channel-left.ts";
+import { channelReadByMembersNow } from "./slack-channel-left.ts";
 
 // Whether the outer statement's `session_links` thread answering its `turns`
 // row is one outsiders read whoever is in its channel: a guest or a person of
@@ -21,16 +27,17 @@ const readOutside = sql`(
 )`;
 
 /**
- * Whether everyone who reads the channel is known, now, to be of the company.
- * `channelReadByMembersOnly`, asked last before a post that depends on it.
+ * Whether everyone who reads the channel is known, now, to be of the company:
+ * asked last before a post that depends on it, and of each channel a
+ * session's answers land in before it is handed the agent's memory.
  */
 export async function readByMembersOnly(
   db: Database,
-  channel: { installationId: string; channelId: string },
+  channel: { installationId: string | null; channelId: string | null },
 ): Promise<boolean> {
   const [row] = rowsOf<{ only: boolean }>(
     await db.execute(
-      sql`SELECT ${channelReadByMembersOnly(
+      sql`SELECT ${channelReadByMembersNow(
         sql`${channel.installationId}::uuid`,
         sql`${channel.channelId}::text`,
       )} AS only`,
@@ -84,6 +91,8 @@ export type SessionSlackPlace =
 export type SessionSlackChannel = {
   workspaceId: string;
   agentId: string;
+  installationId: string | null;
+  teamId: string | null;
   channelId: string | null;
   surfaceKind: string | null;
   externalShared: boolean;
@@ -110,10 +119,34 @@ const placeOf = (
 const sharing = {
   workspaceId: surfaceBindings.workspaceId,
   agentId: surfaceBindings.agentId,
+  installationId: surfaceBindings.installationId,
+  teamId: sql<string | null>`(SELECT i.team_id FROM slack_installations i
+    WHERE i.id = ${surfaceBindings.installationId})`,
   channelId: surfaceBindings.externalSurfaceId,
   surfaceKind: surfaceBindings.surfaceKind,
   externalShared: surfaceBindings.externalShared,
   externalSharedAt: surfaceBindings.externalSharedAt,
+};
+
+/** The live binding of an agent's channel. */
+const bindingOf = async (
+  db: Database,
+  agentId: string,
+  channelId: string,
+): Promise<SessionSlackChannel | undefined> => {
+  const [binding] = await db
+    .select(sharing)
+    .from(surfaceBindings)
+    .where(
+      and(
+        eq(surfaceBindings.agentId, agentId),
+        eq(surfaceBindings.surface, "slack"),
+        eq(surfaceBindings.externalSurfaceId, channelId),
+        isNull(surfaceBindings.revokedAt),
+      ),
+    )
+    .limit(1);
+  return binding;
 };
 
 /**
@@ -147,21 +180,30 @@ export async function sessionSlackChannels(
             ),
           );
   if (input.channelId !== null) {
-    const [parent] = await db
-      .select(sharing)
-      .from(surfaceBindings)
-      .where(
-        and(
-          eq(surfaceBindings.agentId, input.agentId),
-          eq(surfaceBindings.surface, "slack"),
-          eq(surfaceBindings.externalSurfaceId, input.channelId),
-          isNull(surfaceBindings.revokedAt),
-        ),
-      )
-      .limit(1);
-    linked.push(parent);
+    linked.push(await bindingOf(db, input.agentId, input.channelId));
   }
   return linked;
+}
+
+/**
+ * `sessionSlackChannels`, and the channel of the routine whose run the session
+ * is: what a run proposes is posted there, in no thread of the session's.
+ */
+async function answerChannels(
+  db: Database,
+  input: Parameters<typeof sessionSlackChannels>[1],
+): Promise<(SessionSlackChannel | undefined)[]> {
+  const channels = await sessionSlackChannels(db, input);
+  if (input.sessionId === null) return channels;
+  const [routine] = await db
+    .select({ channelId: routines.channelId })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(eq(routineRuns.sessionId, input.sessionId))
+    .limit(1);
+  return routine === undefined
+    ? channels
+    : [...channels, await bindingOf(db, input.agentId, routine.channelId)];
 }
 
 /** The channels' places taken together: the widest audience decides. */
@@ -198,8 +240,8 @@ const channelInput = async <S extends string | null>(
 });
 
 /**
- * The Slack side of a session's place, for the workspace MCP egress, and the
- * channels to ask Slack about again.
+ * The Slack side of a session's place, for the workspace MCP egress and the
+ * agent's memory, and the channels to ask Slack about again.
  */
 export const slackSessionPlaceParticipation = {
   place: async (db: Database, input: PlaceInput): Promise<SessionSlackPlace> =>
@@ -208,7 +250,20 @@ export const slackSessionPlaceParticipation = {
     db: Database,
     input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },
   ): Promise<SessionSlackChannel[]> =>
-    (await sessionSlackChannels(db, await channelInput(db, input))).filter(
+    (await answerChannels(db, await channelInput(db, input))).filter(
       (channel): channel is SessionSlackChannel => channel !== undefined,
     ),
+  async companyOnly(
+    db: Database,
+    input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },
+  ): Promise<boolean> {
+    const channels = await answerChannels(db, await channelInput(db, input));
+    for (const channel of channels) {
+      if (channel === undefined) return false;
+      if (placeOf(channel, Date.now()) !== "internal") return false;
+      if (channel.surfaceKind === "dm") continue;
+      if (!(await readByMembersOnly(db, channel))) return false;
+    }
+    return true;
+  },
 };

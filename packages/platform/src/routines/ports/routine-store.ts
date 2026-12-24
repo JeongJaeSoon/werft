@@ -1,5 +1,6 @@
 import type {
   LookAroundSource,
+  RoutineHold,
   RoutineKind,
   RoutineSchedule,
   RoutineSkipReason,
@@ -267,6 +268,11 @@ export interface RoutineStore {
   create(input: RoutineCreateInput): Promise<RoutineRecord>;
   find(workspaceId: string, routineId: string): Promise<RoutineRecord | null>;
   /**
+   * Why no run of the routine may open until a member saves its instructions;
+   * null when one may.
+   */
+  holdOf(routineId: string): Promise<RoutineHold | null>;
+  /**
    * The `on` routines whose next run time has come, earliest first, `limit`
    * at most. Nothing is held: `claim` reads each again.
    */
@@ -392,4 +398,14 @@ export interface RoutineStore {
     channelIds: readonly string[],
     audit: RoutineAudit,
   ): Promise<RoutineMoveResult | null>;
+  /**
+   * Keeps `instructions` as the word of whoever saves them, changed or not,
+   * with a receipt. Null when the workspace has no such routine.
+   */
+  saveInstructionsAudited(
+    workspaceId: string,
+    routineId: string,
+    instructions: string,
+    audit: RoutineAudit,
+  ): Promise<{ routine: RoutineRecord; receiptId: string } | null>;
 }

@@ -1835,6 +1835,35 @@ describe("Slack edits and deletes", () => {
     expect(JSON.stringify([...w.marks.edited.values()])).not.toContain("plan");
   });
 
+  test("a change that repeats the edit and the text a message had is no edit; another text at that time is", async () => {
+    const w = world();
+    await w.install();
+    w.readyChannels.set("C0CHAN", "public_channel");
+    const { message } = EDITED;
+    const preview = { ...EDITED, previous_message: message };
+    expect(
+      await w.service.receive(
+        w.signed(
+          w.event({
+            ...preview,
+            message: { ...message, attachments: [{ from_url: "https://a.b" }] },
+          } as never),
+        ),
+      ),
+    ).toMatchObject({ status: "dropped", reason: "message_subtype" });
+    expect(w.marks.edited.size).toBe(0);
+
+    await w.service.receive(
+      w.signed(
+        w.event(
+          { ...preview, message: { ...message, text: "the final plan" } },
+          { eventId: "Ev0EDIT2" },
+        ),
+      ),
+    );
+    expect(w.marks.edited.size).toBe(1);
+  });
+
   test("an edit hands its new text to the mark store, for a buffered message only, and the inbox keeps none of it", async () => {
     const w = world();
     await w.install();
@@ -1948,7 +1977,7 @@ describe("user_change and team_join", () => {
           voidedAt: null,
         }),
       },
-      fillMembers: () => {},
+      fillMembers: () => Promise.resolve(),
       people: w.people.store,
       slack: { listPeople: async () => ({ people: [], nextCursor: null }) },
       botToken: async () => null,

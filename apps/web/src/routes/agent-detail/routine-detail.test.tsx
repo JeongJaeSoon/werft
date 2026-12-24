@@ -253,6 +253,84 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     );
   });
 
+  test.each([
+    [
+      "guest_instructions",
+      "게스트가 만든 루틴이라 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
+    ],
+    [
+      "writer_unconfirmed",
+      "만든 사람이 구성원인지 확인할 수 없어 멈췄습니다. 구성원이 확인하고 저장하면 다시 돕니다.",
+    ],
+  ] as const)(
+    "a routine held for %s says why, and is read and saved from there",
+    async (held_reason, why) => {
+      const user = await setupUser();
+      let line = routine({
+        held_reason,
+        allowed: { ...EVERYTHING, save_instructions: true },
+      });
+      const sent: unknown[] = [];
+      renderAt(detailAt(line.id), {
+        ...page(line),
+        [`GET ${routinePath(line.id)}`]: () => detailOf(line),
+        [`PUT ${routinePath(line.id)}/instructions`]: async (request) => {
+          sent.push(await request.json());
+          line = { ...line, held_reason: null };
+          return json(200, { routine: line, receipt_id: crypto.randomUUID() });
+        },
+      });
+      expect(await screen.findByText(why)).toBeDefined();
+      await user.click(screen.getByRole("button", { name: "할 일 확인하기" }));
+      const dialog = await screen.findByRole("dialog");
+      const box = within(dialog).getByRole("textbox", { name: "할 일" });
+      expect((box as HTMLTextAreaElement).value).toBe(line.instructions ?? "");
+      await user.click(within(dialog).getByRole("button", { name: "저장" }));
+      await waitFor(() => expect(screen.queryByText(why)).toBeNull());
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(sent).toEqual([{ instructions: line.instructions }]);
+    },
+  );
+
+  test("whoever may not save the task sees why it is held and no button; a refused save says so and keeps what was typed", async () => {
+    const held_reason = "guest_instructions";
+    const other = routine({
+      held_reason,
+      allowed: { ...NOTHING, save_instructions: false },
+    });
+    renderAt(detailAt(other.id), page(other));
+    expect(
+      await screen.findByText(/^게스트가 만든 루틴이라 멈췄습니다\./),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: "할 일 확인하기" })).toBeNull();
+    document.body.replaceChildren();
+    const user = await setupUser();
+    const line = routine({
+      held_reason,
+      allowed: { ...EVERYTHING, save_instructions: true },
+    });
+    renderAt(detailAt(line.id), {
+      ...page(line),
+      [`PUT ${routinePath(line.id)}/instructions`]: () =>
+        apiError(403, "FORBIDDEN", "forbidden"),
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "할 일 확인하기" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const box = within(dialog).getByRole("textbox", { name: "할 일" });
+    await user.type(box, " 짧게.");
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await waitFor(() =>
+      expect(
+        dialog.querySelector("[data-slot=field-error]")?.textContent,
+      ).toBeTruthy(),
+    );
+    expect((box as HTMLTextAreaElement).value).toBe(
+      `${line.instructions} 짧게.`,
+    );
+  });
+
   test("the runs' head says what the record is for, by kind", async () => {
     const task = routine();
     renderAt(detailAt(task.id), page(task));

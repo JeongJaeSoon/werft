@@ -262,6 +262,50 @@ describe("a conversation turn that carries the agent's memory folder", () => {
     await runnerOf(without.module).run(turn, live());
     expect(without.seen.start?.config).not.toHaveProperty("memoryDirectory");
   });
+
+  test("a session kept goes on for a turn that carries the folder, and a session started with it does not for one that carries none", async () => {
+    const memory = { files: [{ path: "MEMORY.md", body: "- kept\n" }] };
+    for (const [first, next, goesOn] of [
+      [true, true, true],
+      [false, true, true],
+      [false, false, true],
+      [true, false, false],
+    ] as const) {
+      const { module, seen } = scripted([
+        said("ok"),
+        ended(),
+        ended(),
+        said("more"),
+        ended(),
+        ended(),
+      ]);
+      const runner = runnerOf(module);
+      const of = (carries: boolean, topic_session: "keep" | "drop") =>
+        conversationRuntimeTurnSchema.parse({
+          ...turn,
+          turn_id: crypto.randomUUID(),
+          topic_session,
+          ...(carries ? { memory } : {}),
+        });
+      try {
+        await runner.run(of(first, "drop"), live());
+        await runner.run(of(next, "keep"), live());
+        // A session that goes on is sent the turn's own words.
+        expect({
+          first,
+          next,
+          goesOn: (seen.sent as { message: string }[]).some(
+            ({ message }) => message === turn.input.text,
+          ),
+        }).toEqual({ first, next, goesOn });
+        if (!goesOn) {
+          expect(seen.start?.config).not.toHaveProperty("memoryDirectory");
+        }
+      } finally {
+        openMemoryFolder(join(root, turn.scope.topic_id, "home"));
+      }
+    }
+  });
 });
 
 describe("a conversation turn of an input tried before", () => {

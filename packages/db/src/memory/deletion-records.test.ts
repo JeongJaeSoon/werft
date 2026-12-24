@@ -14,14 +14,12 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
+import { createPostgresMemoryStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { deletionBucket as bucket } from "../testing/deletion-bucket.ts";
 import { agentOf, type MemorySceneHarness } from "../testing/memory-scenes.ts";
-import {
-  createPostgresMemoryStore,
-  eraseMemoryRevision,
-} from "./memory-store.ts";
+import { eraseMemoryRevision } from "./memory-store.ts";
 
 const put = (
   path: string,

@@ -6,6 +6,7 @@ import {
   RECEIPT_STATUS_VALUES,
   SESSION_SCOPE_VALUES,
   SESSION_STATUS_VALUES,
+  type SlackUserKind,
 } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
 import { customType, pgEnum } from "drizzle-orm/pg-core";
@@ -15,6 +16,12 @@ export const bytea = customType<{ data: Uint8Array }>({
     return "bytea";
   },
 });
+
+/**
+ * Who someone was to the workspace when they wrote a row. `unknown`: nobody
+ * could tell, so not a member.
+ */
+export type PersonKind = SlackUserKind | "unknown";
 
 /** The largest `sessions.cost_usd` numeric(14, 6) holds; sums saturate here. */
 export const MAX_SESSION_COST_USD = 99_999_999.999999;
