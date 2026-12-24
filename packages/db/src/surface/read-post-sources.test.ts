@@ -176,7 +176,12 @@ async function parked(s: SlackAcceptanceStage, input: AcceptSessionInput) {
       ${`${SLACK_CHANNEL}:${FIRST_TS}`}, ${SLACK_CHANNEL}, ${FIRST_TS},
       ${FIRST_TS}, ${s.agentId}::uuid, ${s.releaseId})`);
   await client.exec("SET session_replication_role = origin");
-  return { sessionId, requestId, appId, sources: turn.sources };
+  return {
+    sessionId,
+    requestId,
+    appId,
+    sources: turn.sources as StoredSourceSet | null,
+  };
 }
 
 type Parked = Awaited<ReturnType<typeof parked>>;

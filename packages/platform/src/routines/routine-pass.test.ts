@@ -9,6 +9,7 @@ import {
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   dataBlock,
+  type ReadBefore,
   type StoredSourceSet,
   type ThreadOpening,
 } from "../conversations/index.ts";
@@ -2563,7 +2564,8 @@ describe("runRoutinePass, a look-around routine that watches a channel", () => {
       leftOut(1),
       leftOut(2),
     ]);
-    expect(input?.readBefore?.restsOn?.direct).toHaveLength(255);
+    const { restsOn } = input?.readBefore as ReadBefore;
+    expect(restsOn?.direct).toHaveLength(255);
     expect(world.logged).toContain(
       "Look-around findings left out: too many posts",
     );
