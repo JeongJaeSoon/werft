@@ -1226,7 +1226,7 @@ describe("sessions list", () => {
       "시작",
       "걸린 시간",
       "비용",
-      "관리자 종료",
+      "어드민 종료",
     ]);
     const row = link.closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");

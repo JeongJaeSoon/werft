@@ -1,5 +1,5 @@
 export const homeKo = {
-  "home.intro": "워크스페이스가 지금 어떤지와 관리자가 볼 일입니다.",
+  "home.intro": "워크스페이스가 지금 어떤지와 어드민이 볼 일입니다.",
   "home.checklist.title": "시작하기",
   "home.checklist.admin": "어드민 계정 만들기",
   "home.checklist.adminHint": "워크스페이스를 만든 계정입니다.",
@@ -67,7 +67,7 @@ export const homeKo = {
   "home.todo.modelsRefused":
     "{id} 연결에서 이 모델이 거절되고 있습니다: {models}",
   "home.todo.toConnections": "AI 모델에서 보기",
-  "home.todo.egressNote": "워크스페이스 관리자가 허용하거나 거절합니다.",
+  "home.todo.egressNote": "어드민이 허용하거나 거절합니다.",
   "home.todo.toNetwork": "네트워크 접근 열기",
   "home.todo.keys": "곧 만료되는 API 키가 {count}개 있습니다",
   "home.todo.keyExpires": "{when} 만료",

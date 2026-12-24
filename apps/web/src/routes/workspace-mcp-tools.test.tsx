@@ -108,12 +108,12 @@ describe("워크스페이스 MCP 도구 권한", () => {
       within(tools)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["도구", "서버 표시", "지금", "관리자 값"]);
+    ).toEqual(["도구", "서버 표시", "지금", "어드민 값"]);
     const [, search, edit] = within(tools).getAllByRole("row");
     expect(search?.textContent).toContain("searchFinds pages읽기허용됨");
     expect(edit?.textContent).toContain("edit_page쓰기허용됨");
     expect(
-      (within(row).getByLabelText("edit_page 관리자 값") as HTMLSelectElement)
+      (within(row).getByLabelText("edit_page 어드민 값") as HTMLSelectElement)
         .value,
     ).toBe("allow");
     expect(row.textContent).toContain(
@@ -140,11 +140,11 @@ describe("워크스페이스 MCP 도구 권한", () => {
     const { row, user } = await opened();
     await user.click(within(row).getByRole("radio", { name: "모두 허용" }));
     await user.selectOptions(
-      within(row).getByLabelText("search 관리자 값"),
+      within(row).getByLabelText("search 어드민 값"),
       "block",
     );
     await user.selectOptions(
-      within(row).getByLabelText("edit_page 관리자 값"),
+      within(row).getByLabelText("edit_page 어드민 값"),
       "follow",
     );
     await user.click(
@@ -223,7 +223,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     const { row, user } = await opened();
     await user.click(within(row).getByRole("radio", { name: "모두 허용" }));
     await user.selectOptions(
-      within(row).getByLabelText("search 관리자 값"),
+      within(row).getByLabelText("search 어드민 값"),
       "block",
     );
     await user.click(
@@ -238,7 +238,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
       ),
     ).toBeDefined();
     expect(
-      (within(row).getByLabelText("search 관리자 값") as HTMLSelectElement)
+      (within(row).getByLabelText("search 어드민 값") as HTMLSelectElement)
         .value,
     ).toBe("block");
     expect(
@@ -287,7 +287,7 @@ describe("워크스페이스 MCP 도구 권한", () => {
     const { row, user } = await opened();
     for (const tool of ["alpha", "beta", "gamma"]) {
       await user.selectOptions(
-        within(row).getByLabelText(`${tool} 관리자 값`),
+        within(row).getByLabelText(`${tool} 어드민 값`),
         "block",
       );
     }

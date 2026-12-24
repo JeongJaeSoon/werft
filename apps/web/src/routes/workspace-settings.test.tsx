@@ -895,7 +895,7 @@ describe("워크스페이스 설정", () => {
     await services.queryClient.refetchQueries();
     expect(
       await screen.findByText(
-        "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+        "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
       ),
     ).toBeDefined();
     const zone = screen.getByRole("region", { name: "위험 구역" });
@@ -1048,7 +1048,7 @@ describe("워크스페이스 설정", () => {
     );
     await user.click(screen.getByRole("button", { name: "등록" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+      "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
     );
   });
 
@@ -1084,7 +1084,7 @@ describe("워크스페이스 설정", () => {
     });
     expect(
       await screen.findByText(
-        "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+        "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
       ),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
@@ -1114,7 +1114,7 @@ describe("워크스페이스 설정", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "삭제" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+      "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
     );
   });
 
@@ -1360,7 +1360,7 @@ describe("워크스페이스 설정", () => {
     await services.queryClient.refetchQueries();
     expect(
       await screen.findByText(
-        "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+        "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
       ),
     ).toBeDefined();
     expect(screen.queryByText(START)).toBeNull();

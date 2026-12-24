@@ -24,7 +24,7 @@ export const agentEmergencyStopKo = {
     "감사 기록에 남고, 이 에이전트를 쓰는 사람에게도 보입니다. 500자까지.",
   "agent.estop.notice": "세션 요청자에게 보이는 글",
   "agent.estop.noticeText":
-    "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+    "에이전트 관리자나 어드민이 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
   "agent.estop.reasonRequired": "이유를 입력하세요.",
   "agent.estop.reasonTooLong": "이유는 {max}자 이하로 입력하세요.",
   "agent.estop.submitting": "멈추는 중",
@@ -39,9 +39,9 @@ export const agentEmergencyStopKo = {
   "agent.estop.resumed": "다시 켰습니다. 새 세션과 대화를 다시 받습니다.",
   "agent.estop.sessionWhy": "에이전트가 긴급 정지됨",
   "agent.estop.sessionOff":
-    "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 관리자가 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
+    "에이전트가 긴급 정지되어 이 세션이 멈췄습니다. 에이전트 관리자나 어드민이 에이전트를 다시 켠 뒤 [다시 시작]을 누르면 이어서 쓸 수 있습니다. 저절로 이어지지는 않습니다.",
   "agent.estop.sessionOffOpen":
-    "에이전트가 긴급 정지되어 이 세션은 새 글을 받지 않습니다. 관리자가 에이전트를 다시 켜면 바로 다시 받습니다.",
+    "에이전트가 긴급 정지되어 이 세션은 새 글을 받지 않습니다. 에이전트 관리자나 어드민이 에이전트를 다시 켜면 바로 다시 받습니다.",
   "agent.estop.sessionOffOn":
     "에이전트가 다시 켜졌습니다. 이 세션은 저절로 이어지지 않으니, [다시 시작]을 누르면 이어서 쓸 수 있습니다.",
   "agent.estop.onAgain": "에이전트가 다시 켜졌습니다.",
@@ -51,9 +51,9 @@ export const agentEmergencyStopKo = {
   "agent.estop.sessionLineUnknown": "긴급 정지 · {at} · 이유: {reason}",
   "agent.estop.sessionLineAt": "긴급 정지 · {at}",
   "agent.estop.newSessionBlocked":
-    "긴급 정지된 에이전트라 세션을 시작할 수 없습니다. 관리자가 다시 켜면 시작할 수 있습니다.",
+    "긴급 정지된 에이전트라 세션을 시작할 수 없습니다. 에이전트 관리자나 어드민이 다시 켜면 시작할 수 있습니다.",
   "agent.estop.stepNotRunnable":
-    "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 관리자가 다시 켜면 쓰입니다.",
+    "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 에이전트 관리자나 어드민이 다시 켜면 쓰입니다.",
 };
 
 export const agentEmergencyStopEn: Record<

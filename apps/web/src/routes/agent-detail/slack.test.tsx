@@ -3772,7 +3772,7 @@ describe("Slack management", () => {
     {
       name: "names the missing secret store as the workspace Slack screen does",
       error: [503, "BACKEND_UNAVAILABLE", "secret store off", false, STORE_OFF],
-      text: "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+      text: "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
       absent: ["서버가 응답하지 않습니다"],
     },
     {
@@ -3791,7 +3791,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "slack_refused", slack_error: "invalid_manifest" },
       ],
-      text: "Slack이 요청을 거절했습니다(코드: invalid_manifest). 코드를 관리자에게 알려 주세요.",
+      text: "Slack이 요청을 거절했습니다(코드: invalid_manifest). 코드를 어드민에게 알려 주세요.",
       absent: ["비밀 저장소"],
     },
     {
@@ -3816,7 +3816,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "events_url_unset" },
       ],
-      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 운영자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
       absent: [],
     },
     {
@@ -3828,7 +3828,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "something_new" },
       ],
-      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: something_new). 코드를 관리자에게 알려 주세요.",
+      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: something_new). 코드를 어드민에게 알려 주세요.",
       absent: ["비밀 저장소", "잠시 뒤 다시 시도"],
     },
     {
@@ -3862,7 +3862,7 @@ describe("Slack management", () => {
     {
       name: "shows the error code when a non-retryable 503 names no reason",
       error: [503, "BACKEND_UNAVAILABLE", "unavailable"],
-      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: BACKEND_UNAVAILABLE). 코드를 관리자에게 알려 주세요.",
+      text: "요청을 처리하지 못했습니다. 다시 시도해도 같을 수 있습니다(코드: BACKEND_UNAVAILABLE). 코드를 어드민에게 알려 주세요.",
       absent: ["비밀 저장소"],
     },
     {

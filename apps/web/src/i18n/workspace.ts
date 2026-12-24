@@ -142,7 +142,7 @@ export const workspaceKo = {
   "workspace.tokenIssuerChanged":
     "발급자가 바뀌어 앞으로 만드는 앱의 협업자도 바뀝니다.",
   "workspace.tokenStoreUnavailable":
-    "비밀 저장소를 사용할 수 없습니다. 관리자에게 저장소 설정을 확인해 달라고 요청하세요.",
+    "비밀 저장소를 사용할 수 없습니다. 운영자에게 저장소 설정을 확인해 달라고 요청하세요.",
   "workspace.tokenDeleted": "App Configuration Token을 삭제했습니다.",
   "workspace.addressesTitle": "Slack 앱에 넣을 주소",
   "workspace.addressesHint":

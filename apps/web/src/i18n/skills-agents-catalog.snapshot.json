@@ -394,7 +394,7 @@
     "agentSkills.save": "지정",
     "agentSkills.saving": "지정하는 중…",
     "agentSkills.saved": "{name}을(를) 지정했습니다.",
-    "agentSkills.hidden": "관리자가 숨김",
+    "agentSkills.hidden": "어드민이 숨김",
     "agentSkills.hiddenNote": "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
     "agentSkills.withdrawn": "회수됨",
     "agentSkills.withdrawnNote": "이 스킬의 저장소가 제거되었습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",

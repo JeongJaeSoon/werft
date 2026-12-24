@@ -693,7 +693,7 @@ describe("i18n", () => {
 
   test("roles and save points go by one name in Korean and Japanese", () => {
     const old =
-      /주 소유자|팀원|비상 관리자|체크포인트|Primary Owner|プライマリオーナー/;
+      /주 소유자|팀원|(비상|워크스페이스|서버) 관리자|체크포인트|Primary Owner|プライマリオーナー/;
     const said = [
       ko,
       ja,

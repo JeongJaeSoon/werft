@@ -228,9 +228,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   workPausedInputHeld:
     "이 메시지를 받아 뒀어요. 이 작업은 답을 기다리다 일시 정지돼 있어요. 웹의 세션에서 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요.",
   // The channel's one line when an admin emergency-stops the agent there.
-  emergencyStop: "관리자가 이 에이전트를 멈췄어요",
+  emergencyStop: "에이전트 관리자나 어드민이 이 에이전트를 멈췄어요",
   workPausedEmergencyStop:
-    "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
+    "에이전트 관리자나 어드민이 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
   // Paused for heavy token use: a person's mention carries it on, unless its
   // spend is past the session's limits; then whoever mentioned it first in
   // that pause is told why, alone.
@@ -276,7 +276,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // again from.
   mentionUnfinished: "답을 마치지 못했어요. 다시 보내 주세요",
   storageLimit:
-    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 관리자에게 한도를 올려 달라고 요청하세요",
+    "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 어드민에게 한도를 올려 달라고 요청하세요",
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
   rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
@@ -386,9 +386,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // first post there since: {time} the last moment it may be restored. It
   // names nothing of the session, as anyone's post may bring it.
   cleanupHiddenTask:
-    "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 관리자가 되살릴 수 있어요.",
+    "이 작업 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 어드민이 되살릴 수 있어요.",
   cleanupHiddenSession:
-    "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 관리자가 되살릴 수 있어요.",
+    "이 세션은 오래 쓰지 않아 지워졌어요. {time}까지는 어드민이 되살릴 수 있어요.",
   // Once per deletion in the thread of a deleted session put back as its
   // restore days ran out, a push request or recovery decision still open.
   cleanupDeferredTask: "이 작업 세션은 정할 일이 남아 정리를 미뤘어요.",
@@ -488,7 +488,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // row with no session may not name another channel). Guests leaving do not
   // end the pause; an admin turning it on does.
   agentAccountGuestPaused:
-    "이 채널에 게스트나 다른 조직 사람이 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 관리자가 다시 켤 때까지 멈춰 있어요",
+    "이 채널에 게스트나 다른 조직 사람이 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 에이전트 관리자나 어드민이 다시 켤 때까지 멈춰 있어요",
   agentAccountGuestPausedAdmin:
     "채널에 게스트나 다른 조직 사람이 들어와 그 채널의 에이전트 계정 쓰기를 멈췄어요. 모두 나가도 저절로 다시 켜지지 않아요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
   agentAccountGuestsLeftAdmin:

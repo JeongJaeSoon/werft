@@ -25,7 +25,7 @@ export const dmKo = {
   "dm.composer.newTopic": "다음 글은 새 주제로 보냅니다.",
   "dm.composer.newTopicCancel": "새 주제 취소",
   "dm.composer.stopped":
-    "이 에이전트는 긴급 정지되어 새 글을 받지 않습니다. 관리자가 다시 켜면 이어서 쓸 수 있습니다.",
+    "이 에이전트는 긴급 정지되어 새 글을 받지 않습니다. 에이전트 관리자나 어드민이 다시 켜면 이어서 쓸 수 있습니다.",
   "dm.composer.label": "에이전트에게 보낼 글",
   "dm.composer.placeholder": "메시지 쓰기",
   "dm.composer.send": "보내기",
@@ -76,14 +76,14 @@ export const dmKo = {
   "dm.ended.budgetReserveAsk":
     "이번 호출의 최대 예상 비용({cost})이 남은 예산({left})보다 커서 모델을 부르지 않았습니다. 워크스페이스 어드민에게 월 예산을 올려 달라고 하세요.",
   "dm.ended.unknownPrice":
-    "모델 가격을 알 수 없어 답하지 못했습니다. 관리자에게 알려 주십시오.",
+    "모델 가격을 알 수 없어 답하지 못했습니다. 어드민에게 알려 주십시오.",
   "dm.ended.modelCalls": "모델을 너무 여러 번 불러 답을 멈췄습니다.",
   "dm.ended.toolCalls": "도구를 너무 여러 번 불러 답을 멈췄습니다.",
   "dm.ended.time": "답하는 데 너무 오래 걸려 멈췄습니다.",
   "dm.ended.notTaken":
     "지금은 답할 수 없습니다. 잠시 뒤 다시 불러 주세요. 계속되면 워크스페이스 어드민에게 알려 주세요.",
   "dm.ended.leaseExpired": "답하던 실행기가 응답하지 않아 멈췄습니다.",
-  "dm.ended.stopped": "관리자가 멈춰 답하지 않았습니다.",
+  "dm.ended.stopped": "에이전트 관리자나 어드민이 멈춰 답하지 않았습니다.",
   "dm.ended.dmTurnedOff": "개인 대화가 꺼져 답하지 못했습니다.",
   "dm.ended.failed": "답하지 못했습니다.",
   "dm.notStarted.agentDeleted": "에이전트가 삭제되어 처리되지 않았습니다.",
