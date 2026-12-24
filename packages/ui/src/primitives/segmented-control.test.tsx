@@ -66,6 +66,7 @@ describe("SegmentedControl", () => {
     // happy-dom does no layout: 90px items, 28px high, that wrap as the
     // browser would until the track is stacked.
     let room = 400;
+    let height = 28;
     const tops = Object.getOwnPropertyDescriptor(
       HTMLElement.prototype,
       "offsetTop",
@@ -76,7 +77,7 @@ describe("SegmentedControl", () => {
     );
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
       configurable: true,
-      get: () => 28,
+      get: () => height,
     });
     Object.defineProperty(HTMLElement.prototype, "offsetTop", {
       configurable: true,
@@ -105,6 +106,11 @@ describe("SegmentedControl", () => {
       room = 400;
       window.dispatchEvent(new Event("resize"));
       await new Promise((done) => requestAnimationFrame(done));
+      expect(group.hasAttribute("data-stacked")).toBe(false);
+      // Hidden, everything reads 0 and says nothing about lines.
+      height = 0;
+      room = Number.POSITIVE_INFINITY;
+      rerender(<StatusFilter />);
       expect(group.hasAttribute("data-stacked")).toBe(false);
     } finally {
       if (tops) Object.defineProperty(HTMLElement.prototype, "offsetTop", tops);
