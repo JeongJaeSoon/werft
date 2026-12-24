@@ -7,8 +7,10 @@ import type {
   ReceiptActor,
 } from "@werft-ai/contracts";
 import {
+  type AuthorizationPolicy,
   type Caller,
   receiptActorOf,
+  requirePermitted,
   SessionServiceError,
 } from "../../access-control/index.ts";
 import type { PushSourceResult } from "../../checkpoints/index.ts";
@@ -72,6 +74,21 @@ export function receiptBy(actor: PushActor): {
       : { requestId: toolCallRequestId }),
   };
 }
+
+/**
+ * The one judgement of everything a caller writes to GitHub through a
+ * session. github-writes.test.ts fails for a write that does not ask it.
+ */
+export const requireGitHubWrite = (
+  authorization: AuthorizationPolicy,
+  actor: PushActor,
+  sessionId: string,
+): Promise<void> =>
+  requirePermitted(authorization, actor.caller, "session.submit", {
+    kind: "session",
+    id: sessionId,
+    github_write: true,
+  });
 
 /**
  * Who may open a pull request from a push: a credential holding

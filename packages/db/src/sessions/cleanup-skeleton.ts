@@ -299,6 +299,7 @@ export const DENIED_REQUEST_SKELETON = {
   answer_sequence: "keep",
   answer_receipt_id: "keep",
   answered_by: NULLED,
+  answered_by_kind: "keep",
   answer_surface: "keep",
   answer_decision_id: "keep",
   session_allow_subject: NULLED,

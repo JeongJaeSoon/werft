@@ -3,7 +3,7 @@ import {
   type LinkedSurfaceAccount,
   type LinkedSurfaceAccountStore,
   type LinkedSurfaceKindCheckable,
-  linkedKindOf,
+  linkedStandingOf,
   type SurfacePeopleKindStore,
 } from "@werft-ai/platform";
 import { isTokenRefused } from "./slack-channel-join.ts";
@@ -113,7 +113,7 @@ export function createSlackLinkedKinds(deps: {
     ask,
     async kindOf({ workspaceId, userId }) {
       const accounts = await deps.accounts.accountsOf(workspaceId, userId);
-      return linkedKindOf(
+      return linkedStandingOf(
         await Promise.all(
           accounts.map(async (account) => {
             if (!account.ask) return account.kind;

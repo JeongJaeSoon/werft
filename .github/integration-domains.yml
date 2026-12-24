@@ -271,6 +271,7 @@ domains:
       - packages/adapters/runtimes/claude-codec/
       - packages/adapters/runtimes/codec-kit/
       - packages/adapters/runtimes/codecs/
+      - packages/storage/
     # Sized by .github/scripts/shard-weights.ts --target 480 from median file
     # times of four full CI runs, so each shard's tests take about eight
     # minutes at most: ~910s of tests over two shards, the slowest ~470s. The
@@ -725,6 +726,7 @@ domains:
       - tests/docs-workspace-policy.
       - tests/egress-ca-sealed-key-readers.
       - tests/env-names.
+      - tests/github-writes.
       - tests/korean-copy.
       - tests/limits-gateway-neutral.
       - tests/log-shape.
@@ -740,6 +742,7 @@ domains:
       - tests/server-file-read.
       - tests/server-heartbeat-wiring.
       - tests/slack-data-page.
+      - tests/slack-event-judgement.
       - tests/slack-notice-setting-labels.
       - tests/third-party-notices.
       - tests/turn-end-sites.

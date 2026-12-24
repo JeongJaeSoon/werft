@@ -2,6 +2,7 @@ import {
   type ConversationKind,
   type ListAuditTargetsResponse,
   type NewSessionShareScope,
+  type PendingRequestKind,
   type SessionRelation,
   type SessionShareScope,
   type SessionStatus,
@@ -63,6 +64,7 @@ import {
 import {
   approvalPlaceOf,
   insertPrincipalReceipt,
+  requestAskedOnlyBy,
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
@@ -80,6 +82,7 @@ import {
   uuidIn,
   uuidOrNull,
 } from "./conversation-visibility.ts";
+import { guestsAlone } from "./guest-work.ts";
 import { lockPeople } from "./people-locks.ts";
 import { notifyPermissionChange } from "./permission-store.ts";
 
@@ -790,6 +793,27 @@ export function createPostgresSessionShareStore(
       sessionChannels(db, ownerId, sessionId, "private"),
     publicChannels: (ownerId, sessionId) =>
       sessionChannels(db, ownerId, sessionId, "public"),
+
+    guestsAlone: (ownerId, sessionId) => guestsAlone(db, ownerId, sessionId),
+
+    requestAskedOnlyBy: (...request) => requestAskedOnlyBy(db, ...request),
+
+    async requestKind(ownerId, sessionId, requestId) {
+      if (!UUID.test(sessionId)) return null;
+      const [row] = await db
+        .select({ kind: pendingRequests.kind })
+        .from(pendingRequests)
+        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+        .where(
+          and(
+            eq(sessions.ownerId, ownerId),
+            eq(sessions.id, sessionId.toLowerCase()),
+            eq(pendingRequests.requestId, requestId),
+          ),
+        )
+        .limit(1);
+      return (row?.kind as PendingRequestKind | undefined) ?? null;
+    },
 
     requestPlace(ownerId, sessionId, requestId) {
       return requestPlace(

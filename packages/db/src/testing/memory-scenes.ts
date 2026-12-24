@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type {
-  AgentId,
-  AttemptId,
-  MemoryDocumentId,
-  SessionId,
-  UserId,
-  WorkspaceId,
+import {
+  type AgentId,
+  type AttemptId,
+  conversationTurnIdSchema,
+  conversationTurnScopeSchema,
+  type MemoryDocumentId,
+  type SessionId,
+  type UserId,
+  type WorkspaceId,
 } from "@werft-ai/contracts";
 import type {
   MemoryHandedFile,
@@ -16,6 +18,12 @@ import type {
 } from "@werft-ai/platform";
 import { eraseMemoryRevision } from "../memory/memory-store.ts";
 import type { Database } from "../queries.ts";
+import {
+  channelContexts,
+  conversations,
+  conversationTurns,
+} from "../schema.ts";
+import { teamPerson } from "./people.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -59,6 +67,7 @@ export async function agentOf(h: MemorySceneHarness) {
     "UPDATE agents SET memory_access = 'read_write' WHERE id = $1",
     [agentId],
   );
+  const asker = await teamPerson(h.db, h.workspaceId);
   const session = async () => {
     const sessionId = randomUUID() as SessionId;
     await h.query(
@@ -75,8 +84,8 @@ export async function agentOf(h: MemorySceneHarness) {
     const turn = async (): Promise<MemoryTurnRef> => {
       sequence += 1;
       await h.query(
-        "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id) VALUES ($1, $2, 'hi', 'completed', 'read_write', $3)",
-        [sessionId, sequence, attemptId],
+        "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id, requester_kind, requester_id) VALUES ($1, $2, 'hi', 'completed', 'read_write', $3, 'user', $4)",
+        [sessionId, sequence, attemptId, asker],
       );
       return { agentId, sessionId, attemptId, turn: sequence };
     };
@@ -120,6 +129,50 @@ export async function agentOf(h: MemorySceneHarness) {
       )
     ).rows.map((row) => `${row.path} ${row.reason}`);
   return { agentId, session, fileNow, documentId, revisions, refusals };
+}
+
+/**
+ * A turn `userId` asked the agent for that no session answers: in the
+ * channel, or in their direct message with it when none is named.
+ */
+export async function conversationTurnOf(
+  db: Database,
+  asked: { workspaceId: string; agentId: string; userId: string },
+  channel: { teamId: string; channelId: string } | null = null,
+) {
+  const { workspaceId, agentId, userId } = asked;
+  const scope = conversationTurnScopeSchema.parse({
+    workspace_id: workspaceId,
+    agent_id: agentId,
+    conversation_id: randomUUID(),
+    topic_id: randomUUID(),
+  });
+  const conversationId = scope.conversation_id;
+  if (channel !== null) {
+    await db
+      .insert(channelContexts)
+      .values({ id: randomUUID(), workspaceId, ...channel });
+  }
+  await db.insert(conversations).values({
+    id: conversationId,
+    workspaceId,
+    agentId,
+    ...(channel === null
+      ? { kind: "dm", personUserId: userId }
+      : { kind: "channel", ...channel }),
+  });
+  const turnId = conversationTurnIdSchema.parse(randomUUID());
+  await db.insert(conversationTurns).values({
+    id: turnId,
+    workspaceId,
+    agentId,
+    conversationId,
+    origin: "m2",
+    state: "running",
+    requesterKind: "user",
+    requesterId: userId,
+  });
+  return { turnId, scope };
 }
 
 /** Every row a harvest could write for the agent, to tell that one wrote none. */

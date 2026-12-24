@@ -611,6 +611,7 @@ export const responseSchemas = {
   "DELETE /v1/routines/{id}": deleteRoutineResponseSchema,
   "POST /v1/routines/{id}/pause": routineReceiptResponseSchema,
   "POST /v1/routines/{id}/resume": routineReceiptResponseSchema,
+  "PUT /v1/routines/{id}/instructions": routineReceiptResponseSchema,
   "GET /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
   "PUT /v1/workspaces/{id}/memory-ceiling": memoryCeilingSchema,
   "GET /v1/agents/{id}/slack/instructions-head": getSlackInstructionsHeadResponseSchema,

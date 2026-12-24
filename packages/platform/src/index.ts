@@ -253,6 +253,7 @@ export * from "./sessions/ports/session-fleet.ts";
 export * from "./sessions/ports/origin-wording.ts";
 export * from "./sessions/ports/session-outcomes.ts";
 export * from "./sessions/ports/session-place-observer.ts";
+export * from "./sessions/ports/session-place-readers.ts";
 export * from "./sessions/ports/session-share-store.ts";
 export * from "./sessions/ports/session-start-channels.ts";
 export * from "./titles/ports/session-title-store.ts";

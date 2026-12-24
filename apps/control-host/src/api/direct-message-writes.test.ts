@@ -5,6 +5,8 @@ import {
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationInputId,
   clientMessageIdSchema,
+  conversationTurnIdSchema,
+  conversationTurnScopeSchema,
   type PostDmMessageRequest,
   parseUserId,
   scopesForRole,
@@ -25,6 +27,7 @@ import {
   createDirectMessageReads,
   createDirectMessageWriteService,
   createMemoryConversationTurnQueue,
+  createMemoryService,
   createWebInputService,
   type EnqueueConversationTurn,
   SecretKey,
@@ -338,6 +341,55 @@ describe("writing to an agent in the person's own DM", () => {
       ["called", { kind: "user", id: me }, 1],
       ["called", { kind: "user", id: me }, 1],
     ]);
+  });
+
+  test("a turn of someone in no team of the agent is handed what the place table says", async () => {
+    const agentId = await agent();
+    await client.query(
+      "UPDATE agents SET memory_access = 'read_write' WHERE id = $1",
+      [agentId],
+    );
+    const documentId = randomUUID();
+    await client.query(
+      `INSERT INTO memory_documents (id, workspace_id, scope, agent_id, path, state)
+       VALUES ($1, $2, 'agent', $3, 'note.md', 'quarantined')`,
+      [documentId, workspaceId, agentId],
+    );
+    await client.query(
+      `INSERT INTO memory_revisions (document_id, revision, title, body, body_sha256, scan_status, author_system, adopted_at)
+       VALUES ($1, 1, 'note.md', 'Tuesdays.', $2, 'clean', true, now())`,
+      [documentId, "a".repeat(64)],
+    );
+    await client.query(
+      "UPDATE memory_documents SET state = 'active', current_revision = 1 WHERE id = $1",
+      [documentId],
+    );
+    const { service, queued } = world();
+    const sent = await service.post(
+      callerOf(await person()),
+      agentId,
+      async () => message(),
+    );
+    expect(sent.not_started).toBeNull();
+    expect(queued).toHaveLength(1);
+    const [turn] = (
+      await client.query<{ id: string; conversation_id: string }>(
+        "SELECT id, conversation_id FROM conversation_turns WHERE agent_id = $1 AND origin = 'm2'",
+        [agentId],
+      )
+    ).rows;
+    const files = await createMemoryService(
+      schema.createPostgresMemoryStore(db, "disabled"),
+    ).conversationFolder(
+      conversationTurnIdSchema.parse(turn?.id),
+      conversationTurnScopeSchema.parse({
+        workspace_id: workspaceId,
+        agent_id: agentId,
+        conversation_id: turn?.conversation_id,
+        topic_id: sent.topic_id,
+      }),
+    );
+    expect(files?.map((file) => file.path) ?? []).toEqual([]);
   });
 
   test("the same client_message_id twice with the same body answers the same message and one turn; with another body 409 IDEMPOTENCY_CONFLICT, nothing kept", async () => {

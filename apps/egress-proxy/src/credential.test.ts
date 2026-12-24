@@ -1716,12 +1716,26 @@ describe("startCredentialProxy", () => {
     expect(new Set(exchanges).size).toBe(exchanges.length);
     // Its account was held when the token was issued: no ledger open.
     expect(auth.ledgered).toEqual([]);
-    expect(auth.reported).toHaveLength(1);
-    const [report] = auth.reported;
+    // The answered call with what it used, then each refused one once, unsent.
+    expect(auth.reported.map((r) => r.exchange_id)).toEqual(
+      exchanges as string[],
+    );
+    expect(auth.provider.map((p) => p.status)).toEqual([
+      null,
+      "unsent",
+      "unsent",
+      "unsent",
+    ]);
+    const [report, ...unsent] = auth.reported;
     expect(report?.conversation_call_id).toBe("call-1");
-    expect(report?.exchange_id).toBe(exchanges[0] as string);
     expect(report?.session_id).toBeUndefined();
     expect(report?.usage).toMatchObject({ input_tokens: 9, output_tokens: 3 });
+    for (const refused of unsent) {
+      expect(refused.usage).toMatchObject({
+        input_tokens: 0,
+        output_tokens: 0,
+      });
+    }
   });
 
   test("a conversation call answered with an empty usage is reported as estimated from its request, not as nothing used", async () => {
@@ -7124,6 +7138,56 @@ describe("startCredentialProxy", () => {
               );
               expect((await messages(server.port)).status).toBe(503);
               expect(recorded).toEqual([]);
+            }
+          },
+        );
+
+        test.skipIf(lan === undefined)(
+          "a reserved call held or refused at the connection is reported once as unsent",
+          async () => {
+            for (const told of [
+              () => new Response("away", { status: 503 }),
+              () => Response.json({ deny: [lan ?? ""] }),
+            ]) {
+              const up = inside();
+              const { auth, server } = asking(
+                () => ({
+                  conversation_call_id: "call-held",
+                  request_limits: {
+                    path: "/v1/messages",
+                    model: "m-held",
+                    max_tokens: 8,
+                    max_request_bytes: 10_000,
+                  },
+                  upstream: {
+                    url: `http://${INSIDE}:${up.port}/base`,
+                    headers: [],
+                    allow: "private",
+                    deny: [],
+                    recheck: true,
+                  },
+                }),
+                told,
+              );
+              const response = await fetch(
+                `http://127.0.0.1:${server.port}/provider/v1/messages`,
+                {
+                  method: "POST",
+                  headers: { "x-api-key": "held-token" },
+                  body: '{"model":"m-held","max_tokens":8}',
+                },
+              );
+              await response.text();
+              expect(up.seen).toEqual([]);
+              expect(auth.reported).toMatchObject([
+                {
+                  conversation_call_id: "call-held",
+                  usage: { model: "m-held", input_tokens: 0 },
+                },
+              ]);
+              expect(auth.provider.map(({ status }) => status)).toEqual([
+                "unsent",
+              ]);
             }
           },
         );

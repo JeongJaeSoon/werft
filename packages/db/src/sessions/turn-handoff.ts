@@ -11,12 +11,12 @@ import {
   requesterStands,
 } from "./cut-turn-retry.ts";
 import { type AttemptRow, leaseHeld, type SessionRow } from "./fence.ts";
-import { memoryAccessAtHandOut } from "./memory-turns.ts";
+import { memoryAccessNow } from "./memory-turns.ts";
 import { agentIsDeleted } from "./runnable-gates.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 export type HandoffSources = InputSources &
-  Pick<SessionPlaceParticipation, "place"> &
+  Pick<SessionPlaceParticipation, "place" | "companyOnly"> &
   CutTurnRequesterParticipation;
 
 /**
@@ -81,7 +81,18 @@ export async function prepareTurnHandoff(
   }
   const memoryAccess = redelivery
     ? null
-    : await memoryAccessAtHandOut(tx, { session, turn }, sources);
+    : await memoryAccessNow(
+        tx,
+        {
+          session,
+          turn,
+          prepended:
+            delivered.record?.prependSkipReason === null
+              ? delivered.record.prependedTurn
+              : null,
+        },
+        sources,
+      );
   const preface = await agentsMdAtHandOut(tx, session, turn, attempt.id);
   const revoked =
     !redelivery &&

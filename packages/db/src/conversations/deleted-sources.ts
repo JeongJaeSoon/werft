@@ -134,6 +134,39 @@ export async function lockedDeletedSource(
 }
 
 /**
+ * Whether a message `sources` names directly was edited in Slack at `since`
+ * (a database time, as text) or after it. Each message's mark lock is held to
+ * the end of the caller's transaction, as lockedDeletedSource holds them: an
+ * edit under way is waited for and seen. A web input is not judged at its
+ * Slack alias: what was typed on the web is edited nowhere.
+ */
+export async function directSourceEditedSince(
+  tx: Database,
+  input: { workspaceId: string; sources: unknown; since: string },
+): Promise<boolean> {
+  const places = new Map<string, SourcePlace>();
+  for (const { place } of sourceSetOf(input.sources).direct) {
+    if (place !== null) places.set(placeOrder(place), place);
+  }
+  const ordered = [...places.keys()].sort();
+  for (const name of ordered) {
+    const place = places.get(name) as SourcePlace;
+    await tx.execute(
+      lockSlackSourceMark({ workspaceId: input.workspaceId, ...place }),
+    );
+    const edited = rowsOf(
+      await tx.execute(sql`
+        SELECT 1 FROM edited_sources
+        WHERE workspace_id = ${input.workspaceId}::uuid
+          AND team_id = ${place.teamId} AND channel_id = ${place.channelId}
+          AND ts = ${place.ts} AND marked_at >= ${input.since}::timestamptz`),
+    );
+    if (edited.length > 0) return true;
+  }
+  return false;
+}
+
+/**
  * One message a model call read, as the check before a result is written sees
  * it.
  */
