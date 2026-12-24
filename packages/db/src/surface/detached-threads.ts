@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { DEFAULT_USER_LOCALE, slackNoticeText } from "@werft-ai/contracts";
 import type { SessionShareStore } from "@werft-ai/platform";
-import { eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { approvalDmRecipientHolds } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -115,19 +115,43 @@ async function tellDetached(tx: Database, linkId: string): Promise<void> {
   if (link === undefined) return;
   const { locale: preferred, ...place } = link;
   const locale = preferred ?? DEFAULT_USER_LOCALE;
-  await tx.insert(slackOutbox).values({
+  const text = slackNoticeText(locale, { message: "threadEndedHere" });
+  const line = {
     ...place,
-    id: randomUUID(),
-    // A `notice` is for one person; this line is for the thread.
-    kind: "failure_notice",
     slackUserId: null,
     sessionId: null,
     sessionLinkId: null,
-    body: {
-      text: slackNoticeText(locale, { message: "threadEndedHere" }),
-      locale,
-    },
+  };
+  await tx.insert(slackOutbox).values({
+    ...line,
+    id: randomUUID(),
+    // A `notice` is for one person; this line is for the thread.
+    kind: "failure_notice",
+    body: { text, locale },
     dedupeKey: `${DETACHED_KEY_PREFIX}${linkId}`,
+  });
+  const progressKey = `progress:${linkId}`;
+  const posted = await tx.$count(
+    slackOutbox,
+    and(
+      eq(slackOutbox.installationId, place.installationId),
+      eq(slackOutbox.progressKey, progressKey),
+      inArray(slackOutbox.status, ["sent", "sending"]),
+    ),
+  );
+  if (posted === 0) return;
+  // The progress message's last word, an edit that takes its buttons off.
+  await tx.insert(slackOutbox).values({
+    ...line,
+    id: randomUUID(),
+    kind: "progress",
+    body: {
+      text,
+      locale,
+      blocks: [{ type: "section", text: { type: "mrkdwn", text } }],
+    },
+    dedupeKey: `${progressKey}:0:closed:detached`,
+    progressKey,
   });
 }
 

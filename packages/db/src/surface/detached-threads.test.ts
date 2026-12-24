@@ -501,7 +501,80 @@ test("an approval wait's direct message goes only to those who still see the ses
   expect(await goesTo("private")).toEqual([CREATOR]);
 });
 
+test("an approval wait's direct message follows the share's own people and teams as they are now", async () => {
+  const goesTo = async (user: string, shown: string) => {
+    const key = `approval_wait:9:expired:${user}:${shown}:${SLACK_IDS[user]}`;
+    await line("approval_dm", key);
+    return (await sends()).includes(key);
+  };
+  // Another session names the admin, and is shown to a team of theirs.
+  const elsewhere = randomUUID();
+  await client.query(
+    "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 'else')",
+    [elsewhere, WORKSPACE],
+  );
+  await client.query(
+    `INSERT INTO member_team_members (id, workspace_id, team_id, user_id)
+     VALUES ($1, $2, $3, $4)`,
+    [randomUUID(), WORKSPACE, elsewhere, ADMIN],
+  );
+  for (const [user, team] of [
+    [ADMIN, null],
+    [null, elsewhere],
+  ]) {
+    await client.query(
+      `INSERT INTO session_share_targets (id, workspace_id, session_id,
+         user_id, team_id, added_by) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [randomUUID(), WORKSPACE, other.session, user, team, CREATOR],
+    );
+  }
+  await share("people");
+  expect(await goesTo(ADMIN, "people")).toBe(false);
+  await share("team");
+  expect(await goesTo(ADMIN, "team")).toBe(false);
+  expect(await goesTo(NAMED, "member")).toBe(true);
+  await client.query(
+    "UPDATE member_team_members SET removed_at = now() WHERE user_id = $1",
+    [NAMED],
+  );
+  expect(await goesTo(NAMED, "removed")).toBe(false);
+  await client.query("UPDATE member_team_members SET removed_at = NULL");
+  await client.query(
+    "UPDATE member_teams SET archived_at = now() WHERE id = $1",
+    [TEAM],
+  );
+  expect(await goesTo(NAMED, "archived")).toBe(false);
+  await shareAlone("private_channel");
+  expect(await goesTo(ADMIN, "channel")).toBe(true);
+});
+
 describe("what the thread already shows", () => {
+  test("a progress message loses its buttons in one last edit, and a press on them finds no thread", async () => {
+    await client.query("UPDATE session_links SET report_mode = 'progress'");
+    await line("progress", `progress:${work.link}:1:running:1`);
+    await sends();
+    expect((await outbox().progressLink(work.session))?.id).toBe(work.link);
+    await share("private");
+    // An interval passed since the last update.
+    await client.query("UPDATE slack_outbox SET next_attempt_at = NULL");
+    expect(await outbox().progressLink(work.session)).toBeNull();
+    const store = outbox();
+    await store.closeUnaddressed();
+    const claims = await store.claim({ limit: 10, leaseMs: 30_000 });
+    expect(claims.map((claim) => claim.kind).sort()).toEqual([
+      "failure_notice",
+      "progress",
+    ]);
+    const edit = claims.find((claim) => claim.kind === "progress");
+    if (edit === undefined) throw new Error("no edit");
+    expect(edit.body.blocks).toEqual([
+      { type: "section", text: { type: "mrkdwn", text: ENDED } },
+    ]);
+    expect(await store.beginSend(edit)).toMatchObject({
+      progress: { ts: "900.000200" },
+    });
+  });
+
   const status = async (sent: string) => {
     await client.query(
       `INSERT INTO slack_thread_status (session_link_id, dirty_rev, sent_rev,
