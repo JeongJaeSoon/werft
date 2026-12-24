@@ -221,7 +221,7 @@ export async function countTaskOpenFailure(
  * run that has not opened its session yet keeps its turn: without it the run
  * would queue another.
  */
-export const runtimeTurnsOf = (conversationId: string, upTo?: string) => sql`
+export const runtimeTurnsOf = (conversationId: string, upTo: string) => sql`
   conversation_turns ct
   WHERE ct.conversation_id = ${conversationId}::uuid
     AND (ct.origin = 'm2' OR (ct.origin = 'routine_run' AND NOT EXISTS (
@@ -230,10 +230,29 @@ export const runtimeTurnsOf = (conversationId: string, upTo?: string) => sql`
       WHERE q.turn_id = ct.id AND r.state = 'open' AND r.session_id IS NULL)))
     ${madeBy("ct.created_at", upTo)}`;
 
+/**
+ * Deletes the conversation's routine turns that were over by `at`, with their
+ * place in the line and their run. `which` narrows them, as `ct`.
+ */
+export const deleteRoutineTurnsOverBy = (
+  tx: Database,
+  conversationId: string,
+  at: string,
+  which: SQL,
+) =>
+  tx.execute(sql`
+    DELETE FROM conversation_turns ct
+    USING conversation_turn_queue q, routine_runs r
+    WHERE ct.conversation_id = ${conversationId}::uuid
+      AND ct.origin = 'routine_run'
+      AND q.turn_id = ct.id AND r.id = q.input_id
+      ${madeBy("ct.ended_at", at)} ${madeBy("q.ended_at", at)}
+      ${madeBy("r.ended_at", at)} ${which}`);
+
 export async function deleteRuntimeTurns(
   tx: Database,
   conversationId: string,
-  upTo?: string,
+  upTo: string,
 ) {
   return rowsOf<{ sources: StoredSourceSet | null }>(
     await tx.execute(sql`

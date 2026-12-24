@@ -314,7 +314,7 @@ const CHANGES = {
     s.teams.getTeamBudgetLimit(c, TEAM),
 };
 
-describe("team.manage by role (design 4.1, D23)", () => {
+describe("team.manage by role", () => {
   for (const [name, run] of Object.entries(CHANGES)) {
     for (const who of ["admin"] as const) {
       test(`${who} may ${name} a team`, async () => {
@@ -530,7 +530,7 @@ test("a disabled member's removal from a team is MEMBER_DISABLED", async () => {
   ).toMatchObject({ code: "MEMBER_DISABLED" });
 });
 
-describe("agent.admin.manage by role (design 4.1)", () => {
+describe("agent.admin.manage by role", () => {
   function agentAdmins() {
     const changed: AgentAdminSubject[] = [];
     const store: AgentAdminStore = {

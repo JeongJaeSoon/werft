@@ -33,7 +33,7 @@ import {
   conversationRuntimeTurnSchema,
 } from "./conversation-runtime.ts";
 
-describe("conversation decision tools by requester (G2)", () => {
+describe("conversation decision tools by requester", () => {
   // Every decision tool there is, as a runtime of this release says it knows.
   const KNOWN = CONVERSATION_TURN_DECISION_VALUES;
   const NOT_AGENT = [

@@ -20,6 +20,7 @@ import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { waitsOn } from "../testing/lock-wait.ts";
+import { newAdmin } from "../testing/people.ts";
 import { setConversationRollout } from "./conversation-rollout.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -136,7 +137,7 @@ integration("the conversation switch: its agent lock on PostgreSQL", () => {
         workspaceId: s.workspaceId,
         agentId: s.agentId,
         rollout: "shadow",
-        by: "operator_cli",
+        by: await newAdmin(db, s.workspaceId),
       }).finally(() => {
         lowered = true;
       });
@@ -196,7 +197,7 @@ integration("the conversation switch: its agent lock on PostgreSQL", () => {
         workspaceId: s.workspaceId,
         agentId: s.agentId,
         rollout: "off",
-        by: "operator_cli",
+        by: await newAdmin(db, s.workspaceId),
       }).finally(() => {
         lowered = true;
       });

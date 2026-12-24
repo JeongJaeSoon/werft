@@ -154,7 +154,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     });
   }
 
-  test("a member who creates an agent administers it and no other (D3)", async () => {
+  test("a member who creates an agent administers it and no other", async () => {
     const workspaceId = await workspace();
     const owner = await person(db, workspaceId, "admin");
     const member = await person(db, workspaceId, "member");

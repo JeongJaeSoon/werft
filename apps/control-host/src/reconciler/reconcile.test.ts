@@ -70,10 +70,6 @@ describe("reconciler run", () => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return 6;
       },
-      purgeExpiredEnvStart: async (options) => {
-        expect(options).toEqual({ dryRun: false, limit: 100 });
-        return 4;
-      },
       purgeFailedSlackInboundPayloads: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return 8;
@@ -160,7 +156,6 @@ describe("reconciler run", () => {
     expect(result.parkedExpired).toEqual(["session-f"]);
     expect(result.reminded).toEqual(["session-r"]);
     expect(result.webSessionsDeleted).toBe(6);
-    expect(result.envStartsPurged).toBe(4);
     expect(result.slackInboundPayloadsPurged).toBe(8);
     expect(result.judgmentBufferPurged).toEqual({
       expired: 9,
@@ -241,11 +236,6 @@ describe("reconciler run", () => {
         level: "info",
         message: "Expired web sessions deleted",
         fields: { dry_run: false, deleted_count: 6 },
-      }),
-      expect.objectContaining({
-        level: "info",
-        message: "Expired session variable values purged",
-        fields: { dry_run: false, purged_count: 4 },
       }),
       expect.objectContaining({
         level: "info",
@@ -416,10 +406,6 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return 0;
       },
-      purgeExpiredEnvStart: async ({ dryRun }) => {
-        seen.push(dryRun);
-        return 2;
-      },
       purgeFailedSlackInboundPayloads: async ({ dryRun }) => {
         seen.push(dryRun);
         return 1;
@@ -499,7 +485,6 @@ describe("reconciler run", () => {
       true,
       true,
       true,
-      true,
     ]);
     expect(run.toolCalls).toBeNull();
     expect(run.taskTimeRules).toBeNull();
@@ -507,14 +492,7 @@ describe("reconciler run", () => {
     expect(sink.records.map((record) => record.message)).not.toContain(
       "Inactive session cleanup applied",
     );
-    expect(run.envStartsPurged).toBe(2);
     expect(run.slackInboundPayloadsPurged).toBe(1);
-    expect(sink.records).toContainEqual(
-      expect.objectContaining({
-        message: "Expired session variable values purged",
-        fields: { dry_run: true, purged_count: 2 },
-      }),
-    );
     expect(sink.records).toContainEqual(
       expect.objectContaining({
         message: "Failed Slack inbound payloads purged",
@@ -563,7 +541,6 @@ describe("reconciler run", () => {
         remindParked: async () => [],
         announceInputReturns: async () => [],
         deleteExpiredWebSessions: async () => 0,
-        purgeExpiredEnvStart: async () => 0,
         purgeFailedSlackInboundPayloads: async () => 0,
         purgeJudgmentBuffer: async () => ({
           expired: 0,
@@ -652,7 +629,6 @@ describe("reconciler run", () => {
         return [];
       },
       deleteExpiredWebSessions: async () => 0,
-      purgeExpiredEnvStart: async () => 0,
       purgeFailedSlackInboundPayloads: async () => 0,
       purgeJudgmentBuffer: async () => ({
         expired: 0,

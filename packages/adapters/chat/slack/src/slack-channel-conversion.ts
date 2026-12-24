@@ -70,18 +70,12 @@ export async function followChannelKind(
   const about = { agent_id: place.agentId, channel_id: place.channelId };
   // True when a session linked while the move ran was left out of it.
   const move = async () => {
-    const changed = await deps.bindings.channelKindChanged(
-      place,
-      kindNow,
-      // Members are not read here: who loses the sessions is not counted.
-      {
-        ref: { event_id: claim.eventId },
-        reason,
-        by: "slack_event",
-        noInstall: () => token === null,
-        peopleLosing: null,
-      },
-    );
+    const changed = await deps.bindings.channelKindChanged(place, kindNow, {
+      ref: { event_id: claim.eventId },
+      reason,
+      by: "slack_event",
+      noInstall: () => token === null,
+    });
     if (changed === null) {
       deps.logger.info("Slack channel kind not confirmed; left as it was", {
         event: FOLLOW_LOGS[reason].unconfirmed,

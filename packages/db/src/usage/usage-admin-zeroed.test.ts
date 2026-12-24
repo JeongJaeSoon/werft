@@ -310,7 +310,7 @@ async function conversationWithCalls(calls: (readonly [string, string])[]) {
   return conversationId;
 }
 
-describe("usage gives the tokens of the calls the operator set to nothing apart (T7)", () => {
+describe("usage gives the tokens of the calls the operator set to nothing apart", () => {
   test("a call on a connection set to nothing (billing: none) counts under its model, for the session and the summary", async () => {
     const who = await session({ network: "private", billing: "none" });
     expect(await reported(who, callU("claude-sonnet-5"))).toMatchObject({

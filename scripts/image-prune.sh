@@ -30,7 +30,7 @@ matches() {
          -path packages/testkit -o \
          -path apps/web/src/demo -o \
          -path '*/src/testing' -o \
-         -path '*/src/test-support' -o \
+         -name test-support -o \
          -path '*/__fixtures__' -o \
          -path '*/__snapshots__' -o \
          -path packages/adapters/runtimes/registry/variants \

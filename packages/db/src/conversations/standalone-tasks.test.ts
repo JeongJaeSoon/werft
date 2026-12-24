@@ -49,7 +49,7 @@ import { syncHandOffClosing } from "./standalone-tasks.ts";
 const TEAM = "T0DM3";
 const SECRET = { current: new Uint8Array(32) } as never;
 
-describe("a DM person's standalone sessions (v1-b/DM3)", () => {
+describe("a DM person's standalone sessions", () => {
   let client: PGlite;
   let db: Database;
   const ws = randomUUID();

@@ -23,7 +23,6 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import {
   createPostgresLateFollowUps,
   createPostgresToldFollowUps,
@@ -33,6 +32,7 @@ import {
 } from "../surface/follow-up-notices.ts";
 import { closeSlackApp } from "../surface/slack-app-close.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
@@ -1442,20 +1442,7 @@ describe("waking a due follow-up", () => {
       outcome: "armed",
       followUp: { armedTurnId: turn.turnId, note: "look again tomorrow" },
     });
-    await client.query(
-      "INSERT INTO users (id, email, display_name) VALUES ($1, 'admin@example.invalid', 'admin')",
-      [randomUUID()],
-    );
-    await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) SELECT $1, id, 'admin' FROM users WHERE email = 'admin@example.invalid'",
-      [world.workspaceId],
-    );
-    expect(
-      await deleteConversationRecords(db, {
-        conversationId: world.conversationId,
-        by: "admin@example.invalid",
-      }),
-    ).toMatchObject({ outcome: "deleted" });
+    await removeAllRecords(db, world.conversationId);
     const left = await client.query(
       "SELECT id, note FROM conversation_follow_ups",
     );

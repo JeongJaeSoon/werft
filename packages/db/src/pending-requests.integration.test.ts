@@ -8,6 +8,7 @@ import type {
 } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
 import {
+  type Caller,
   createAuthorizationPolicy,
   createPendingRequestService,
   createPushRequestService,
@@ -17,7 +18,6 @@ import {
   WorkerGatewayError,
   type WorkerPrincipal,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -57,6 +57,8 @@ import {
   testWorkerGateway,
 } from "./testing/gateway.ts";
 import { confirmExecutionGone } from "./testing/launches.ts";
+import { idOf, newKeyOwner, person } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimLaunch, partitionedSession } from "./testing/sessions.ts";
 import {
   makeFixtureRelease,
@@ -98,7 +100,7 @@ integration("pending requests and answers on PostgreSQL", () => {
 
   const gatewayWith = (
     pendingTtlMs?: number | (() => Promise<number>),
-    authorization = createAuthorizationPolicy(),
+    authorization = databasePolicy(db),
   ) =>
     testWorkerGateway(db, sampleAppSessionCatalog(), {
       authorization,
@@ -116,7 +118,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     db = drizzle(pool, { schema });
     gateway = gatewayWith();
     service = createPendingRequestService({
-      authorization: createAuthorizationPolicy(),
+      authorization: databasePolicy(db),
       store: createPostgresPendingRequests(db),
     });
   }, 60_000);
@@ -146,7 +148,7 @@ integration("pending requests and answers on PostgreSQL", () => {
   // A session whose first turn is running on a worker.
   async function runningSession(agentReleaseId?: string) {
     const partition = partitionFor("pending");
-    const owner = testCaller(crypto.randomUUID());
+    const owner = await newKeyOwner(db);
     const sessionId = await partitionedSession(db, partition, {
       principal: owner,
       ...(agentReleaseId === undefined ? {} : { agentReleaseId }),
@@ -173,12 +175,12 @@ integration("pending requests and answers on PostgreSQL", () => {
   }
 
   function answer(
-    owner: ReturnType<typeof testCaller>,
+    { admin }: { admin: Caller },
     sessionId: string,
     body: PostSessionAnswerRequest,
     key = crypto.randomUUID(),
   ) {
-    return service.answer(owner, sessionId, { idempotencyKey: key, body });
+    return service.answer(admin, sessionId, { idempotencyKey: key, body });
   }
 
   async function failure(work: Promise<unknown>) {
@@ -345,7 +347,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     const asked = await register(worker, QUESTION, HASH_B);
     expect(tool.response.expires_in_ms).toBe(30 * 60_000);
 
-    const listed = await service.listPendingRequests(owner, sessionId);
+    const listed = await service.listPendingRequests(owner.admin, sessionId);
     expect(listed.items).toHaveLength(2);
     const byId = new Map(listed.items.map((item) => [item.request_id, item]));
     expect(byId.get(tool.requestId)).toEqual({
@@ -379,14 +381,13 @@ integration("pending requests and answers on PostgreSQL", () => {
     );
     expect(detail?.pending_request_count).toBe(2);
 
+    const other = await newKeyOwner(db);
     expect(
-      await failure(
-        service.listPendingRequests(testCaller("someone-else"), sessionId),
-      ),
+      await failure(service.listPendingRequests(other.admin, sessionId)),
     ).toBe("NOT_FOUND");
     expect(
       await failure(
-        answer(testCaller("someone-else"), sessionId, {
+        answer(other, sessionId, {
           request_id: tool.requestId,
           kind: "permission",
           decision: "allow",
@@ -457,8 +458,7 @@ integration("pending requests and answers on PostgreSQL", () => {
       answers: [
         { question_id: "q0", selected_option_ids: ["q0o1"], typed: true },
       ],
-      // A test caller names no person, so no one is named as the decider.
-      decidedByUserId: null,
+      decidedByUserId: idOf(owner.admin),
     });
     expect(JSON.stringify(question)).not.toContain(typed);
     expect(
@@ -523,7 +523,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     });
     // Answered is closed to clients.
     expect(
-      (await service.listPendingRequests(owner, sessionId)).items,
+      (await service.listPendingRequests(owner.admin, sessionId)).items,
     ).toHaveLength(0);
 
     const beat = await gateway.heartbeat(worker.token, {
@@ -575,22 +575,12 @@ integration("pending requests and answers on PostgreSQL", () => {
     const { owner, sessionId, worker } = await runningSession();
     const { requestId } = await register(worker, permission());
     const audited = createPendingRequestService({
-      authorization: createAuthorizationPolicy({
+      authorization: databasePolicy(db, {
         decisions: createPostgresDecisionLog(db),
       }),
       store: createPostgresPendingRequests(db),
     });
-    // The person behind a key, answering from the web console.
-    const approver = {
-      ...owner,
-      subject: { ...owner.subject, surface: { kind: "web" as const } },
-      actor: {
-        principal: { kind: "api_key" as const, id: owner.ownerId },
-        userId: crypto.randomUUID(),
-        workspaceId: null,
-        apiKeyId: owner.ownerId,
-      },
-    };
+    const approver = owner.admin;
     const approvalKey = crypto.randomUUID();
     // No reason: a denial's reason is optional.
     const approvalBody = {
@@ -606,7 +596,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     const rows = await db
       .select()
       .from(authzDecisions)
-      .where(eq(authzDecisions.requestId, owner.requestId));
+      .where(eq(authzDecisions.requestId, approver.requestId));
     expect(rows).toHaveLength(1);
     const [approval] = await db
       .select({
@@ -621,8 +611,8 @@ integration("pending requests and answers on PostgreSQL", () => {
     expect(approval).toEqual({
       answeredAt: expect.any(Date),
       answeredBy: {
-        principal: { kind: "api_key", id: owner.ownerId },
-        actor_user_id: approver.actor.userId,
+        principal: { kind: "user", id: idOf(approver) },
+        actor_user_id: idOf(approver),
         agent_id: null,
       },
       answerSurface: "web",
@@ -630,8 +620,8 @@ integration("pending requests and answers on PostgreSQL", () => {
     });
     expect(accepted.approval).toEqual({
       answered_by: {
-        principal: { kind: "api_key", id: owner.ownerId },
-        actor_user_id: approver.actor.userId,
+        principal: { kind: "user", id: idOf(approver) },
+        actor_user_id: idOf(approver),
         agent_id: null,
       },
       surface: "web",
@@ -660,7 +650,7 @@ integration("pending requests and answers on PostgreSQL", () => {
       reasonCode: "ok",
     });
     expect((await receiptOf(accepted.receipt_id))?.requestId).toBe(
-      owner.requestId,
+      approver.requestId,
     );
   });
 
@@ -833,7 +823,7 @@ integration("pending requests and answers on PostgreSQL", () => {
         remember_offer: offer,
       } as RegisterPendingRequest["request"]);
 
-      const listed = await service.listPendingRequests(owner, sessionId);
+      const listed = await service.listPendingRequests(owner.admin, sessionId);
       expect(JSON.stringify(listed)).not.toContain("remember_offer");
       expect(JSON.stringify(listed)).not.toContain("git status:*");
 
@@ -897,11 +887,11 @@ integration("pending requests and answers on PostgreSQL", () => {
       const subjectOf = (id: string) =>
         rows.find((row) => row.requestId === id)?.subject;
       expect(subjectOf(kept.requestId)).toEqual(
-        JSON.parse(JSON.stringify(owner.subject)),
+        JSON.parse(JSON.stringify(owner.admin.subject)),
       );
       expect(subjectOf(once.requestId)).toBeNull();
 
-      const judged = gatewayWith(undefined, createAuthorizationPolicy());
+      const judged = gatewayWith();
       const check = (grant: string) =>
         judged.sessionAllow(worker.principal, {
           ...(worker.scope as WorkerScope & { turn_id: string }),
@@ -1048,7 +1038,7 @@ integration("pending requests and answers on PostgreSQL", () => {
               kind: "api_key",
               id: owner.ownerId,
               owner_id: owner.ownerId,
-              workspace_id: null,
+              workspace_id: owner.ownerId,
               scopes: ["sessions:write"],
             },
             ownerId: owner.ownerId,
@@ -1087,7 +1077,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     );
     await Bun.sleep(5);
     expect(
-      (await service.listPendingRequests(owner, sessionId)).items,
+      (await service.listPendingRequests(owner.admin, sessionId)).items,
     ).toHaveLength(0);
     expect(
       await failure(
@@ -1318,30 +1308,16 @@ integration("pending requests and answers on PostgreSQL", () => {
         index % 2 === 0 ? deny(index + 1) : allow(!allowed),
       ),
     ];
-    // Each with another key of the owner, the first from the API and the
-    // seven refused from the console: who answered, from where, and whom an
-    // allow is kept for differ between the recorded answer and every other.
-    const key = owner.subject.principal;
-    if (key?.kind !== "api_key") throw new Error("the owner is not a key");
-    const sent = bodies.map((body, index) => {
-      const principal = { ...key, id: crypto.randomUUID() };
-      return {
-        body,
-        by: {
-          ...owner,
-          subject: {
-            principal,
-            surface: { kind: index === 0 ? "api" : "web" } as const,
-          },
-          actor: {
-            principal: { kind: principal.kind, id: principal.id },
-            userId: null,
-            workspaceId: null,
-            apiKeyId: principal.id,
-          },
-        },
-      };
-    });
+    // Each by another admin, the first from the API and the seven refused
+    // from the console: who answered, from where, and whom an allow is kept
+    // for differ between the recorded answer and every other.
+    const sent = await Promise.all(
+      bodies.map(async (body, index) => {
+        const by = await person(db, owner.ownerId, "admin");
+        const surface = { kind: index === 0 ? "api" : "web" } as const;
+        return { body, by: { ...by, subject: { ...by.subject, surface } } };
+      }),
+    );
     const before = await written(sessionId, requestId);
     // All eight have begun before any is let at the request. With the row
     // locks the first sent reads it and seven queue behind its session row;
@@ -1352,7 +1328,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     const { by, body } = first;
     const [recorded, ...others] = await raced(
       sessionId,
-      sent.map((one) => () => answer(one.by, sessionId, one.body)),
+      sent.map((one) => () => answer({ admin: one.by }, sessionId, one.body)),
     );
     expect(
       others.map((result) =>
@@ -1379,8 +1355,8 @@ integration("pending requests and answers on PostgreSQL", () => {
       answer_sequence: 1,
       answer_receipt_id: winner.receipt_id,
       answered_by: {
-        principal: by.actor.principal,
-        actor_user_id: null,
+        principal: { kind: "user", id: idOf(by) },
+        actor_user_id: idOf(by),
         agent_id: null,
       },
       answered_by_kind: "member",
@@ -1466,7 +1442,7 @@ integration("pending requests and answers on PostgreSQL", () => {
       reason: "replaced",
     });
     expect(
-      (await service.listPendingRequests(owner, sessionId)).items,
+      (await service.listPendingRequests(owner.admin, sessionId)).items,
     ).toHaveLength(0);
     expect(
       await failure(
@@ -1517,7 +1493,7 @@ integration("pending requests and answers on PostgreSQL", () => {
 
     // The engine asks again, under a new id, on the new attempt.
     const again = await register(replacement, permission("ls"));
-    const listed = await service.listPendingRequests(owner, sessionId);
+    const listed = await service.listPendingRequests(owner.admin, sessionId);
     expect(listed.items.map((item) => item.request_id)).toEqual([
       again.requestId,
     ]);

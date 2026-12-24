@@ -184,7 +184,7 @@ web より先に api を上げます。web が先に変わると、api が上が
 
 このリリースから、すべてのエージェントに USD の月間予算があり、設定しなければ $0 です。**月間費用予算を設定していないエージェントは、アップグレード後は誰が呼び出しても動きません。** 月間トークン予算はなくなったため、トークン予算だけを設定したエージェントも止まります（[エージェントの月間予算](/usage-and-limits)）。
 
-1. アップグレードの前に、止まるエージェントを確認します。次のコマンドは対象リリースの control-host イメージで現在のデータベースを読み取るだけなので、前のリリースが動いている間に実行できます。エージェントごとに名前、管理者、直近 30 日の費用を、費用の大きい順に表示します。
+1. アップグレードの前に、止まるエージェントを確認します。次のコマンドは `v0.6.17` の control-host イメージにだけあるので、より新しいリリースへ直接上げるときもこのタグをそのまま使います。現在のデータベースを読み取るだけで、前のリリースが動いている間に実行できます。エージェントごとに名前、管理者、直近 30 日の費用を、費用の大きい順に表示します。
 2. 使い続けるエージェントの **設定** › **月間費用予算 (USD)** に金額を入力します。前のリリースで設定した金額はそのまま引き継がれます。
 3. アップグレードします。漏れたエージェントは、アップグレード後もエージェント一覧の**予算**フィルターで見つけて設定でき、すぐに動きます。
 
@@ -193,7 +193,7 @@ Compose の場合:
 ```bash
 export DATABASE_URL="$(docker exec "$API_CONTAINER" printenv DATABASE_URL)"
 docker run --rm --network "container:$API_CONTAINER" -e DATABASE_URL \
-  "$TARGET_CONTROL_HOST_IMAGE" \
+  ghcr.io/jeongjaesoon/werft-control-host:v0.6.17 \
   bun run apps/control-host/src/cli/agents-without-budget.ts
 unset DATABASE_URL
 ```
@@ -220,7 +220,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: agents-without-budget
-          image: <target-control-host-image>
+          image: ghcr.io/jeongjaesoon/werft-control-host:v0.6.17
           args: ["bun", "run", "apps/control-host/src/cli/agents-without-budget.ts"]
           env:
             - name: DATABASE_URL
@@ -267,6 +267,8 @@ spec:
 #### ユーザー変数の値を削除するリリース
 
 このリリースの migration は、登録したユーザー変数と grant の行を削除します。元に戻せず、値はアップグレード後に読めません。別の場所に控えていない値は、上げる前に控えてください。データベースのバックアップ内のコピーはこのリリースでは削除されないので、不要なら、バックアップの保存期間が過ぎて消えるのに任せてください。`/v1/workspace/variables` と `/v1/agents/{id}/variables` 以下の API もなくなり、404 を返します。
+
+以前のセッションにコピーされていた変数の値は、`v0.6.17` の次の版の migration が、開いているセッションと終了したセッションの両方から削除します。それより前の版を飛ばして上げても同じです。変数の名前とバージョン番号は残ります。元に戻せず、この版からアップグレード確認(`upgrade-check`)は残っている変数の数を知らせません。
 
 <a id="litellm-단가-스냅샷을-지우는-릴리스" />
 #### LiteLLM 単価スナップショットを消すリリース
@@ -428,7 +430,7 @@ spec:
 このリリースから、権限判定(`authz_decisions`)・ツール監査(`tool_call_audits`)・拒否されたアドレス(`egress_denials`)は、ワークスペースの監査記録の保存期間(`audit_retention_days`)が過ぎてもデータベースから削除されません。保存期間は、監査記録の画面に表示する期間だけを決めます。migration `0582_audit_rows_kept` が整理用の関数 `authz_decisions_expire` と `tool_call_audits_expire` を、どの行も削除しない関数に置き換え、migrate のアプリ role の手順が `egress_denials` に対する role の `DELETE` を取り戻します。2 つの関数は名前だけ残し、次のリリースで削除します。
 
 - **migrate が終わったら、control-host をすぐに上げます。** その間、前のリリースの reconciler は拒否アドレスの削除で権限エラー(`42501`)を受け、その pass を失敗として終えます。失敗がある間は reconciler の healthcheck が unhealthy になり、失敗が 3 回続くとその role が再起動して同じことを繰り返します。新しい control-host が起動すると止まります。
-- **その間に先送りされる整理。** 前の reconciler は、その削除より後の手順に進めません。期限切れの Web セッション行の削除、コピーされたセッション変数の値の消去、長く使われていないセッションの整理、終わった試行・判定・プロバイダーの exchange と budget の精算(不明な budget の報告を含む)、会話呼び出しの整理、タスク提案の期限切れ、セッション fork のコピーが含まれます。失われるものはなく、新しい reconciler が次の pass で続きを行います。
+- **その間に先送りされる整理。** 前の reconciler は、その削除より後の手順に進めません。期限切れの Web セッション行の削除、長く使われていないセッションの整理、終わった試行・判定・プロバイダーの exchange と budget の精算(不明な budget の報告を含む)、会話呼び出しの整理、タスク提案の期限切れ、セッション fork のコピーが含まれます。失われるものはなく、新しい reconciler が次の pass で続きを行います。
 - **監査テーブルは大きくなり続けます。** データベースとバックアップが監査行の分だけ増えるため、ディスクとバックアップのサイズを見守ります。
 
 <a id="v0614로-올릴-때" />
