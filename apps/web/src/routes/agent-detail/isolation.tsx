@@ -1,0 +1,152 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type ApiError, unwrap } from "@werft-ai/client";
+import type { AgentDetail, SecurityLevel } from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import {
+  ConfirmDialog,
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+  RadioGroup,
+  RadioGroupItem,
+  RowList,
+  RowListItem,
+  Section,
+  Text,
+} from "@werft-ai/ui";
+import { useState } from "react";
+import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
+import { useRole } from "../../auth/guard.tsx";
+import { useManagesAgent } from "../../components/agent-access.tsx";
+import { agentRefusal } from "../../components/agent-refusal.ts";
+import { reasonKey } from "../../components/refusal.ts";
+import { SECTION_BODY } from "../../components/section-body.ts";
+import { useI18n } from "../../i18n/i18n.tsx";
+
+/** Weakest first. */
+const LEVELS: readonly SecurityLevel[] = ["reduced", "standard", "highest"];
+
+const WORDS = {
+  reduced: {
+    name: "agent.isolation.reduced",
+    hint: "agent.isolation.reduced.hint",
+  },
+  standard: {
+    name: "agent.isolation.standard",
+    hint: "agent.isolation.standard.hint",
+  },
+  highest: {
+    name: "agent.isolation.highest",
+    hint: "agent.isolation.highest.hint",
+  },
+} as const;
+
+const REFUSALS = {
+  isolation_level_below_lowest: "agent.isolation.belowLowest",
+  isolation_level_unavailable: "agent.isolation.unavailable",
+} as const;
+
+/**
+ * How closely the agent's workers are fenced off from the server. Not a
+ * permission, so it stands apart from the settings that are. A level the
+ * installation refuses says why in its place; lowering asks first.
+ */
+export function AgentIsolation({ detail }: { readonly detail: AgentDetail }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const role = useRole();
+  const manages = useManagesAgent();
+  const { id, security_level: current } = detail.agent;
+  const [lowering, setLowering] = useState<SecurityLevel | null>(null);
+  const save = useMutation<unknown, ApiError, SecurityLevel>({
+    mutationFn: (security_level) =>
+      unwrap(
+        client.PATCH("/v1/agents/{id}", {
+          params: { path: { id } },
+          body: { security_level },
+        }),
+      ),
+    onSettled: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeysOf(client).agent(id),
+        exact: true,
+      });
+      await queryClient.invalidateQueries(agentListsFilter(client));
+    },
+  });
+  const title = t("agent.isolation.title");
+  const refusal = save.error ? reasonKey(save.error, REFUSALS) : null;
+  return (
+    <Section title={title} description={t("agent.isolation.description")}>
+      <div className={SECTION_BODY}>
+        <RadioGroup
+          aria-label={title}
+          value={current}
+          disabled={!manages || save.isPending}
+          onValueChange={(value) => {
+            const next = value as SecurityLevel;
+            if (LEVELS.indexOf(next) < LEVELS.indexOf(current))
+              setLowering(next);
+            else save.mutate(next);
+          }}
+        >
+          <RowList variant="joined">
+            {LEVELS.map((level) => {
+              const refused = detail.unavailable_security_levels?.find(
+                (unavailable) => unavailable.level === level,
+              );
+              // The level the agent already has is never refused.
+              const disabled = refused !== undefined && level !== current;
+              return (
+                <RowListItem key={level}>
+                  <Field orientation="horizontal" data-disabled={disabled}>
+                    <RadioGroupItem value={level} disabled={disabled} />
+                    <FieldContent className="gap-0.5">
+                      <FieldLabel>{t(WORDS[level].name)}</FieldLabel>
+                      <FieldDescription>
+                        {t(WORDS[level].hint)}
+                        {refused ? (
+                          <span className="block">
+                            {t(REFUSALS[refused.reason])}
+                          </span>
+                        ) : null}
+                      </FieldDescription>
+                    </FieldContent>
+                  </Field>
+                </RowListItem>
+              );
+            })}
+          </RowList>
+        </RadioGroup>
+        {save.error ? (
+          <Text as="p" variant="sub" role="alert">
+            {refusal ? t(refusal) : agentRefusal(t, save.error, role)}
+          </Text>
+        ) : null}
+        <ConfirmDialog
+          role="alertdialog"
+          open={lowering !== null && manages}
+          onOpenChange={(open) => {
+            if (!open) setLowering(null);
+          }}
+          title={t("agent.isolation.lowerTitle", {
+            level: lowering ? t(WORDS[lowering].name) : "",
+          })}
+          consequence={t(
+            lowering === "reduced"
+              ? "agent.isolation.lowerToReduced"
+              : "agent.isolation.lowerToStandard",
+          )}
+          confirmLabel={t("agent.isolation.lower")}
+          cancelLabel={t("common.cancel")}
+          onConfirm={() => {
+            if (lowering) save.mutate(lowering);
+            setLowering(null);
+          }}
+        />
+      </div>
+    </Section>
+  );
+}

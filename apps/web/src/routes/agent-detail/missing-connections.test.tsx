@@ -136,6 +136,25 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
     ).toBe("/settings/workspace/integrations/github");
   });
 
+  test("어드민이 아닌 에이전트 관리자의 GitHub 줄은 설정 화면 링크 대신 어드민에게 요청하라고 한다", async () => {
+    const who = memberMe();
+    renderAt(DETAIL, {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, who),
+      [`GET ${PATH}/admins`]: () =>
+        json(200, {
+          users: [{ user_id: who.user?.id, name: "Kim", email: null }],
+          teams: [],
+        }),
+    });
+    await waitFor(async () =>
+      expect(await lines()).toEqual([
+        "Slack이 아직 연결되지 않았습니다연결하기: Slack",
+        "GitHub가 아직 연결되지 않았습니다어드민에게 요청하세요.",
+      ]),
+    );
+  });
+
   test("Slack의 연결하기는 그 에이전트의 Slack 탭을 연다", async () => {
     const user = await setupUser();
     const { history } = renderAt(DETAIL, routes());
@@ -191,9 +210,9 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
     );
   });
 
-  test("보관된 에이전트에는 칸이 없고 읽지도 않는다", async () => {
+  test("보관된 에이전트에는 연결이 빠져 있어도 칸이 없다", async () => {
     const base = routes();
-    const { api } = renderAt(DETAIL, {
+    renderAt(DETAIL, {
       ...base,
       [`GET ${PATH}`]: async () => {
         const body = await (base[`GET ${PATH}`] as () => Response)().json();
@@ -203,9 +222,11 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
         });
       },
     });
-    await screen.findByRole("tablist", { name: "에이전트 상세" });
+    const connections = await screen.findByRole("list", { name: "연결" });
+    await waitFor(() =>
+      expect(within(connections).getAllByText("연결 안 됨")).toHaveLength(2),
+    );
     expect(box()).toBeNull();
-    expect(api.calls.some((c) => c.path === `${PATH}/identities`)).toBe(false);
   });
 
   test("App이 어디든 설치되어 있으면 GitHub 줄이 없다", async () => {
@@ -267,21 +288,21 @@ describe("에이전트 상세의 게시 전에 남은 것 칸", () => {
     },
   );
 
-  test("이 에이전트를 관리하지 않는 구성원에게는 칸이 없고 읽지도 않는다", async () => {
+  test("서버가 설정을 보여 주지 않는 구성원에게는 칸도 개요의 연결 구역도 없다", async () => {
+    const refused = () => apiError(404, "NOT_FOUND", "no such agent");
     const { api } = renderAt(DETAIL, {
       ...routes(),
+      [`GET ${PATH}/identities`]: refused,
+      [`GET ${PATH}/github`]: refused,
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/administered-agents": () => json(200, { items: [] }),
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByText(/볼 수만 있습니다/);
+    await screen.findByText(/보기만 할 수 있습니다/);
     expect(box()).toBeNull();
-    expect(
-      api.calls.filter((c) =>
-        [`${PATH}/identities`, `${PATH}/github`, GITHUB_SETTINGS].includes(
-          c.path,
-        ),
-      ),
-    ).toEqual([]);
+    await waitFor(() =>
+      expect(screen.queryByRole("list", { name: "연결" }) === null).toBe(true),
+    );
+    expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(false);
   });
 });

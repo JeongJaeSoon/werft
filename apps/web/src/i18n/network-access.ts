@@ -101,7 +101,7 @@ export const networkAccessKo = {
   "publicWebRead.agent.label": "이 에이전트의 공개 웹 읽기",
   "publicWebRead.agent.workspaceOn":
     "워크스페이스에서 켜져 있어 이 에이전트도 켜져 있습니다.",
-  "publicWebRead.agent.adminOnly": "워크스페이스 관리자만 바꿀 수 있습니다.",
+  "publicWebRead.agent.adminOnly": "워크스페이스 어드민만 바꿀 수 있습니다.",
   "publicWebRead.agent.savedOn": "이 에이전트의 공개 웹 읽기를 켰습니다.",
   "publicWebRead.agent.savedOff": "이 에이전트의 공개 웹 읽기를 껐습니다.",
   "publicWebRead.confirm.title": "공개 웹 읽기를 켤까요?",

@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { AgentAdminsView, AuthMeResponse } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { inTimeZone } from "@werft-ai/ui/test-support/time-zone";
 import {
   AGENT_ID,
   agentServer,
@@ -17,7 +16,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 
 // The words of the floating toast, once it has any.
 const toast = () =>
@@ -184,7 +183,7 @@ describe("관리자 탭의 담당 팀", () => {
     expect(screen.getByRole("link", { name: "재무" })).toBeDefined();
   });
 
-  test("담당 팀이 관리자 팀이기도 하면 그 행만 구성원 모두가 관리자라고 알린다", async () => {
+  test("관리자는 한 줄에 하나씩 어떻게 관리자인지와 함께 보이고, 담당 팀에서 온 사람은 뺄 수 없다", async () => {
     const server = await managedServer();
     renderAt(ADMINS_TAB, {
       ...meAs(me()),
@@ -208,7 +207,61 @@ describe("관리자 탭의 담당 팀", () => {
                 name: TEAM.name,
                 created_by: USER_ID,
                 created_at: AT,
+                member_names: ["지우", null],
               },
+              {
+                team_id: OTHER_TEAM.id,
+                name: OTHER_TEAM.name,
+                created_by: USER_ID,
+                created_at: AT,
+                member_names: [],
+              },
+            ],
+            managing_team: {
+              team_id: TEAM_ID,
+              name: TEAM.name,
+              member_names: ["지우", null],
+            },
+          }),
+        ),
+    });
+    const table = await screen.findByRole("table", { name: "에이전트 관리자" });
+    const rows = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => {
+        const cells = within(row).getAllByRole("cell");
+        return [
+          cells[0]?.textContent,
+          cells[1]?.textContent,
+          within(row).queryByRole("button") !== null,
+        ];
+      });
+    expect(rows).toEqual([
+      [expect.stringContaining("지우"), "담당 팀 구성원", false],
+      [expect.stringContaining("이름 없는 구성원"), "담당 팀 구성원", false],
+      [expect.stringContaining("Owner"), "따로 추가", true],
+      [expect.stringMatching(/재무팀담당 팀/), "따로 추가 · 구성원 2명", true],
+      [expect.not.stringContaining("담당 팀"), "따로 추가 · 구성원 0명", true],
+    ]);
+    // Only the team nobody active is in is warned about.
+    expect(
+      screen
+        .getAllByText(/팀에 활성 구성원이 없습니다/)
+        .map((n) => n.textContent),
+    ).toEqual(["영업 팀에 활성 구성원이 없습니다. 다른 관리자를 추가하세요."]);
+  });
+
+  test("이름을 주지 않는 옛 API에서는 구성원 수도 경고도 짐작하지 않는다", async () => {
+    const server = await managedServer();
+    renderAt(ADMINS_TAB, {
+      ...meAs(me()),
+      ...server.routes,
+      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
+        json(
+          200,
+          adminsOf({
+            teams: [
               {
                 team_id: OTHER_TEAM.id,
                 name: OTHER_TEAM.name,
@@ -219,54 +272,11 @@ describe("관리자 탭의 담당 팀", () => {
           }),
         ),
     });
-    const list = await screen.findByRole("list", { name: "에이전트 관리자" });
-    const row = (name: string) =>
-      within(list).getByText(name).closest("li") as HTMLElement;
-    // The same kind label on every row, person or team.
-    expect(row("Owner").textContent).toContain("사람");
-    expect(row("영업").textContent).toContain("팀");
-    expect(row("재무").textContent).toContain(
-      "담당 팀이기도 합니다. 담당 팀 구성원은 이 줄이 없어도 모두 관리자입니다",
+    const table = await screen.findByRole("table", { name: "에이전트 관리자" });
+    expect(within(table).getAllByRole("cell")[1]?.textContent).toBe(
+      "따로 추가",
     );
-    expect(row("영업").textContent).not.toContain("담당 팀이기도 합니다");
-    expect(row("Owner").textContent).not.toContain("담당 팀이기도 합니다");
-  });
-
-  test("관리자가 된 날은 브라우저 시간대의 날로 적는다", async () => {
-    const server = await managedServer();
-    const routes = {
-      ...meAs(me()),
-      ...server.routes,
-      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
-        json(
-          200,
-          adminsOf({
-            users: [
-              {
-                user_id: USER_ID,
-                email: "owner@example.com",
-                display_name: "Owner",
-                created_by: USER_ID,
-                created_at: AT,
-              },
-            ],
-            teams: [],
-          }),
-        ),
-    };
-    const sinceIn = async (zone: string) =>
-      inTimeZone(zone, async () => {
-        renderAt(ADMINS_TAB, routes);
-        const list = await screen.findByRole("list", {
-          name: "에이전트 관리자",
-        });
-        const text = within(list).getByText("Owner").closest("li")?.textContent;
-        cleanup();
-        return text;
-      });
-    // AT is 09:00 on 10-01 in Seoul and 20:00 on 09-30 in New York.
-    expect(await sinceIn("Asia/Seoul")).toContain("10/01부터 관리자");
-    expect(await sinceIn("America/New_York")).toContain("09/30부터 관리자");
+    expect(screen.queryByText(/활성 구성원이 없습니다/) === null).toBe(true);
   });
 
   test("담당 팀에 활성 구성원이 없으면 그렇다고 알린다", async () => {
@@ -343,13 +353,9 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
       "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     };
     const { api } = renderAt(`${DETAIL}?tab=card`, routes);
+    expect(await screen.findByText(/^보기만 할 수 있습니다\./)).toBeDefined();
     expect(
-      await screen.findByText(
-        "이 에이전트의 설정을 볼 수만 있습니다. 바꾸는 것은 담당 팀 구성원과 에이전트 관리자입니다.",
-      ),
-    ).toBeDefined();
-    expect(
-      screen.queryByRole("button", { name: "상세 설정 편집", hidden: true }),
+      screen.queryByRole("button", { name: "이름 바꾸기", hidden: true }),
     ).toBeNull();
     const user = await setupUser();
     await screen.findByRole("tabpanel");
@@ -357,7 +363,8 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
       screen.queryByRole("button", { name: "새 릴리스", hidden: true }),
     ).toBeNull();
     await user.click(screen.getByRole("tab", { name: "권한" }));
-    expect(await screen.findByText("재무")).toBeDefined();
+    const team = await screen.findByRole("region", { name: "담당 팀" });
+    expect(within(team).getByText("재무")).toBeDefined();
     expect(screen.queryByLabelText("담당 팀으로 정할 팀")).toBeNull();
     expect(
       screen.queryByRole("combobox", { name: "관리자로 추가할 사람이나 팀" }),
@@ -375,11 +382,11 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
       });
       expect(
         await screen.findByRole("button", {
-          name: "상세 설정 편집",
+          name: "이름 바꾸기",
           hidden: true,
         }),
       ).toBeDefined();
-      expect(screen.queryByText(/설정을 볼 수만/)).toBeNull();
+      expect(screen.queryByText(/보기만 할 수/)).toBeNull();
     });
   }
 
@@ -407,7 +414,7 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     });
     expect(
       await screen.findByRole("button", {
-        name: "상세 설정 편집",
+        name: "이름 바꾸기",
         hidden: true,
       }),
     ).toBeDefined();

@@ -13,7 +13,7 @@ import type {
   TaskProposalView,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { Markdown } from "@werft-ai/react/components";
+import { Markdown, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Button,
   Dialog,
@@ -238,7 +238,7 @@ export function proposalStatus(
 }
 
 /** A read tool's name as people say it; one a later release added, as named. */
-export function toolLabel(t: Translate, tool: string): string {
+function toolLabel(t: Translate, tool: string): string {
   const key = Object.hasOwn(TOOL_LABEL, tool) ? TOOL_LABEL[tool] : undefined;
   return key ? t(key) : tool;
 }
@@ -258,7 +258,7 @@ function turnQuery(client: ApiClient, agentId: string, turnId: string) {
 
 /**
  * One turn opened from the list: the message it answered, its reason and
- * reads, and its answer. A person's text is shown as text; the answer as
+ * reads, its answer, and what it cost. A person's text is shown as text; the answer as
  * the session screen shows a reply, raw HTML as written.
  */
 export function TurnDetailDialog({
@@ -290,7 +290,19 @@ export function TurnDetailDialog({
           <DialogTitle>{t("agent.conversations.detail.title")}</DialogTitle>
           <DialogDescription>
             {turn.data ? (
-              <TableTime value={turn.data.turn.started_at} locale={locale} />
+              <>
+                <TableTime value={turn.data.turn.started_at} locale={locale} />
+                {turn.data.turn.ended_at ? (
+                  <>
+                    {" · "}
+                    {t("agent.conversations.endedAt")}{" "}
+                    <TableTime
+                      value={turn.data.turn.ended_at}
+                      locale={locale}
+                    />
+                  </>
+                ) : null}
+              </>
             ) : (
               t("agent.conversations.detail.description")
             )}
@@ -460,6 +472,7 @@ function TurnBody({
   readonly agentId: string;
 }) {
   const { t, locale } = useI18n();
+  const { format } = OPERATIONS_MESSAGES[locale];
   const { turn, messages, answer } = read;
   const slackOnly = read.slack_only ?? null;
   const proposal = read.proposal ?? null;
@@ -594,6 +607,26 @@ function TurnBody({
           ) : null}
         </Part>
       ) : null}
+      <Part title={t("agent.conversations.detail.usage")}>
+        <Text variant="sub">
+          {[
+            turn.models.join(", ") || t("agent.conversations.noModel"),
+            t("agent.conversations.tokensIn", {
+              count: format.tokens(turn.input_tokens),
+            }),
+            t("agent.conversations.tokensOut", {
+              count: format.tokens(turn.output_tokens),
+            }),
+            format.usd(turn.cost_usd),
+          ].join(" · ")}
+        </Text>
+        {/* The sums can still grow while a call has no usage report. */}
+        {turn.unpriced_calls > 0 ? (
+          <Text variant="meta">
+            {t("agent.conversations.unpriced", { count: turn.unpriced_calls })}
+          </Text>
+        ) : null}
+      </Part>
       {turn.slack_thread || turn.thread_task_session_id ? (
         <div className="flex flex-wrap gap-3">
           {turn.slack_thread ? (

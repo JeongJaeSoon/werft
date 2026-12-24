@@ -429,6 +429,33 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
     expect((await rowOf(agentId)).level).toBe("highest");
   });
 
+  test("an agent's page and its save name the levels a save is refused, with the refusal's reason", async () => {
+    const { admin, service, agentId } = await world({
+      standard: true,
+      highest: false,
+      lowest: "standard",
+    });
+    const { unavailable_security_levels: named = [] } = await service.getAgent(
+      admin,
+      agentId,
+    );
+    expect(named).toHaveLength(2);
+    for (const { level, reason } of named) {
+      const refused = await patchAs(service, admin, agentId, {
+        security_level: level,
+      });
+      expect((await errorOf(refused)).details?.reason_code).toBe(reason);
+    }
+    const saved = await patchAs(service, admin, agentId, { name: "renamed" });
+    expect(await saved.json()).toMatchObject({
+      unavailable_security_levels: named,
+    });
+    const free = await world();
+    expect(await free.service.getAgent(free.admin, free.agentId)).toMatchObject(
+      { unavailable_security_levels: [] },
+    );
+  });
+
   test("the store writes the level only under the workspace that owns the agent", async () => {
     const { workspaceId, admin, agentId } = await world();
     const other = await world();

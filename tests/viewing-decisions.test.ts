@@ -91,6 +91,7 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/routines/{id}": [
     [`${DB}/routines/routine-store.ts`, "sessionVisibleTo("],
+    [`${DB}/routines/routine-store.ts`, "sessionCostSeenBy("],
   ],
   "/v1/agents/{id}/github/activity": [
     [`${DB}/github/agent-github.ts`, "sessionVisibleTo("],

@@ -5,6 +5,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
 } from "react";
 
@@ -17,9 +18,10 @@ import { ItemCount, type ItemCountTone } from "./item-count.tsx";
  * tablist: picking one filters what is already on screen instead of showing
  * another panel. The track is a borderless grey bar as tall as a control
  * (the search field beside it), with the picked item raised on it as a white
- * thumb. Too many items wrap inside the track rather than scroll, so no
- * scroll box clips a focus outline. `scroll` keeps them on one line instead,
- * in a scroll box padded wider than the outline.
+ * thumb. Items that do not fit on one line stack one to a line, because a
+ * track broken into uneven lines stops reading as one choice. They do not
+ * scroll, so no scroll box clips a focus outline. `scroll` keeps them on one
+ * line instead, in a scroll box padded wider than the outline.
  */
 
 // The default TabsList colours its track and thumb from the same tokens
@@ -29,7 +31,20 @@ const segmentTrackClassName =
   // w-fit: as a flex item in a column, stretch would carry the track past
   // the last item to the column's edge. 2px padding around 28px items makes
   // the 32px control height.
-  "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-control bg-segment-track p-0.5";
+  "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-control bg-segment-track p-0.5 data-stacked:flex-col data-stacked:flex-nowrap data-stacked:items-stretch";
+
+/** Stacks the track's items when its own line breaks them, and only then. */
+function stackWhenBroken(track: HTMLElement): void {
+  delete track.dataset.stacked;
+  const items = Array.from(track.children) as HTMLElement[];
+  const first = items[0];
+  if (
+    first &&
+    items.some((item) => item.offsetTop >= first.offsetTop + first.offsetHeight)
+  ) {
+    track.dataset.stacked = "";
+  }
+}
 // Item height, side padding and text size per track size. `sm` is a 28px
 // track around 24px items: 12px text, 8px sides.
 const segmentItemSizeClassNames = {
@@ -50,14 +65,14 @@ const SegmentedControlContext =
 
 export type SegmentedControlProps = Omit<
   ComponentProps<"div">,
-  "aria-label" | "role" | "defaultValue" | "onChange"
+  "aria-label" | "role" | "defaultValue" | "onChange" | "ref"
 > & {
   /** Names the choice for screen readers, e.g. "세션 상태". */
   readonly "aria-label": string;
   /** The `value` of the pressed item. */
   readonly value: string;
   readonly onValueChange: (value: string) => void;
-  /** One line that scrolls sideways when it does not fit, instead of wrapping. */
+  /** One line that scrolls sideways when it does not fit, instead of stacking. */
   readonly scroll?: boolean | undefined;
   /** `sm` is the compact bar of a dense toolbar; default is a full control. */
   readonly size?: SegmentedControlSize | undefined;
@@ -100,9 +115,38 @@ export function SegmentedControl({
     watch.observe(scroller.firstElementChild);
     return () => watch.disconnect();
   }, [value]);
+  const track = useRef<HTMLDivElement>(null);
+  // Every render: a new label, count or pick changes how wide the items are.
+  useLayoutEffect(() => {
+    if (!scroll && track.current) stackWhenBroken(track.current);
+  });
+  useEffect(() => {
+    const items = track.current;
+    if (scroll || !items?.parentElement) return;
+    if (typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    // On the next frame: stacking resizes what is being observed, which the
+    // browser reports as an error when done inside the callback.
+    const arrange = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => stackWhenBroken(items));
+    };
+    const watch = new ResizeObserver(arrange);
+    // The parent for its room, the track for a font that arrives late, and
+    // the window because a parent as narrow as a stacked track does not grow.
+    watch.observe(items.parentElement);
+    watch.observe(items);
+    window.addEventListener("resize", arrange);
+    return () => {
+      watch.disconnect();
+      window.removeEventListener("resize", arrange);
+      cancelAnimationFrame(frame);
+    };
+  }, [scroll]);
   const group = (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset would need a visible legend; the group is named with aria-label.
     <div
+      ref={track}
       role="group"
       data-slot="segmented-control"
       className={cn(

@@ -644,12 +644,13 @@ describe("searching an agent's Slack channels", () => {
     expect(asked).toEqual([null, "p2", null, "p2"]);
   });
 
-  test("a binding PUT in this process drops the agent's cached channels", async () => {
+  test("a binding write in this process drops the agent's cached channels", async () => {
     const { service, search, listCalls } = world();
     const set = { receipt_id: "r" } as unknown as PutSlackBindingResponse;
     const bindings = forgettingChannelsOnBindingPut(
       {
         putSlackBinding: async () => set,
+        patchSlackBinding: async () => set,
         approveSlackBinding: async () => {
           throw new Error("not asked");
         },
@@ -680,6 +681,14 @@ describe("searching an agent's Slack channels", () => {
     ).toBe(set);
     expect((await search("de")).cache).toBe("miss");
     expect(listCalls()).toBe(2);
+    expect(
+      await bindings.patchSlackBinding(admin, AGENT, {
+        channel_id: "C0X",
+        mode: "off",
+      }),
+    ).toBe(set);
+    expect((await search("de")).cache).toBe("miss");
+    expect(listCalls()).toBe(3);
   });
 
   test("429 with no list read answers 503 with Slack's Retry-After, and Slack is not asked again before it", async () => {

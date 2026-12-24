@@ -1,4 +1,7 @@
-import type { SecurityLevel } from "@werft-ai/contracts";
+import type {
+  SecurityLevel,
+  UnavailableSecurityLevel,
+} from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 
 /** Which runtimes above the daemon's or node's default the installation prepared. */
@@ -13,12 +16,28 @@ export type InstalledLevels = {
 const ORDER: readonly SecurityLevel[] = ["reduced", "standard", "highest"];
 
 /**
- * Refuses a save that moves an agent below the installation's lowest level,
- * or to `highest` where the installation has no runtime for it. `reduced` and
- * `standard` are otherwise accepted: where no standard runtime was prepared
- * the worker launches at `reduced` instead, so the choice is kept. The level
- * the agent already has is never refused. A host that names no levels
- * prepared none.
+ * The levels the installation moves no agent to: those below its lowest, and
+ * `highest` where it has no runtime for it. `reduced` and `standard` are
+ * otherwise a choice: where no standard runtime was prepared the worker
+ * launches at `reduced` instead, so the choice is kept. A host that names no
+ * levels prepared none.
+ */
+export function unavailableLevels(
+  installed: InstalledLevels | undefined,
+): UnavailableSecurityLevel[] {
+  const lowest = ORDER.indexOf(installed?.lowest ?? "reduced");
+  return ORDER.flatMap((level, order): UnavailableSecurityLevel[] => {
+    if (order < lowest)
+      return [{ level, reason: "isolation_level_below_lowest" }];
+    if (level === "highest" && installed?.highest !== true)
+      return [{ level, reason: "isolation_level_unavailable" }];
+    return [];
+  });
+}
+
+/**
+ * Refuses a save that moves an agent to one of `unavailableLevels`. The level
+ * the agent already has is never refused.
  */
 export function assertLevelAvailable(
   installed: InstalledLevels | undefined,
@@ -26,21 +45,17 @@ export function assertLevelAvailable(
   current: SecurityLevel,
 ): void {
   if (level === current) return;
-  const lowest = installed?.lowest ?? "reduced";
-  if (ORDER.indexOf(level) < ORDER.indexOf(lowest)) {
-    throw new SessionServiceError(
-      "BAD_REQUEST",
-      `security_level: this installation launches no worker below ${lowest}`,
-      undefined,
-      { field: "security_level", reason_code: "isolation_level_below_lowest" },
-    );
-  }
-  if (level !== "highest" || installed?.highest === true) return;
+  const refused = unavailableLevels(installed).find(
+    (unavailable) => unavailable.level === level,
+  );
+  if (!refused) return;
   throw new SessionServiceError(
     "BAD_REQUEST",
-    `security_level: this installation has no runtime prepared for ${level} workers`,
+    refused.reason === "isolation_level_below_lowest"
+      ? `security_level: this installation launches no worker below ${installed?.lowest}`
+      : `security_level: this installation has no runtime prepared for ${level} workers`,
     undefined,
-    { field: "security_level", reason_code: "isolation_level_unavailable" },
+    { field: "security_level", reason_code: refused.reason },
   );
 }
 

@@ -24,7 +24,7 @@ import {
   StatusText,
   Text,
 } from "@werft-ai/ui";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { agentSummariesQuery, queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
 import { AgentBudgetLink } from "../../components/budget-zero.tsx";
@@ -33,7 +33,7 @@ import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { type Locale, useI18n } from "../../i18n/i18n.tsx";
 
 // The section's id: BudgetZeroBanner's button links to it.
-const ANCHOR = "set-budget";
+export const BUDGET_ANCHOR = "set-budget";
 
 /** The API's bound: the ledger keeps a cost as numeric(14, 6). */
 export const BUDGET_USD_MAX = 99_999_999;
@@ -99,6 +99,11 @@ export function useAgentBudget(agentId: string) {
     retry: false,
   });
 }
+
+/** The reader is not one of the budget's, or the API is from before it. */
+export const budgetWithheld = (read: ReturnType<typeof useAgentBudget>) =>
+  !read.data &&
+  (isApiError(read.error, "FORBIDDEN") || isApiError(read.error, "NOT_FOUND"));
 
 /** The month's first day and the next one's; the dates are the budget time zone's calendar days. */
 function periodOf(start: string, locale: Locale) {
@@ -329,21 +334,32 @@ export function AgentBudget({
 
   const title = t("agentBudget.title");
   const description = t("agentBudget.description");
+  // Around the whole section, not its `onSubmit`: the button is in the title
+  // row. The same while it loads, so the section is not drawn anew after.
+  const framed = (section: ReactNode, onSubmit?: (event: FormEvent) => void) =>
+    sets ? (
+      <form onSubmit={onSubmit} noValidate>
+        {section}
+      </form>
+    ) : (
+      section
+    );
   if (!read.data) {
-    // Not one of its readers, or an API from before agent budgets.
-    if (
-      isApiError(read.error, "FORBIDDEN") ||
-      isApiError(read.error, "NOT_FOUND")
-    )
-      return null;
-    return (
-      <SettingsSection id={ANCHOR} title={title} description={description}>
+    if (budgetWithheld(read)) return null;
+    return framed(
+      <SettingsSection
+        id={BUDGET_ANCHOR}
+        tabIndex={-1}
+        className="scroll-mt-4"
+        title={title}
+        description={description}
+      >
         {read.error ? (
           <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
         ) : (
           <Skeleton width="50%" label={t("status.loading.title")} />
         )}
-      </SettingsSection>
+      </SettingsSection>,
     );
   }
 
@@ -381,27 +397,23 @@ export function AgentBudget({
     else store(next);
   };
 
-  return (
+  return framed(
     <SettingsSection
-      id={ANCHOR}
+      id={BUDGET_ANCHOR}
+      tabIndex={-1}
+      className="scroll-mt-4"
       title={title}
       description={description}
-      onSubmit={sets ? submit : undefined}
-      foot={
+      actions={
         sets ? (
-          <>
-            <Text as="span" variant="meta">
-              {changed ? t("agentBudget.pending") : t("agentBudget.clean")}
-            </Text>
-            {/* aria-disabled, not disabled: Enter on it keeps the focus there. */}
-            <Button
-              type="submit"
-              size="sm"
-              aria-disabled={save.isPending || !changed || undefined}
-            >
-              {save.isPending ? t("settings.saving") : t("settings.save")}
-            </Button>
-          </>
+          // aria-disabled, not disabled: Enter on it keeps the focus there.
+          <Button
+            type="submit"
+            size="sm"
+            aria-disabled={save.isPending || !changed || undefined}
+          >
+            {save.isPending ? t("settings.saving") : t("settings.save")}
+          </Button>
         ) : undefined
       }
     >
@@ -505,6 +517,7 @@ export function AgentBudget({
           store(0);
         }}
       />
-    </SettingsSection>
+    </SettingsSection>,
+    submit,
   );
 }

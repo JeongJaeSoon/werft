@@ -589,8 +589,8 @@ describe("막힌 주소의 까닭, 메서드, git 받기 안내", () => {
     for (const row of rows) expect(row.textContent).not.toContain("git 받기");
   });
 
-  test("에이전트 권한 탭의 막힌 주소도 같은 안내를 보인다", async () => {
-    renderAt(`/agents/${AGENT_ID}?tab=permissions`, {
+  test("에이전트 연결 탭의 막힌 주소도 같은 안내를 보인다", async () => {
+    renderAt(`/agents/${AGENT_ID}?tab=connect`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       [`GET /v1/agents/${AGENT_ID}/egress-destinations`]: () =>

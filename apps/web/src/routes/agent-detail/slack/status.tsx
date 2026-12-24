@@ -98,7 +98,8 @@ export function SlackHeader({
             <RouterLink
               to="/agents/$id"
               params={{ id: agentId }}
-              search={{ tab: "conversations" }}
+              search={{ tab: "settings" }}
+              hash="set-basic"
               replace
             >
               {t("agent.conversations.dm.title")}{" "}
@@ -134,7 +135,7 @@ export function SlackHeader({
           )
         }
         summary={summary}
-        description={t("slack.cardHint")}
+        description={t("agentSlack.cardHint")}
       >
         {error ? (
           <LoadFailure
