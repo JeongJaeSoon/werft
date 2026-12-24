@@ -28,7 +28,11 @@ import {
   mentionOf,
   retryLineWritten,
 } from "../surface/ports/mentions-waiting.ts";
-import { topicIdHidden } from "./hidden-conversations.ts";
+import {
+  sessionHiddenAt,
+  topicHiddenAt,
+  topicIdHidden,
+} from "./hidden-conversations.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { turnProposal } from "./task-proposals.ts";
 import { turnChannelReads } from "./turn-channel-reads.ts";
@@ -55,6 +59,13 @@ export const listedTurns = (workspaceId: string) => sql`
   AND NOT (ct.requester_kind = 'agent' AND ct.state <> 'running'
     AND ct.decision IS DISTINCT FROM 'reply'
     AND NOT (ct.decision = 'propose_task' AND ct.task_effect = 'proposed'))`;
+
+/**
+ * When an admin hid what row `t` of the audit list names, its session or its
+ * thread or topic; null while it is not hidden, and for what is in none.
+ */
+export const auditRowHiddenAt = sql`CASE WHEN t.conversation_kind IS NULL
+  THEN ${sessionHiddenAt(sql`t.id`)} ELSE ${topicHiddenAt(sql`t.topic_id`)} END`;
 
 const agentTurns = (workspaceId: string, agentId: string) => sql`
   ${listedTurns(workspaceId)}
@@ -460,6 +471,7 @@ export function createPostgresConversationTurnListStore(
         sql`${listedTurns(input.workspaceId)}
           AND ct.conversation_id = ${conversation.id}::uuid
           AND ct.agent_id = c.agent_id
+          AND ct.topic_id IS NOT DISTINCT FROM ${input.topicId}::uuid
           ${olderThan(input.cursor)}`,
         input.limit,
       );

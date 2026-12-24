@@ -215,6 +215,8 @@ const CASES: readonly Case[] = [
   },
 ];
 
+type Property = { enum?: unknown[]; anyOf?: { enum?: unknown[] }[] };
+
 /** `METHOD path field` of every /v1 body field the document names so. */
 function documentedFields(): string[] {
   const document = JSON.parse(
@@ -233,7 +235,13 @@ function documentedFields(): string[] {
     const parts = [node.allOf, node.anyOf, node.oneOf].flatMap(
       (list) => (list as Record<string, unknown>[] | undefined) ?? [],
     );
-    return [...Object.keys(node.properties ?? {}), ...parts.flatMap(names)];
+    // A reason chosen from a list is not written.
+    const written = Object.entries(
+      (node.properties as Record<string, Property> | undefined) ?? {},
+    ).filter(([, property]) =>
+      (property.anyOf ?? [property]).every((one) => one.enum === undefined),
+    );
+    return [...written.map(([name]) => name), ...parts.flatMap(names)];
   };
   const found = new Set<string>();
   for (const [path, methods] of Object.entries(document.paths)) {
@@ -318,6 +326,7 @@ describe("a key pasted into a field a person writes why in", () => {
         justification_category: "security_incident",
         justification: WRITTEN,
         justification_reference: WRITTEN,
+        topic_id: null,
       }),
     });
     expect(response.status).toBe(200);

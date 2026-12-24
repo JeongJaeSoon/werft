@@ -8,6 +8,7 @@ import {
   type ConversationTurnId,
   type ConversationTurnState,
   DM_TOPIC_PREVIEW_CHARS,
+  type DmHiddenTopic,
   type DmMessage,
   type DmNotStartedReason,
   type DmTopicItem,
@@ -36,7 +37,7 @@ import {
   sessionCleanedUp,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { topicHidden } from "./hidden-conversations.ts";
+import { topicHidden, topicHiddenAt } from "./hidden-conversations.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { threadWorkSession } from "./session-work.ts";
 import { answerChannelsRead } from "./turn-channel-reads.ts";
@@ -520,6 +521,39 @@ async function withBodies(
   });
 }
 
+/** The conversation's topics an admin hid, oldest first. */
+async function hiddenTopics(
+  db: Database,
+  input: { workspaceId: string; conversationId: ConversationId },
+): Promise<DmHiddenTopic[]> {
+  // A topic's request is the DM's person's: no one else may ask for one.
+  const rows = rowsOf<{
+    id: ConversationTopicId;
+    created_at: Date | string;
+    hidden_at: Date | string;
+    requested_at: Date | string | null;
+  }>(
+    await db.execute(sql`
+      SELECT own.id, own.created_at, h.hidden_at,
+        (SELECT max(r.requested_at) FROM conversation_hide_requests r
+          WHERE r.topic_id = own.id AND r.state = 'hidden'
+            AND r.settled_at >= h.hidden_at) AS requested_at
+      FROM conversation_topics own
+      CROSS JOIN LATERAL
+        (SELECT ${topicHiddenAt(sql`own.id`)} AS hidden_at) h
+      WHERE own.workspace_id = ${input.workspaceId}::uuid
+        AND own.conversation_id = ${input.conversationId}::uuid
+        AND h.hidden_at IS NOT NULL
+      ORDER BY own.created_at, own.id`),
+  );
+  return rows.map((row) => ({
+    topic_id: row.id,
+    started_at: iso(row.created_at),
+    hidden_at: iso(row.hidden_at),
+    requested_at: row.requested_at === null ? null : iso(row.requested_at),
+  }));
+}
+
 /**
  * The sessions each turn opened that the DM's person sees now, whoever reads
  * the DM, in the order they opened.
@@ -770,6 +804,7 @@ export function createPostgresDirectMessageReadStore(
           keys.length > input.limit && oldest !== undefined
             ? encodeMicrosCursor({ us: oldest.us.toString(), id: oldest.key })
             : null,
+        hiddenTopics: await hiddenTopics(db, input),
         open: openRow?.open ?? false,
       };
     },

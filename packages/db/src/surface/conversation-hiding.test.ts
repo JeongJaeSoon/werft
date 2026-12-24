@@ -13,6 +13,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
+import { createPostgresDirectMessageReadStore } from "../conversations/direct-message-reads.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessionHidingOf } from "../sessions/index.ts";
@@ -444,6 +445,37 @@ describe("a request to hide", () => {
       },
     });
     expect((await told(world.admin)).hidden).toBeNull();
+
+    // Their DM names the topic in the place its messages had. Hidden once
+    // more with no one asking, it no longer says they did.
+    const inDm = async () =>
+      (
+        await createPostgresDirectMessageReadStore(db).messages({
+          workspaceId: world.workspaceId,
+          conversationId: dm.conversationId,
+          cursor: undefined,
+          limit: 50,
+        })
+      ).hiddenTopics.map(({ topic_id, hidden_at, requested_at }) => [
+        topic_id,
+        hidden_at,
+        requested_at,
+      ]);
+    expect(await inDm()).toEqual([
+      [
+        dm.topicId,
+        hidden.hiddenAt.toISOString(),
+        asked?.requestedAt.toISOString() ?? null,
+      ],
+    ]);
+    const owner = actIn(world, world.primaryOwner);
+    await store.restore({ ...owner, hiddenId: hidden.hiddenId });
+    expect(await inDm()).toEqual([]);
+    const later = await hide(byId(dm.sessionId), world.primaryOwner);
+    expect(await inDm()).toEqual([
+      [dm.topicId, later.hiddenAt.toISOString(), null],
+    ]);
+    expect((await told(world.member)).hidden?.requestedAt).toBeNull();
   });
 });
 

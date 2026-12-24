@@ -1,8 +1,9 @@
 import {
   type AuditedConversationTurn,
-  type AuditReadRequest,
+  type ConversationAuditReadRequest,
   type ConversationAuditReadResponse,
   type ConversationInputId,
+  type ConversationTopicId,
   type ConversationTurnBodyState,
   type ConversationTurnChannelReads,
   type ConversationTurnId,
@@ -85,12 +86,14 @@ export interface ConversationTurnListStore {
     answer: string | null;
   }>;
   /**
-   * One conversation's turns for an audit read, newest first, each as `turn`
-   * reads it; null for a conversation the workspace does not hold.
+   * The turns of one topic of a conversation, or those in none (null), for an
+   * audit read, newest first, each as `turn` reads it; null for a conversation
+   * the workspace does not hold.
    */
   conversationPage(input: {
     workspaceId: string;
     conversationId: string;
+    topicId: ConversationTopicId | null;
     cursor: string | undefined;
     limit: number;
   }): Promise<{
@@ -204,16 +207,16 @@ export function createConversationTurnListService(deps: {
     },
 
     /**
-     * The primary owner's read of one conversation with its text, a page of
-     * turns at a time, whoever's it is. It reads only, and each page is its
-     * own recorded decision.
+     * The primary owner's read of one thread or topic with its text, a page
+     * of turns at a time, whoever's it is, hidden or not. It reads only, and
+     * each page is its own recorded decision.
      */
     async auditReadConversation(
       caller: Caller,
       conversationId: string,
-      request: AuditReadRequest,
+      request: ConversationAuditReadRequest,
     ): Promise<ConversationAuditReadResponse> {
-      const { cursor, limit, ...reason } = request;
+      const { cursor, limit, topic_id: topicId, ...reason } = request;
       await requirePermitted(
         authorization,
         { ...caller, subject: { ...caller.subject, ...reason } },
@@ -223,6 +226,7 @@ export function createConversationTurnListService(deps: {
       const page = await store.conversationPage({
         workspaceId: caller.ownerId,
         conversationId,
+        topicId,
         cursor,
         limit,
       });

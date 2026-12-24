@@ -8,7 +8,10 @@ import {
   sessionStatusSchema,
 } from "../api/session.ts";
 import { turnSummarySchema } from "../api/turn.ts";
-import { conversationKindSchema } from "../domain/conversation.ts";
+import {
+  conversationKindSchema,
+  conversationTopicIdSchema,
+} from "../domain/conversation.ts";
 import {
   agentReleaseIdSchema,
   opaqueCursorSchema,
@@ -162,6 +165,16 @@ export const auditReadRequestSchema = z
   })
   .strict();
 
+/** One row of `auditTargetSchema`'s conversations, and no other of its own. */
+export const conversationAuditReadRequestSchema = auditReadRequestSchema.extend(
+  {
+    topic_id: conversationTopicIdSchema.nullable().meta({
+      description:
+        "The `topic_id` of the row to read, as the audit target list gave it. Null reads what was written in no thread or topic.",
+    }),
+  },
+);
+
 export const auditReadResponseSchema = z
   .object({
     session: sessionDetailSchema,
@@ -268,15 +281,24 @@ export const auditTargetsQuerySchema = z
   })
   .strict();
 
+const hiddenAtSchema = timestampSchema.nullable().meta({
+  description: "When an admin hid it; null while it is not hidden.",
+});
+
 /** Ids, kinds, counts and times only: nothing anyone wrote. */
 export const auditTargetSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("conversation"),
       id: z.uuid(),
+      topic_id: conversationTopicIdSchema.nullable().meta({
+        description:
+          "The Slack thread or DM topic of the conversation this row is. Null for the row of what was written in none.",
+      }),
       conversation_kind: conversationKindSchema,
       agent_id: z.uuid(),
       last_activity_at: timestampSchema,
+      hidden_at: hiddenAtSchema,
       turn_count: z.number().int().min(0),
     })
     .strict(),
@@ -286,6 +308,7 @@ export const auditTargetSchema = z.discriminatedUnion("kind", [
       id: sessionIdSchema,
       agent_id: z.uuid().nullable(),
       last_activity_at: timestampSchema,
+      hidden_at: hiddenAtSchema,
       status: sessionStatusSchema,
       share_scope: sessionShareScopeSchema,
       frozen: z.boolean().meta({
@@ -368,6 +391,9 @@ export type SetSessionShareResponse = z.infer<
   typeof setSessionShareResponseSchema
 >;
 export type AuditReadRequest = z.infer<typeof auditReadRequestSchema>;
+export type ConversationAuditReadRequest = z.infer<
+  typeof conversationAuditReadRequestSchema
+>;
 export type AuditReadResponse = z.infer<typeof auditReadResponseSchema>;
 export type AuditToolCallsRequest = z.infer<typeof auditToolCallsRequestSchema>;
 export type AuditToolCallsResponse = z.infer<

@@ -39,7 +39,7 @@ export {
   createPostgresConversationStore,
   markConversationRecordsDeletedAgain,
 } from "./conversation-store.ts";
-export { listedTurns } from "./conversation-turn-list.ts";
+export { auditRowHiddenAt, listedTurns } from "./conversation-turn-list.ts";
 export {
   clearInstallTurnInputs,
   conversationRuntimeReport,

@@ -258,12 +258,27 @@ export const dmConversationMessageSchema = dmMessageSchema
   })
   .strict();
 
+const dmHiddenTopicSchema = z
+  .object({
+    topic_id: conversationTopicIdSchema,
+    started_at: timestampSchema,
+    hidden_at: timestampSchema,
+    /** When the DM's person asked for it; null when they did not. */
+    requested_at: timestampSchema.nullable(),
+  })
+  .strict();
+
 export const listDmMessagesQuerySchema = paginationQuerySchema;
 export const listDmMessagesResponseSchema = z
   .object({
     /** Every topic's messages, oldest first; `next_cursor` reads the ones before. */
     messages: z.array(dmConversationMessageSchema),
     next_cursor: z.string().min(1).nullable(),
+    /**
+     * The DM's topics an admin hid, on every page, oldest first: nothing of
+     * them is among the messages. An older server leaves it out.
+     */
+    hidden_topics: z.array(dmHiddenTopicSchema).optional(),
     /** A turn of any topic waits or runs, on this page or not. */
     open: openSchema,
     dm_enabled: dmEnabledSchema,
@@ -272,6 +287,7 @@ export const listDmMessagesResponseSchema = z
   .strict();
 
 export type DmConversationMessage = z.infer<typeof dmConversationMessageSchema>;
+export type DmHiddenTopic = z.infer<typeof dmHiddenTopicSchema>;
 export type ListDmMessagesQuery = z.infer<typeof listDmMessagesQuerySchema>;
 export type ListDmMessagesResponse = z.infer<
   typeof listDmMessagesResponseSchema
