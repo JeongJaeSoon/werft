@@ -462,9 +462,9 @@ async function setShare(
     if (!userIds.every((id) => live.has(id))) {
       return { outcome: "invalid_target" };
     }
-    // The session row before the teams and the share row, as an input
-    // takes it (requester-locks.ts), so an input is judged wholly before or
-    // wholly after this change, a first one with no share row included.
+    // The session row before the teams and the share row (requester-locks.ts):
+    // an input is judged wholly before or after this change, a first one too.
+    // Not FOR UPDATE: a Slack line, holding its link, keys to this row.
     const [session] = await tx
       .select({ id: sessions.id, preview: sessions.preview })
       .from(sessions)
@@ -476,7 +476,7 @@ async function setShare(
         ),
       )
       .limit(1)
-      .for("update");
+      .for("no key update");
     if (!session) return { outcome: "not_found" };
     // A preview stays its creator's alone: what the agent does before it is
     // published is not shown to the team.

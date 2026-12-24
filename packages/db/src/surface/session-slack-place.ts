@@ -136,7 +136,8 @@ const bindingOf = async (
 };
 
 /**
- * The binding of every Slack thread the session is linked to, and of the
+ * The binding of every Slack thread the session is linked to, one detached
+ * since included, as the session holds what was said there, and of the
  * channel its parent conversation is in (`channelId`, null for none or a
  * DM): undefined for a parent channel with none. A session not made yet
  * (`sessionId` null) has no thread.
@@ -159,12 +160,7 @@ export async function sessionSlackChannels(
             surfaceBindings,
             eq(surfaceBindings.id, sessionLinks.surfaceBindingId),
           )
-          .where(
-            and(
-              eq(sessionLinks.sessionId, input.sessionId),
-              isNull(sessionLinks.revokedAt),
-            ),
-          );
+          .where(eq(sessionLinks.sessionId, input.sessionId));
   if (input.channelId !== null) {
     linked.push(await bindingOf(db, input.agentId, input.channelId));
   }

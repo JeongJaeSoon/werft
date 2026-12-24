@@ -228,6 +228,7 @@ export {
   fromSessions,
   joinSession,
   leftJoinSession,
+  linkedSessionNarrowed,
   parentConversationOf,
   privateSession,
   type SessionRowName,
