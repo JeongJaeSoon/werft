@@ -355,16 +355,15 @@ try {
     const [who, reader] = all;
     const thirty = periods.at(-1);
     if (thirty === undefined) throw new Error("no period");
-    const [sample] = await modelCallPage(
-      after.db,
-      reader,
-      thirty.period,
-      {},
-      {
-        sort: "recent",
-        limit: 1,
-      },
-    );
+    const sample = (
+      await modelCallPage(
+        after.db,
+        reader,
+        thirty.period,
+        { kinds: ["session"] },
+        { sort: "recent", limit: 100 },
+      )
+    ).find((call) => call.attemptId && call.providerRequestId);
     if (!sample?.sessionId || !sample.attemptId || !sample.providerRequestId)
       throw new Error("no session's call to look for");
     for (const [title, of] of [
