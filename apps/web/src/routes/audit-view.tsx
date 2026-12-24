@@ -9,6 +9,7 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AuditReadRequest,
   AuditReadResponse,
+  AuditToolCallsResponse,
   ConversationAuditReadResponse,
   ListAuditTargetsResponse,
   ListMembersResponse,
@@ -17,6 +18,7 @@ import { useWerft } from "@werft-ai/react";
 import {
   Badge,
   Button,
+  CodeBlock,
   ConfirmDialog,
   EmptyState,
   Field,
@@ -578,8 +580,13 @@ function Reading({
       </div>
       {pages.map((page, index) =>
         "turns" in page ? (
-          // biome-ignore lint/suspicious/noArrayIndexKey: pages only append
-          <SessionPage key={index} page={page} first={index === 0} />
+          <SessionPage
+            // biome-ignore lint/suspicious/noArrayIndexKey: pages only append
+            key={index}
+            page={page}
+            first={index === 0}
+            opened={opened}
+          />
         ) : (
           <ConversationPage
             // biome-ignore lint/suspicious/noArrayIndexKey: pages only append
@@ -645,12 +652,106 @@ function Block({
 const CARD =
   "flex min-w-0 flex-col gap-3 rounded-card border border-border bg-card p-4";
 
+/**
+ * One turn's tool inputs and results, read the first time it is unfolded.
+ * That request is its own audit record; folding and unfolding again is not.
+ */
+function ToolBodies({
+  opened,
+  turnId,
+}: {
+  readonly opened: Opened;
+  readonly turnId: string;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const [asked, setAsked] = useState(false);
+  const read = useQuery({
+    queryKey: scopedKey(
+      client,
+      "audit-view",
+      "tools",
+      opened.id,
+      String(opened.read),
+      turnId,
+    ),
+    queryFn: async () =>
+      (await unwrap(
+        client.POST("/v1/sessions/{id}/turns/{turn_id}/audit-tool-calls", {
+          params: { path: { id: opened.id, turn_id: turnId } },
+          body: opened.reason,
+        }),
+      )) as AuditToolCallsResponse,
+    enabled: asked,
+    gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+  return (
+    <details
+      onToggle={(event) => {
+        if (event.currentTarget.open) setAsked(true);
+      }}
+    >
+      <summary className="w-fit cursor-pointer rounded-control py-0.5">
+        {t("auditView.toolOpen")}
+      </summary>
+      <div className="mt-2 flex min-w-0 flex-col gap-3">
+        <Text variant="meta">{t("auditView.toolRecorded")}</Text>
+        {asked && read.isPending ? <StatusScreen kind="loading" /> : null}
+        {read.error ? (
+          <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+        ) : null}
+        {read.data?.withheld ? (
+          <Text variant="meta">{t("auditView.toolWithheld")}</Text>
+        ) : null}
+        {read.data?.calls.map((call) => (
+          <div key={call.tool_call_id} className="flex min-w-0 flex-col gap-1">
+            <span className="font-mono text-caption">{call.name}</span>
+            {call.input === undefined ? null : (
+              <>
+                <Text variant="meta">{t("auditView.toolInput")}</Text>
+                <CodeBlock className="max-h-60 overflow-y-auto">
+                  {JSON.stringify(call.input, null, 2)}
+                </CodeBlock>
+              </>
+            )}
+            {call.result ? (
+              <>
+                <Text variant="meta">
+                  {t(
+                    call.result.not_run
+                      ? "auditView.toolNotRun"
+                      : call.result.is_error
+                        ? "auditView.toolFailed"
+                        : "auditView.toolResult",
+                  )}
+                </Text>
+                <CodeBlock className="max-h-60 overflow-y-auto">
+                  {call.result.text}
+                </CodeBlock>
+              </>
+            ) : null}
+          </div>
+        ))}
+        {read.data?.truncated ? (
+          <Text variant="meta">{t("auditView.toolTruncated")}</Text>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
 function SessionPage({
   page,
   first,
+  opened,
 }: {
   readonly page: AuditReadResponse;
   readonly first: boolean;
+  readonly opened: Opened;
 }) {
   const { t, locale } = useI18n();
   const title = page.title_hidden
@@ -661,6 +762,9 @@ function SessionPage({
       {first ? <Block label={t("auditView.title")}>{title}</Block> : null}
       {first && page.turns.items.length === 0 ? (
         <Text>{t("auditView.empty")}</Text>
+      ) : null}
+      {first && page.turns.items.length > 0 ? (
+        <Text variant="meta">{t("auditView.answerNote")}</Text>
       ) : null}
       {page.turns.items.map(({ tools = [], ...turn }) => (
         // An api before this field sends no `tools`.
@@ -676,18 +780,29 @@ function SessionPage({
             <SlackLink url={turn.slack_permalink} />
           ) : null}
           {tools.length > 0 ? (
-            <Block label={t("auditView.tools")}>
-              {tools
-                .map(({ name, count }) =>
-                  t("auditView.toolCount", { name, count: String(count) }),
-                )
-                .join(", ")}
-              <Text variant="meta">{t("auditView.toolBodies")}</Text>
-            </Block>
+            <>
+              <Block label={t("auditView.tools")}>
+                {tools
+                  .map(({ name, count }) =>
+                    t("auditView.toolCount", { name, count: String(count) }),
+                  )
+                  .join(", ")}
+              </Block>
+              <ToolBodies opened={opened} turnId={turn.turn_id} />
+            </>
           ) : null}
           {turn.answer ? (
             <Block label={t("auditView.answer")}>{turn.answer}</Block>
-          ) : null}
+          ) : turn.answer_archived === undefined ? null : (
+            // An api before the field cannot tell a moved answer from none.
+            <Block label={t("auditView.answer")}>
+              {t(
+                turn.answer_archived
+                  ? "auditView.answerArchived"
+                  : "auditView.noAnswer",
+              )}
+            </Block>
+          )}
         </article>
       ))}
     </>

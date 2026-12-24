@@ -45,7 +45,7 @@ When a committed checkpoint's transcript first reaches `80`% (`409.6` MiB), Werf
 
 ### Exceeding the limit [#상한을-넘으면]
 
-- `durability.checkpoint_pending_reason` records `transcript_too_large` (or `transcript_part_too_large`) and emits SSE `transcript_limit_reached`. The Slack thread is told the size then, what it may hold and how to go on (a new session, or Continue with a fresh context on the web), once per session.
+- `durability.checkpoint_pending_reason` records `transcript_too_large` (or `transcript_part_too_large`) and emits SSE `transcript_limit_reached`. The Slack thread is told the size then, what it may hold and how to go on (a new session, or Start over on the web), once per session.
 - The exceeding turn finishes `completed` without committing a checkpoint; subsequent messages and normal `close` fail with `409 CHECKPOINT_UNAVAILABLE` (start a new session, or use `start_fresh` / terminate + recovery close).
 - On an interrupted turn, a refused checkpoint ends the turn `outcome_unknown` (`interrupt_checkpoint_unavailable`) and moves the session to `recovery_required`. Only the last committed checkpoint remains restorable (`CONTEXT_GAP`).
 
@@ -125,7 +125,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 
 ## Unused session cleanup [#안-쓰는-세션-정리]
 
-Enabling `session_cleanup_after_days` (default `0` off, `30`–`3650` days) has reconciler warn in threads/console `7` days before expiry, soft-hide on expiry, and close then purge after a `7`-day restore window. Sessions with new activity, waiting for input, or actively running are skipped.
+Enabling `session_cleanup_after_days` (default `0` off, `30`–`3650` days) has reconciler warn in threads/console `7` days before expiry, soft-hide on expiry, and close then purge after a `7`-day restore window. Sessions with new activity, waiting for input, or actively running are skipped. A session with a wait its agent set is neither warned about nor hidden until that wait ends or reaches its end date.
 
 - **What is purged**: session events, checkpoint rows/objects (`sessions/<id>/`), archived events (`session-archive/`), push requests, and `slack_outbox`. Session and turn rows keep skeleton metadata, while receipts, tool audits, usage, PRs, conversation records, and memory remain (`purge_inactive_session` receipt recorded).
 - **Schedule and manual run**: Helm runs `sessionPurge.schedule` (default `0 6 * * *`); Compose `maintenance` runs weekly. Avoid overlapping backups ([Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).

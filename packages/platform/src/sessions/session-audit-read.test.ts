@@ -1,4 +1,8 @@
 import { expect, test } from "bun:test";
+import {
+  AUDIT_TOOL_CALLS_MAX_CHARS,
+  type RoutineLocalTime,
+} from "@werft-ai/contracts";
 import type { Caller } from "../access-control/policy.ts";
 import { sessionReads } from "./session-reads.ts";
 
@@ -125,6 +129,8 @@ test("an audit read's turns name their routine as other reads do", async () => {
     name: "nightly",
     agentId: "a",
     scheduleText: "daily",
+    schedule: { kind: "daily" as const, time: "09:00" as RoutineLocalTime },
+    timeZone: "Asia/Seoul",
     deleted: false,
   };
   const item = { ...turn("web", null), startingRoutine };
@@ -250,4 +256,110 @@ test("with the setting off an audit read of a session shows it all", async () =>
   ]);
   expect(answer.title_hidden).toBe(false);
   expect(answer.session.title).toBe("from slack");
+});
+
+const frame = (
+  event: "tool_use" | "tool_result",
+  data: unknown,
+  deleted = false,
+) => ({
+  id: `${event}-${JSON.stringify(data).length}`,
+  event,
+  data: {
+    data,
+    ...(deleted && { source_deleted_at: "2026-12-07T05:00:00.000Z" }),
+  },
+});
+const call = (id: string, input: unknown, deleted = false) =>
+  frame(
+    "tool_use",
+    { type: "assistant", tool_call: { id, name: "Bash", input } },
+    deleted,
+  );
+const result = (id: string, text: string, deleted = false) =>
+  frame(
+    "tool_result",
+    { tool_result: { tool_call_id: id, is_error: false, text } },
+    deleted,
+  );
+
+function toolRead(frames: unknown[], outcome = "allow") {
+  const asked: unknown[] = [];
+  const reads = sessionReads(
+    {
+      authorization: {
+        authorize: async (request: { resource: unknown }) => {
+          asked.push(request.resource);
+          return { outcome, reason_code: "role" };
+        },
+      },
+      reader: {
+        readEvents: async () => ({ items: frames, more: false }),
+      },
+    } as never,
+    {} as never,
+  );
+  const caller = { ownerId: "w", subject: {} } as never as Caller;
+  return {
+    asked,
+    read: (turnId = "3") =>
+      reads.auditReadToolCalls(caller, SESSION, turnId, {
+        justification: "incident",
+      }),
+  };
+}
+
+test("a tool call read pairs each call with its result and records the turn", async () => {
+  const { asked, read } = toolRead([
+    call("a", { command: "ls" }),
+    result("a", "file.txt"),
+    call("b", {}),
+  ]);
+  expect(await read()).toEqual({
+    calls: [
+      {
+        tool_call_id: "a",
+        name: "Bash",
+        input: { command: "ls" },
+        result: { is_error: false, text: "file.txt" },
+      },
+      { tool_call_id: "b", name: "Bash", input: {}, result: null },
+    ],
+    withheld: false,
+    truncated: false,
+  });
+  expect(asked).toMatchObject([{ kind: "session", id: SESSION, turn_id: 3 }]);
+});
+
+test("a turn whose Slack instruction was deleted gives its calls by name alone", async () => {
+  const { read } = toolRead([
+    call("a", { command: "cat secret" }, true),
+    result("a", "the words", true),
+  ]);
+  expect(await read()).toEqual({
+    calls: [{ tool_call_id: "a", name: "Bash", result: null }],
+    withheld: true,
+    truncated: false,
+  });
+});
+
+test("a tool call read stops once inputs and results pass the size of one answer", async () => {
+  const { read } = toolRead([
+    call("a", {}),
+    result("a", "x".repeat(AUDIT_TOOL_CALLS_MAX_CHARS)),
+    call("b", {}),
+  ]);
+  const answer = await read();
+  expect(answer.truncated).toBe(true);
+  expect(answer.calls.map((one) => one.tool_call_id)).toEqual(["a"]);
+});
+
+test("a tool call read refused, or naming no turn, reads no event", async () => {
+  const refused = toolRead([], "deny");
+  await expect(refused.read()).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const { asked, read } = toolRead([call("a", {})]);
+  for (const turnId of ["x", "0", "2147483648"]) {
+    await expect(read(turnId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  }
+  expect(asked).toEqual([]);
 });

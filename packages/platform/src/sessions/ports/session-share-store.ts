@@ -180,6 +180,11 @@ export interface SessionShareStore {
    * purged or purged); null for one it did not. Read now, never cached.
    */
   cleanedUp(ownerId: string, sessionId: string): Promise<Date | null>;
+  /**
+   * Whether the session's requester was disabled and the frozen list may
+   * show it: false for one the cleanup hid. Read now, never cached.
+   */
+  frozen(ownerId: string, sessionId: string): Promise<boolean>;
   originOf(ownerId: string, sessionId: string): Promise<SessionOrigin | null>;
   /**
    * The private channels of the sessions behind one's door (a

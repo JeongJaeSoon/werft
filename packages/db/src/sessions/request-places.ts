@@ -1,4 +1,5 @@
 import {
+  type PushRoot,
   ROOTED_REQUESTER_METHODS,
   type SessionShareScope,
 } from "@werft-ai/contracts";
@@ -18,6 +19,50 @@ export function rootOf(turnAuth: unknown) {
   return ROOTED_REQUESTER_METHODS.has(auth?.method)
     ? objectOf(auth?.root)
     : null;
+}
+
+/**
+ * What a turn the platform queues keeps as its root: the requester of the
+ * turn it carries on, or that turn's own root when it has one, so roots
+ * never nest and later work traces back to the person who asked.
+ */
+export function requesterRootOf(turn: {
+  requesterKind: string | null;
+  requesterId: string | null;
+  requesterAuth: unknown;
+}): PushRoot {
+  const inherited = rootOf(turn.requesterAuth);
+  if (inherited !== null) return inherited as PushRoot;
+  const auth = objectOf(turn.requesterAuth);
+  const { carried_from: _carried, via, ...credential } = auth ?? {};
+  return {
+    requester_kind: turn.requesterKind,
+    requester_id: turn.requesterId,
+    requester_auth: auth === null ? null : credential,
+    via: Array.isArray(via) ? via : [],
+  };
+}
+
+/**
+ * Whose standing a turn runs on: its root's where it carries someone's
+ * request on, as the agent it names as its requester answers for no one.
+ */
+export function standingRequesterOf<
+  T extends {
+    actorId: string | null;
+    requesterKind: string | null;
+    requesterId: string | null;
+    requesterAuth: unknown;
+  },
+>(turn: T) {
+  if (rootOf(turn.requesterAuth) === null) return turn;
+  const root = requesterRootOf(turn);
+  return {
+    actorId: null,
+    requesterKind: root.requester_kind,
+    requesterId: root.requester_id,
+    requesterAuth: root.requester_auth as T["requesterAuth"],
+  };
 }
 
 /** The kind of the turn that asked: a push follow-up's or a woken turn's root's. */

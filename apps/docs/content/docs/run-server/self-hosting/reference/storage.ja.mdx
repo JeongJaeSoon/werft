@@ -45,7 +45,7 @@ checkpoint 一つの transcript 合計（root と全 subagent JSONL 全体）は
 
 ### 上限を超えた場合 [#상한을-넘으면]
 
-- `durability.checkpoint_pending_reason` に `transcript_too_large`（または `transcript_part_too_large`）を記録し SSE `transcript_limit_reached` を送ります。Slack スレッドには、そのときの大きさと基準、続け方（新しいセッション、または Web の「新しい文脈で続ける」）をセッションごとに一度知らせます。
+- `durability.checkpoint_pending_reason` に `transcript_too_large`（または `transcript_part_too_large`）を記録し SSE `transcript_limit_reached` を送ります。Slack スレッドには、そのときの大きさと基準、続け方（新しいセッション、または Web の「最初からやり直す」）をセッションごとに一度知らせます。
 - 当該 turn は `completed` で終わりますが checkpoint はコミットされず、以後の新規メッセージと通常 `close` は `409 CHECKPOINT_UNAVAILABLE` で拒否されます（新規セッションまたは `start_fresh`・terminate 後の recovery close を使用）。
 - interrupt された turn で checkpoint が拒否されると `outcome_unknown`（`interrupt_checkpoint_unavailable`）となりセッションが `recovery_required` になります。最後にコミットされた checkpoint のみが復元点として残ります（`CONTEXT_GAP`）。
 
@@ -125,7 +125,7 @@ Werft はセッション削除 API を持ちません。[未使用セッショ�
 
 ## 未使用セッション整理 [#안-쓰는-세션-정리]
 
-インストール設定 `session_cleanup_after_days`（既定 `0` オフ、`30`–`3650` 日）を有効にすると、reconciler が未使用満了 `7` 日前にスレッド・コンソールへ通知し、満了時に非表示化したうえで `7` 日の復元猶予後に閉じて purge job が完全削除します。通知後に発言があったセッションや待機・稼働中セッションは対象外です。
+インストール設定 `session_cleanup_after_days`（既定 `0` オフ、`30`–`3650` 日）を有効にすると、reconciler が未使用満了 `7` 日前にスレッド・コンソールへ通知し、満了時に非表示化したうえで `7` 日の復元猶予後に閉じて purge job が完全削除します。通知後に発言があったセッションや待機・稼働中セッションは対象外です。エージェントが設定した待機が終わっていないセッションは、その待機が終わるか期限になるまで、通知も非表示化もしません。
 
 - **削除範囲**: セッションイベント、checkpoint 行・オブジェクト（`sessions/<id>/`）、保管イベント（`session-archive/`）、push 要求、`slack_outbox`。セッション・turn 行は骨組みのみ残し、receipt・ツール監査・使用量・PR・会話記録・メモリは保持します（`purge_inactive_session` receipt 記録）。
 - **スケジュールと手動実行**: Helm は `sessionPurge.schedule`（既定 `0 6 * * *`）、Compose は `maintenance` が週 `1` 回実行します。バックアップと重ならないよう調整してください（[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)）。

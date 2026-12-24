@@ -7,6 +7,8 @@ import {
   type ConversationTopicId,
   type DmMessage,
   type DmNotStartedReason,
+  type ListDmMessagesQuery,
+  type ListDmMessagesResponse,
   type ListDmTopicsQuery,
   type ListDmTopicsResponse,
   type ReadDmTopicQuery,
@@ -28,7 +30,10 @@ import {
   storedRuntimeRuns,
 } from "../catalog/index.ts";
 import { seesBudgetAmounts } from "../sessions/index.ts";
-import type { DirectMessageReadStore } from "./ports/direct-message-read-store.ts";
+import type {
+  DirectMessageReadStore,
+  DirectMessageTopicPlace,
+} from "./ports/direct-message-read-store.ts";
 import type {
   ThreadPostText,
   ThreadPostTexts,
@@ -78,7 +83,9 @@ type ReadDeps = {
   runtimeKinds: readonly string[];
 };
 
-const withoutTurnAmounts = (message: DmMessage): DmMessage => ({
+const withoutTurnAmounts = <Message extends DmMessage>(
+  message: Message,
+): Message => ({
   ...message,
   turns: message.turns.map((turn) => ({
     ...turn,
@@ -110,12 +117,13 @@ export function createDirectMessageReads(deps: ReadDeps) {
 
   // The person's own read alone: what an audit read shows of the chat's
   // text is not decided yet, so it reads none.
-  async function withPostTexts(
+  async function withPostTexts<Message extends DmMessage>(
     action: ConversationReadGrant["action"] | undefined,
     workspaceId: string,
-    read: NonNullable<Awaited<ReturnType<DirectMessageReadStore["topic"]>>>,
-  ): Promise<DmMessage[]> {
-    const { messages, thread } = read;
+    place: DirectMessageTopicPlace,
+    messages: Message[],
+  ): Promise<Message[]> {
+    const { thread } = place;
     if (action !== "conversation.view") return messages;
     const posts = messages.flatMap((message) =>
       message.source === "slack" && message.slack !== null
@@ -127,12 +135,12 @@ export function createDirectMessageReads(deps: ReadDeps) {
         ? new Map<string, ThreadPostText>()
         : await postTexts.texts({
             workspaceId,
-            agentId: read.agentId,
+            agentId: place.agentId,
             thread,
-            dm: read.dm,
+            dm: place.dm,
             posts,
           });
-    return messages.map((message): DmMessage => {
+    return messages.map((message): Message => {
       if (message.source !== "slack") return message;
       const text =
         message.slack === null ? undefined : texts.get(message.slack.ts);
@@ -174,6 +182,47 @@ export function createDirectMessageReads(deps: ReadDeps) {
         connectionOf(catalog, release.connection_id) !== undefined &&
         typeof release.runtime_config_snapshot.model === "string" &&
         storedRuntimeRuns(release.runtime_config_snapshot, runtimeKinds),
+    };
+  }
+
+  /**
+   * What a read adds to its messages beside Slack's text: why a web message
+   * got no turn, and a budget's amounts only for a reader who may see them.
+   */
+  async function described<Message extends DmMessage>(
+    workspaceId: string,
+    agentId: string,
+    read: Message[],
+    seesAmounts: (agentId: string) => Promise<boolean>,
+  ) {
+    const record = await agents.get(workspaceId, agentId);
+    const rollout = await rolloutOf(workspaceId, agentId, record);
+    // A web message no turn answered: why its start refused it, when that
+    // was kept; else, as one kept before, what would refuse it now.
+    const unanswered = (message: DmMessage) =>
+      message.source === "web" &&
+      message.turns.length === 0 &&
+      message.not_started === null;
+    const standing = read.some(unanswered)
+      ? agentStanding(record, rollout)
+      : null;
+    const hidesAmounts =
+      read.some((message) => message.turns.some((turn) => turn.budget_short)) &&
+      !(await seesAmounts(agentId));
+    const messages = hidesAmounts ? read.map(withoutTurnAmounts) : read;
+    return {
+      messages: messages.map((message) => {
+        if (standing === null || !unanswered(message)) return message;
+        const refusal = webInputTurnRefusal({
+          ...standing,
+          tooLong: (message.body ?? "").length > CONVERSATION_TURN_TEXT_MAX,
+        });
+        const reason: DmNotStartedReason =
+          refusal === null ? "can_start" : NOT_STARTED_REASONS[refusal];
+        return { ...message, not_started: { reason } };
+      }),
+      dm_enabled: dmEnabledOf(record),
+      rollout_on: rollout === "on",
     };
   }
 
@@ -221,38 +270,61 @@ export function createDirectMessageReads(deps: ReadDeps) {
         limit: query.limit,
       });
       if (read === null) return null;
-      const record = await agents.get(workspaceId, read.agentId);
-      const rollout = await rolloutOf(workspaceId, read.agentId, record);
-      // A web message no turn answered: why its start refused it, when that
-      // was kept; else, as one kept before, what would refuse it now.
-      const unanswered = (message: DmMessage) =>
-        message.source === "web" &&
-        message.turns.length === 0 &&
-        message.not_started === null;
-      const standing = read.messages.some(unanswered)
-        ? agentStanding(record, rollout)
-        : null;
-      const posts = await withPostTexts(grant?.action, workspaceId, read);
-      const hidesAmounts =
-        read.messages.some((message) =>
-          message.turns.some((turn) => turn.budget_short),
-        ) && !(await seesAmounts(read.agentId));
-      const messages = hidesAmounts ? posts.map(withoutTurnAmounts) : posts;
+      const posts = await withPostTexts(
+        grant?.action,
+        workspaceId,
+        read,
+        read.messages,
+      );
       return {
         topic: read.topic,
-        messages: messages.map((message) => {
-          if (standing === null || !unanswered(message)) return message;
-          const refusal = webInputTurnRefusal({
-            ...standing,
-            tooLong: (message.body ?? "").length > CONVERSATION_TURN_TEXT_MAX,
-          });
-          const reason =
-            refusal === null ? "can_start" : NOT_STARTED_REASONS[refusal];
-          return { ...message, not_started: { reason } };
-        }),
         next_cursor: read.nextCursor,
-        dm_enabled: dmEnabledOf(record),
-        rollout_on: rollout === "on",
+        ...(await described(workspaceId, read.agentId, posts, seesAmounts)),
+      };
+    },
+
+    /**
+     * The granted conversation's messages across its topics. `agentId` and
+     * `seesAmounts` are as `topics` and `topic` take them.
+     */
+    async messages(
+      grant: ConversationReadGrant | null,
+      workspaceId: string,
+      agentId: string,
+      query: ListDmMessagesQuery,
+      seesAmounts: (agentId: string) => Promise<boolean> = async () => false,
+    ): Promise<ListDmMessagesResponse> {
+      const conversationId = requireGrant(grant);
+      const read = await store.messages({
+        workspaceId,
+        conversationId,
+        cursor: query.cursor,
+        limit: query.limit,
+      });
+      // Each topic is a Slack thread of its own, read at once.
+      const byTopic = new Map(
+        await Promise.all(
+          [...read.places].map(
+            async ([topicId, place]) =>
+              [
+                topicId,
+                await withPostTexts(
+                  grant?.action,
+                  workspaceId,
+                  place,
+                  read.messages.filter((m) => m.topic_id === topicId),
+                ),
+              ] as const,
+          ),
+        ),
+      );
+      const posts = read.messages.flatMap(
+        (message) => byTopic.get(message.topic_id)?.shift() ?? [],
+      );
+      return {
+        next_cursor: read.nextCursor,
+        open: read.open,
+        ...(await described(workspaceId, agentId, posts, seesAmounts)),
       };
     },
   };
@@ -300,6 +372,25 @@ export function createDirectMessageReadService(
     return { action: "conversation.view", conversationId, decision };
   }
 
+  // No DM yet: a list still says whether the first message may be sent, to one
+  // who may see the agent; to anyone else it is the answer for an agent that
+  // does not exist.
+  async function noDm(caller: Caller, agentId: string) {
+    const sees = await permitted(authorization, caller, "agent.read", {
+      kind: "agent",
+      id: agentId,
+    });
+    const record = sees ? await deps.agents.get(caller.ownerId, agentId) : null;
+    return {
+      next_cursor: null,
+      dm_enabled: dmEnabledOf(record),
+      rollout_on:
+        record !== null &&
+        (await store.rollout({ workspaceId: caller.ownerId, agentId })) ===
+          "on",
+    };
+  }
+
   return {
     async listTopics(
       caller: Caller,
@@ -307,28 +398,22 @@ export function createDirectMessageReadService(
       query: ListDmTopicsQuery,
     ): Promise<ListDmTopicsResponse> {
       const grant = await ownGrant(caller, agentId);
-      if (grant === null) {
-        // No DM yet: the list still says whether the first one may be sent,
-        // to one who may see the agent; to anyone else it is the answer for
-        // an agent that does not exist.
-        const sees = await permitted(authorization, caller, "agent.read", {
-          kind: "agent",
-          id: agentId,
-        });
-        const record = sees
-          ? await deps.agents.get(caller.ownerId, agentId)
-          : null;
-        return {
-          items: [],
-          next_cursor: null,
-          dm_enabled: dmEnabledOf(record),
-          rollout_on:
-            record !== null &&
-            (await store.rollout({ workspaceId: caller.ownerId, agentId })) ===
-              "on",
-        };
-      }
-      return reads.topics(grant, caller.ownerId, agentId, query);
+      return grant === null
+        ? { items: [], ...(await noDm(caller, agentId)) }
+        : reads.topics(grant, caller.ownerId, agentId, query);
+    },
+
+    async listMessages(
+      caller: Caller,
+      agentId: string,
+      query: ListDmMessagesQuery,
+    ): Promise<ListDmMessagesResponse> {
+      const grant = await ownGrant(caller, agentId);
+      return grant === null
+        ? { messages: [], open: false, ...(await noDm(caller, agentId)) }
+        : reads.messages(grant, caller.ownerId, agentId, query, (agent) =>
+            seesBudgetAmounts(authorization, caller, agent),
+          );
     },
 
     async readTopic(

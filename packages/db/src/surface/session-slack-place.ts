@@ -9,8 +9,13 @@ import {
   surfaceBindings,
   turns,
 } from "../schema.ts";
-import { turnAskedByOutsider, turnNoteColumns } from "../sessions/index.ts";
+import {
+  turnAskedByOutsider,
+  turnNoteColumns,
+  turnsJoined,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { turnEndsWait, wokenTurnAsker } from "../waits/index.ts";
 import {
   channelReadByMembersNow,
   channelReadByMembersOnly,
@@ -52,12 +57,20 @@ export async function companyOnlyThread(
 
 /**
  * `turnNoteColumns` of a Slack thread: `egressWithheld` when the refused
- * addresses are not to be named there.
+ * addresses are not to be named there, `endsWait` when the turn is the
+ * result of a wait.
  */
 export const slackTurnNoteColumns = {
+  endsWait: turnEndsWait,
   ...turnNoteColumns,
   egressWithheld: sql<true | null>`CASE WHEN ${readOutside} THEN true END`,
 };
+
+/**
+ * Whom a turn's reply calls: who sent it, or whose wait woke it, or else who
+ * opened the thread.
+ */
+export const turnRequesterId = sql`coalesce(${turnsJoined().actorId}, ${wokenTurnAsker}, ${sessionLinks.createdBy})`;
 
 /**
  * Where a session's answers land in Slack, as its channels' bindings last
@@ -136,7 +149,8 @@ const bindingOf = async (
 };
 
 /**
- * The binding of every Slack thread the session is linked to, and of the
+ * The binding of every Slack thread the session is linked to, one detached
+ * since included, as the session holds what was said there, and of the
  * channel its parent conversation is in (`channelId`, null for none or a
  * DM): undefined for a parent channel with none. A session not made yet
  * (`sessionId` null) has no thread.
@@ -159,12 +173,7 @@ export async function sessionSlackChannels(
             surfaceBindings,
             eq(surfaceBindings.id, sessionLinks.surfaceBindingId),
           )
-          .where(
-            and(
-              eq(sessionLinks.sessionId, input.sessionId),
-              isNull(sessionLinks.revokedAt),
-            ),
-          );
+          .where(eq(sessionLinks.sessionId, input.sessionId));
   if (input.channelId !== null) {
     linked.push(await bindingOf(db, input.agentId, input.channelId));
   }

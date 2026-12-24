@@ -29,6 +29,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { closedSession, closingSession } from "./closed-session.ts";
 import {
   earliestUnknownTurn,
   liveDrainer,
@@ -298,6 +299,7 @@ export function closeAtomic(
       }
     }
     const into = drainer === undefined ? "closed" : "closing";
+    const closer = systemBy === null ? "other" : "rule";
     const undecided =
       session.admissionState === "recovery_required" && systemBy !== null;
     if (undecided) await systemAbandon(tx, sessionId, systemBy, now);
@@ -310,8 +312,7 @@ export function closeAtomic(
         ...(drainer === undefined
           ? { leaseEpoch: sql`${sessions.leaseEpoch} + 1` }
           : {}),
-        admissionState: into,
-        ...(into === "closed" ? { status: "stopped" as const } : {}),
+        ...(into === "closed" ? closedSession(closer) : closingSession(closer)),
         // The unknown turn's files may be only on the volume.
         ...(undecided
           ? {

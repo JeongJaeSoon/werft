@@ -220,6 +220,11 @@ import {
 } from "./slack-channel-kind-check.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
+import {
+  watchedWaitsEn,
+  watchedWaitsJa,
+  watchedWaitsKo,
+} from "./watched-waits.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
 import {
   workspaceMcpEn,
@@ -471,7 +476,10 @@ describe("i18n", () => {
     "session.event.error.modelConnectionRemoved",
     "dm.notStarted.connection",
     "agent.routines.run.reason.provider_refused",
+    "waits.stuck.connection",
+    "waits.next.connection",
     "agent.followUps.reason.provider_refused",
+    "agent.conversations.detail.providerRefused",
     "workspace.webFetchHint",
     "networkAccess.error.credential_route_host",
     "networkAccess.notice.credentialRoute",
@@ -848,6 +856,7 @@ describe("i18n", () => {
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
+        watchedWaitsKo,
         agentProposalsKo,
         agentRoutinesKo,
         agentMemoryKo,
@@ -922,6 +931,7 @@ describe("i18n", () => {
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
+        watchedWaitsJa,
         agentProposalsJa,
         agentRoutinesJa,
         agentMemoryJa,
@@ -996,6 +1006,7 @@ describe("i18n", () => {
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,
+        watchedWaitsEn,
         agentProposalsEn,
         agentRoutinesEn,
         agentMemoryEn,

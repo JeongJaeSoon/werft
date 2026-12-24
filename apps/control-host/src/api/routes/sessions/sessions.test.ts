@@ -5,6 +5,7 @@ import {
   apiErrorResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
+  type RoutineLocalTime,
   requestBodyInvalidDetailsSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
@@ -1960,7 +1961,17 @@ describe("session titles (94S-804)", () => {
       agentId: crypto.randomUUID(),
       name: "Weekly report",
       scheduleText: "Weekly on Wed at 14:00 (Asia/Seoul)",
+      schedule: {
+        kind: "weekly" as const,
+        days: [3],
+        time: "14:00" as RoutineLocalTime,
+      },
+      timeZone: "Asia/Seoul",
       deleted: false,
+    };
+    const schedule = {
+      schedule: routine.schedule,
+      time_zone: routine.timeZone,
     };
     const readable = {
       id: routine.id,
@@ -2000,8 +2011,13 @@ describe("session titles (94S-804)", () => {
       const list = await api.request("/v1/sessions", { headers });
       expect(list.status).toBe(200);
       const page = (await list.json()) as {
-        items: Array<{ routine_source: unknown }>;
+        items: Array<{ routine_source: unknown; routine_schedule?: unknown }>;
       };
+      expect(page.items.map((item) => item.routine_schedule)).toEqual([
+        canRead ? schedule : undefined,
+        undefined,
+        undefined,
+      ]);
       expect(page.items.map((item) => item.routine_source)).toEqual([
         expected,
         withheld,

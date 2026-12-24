@@ -259,16 +259,16 @@ describe("성과", () => {
     ]);
     // A first cell's text ends in its phone line (shown only under 768px).
     expect(rowsOf("규칙별")).toEqual([
-      ["머지된 PR v2구분 개발 · 성과 71", "개발", "71", "0"],
-      ["설계 문서 작성 v3구분 문서 · 성과 2", "문서", "2", "3"],
+      ["머지된 PR v2구분 개발·성과 71", "개발", "71", "0"],
+      ["설계 문서 작성 v3구분 문서·성과 2", "문서", "2", "3"],
     ]);
     expect(rowsOf("에이전트별")).toEqual([
-      ["backend-fixer성과 52 · 성과당 $5.54", "52", "121", "$288.10", "$5.54"],
+      ["backend-fixer성과 52·성과당 $5.54", "52", "121", "$288.10", "$5.54"],
       ["에이전트 없음성과 0", "0", "93", "$124.20", "—"],
     ]);
     expect(rowsOf("최근 성과")).toEqual([
       [
-        "오늘 11:055분 전확인 필요 · 결제 실패 시 주문이 두 번 생긴다",
+        "오늘 11:055분 전확인 필요·결제 실패 시 주문이 두 번 생긴다",
         "backend-fixer",
         "결제 실패 시 주문이 두 번 생긴다",
         "설계 문서 작성",
@@ -277,7 +277,7 @@ describe("성과", () => {
         "out/payment-retry.md",
       ],
       [
-        "오늘 11:037분 전집계됨 · 결제 실패 시 주문이 두 번 생긴다",
+        "오늘 11:037분 전집계됨·결제 실패 시 주문이 두 번 생긴다",
         "backend-fixer",
         "결제 실패 시 주문이 두 번 생긴다",
         "머지된 PR",
@@ -744,7 +744,72 @@ describe("성과", () => {
     );
   }
 
-  test("최근 성과의 시각은 오늘·어제 HH:MM, 그 앞은 M월 D일 HH:MM이고 <time>에 ISO가 있다", async () => {
+  test.each([
+    ["en", "Recent achievements", ["Yesterday 11:59 PM", "Oct 20"]],
+    ["ja", "最近の成果", ["昨日 23:59", "10月20日"]],
+  ] as const)(
+    "a past day in the recent table has no clock (%s)",
+    async (locale, name, shown) => {
+      const [first] = FIGURES.recent;
+      await renderRecent(
+        ["2026-11-01T14:59:00.000Z", "2026-10-20T03:00:00.000Z"].map(
+          (created_at) => ({ ...first, id: crypto.randomUUID(), created_at }),
+        ),
+        {},
+        locale,
+      );
+      const region = screen
+        .getAllByRole("region", { name })
+        .at(-1) as HTMLElement;
+      expect(
+        [...region.querySelectorAll("tbody time")].map(
+          (time) => time.textContent,
+        ),
+      ).toEqual([...shown]);
+    },
+  );
+
+  test("the agent filter lists the agents not published yet after the rest", async () => {
+    setSystemTime(NOW);
+    const agent = agentServer().detail().agent;
+    const item = (name: string, activation: string) => ({
+      ...agent,
+      id: crypto.randomUUID(),
+      name,
+      activation,
+    });
+    renderAt("/achievements", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...routes,
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [
+            item("새 초안", "draft"),
+            item("배포 지기", "active"),
+            item("문서 지기", "inactive"),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const filter = await screen.findByRole("combobox", { name: "에이전트" });
+    await waitFor(() =>
+      expect(
+        [...filter.querySelectorAll("option")].map(
+          (option) => option.textContent,
+        ),
+      ).toEqual(["모든 에이전트", "배포 지기", "문서 지기", "새 초안"]),
+    );
+  });
+
+  test("the figure cards sit 8px apart on a phone and 12px from a tablet up", async () => {
+    await renderRecent(FIGURES.recent);
+    const grid = document.querySelector("[data-slot=stat-card]")?.parentElement;
+    const classes = grid?.className.split(/\s+/) ?? [];
+    expect(classes).toContain("gap-2");
+    expect(classes).toContain("md:gap-3");
+  });
+
+  test("최근 성과의 시각은 오늘·어제 HH:MM, 그 앞은 M월 D일이고 <time>에 ISO가 있다", async () => {
     const [first] = FIGURES.recent;
     await renderRecent([
       first,
@@ -766,14 +831,14 @@ describe("성과", () => {
       [...region.querySelectorAll("tbody time")].map(
         (time) => time.textContent,
       ),
-    ).toEqual(["오늘 11:05", "어제 23:59", "10월 20일 12:00"]);
-    // What a hover or focus says: how long ago, for a time of this week.
+    ).toEqual(["오늘 11:05", "어제 23:59", "10월 20일"]);
+    // What a hover or focus says: how long ago, or the clock the cell left out.
     expect(
       [...region.querySelectorAll("tbody time")].map(
         (time) =>
           time.parentElement?.querySelector("span[hidden]")?.textContent,
       ),
-    ).toEqual(["5분 전", "어제 23:59", "10월 20일"]);
+    ).toEqual(["5분 전", "어제 23:59", "10월 20일 12:00"]);
     expect(
       [...region.querySelectorAll("tbody time")].map((time) =>
         time.getAttribute("datetime"),

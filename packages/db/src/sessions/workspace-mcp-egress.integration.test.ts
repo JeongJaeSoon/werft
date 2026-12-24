@@ -1147,7 +1147,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         expect(await placeOf(sessionId)).toBe("external");
       });
 
-      test("a revoked link no longer counts, and a shared channel told unshared later is internal again", async () => {
+      test("a detached thread's channel still counts, and a shared channel told unshared later is internal again", async () => {
         const { sessionId, workspaceId, agentId, releaseId } = await setup();
         const slack = await slackOf(workspaceId, agentId);
         const shared = await slack.binding("public_channel", "C3", {
@@ -1155,16 +1155,10 @@ integration("workspace MCP servers in the claim and the egress", () => {
           at: new Date(),
         });
         await slack.link(sessionId, releaseId, shared, "C3", true);
-        expect(await placeOf(sessionId)).toBe("internal");
-        const later = await slack.binding("public_channel", "C4", {
-          shared: true,
-          at: new Date(),
-        });
-        await slack.link(sessionId, releaseId, later, "C4");
         expect(await placeOf(sessionId)).toBe("external");
         await pool.query(
           "UPDATE surface_bindings SET external_shared = false, external_shared_at = now() WHERE id = $1",
-          [later],
+          [shared],
         );
         expect(await placeOf(sessionId)).toBe("internal");
       });

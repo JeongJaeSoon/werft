@@ -44,6 +44,7 @@ import {
   useOpenEgressRequestCount,
 } from "./egress-allow-requests-data.ts";
 import { useInstallationLimits } from "./execution-now.tsx";
+import { settingsConnectionsQuery } from "./settings-entries.tsx";
 import { skillsQuery, usePendingSkillCount } from "./skills-data.ts";
 import { usagePeriod } from "./usage.tsx";
 
@@ -191,6 +192,12 @@ export function useHomeTodos(now: number, live = true) {
   const egressRead = useQuery(openEgressRequestsQuery(client, manages));
   const limits = useInstallationLimits(operator);
   const overdue = useSlackOverduePurges();
+  const connections = useQuery(
+    settingsConnectionsQuery(
+      client,
+      useHasPermission("installation.settings.manage"),
+    ),
+  );
   const waits = useWaits(now, live);
   const keys = useQuery(apiKeysQuery(client));
   // A key an admin gave an expiry shows from then, not only in its last week.
@@ -263,6 +270,34 @@ export function useHomeTodos(now: number, live = true) {
         </Link>
       ),
     });
+
+  for (const { id, state, refusals = [] } of connections.isError
+    ? []
+    : (connections.data?.items ?? [])) {
+    // A refused key refuses every model.
+    const key = refusals.find((refusal) => refusal.model === null);
+    const said = key === undefined ? refusals : [key];
+    const since = said.map((refusal) => refusal.since).sort()[0];
+    if (since === undefined || state === "disabled") continue;
+    todos.push({
+      id: `connection:${id}`,
+      title:
+        key === undefined
+          ? t("home.todo.modelsRefused", {
+              id,
+              models: said.map((refusal) => refusal.model).join(", "),
+            })
+          : t("home.todo.keyRefused", { id }),
+      note: t("settings.connections.refused.since", {
+        since: formatRelativeTime(since, locale, now, { inSentence: true }),
+      }),
+      link: (
+        <Link to="/settings/workspace/model-connections">
+          {t("home.todo.toConnections")}
+        </Link>
+      ),
+    });
+  }
 
   if (waits.known && waits.stale > 0 && waits.oldest)
     todos.push({
@@ -497,6 +532,7 @@ export function useHomeTodos(now: number, live = true) {
     limits,
     keys,
     overdue.read,
+    connections,
     costs,
     alerts,
     ...budgets,

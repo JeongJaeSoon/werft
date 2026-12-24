@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -57,7 +57,10 @@ export function emergencyStopLine(
   locale: ReturnType<typeof useI18n>["locale"],
   stop: Stop,
 ): ReactNode {
-  const at = formatTableDateTime(stop.stopped_at, locale);
+  const at = formatTableDateTime(stop.stopped_at, locale, {
+    now: Date.now(),
+    inSentence: true,
+  });
   return stop.stopped_by
     ? isolatedLine(t("agent.estop.by", { at }), {
         who: stop.stopped_by.name,
@@ -197,6 +200,7 @@ function EmergencyStopDialog({
       }}
     >
       <DialogContent
+        className="max-h-[calc(100dvh-var(--werft-space-8))] overflow-y-auto p-6 sm:max-w-130"
         onOpenAutoFocus={() => {
           const from = document.activeElement;
           opener.current = from instanceof HTMLElement ? from : null;
@@ -223,6 +227,39 @@ function EmergencyStopDialog({
         ) : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * What the stop does now, by how much is open. The numbers only inform: until
+ * they are read, or when they cannot be, the words stand without them.
+ */
+function StopScope({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const { data } = useQuery({
+    queryKey: [...queryKeysOf(client).agent(agentId), "emergency-stop"],
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/agents/{id}/emergency-stop", {
+          params: { path: { id: agentId } },
+        }),
+      ),
+    retry: false,
+    // Each opening counts again; a count left from the last says nothing.
+    gcTime: 0,
+  });
+  if (!data) return <p>{t("agent.estop.what")}</p>;
+  const turns = data.running_turns;
+  return (
+    <p>
+      {t("agent.estop.whatOpen", { open: data.open_sessions })}{" "}
+      {turns === 0
+        ? t("agent.estop.turnsNone")
+        : turns === 1
+          ? t("agent.estop.turnsOne")
+          : t("agent.estop.turns", { turns })}
+    </p>
   );
 }
 
@@ -285,18 +322,22 @@ function ReasonForm({
     write.mutate(trimmed);
   };
   return (
-    <form onSubmit={submit} className="grid min-w-0 gap-4" noValidate>
-      <DialogHeader>
+    <form
+      onSubmit={submit}
+      className="grid min-w-0 grid-cols-1 gap-4"
+      noValidate
+    >
+      <DialogHeader className="text-left">
         <DialogTitle className="[overflow-wrap:anywhere]">
           {t(stop ? "agent.estop.title" : "agent.estop.resumeTitle", {
             agent: agent.name,
           })}
         </DialogTitle>
         <DialogDescription asChild>
-          <div className="grid gap-2">
+          <div className="grid gap-1.5">
             {stop ? (
               <>
-                <p>{t("agent.estop.what")}</p>
+                <StopScope agentId={agent.id} />
                 <p>{t("agent.estop.new")}</p>
                 <p>{t("agent.estop.undo")}</p>
               </>
@@ -311,9 +352,11 @@ function ReasonForm({
           {emergencyStopLine(t, locale, agent.emergency_stop)}
         </Text>
       ) : null}
-      <Field>
+      {/* An error is the line's to say, not the label's and the border's too. */}
+      <Field className="data-[invalid=true]:text-foreground">
         <FieldLabel>{t("agent.estop.reason")}</FieldLabel>
         <Textarea
+          className="min-h-21 aria-invalid:border-input"
           rows={3}
           value={reason}
           readOnly={write.isPending}
@@ -327,7 +370,7 @@ function ReasonForm({
         <FieldDescription>
           {t(stop ? "agent.estop.reasonHint" : "agent.estop.resumeReasonHint")}
         </FieldDescription>
-        <FieldError>
+        <FieldError className="text-control">
           {blank
             ? t("agent.estop.reasonRequired")
             : tooLong
@@ -348,7 +391,8 @@ function ReasonForm({
           {refusalText(t, write.error, "agent.manage", role)}
         </FieldError>
       ) : null}
-      <DialogFooter>
+      {/* Side by side on a phone too, as the design draws them. */}
+      <DialogFooter className="flex-row justify-end">
         <DialogClose asChild>
           <Button type="button" variant="outline" disabled={write.isPending}>
             {t("common.cancel")}

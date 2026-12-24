@@ -72,6 +72,7 @@ test("a turn whose workspace tools went unused for its place tells whoever asked
       turn(5, { workspaceToolsSkipped: "unconfirmed" }),
       turn(6, { workspaceToolsSkipped: "earlier_requester" }),
       turn(7, { workspaceToolsSkipped: "earlier_requester", locale: "ja" }),
+      turn(8, { workspaceToolsSkipped: "agent_turn" }),
     ]),
   ).toEqual([
     { kind: "reply", text: await answer(), to: null },
@@ -91,6 +92,12 @@ test("a turn whose workspace tools went unused for its place tells whoever asked
     },
     { kind: "reply", text: await answer("ja"), to: null },
     { kind: "notice", text: ja.workspaceToolsEarlierRequester, to: "U0ASKER" },
+    { kind: "reply", text: await answer(), to: null },
+    {
+      kind: "notice",
+      text: "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 이번 일에서는 연결된 도구를 쓰지 않았어요. 구성원이 글을 쓰면 이어서 할 수 있어요",
+      to: "U0ASKER",
+    },
   ]);
 });
 

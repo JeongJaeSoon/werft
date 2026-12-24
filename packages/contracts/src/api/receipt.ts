@@ -454,6 +454,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // A follow-up an agent set, cancelled by a person from the console: which
   // one and its conversation; never its note.
   "cancel_follow_up",
+  // A wait a session armed, turned off by a person from the console: which one
+  // and its session; never its note.
+  "cancel_wait",
   // A turn of a person, a Slack bot or an API key started in a look-around
   // run's session, so the session no longer only reads: the routine, the turn
   // and who asked for it by kind.

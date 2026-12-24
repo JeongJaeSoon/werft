@@ -24,6 +24,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
+import { clearProviderRefusals } from "../limits/provider-refusals.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { insertInstallationManager } from "../testing/installation-manager.ts";
@@ -1393,6 +1394,66 @@ test("a try given up after its tries writes gave_up_after_retries as its turn's 
     [turn],
   );
   expect(rows).toEqual([{ end_reason: "gave_up_after_retries" }]);
+});
+
+test("a try its provider refused keeps provider_refused as its turn's detail once the refusal is cleared; one that ended with no reason kept stays as it is", async () => {
+  const retries = retriesOf();
+  const triedOnce = async (endReason: string, endDetail: string | null) => {
+    const turn = await undecidedTry({
+      input: randomUUID(),
+      attempt: 1,
+      ageMs: 40 * MINUTE_MS,
+      endReason,
+    });
+    await client.query(
+      "UPDATE conversation_turns SET end_detail = $2 WHERE id = $1",
+      [turn, endDetail],
+    );
+    const call = randomUUID();
+    await client.query(
+      `INSERT INTO conversation_calls (id, workspace_id, agent_id, token_hash,
+         root_kind, connection_id, path, model, max_tokens, max_request_bytes,
+         expires_at, conversation_id, call_class, call_key, attempt,
+         conversation_turn_id, state, exchange_id, started_at, ended_at, usage,
+         cost_usd, tokens)
+       VALUES ($1::uuid, $2, $3, convert_to($4, 'UTF8'), 'none', 'conn',
+         '/v1/messages', 'model', 100, 1000, now(), $5, 'm2', $6, 1,
+         $7, 'settled', $4, now() - interval '1 minute', now(), '{}', 0, 0)`,
+      [call, WORKSPACE, AGENT, call, CONVERSATION, `turn-${turn}:m2`, turn],
+    );
+    return turn;
+  };
+  const endOf = async (turn: ConversationTurnId) =>
+    (
+      await client.query(
+        "SELECT end_reason, end_detail FROM conversation_turns WHERE id = $1",
+        [turn],
+      )
+    ).rows;
+  const refused = await triedOnce("engine_failed", "api_error");
+  // The same end of the engine's for a provider too busy: no refusal stands.
+  expect((await retries.attemptOf(refused))?.providerRefused).toBe(false);
+  await client.query(
+    `INSERT INTO provider_refusals (connection_id, model, status,
+       first_refused_at, last_refused_at) VALUES ('conn', '', 401, now(), now())`,
+  );
+  expect((await retries.attemptOf(refused))?.providerRefused).toBe(true);
+
+  await retries.providerRefused(refused);
+  await clearProviderRefusals(db, "conn");
+
+  expect((await retries.attemptOf(refused))?.providerRefused).toBe(false);
+  expect(await endOf(refused)).toEqual([
+    { end_reason: "engine_failed", end_detail: "provider_refused" },
+  ]);
+
+  const unkept = await triedOnce("engine_failed", null);
+  await client.query(
+    "UPDATE conversation_turns SET end_reason = NULL WHERE id = $1",
+    [unkept],
+  );
+  await retries.providerRefused(unkept);
+  expect(await endOf(unkept)).toEqual([{ end_reason: null, end_detail: null }]);
 });
 
 /**

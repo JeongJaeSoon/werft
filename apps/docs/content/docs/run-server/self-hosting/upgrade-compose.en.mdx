@@ -155,6 +155,15 @@ ORDER BY s.created_at DESC;
 - "Only me" cannot be widened. To carry on the work, create a new session with `share_scope` set to `workspace`. The conversation and the workspace files do not move over.
 - To end a session that is left, a workspace admin uses the admin stop in [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션), with a reason and the `revision` found above as `expected_revision`.
 
+<a id="세션-인수가-없어지는-릴리스" />
+#### Release that removes session takeover
+
+- Session takeover (`POST /v1/sessions/{id}/takeover`) is gone. Nobody carries on the frozen session of a person who left; an admin ends it and closes its open pull requests without opening its content. Change any script that calls takeover.
+- `GET /v1/takeovers` is now `GET /v1/admin/frozen-sessions`.
+- A new message to a frozen session gets `403 FORBIDDEN` (`details.reason_code: requester_inactive`).
+- In a console tab opened before the upgrade, the takeover dialog fails. Reload the tab.
+- This change has no database migration and deletes nothing from the database.
+
 <a id="v0616-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.16`
 

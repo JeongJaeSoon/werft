@@ -27,6 +27,7 @@ import {
 import { type FormEvent, useRef, useState } from "react";
 import { agentSummariesQuery, queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
+import { AgentBudgetLink } from "../../components/budget-zero.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 import { type Locale, useI18n } from "../../i18n/i18n.tsx";
@@ -216,6 +217,29 @@ function ToZeroDialog({
       tone="danger"
       onConfirm={onConfirm}
     />
+  );
+}
+
+/**
+ * What to do about work the budget stopped. Whoever sets budgets sees what is
+ * spent of it and the way there; anyone else no amount, and whom to ask.
+ */
+export function BudgetStopHelp({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  return useHasPermission("agent.budget.manage") ? (
+    <BudgetToRaise agentId={agentId} />
+  ) : (
+    <Text variant="sub">{t("agentBudget.stop.ask")}</Text>
+  );
+}
+
+function BudgetToRaise({ agentId }: { readonly agentId: string }) {
+  const { data } = useAgentBudget(agentId);
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {data ? <Spent usage={data.usage} limit={data.limit.cost_usd} /> : null}
+      <AgentBudgetLink agentId={agentId} />
+    </div>
   );
 }
 

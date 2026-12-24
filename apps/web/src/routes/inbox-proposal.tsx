@@ -28,8 +28,11 @@ export function ProposalInboxDetail({
   onSkipped,
 }: {
   readonly proposal: InboxProposal;
-  /** Start was answered: the row stays shown once it leaves the list. */
-  readonly onPressed: () => void;
+  /**
+   * Start was answered, with the session it opened if there is one to go to;
+   * without it the row stays shown once it leaves the list.
+   */
+  readonly onPressed: (sessionId: string | undefined) => void;
   readonly onSkipped: () => void;
 }) {
   const { t, locale } = useI18n();
@@ -114,7 +117,7 @@ export function ProposalInboxDetail({
           onPressed={(said) => {
             // A person who has to link their account presses again after.
             if (said !== null && said.reason !== "unlinked") setEnded(true);
-            onPressed();
+            onPressed(said?.session_id);
           }}
         />
         {ended ? null : (

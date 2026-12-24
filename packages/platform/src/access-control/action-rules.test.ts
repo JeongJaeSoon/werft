@@ -67,6 +67,7 @@ describe("the tables read off the action rules", () => {
       ["audit_slack_text.manage", ["admin"]],
       ["session.cleanup_restore", ["admin"]],
       ["session.execution_revoke", ["admin"]],
+      ["session.admin_close_pull_requests", ["admin"]],
       ["usage.installation_read", ["admin"]],
       ["usage.agent_read", ["admin"]],
       ["usage.people_read", ["admin"]],
@@ -88,7 +89,7 @@ describe("the tables read off the action rules", () => {
 
   test("OUT_OF_SHARE_ACTIONS", () => {
     expect(sorted(OUT_OF_SHARE_ACTIONS)).toEqual([
-      "member.manage",
+      "session.admin_close_pull_requests",
       "session.audit_read",
       "session.control",
       "session.recover",
@@ -170,6 +171,7 @@ describe("the tables read off the action rules", () => {
       "primary_owner.transfer",
       "routine.manage",
       "routine.resume",
+      "session.admin_close_pull_requests",
       "session.admin_list",
       "session.approve",
       "session.audit_read",

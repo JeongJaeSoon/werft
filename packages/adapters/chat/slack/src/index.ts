@@ -3,6 +3,7 @@ export * from "./slack-ai-label.ts";
 export * from "./slack-app-home.ts";
 export * from "./slack-app-service.ts";
 export * from "./slack-audience.ts";
+export * from "./slack-bot-names.ts";
 export * from "./slack-bot-token.ts";
 export * from "./slack-card-settle.ts";
 export * from "./slack-channel-conversion.ts";
@@ -68,5 +69,6 @@ export {
 export * from "./slack-thread-reader.ts";
 export * from "./slack-thread-shadow.ts";
 export * from "./slack-token-gone.ts";
+export type { WaitPress, WaitTurner } from "./slack-wait-notice.ts";
 export * from "./slack-welcome.ts";
 export * from "./slack-welcome-sweep.ts";

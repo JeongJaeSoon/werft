@@ -30,6 +30,11 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/pending-requests": [
     [`${PLATFORM}/sessions/pending-service.ts`, "mayAnswer("],
+    [`${DB}/waits/stopped-waits.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/watches": [
+    [`${DB}/waits/wait-list.ts`, "sessionVisibleTo("],
+    [`${DB}/conversations/follow-ups.ts`, "conversationSeenBy("],
   ],
   "/v1/agents": [[`${DB}/agents/agent-summaries.ts`, "sessionVisibleTo("]],
   "/v1/agents/{id}/departed-requester-sessions": [
@@ -55,6 +60,13 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/agents/{id}/follow-ups": [
     [`${DB}/conversations/follow-ups.ts`, "conversationSeenBy("],
+  ],
+  "/v1/agents/{id}/dm/messages": [
+    [
+      `${PLATFORM}/conversations/direct-message-reads.ts`,
+      '"conversation.view"',
+    ],
+    [`${DB}/conversations/direct-message-reads.ts`, "sessionVisibleTo("],
   ],
   "/v1/agents/{id}/dm/topics": [
     [
@@ -97,7 +109,9 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/admin/sessions":
     "session.admin_list: who made each session and its state, no title",
-  "/v1/takeovers":
+  "/v1/audit/events":
+    "audit_log.read: the record of who opened what, a turn by its number, no content",
+  "/v1/admin/frozen-sessions":
     "member.manage: a frozen private session waits for an admin, no title",
   "/v1/agents/{id}/memory/held": [
     [`${DB}/memory/refusal-list.ts`, "sessionVisibleTo("],
@@ -107,6 +121,8 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",
+  "/v1/agents/{id}/emergency-stop":
+    "agent.emergency_stop: totals only, of every session the stop would reach",
   "/v1/achievement-rules": "the title is the achievement's: no session named",
 };
 
@@ -120,6 +136,7 @@ const NAMES = new Set([
   "channel_id",
   "conversation_id",
   "messages",
+  "open_sessions",
 ]);
 
 const schemas = spec.components.schemas as Record<string, unknown>;

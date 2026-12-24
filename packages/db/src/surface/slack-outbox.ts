@@ -155,8 +155,10 @@ import {
   budgetZeroReaderOfTurn,
   untoldBudgetAlerts,
 } from "./budget-notices.ts";
+import { detachLinks, linkDetached, stillShared } from "./detached-threads.ts";
 import { ofDeletedAgentsTurn, stopCovers } from "./emergency-stop-hold.ts";
 import {
+  AFTER_TURN_CLOSED_LINK_GRACE,
   closingReportMode,
   endsProgressMessage,
   keepsProgressMessage,
@@ -170,7 +172,10 @@ import {
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { outsideRoutinesOf } from "./outside-routine-runs.ts";
-import { slackTurnNoteColumns } from "./session-slack-place.ts";
+import {
+  slackTurnNoteColumns,
+  turnRequesterId,
+} from "./session-slack-place.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft, channelNotWaiting } from "./slack-channel-left.ts";
 import {
@@ -398,17 +403,11 @@ async function linkTakesNew(
 
 const UNCERTAIN_PREFIX = "uncertain:";
 
-// How long a closed link still takes the follow-ups of answers stored before
-// it closed (afterTurnReplies). A follow-up waits for its turn's reply,
-// which retries and rate limits hold for minutes, hours at worst; a day
-// covers that, and bounds the closed links each pass reads to a day's.
-const AFTER_TURN_CLOSED_LINK_GRACE = sql.raw("interval '1 day'");
-
-// Whether link `l` still takes the row: not revoked, and either the cleanup's
-// line, or posting its kind while unmuted or one a mute lets through. A closed
-// link's last report still goes.
+// Whether link `l` still takes the row: its thread not detached, and either the
+// cleanup's line, or posting its kind while unmuted or one a mute lets
+// through. A closed link's last report still goes.
 const linkTakes = (row: SQL) => sql`(
-  l.revoked_at IS NULL AND (${passesMute(row)} OR (
+  NOT ${linkDetached()} AND (${passesMute(row)} OR (
   (NOT l.muted OR ${mutedWorkTakes(row)})
   AND CASE ${row}.kind
     WHEN 'instruction' THEN ${mirrorsInstructions(sql.raw("l"))}
@@ -616,6 +615,7 @@ function createPostgresSlackCardSettleStore(
             st.dedupe_key, st.body, st.settle_rendered, st.settle_uncertain_rev,
             st.settle_uncertain_latest_at IS NOT NULL AS uncertain,
             pick.inherited, st.settle_attempts,
+            NOT ${stillShared(db, sql.raw("st"))} AS detached,
             ${aiLabelOf("st")} AS ai_label,
             ${conversationScopeOf(sql`st.session_id`, sql`st.installation_id`)} AS conversation_scope`),
       );
@@ -635,6 +635,7 @@ function createPostgresSlackCardSettleStore(
           uncertain: Boolean(row.uncertain),
           inherited: Boolean(row.inherited),
           attempts: Number(row.settle_attempts),
+          detached: Boolean(row.detached),
           ...(row.ai_label == null
             ? {}
             : { aiLabel: row.ai_label as SurfaceAiLabel }),
@@ -1300,10 +1301,7 @@ export function createPostgresSlackOutboxStore(
           linkedAccounts,
           and(
             eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
-            eq(
-              linkedAccounts.userId,
-              sql`coalesce(${joinedTurns.actorId}, ${sessionLinks.createdBy})`,
-            ),
+            eq(linkedAccounts.userId, turnRequesterId),
             eq(linkedAccounts.provider, "slack"),
             eq(linkedAccounts.externalTenant, slackInstallations.teamId),
             eq(linkedAccounts.status, "active"),
@@ -2106,6 +2104,7 @@ export function createPostgresSlackOutboxStore(
     },
 
     async closeUnaddressed() {
+      await detachLinks(db);
       return db.transaction(async (tx) => {
         const closed = await tx
           .update(t)
@@ -2575,6 +2574,7 @@ export function createPostgresSlackOutboxStore(
               // The marks' locks may have been waited for.
               sql`${t.leaseExpiresAt} > clock_timestamp()`,
               channelNotWaiting(sql.raw('"slack_outbox"')),
+              stillShared(tx, sql.raw('"slack_outbox"')),
               sql`(${t.kind} <> 'channel_notice' OR (${channelNoticeListening(sql.raw('"slack_outbox"'), noticeVersions)} AND ${channelNoticeCurrent(sql.raw('"slack_outbox"'), noticeVersions)}))`,
             ),
           )

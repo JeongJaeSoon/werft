@@ -884,6 +884,15 @@ export function createAuthorizationPolicy(
         principal.kind === "api_key" && places.length > 0
           ? "private_channel_key"
           : "not_found";
+      // A frozen session's two admin acts, ending it and closing its pull
+      // requests, pass a private channel's door; nothing else does.
+      const closes = manager && action === "session.admin_close_pull_requests";
+      const ends = manager && resource.admin_end === true && places.length > 0;
+      const frozen =
+        (closes || ends) && (await sessions.frozen?.(owner_scope, id)) === true;
+      // Pull requests are closed this way for a frozen session alone, and any
+      // other answers as one that is not there.
+      if (closes && !frozen) return [hidden, []];
       // The cleanup of unused sessions hides one from every action, a
       // manager's outside its share too: an admin brings it back from the
       // cleanup's own list. Only one who could have seen it hears when.
@@ -913,18 +922,17 @@ export function createAuthorizationPolicy(
       } else if (
         manager &&
         OUT_OF_SHARE_ACTIONS.has(action) &&
-        // A private channel's policy leaves a manager its audit read alone.
-        (places.length === 0 || action === "session.audit_read")
+        // A private channel's policy leaves a manager its audit read, and a
+        // frozen session's two admin acts.
+        (places.length === 0 || action === "session.audit_read" || frozen)
       ) {
-        // Audit reads and takeovers are management screens only, so asking
-        // for the reason there reveals nothing; a control without one is as
-        // blind as anyone's (an admin sees not_found on the ordinary screens
-        // too).
+        // Audit reads are a management screen only, so asking for the reason
+        // there reveals nothing; a control without one is as blind as
+        // anyone's (an admin sees not_found on the ordinary screens too).
         if (!justified && (action === "session.audit_read" || !visible)) {
-          if (action === "session.audit_read" || action === "member.manage") {
-            return ["justification_required", []];
-          }
-          return [hidden, []];
+          return action === "session.audit_read"
+            ? ["justification_required", []]
+            : [hidden, []];
         }
       } else if (!visible) {
         // Nor does a guest answer a card of a channel closed to them.
@@ -1024,9 +1032,10 @@ export function createAuthorizationPolicy(
         return [told && unseen !== null ? unseen : answer, scopes];
       }
     } else if (
-      // Whatever is written to GitHub, too: a personal key does no more than
-      // its person does signed in.
+      // Whatever is written to GitHub, too, an admin's close included: a
+      // personal key does no more than its person does signed in.
       (action === "session.approve" ||
+        action === "session.admin_close_pull_requests" ||
         (action === "session.submit" && resource.github_write === true)) &&
       resource.id !== null &&
       (await onlyForMembers(outsider, resource.owner_scope, resource.id, false))

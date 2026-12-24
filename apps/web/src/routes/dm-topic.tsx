@@ -1,34 +1,45 @@
 import {
-  type InfiniteData,
   useInfiniteQuery,
+  useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
-import { isApiError, unwrap } from "@werft-ai/client";
+import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
+  AgentListItem,
+  DmConversationMessage,
   DmMessage,
-  ListDmTopicsResponse,
+  ListDmMessagesResponse,
   ReadDmTopicResponse,
 } from "@werft-ai/contracts";
+import { sessionQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
-import { Markdown, OPERATIONS_MESSAGES } from "@werft-ai/react/components";
+import {
+  Markdown,
+  OPERATIONS_MESSAGES,
+  shortSessionId,
+  useFollowEnd,
+} from "@werft-ai/react/components";
 import {
   Button,
+  Card,
   ChatList,
   ChatMessage,
   EmptyState,
-  formatTimestamp,
+  formatClockTime,
+  formatTableDateTime,
   Link,
   Skeleton,
   StatusDot,
   StatusText,
   Text,
 } from "@werft-ai/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { AgentBudgetLink } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { SessionStateText } from "../components/session-state.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { DmComposer } from "./dm-composer.tsx";
 import {
@@ -43,181 +54,214 @@ import {
   queuedLineDueIn,
   refetchWhileOpen,
   rolloutOn,
-  TOPIC_STATUS,
   waitLine,
 } from "./dm-state.ts";
 
+/** Messages one read asks for: each topic among them is a Slack thread to read. */
+const MESSAGES_PAGE = 20;
+
+/** What both reads answer: the whole conversation, or one topic of it. */
+interface MessagesPage {
+  readonly messages: readonly DmConversationMessage[];
+  readonly next_cursor: string | null;
+  readonly open: boolean;
+  readonly dm_enabled?: boolean | undefined;
+  readonly rollout_on?: boolean | undefined;
+}
+
+async function readMessages(
+  client: ApiClient,
+  agentId: string,
+  topicId: string | null,
+  cursor: string | null,
+): Promise<MessagesPage> {
+  const query = cursor ? { cursor } : {};
+  if (topicId === null) {
+    return (await unwrap(
+      client.GET("/v1/agents/{id}/dm/messages", {
+        params: {
+          path: { id: agentId },
+          query: { limit: MESSAGES_PAGE, ...query },
+        },
+      }),
+    )) as ListDmMessagesResponse;
+  }
+  const { topic, messages, ...page } = (await unwrap(
+    client.GET("/v1/agents/{id}/dm/topics/{topic_id}", {
+      params: { path: { id: agentId, topic_id: topicId }, query },
+    }),
+  )) as ReadDmTopicResponse;
+  // A topic's read names the session it went on in, not the message that
+  // opened it: the card goes under the newest page's last message. An older
+  // server leaves the field out.
+  const session = cursor === null ? (topic.task_session_id ?? null) : null;
+  return {
+    ...page,
+    open: topic.open,
+    messages: messages.map((message, at) => ({
+      ...message,
+      topic_id: topic.id,
+      session_ids:
+        session !== null && at === messages.length - 1 ? [session] : [],
+    })),
+  };
+}
+
 /**
- * One topic of the caller's own DM: each message, then its answer or why
- * there is none. Read again while a turn of it waits or runs, or a Slack
+ * The caller's own conversation with one agent: every topic in the order
+ * written, or the one topic `topicId` names. Each message, then its answer or
+ * why there is none. Read again while a turn of it waits or runs, or a Slack
  * mirror of it is on its way.
  */
-export function DmTopicPane({
-  agentId,
+export function DmConversation({
+  agent,
   topicId,
-  agentName,
-  budgetZero,
+  fresh,
 }: {
-  readonly agentId: string;
-  readonly topicId: string;
-  /** Null until the agent list is read. */
-  readonly agentName: string | null;
-  readonly budgetZero: boolean;
+  readonly agent: AgentListItem;
+  readonly topicId: string | null;
+  /** The next message starts a topic of its own. */
+  readonly fresh: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
-  const topic = useInfiniteQuery({
-    queryKey: scopedKey(client, "dm-topic", agentId, topicId),
+  const agentId = agent.id;
+  const read = useInfiniteQuery({
+    queryKey:
+      topicId === null
+        ? scopedKey(client, "dm-messages", agentId)
+        : scopedKey(client, "dm-topic", agentId, topicId),
     queryFn: ({ pageParam }) =>
-      unwrap(
-        client.GET("/v1/agents/{id}/dm/topics/{topic_id}", {
-          params: {
-            path: { id: agentId, topic_id: topicId },
-            query: pageParam ? { cursor: pageParam } : {},
-          },
-        }),
-      ) as Promise<ReadDmTopicResponse>,
+      readMessages(client, agentId, topicId, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
-    refetchInterval: (query) =>
-      refetchWhileOpen(
-        (query.state.data?.pages[0]?.topic.open ?? false) ||
-          (query.state.data?.pages.some((page) =>
-            mirrorPending(page.messages),
-          ) ??
-            false),
+    refetchInterval: (query) => {
+      const pages = query.state.data?.pages ?? [];
+      return refetchWhileOpen(
+        (pages[0]?.open ?? false) ||
+          pages.some((page) => mirrorPending(page.messages)),
         query.state.error,
-      ),
+      );
+    },
   });
-  const queryClient = useQueryClient();
-  const head = topic.data?.pages[0]?.topic;
-  const headId = head?.id ?? null;
-  const headUrl = head?.slack_thread?.url ?? null;
-  const headTask = head?.task_session_id ?? null;
-  // The list row was read while its Slack mirror was still on its way, and the
-  // list is not read again while no turn is open: it takes what this read shows.
-  useEffect(() => {
-    if (headId === null) return;
-    const slackThread = headUrl === null ? null : { url: headUrl };
-    queryClient.setQueryData<InfiniteData<ListDmTopicsResponse>>(
-      scopedKey(client, "dm-topics", agentId),
-      (old) => {
-        const stale = old?.pages.some((page) =>
-          page.items.some(
-            (item) =>
-              item.id === headId &&
-              (item.slack_thread?.url !== headUrl ||
-                item.task_session_id !== headTask),
-          ),
-        );
-        if (old === undefined || !stale) return old;
-        return {
-          ...old,
-          pages: old.pages.map((page) => ({
-            ...page,
-            items: page.items.map((item) =>
-              item.id === headId
-                ? {
-                    ...item,
-                    slack_thread: slackThread,
-                    task_session_id: headTask,
-                  }
-                : item,
-            ),
-          })),
-        };
-      },
-    );
-  }, [queryClient, client, agentId, headId, headUrl, headTask]);
-  if (topic.isPending) {
-    return <Skeleton lines={4} label={t("status.loading.title")} />;
-  }
+  // Pages come newest first; each page is oldest first.
+  const messages = [...(read.data?.pages ?? [])]
+    .reverse()
+    .flatMap((page) => page.messages);
+  const last = messages.at(-1);
+  const follow = useFollowEnd(
+    `${agentId}/${topicId ?? ""}`,
+    `${last?.id ?? last?.sent_at ?? ""}/${last?.turns.length ?? 0}/${last?.turns.at(-1)?.state ?? ""}`,
+  );
+  const list = follow.element;
+  // Earlier messages go in above: what was being read stays where it was.
+  const heightBefore = useRef<number | null>(null);
+  const pages = read.data?.pages.length ?? 0;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a page arrives
+  useLayoutEffect(() => {
+    if (list === null || heightBefore.current === null) return;
+    list.scrollTop += list.scrollHeight - heightBefore.current;
+    heightBefore.current = null;
+  }, [pages]);
+  const readEarlier = async () => {
+    heightBefore.current = list?.scrollHeight ?? null;
+    const next = await read.fetchNextPage();
+    if (next.isError) heightBefore.current = null;
+    // The button goes away with the last page; the list keeps focus.
+    if (!next.hasNextPage) list?.focus({ preventScroll: true });
+  };
+
   // Another person's topic, another agent's, or none: the API says 404 alike.
   // One gone while open reads the same: what was drawn is not kept.
-  if (isApiError(topic.error, "NOT_FOUND")) {
+  if (topicId !== null && isApiError(read.error, "NOT_FOUND")) {
     return (
-      <div data-status="not-found" className="flex flex-col gap-1">
+      <div data-status="not-found" className="flex flex-col items-start gap-1">
         <Text weight="medium">{t("dm.notFound.topicTitle")}</Text>
         <Text variant="sub">{t("dm.notFound.topicBody")}</Text>
+        <WholeConversation agentId={agentId} />
       </div>
     );
   }
-  const data = topic.data;
-  if (data === undefined) {
-    return (
-      <LoadFailure error={topic.error} onRetry={() => void topic.refetch()} />
+  const newest = read.data?.pages[0];
+  if (newest === undefined) {
+    return read.isPending ? (
+      <Skeleton lines={4} label={t("status.loading.title")} />
+    ) : (
+      <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
     );
   }
-  // Pages come newest first; each page is oldest first.
-  const messages = [...data.pages].reverse().flatMap((page) => page.messages);
-  const on = dmOn(data.pages[0]);
-  const thread = data.pages[0]?.topic.slack_thread?.url ?? null;
-  const task = data.pages[0]?.topic.task_session_id ?? null;
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {topic.isError ? (
+    <div
+      data-slot="dm-conversation"
+      className="flex h-full min-h-0 min-w-0 flex-col gap-4"
+      // Whoever sends wants to see the reply, wherever they had scrolled.
+      onSubmit={follow.toEnd}
+    >
+      {read.isError ? (
         <LoadFailure
-          error={topic.error}
+          error={read.error}
           kept
           stale={t("dm.messages.stale")}
-          onRetry={() => void topic.refetch()}
+          onRetry={() => void read.refetch()}
         />
       ) : null}
-      {thread || task ? (
-        <Text
-          as="p"
-          variant="meta"
-          className="flex flex-wrap justify-end gap-x-3 self-end"
-        >
-          {task ? (
-            <Link asChild underline="always">
-              <RouterLink to="/sessions/$id" params={{ id: task }}>
-                {t("dm.topic.taskSession")}
-              </RouterLink>
-            </Link>
-          ) : null}
-          {thread ? (
-            <Link
-              href={thread}
-              target="_blank"
-              newTabLabel={t("dm.newTab")}
-              underline="always"
-              data-slot="dm-thread"
-            >
-              {t("dm.slackLink")}
-            </Link>
-          ) : null}
-        </Text>
-      ) : null}
-      {topic.hasNextPage ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="self-center"
-          disabled={topic.isFetchingNextPage}
-          onClick={() => void topic.fetchNextPage()}
-        >
-          {t("dm.messages.earlier")}
-        </Button>
-      ) : null}
-      {messages.length === 0 ? (
-        <EmptyState size="sm" title={t("dm.topic.noMessage")} />
-      ) : (
-        <Messages
+      {topicId === null ? null : <WholeConversation agentId={agentId} />}
+      <section
+        ref={follow.ref}
+        aria-label={t("dm.messages.title")}
+        // A keyboard needs a stop to scroll it once it overflows.
+        tabIndex={follow.scrollable ? 0 : -1}
+        className="flex min-h-64 min-w-0 grow basis-0 flex-col gap-4 overflow-y-auto py-2 pr-1 [overflow-anchor:none]"
+      >
+        {read.hasNextPage ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="flex-none self-center"
+            disabled={read.isFetchingNextPage}
+            onClick={() => void readEarlier()}
+          >
+            {t("dm.messages.earlier")}
+          </Button>
+        ) : null}
+        {messages.length === 0 ? (
+          <EmptyState size="sm" title={t("dm.messages.none")} />
+        ) : (
+          <Messages agent={agent} messages={messages} />
+        )}
+      </section>
+      <div className="sticky bottom-0 bg-surface pb-4">
+        <DmComposer
           agentId={agentId}
-          messages={messages}
-          agentName={agentName ?? t("dm.messages.agent")}
+          place={topicId ?? (fresh ? "new" : "stream")}
+          // The conversation goes on in its newest topic; the first message
+          // of all opens one.
+          topicId={topicId ?? (fresh ? null : (last?.topic_id ?? null))}
+          off={!dmOn(newest)}
+          notOn={!rolloutOn(newest)}
+          budgetZero={Boolean(agent.awaiting_budget)}
+          stopped={Boolean(agent.emergency_stop)}
         />
-      )}
-      <DmComposer
-        agentId={agentId}
-        topicId={topicId}
-        off={!on}
-        notOn={!rolloutOn(data.pages[0])}
-        budgetZero={budgetZero}
-      />
+      </div>
     </div>
+  );
+}
+
+function WholeConversation({ agentId }: { readonly agentId: string }) {
+  const { t } = useI18n();
+  return (
+    <Text variant="meta">
+      <Link asChild underline="always">
+        <RouterLink
+          to="/dm/$agentId"
+          params={{ agentId }}
+          activeOptions={{ includeSearch: true, exact: true }}
+        >
+          {t("dm.topic.whole")}
+        </RouterLink>
+      </Link>
+    </Text>
   );
 }
 
@@ -241,21 +285,63 @@ function useNowFor(outcomes: readonly Outcome[]): number {
   return now;
 }
 
-function Messages({
-  agentId,
+/** When a message was written: the clock alone today, the date first before that. */
+function Time({ at, now }: { readonly at: string; readonly now: number }) {
+  const { locale } = useI18n();
+  const today = new Date(at).toDateString() === new Date(now).toDateString();
+  return <time dateTime={at}>{formatClockTime(at, locale, !today)}</time>;
+}
+
+/** Where a run of one topic's messages begins: when, and the way to it in Slack. */
+function TopicStart({
+  other,
   messages,
-  agentName,
+  now,
 }: {
-  readonly agentId: string;
-  readonly messages: readonly DmMessage[];
-  readonly agentName: string;
+  /** The messages above are of another topic. */
+  readonly other: boolean;
+  readonly messages: readonly DmConversationMessage[];
+  readonly now: number;
 }) {
   const { t, locale } = useI18n();
+  const at = messages[0]?.sent_at;
+  const url = messages.find((message) => message.slack !== null)?.slack?.url;
+  return (
+    <li data-slot="dm-topic-start" className="text-center">
+      <Text as="span" variant="meta">
+        {other ? <>{t("dm.topic.other")} · </> : null}
+        {at ? (
+          <time dateTime={at}>{formatTableDateTime(at, locale, { now })}</time>
+        ) : null}
+        {url ? (
+          <>
+            {" · "}
+            <Link
+              href={url}
+              target="_blank"
+              newTabLabel={t("dm.newTab")}
+              underline="always"
+            >
+              {t("dm.slackLink")}
+            </Link>
+          </>
+        ) : null}
+      </Text>
+    </li>
+  );
+}
+
+function Messages({
+  agent,
+  messages,
+}: {
+  readonly agent: AgentListItem;
+  readonly messages: readonly DmConversationMessage[];
+}) {
+  const { t } = useI18n();
+  const me = useMe()?.user?.display_name ?? t("members.you");
   const outcomes = messages.map(outcomeOf);
   const now = useNowFor(outcomes);
-  const time = (iso: string) => (
-    <time dateTime={iso}>{formatTimestamp(iso, locale)}</time>
-  );
   // Each answer's tables get their own name: one name for all fails landmark-unique.
   let replies = 0;
   return (
@@ -268,13 +354,9 @@ function Messages({
           <li key={`m-${key}`}>
             <ChatMessage
               side="self"
-              author={t(
-                message.source === "web"
-                  ? "dm.messages.meWeb"
-                  : "dm.messages.meSlack",
-              )}
-              time={time(message.sent_at)}
-              footer={<MessageFooter agentId={agentId} message={message} />}
+              author={me}
+              time={<Time at={message.sent_at} now={now} />}
+              footer={<MirrorLine agentId={agent.id} message={message} />}
             >
               {message.body === null ? (
                 <span className="italic">{t(missingBody(message))}</span>
@@ -284,14 +366,31 @@ function Messages({
             </ChatMessage>
           </li>,
         ];
+        if (messages[index - 1]?.topic_id !== message.topic_id) {
+          const end = messages.findIndex(
+            (each, at) => at > index && each.topic_id !== message.topic_id,
+          );
+          items.unshift(
+            <TopicStart
+              key={`t-${key}`}
+              other={index > 0}
+              messages={messages.slice(index, end === -1 ? undefined : end)}
+              now={now}
+            />,
+          );
+        }
         if (outcome.kind === "reply") {
           replies += 1;
           items.push(
             <li key={`a-${key}`}>
               <ChatMessage
                 side="other"
-                author={agentName}
-                time={answer?.ended_at ? time(answer.ended_at) : undefined}
+                author={agent.name}
+                time={
+                  answer?.ended_at ? (
+                    <Time at={answer.ended_at} now={now} />
+                  ) : undefined
+                }
               >
                 {outcome.answer === null ? (
                   <span className="italic">{t("dm.answer.unavailable")}</span>
@@ -310,13 +409,62 @@ function Messages({
         } else {
           items.push(
             <li key={`n-${key}`}>
-              <OutcomeNote agentId={agentId} outcome={outcome} now={now} />
+              <OutcomeNote agentId={agent.id} outcome={outcome} now={now} />
+            </li>,
+          );
+        }
+        for (const id of message.session_ids) {
+          items.push(
+            <li key={`s-${id}`}>
+              <StartedSession id={id} agentName={agent.name} />
             </li>,
           );
         }
         return items;
       })}
     </ChatList>
+  );
+}
+
+/** A session the conversation opened. The API names only those the reader may open. */
+function StartedSession({
+  id,
+  agentName,
+}: {
+  readonly id: string;
+  readonly agentName: string;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const session = useQuery({
+    ...sessionQuery(client, id),
+    // The card is a way in, not a live view.
+    refetchInterval: false,
+  }).data;
+  return (
+    <Card
+      variant="inset"
+      data-slot="dm-session"
+      className="w-full max-w-170 bg-surface p-4"
+    >
+      <Text>{t("dm.session.started", { agent: agentName })}</Text>
+      <Text weight="medium" className="[overflow-wrap:anywhere]">
+        {session?.title ??
+          (session?.title_deleted_at
+            ? t("session.sourceDeleted")
+            : shortSessionId(id))}
+      </Text>
+      {session ? (
+        <Text as="span" variant="meta">
+          <SessionStateText session={session} />
+        </Text>
+      ) : null}
+      <Button asChild variant="outline" size="sm" className="self-start">
+        <RouterLink to="/sessions/$id" params={{ id }}>
+          {t("dm.session.open")}
+        </RouterLink>
+      </Button>
+    </Card>
   );
 }
 
@@ -339,9 +487,7 @@ function OutcomeNote({
         data-outcome="answering"
         className="flex flex-col gap-1 text-control"
       >
-        <StatusText status={TOPIC_STATUS.answering.dot}>
-          {t(TOPIC_STATUS.answering.label)}
-        </StatusText>
+        <StatusText status="run">{t("dm.status.answering")}</StatusText>
         {line ? (
           <Text as="span" variant="meta">
             {t(line)}
@@ -393,7 +539,7 @@ function OutcomeNote({
   );
 }
 
-function MessageFooter({
+function MirrorLine({
   agentId,
   message,
 }: {
@@ -402,31 +548,12 @@ function MessageFooter({
 }) {
   const { t } = useI18n();
   const mirror = mirrorLine(message);
-  const slackUrl = message.slack?.url ?? null;
-  if (mirror === null && slackUrl === null) return null;
+  if (mirror === null) return null;
   return (
-    <Text
-      as="span"
-      variant="meta"
-      className="flex flex-wrap items-center justify-end gap-x-3"
-    >
-      {mirror ? (
-        <span data-mirror={message.mirror}>
-          {t(mirror)}
-          {message.mirror === "unconfirmed" && message.id !== null ? (
-            <MirrorResend agentId={agentId} messageId={message.id} />
-          ) : null}
-        </span>
-      ) : null}
-      {slackUrl ? (
-        <Link
-          href={slackUrl}
-          target="_blank"
-          newTabLabel={t("dm.newTab")}
-          underline="always"
-        >
-          {t("dm.slackLink")}
-        </Link>
+    <Text as="span" variant="meta" data-mirror={message.mirror}>
+      {t(mirror)}
+      {message.mirror === "unconfirmed" && message.id !== null ? (
+        <MirrorResend agentId={agentId} messageId={message.id} />
       ) : null}
     </Text>
   );
@@ -462,9 +589,13 @@ function MirrorResend({
     } finally {
       setBusy(false);
     }
-    await queryClient.invalidateQueries({
-      queryKey: scopedKey(client, "dm-topic", agentId),
-    });
+    await Promise.all(
+      ["dm-topic", "dm-messages"].map((read) =>
+        queryClient.invalidateQueries({
+          queryKey: scopedKey(client, read, agentId),
+        }),
+      ),
+    );
   };
   return (
     <>

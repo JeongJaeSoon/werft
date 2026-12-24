@@ -1738,6 +1738,7 @@ describe("the Slack channel a session and its turns started in", () => {
         asked.push(question);
         return answer;
       },
+      botName: async () => null,
     };
     return { asked, slackChannels };
   }
@@ -1848,12 +1849,62 @@ describe("the Slack channel a session and its turns started in", () => {
         named: async () => {
           throw new Error(`boom ${NAME}`);
         },
+        botName: async () => null,
       },
       session: { ...sessionOn(), slackPlace: place },
     });
     expect(
       (await failing.service.getSession(failing.caller, SESSION)).slack_channel,
     ).toEqual({ name: null, is_private: true });
+  });
+
+  test("a Slack bot's turn carries the bot's name, asked once per bot; one with no name read is shown without", async () => {
+    const asked: string[] = [];
+    const requester = (id: string) => ({
+      kind: "slack_bot",
+      id,
+      auth_method: "slack_bot",
+      carried: false,
+    });
+    const botTurn = (turnId: string, userId: string) =>
+      Object.assign(turn(turnId, null), {
+        requester: requester(userId),
+        slackBot: { agentId: AGENT, userId },
+      });
+    const s = setup({
+      slackChannels: {
+        named: async () => null,
+        botName: async ({ workspaceId, agentId, userId }) => {
+          asked.push(`${workspaceId}/${agentId}/${userId}`);
+          if (userId === "U0FAILS") throw new Error("boom");
+          return userId === "U0NAMED" ? "deploy-watch" : null;
+        },
+      },
+      session: sessionOn(),
+      turns: [
+        botTurn("1", "U0NAMED"),
+        botTurn("2", "U0NAMED"),
+        botTurn("3", "U0FAILS"),
+        turn("4", null),
+      ],
+    });
+    const page = await s.service.listTurns(s.caller, SESSION, { limit: 10 });
+    const named = { ...requester("U0NAMED"), name: "deploy-watch" };
+    expect(page.items.map((item) => item.requester)).toEqual([
+      named,
+      named,
+      requester("U0FAILS"),
+      undefined as never,
+    ]);
+    expect(asked).toEqual([
+      `${WORKSPACE}/${AGENT}/U0NAMED`,
+      `${WORKSPACE}/${AGENT}/U0FAILS`,
+    ]);
+    const one = await s.service.getTurn(s.caller, SESSION, "1");
+    expect(one.requester).toEqual(named);
+    expect(
+      [...page.items, one].some((item) => Object.hasOwn(item, "slackBot")),
+    ).toBe(false);
   });
 
   test("without a namer the channel stays null", async () => {

@@ -53,6 +53,7 @@ import {
   createSlackAudience,
   createSlackAudienceCache,
   createSlackBotApi,
+  createSlackBotNames,
   createSlackChannelGuests,
   createSlackChannelJoiner,
   createSlackChannelKinds,
@@ -87,6 +88,7 @@ import {
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { slackRoutineProposalStarter } from "./slack-routine-proposal-start.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
+import { slackWaitTurner } from "./slack-wait-turn-off.ts";
 
 /**
  * Makes a secret store on each call, as the role did at every use: the stores
@@ -155,13 +157,21 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     api,
     join,
     welcome,
-    startChannels: createSlackStartChannels({
-      apps: appStore,
-      secrets: secrets(),
-      slack: api,
-      members: deps.members,
-      logger: deps.logger,
-    }),
+    startChannels: {
+      ...createSlackStartChannels({
+        apps: appStore,
+        secrets: secrets(),
+        slack: api,
+        members: deps.members,
+        logger: deps.logger,
+      }),
+      ...createSlackBotNames({
+        apps: appStore,
+        secrets: secrets(),
+        slack: api,
+        logger: deps.logger,
+      }),
+    },
     threads: {
       ...wireSlackThreadReader(deps),
       ...wireSlackRoutineThreads({ api, appStore, secrets }),
@@ -601,6 +611,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     docker: slackDockerBlocker({ ...deps, links }),
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
     listen: slackListenChanger({ ...deps, links }),
+    waits: slackWaitTurner({ ...deps, links }),
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),
