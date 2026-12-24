@@ -3792,8 +3792,15 @@
     {
       "idx": 716,
       "version": "7",
-      "when": 1798138118985,
-      "tag": "0716_slack_app_approvals",
+      "when": 1798137440088,
+      "tag": "0716_session_told_channels",
+      "breakpoints": true
+    },
+    {
+      "idx": 717,
+      "version": "7",
+      "when": 1798139644212,
+      "tag": "0717_slack_app_approvals",
       "breakpoints": true
     }
   ]

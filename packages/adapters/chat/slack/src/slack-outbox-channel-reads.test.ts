@@ -43,6 +43,9 @@ async function drain(
   claimed: SurfaceOutboxClaim,
   recheck: ChannelReadGate["recheck"],
   outsidersIn?: Parameters<typeof drainSlackOutbox>[0]["outsidersIn"],
+  mayTell: ChannelReadGate["mayTell"] = async () => {
+    throw new Error("the gate is away");
+  },
 ) {
   const settlements: SurfaceOutboxSettle[] = [];
   const posted: string[] = [];
@@ -99,6 +102,7 @@ async function drain(
         asked.push(turnId);
         return recheck(turnId);
       },
+      mayTell,
     },
     logger: { info: () => {}, warn: () => {} },
     consoleOrigin: null,
@@ -182,6 +186,62 @@ describe("a turn's words, judged again before they are posted", () => {
     expect(SURFACE_OUTBOX_KIND_TABLE.welcome.send).toBe("direct");
     expect(sent.asked).toEqual([]);
     expect(sent.posted).toHaveLength(1);
+  });
+});
+
+describe("[보안] a direct message of a session told of other channels", () => {
+  const told = (over: Partial<NonNullable<SurfaceOutboxClaim["told"]>>) =>
+    row({
+      kind: "reply",
+      channelId: "D0PERSON",
+      conversationTurnId: null,
+      told: {
+        workspaceId: "ws-1",
+        agentId: "agent-1",
+        installationId: "install-1",
+        channelId: "D0PERSON",
+        dm: true,
+        personUserId: "user-1",
+        channels: ["C0OTHER"],
+        ...over,
+      },
+    });
+  const fine = async () => null;
+  const yes = async () => "yes" as const;
+  const waits = {
+    status: "pending" as const,
+    errorCode: "channel_read_unconfirmed",
+    retryInMs: slackInboundBackoffMs(1),
+  };
+
+  test("is posted when it is judged that it may be", async () => {
+    const sent = await drain(told({}), fine, undefined, yes);
+    expect(sent.posted).toEqual(["What #secret said."]);
+  });
+
+  test("waits while the judgement fails", async () => {
+    const sent = await drain(told({}), fine);
+    expect(sent.posted).toEqual([]);
+    expect(sent.settlements).toEqual([waits]);
+  });
+
+  test("waits while which channels it was told of is not known", async () => {
+    const sent = await drain(told({ channels: null }), fine, undefined, yes);
+    expect(sent.posted).toEqual([]);
+    expect(sent.settlements).toEqual([waits]);
+  });
+
+  test("is not posted when whose it is is not known", async () => {
+    const sent = await drain(
+      told({ personUserId: null }),
+      fine,
+      undefined,
+      yes,
+    );
+    expect(sent.posted).toEqual([]);
+    expect(sent.settlements).toEqual([
+      { status: "failed", errorCode: "channel_read_withheld" },
+    ]);
   });
 });
 

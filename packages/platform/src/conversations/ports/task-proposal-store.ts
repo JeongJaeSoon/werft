@@ -236,6 +236,8 @@ export type StartableTaskProposal = Omit<
     withdrawnReason: LookAroundWithdrawnReason | null;
     /** No guest may start it, nor see the task it opens. */
     closedToGuests: boolean;
+    /** The channels its run read, by id. */
+    channels: readonly string[];
     /** What the turns that read its run's channels read; null for nothing. */
     read: StoredSourceSet | null;
   } | null;

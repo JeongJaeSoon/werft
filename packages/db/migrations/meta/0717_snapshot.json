@@ -1,6 +1,6 @@
 {
-  "id": "8051960a-237b-4fd2-af26-3e9be3ace4f9",
-  "prevId": "eddd17e4-c807-425b-8193-2afb6bf74c4b",
+  "id": "45ea798e-f5c7-4063-9797-1be16c65ace2",
+  "prevId": "c532096f-c871-40a9-98e0-c7f969be5abe",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21982,6 +21982,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "told_channel_ids": {
+          "name": "told_channel_ids",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
