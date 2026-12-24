@@ -205,13 +205,20 @@ describe("how the Slack role's pass wakes a due follow-up", () => {
     expect(asked.ended).toEqual([]);
   });
 
-  test("a woken turn may answer, stay quiet or propose a task: it is given no tool that starts or hands on one", async () => {
+  test("a woken turn may answer, stay quiet or propose a task, and start or hand on one only for a Werft user", async () => {
     const { wake, asked } = wiring();
     await wake(dueFollowUp(), how());
-    const tools = asked.enqueue[0]?.turn.decision_tools as string[];
-    expect([...tools].sort()).toEqual(["no_reply", "propose_task", "reply"]);
-    expect(tools).not.toContain("spawn_task");
-    expect(tools).not.toContain("route_to_task");
+    const forUser = dueFollowUp();
+    forUser.followUp.askedBy = { kind: "user", id: crypto.randomUUID() };
+    await wake(forUser, how());
+    expect(
+      asked.enqueue.map(({ turn }) =>
+        [...(turn.decision_tools as string[])].sort(),
+      ),
+    ).toEqual([
+      ["no_reply", "propose_task", "reply"],
+      ["no_reply", "propose_task", "reply", "route_to_task", "spawn_task"],
+    ]);
     expect(asked.enqueue[0]?.turn.follow_up_tools).toEqual([FOLLOW_UP_TOOL]);
   });
 

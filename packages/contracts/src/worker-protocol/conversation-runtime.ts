@@ -127,6 +127,12 @@ const AGENT_DECISIONS = [
   ...ANSWER_ONLY,
   "propose_task",
 ] as const satisfies readonly ConversationTurnDecision[];
+// The agent's own turn that something a person asked for woke: a task it opens
+// or hands on is that person's request going on.
+const WOKEN_DECISIONS = [
+  ...PERSON_DECISIONS,
+  "propose_task",
+] as const satisfies readonly ConversationTurnDecision[];
 // A person in a Slack channel may also ask for a routine there.
 const SLACK_PERSON_DECISIONS = [
   ...PERSON_DECISIONS,
@@ -161,17 +167,22 @@ const DECISION_TOOLS_BY_REQUESTER: Record<
  * (`known_decision_tools`): one that said nothing is given none past the
  * first four, which it would not parse. `listen` is the channel's, as the
  * turn was issued: the agent proposes only where it hears every message,
- * never where it was only called (or no longer listens).
+ * never where it was only called (or no longer listens). `woken`: the agent's
+ * own turn, woken by what a person had it wait for or come back to.
  */
 export function conversationDecisionTools(
   kind: string,
   place: ConversationKind = "channel",
   runtimeKnows: readonly string[] = [],
   listen?: BindingListen,
+  woken = false,
 ): readonly ConversationTurnDecision[] {
-  const tools = Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
-    ? (DECISION_TOOLS_BY_REQUESTER[kind] ?? ANSWER_ONLY)
-    : ANSWER_ONLY;
+  const tools =
+    woken && kind === "agent"
+      ? WOKEN_DECISIONS
+      : Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
+        ? (DECISION_TOOLS_BY_REQUESTER[kind] ?? ANSWER_ONLY)
+        : ANSWER_ONLY;
   return conversationDecisionToolsKnown(
     tools.filter(
       (tool) =>

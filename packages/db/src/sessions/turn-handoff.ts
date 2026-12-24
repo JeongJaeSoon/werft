@@ -34,7 +34,9 @@ async function wokenTurnNow(
   turn: typeof turns.$inferSelect,
 ) {
   const auth = requesterAuthSchema.safeParse(turn.requesterAuth).data;
-  if (auth?.method !== "wait") return { turn, judged: turn };
+  if (auth?.method !== "wait" && auth?.method !== "follow_up") {
+    return { turn, judged: turn };
+  }
   const now = await askerNow(tx, workspaceId, auth.root, sources);
   if (now.root === auth.root) return { turn, judged: turn };
   const requesterAuth: RequesterAuth = { ...auth, root: now.root };

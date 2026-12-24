@@ -55,8 +55,8 @@ import {
  * its thread's line holds one turn of a try. Queued as `scheduled`, behind
  * what was asked in the thread before it, to be handed out no later than
  * the grace after its time. Sized as a mention's turn; it may answer, stay
- * quiet or, in a channel that hears every message, propose a task, and
- * starts none. It does not wait: the Slack
+ * quiet, start or hand on a task for the Werft user who asked, or, in a
+ * channel that hears every message, propose one. It does not wait: the Slack
  * role's pass ends it.
  */
 export function createFollowUpWakes(deps: {
@@ -174,14 +174,16 @@ export function createFollowUpWakes(deps: {
             text: how.text,
           },
           // Every tool the agent's own turn may use in this channel; the
-          // runtime that takes it is given those it said it knows. None
-          // starts or hands on a task.
+          // runtime that takes it is given those it said it knows. A task it
+          // starts or hands on is judged as the one who asked, so it needs a
+          // Werft user behind it.
           decision_tools: [
             ...conversationDecisionTools(
               "agent",
               issued.place,
               CONVERSATION_TURN_DECISION_VALUES,
               issued.listen,
+              followUp.askedBy.kind === "user",
             ),
           ],
           // It may set the thread's next one, or cancel it.

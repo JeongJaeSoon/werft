@@ -841,11 +841,17 @@ export async function endMentionTurns(deps: {
           ? { turn_failure: outcome.reason }
           : {}),
       });
-      // An unasked turn answers or keeps quiet: no 👀, task or status to set
-      // back, no try again but for a place refused, and no line at its end
-      // but a person's reply's budget refusal. Each step is keyed: run
-      // again, it adds nothing.
+      // An unasked turn answers or keeps quiet, and one woken for a person may
+      // start or hand on their task: no 👀 or status to set back, no try again
+      // but for a place refused, and no line at its end but a person's reply's
+      // budget refusal. Each step is keyed: run again, it adds nothing.
       if (!("web" in turn) && turn.unsolicited === true) {
+        if ((await deps.tasks.spawn(turn.turnId)) === "opened") {
+          result.spawned += 1;
+        }
+        if ((await deps.tasks.route(turn.turnId)) === "routed") {
+          result.routed += 1;
+        }
         if ((await deps.replies.post(turn.turnId)) === "enqueued") {
           result.replied += 1;
         }

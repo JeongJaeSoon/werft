@@ -131,6 +131,22 @@ describe("conversation decision tools by requester (G2)", () => {
     ]);
   });
 
+  test("[보안] the agent's own turn may start or hand on a task only when something a person asked for woke it, and no one else's turn gains by it", () => {
+    const given = (kind: string, woken?: boolean) => [
+      ...conversationDecisionTools(kind, "channel", KNOWN, "mention", woken),
+    ];
+    expect(given("agent", true)).toEqual([
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+    ]);
+    expect(given("agent", false)).toEqual(["reply", "no_reply"]);
+    for (const kind of NOT_AGENT) {
+      expect(given(kind, true)).toEqual(given(kind));
+    }
+  });
+
   test("another agent's message, and a kind not known, get reply and no_reply alone", () => {
     for (const kind of NOT_AGENT.slice(3)) {
       for (const place of ["channel", "dm"] as const) {

@@ -11,6 +11,7 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { SessionService } from "../sessions/index.ts";
+import type { WokenBy } from "../sessions/ports/session-unit-of-work.ts";
 import {
   CONNECT_REASONS,
   type ConversationTurnSurfaceSubject,
@@ -18,6 +19,7 @@ import {
   RETRYABLE_SESSION_CODES,
   reasonCodeOf,
 } from "./conversation-tasks.ts";
+import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
 import type { CarriedAuthors } from "./text-authors.ts";
@@ -41,6 +43,9 @@ export type PendingConversationRoute = {
     threadTs: string;
     messageTs: string;
   };
+  /** As `PendingConversationTask.wokenBy`. */
+  wokenBy: WokenBy | null;
+  /** The person who asked. */
   requesterUserId: string;
   subject: ConversationTurnSurfaceSubject | null;
   sources: StoredSourceSet | null;
@@ -136,6 +141,10 @@ export function routeRefusalNotice(
     : { message: "routeNoRight" };
 }
 
+/** What a hand-off by a woken turn starts with, before what woke that turn. */
+const WOKEN_HANDOFF_LINE =
+  "No one asked just now: you came back by yourself to what someone asked for in this task's conversation, and handed it on to this task. Check what the note says is left, and finish it here. What brought you back:";
+
 /** The idempotency key of the input a turn's hand-off writes in its task. */
 export const conversationRouteInputKey = (turnId: ConversationTurnId) =>
   `conversation_route:${turnId}`;
@@ -185,8 +194,10 @@ export async function routeConversationTurn(
     session_id: route.sessionId,
   };
   // This turn bound a standalone session to its thread, now or on a run
-  // before this one.
+  // before this one. The post a woken turn goes on from may have opened the
+  // thread's task itself.
   const boundHere = (found: ConversationRouteTask | null) =>
+    route.wokenBy === null &&
     found?.kind === "linked" &&
     found.channelId === route.thread.channelId &&
     found.threadTs === route.thread.threadTs &&
@@ -313,7 +324,14 @@ export async function routeConversationTurn(
           ? {}
           : { traceContext: route.traceContext }),
         // Behind the task's running turn, if it has one.
-        body: { message: requestText, mode: "enqueue" },
+        ...(route.wokenBy && { wokenBy: route.wokenBy }),
+        body: {
+          message:
+            route.wokenBy === null
+              ? requestText
+              : `${WOKEN_HANDOFF_LINE}\n${dataBlock(requestText)}`,
+          mode: "enqueue",
+        },
         origin: messageOrigin(
           {
             team_id: thread.teamId,
@@ -324,7 +342,11 @@ export async function routeConversationTurn(
             permalink: null,
           },
           {
-            topic: { topicId: route.topicId, engagement: "mention" },
+            // The post a woken turn goes on from was taken by the turn it
+            // asked.
+            ...(route.wokenBy === null && {
+              topic: { topicId: route.topicId, engagement: "mention" as const },
+            }),
             sources: route.sources,
             standings,
           },

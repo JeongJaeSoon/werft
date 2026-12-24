@@ -61,6 +61,7 @@ export {
 export {
   countTaskOpenFailure,
   deleteRuntimeTurns,
+  handSpawnTo,
   insertOwnTurn,
   lockedTurnReadDeleted,
   markTurnGaveUp,
@@ -149,6 +150,13 @@ export {
   withdrawForThreadWork,
 } from "./task-proposals.ts";
 export { turnClosedToAsker } from "./turn-asker.ts";
+export {
+  type AskRow,
+  askOfTurn,
+  taskOpenerOf,
+  turnOfTaskOpener,
+  wokenByOf,
+} from "./turn-asks.ts";
 export { answerChannelsRead } from "./turn-channel-reads.ts";
 export { readRepositoryReadTallies } from "./turn-repository-reads.ts";
 export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";

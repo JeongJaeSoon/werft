@@ -17,6 +17,7 @@
     "./testing/empty-admin-team": "./src/testing/empty-admin-team.ts",
     "./testing/fixture-agent": "./src/testing/fixture-agent.ts",
     "./testing/fixture-team": "./src/testing/fixture-team.ts",
+    "./testing/follow-ups": "./src/testing/follow-ups.ts",
     "./testing/launches": "./src/testing/launches.ts",
     "./testing/linked-slack": "./src/testing/linked-slack.ts",
     "./testing/member-manage-allow": "./src/testing/member-manage-allow.ts",

@@ -218,6 +218,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
         threadTs,
         messageTs,
       },
+      wokenBy: null,
       requesterUserId: options.requester ?? person,
       subject: null,
       sources: null,

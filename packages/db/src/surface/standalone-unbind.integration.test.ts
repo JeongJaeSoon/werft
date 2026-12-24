@@ -135,6 +135,7 @@ async function bound() {
       // A reply in the thread: its own ts.
       messageTs: `${threadTs}1`,
     },
+    wokenBy: null,
     requesterUserId: person,
     subject: null,
     sources: null,

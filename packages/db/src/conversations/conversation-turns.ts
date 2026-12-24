@@ -181,6 +181,22 @@ export async function recordTaskEffect(
   );
 }
 
+/**
+ * Turns a spawn_task decision with no effect yet into a hand-off to the
+ * session, its draft gone with it.
+ */
+export async function handSpawnTo(
+  db: Database,
+  turnId: ConversationTurnId,
+  sessionId: string,
+): Promise<void> {
+  await db.execute(sql`
+    UPDATE conversation_turns SET decision = 'route_to_task',
+      routed_session_id = ${sessionId}::uuid, task_draft = NULL
+    WHERE id = ${turnId}::uuid AND decision = 'spawn_task'
+      AND task_effect IS NULL`);
+}
+
 export async function countTaskOpenFailure(
   db: Database,
   turnId: ConversationTurnId,

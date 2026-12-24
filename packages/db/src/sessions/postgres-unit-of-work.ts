@@ -40,6 +40,7 @@ import type {
   AppendMessageResult,
   EventPage,
   NeutralizeEvent,
+  Principal,
   ReadEventsQuery,
   SessionDetailRecord,
   SessionReader,
@@ -48,6 +49,7 @@ import type {
   SessionViewer,
   SessionViewerIdentity,
   UsageDecision,
+  WokenBy,
 } from "@werft-ai/platform";
 import {
   type CallerLimit,
@@ -183,6 +185,7 @@ import { receiptReadFromRow } from "./receipt-reads.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
+import { requesterRootOf } from "./request-places.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
 import {
@@ -300,6 +303,35 @@ async function agentOfRelease(
     .where(eq(agentReleases.id, releaseId))
     .limit(1);
   return row?.agentId ?? null;
+}
+
+/**
+ * Who a new turn names as its requester: the caller, or for what a woken
+ * conversation turn started the agent, with the caller as its root.
+ */
+async function turnRequesterRecord(
+  tx: Database,
+  input: {
+    usage: Parameters<typeof usageRecord>[0];
+    requester: Parameters<typeof usageRecord>[1];
+    principal: Principal;
+    wokenBy: WokenBy | undefined;
+    agentId: string | null;
+  },
+) {
+  const { actor } = input.principal;
+  const asked = {
+    ...usageRecord(input.usage, input.requester),
+    requesterAuth: await requesterAuthOf(tx, actor, input.requester),
+  };
+  return input.wokenBy === undefined
+    ? { actorId: actor?.userId ?? null, ...asked }
+    : {
+        actorId: null,
+        requesterKind: "agent",
+        requesterId: input.agentId,
+        requesterAuth: { ...input.wokenBy, root: requesterRootOf(asked) },
+      };
 }
 
 async function insertQueuedTurn(
@@ -650,12 +682,16 @@ export function createPostgresSessionUnitOfWork(
           sessionId,
           sequence: 1,
           message: input.message,
-          actorId: actor?.userId ?? null,
           channel: input.channel ?? null,
           place: from?.place ?? null,
           traceContext: input.traceContext ?? null,
-          ...usageRecord(usage, requester),
-          requesterAuth: await requesterAuthOf(tx, actor, requester),
+          ...(await turnRequesterRecord(tx, {
+            usage,
+            requester,
+            principal: input.principal,
+            wokenBy: input.wokenBy,
+            agentId: limitedAgentId,
+          })),
           ...callerRecord(callerLimit, input.callerSubject),
           given: await participation.startSources(tx, taken),
           handedOn: input.task !== undefined,
@@ -665,7 +701,8 @@ export function createPostgresSessionUnitOfWork(
           agentOf: () => agentOfRelease(tx, input.agentReleaseId),
           sequence: 1,
         });
-        if (input.task !== undefined) {
+        // The request is a post the first turn took; a woken turn's took none.
+        if (input.task !== undefined && input.wokenBy === undefined) {
           await writeTaskRequest(tx, {
             sessionId,
             inputId: await participation.taskInput(tx, {
@@ -1028,15 +1065,15 @@ export function createPostgresSessionUnitOfWork(
             : { continues: input.continueTurn }),
           ...(platform === undefined
             ? {
-                actorId: input.principal.actor?.userId ?? null,
                 channel: input.channel ?? null,
                 place: from.origin?.place ?? null,
-                ...usageRecord(usage, requester),
-                requesterAuth: await requesterAuthOf(
-                  tx,
-                  input.principal.actor,
+                ...(await turnRequesterRecord(tx, {
+                  usage,
                   requester,
-                ),
+                  principal: input.principal,
+                  wokenBy: input.wokenBy,
+                  agentId: limitedAgentId,
+                })),
                 ...callerRecord(senderLimit, input.callerSubject),
               }
             : {

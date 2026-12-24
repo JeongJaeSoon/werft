@@ -278,6 +278,7 @@ export async function a2Statements(
         threadTs: ts,
         messageTs: ts,
       },
+      wokenBy: null,
       requesterUserId: person,
       subject: null,
       sources: null,
@@ -332,6 +333,7 @@ export async function a2Statements(
       conversationId: dm,
       agentId,
       thread: { teamId: TEAM, channelId: DM_CHANNEL, messageTs: "600.1" },
+      wokenBy: null,
     } as never),
   );
 

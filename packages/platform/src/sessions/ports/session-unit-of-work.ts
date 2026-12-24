@@ -83,8 +83,16 @@ export type AcceptSessionTask = {
  */
 export type SessionInputOrigin = InputOrigin & { intake?: unknown };
 
+/**
+ * What woke the conversation turn an input comes from. The input is judged
+ * as the principal's, the person whose request goes on; its turn is the
+ * agent's own work, with that person as its root.
+ */
+export type WokenBy = { method: "follow_up"; follow_up_id: string };
+
 export type AcceptSessionInput = {
   principal: Principal;
+  wokenBy?: WokenBy;
   idempotencyKey: string;
   payloadHash: string;
   // Where the first input came from: its surface is `channel`'s.
@@ -221,6 +229,7 @@ export type AgentDeletedRefusal = { outcome: "agent_deleted" };
 
 export type AppendMessageInput = {
   principal: Principal;
+  wokenBy?: WokenBy;
   sessionId: string;
   idempotencyKey: string;
   payloadHash: string;

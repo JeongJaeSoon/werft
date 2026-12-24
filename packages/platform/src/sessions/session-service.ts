@@ -30,6 +30,7 @@ import type { RecoveryDecisionResult } from "./ports/session-control.ts";
 import type {
   AppendMessageResult,
   SessionInputOrigin,
+  WokenBy,
 } from "./ports/session-unit-of-work.ts";
 import { sessionDetails, sessionReads } from "./session-reads.ts";
 import {
@@ -108,6 +109,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         traceContext?: string;
         /** As `AppendMessageInput.conversationTurnId`. */
         conversationTurnId?: ConversationTurnId;
+        wokenBy?: WokenBy;
         /** Channels the input's own surface asked Slack about as it came. */
         placeObserved?: readonly string[];
       },
@@ -145,6 +147,7 @@ export function createSessionService(deps: SessionServiceDeps) {
         ...(input.conversationTurnId === undefined
           ? {}
           : { conversationTurnId: input.conversationTurnId }),
+        ...(input.wokenBy && { wokenBy: input.wokenBy }),
         ...(agentPrivate ? { agentPrivate: true as const } : {}),
       });
       const response = appended(result, agentPrivate);

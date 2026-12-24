@@ -48,6 +48,11 @@ export type ConversationToolTurn = {
   /** A channel introduction's turn: it may introduce or stay quiet, no more. */
   introduction?: true;
   /**
+   * The agent's own turn that something a Werft user asked for woke: it may
+   * open a task, or hand to one, as that request going on.
+   */
+  woken?: true;
+  /**
    * A look-around run's turn that reads one channel, from `since` on: it may
    * read that channel and report of it, no more.
    */
