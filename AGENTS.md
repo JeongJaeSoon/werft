@@ -9,6 +9,7 @@
 나머지 문서는 [docs/README.md](docs/README.md)에서 찾습니다.
 
 - 사용자에게 보이는 변경은 [verify-werft](.claude/skills/verify-werft/SKILL.md)의 확인 등급을 따릅니다.
+- ID나 상태 기계를 다루는 코드는 [코드 규칙](docs/architecture/code-rules.md)을 따릅니다.
 - push하기 전에 [CI check 목록의 "push 전에"](docs/ci/checks.md#push-전에)를 봅니다.
 - PR 본문은 [PR 템플릿](.github/pull_request_template.md)을, 변경 기록은 [changelog.d](changelog.d/README.md)를 따릅니다.
 - 저장소는 공개입니다. 고치지 않은 보안 빈틈, 내부 주소, 개인 정보를 적지 않습니다.
