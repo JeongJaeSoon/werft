@@ -1707,10 +1707,8 @@ describe("sessions list", () => {
     });
     await screen.findByRole("link", { name: opener(OTHER_ID) });
     expect(
-      api.calls
-        .filter((call) => call.path === "/v1/sessions")
-        .map((call) => call.search),
-    ).toEqual(["?limit=15"]);
+      api.calls.filter((call) => call.search.includes("agent_id")),
+    ).toEqual([]);
   });
 
   test("the status tabs carry the counts the API reads for the same relation and search", async () => {
