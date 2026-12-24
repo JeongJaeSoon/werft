@@ -98,7 +98,11 @@ import {
 } from "./session-progress.tsx";
 import { SessionRecord } from "./session-record.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
-import { StoppedBeforeAnswer, startsOver } from "./session-stopped.tsx";
+import {
+  ClosedComposer,
+  StoppedBeforeAnswer,
+  startsOver,
+} from "./session-stopped.tsx";
 import { useBlockText } from "./text.ts";
 
 export interface SessionDetailProps extends SessionActionProps {
@@ -556,21 +560,26 @@ export function SessionDetail({
           16px above that end. */}
       {stopped && !filled ? null : (
         <div className="sticky bottom-0 bg-surface pb-4">
-          <SessionComposer
-            // A stop on its way is this session's; the draft is kept here.
-            key={detail.id}
-            session={detail}
-            unavailable={unavailable}
-            refusal={refusal}
-            draft={draft}
-            onDraftChange={setDraft}
-            startsOver={filled}
-            waitsAfterDrain={
-              detail.status === "idle" &&
-              last?.status === "interrupted" &&
-              last.terminal_reason === TURN_WORKER_DRAINED_REASON
-            }
-          />
+          {/* Words not sent yet stay in the field, to be copied. */}
+          {detail.admission_state === "closed" && draft === "" ? (
+            <ClosedComposer session={detail} />
+          ) : (
+            <SessionComposer
+              // A stop on its way is this session's; the draft is kept here.
+              key={detail.id}
+              session={detail}
+              unavailable={unavailable}
+              refusal={refusal}
+              draft={draft}
+              onDraftChange={setDraft}
+              startsOver={filled}
+              waitsAfterDrain={
+                detail.status === "idle" &&
+                last?.status === "interrupted" &&
+                last.terminal_reason === TURN_WORKER_DRAINED_REASON
+              }
+            />
+          )}
         </div>
       )}
     </div>

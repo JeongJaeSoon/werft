@@ -296,6 +296,8 @@ describe("a session a person ended", () => {
     expect(document.body.textContent).toContain(
       "닫은 세션에는 더 쓸 수 없습니다.",
     );
+    // Said in the field's place, not under one nobody can write in.
+    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
   });
 
   test("whoever sees it reads what nobody could confirm, each with its place on GitHub", async () => {

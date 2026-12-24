@@ -190,6 +190,12 @@ test("a closed session whose work outside nobody could confirm is stopped work t
     "전체 1",
     "멈춘 일 1",
   ]);
+  // The list names the session, and the keyboard picks the line by it.
+  await user.click(
+    within(screen.getByRole("table")).getByRole("link", {
+      name: "배포 스크립트 정리",
+    }),
+  );
   expect(panel.textContent).toContain(
     "맡기신 세션이 닫혔어요: 배포 스크립트 정리",
   );

@@ -1206,9 +1206,12 @@ export function SessionChat({
             <Text
               variant="meta"
               data-slot="session-finished"
-              className="text-center"
+              className="flex items-center gap-3 text-center before:flex-1 before:border-t after:flex-1 after:border-t"
             >
-              {t("session.chat.finished")} · {when(finishedAt)}
+              {/* One flex item, so the gap stays off its own spaces. */}
+              <span>
+                {t("session.chat.finished")} · {when(finishedAt)}
+              </span>
             </Text>
             {unconfirmed.map((work) => (
               <UnconfirmedWorkLine key={JSON.stringify(work)} work={work} />

@@ -510,6 +510,14 @@ function Inbox() {
                             >
                               {item.title}
                             </Link>
+                          ) : item.ending ? (
+                            <Link
+                              to="/sessions/$id"
+                              params={{ id: item.ending.session_id }}
+                              {...linkProps}
+                            >
+                              {item.title}
+                            </Link>
                           ) : item.proposal ? (
                             <Link
                               to="/agents/$id"
