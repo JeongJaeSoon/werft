@@ -94,13 +94,11 @@ export async function readCostliestSessions(
   );
   const [first] = rows;
   if (!first) throw new Error("usage sessions read returned no row");
-  const agentIds = [
-    ...new Set(rows.flatMap((row) => (row.agent_id ? [row.agent_id] : []))),
-  ];
-  const named =
-    agentIds.length === 0
-      ? new Set<string>()
-      : await agentsNamedInSessions(db, options.viewer, agentIds);
+  const named = await agentsNamedInSessions(
+    db,
+    options.viewer,
+    rows.map((row) => row.agent_id),
+  );
   return {
     readAt: new Date(first.read_at),
     until: new Date(first.until),

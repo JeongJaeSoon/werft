@@ -315,6 +315,11 @@ export type RoutineReceiptResponse = z.infer<
   typeof routineReceiptResponseSchema
 >;
 
+/** Its maker may pause it without being told of its agent any more. */
+export const pauseRoutineResponseSchema = routineReceiptResponseSchema.extend({
+  routine: routineSchema.extend({ agent_id: agentIdSchema.nullable() }),
+});
+
 /** `refused`: the channels asked for that the routine does not watch, and why. */
 export const setRoutineChannelsResponseSchema = routineReceiptResponseSchema
   .extend({

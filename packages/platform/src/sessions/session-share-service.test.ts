@@ -14,6 +14,36 @@ import {
   startShareOf as startShareBy,
 } from "./session-share-service.ts";
 
+test("getShare passes on the audience the store read, and adds none it did not", async () => {
+  const read = (audience: { audience?: "agent_users" }) =>
+    createSessionShareService({
+      authorization: {
+        authorize: async () => ({ outcome: "allow" }),
+      } as unknown as AuthorizationPolicy,
+      store: {
+        get: async () => ({ updatedAt: null, ...audience }),
+      } as unknown as SessionShareStore,
+    }).getShare(
+      callerFor(
+        {
+          kind: "user",
+          id: crypto.randomUUID(),
+          workspace_id: crypto.randomUUID(),
+          role: "member",
+          scopes: [...scopesForRole("member")],
+        },
+        { kind: "web" },
+        crypto.randomUUID(),
+      ),
+      crypto.randomUUID(),
+    );
+
+  expect((await read({ audience: "agent_users" })).audience).toBe(
+    "agent_users",
+  );
+  expect("audience" in (await read({}))).toBe(false);
+});
+
 describe("setShare: a private session is not widened", () => {
   const workspace = crypto.randomUUID();
   const owner = crypto.randomUUID();

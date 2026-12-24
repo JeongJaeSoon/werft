@@ -290,7 +290,7 @@ export async function captureGitHubPolicyStart(
     revision: 0,
     settings: { ...GITHUB_POLICY_CLOSED, push_approval: false },
   };
-  // The agent row first, then its settings: the order lockAgentUse already
+  // The agent row first, then its settings: the order lockAgentUsage already
   // takes, so a switch change waits for the session to exist, as a save does.
   if (lock) {
     const [agent] = await tx

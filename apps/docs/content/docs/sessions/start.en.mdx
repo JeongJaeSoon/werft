@@ -14,10 +14,10 @@ The `GATE-SPEC {…}` strings in the examples are scripts for the fake model on 
 ## Start in the web console
 
 1. Open **Agents** in the left sidebar and open the agent you want to use.
-2. Click **New session with this agent**, write the first message, choose **Only me** (the creator alone) or **Team** (`workspace`: the whole workspace, not the `team` scope in the table below) under **Who can see it**, and send. The choice is remembered per person and workspace as the next dialog's default; it starts as **Team**.
+2. Click **New session with this agent**, write the first message, choose **Only me** (the creator alone) or **Responsible team** (`workspace`: the responsible team and admins, not the `team` scope in the table below) under **Who can see it**, and send. The choice is remembered per person and workspace as the next dialog's default; it starts as **Responsible team**.
 3. Conditions known upfront (not yet published, so no settings in use; paused agent; missing permission) disable the button and display the reason; runtime refusals such as a caller limit appear in the dialog.
 
-You can also start without opening the agent's detail screen: click **New conversation** at the top of the sidebar, pick an agent (a box to find one by name appears past eight agents), write the **First message**, and press `Enter` to send (`Shift+Enter` breaks the line). When the session is created its screen opens, and the start of the first message becomes the session title. This dialog has no **Who can see it** choice: it uses the remembered choice (**Team** when none is remembered) and leaves the remembered choice as it was. An agent under an emergency stop, or one with no settings in use, cannot be picked, and **New conversation** is disabled without the `sessions:write` permission.
+You can also start without opening the agent's detail screen: click **New conversation** at the top of the sidebar, pick an agent (a box to find one by name appears past eight agents), write the **First message**, and press `Enter` to send (`Shift+Enter` breaks the line). When the session is created its screen opens, and the start of the first message becomes the session title. This dialog has no **Who can see it** choice: it uses the remembered choice (**Responsible team** when none is remembered) and leaves the remembered choice as it was. An agent under an emergency stop, or one with no settings in use, cannot be picked, and **New conversation** is disabled without the `sessions:write` permission.
 
 ## Create via API or SDK
 
@@ -250,7 +250,7 @@ Any signed-in person who can view a session can read its share scope ([`getSessi
 
 | `scope` value | Who can view |
 | --- | --- |
-| `workspace` | Workspace members (default `revision: 0`; `audience_limited: true` when scoped to managing team) |
+| `workspace` | The default (`revision: 0`). For a session started on the web or through the API, the agent's responsible team and admins (`audience_limited: true`); for one started in a public Slack channel, whoever can use the agent. `audience` in the response says who that is |
 | `private` | Session creator only |
 | `people` | Creator and users listed in `user_ids` |
 | `team` | Creator and current members of teams in `team_ids` |
@@ -262,10 +262,10 @@ A session that is `private` now cannot be widened. Any other scope fails with `4
 
 In the web console, only the creator of a session a person started sees a button next to **Visibility** in the session screen's **Details** tab.
 
-- A session the team sees: **Change** offers **Team**, **Chosen teams** (picked from your own teams; teams you are not in are kept as they are), and **Only me**. A session shown to named people also has a choice that keeps those people as they are. Choosing **Only me** says it cannot be widened again.
-- A session only you see: **Continue in a team session** opens the new-session dialog for the same agent with **Team** chosen. The conversation so far does not carry over, so put what is needed in the first message. The original session stays only yours.
+- A session the team sees: **Change** offers **Responsible team** (**Follows the channel** for a session started in a public Slack channel), **Chosen teams** (picked from your own teams; teams you are not in are kept as they are), and **Only me**. A session shown to named people also has a choice that keeps those people as they are. Choosing **Only me** says it cannot be widened again.
+- A session only you see: **Continue in a team session** opens the new-session dialog for the same agent with **Responsible team** chosen. The conversation so far does not carry over, so put what is needed in the first message. The original session stays only yours.
 
-Changing a session started in a Slack channel's thread to **Chosen teams**, named people or **Only me** disconnects it from that thread, and it goes on only on the web. Answers, progress lines, approval and question cards, and notices are no longer posted in the thread; answer approvals and questions on the web. The thread is told once that the conversation ended there, and mentioning the agent there again opens a new session without the earlier one's conversation. Changing it back to **Team** later does not reconnect the thread. Messages already posted stay in the channel.
+Changing a session started in a Slack channel's thread to **Chosen teams**, named people or **Only me** disconnects it from that thread, and it goes on only on the web. Answers, progress lines, approval and question cards, and notices are no longer posted in the thread; answer approvals and questions on the web. The thread is told once that the conversation ended there, and mentioning the agent there again opens a new session without the earlier one's conversation. Changing who can see it back later does not reconnect the thread. Messages already posted stay in the channel.
 
 Sessions started in a private Slack channel use `private_channel` (even if narrowed to `private`, channel membership is checked first). Leaving the channel removes access for both the creator and workspace admins (the primary owner can still read it through [Audit view](/run-server/self-hosting/users-and-keys#audit-view), which records a reason). Personal and agent API keys receive `404` on the list and all routes under `/v1/sessions/{id}`, and calling `POST /v1/sessions/{id}/share` fails with `409 REVISION_CONFLICT` (`reason_code: private_channel_session`).
 

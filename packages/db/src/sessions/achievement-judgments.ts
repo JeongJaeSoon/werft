@@ -997,6 +997,8 @@ export function createPostgresAchievementJudgments(
             routineId: null,
           },
           session,
+          // An admin of the agent is inside it.
+          false,
         );
         if (reach !== "ok") return { outcome: "not_found" as const };
         const [found] = await tx
