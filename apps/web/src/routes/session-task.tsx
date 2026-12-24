@@ -62,13 +62,66 @@ const closedShort = (session: SessionDetail, task: SessionTask) =>
  * What a person has to know above a task's chat: that it closed as failed,
  * the date a recovery decision is due by, or that within a day its workspace
  * is set aside. The rest is in the details tab (`SessionTaskRules`) and under
- * the chat's last line (`SessionTaskClosed`). For any session, also when the
- * cleanup of unused ones deletes its conversation.
+ * the chat's last line (`SessionTaskClosed`). For any session, a closed one
+ * too, when the cleanup of unused ones deletes its conversation, which goes
+ * before the workspace's line: that one is put off the same way.
  */
 export function SessionTaskNotice({
   session,
 }: {
   readonly session: SessionDetail;
+}) {
+  // The cleanup leaves a session that waits on a recovery decision.
+  const deletion =
+    session.deleted_after && session.admission_state !== "recovery_required" ? (
+      <DeletionNotice session={session} after={session.deleted_after} />
+    ) : null;
+  return (
+    <>
+      <TaskNotice session={session} deleted={deletion !== null} />
+      {deletion}
+    </>
+  );
+}
+
+/** When an unused session is deleted, and what keeps it: any use of it does. */
+function DeletionNotice({
+  session,
+  after,
+}: {
+  readonly session: SessionDetail;
+  readonly after: string;
+}) {
+  const { t, locale } = useI18n();
+  const keep =
+    session.admission_state !== "closed"
+      ? "session.task.soon.keep.message"
+      : session.channel === "slack"
+        ? "session.task.soon.keep.thread"
+        : "session.task.soon.keep.none";
+  return (
+    <Alert asChild icon={<CalendarClock strokeWidth={1.5} />}>
+      <section aria-label={t("session.task.soon")}>
+        <Text as="p" className="m-0 text-foreground">
+          {t("session.task.soon.deleted", {
+            at: formatTableDateTime(after, locale),
+          })}
+        </Text>
+        <Text as="p" className="m-0 text-foreground">
+          {t(keep)}
+        </Text>
+      </section>
+    </Alert>
+  );
+}
+
+function TaskNotice({
+  session,
+  deleted,
+}: {
+  readonly session: SessionDetail;
+  /** Its deletion is told, so its workspace is not. */
+  readonly deleted: boolean;
 }) {
   const { t, locale } = useI18n();
   const now = useMinute(true);
@@ -105,31 +158,15 @@ export function SessionTaskNotice({
     );
   }
   const setAside = task?.estimated_close_at;
-  const lines = [
-    ...(setAside && Date.parse(setAside) - now < DAY_MS
-      ? [
-          t("session.task.soon.workspace", {
-            at: formatTableDateTime(setAside, locale),
-          }),
-        ]
-      : []),
-    ...(session.deleted_after
-      ? [
-          t("session.task.soon.deleted", {
-            at: formatTableDateTime(session.deleted_after, locale),
-          }),
-        ]
-      : []),
-  ];
-  if (lines.length === 0) return null;
+  if (deleted || !setAside || Date.parse(setAside) - now >= DAY_MS) return null;
   return (
     <Alert asChild icon={<CalendarClock strokeWidth={1.5} />}>
       <section aria-label={t("session.task.soon")}>
-        {lines.map((line) => (
-          <Text key={line} as="p" className="m-0 text-foreground">
-            {line}
-          </Text>
-        ))}
+        <Text as="p" className="m-0 text-foreground">
+          {t("session.task.soon.workspace", {
+            at: formatTableDateTime(setAside, locale),
+          })}
+        </Text>
       </section>
     </Alert>
   );

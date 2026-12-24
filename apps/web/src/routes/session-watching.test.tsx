@@ -173,6 +173,41 @@ describe("what a session watches", () => {
     expect(within(box).queryByRole("button", { name: /끄기/ })).toBeNull();
   });
 
+  test("a follow-up that woke is a reminder in the chat, by when it did; one turned off is not", async () => {
+    // The server keeps no note of one that ended.
+    const ended = (over: Parameters<typeof followUp>[0]) =>
+      followUp({ note: null, ...over }, SESSION.id);
+    renderAt(
+      PATH,
+      routes(
+        watchServer(
+          [],
+          [
+            ended({
+              state: "woken",
+              ended_at: "2026-12-15T01:30:00.000Z",
+              woken_turn_id: crypto.randomUUID(),
+            }),
+            ended({
+              state: "cancelled",
+              end_reason: "cancelled_by_person",
+              ended_at: "2026-12-16T00:00:00.000Z",
+            }),
+          ],
+        ),
+      ),
+    );
+    const reminded = await waitFor(() => {
+      const lines = [
+        ...document.querySelectorAll("[data-slot=session-reminded]"),
+      ].map((line) => line.textContent);
+      expect(lines).toHaveLength(1);
+      return lines[0];
+    });
+    expect(reminded).toContain("12월 15일 10:30");
+    expect(reminded).toEndWith("리마인드스레드를 다시 보기");
+  });
+
   test("the log says of each line its state, when it was set, when and why it ended, and its own asker", async () => {
     renderAt(
       `${PATH}?tab=activity`,

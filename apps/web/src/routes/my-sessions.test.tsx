@@ -6,6 +6,7 @@ import {
   followUp,
   SET_AT,
   wait,
+  waitEvent,
   watchServer,
 } from "../test-support/fake-watches.ts";
 import { workSession } from "../test-support/fake-work.ts";
@@ -214,6 +215,46 @@ describe("my sessions (/my-sessions)", () => {
     expect(section.getByText("아직 들어온 것이 없습니다.")).toBeTruthy();
     await user.click(section.getByRole("button", { name: /끝난 것\s*1/ }));
     expect(await section.findByText(/12월 14일 · 기한이 지남/)).toBeTruthy();
+  });
+
+  test("a wait of a newer server, on no pull request and in no session, lists as unknown and links nowhere", async () => {
+    const newer = wait({
+      state: "held",
+      held_reason: "newer_reason" as never,
+      session_id: null as never,
+      target: {
+        kind: "newer_kind" as never,
+        repository: null as never,
+        pull_request_number: null,
+        branch: null,
+        url: null,
+      },
+      events: [waitEvent({ state: "delivered" })],
+    });
+    renderAt(
+      "/my-sessions?tab=watching",
+      {
+        ...server(five()).routes,
+        "GET /v1/watches": watchServer([newer]),
+      },
+      "ko",
+      "warn",
+    );
+    const section = within(
+      await screen.findByRole("region", { name: "지켜보는 일" }),
+    );
+    await (await setupUser()).click(
+      await section.findByRole("button", { name: "자세히: 알 수 없음" }),
+    );
+    const item = section.getAllByRole("listitem")[0] as HTMLElement;
+    expect(item.textContent).toContain("멈춤");
+    expect(item.textContent).not.toMatch(/PR|null/);
+    expect(
+      within(item)
+        .queryAllByRole("link")
+        .map((link) => link.getAttribute("href"))
+        .filter((href) => href?.startsWith("/sessions/")),
+    ).toEqual([]);
   });
 
   test("turning one off asks first", async () => {

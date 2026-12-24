@@ -135,11 +135,17 @@ export function dayOf(value: string, locale: Locale): string {
   }).format(new Date(value));
 }
 
+/** A later server's wait may be for something else than a pull request. */
+export const onPullRequest = ({ target }: Wait): boolean =>
+  labelOf(TARGET_LABEL, target.kind) !== null;
+
 /** "PR #491 · CI가 끝나면", or "PR을 여는 중 · CI가 끝나면" while it has no number. */
-export function waitTitle(t: Translate, { state, target }: Wait): string {
+export function waitTitle(t: Translate, wait: Wait): string {
+  const { state, target } = wait;
   const what = t(labelOf(TARGET_LABEL, target.kind) ?? "waits.unknown");
   const number = target.pull_request_number;
   if (number !== null) return t("waits.title", { number, what });
+  if (!onPullRequest(wait)) return what;
   return t(
     state === "waiting" ? "waits.title.opening" : "waits.title.notOpened",
     { what },
@@ -310,9 +316,10 @@ function resultOf(t: Translate, wait: Wait, event: WaitEvent): string {
   return why ? `${result} · ${t(why)}` : result;
 }
 
-function expiredKey(target: Wait["target"]): MessageKey {
-  if (target.pull_request_number === null) return "waits.next.notOpened";
-  return target.kind === "pr_review"
+function expiredKey(wait: Wait): MessageKey {
+  if (wait.target.pull_request_number === null && onPullRequest(wait))
+    return "waits.next.notOpened";
+  return wait.target.kind === "pr_review"
     ? "waits.next.expiredReview"
     : "waits.next.expired";
 }
@@ -326,7 +333,7 @@ function nextOf(t: Translate, locale: Locale, wait: Wait): string | null {
   const key = wait.connection_refused
     ? "waits.next.connection"
     : at === "expired"
-      ? expiredKey(wait.target)
+      ? expiredKey(wait)
       : at && labelOf(NEXT_LABEL, at);
   return key && t(key, { date: dayOf(wait.expires_at, locale) });
 }
@@ -364,20 +371,24 @@ export function WaitDetails({
           variant="grid"
           className={DETAIL_COLUMNS}
           items={[
-            {
-              label: t("waits.detail.pullRequest"),
-              value: target.url ? (
-                <Link href={target.url} target="_blank" rel="noreferrer">
-                  {name}
-                  <ExternalLink
-                    aria-hidden="true"
-                    className="ms-1 inline size-3"
-                  />
-                </Link>
-              ) : (
-                name
-              ),
-            },
+            ...(onPullRequest(wait)
+              ? [
+                  {
+                    label: t("waits.detail.pullRequest"),
+                    value: target.url ? (
+                      <Link href={target.url} target="_blank" rel="noreferrer">
+                        {name}
+                        <ExternalLink
+                          aria-hidden="true"
+                          className="ms-1 inline size-3"
+                        />
+                      </Link>
+                    ) : (
+                      name
+                    ),
+                  },
+                ]
+              : []),
             // The note goes when the wait ends.
             ...(wait.note === null
               ? []
@@ -442,7 +453,7 @@ export function WaitDetails({
                   <EventWhat event={event} />
                 </span>
                 <span>{resultOf(t, wait, event)}</span>
-                {event.state === "delivered" ? (
+                {event.state === "delivered" && wait.session_id ? (
                   <Link asChild className="justify-self-end">
                     <RouterLink
                       to="/sessions/$id"

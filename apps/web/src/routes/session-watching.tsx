@@ -10,6 +10,7 @@ import { useHasPermission } from "../auth/guard.tsx";
 import { useAgentAdmin } from "../components/agent-access.tsx";
 import {
   dayOf,
+  onPullRequest,
   type Watch,
   waitWhen,
   wentOnFrom,
@@ -118,7 +119,7 @@ export function useSessionWatching(id: string): SessionWatching {
       ),
       continued: new Map(
         all.flatMap((watch) =>
-          watch.type === "wait"
+          watch.type === "wait" && onPullRequest(watch.wait)
             ? watch.wait.events.flatMap((event) =>
                 event.turn_id === null
                   ? []

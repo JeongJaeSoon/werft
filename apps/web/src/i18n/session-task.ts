@@ -6,7 +6,13 @@ export const sessionTaskKo = {
   "session.task.soon.workspace":
     "{at}쯤 작업 공간을 내려 둡니다. 다음 입력 때 되살립니다.",
   "session.task.soon.deleted":
-    "{at}이 지나면 이 세션과 대화 기록이 지워집니다. 그 전에 쓰면 남습니다.",
+    "이 세션을 오래 쓰지 않아, {at}이 지나면 세션과 대화 기록이 지워집니다.",
+  "session.task.soon.keep.message":
+    "그 전에 이 세션에 메시지를 보내면 지워지지 않고, 쓰지 않은 기간을 처음부터 다시 셉니다.",
+  "session.task.soon.keep.thread":
+    "그 전에 이 세션의 Slack 스레드에 글을 쓰면 지워지지 않고, 쓰지 않은 기간을 처음부터 다시 셉니다.",
+  "session.task.soon.keep.none":
+    "닫힌 세션에는 메시지를 보낼 수 없으니, 필요한 내용은 그 전에 따로 남겨 두세요.",
   "session.task.estimate":
     "마지막 활동 기준으로 {at}쯤 작업 공간을 내려 둡니다.",
   "session.task.rule.idle":
@@ -40,7 +46,13 @@ export const sessionTaskJa: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.soon.workspace":
     "{at} 頃に作業スペースを寝かせておきます。次の入力のときに戻します。",
   "session.task.soon.deleted":
-    "{at} を過ぎると、このセッションと会話の記録が削除されます。それまでに使えば残ります。",
+    "このセッションは長く使われていないため、{at} を過ぎるとセッションと会話の記録が削除されます。",
+  "session.task.soon.keep.message":
+    "それまでにこのセッションにメッセージを送ると削除されず、使われていない期間を最初から数え直します。",
+  "session.task.soon.keep.thread":
+    "それまでにこのセッションの Slack スレッドに書き込むと削除されず、使われていない期間を最初から数え直します。",
+  "session.task.soon.keep.none":
+    "閉じたセッションにはメッセージを送れないため、必要な内容はそれまでに別に残してください。",
   "session.task.estimate":
     "最後の活動から数えて {at} 頃に作業スペースを寝かせておきます。",
   "session.task.rule.idle":
@@ -76,7 +88,13 @@ export const sessionTaskEn: Record<keyof typeof sessionTaskKo, string> = {
   "session.task.soon.workspace":
     "Its workspace is set aside around {at}. Its next input brings it back.",
   "session.task.soon.deleted":
-    "This session and its conversation are deleted after {at}. Use it before then to keep it.",
+    "This session has gone unused for a long time. It and its conversation are deleted after {at}.",
+  "session.task.soon.keep.message":
+    "Send it a message before then to keep it. Its unused time is then counted from the start.",
+  "session.task.soon.keep.thread":
+    "Write in its Slack thread before then to keep it. Its unused time is then counted from the start.",
+  "session.task.soon.keep.none":
+    "A closed session takes no messages, so save what you need from it before then.",
   "session.task.estimate":
     "Its workspace is set aside around {at}, counted from its last activity.",
   "session.task.rule.idle":
