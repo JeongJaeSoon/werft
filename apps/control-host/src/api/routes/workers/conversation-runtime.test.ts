@@ -23,6 +23,7 @@ import {
   type WorkerGateway,
   WorkerGatewayError,
 } from "@werft-ai/platform";
+import { serveThroughCuttingProxy } from "@werft-ai/testkit/fakes/cutting-proxy";
 import { envRuntimeTokenOf } from "../../../testing/runtime-tokens.ts";
 import { createApiApp } from "../../app.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
@@ -998,37 +999,11 @@ describe("the conversation runtime's routes", () => {
     const FIRST = CONVERSATION_TURN_FIRST_BEAT_LEASE_MS;
     const expired = { outcome: "failed", reason: "lease_expired" } as const;
 
-    /** A poll through a proxy that goes once `bytes` of the answer passed it. */
+    /** A poll through a proxy that goes while the answer passes it. */
     async function cutPoll(h: ReturnType<typeof harness>, takes?: string[]) {
-      const api = Bun.serve({ port: 0, fetch: h.app.fetch });
-      const proxy = Bun.listen<{ up?: Bun.Socket }>({
-        hostname: "127.0.0.1",
-        port: 0,
-        socket: {
-          async open(down) {
-            down.data = {};
-            down.pause();
-            down.data.up = await Bun.connect({
-              hostname: "127.0.0.1",
-              port: api.port as number,
-              socket: {
-                data(up, answer) {
-                  down.write(answer.subarray(0, answer.length - 20));
-                  down.flush();
-                  down.terminate();
-                  up.end();
-                },
-              },
-            });
-            down.resume();
-          },
-          data(down, asked) {
-            down.data.up?.write(asked);
-          },
-        },
-      });
+      const proxy = serveThroughCuttingProxy(h.app.fetch);
       try {
-        const url = `http://127.0.0.1:${proxy.port}/internal/conversation-runtime/next-turn`;
+        const url = `${proxy.url}/internal/conversation-runtime/next-turn`;
         const read = await fetch(url, {
           method: "POST",
           headers: {
@@ -1044,8 +1019,7 @@ describe("the conversation runtime's routes", () => {
           .catch(() => "cut");
         expect(read).toBe("cut");
       } finally {
-        proxy.stop(true);
-        await api.stop(true);
+        await proxy.stop();
       }
     }
 
