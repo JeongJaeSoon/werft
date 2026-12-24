@@ -52,18 +52,21 @@ import {
   webInputTurnRefusal,
   webInputTurnRefused,
 } from "@werft-ai/platform";
+import { isWireValue, WIRE_VALUES } from "@werft-ai/system";
 import { kubernetesEnrollmentFromServiceAccount } from "./kubernetes-enrollment.ts";
 
 // A bearer an operator could type from memory is not a lock.
 const MIN_TOKEN_LENGTH = 32;
-// A worker's bearers: its launch nonce and its session credential. The
-// runtime token table is never asked about one, so a worker's calls read
-// nothing more than they did.
-const WORKER_BEARER_PREFIXES = ["wln_", "wsc_"] as const;
-// Prefixes of bearers the server makes. The ingest listener picks its lane by
-// the bearer alone, and a token the server issued is never the API's own, so
-// a runtime bearer put in the API's environment never looks like one.
-const SERVER_MADE_PREFIXES = [...WORKER_BEARER_PREFIXES, "wrt_"] as const;
+// A worker's bearers. The runtime token table is never asked about one, so a
+// worker's calls read nothing more than they did.
+const WORKER_BEARERS = ["launchToken", "runToken"] as const;
+// Bearers the server makes. The ingest listener picks its lane by the bearer
+// alone, and a token the server issued is never the API's own, so a runtime
+// bearer put in the API's environment never looks like one.
+const SERVER_MADE_BEARERS = [
+  ...WORKER_BEARERS,
+  "conversationRuntimeToken",
+] as const;
 
 // What a turn may use at most. The engine's own request (its system prompt,
 // with no tools) is about 16 KiB before the input. What its agent's
@@ -129,10 +132,12 @@ export function conversationRuntimeConfigFromEnv(
         `${name} must be at least ${MIN_TOKEN_LENGTH} characters`,
       );
     }
-    const prefix = SERVER_MADE_PREFIXES.find((made) => value?.startsWith(made));
-    if (prefix !== undefined) {
+    const made = SERVER_MADE_BEARERS.find((bearer) =>
+      isWireValue(bearer, value ?? ""),
+    );
+    if (made !== undefined) {
       throw new Error(
-        `${name} must not start with ${prefix}, the prefix of a bearer the server makes`,
+        `${name} must not start with ${WIRE_VALUES[made].prefix}, the prefix of a bearer the server makes`,
       );
     }
   }
@@ -169,7 +174,7 @@ export function conversationRuntimeTokenOf(
     if (
       token === null ||
       token === "" ||
-      WORKER_BEARER_PREFIXES.some((prefix) => token.startsWith(prefix))
+      WORKER_BEARERS.some((bearer) => isWireValue(bearer, token))
     ) {
       return null;
     }

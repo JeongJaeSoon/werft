@@ -11,17 +11,19 @@ import {
   sessionIdSchema as uuidSchema,
 } from "@werft-ai/contracts";
 import { InvalidCursorError } from "@werft-ai/platform";
+import { WIRE_VALUES } from "@werft-ai/system";
 import { type SQL, sql } from "drizzle-orm";
 import { SEQUENCE_MAX } from "./control-shared.ts";
 
 // The public SSE `id:` and the worker's append cursor are the same value: the
-// events row id in base36 behind an `ev_` prefix. Opaque to clients, but
+// events row id in base36 behind a prefix. Opaque to clients, but
 // stable across the worker protocol and the public stream so a client that
 // saw the gateway's cursor can resume the stream from it.
-const EVENT_CURSOR = /^ev_[0-9a-z]{1,11}$/;
+const EVENT_CURSOR_PREFIX = WIRE_VALUES.eventCursor.prefix;
+const EVENT_CURSOR = new RegExp(`^${EVENT_CURSOR_PREFIX}[0-9a-z]{1,11}$`);
 
 export function encodeEventCursor(id: number): string {
-  return `ev_${id.toString(36)}`;
+  return `${EVENT_CURSOR_PREFIX}${id.toString(36)}`;
 }
 
 // 0 means "from the beginning"; there is no row 0, so `> 0` reads everything.
