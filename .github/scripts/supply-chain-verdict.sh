@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # The release policy over the scans' result files
-# `supply-chain-verdict.sh <result dir> <warn|fail> [all|amd64|dependencies]`.
+# `supply-chain-verdict.sh <result dir> <warn|fail>
+#   [all|amd64|dependencies|docker-slot-<arch>]`.
 #
 # Reads each app on each arch, <app>-<arch> (image-scan.sh), and npm
-# (npm-audit.ts) from <result dir>/<name>.txt. `found <n>`, a high or
+# (npm-audit.ts) from <result dir>/<name>.txt; `docker-slot-<arch>` reads that
+# one scan alone, of the dind image the chart pins (images.yml
+# docker-slot-scan): not an image Werft releases, so no other scope judges it
+# and no release waits on it. `found <n>`, a high or
 # critical finding with a fix available, always fails, and so does a missing
 # file: the image was never built or never reached its scan. `error` means
 # the scan ran and got no answer (release download, advisory database or
@@ -44,6 +48,7 @@ case "$scope" in
   all) scans=({control-host,worker,egress-proxy}-{amd64,arm64} npm) ;;
   amd64) scans=({control-host,worker,egress-proxy}-amd64 npm) ;;
   dependencies) scans=(npm) ;;
+  docker-slot-amd64 | docker-slot-arm64) scans=("$scope") ;;
   *) echo "::error::unknown scan scope"; exit 2 ;;
 esac
 if [ -n "${IMAGES_PLAN+x}" ]; then
@@ -86,13 +91,6 @@ if [ -n "${IMAGES_PLAN+x}" ]; then
       ;;
   esac
 fi
-
-# The dind image the chart pins for the docker slot (images.yml
-# docker-slot-scan): not an image Werft releases, so only the daily and manual
-# runs judge it, where a finding opens the daily issue; no release waits on it.
-case "${scope}:${GITHUB_EVENT_NAME:-}" in
-  all:schedule | all:workflow_dispatch) scans+=(docker-slot-amd64 docker-slot-arm64) ;;
-esac
 
 found=0
 missing=0
