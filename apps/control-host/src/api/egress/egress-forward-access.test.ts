@@ -376,7 +376,9 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       .from(egressDenials)
       .where(eq(egressDenials.sessionId, sessionId));
     // Beside the forward route's own refusal, above.
-    expect(refused.filter((row) => row.connectionReason !== null)).toMatchObject([
+    expect(
+      refused.filter((row) => row.connectionReason !== null),
+    ).toMatchObject([
       {
         host: "keys.example.com",
         port: 443,
