@@ -53,3 +53,8 @@ export {
   SLACK_DM_OPEN_SCOPE,
   slackDmTurnedOff,
 } from "./slack-input-mirrors.ts";
+export {
+  dropSlackPostAuthors,
+  recordSlackPostAuthors,
+  touchSlackPostAuthors,
+} from "./slack-post-authors.ts";

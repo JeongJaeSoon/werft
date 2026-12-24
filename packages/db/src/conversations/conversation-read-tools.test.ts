@@ -29,7 +29,7 @@ import {
   storedSourceSet,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentStore } from "../agents/agents.ts";
 import type { Database } from "../queries.ts";
@@ -45,6 +45,7 @@ import {
   sessionShares,
   sessions,
   slackInstallations,
+  slackPostAuthors,
   surfaceBindings,
   users,
   workspaces,
@@ -556,7 +557,9 @@ describe("the read tools' store on PostgreSQL", () => {
       // No read or decision tool call after the turn's decision, nor the
       // sources of a read admitted before it.
       expect(await admit(turn)).toEqual({ outcome: "not_holder" });
-      expect(await store().addDirectSources(turn.turnId, [read])).toBe(false);
+      expect(await store().addDirectSources(turn.turnId, [read], [])).toBe(
+        false,
+      );
       expect(await store().markInternalRead(turn.turnId)).toBe(false);
       expect((await permitOf(turn.turnId))?.readInternal).toBe(false);
       const live = (await permitOf(turn.turnId))?.expiresAt.getTime() ?? 0;
@@ -1399,11 +1402,38 @@ describe("the read tools' store on PostgreSQL", () => {
     expect(row).toEqual({ limitReached: "tool_call_limit", by: "server" });
   });
 
-  test("what a tool read joins the running turn's direct sources; an ended turn's stay as they ended", async () => {
-    const own = placeSource({ teamId: TEAM, channelId: "C0OPEN", ts: "1.0" });
-    const read = placeSource({ teamId: TEAM, channelId: "C0OPEN", ts: "2.0" });
+  test("what a tool read joins the running turn's direct sources, its writer kept; an ended turn's stay as they ended", async () => {
+    const own = placeSource(at("1.0"));
+    const read = placeSource(at("2.0"));
     const turn = await leased(open, { sources: [own] });
-    await store().addDirectSources(turn.turnId, [read, own]);
+    await store().addDirectSources(
+      turn.turnId,
+      [read, own],
+      [
+        { place: at("2.0"), writer: { kind: "slack_user", id: "U0READ" } },
+        { place: at("1.0"), writer: { kind: "unknown" } },
+      ],
+    );
+    const writers = () =>
+      db
+        .select({
+          ts: slackPostAuthors.ts,
+          kind: slackPostAuthors.authorKind,
+          id: slackPostAuthors.authorId,
+        })
+        .from(slackPostAuthors)
+        .where(
+          and(
+            eq(slackPostAuthors.workspaceId, ws),
+            inArray(slackPostAuthors.ts, ["1.0", "2.0", "3.0"]),
+          ),
+        )
+        .orderBy(slackPostAuthors.ts);
+    const kept = [
+      { ts: "1.0", kind: "unknown" as const, id: null },
+      { ts: "2.0", kind: "slack_user" as const, id: "U0READ" },
+    ];
+    expect(await writers()).toEqual(kept);
     const sourcesOf = async (id: ConversationTurnId) =>
       sourceSetOf(
         (
@@ -1418,10 +1448,56 @@ describe("the read tools' store on PostgreSQL", () => {
       .update(conversationTurns)
       .set({ state: "no_decision", endedAt: new Date() })
       .where(eq(conversationTurns.id, turn.turnId));
-    await store().addDirectSources(turn.turnId, [
-      placeSource({ teamId: TEAM, channelId: "C0OPEN", ts: "3.0" }),
-    ]);
+    await store().addDirectSources(
+      turn.turnId,
+      [placeSource(at("3.0"))],
+      [{ place: at("3.0"), writer: { kind: "slack_user", id: "U0READ" } }],
+    );
     expect((await sourcesOf(turn.turnId)).direct).toEqual([own, read]);
+    expect(await writers()).toEqual(kept);
+  });
+
+  test("the writers of a thread read_thread shows are kept with its posts", async () => {
+    const turn = await leased();
+    const read = await createConversationReadTools({
+      store: store(),
+      threads: {
+        read: async () => ({
+          outcome: "read",
+          messages: [
+            {
+              ts: "71.0",
+              author: { kind: "person", slackUserId: "U0SHOWN" },
+              text: "a person's",
+            },
+            {
+              ts: "72.0",
+              author: { kind: "bot", botId: "B0SHOWN", slackUserId: "U0BOT" },
+              text: "a bot's",
+            },
+          ],
+          withheld: 0,
+        }),
+      },
+      door: {} as never,
+      contexts: { sharing: async () => "internal" } as never,
+      events: {} as never,
+      sharingOf: {} as never,
+    }).call({ ...turn, tool: "read_thread" });
+    expect(read.outcome).toBe("read");
+    expect(
+      await db
+        .select({
+          kind: slackPostAuthors.authorKind,
+          id: slackPostAuthors.authorId,
+        })
+        .from(slackPostAuthors)
+        .where(inArray(slackPostAuthors.ts, ["71.0", "72.0"]))
+        .orderBy(slackPostAuthors.ts),
+    ).toEqual([
+      { kind: "slack_user", id: "U0SHOWN" },
+      { kind: "bot", id: "B0SHOWN" },
+    ]);
   });
 
   test("lists the conversation's ended turns, newest first, leaving out one a deleted message went into", async () => {
@@ -1656,7 +1732,7 @@ describe("the read tools' store on PostgreSQL", () => {
       null,
     );
     const read = placeSource(at("702.000001"));
-    await store_.addDirectSources(first.turnId, [read]);
+    await store_.addDirectSources(first.turnId, [read], []);
     const second = conversationTurnIdSchema.parse(randomUUID());
     await db.insert(conversationTurns).values({
       id: second,

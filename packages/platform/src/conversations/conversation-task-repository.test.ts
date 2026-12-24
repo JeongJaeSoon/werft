@@ -10,12 +10,23 @@ import {
   type PendingConversationTask,
   spawnConversationTask,
 } from "./conversation-tasks.ts";
+import { readMessageOrigin } from "./message-origin.ts";
+import type { StoredSourceSet } from "./source-sets.ts";
+import type { AuthorStanding } from "./text-authors.ts";
 import type { ThreadOpening } from "./thread-sessions.ts";
 
 const sandbox = {
   id: "sandbox",
   repo: { owner: "acme", name: "werft-sandbox" },
 };
+
+const SOURCES: StoredSourceSet = {
+  direct: [{ team_id: "T0OPS", channel_id: "C0OPS", ts: "1761300000.000200" }],
+  inherited: [],
+};
+const STANDINGS: AuthorStanding[] = [
+  { kind: "slack_user", teamId: "T0OPS", id: "U2", standing: "guest" },
+];
 
 describe("a spawn_task's task", () => {
   async function openingOf(
@@ -52,7 +63,7 @@ describe("a spawn_task's task", () => {
         repository: "werft-sandbox",
       },
       subject: { subject: { surface: {} }, slackUserId: "U1" },
-      sources: null,
+      sources: SOURCES,
       traceContext: null,
     } as unknown as PendingConversationTask;
     const deps = {
@@ -82,6 +93,8 @@ describe("a spawn_task's task", () => {
       authorization: { authorize: async () => ({ outcome: "allow" }) },
       repositoriesOf: async () => [sandbox],
       channelReads: { standing: async () => reads },
+      carriedAuthors: async (_agent: unknown, sources: unknown) =>
+        sources === SOURCES ? STANDINGS : [],
       logger: { info: (message: string) => logged.push(message), warn() {} },
     } as unknown as Parameters<typeof spawnConversationTask>[0];
 
@@ -107,6 +120,14 @@ describe("a spawn_task's task", () => {
     await expect(
       spawnConversationTask(deps, crypto.randomUUID() as ConversationTurnId),
     ).rejects.toThrow("not recorded");
+  });
+
+  test("carries what its conversation read and what the authors of that are now", async () => {
+    const origin = (await openingOf("the build is red"))?.origin;
+    expect(origin && readMessageOrigin(origin)?.intake).toMatchObject({
+      sources: SOURCES,
+      standings: STANDINGS,
+    });
   });
 
   test("opens on the id of the repository its draft names", async () => {

@@ -51,7 +51,11 @@ describe("reading a channel for its introduction", () => {
         asked.push(["history", input]);
         // Slack answers newest first.
         const messages = [
-          person({ ts: "1765000300.000300", text: "who owns the retry job?" }),
+          person({
+            ts: "1765000300.000300",
+            user: "U0OTHER",
+            text: "who owns the retry job?",
+          }),
           person({ ts: "1765000200.000200", botId: "B0BOT" }),
           person({ ts: "1765000100.000100", text: "the deploy failed again" }),
         ];
@@ -77,8 +81,16 @@ describe("reading a channel for its introduction", () => {
     expect(read).toEqual({
       about: { name: "payments", topic: "Card payments", purpose: "" },
       messages: [
-        { ts: "1765000100.000100", text: "the deploy failed again" },
-        { ts: "1765000300.000300", text: "who owns the retry job?" },
+        {
+          ts: "1765000100.000100",
+          slackUserId: "U0PERSON",
+          text: "the deploy failed again",
+        },
+        {
+          ts: "1765000300.000300",
+          slackUserId: "U0OTHER",
+          text: "who owns the retry job?",
+        },
       ],
     });
   });

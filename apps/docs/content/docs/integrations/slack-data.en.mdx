@@ -35,9 +35,10 @@ Werft does not train any AI model on messages it reads in Slack. Agents call mod
 | Unanswered input copy | Encrypted input of a mention, DM, or [web one-to-one](/agents/dm) message abandoned after retries (no UI or API view) | Kept for 7 days after abandonment, then deleted; deleted immediately if removed in Slack |
 | Work requests and session records | Request text, agent replies, session events | When **Unused session cleanup** (off by default) is enabled, inactive sessions (30–3650 days) get a 7-day notice, are soft-deleted, and purged with workspace files 7 days later. Active or awaiting-input sessions are skipped |
 | Messages sent to Slack | Text to post and its location (channel, ts) | When the app is removed, the text of every message sent through that install, or meant to be, is deleted whatever its state, and the location stays. The text of an install whose app was not removed is kept as it is |
+| Writer records | Location of a message the agent read and its writer's Slack ID (no name or text) | Deleted after a day once no record uses the message as a source; deleted immediately if the message is deleted in Slack. The writer IDs of messages work was given are deleted with the session records |
 | Session metadata | Session ID, timestamps, cost ledger, audit receipts, pull request list | Retained even after a session is purged |
 
-At an organization admin's request, an operator can delete the engagement records, channel summary, and judgment buffer of a channel conversation ([Admin delete of conversation records](/run-server/self-hosting/reference/storage#admin-delete-of-conversation-records)).
+At an organization admin's request, an operator can delete the engagement records, channel summary, writer records, and judgment buffer of a channel conversation ([Admin delete of conversation records](/run-server/self-hosting/reference/storage#admin-delete-of-conversation-records)).
 
 If an operator restores the server from an older backup, messages deleted in Slack and content purged as described above since that backup are deleted again, and an app removed since then is disconnected again ([Content deleted since the backup](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)).
 
@@ -54,7 +55,7 @@ If it is not finished after 14 business days, workspace admins see one line per 
 Deleted:
 
 - The judgment buffer, judgment records, engagement records, unanswered input copies, and the text of messages waiting to be posted
-- Channel summaries, unless another agent installed in the same channel still uses them
+- Channel summaries and writer records, unless another agent installed in the same channel still uses them
 - Records of sessions that a mention or DM through that install started. The session closes right away, and the next [session purge](/run-server/self-hosting/reference/storage) run removes it, including its workspace and stored files
 - Text of messages from that Slack workspace in sessions that were started on the web
 

@@ -114,6 +114,7 @@ test("a mention's next try is read with its turn's install, its message, its req
     surfaceSubject: null,
     inputId: "00000000-0000-4000-8000-0000000008a7",
     attempt: 2,
+    written: [],
   });
 
   // A guest's is not tried again, unless guest use is open.

@@ -7,11 +7,12 @@ import {
 import {
   SlackApiError,
   type SlackBotApi,
+  type SlackBotUserApi,
   type SlackChannelHistoryApi,
   type SlackSearchApi,
 } from "./slack-config-api.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
-import { heardPosts } from "./slack-thread-reader.ts";
+import { botUsersOnce, heardPosts } from "./slack-thread-reader.ts";
 
 /** What a turn is told of a search Slack refused; any other is `unavailable`. */
 const SEARCH_REFUSED: Partial<
@@ -32,6 +33,7 @@ const SEARCH_REFUSED: Partial<
 export function createSlackChannelPosts(deps: {
   slack: SlackChannelHistoryApi &
     SlackSearchApi &
+    SlackBotUserApi &
     Pick<SlackBotApi, "listChannels">;
   audience: Pick<SlackAudience, "authorUnheardReason">;
   botToken(workspaceId: string, agentId: string): Promise<string | null>;
@@ -103,16 +105,18 @@ export function createSlackChannelPosts(deps: {
         const posts = [...page.messages].sort(
           (a, b) => Number(a.ts) - Number(b.ts),
         );
-        const heard = await heardPosts(posts, (slackUserId) =>
-          deps.audience.authorUnheardReason({
-            agentId,
-            channelId,
-            botToken,
-            rateLimitThrows: true,
-            teamId,
-            slackUserId,
-          }),
-        );
+        const heard = await heardPosts(posts, {
+          unheard: (slackUserId) =>
+            deps.audience.authorUnheardReason({
+              agentId,
+              channelId,
+              botToken,
+              rateLimitThrows: true,
+              teamId,
+              slackUserId,
+            }),
+          botUserOf: botUsersOnce(deps, { agentId, botToken }),
+        });
         return {
           name: about.name,
           posts: heard.messages,
@@ -133,21 +137,24 @@ export function createSlackChannelPosts(deps: {
           query: channelId === null ? query : `${query} in:<#${channelId}>`,
           pass,
         });
+        const botUserOf = botUsersOnce(deps, { agentId, botToken });
         // One of another team's is of a channel that team shares.
         const heard = await Promise.all(
           found
             .filter((post) => post.teamId === teamId)
             .map(async (post) => {
-              const { messages } = await heardPosts([post], (slackUserId) =>
-                deps.audience.authorUnheardReason({
-                  agentId,
-                  channelId: post.channelId,
-                  botToken,
-                  rateLimitThrows: true,
-                  teamId,
-                  slackUserId,
-                }),
-              );
+              const { messages } = await heardPosts([post], {
+                unheard: (slackUserId) =>
+                  deps.audience.authorUnheardReason({
+                    agentId,
+                    channelId: post.channelId,
+                    botToken,
+                    rateLimitThrows: true,
+                    teamId,
+                    slackUserId,
+                  }),
+                botUserOf,
+              });
               return messages.map((message) => ({
                 ...message,
                 channel: { id: post.channelId, name: post.channelName ?? null },

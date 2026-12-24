@@ -30,6 +30,7 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
+import type { TextAuthor } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -613,6 +614,10 @@ export const turns = pgTable(
     // What the turn came from (`StoredSourceSet`): Slack places and input
     // ids, never text. Null for none and before 0324.
     sources: jsonb().$type<TurnSourceSet>(),
+    // Who wrote what the turn was given beside its requester's own input
+    // (`TextAuthor`), and what each was then; [] for nobody else. Null on
+    // turns from before the column (post-authors-since.ts).
+    textAuthors: jsonb("text_authors").$type<TextAuthor[]>(),
     // How the agent's memory folder reaches this turn (`MEMORY_ACCESS_VALUES`),
     // judged once when the turn is handed out; harvesting reads this, never
     // the worker's word. Null when nothing judged it.

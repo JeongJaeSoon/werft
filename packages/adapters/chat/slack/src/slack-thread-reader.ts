@@ -7,6 +7,7 @@ import type {
 import type { SlackAudience } from "./slack-audience.ts";
 import {
   SlackApiError,
+  type SlackBotUserApi,
   type SlackChannelMessage,
   SlackRateLimitedError,
   type SlackThreadApi,
@@ -115,9 +116,11 @@ export function createSlackRoutineThreadFinder(deps: {
  * not tell, unless Werft's rows hold it to be a one-to-one DM; then the
  * thread's posts by a guest or a stranger, or by someone the
  * audience could not judge, are left out before anything goes to the model.
+ * A post through an app is the app's bot's when its user is that bot's own or
+ * it names none; any other is its user's, judged as a person's is.
  */
 export function createSlackThreadReader(deps: {
-  slack: SlackThreadApi;
+  slack: SlackThreadApi & SlackBotUserApi;
   audience: Pick<SlackAudience, "channelSharing" | "authorUnheardReason">;
   botToken(workspaceId: string, agentId: string): Promise<string | null>;
   logger: Pick<SlackInboxLogger, "warn">;
@@ -201,16 +204,46 @@ export function createSlackThreadReader(deps: {
     }
     return {
       outcome: "read",
-      ...(await heardPosts(page.messages, (slackUserId) =>
-        deps.audience.authorUnheardReason({
-          ...asked,
-          teamId: thread.teamId,
-          slackUserId,
-        }),
-      )),
+      ...(await heardPosts(page.messages, {
+        unheard: (slackUserId) =>
+          deps.audience.authorUnheardReason({
+            ...asked,
+            teamId: thread.teamId,
+            slackUserId,
+          }),
+        botUserOf: botUsersOnce(deps, asked),
+      })),
       ...(page.nextCursor === null ? {} : { next: page.nextCursor }),
     };
   }
+}
+
+/**
+ * A bot's own user, asked once a bot for as long as the answer is used;
+ * undefined when Slack did not say. Its 429 is thrown.
+ */
+export function botUsersOnce(
+  deps: { slack: SlackBotUserApi; logger: Pick<SlackInboxLogger, "warn"> },
+  { agentId, botToken }: { agentId: string; botToken: string },
+): (botId: string) => Promise<string | null | undefined> {
+  const asked = new Map<string, Promise<string | null | undefined>>();
+  return (botId) => {
+    const answer =
+      asked.get(botId) ??
+      deps.slack.botUserOf(botToken, botId).catch((error) => {
+        if (error instanceof SlackRateLimitedError) throw error;
+        deps.logger.warn("Slack bot unconfirmed", {
+          event: "slack.author.unconfirmed",
+          agent_id: agentId,
+          ...(error instanceof SlackApiError
+            ? { slack_error: error.code }
+            : {}),
+        });
+        return undefined;
+      });
+    asked.set(botId, answer);
+    return answer;
+  };
 }
 
 /**
@@ -220,27 +253,46 @@ export function createSlackThreadReader(deps: {
  */
 export async function heardPosts(
   posts: readonly SlackChannelMessage[],
-  unheard: (slackUserId: string) => Promise<unknown>,
+  ask: {
+    unheard(slackUserId: string): Promise<unknown>;
+    botUserOf(botId: string): Promise<string | null | undefined>;
+  },
 ): Promise<{ messages: ConversationThreadMessage[]; withheld: number }> {
   const messages: ConversationThreadMessage[] = [];
   let withheld = 0;
   for (const post of posts) {
     if (post.subtype !== undefined && NOT_WRITTEN.has(post.subtype)) continue;
-    const bot = post.botId !== undefined || post.subtype === "bot_message";
+    const text = unescapeSlackText(post.text);
+    const byApp = post.botId !== undefined || post.subtype === "bot_message";
+    const botUser =
+      post.botId === undefined || post.user === undefined
+        ? null
+        : await ask.botUserOf(post.botId);
+    if (byApp && (post.user === undefined || post.user === botUser)) {
+      messages.push({
+        ts: post.ts,
+        author: {
+          kind: "bot",
+          botId: post.botId ?? null,
+          slackUserId: post.user,
+        },
+        text,
+      });
+      continue;
+    }
     if (
-      !bot &&
-      (post.user === undefined || (await unheard(post.user)) !== null)
+      post.user === undefined ||
+      // Whether the user is the bot's own could not be told.
+      botUser === undefined ||
+      (await ask.unheard(post.user)) !== null
     ) {
       withheld += 1;
       continue;
     }
     messages.push({
       ts: post.ts,
-      author:
-        bot || post.user === undefined
-          ? { kind: "bot" }
-          : { kind: "person", slackUserId: post.user },
-      text: unescapeSlackText(post.text),
+      author: { kind: "person", slackUserId: post.user },
+      text,
     });
   }
   return { messages, withheld };

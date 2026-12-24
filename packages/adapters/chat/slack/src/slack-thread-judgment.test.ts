@@ -590,6 +590,8 @@ function sharedChannelHandler(options: {
   const installationId = crypto.randomUUID();
   const bindingId = crypto.randomUUID();
   const releaseId = crypto.randomUUID();
+  // Who Slack says is the other organization's; a test may add to it.
+  const partners = new Set([PARTNER]);
   // Slack user id → the person their linked account names.
   const people = new Map<string, string>([
     [MEMBER, crypto.randomUUID()],
@@ -608,7 +610,7 @@ function sharedChannelHandler(options: {
   };
   const userInfo = async (_token: string, id: string) => ({
     id,
-    team_id: id === PARTNER ? "T0PARTNER" : TEAM,
+    team_id: partners.has(id) ? "T0PARTNER" : TEAM,
   });
   const live = {
     status: "ready",
@@ -780,6 +782,7 @@ function sharedChannelHandler(options: {
     }) as unknown as SurfaceInboundClaim;
   return {
     agentId,
+    partners,
     turns,
     decisions,
     logged,
@@ -829,6 +832,50 @@ const postBy = (user: string, ts: string, text: string, threadTs?: string) => ({
   ...(threadTs === undefined ? {} : { thread_ts: threadTs }),
   user,
   text,
+});
+
+describe("a mention that carries the posts behind it in a thread whose work closed", () => {
+  const again = mentionBy(MEMBER, "3.0", "pick this up again", "1.0");
+  const behind = postBy(COLLEAGUE, "3.1", "with the logs", "1.0");
+  const wrote = (ts: string, id: string) => ({
+    place: { teamId: TEAM, channelId: "C1", ts },
+    writer: { kind: "slack_user", id },
+  });
+
+  test("says who wrote each of them", () => {
+    const thread = sharedChannelHandler({
+      sharing: "internal",
+      closedWork: true,
+    });
+    return thread.receive(again, [behind]).then(() => {
+      expect(thread.turns).toMatchObject([
+        {
+          carried: { posts: ["3.1"] },
+          written: [wrote("3.0", MEMBER), wrote("3.1", COLLEAGUE)],
+        },
+      ]);
+    });
+  });
+
+  test("goes by what each writer is as it is carried, not by an answer from before", () => {
+    const thread = sharedChannelHandler({
+      sharing: "internal",
+      closedWork: true,
+    });
+    return thread
+      .receive(postBy(COLLEAGUE, "2.0", "looks slow today", "1.0"))
+      .then((heard) => {
+        expect(heard).toMatchObject({ buffered: { slackUserId: COLLEAGUE } });
+        thread.partners.add(COLLEAGUE);
+        return thread.receive(again, [behind]);
+      })
+      .then(() => {
+        expect(thread.turns).toMatchObject([
+          { text: "pick this up again", written: [wrote("3.0", MEMBER)] },
+        ]);
+        expect(thread.turns[0]?.carried).toBeUndefined();
+      });
+  });
 });
 
 describe("a channel shared with another organization (Slack Connect): unheard unless the agent is called", () => {

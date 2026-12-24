@@ -155,6 +155,11 @@ ORDER BY s.created_at DESC;
 - "Only me" cannot be widened. To carry on the work, create a new session with `share_scope` set to `workspace`. The conversation and the workspace files do not move over.
 - To end a session that is left, a workspace admin uses the admin stop in [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션), with a reason and the `revision` found above as `expected_revision`.
 
+<a id="작업에-전해진-글의-글쓴이를-남기는-릴리스" />
+#### Release that keeps the writers of messages work is given
+
+From this release, the writer of each Slack message a turn is given is kept. Running the command in [Write the cut-off turn retry time](#4-끊긴-턴-재시도-시각-적기) after the upgrade also writes the time from which every writer is kept (`post_authors_since`). A message from after it with no writer kept counts as an unconfirmed person's ([Identity boundary](/agents/permissions#신원-경계와-외부-slack-차단)). Running the command again leaves the time first written. Add `--after-older-release` to write it anew only when you went back to a release that kept no writers and upgraded again.
+
 <a id="세션-인수가-없어지는-릴리스" />
 #### Release that removes session takeover
 

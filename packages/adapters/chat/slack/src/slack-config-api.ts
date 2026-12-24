@@ -184,6 +184,10 @@ const botsInfoAnswer = z.object({
   bot: z.object({ app_id: slackId }),
 });
 
+const botUserAnswer = z.object({
+  bot: z.object({ user_id: slackId.optional() }),
+});
+
 const updateAnswer = z.object({
   permissions_updated: z.boolean().optional(),
 });
@@ -614,6 +618,14 @@ export interface SlackDirectMessageApi {
   openDirectMessage(botToken: string, slackUserId: string): Promise<string>;
 }
 
+/**
+ * `bots.info`: the user a bot posts as; null for a bot with none (an older
+ * app or a webhook) and for one Slack does not find.
+ */
+export interface SlackBotUserApi {
+  botUserOf(token: string, botId: string): Promise<string | null>;
+}
+
 /** `conversations.info`, read for whether another organization shares it. */
 export interface SlackChannelSharingApi {
   channelSharing(
@@ -994,6 +1006,7 @@ export function createSlackBotApi(
   SlackBotDirectory &
   SlackPeopleDirectoryApi &
   SlackChannelMemberApi &
+  SlackBotUserApi &
   SlackChannelSharingApi &
   SlackThreadApi &
   SlackChannelHistoryApi &
@@ -1073,6 +1086,21 @@ export function createSlackBotApi(
         topic: channel.topic?.value ?? "",
         purpose: channel.purpose?.value ?? "",
       };
+    },
+
+    async botUserOf(token, botId) {
+      try {
+        const { bot } = await call(
+          "bots.info",
+          { token, body: new URLSearchParams({ bot: botId }) },
+          botUserAnswer,
+        );
+        return bot.user_id ?? null;
+      } catch (error) {
+        if (error instanceof SlackApiError && error.code === "bot_not_found")
+          return null;
+        throw error;
+      }
     },
 
     async openDirectMessage(token, slackUserId) {

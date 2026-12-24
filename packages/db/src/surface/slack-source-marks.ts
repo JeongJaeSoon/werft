@@ -28,6 +28,7 @@ import {
   stopSessionsOnDeletedSource,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { dropSlackPostAuthors } from "./slack-post-authors.ts";
 
 /**
  * How long a mark of a message nothing points at is kept: the judgment
@@ -161,6 +162,7 @@ export function createPostgresSlackSourceMarkStore(
           DELETE FROM edited_sources
           WHERE (workspace_id, team_id, channel_id, ts) = (${key(mark)})`);
         await dropChannelSummaryLinesOf(tx, mark);
+        await dropSlackPostAuthors(tx, mark, [mark.ts]);
         // Ahead of its lifetime: a deleted message leaves no buffered row.
         await dropBufferedMessage(tx, mark);
         // Ahead of its days: a deleted message keeps no unanswered input.

@@ -27,7 +27,7 @@ import type {
 } from "../surface/ports/session-link-store.ts";
 import type { ChannelReadStanding } from "./channel-read-gate.ts";
 import type { StartableTaskProposal } from "./ports/task-proposal-store.ts";
-import { SOURCE_SET_LIMIT } from "./source-sets.ts";
+import { SOURCE_SET_LIMIT, type StoredSourceSet } from "./source-sets.ts";
 import {
   CARD_DONE_WHEN,
   PROPOSAL_READS_LABEL,
@@ -39,6 +39,7 @@ import {
   startTaskProposal,
   type TaskProposalPress,
 } from "./task-proposal-start.ts";
+import type { AuthorStanding } from "./text-authors.ts";
 import type { ThreadOpening } from "./thread-sessions.ts";
 
 // A press of a proposal's [Start]: the presser judged as a spawn_task's
@@ -114,6 +115,11 @@ let readsAsked: string[];
 let noted: string[];
 /** Who wins when the press withdraws: a start in between takes it. */
 let startedInBetween: boolean;
+
+/** What Slack says the authors of the sources asked about are. */
+let standingsNow: (
+  sources: StoredSourceSet | null,
+) => Promise<AuthorStanding[]>;
 
 /** What a task opened from the proposal alone is asked. */
 const draftText = () =>
@@ -305,6 +311,10 @@ const run = (input = press(), words?: ProposalStarterWords) =>
         },
       },
       repositoriesOf: async () => usable,
+      carriedAuthors: (agent, sources) => {
+        expect(agent).toMatchObject({ workspaceId: WORKSPACE, agentId: AGENT });
+        return standingsNow(sources);
+      },
       placeOf: async () => place,
       judgePresser: async () => judgment,
       readableWorkUrl: async () => readableUrl,
@@ -365,6 +375,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
   );
 
 beforeEach(() => {
+  standingsNow = async () => [];
   readableUrl = undefined;
   PRESSER = presser();
   outsiders = "absent";
@@ -1195,6 +1206,52 @@ describe("a reply read as starting the proposal", () => {
         },
       },
     });
+  });
+
+  test("the task's first turn is given what the authors of its sources are now, the reply its presser's; one Slack does not name is left out", async () => {
+    const writer: AuthorStanding = {
+      kind: "slack_user",
+      teamId: TEAM,
+      id: "U0WRITER",
+      standing: "member",
+    };
+    const starter = {
+      kind: "slack_user",
+      teamId: TEAM,
+      id: "U0PRESSER",
+      standing: "guest",
+    };
+    judgment = {
+      status: "allowed",
+      subject: {
+        ...subjectOf(PRESSER),
+        surface: { kind: "slack", slack_user_kind: "guest" },
+      },
+    };
+    standingsNow = async (sources) => {
+      expect(sources?.direct.map(({ ts }) => ts)).toEqual([SOURCE, REPLY]);
+      return [writer];
+    };
+    expect(await run(press(), words)).toBe("started");
+    expect(opened[0]?.opening.origin).toHaveProperty("intake.written", [
+      {
+        place: { teamId: TEAM, channelId: CHANNEL, ts: REPLY },
+        writer: { kind: "slack_user", id: "U0PRESSER" },
+      },
+    ]);
+    expect(opened[0]?.opening.origin).toHaveProperty("intake.standings", [
+      writer,
+      starter,
+    ]);
+  });
+
+  test("a press Slack answers nothing about the authors for opens its task all the same", async () => {
+    standingsNow = async () => {
+      throw new Error("rate limited");
+    };
+    expect(await run()).toBe("started");
+    expect(opened[0]?.opening.origin).toHaveProperty("intake.standings", []);
+    expect(opened[0]?.opening.origin).not.toHaveProperty("intake.written");
   });
 
   test("a goal of several lines is marked line by line, so none of them passes for the starter's words", async () => {

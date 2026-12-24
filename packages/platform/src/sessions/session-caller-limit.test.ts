@@ -316,6 +316,7 @@ describe("the key and the hash a write is handed", () => {
       origin: messageOrigin(message, {
         topic,
         sources: { direct: [], inherited: [] },
+        standings: [],
       }),
     };
     await service.appendMessage(actor, SESSION, input as never);

@@ -57,6 +57,7 @@ import {
   routineDraftSources,
 } from "./routine-proposal-rules.ts";
 import { placeSource, type SourceKey } from "./source-sets.ts";
+import type { WrittenPost } from "./text-authors.ts";
 import { WEB_INPUT_TURN_DECISIONS } from "./web-inputs.ts";
 
 /** The newest events of its task read_task_progress reads. */
@@ -247,11 +248,12 @@ export function createConversationReadTools(deps: {
   async function sourcesRead(
     turn: ConversationToolTurn,
     keys: SourceKey[],
+    written: WrittenPost[],
   ): Promise<void> {
     if (keys.length === 0) return;
     // The topic's next turn reads them back from there, whichever API
     // process hands it out.
-    if (!(await deps.store.addDirectSources(turn.turnId, keys))) {
+    if (!(await deps.store.addDirectSources(turn.turnId, keys, written))) {
       throw new ReadAfterTurnEnded();
     }
   }
@@ -324,10 +326,36 @@ export function createConversationReadTools(deps: {
       shown,
       dropOldestReply,
     );
-    const kept = (JSON.parse(text) as { messages: { ts: string }[] }).messages;
+    const kept = new Set(
+      (JSON.parse(text) as { messages: { ts: string }[] }).messages.map(
+        (message) => message.ts,
+      ),
+    );
+    const written = read.messages.flatMap(({ ts, author }): WrittenPost[] =>
+      kept.has(ts)
+        ? [
+            {
+              place: {
+                teamId: thread.teamId,
+                channelId: thread.channelId,
+                ts,
+              },
+              writer:
+                author.kind === "person"
+                  ? { kind: "slack_user", id: author.slackUserId }
+                  : {
+                      kind: "bot",
+                      id: author.botId,
+                      userId: author.slackUserId,
+                    },
+            },
+          ]
+        : [],
+    );
     await sourcesRead(
       turn,
-      kept.map((message) => placeSource({ ...thread, ts: message.ts })),
+      written.map(({ place }) => placeSource(place)),
+      written,
     );
     return { outcome: "read", text };
   }
@@ -363,6 +391,7 @@ export function createConversationReadTools(deps: {
     await sourcesRead(
       turn,
       lines.slice(0, kept).flatMap((line) => line.sources),
+      [],
     );
     return { outcome: "read", text };
   }
@@ -398,6 +427,7 @@ export function createConversationReadTools(deps: {
     await sourcesRead(
       turn,
       records.slice(0, kept).flatMap((record) => record.sources),
+      [],
     );
     return { outcome: "read", text };
   }
@@ -533,7 +563,7 @@ export function createConversationReadTools(deps: {
       dropFirst,
     );
     if (internal) await internalRead(turn);
-    await sourcesRead(turn, task.titleSources);
+    await sourcesRead(turn, task.titleSources, []);
     return { outcome: "read", text };
   }
 
@@ -559,6 +589,7 @@ export function createConversationReadTools(deps: {
     await sourcesRead(
       turn,
       tasks.slice(0, kept).flatMap((task) => task.titleSources),
+      [],
     );
     return { outcome: "read", text };
   }
@@ -668,7 +699,8 @@ export function createConversationReadTools(deps: {
         );
         if (
           evidence.length > 0 &&
-          !(await deps.store.addDirectSources(turn.turnId, evidence))
+          // Named by the model, not read here.
+          !(await deps.store.addDirectSources(turn.turnId, evidence, []))
         ) {
           return { outcome: "not_holder" };
         }

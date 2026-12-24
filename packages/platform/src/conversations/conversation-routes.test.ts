@@ -8,6 +8,7 @@ import {
   type PendingConversationRoute,
   routeConversationTurn,
 } from "./conversation-routes.ts";
+import type { AuthorStanding, CarriedAuthors } from "./text-authors.ts";
 
 const TURN = "00000000-0000-4000-8000-000000000001" as ConversationTurnId;
 const ROUTE = {
@@ -80,6 +81,9 @@ function harness(lands: "settle" | "authorize") {
             throw new Error("not called");
           },
         },
+        carriedAuthors: async () => {
+          throw new Error("not called");
+        },
         tellRequester: async (_route, notice) => {
           told.push(notice);
           return true;
@@ -126,6 +130,7 @@ function standalone(options: {
   found: ConversationRouteTask | null;
   bind?: "bound" | "gone" | "thread_taken" | "other_parent";
   append?: (...handed: unknown[]) => Promise<void>;
+  carriedAuthors?: CarriedAuthors;
   route?: PendingConversationRoute;
 }) {
   const steps: string[] = [];
@@ -160,6 +165,7 @@ function standalone(options: {
             return {} as never;
           },
         },
+        carriedAuthors: options.carriedAuthors ?? (async () => []),
         tellRequester: async () => true,
         connectUrl: "https://example.test/connect",
         logger: { info() {}, warn() {} },
@@ -252,6 +258,35 @@ describe("routeConversationTurn to a DM person's standalone session", () => {
     expect(handed[0]?.[2]).not.toHaveProperty("traceContext");
   });
 
+  test("the input it hands on carries its sources and what their authors are now, asked before anything is bound", async () => {
+    const handed: unknown[][] = [];
+    const sources = {
+      direct: [{ team_id: "T", channel_id: "C", ts: "1792800000.000100" }],
+      inherited: [],
+    };
+    const standings: AuthorStanding[] = [
+      { kind: "slack_user", teamId: "T", id: "U0GUEST", standing: "guest" },
+    ];
+    const route = { ...DM_ROUTE, sources };
+    const h = standalone({
+      found: { kind: "standalone" },
+      append: async (...input) => {
+        handed.push(input);
+      },
+      carriedAuthors: async (agent, asked) => {
+        expect(h.steps).toEqual([]);
+        expect(agent).toMatchObject({ workspaceId: "w", agentId: "a" });
+        expect(asked).toBe(sources);
+        return standings;
+      },
+      route,
+    });
+    expect(await h.run()).toBe("routed");
+    expect(handed[0]?.[2]).toMatchObject({
+      origin: { intake: { sources, standings } },
+    });
+  });
+
   test("the input it hands on carries its mention turn's trace context", async () => {
     const handed: unknown[][] = [];
     const traceContext = `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
@@ -308,6 +343,7 @@ describe("routeConversationTurn on what its turn read", () => {
         store,
         authorization: { authorize: notCalled },
         sessions: { appendMessage: notCalled },
+        carriedAuthors: notCalled,
         tellRequester: notCalled,
         connectUrl: "https://example.test/connect",
         logger: {

@@ -118,6 +118,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     threadDms: [] as (boolean | undefined)[],
     closed: [] as string[],
     added: [] as SourceKey[][],
+    written: [] as unknown[],
     marked: [] as string[],
     doors: [] as unknown[],
     viewers: [] as (SessionViewer | null)[],
@@ -143,8 +144,9 @@ function setup(turn: ConversationToolTurn = turnOf()) {
     async repositoryReadsClosed() {
       return false;
     },
-    async addDirectSources(_turnId, keys) {
+    async addDirectSources(_turnId, keys, written) {
       seen.added.push([...keys]);
+      seen.written.push(written);
       return state.running;
     },
     async markInternalRead(turnId) {
@@ -511,7 +513,7 @@ describe("createConversationReadTools", () => {
           author: { kind: "person", slackUserId: "U2" },
           text: "deleted",
         },
-        { ts: "102.0", author: { kind: "bot" }, text: "kept" },
+        { ts: "102.0", author: { kind: "bot", botId: "B1" }, text: "kept" },
       ],
       withheld: 1,
     };
@@ -530,6 +532,15 @@ describe("createConversationReadTools", () => {
     });
     const keys = [placeSource(at("100.0")), placeSource(at("102.0"))];
     expect(s.seen.added).toEqual([keys]);
+    expect(s.seen.written).toEqual([
+      [
+        { place: at("100.0"), writer: { kind: "slack_user", id: "U1" } },
+        {
+          place: at("102.0"),
+          writer: { kind: "bot", id: "B1", userId: undefined },
+        },
+      ],
+    ]);
   });
 
   test("an external-shared channel's thread is refused; a 429 closes the turn's thread reads", async () => {

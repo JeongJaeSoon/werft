@@ -751,5 +751,6 @@ domains:
       - tests/third-party-notices.
       - tests/turn-end-sites.
       - tests/turn-insert-sites.
+      - tests/turn-post-ways.
       - tests/turn-words-readers.
       - tests/viewing-decisions.

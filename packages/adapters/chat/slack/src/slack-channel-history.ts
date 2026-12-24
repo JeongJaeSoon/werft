@@ -49,7 +49,11 @@ export async function readIntroductionChannel(
   });
   const messages = page.messages
     .filter(slackPersonMessage)
-    .map((message) => ({ ts: message.ts, text: message.text }))
+    .map((message) => ({
+      ts: message.ts,
+      slackUserId: message.user as string,
+      text: message.text,
+    }))
     .sort((a, b) => Number(a.ts) - Number(b.ts));
   return { about, messages };
 }

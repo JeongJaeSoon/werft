@@ -1371,7 +1371,11 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       conversationId: null,
       topicId: null,
     };
-    const how = { attempt: 1, text: "introduce", sources: ["1.0"] };
+    const how = {
+      attempt: 1,
+      text: "introduce",
+      sources: [{ ts: "1.0", slackUserId: "U0WRITER" }],
+    };
     expect(await wake(intro, how)).toEqual({ outcome: "no_budget" });
     expect(queued).toBe(0);
 
