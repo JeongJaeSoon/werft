@@ -46,13 +46,12 @@ import type {
   SessionRecord,
   SessionUnitOfWork,
   SessionViewer,
-  UsageReading,
+  UsageDecision,
 } from "@werft-ai/platform";
 import {
   type CallerLimit,
   callerLimitDigest,
   callerLimitRefusal,
-  decideReach,
   InvalidCursorError,
   projectDurability,
   receiptActorOf,
@@ -431,7 +430,7 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "actor_inactive" };
         }
-        let usage: UsageReading | null = null;
+        let usage: UsageDecision | null = null;
         let callerLimit: CallerLimit | null = null;
         let limitedAgentId: string | null = null;
         if (input.agentReleaseId !== undefined && workspaceId) {
@@ -443,16 +442,8 @@ export function createPostgresSessionUnitOfWork(
             input.agentReleaseId,
           );
           // Before every refusal that names a limit or the agent's state: the
-          // caller may have left the agent since the policy decided. The start
-          // row is the same in every place.
-          if (
-            input.agentPrivate ||
-            !decideReach({
-              relation: usage.relation,
-              place: "web",
-              act: "start",
-            }).allowed
-          ) {
+          // caller may have lost the agent since the policy decided.
+          if (input.agentPrivate || !usage.allowed) {
             return { outcome: "agent_private" };
           }
           if (input.callerLimited !== undefined) {
