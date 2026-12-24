@@ -53,7 +53,11 @@ const postedAs = (locale: UserLocale, asked: object) =>
       requestId: "toolu_1",
       expiresAt: LIVE,
     } as SlackPrompt,
-    { locale, linkUrl: "https://werft.example/s/1" },
+    {
+      locale,
+      requesterSlackUserId: null,
+      linkUrl: "https://werft.example/s/1",
+    },
   );
 
 /** One pass over the card posted before the park. */
@@ -108,7 +112,7 @@ async function redraw(
       },
     },
     botToken: async () => "token",
-    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    logger: { info: () => {}, warn: () => {} },
     batchSize: 1,
     deadline: Date.now() + 1000,
   });
