@@ -417,6 +417,9 @@ function GitHubService({
               ? t("linked.github.unset")
               : t("linked.use.github")}
           </Text>
+          <Text as="span" variant="meta" className="block">
+            {t("linked.github.author")}
+          </Text>
         </RowLines>
         {accounts !== undefined && !linked ? (
           <RowAction
