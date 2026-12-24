@@ -1,18 +1,22 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { auditReadResponseSchema } from "@werft-ai/contracts";
 import {
   CARD_DONE_WHEN,
+  createSessionService,
   draftBlock,
   PROPOSAL_READS_LABEL,
   PROPOSED_TASK_LINE,
   STARTER_WORDS_LABEL,
 } from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresSessionReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { testSessionCatalog } from "../testing/spec-pins.ts";
 
 const draft = {
   goal: "find the cause",
@@ -230,6 +234,65 @@ describe("what a person wrote of a session's turns", () => {
       { message: "", person_message: undefined, brief: undefined },
     ]);
   });
+});
+
+describe("an audit read of a session's Slack turns", () => {
+  /** Its turns, read by the service over the store. */
+  async function audited(session: { id: string; workspaceId: string }) {
+    const answer = await createSessionService({
+      place: { observe: async () => {} },
+      authorization: { authorize: async () => ({ outcome: "allow" }) } as never,
+      inputs: {} as never,
+      controls: {} as never,
+      reader: createPostgresSessionReader(db),
+      catalog: testSessionCatalog({ repositories: {} }),
+      limits: {
+        storageLimitBytes: 1e15,
+        sessionCostLimitUsd: 1_000,
+        sessionTokenLimit: null,
+      },
+    }).auditRead(testCaller(session.workspaceId), session.id, { limit: 50 });
+    return auditReadResponseSchema.parse(JSON.parse(JSON.stringify(answer)))
+      .turns.items;
+  }
+  const hideSlackText = (workspaceId: string) =>
+    client.query(
+      `INSERT INTO workspaces (id, slug, name, settings)
+       VALUES ($1::uuid, $2, 'ws', '{"audit_slack_text_hidden": true}')`,
+      [workspaceId, `ws-${workspaceId}`],
+    );
+
+  test.each(["a request handed over", "a proposal started by a reply"])(
+    "%s: all of its instruction or none, as the setting says",
+    async (from) => {
+      const words = `words ${randomUUID()}`;
+      const proposed = from !== "a request handed over";
+      const message = proposed
+        ? `${block(draft)}\n\n${STARTER_WORDS_LABEL}\n${words}`
+        : `${words}\n\n${draftBlock(draft)}`;
+      const session = await newSession(proposed ? message : words);
+      await newTurn(session.id, 1, message);
+      if (proposed) {
+        await newProposal(session, draft, 0, randomUUID(), "1700000000.000300");
+      }
+      expect(await audited(session)).toMatchObject([
+        { message, message_hidden: false, person_message: words, brief },
+      ]);
+
+      await hideSlackText(session.workspaceId);
+      const [turn] = await audited(session);
+      expect(turn).toMatchObject({
+        turn_id: "1",
+        status: "completed",
+        message: "",
+        message_hidden: true,
+      });
+      const said = JSON.stringify(turn);
+      for (const text of [words, draft.goal, draft.doneWhen]) {
+        expect(said).not.toContain(text);
+      }
+    },
+  );
 });
 
 test("the detail says when the cleanup deletes a session it told, and not once the session is kept", async () => {
