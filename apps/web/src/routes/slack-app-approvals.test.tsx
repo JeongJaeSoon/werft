@@ -526,7 +526,7 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
       api.calls.filter((call) => call.path === SLACK_APPROVALS).length;
     history.push("/agents");
     await waitFor(() =>
-      expect(document.querySelector("output") === null).toBe(true),
+      expect(screen.queryAllByText("준비 중…")).toHaveLength(0),
     );
     const before = lists();
     answer.resolve();
