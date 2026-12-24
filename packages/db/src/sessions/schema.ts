@@ -415,6 +415,9 @@ export const sessions = pgTable(
     taskClosing: jsonb("task_closing").$type<TaskClosing>(),
     taskClosedReason: text("task_closed_reason").$type<TaskClosedReason>(),
     taskClosedAt: timestamp("task_closed_at", { withTimezone: true }),
+    // Whether a task its rules closed had failed or waited on a recovery
+    // decision (sessions/closed-session.ts); null when they did not close it.
+    closedUnfinished: boolean("closed_unfinished"),
   },
   (table) => [
     check(

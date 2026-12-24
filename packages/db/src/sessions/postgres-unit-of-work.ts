@@ -13,7 +13,6 @@ import {
   knownSurface,
   type ListSessionsQuery,
   type ListTurnsQuery,
-  PAUSE_REASON_VALUES,
   type PostSessionMessageResponse,
   postSessionMessageResponseSchema,
   type ReceiptRead,
@@ -56,7 +55,6 @@ import {
   callerLimitRefusal,
   InvalidCursorError,
   projectDurability,
-  publicStatus,
   receiptActorOf,
   sessionRepositoryOf,
   storedPendingReasonHoldsWork,
@@ -176,7 +174,9 @@ import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
   actionableOfTurn,
+  awaitingOfSession,
   READ_AT,
+  sessionStanding,
 } from "./pending-status.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { receiptReadFromRow } from "./receipt-reads.ts";
@@ -1344,10 +1344,10 @@ export function createPostgresSessionReader(
     executor: Database,
     rows: {
       session: SessionRow;
-      awaitingInput: boolean;
+      awaiting: NonNullable<SessionRecord["awaiting"]>;
       lastEventAt: Date | null;
     }[],
-    // READ_AT of the statement that read awaitingInput.
+    // READ_AT of the statement that read awaiting.
     readAt: string,
     line: LineRead | undefined,
     // Whose eyes: a session whose agent this viewer may not use shows no
@@ -1440,7 +1440,7 @@ export function createPostgresSessionReader(
         : await agentsNamedInSessions(executor, viewer, agentIds);
     const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
-    return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
+    return rows.map(({ session: row, awaiting, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
         .filter((turn) => turn.status !== "queued")
@@ -1476,7 +1476,7 @@ export function createPostgresSessionReader(
         slackPlace: slackPlaceOf(release?.id, firstTurnOf(row)?.slackMessage),
         revision: row.revision,
         admission_state: row.admissionState,
-        status: publicStatus(row.status, awaitingInput),
+        ...sessionStanding(row, awaiting),
         input_wait: summaryWait(inputWaits.get(row.id) ?? null),
         wait_reason: waits.get(row.id)?.reason ?? null,
         waiting_since: waits.get(row.id)?.since.toISOString() ?? null,
@@ -1491,6 +1491,8 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        closed_unfinished:
+          row.admissionState === "closed" && row.closedUnfinished === true,
         wakeup: wakeups.get(row.id) ?? null,
         admin_termination: row.adminStop,
         parent_conversation_id:
@@ -1542,7 +1544,7 @@ export function createPostgresSessionReader(
             .select({
               session: sessions,
               cursorAt: CREATED_AT_TEXT,
-              awaitingInput: sql<boolean>`exists (${actionableOfSession(db)})`,
+              awaiting: awaitingOfSession(db),
               lastEventAt: LAST_EVENT_AT,
               readAt: READ_AT,
             })
@@ -1599,6 +1601,7 @@ export function createPostgresSessionReader(
             .select({
               session: sessions,
               pendingCount: sql<number>`(SELECT count(*)::int FROM (${actionableOfSession(tx)}) AS actionable)`,
+              awaiting: awaitingOfSession(tx),
               lastEventAt: LAST_EVENT_AT,
               readAt: READ_AT,
               isolation: sql<string>`current_setting('transaction_isolation')`,
@@ -1618,7 +1621,7 @@ export function createPostgresSessionReader(
             [
               {
                 session: row,
-                awaitingInput: read.pendingCount > 0,
+                awaiting: read.awaiting,
                 lastEventAt: read.lastEventAt,
               },
             ],
@@ -1715,9 +1718,6 @@ export function createPostgresSessionReader(
             checkpoint_revision: row.checkpointRevision,
             input_wait:
               (await readInputWaits(tx, [row], read.readAt)).get(row.id) ??
-              null,
-            pause_reason:
-              PAUSE_REASON_VALUES.find((value) => value === row.pauseReason) ??
               null,
             pending_request_count: read.pendingCount,
             wait_position: await waitPosition(tx, summary, line),

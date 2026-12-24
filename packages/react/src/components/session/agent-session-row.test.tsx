@@ -51,8 +51,9 @@ const MESSAGES: AgentSessionRowMessages = {
   open: (name) => `세션 열기: ${name}`,
   titleDeleted: "Slack에서 삭제됨",
   status: (status) =>
-    ({ running: "진행 중", idle: "쉬는 중" })[status as string] ?? status,
-  cutOff: "중단됨",
+    ({ running: "진행 중", idle: "쉬는 중", cut_off: "하던 일이 끊김" })[
+      status as string
+    ] ?? status,
   wait: (reason) =>
     reason === "waiting_for_slot" ? "작업 자리를 기다리는 중" : undefined,
   statusAxis: "작업 상태",
@@ -157,12 +158,12 @@ describe("AgentSessionRow", () => {
     );
   });
 
-  test("lease를 잃어 끊긴 세션은 중단됨과 실패 상태로", () => {
+  test("a session whose last turn was cut off waits for someone to write again", () => {
     const id = "2b3c4d5e-3d1e-4c7a-9b2f-5e6d7c8a9b03";
     expect(
       drawn(session(id, { status: "idle", last_turn_cut_off: true })),
     ).toBe(
-      `${ROW("idle")}${TITLE_CELL}${OPENER("2b3c4d5e", id)}<span class="max-w-full truncate font-medium text-link" title="${id}">2b3c4d5e</span></div>${STATUS("failed", "danger", DOT, "중단됨")}${ACTIVE}${RELEASE("10월 30일 14:30")}${CREATED}</div>`,
+      `${ROW("idle")}${TITLE_CELL}${OPENER("2b3c4d5e", id)}<span class="max-w-full truncate font-medium text-link" title="${id}">2b3c4d5e</span></div>${STATUS("cut_off", "attention", DOT, "하던 일이 끊김")}${ACTIVE}${RELEASE("10월 30일 14:30")}${CREATED}</div>`,
     );
   });
 

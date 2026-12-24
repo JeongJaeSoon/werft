@@ -1,3 +1,13 @@
+import type { MouseEvent } from "react";
+
+/** A click with no key held, which the page may take from the link. */
+export const isPlainClick = (event: MouseEvent) =>
+  event.button === 0 &&
+  !event.metaKey &&
+  !event.ctrlKey &&
+  !event.shiftKey &&
+  !event.altKey;
+
 // A row or card that opens as a whole: its one name link's box stretches
 // over it, so the link, its name and its one Tab stop stay as they were, and
 // its keyboard ring is drawn around the row. `!` because styles.css rings

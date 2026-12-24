@@ -78,6 +78,10 @@ export function summarizeTurn(
 ): TurnRecord {
   return {
     slackPlace: slackPlaceOf(agentId, row.slackMessage),
+    slackBot:
+      agentId && row.requesterKind === "slack_bot" && row.requesterId
+        ? { agentId, userId: row.requesterId }
+        : null,
     turn_id: String(row.sequence),
     session_id: row.sessionId,
     status: turnStatusSchema.parse(publicStatus(row.status, awaitingInput)),

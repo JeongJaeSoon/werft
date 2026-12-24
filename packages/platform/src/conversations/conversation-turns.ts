@@ -645,6 +645,8 @@ export async function endMentionTurns(deps: {
     ) => {
       // Before its line: a pass that fails after it writes the same again.
       if (triesUsed) await deps.retries.gaveUp(turnId);
+      if (line === "provider_refused")
+        await deps.retries.providerRefused(turnId);
       const told = await deps.retries.tell(turnId, line);
       // Counted as written, before the input goes (which may fail). Not
       // said: counted as nothing was. Said by another pass: its count.

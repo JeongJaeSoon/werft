@@ -3,6 +3,7 @@ export * from "./slack-ai-label.ts";
 export * from "./slack-app-home.ts";
 export * from "./slack-app-service.ts";
 export * from "./slack-audience.ts";
+export * from "./slack-bot-names.ts";
 export * from "./slack-bot-token.ts";
 export * from "./slack-card-settle.ts";
 export { createCarriedAuthors } from "./slack-carried-authors.ts";

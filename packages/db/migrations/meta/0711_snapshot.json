@@ -1,6 +1,6 @@
 {
-  "id": "69acfe3d-0132-49f6-b7d9-3faedd912172",
-  "prevId": "8076625a-b7a6-4b70-98f9-8aa4a32e481c",
+  "id": "bfe34a19-3d2e-4941-bbe2-867a1c73da21",
+  "prevId": "96aa83a4-64b8-4ed7-971b-e9e50fc29d1b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -22257,6 +22257,12 @@
         "workspace_stamp": {
           "name": "workspace_stamp",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closed_unfinished": {
+          "name": "closed_unfinished",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         }

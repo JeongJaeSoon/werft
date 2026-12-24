@@ -45,7 +45,7 @@ checkpoint 하나의 transcript 합계(root + 모든 subagent JSONL 전체)는 `
 
 ### 상한을 넘으면
 
-- `durability.checkpoint_pending_reason`에 `transcript_too_large`(또는 `transcript_part_too_large`)를 기록하고 SSE `transcript_limit_reached` 이벤트를 보낸다. Slack 스레드에는 그때 크기와 기준, 이어 가는 길(새 세션, 또는 웹의 새 문맥으로 계속)을 세션마다 한 번 알린다.
+- `durability.checkpoint_pending_reason`에 `transcript_too_large`(또는 `transcript_part_too_large`)를 기록하고 SSE `transcript_limit_reached` 이벤트를 보낸다. Slack 스레드에는 그때 크기와 기준, 이어 가는 길(새 세션, 또는 웹의 "새로 시작")을 세션마다 한 번 알린다.
 - 해당 turn은 `completed`로 끝나지만 checkpoint는 커밋되지 않아, 이후 새 메시지와 일반 `close`는 `409 CHECKPOINT_UNAVAILABLE`로 거절된다(새 세션 시작 또는 `start_fresh`·terminate 뒤 recovery close 사용).
 - interrupt된 turn에서 checkpoint가 거절되면 `outcome_unknown`(`interrupt_checkpoint_unavailable`)으로 끝나 세션이 `recovery_required`가 된다. 마지막 커밋 checkpoint만 복원 지점으로 남는다(`CONTEXT_GAP`).
 

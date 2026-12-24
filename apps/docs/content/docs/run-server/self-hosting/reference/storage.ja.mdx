@@ -45,7 +45,7 @@ checkpoint 一つの transcript 合計（root と全 subagent JSONL 全体）は
 
 ### 上限を超えた場合 [#상한을-넘으면]
 
-- `durability.checkpoint_pending_reason` に `transcript_too_large`（または `transcript_part_too_large`）を記録し SSE `transcript_limit_reached` を送ります。Slack スレッドには、そのときの大きさと基準、続け方（新しいセッション、または Web の「新しい文脈で続ける」）をセッションごとに一度知らせます。
+- `durability.checkpoint_pending_reason` に `transcript_too_large`（または `transcript_part_too_large`）を記録し SSE `transcript_limit_reached` を送ります。Slack スレッドには、そのときの大きさと基準、続け方（新しいセッション、または Web の「最初からやり直す」）をセッションごとに一度知らせます。
 - 当該 turn は `completed` で終わりますが checkpoint はコミットされず、以後の新規メッセージと通常 `close` は `409 CHECKPOINT_UNAVAILABLE` で拒否されます（新規セッションまたは `start_fresh`・terminate 後の recovery close を使用）。
 - interrupt された turn で checkpoint が拒否されると `outcome_unknown`（`interrupt_checkpoint_unavailable`）となりセッションが `recovery_required` になります。最後にコミットされた checkpoint のみが復元点として残ります（`CONTEXT_GAP`）。
 

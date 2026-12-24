@@ -8,7 +8,7 @@ import {
   Text,
   Textarea,
 } from "@werft-ai/ui";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Square } from "lucide-react";
 import {
   type Dispatch,
   type FormEvent,
@@ -16,6 +16,8 @@ import {
   type KeyboardEvent,
   type SetStateAction,
   useId,
+  useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -54,6 +56,17 @@ export interface ComposerProps {
    */
   readonly value?: string | undefined;
   readonly onValueChange?: Dispatch<SetStateAction<string>> | undefined;
+  /**
+   * Work is running that the reader may stop. The button stops it while the
+   * field is empty, `disabled` or not, and sends once something is typed.
+   */
+  readonly stop?:
+    | {
+        readonly label: string;
+        readonly pending: boolean;
+        readonly onStop: () => void;
+      }
+    | undefined;
 }
 
 export function Composer({
@@ -68,6 +81,7 @@ export function Composer({
   className,
   value,
   onValueChange,
+  stop,
 }: ComposerProps): JSX.Element {
   const [ownText, setOwnText] = useState("");
   const text = value ?? ownText;
@@ -77,6 +91,23 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const queuedId = useId();
   const blocked = disabled || pending || sending;
+  const stopping =
+    stop !== undefined && !pending && !sending && text.trim() === "";
+  const label = stopping ? stop.label : messages.send;
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  // The work ended under the keyboard and left a send button that is off,
+  // which Chrome takes focus from: the field is where the reader goes on.
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    if (
+      !stopping &&
+      button?.disabled &&
+      button.ownerDocument.activeElement === button
+    ) {
+      fieldRef.current?.focus();
+    }
+  }, [stopping]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -133,6 +164,7 @@ export function Composer({
               would be a second one inside it, on other corners. */}
           <div className="flex min-w-0 items-end gap-2 rounded-card border border-input bg-card py-1.5 pr-1.5 pl-3 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-focus-ring has-[textarea:disabled]:bg-surface-sunken">
             <Textarea
+              ref={fieldRef}
               rows={1}
               value={text}
               placeholder={placeholder}
@@ -142,15 +174,31 @@ export function Composer({
               className="max-h-40 min-h-7 flex-1 resize-none border-0 bg-transparent px-0 py-1 leading-5 shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100"
             />
             <Button
-              type="submit"
+              ref={buttonRef}
+              type={stopping ? "button" : "submit"}
               size="icon"
               className="size-7 flex-none rounded-full disabled:border-transparent disabled:bg-surface-sunken disabled:text-subtle-foreground disabled:opacity-100"
-              disabled={blocked || !text.trim()}
+              disabled={!stopping && (blocked || !text.trim())}
+              // Not `disabled`: the button keeps the keyboard while it waits.
+              aria-disabled={(stopping && stop.pending) || undefined}
               aria-busy={pending || sending || undefined}
-              aria-label={messages.send}
-              title={messages.send}
+              aria-label={label}
+              title={label}
+              // The press that sent a message may still be repeating.
+              once={true}
+              onClick={
+                stopping && !stop.pending ? () => stop.onStop() : undefined
+              }
             >
-              <ArrowUp strokeWidth={2} aria-hidden="true" />
+              {stopping ? (
+                <Square
+                  className="size-3 fill-current"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+              ) : (
+                <ArrowUp strokeWidth={2} aria-hidden="true" />
+              )}
             </Button>
           </div>
           {disabled && disabledReason ? (
