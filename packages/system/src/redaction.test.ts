@@ -10,9 +10,13 @@ import {
   sanitizeText,
 } from "./redaction.ts";
 import { SecretScrubber } from "./secret-scrubber.ts";
+import { WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
 
 const secretShapes = () =>
   fakeSecrets().filter((fake) => fake.shape !== "private_key");
+
+const travelsInAddresses = (shape: string) =>
+  shape.startsWith("platform_token") || shape === "mcp_grant";
 
 const FIXED_LENGTH = [
   "aws_access_key",
@@ -96,7 +100,7 @@ describe("masking", () => {
         encodeURIComponent(text).replace(/%../g, (hex) => hex.toLowerCase()),
     ];
     for (const { shape, value } of fakeSecrets()) {
-      if (shape !== "platform_token" && shape !== "mcp_grant") continue;
+      if (!travelsInAddresses(shape)) continue;
       for (const lead of [
         "https://werft.example/invite#token=",
         "https://werft.example/invite/",
@@ -112,11 +116,21 @@ describe("masking", () => {
     expect(leaked).toEqual([]);
   });
 
-  test("a value that starts with werft_ or egress-trace- stays", () => {
-    for (const prefix of ["werft_", "egress-trace-"]) {
-      const said = `got ${prefix}${randomBytes(32).toString("base64url")} now`;
-      expect(sanitizeText(said) === said).toBe(true);
-    }
+  test("every value the definition masks is masked, in each shape it may have", () => {
+    const random = () => randomBytes(32).toString("base64url");
+    const starts = Object.values<WireValueShape>(WIRE_VALUES)
+      .filter(({ masked, prefix }) => masked && prefix !== "")
+      .flatMap(({ prefix, reads = [] }) => [prefix, ...reads])
+      // Signed, not a prefix and random bytes: the shape "mcp_grant" above.
+      .filter((start) => start !== WIRE_VALUES.builtinMcpGrant.prefix);
+    expect(starts).toContain("csp_");
+    expect(starts).toContain("werft_");
+    expect(starts).toContain("egress-trace-");
+    const leaked = starts.filter(
+      (start) =>
+        sanitizeText(`got ${start}${random()} now`) !== `got ${REDACTED} now`,
+    );
+    expect(leaked).toEqual([]);
   });
 
   test("the werft_ names that hold no secret stay, however long", () => {
@@ -136,7 +150,7 @@ describe("masking", () => {
   test("a value glued to letters or digits stays when a percent sign is further back", () => {
     const masked: string[] = [];
     for (const { shape, value } of fakeSecrets()) {
-      if (shape !== "platform_token" && shape !== "mcp_grant") continue;
+      if (!travelsInAddresses(shape)) continue;
       for (const lead of ["%3", "%3Dab9", "%zz", "3D"]) {
         const said = `${lead}${value}`;
         if (sanitizeText(said) !== said) masked.push(`${shape} after ${lead}`);

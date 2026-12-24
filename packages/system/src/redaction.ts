@@ -5,22 +5,32 @@
  * only what it points at; the words around stay. The log also leaves out
  * message bodies unless asked for them.
  *
- * No imports, so the egress proxy, whose image installs nothing, copies this
- * one file in and runs the same rules.
+ * Imports only the list of the platform's own values, so the egress proxy,
+ * whose image installs nothing, copies the two files in and runs the same
+ * rules.
  */
+import { WIRE_VALUES, type WireValueShape } from "./wire-values.ts";
 
 export const REDACTED = "[REDACTED]";
+
+// The prefixes of the platform's own values that are longer than the form
+// below allows for.
+const LONG_PREFIXES = Object.values<WireValueShape>(WIRE_VALUES)
+  .filter(({ masked }) => masked)
+  .flatMap(({ prefix, reads = [] }) => [prefix, ...reads])
+  .filter((prefix) => prefix.length >= 5);
 
 // Whole values that are a credential by their shape: GitHub, Slack, npm, model
 // provider, Google and AWS keys, the platform's own tokens, its built-in MCP
 // servers' grant (`v1.<JSON in base64url>.<signature>`), a JWT, a private key
-// block. A platform token is a short lowercase prefix, `_` and 32 random
-// bytes in base64url, whatever the prefix: 40 characters or more with a
-// capital in them, which an id (`att_<uuid>`) or a long snake_case name is
-// not. Every pattern reads its input once: no two repeats in one can share a
-// character, and the lookahead is bounded. The shapes that span other
-// shapes go first: a JWT's parts can read as a platform token, and a key
-// block holds anything.
+// block. A platform token is a prefix and 32 random bytes in base64url. The
+// prefix is a short lowercase word and `_`, whatever the word, or one of
+// `LONG_PREFIXES`; after it come 40 characters or more with a capital in
+// them, which an id (`att_<uuid>`), a cookie's name (`werft_session`) or a
+// long snake_case name is not. Every pattern reads its input once: no two
+// repeats in one can share a character, and the lookahead is bounded. The
+// shapes that span other shapes go first: a JWT's parts can read as a
+// platform token, and a key block holds anything.
 // A value or a name starts after anything but a letter or a digit, written
 // `(?<![A-Za-z0-9])` in every pattern below, and a value of fixed length ends
 // before one, written `(?![A-Za-z0-9])`. `\b` is neither: `_` is a word
@@ -37,7 +47,10 @@ const SECRET_SHAPES: readonly RegExp[] = [
   /(?<![A-Za-z0-9])A[KS]IA[0-9A-Z]{16}(?![A-Za-z0-9])/g,
   /(?<![A-Za-z0-9])AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9])/g,
   /(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g,
-  /(?<=^|[^A-Za-z0-9]|%(?:25)?[0-9A-Fa-f]{2})[a-z]{2,4}_(?=[a-z0-9_-]{0,42}[A-Z])[A-Za-z0-9_-]{40,}/g,
+  new RegExp(
+    `(?<=^|[^A-Za-z0-9]|%(?:25)?[0-9A-Fa-f]{2})(?:[a-z]{2,4}_|${LONG_PREFIXES.join("|")})(?=[a-z0-9_-]{0,42}[A-Z])[A-Za-z0-9_-]{40,}`,
+    "g",
+  ),
 ];
 // The value after `Bearer`; the word stays. `<token>` in prose is no value.
 const BEARER = /(?<![A-Za-z0-9])(bearer\s+)[A-Za-z0-9._~+/=-]+/gi;
