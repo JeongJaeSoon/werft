@@ -413,15 +413,22 @@ describe("what ends with a person's access ends in the transaction that cuts it"
       scope: "private_channel",
     });
     const closed = await sessionOf(w.ws, w.member);
-    await db
-      .update(sessions)
-      .set({ admissionState: "closed" })
-      .where(eq(sessions.id, closed));
     await sessionOf(w.ws, w.admin);
     await db
       .update(sessions)
       .set({ agentReleaseId: releaseId, ...sessionPinColumns() })
       .where(eq(sessions.workspaceId, w.ws));
+    expect(
+      await createPostgresSessionControl(db).closeAtomic({
+        principal: w.member,
+        sessionId: closed,
+        idempotencyKey: randomUUID(),
+        payloadHash: "close",
+        expectedRevision: 0,
+        reason: null,
+        now: new Date(),
+      }),
+    ).toMatchObject({ outcome: "accepted" });
     await seedSessionCleanup(db, {
       sessionId: cleanedUp,
       workspaceId: w.ws,
