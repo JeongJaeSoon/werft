@@ -37,6 +37,9 @@ type ReadOptions = {
   onUnlike?: (() => void) | undefined;
 };
 
+/** The calls `c` of `period` `where`, by `by` and the wait `ms` each had. */
+type DayWaits = { period: ModelCallPeriod; by: SQL; where: SQL };
+
 const DAY_MS = 86_400_000;
 const dayOf = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -47,16 +50,18 @@ const dayOf = (date: Date) => date.toISOString().slice(0, 10);
  */
 export type AddedDays = {
   /**
-   * The calls read one by one, which the others go on from as `apart`: once,
-   * as a month's hidden calls take longer to read than all of its days.
+   * The calls read one by one, which the others go on from as `apart`, added
+   * up for either of them and for `waits`: read once, as a month's hidden
+   * calls take longer to read than all of its days, and never kept, as there
+   * are more than the memory of a query holds.
    */
-  apart: SQL;
+  apart: (read: "sums" | "hours", waits?: DayWaits) => SQL;
   /** Which rows `c` have the text looked for, when one is. */
   kept: SQL | undefined;
   /** As model_call_day_sums has them, by CALL_SUMMED_BY. */
   sums: SQL;
-  /** Those `where`, by `by` and the wait `ms` for their first response. */
-  waits: (period: ModelCallPeriod, by: SQL, where: SQL) => SQL;
+  /** The same as `apart` was given. */
+  waits: (waits: DayWaits) => SQL;
   /** As model_call_day_hours has them. */
   hours: SQL;
   /**
@@ -317,40 +322,62 @@ function addedDaysOf(
       ${sign} * c.cache_creation_input_tokens AS cache_creation_input_tokens,
       ${sign} * c.cache_read_input_tokens AS cache_read_input_tokens,
       ${added}::boolean AS added, ${named}::boolean AS named`;
-  const sums = sql`day, agent_id, connection_id, model, kind, ended_as,
-    http_status, slow, calls, input_tokens, output_tokens,
-    cache_creation_input_tokens, cache_read_input_tokens`;
+  const readOneByOne = sql`${each(sql`-1`, true, false)}
+      FROM ${callsOf(hidden)} WHERE ${of} AND ${inPeriod(period)}
+        AND ${CALL_DAY} = ANY(${days}) AND NOT ${CALL_LEFT_OUT}
+    UNION ALL ${each(sql`1`, false, false)} FROM ${besides(inSeen)}
+    ${
+      names &&
+      sql`UNION ALL ${each(sql`1`, false, true)} FROM ${callsOf(names.places)}
+        WHERE ${of} AND ${inPeriod(period)} AND NOT ${names.summed}`
+    }`;
+  const tokens = [
+    "input_tokens",
+    "output_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+  ].map((kind) => sql.identifier(kind));
+  const read = {
+    sums: {
+      by: sql`day, agent_id, connection_id, model, kind, ended_as, http_status, slow`,
+      also: sql.join(
+        tokens.map((kind) => sql`, sum(${kind}) AS ${kind}`),
+        sql``,
+      ),
+    },
+    hours: { by: sql`hour, connection_id, model, ended_as`, also: sql`` },
+  };
+  const sums = sql`${read.sums.by}, calls, ${sql.join(tokens, sql`, `)}`;
   return {
-    apart: sql`${each(sql`-1`, true, false)}
-        FROM ${callsOf(hidden)} WHERE ${of} AND ${inPeriod(period)}
-          AND ${CALL_DAY} = ANY(${days}) AND NOT ${CALL_LEFT_OUT}
-      UNION ALL ${each(sql`1`, false, false)} FROM ${besides(inSeen)}
-      ${
-        names &&
-        sql`UNION ALL ${each(sql`1`, false, true)} FROM ${callsOf(names.places)}
-          WHERE ${of} AND ${inPeriod(period)} AND NOT ${names.summed}`
-      }`,
+    apart: (which, waits) => sql`
+      SELECT ${read[which].by}, added, named, by, ms, GROUPING(ms) = 0 AS waited,
+        sum(calls)::integer AS calls, sum(calls) FILTER (WHERE told) AS told
+        ${read[which].also}
+      FROM (SELECT c.*, ${waits?.by ?? sql`NULL::text`} AS by,
+          ${waits ? sql`${waits.where} AND ${onDays(waits.period)}` : sql`false`}
+            AND c.ms IS NOT NULL AS told
+        FROM (${readOneByOne}) c) c
+      GROUP BY GROUPING SETS ((${read[which].by}, added, named), (by, ms, added))`,
     kept: names && sql`(${names.summed} OR c.named)`,
     sums: sql`SELECT ${sums}, true AS added, false AS named
         FROM ${modelCallDaySums} WHERE ${inDays(period)}
-      UNION ALL SELECT ${sums}, added, named FROM apart`,
-    waits: (within, by, where) => sql`
+      UNION ALL SELECT ${sums}, added, named FROM apart WHERE NOT waited`,
+    waits: ({ period, by, where }) => sql`
       SELECT by, ms, sum(calls) AS calls,
         COALESCE(sum(calls) FILTER (WHERE added), 0) AS added
       FROM (SELECT ${by} AS by, waited.ms, sum(waited.calls) AS calls, true AS added
           FROM (SELECT *, false AS named FROM ${modelCallDaySums}
-            WHERE ${inDays(within)}) c
+            WHERE ${inDays(period)}) c
           CROSS JOIN LATERAL unnest(c.waits_ms, c.waits_calls) waited(ms, calls)
           WHERE ${where} GROUP BY 1, 2
-        UNION ALL SELECT ${by}, c.ms, sum(c.calls), c.added
-          FROM (SELECT * FROM apart WHERE ${onDays(within)}) c
-          WHERE ${where} AND c.ms IS NOT NULL GROUP BY 1, 2, 4) c
+        UNION ALL SELECT by, ms, told, added FROM apart
+          WHERE waited AND told IS NOT NULL) c
       GROUP BY 1, 2
       HAVING sum(calls) <> 0 OR sum(calls) FILTER (WHERE added) < 0`,
     hours: sql`SELECT hour, connection_id, model, ended_as, calls, true AS added
         FROM ${modelCallDayHours} WHERE ${inDays(period)}
       UNION ALL SELECT hour, connection_id, model, ended_as, calls, added
-        FROM apart`,
+        FROM apart WHERE NOT waited`,
     unlike: (rows, by) => sql`(SELECT count(*) FROM (
       SELECT 1 FROM (${rows}
         UNION ALL SELECT ${by}, -c.calls FROM (

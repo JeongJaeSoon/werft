@@ -180,8 +180,10 @@ export async function modelCallSummary(
     )`;
   // Of what nothing is left once the hidden calls are taken away, not even
   // the name is; a count below zero is kept, to be found out.
-  const fromDays = ({ apart, kept, sums, waits }: AddedDays) => sql`
-    apart AS MATERIALIZED (${apart}), cube AS MATERIALIZED (
+  const fromDays = ({ apart, kept, sums, waits }: AddedDays) => {
+    const waited = { period, by: day, where: and(all, kept) ?? all };
+    return sql`
+    apart AS MATERIALIZED (${apart("sums", waited)}), cube AS MATERIALIZED (
       SELECT ${day} AS bucket, c.ended_as, c.http_status, c.model, c.agent_id,
         c.connection_id, c.kind, c.slow, ${kept ?? sql`true`} AS kept,
         sum(c.calls) AS calls,
@@ -191,7 +193,8 @@ export async function modelCallSummary(
         COALESCE(sum(c.calls) FILTER (WHERE c.added), 0) AS added
       FROM (${sums}) c GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
       HAVING sum(c.calls) <> 0 OR sum(c.calls) FILTER (WHERE c.added) < 0
-    ), waits AS MATERIALIZED (${waits(period, day, and(all, kept) ?? all)})`;
+    ), waits AS MATERIALIZED (${waits(waited)})`;
+  };
   const figures = async (
     tx: Database,
     { calls, days }: { calls: Calls; days?: AddedDays },
@@ -379,8 +382,12 @@ export async function modelCallHealth(
       sql`SELECT ${CALL_HOUR}, c.connection_id, c.model, c.ended_as, 1, NULL::boolean
         FROM ${from} WHERE ${where}`;
     // A part of the period that is not of whole days is read from its calls.
-    const pickedDays = picked.daily ? days : undefined;
-    const apart = days && sql`apart AS MATERIALIZED (${days.apart}), `;
+    const waited = picked.daily
+      ? { period: picked, by: sql`c.connection_id`, where: sql`true` }
+      : undefined;
+    const pickedDays = waited && days;
+    const apart =
+      days && sql`apart AS MATERIALIZED (${days.apart("hours", waited)}), `;
     const byWait = pickedDays
       ? undefined
       : sql`by_wait AS MATERIALIZED (
@@ -401,7 +408,7 @@ export async function modelCallHealth(
       GROUP BY 1, 2, 3, 4 ${any}
     ), waits AS MATERIALIZED (${
       pickedDays
-        ? pickedDays.waits(picked, sql`c.connection_id`, sql`true`)
+        ? pickedDays.waits(waited)
         : sql`SELECT connection_id AS by, ms, sum(calls) AS calls, 0 AS added
           FROM by_wait WHERE ms IS NOT NULL GROUP BY 1, 2`
     }), hours AS MATERIALIZED (
@@ -610,15 +617,17 @@ export async function modelCallPage(
         ${first(page.limit)}`,
       shared && page.sort !== "recent",
     );
-  if (page.sort === "recent") {
+  const inDays = reader.agentIds === null && inPlaceOf(filter) === undefined;
+  if (page.sort === "recent" && !(inDays && filter.text !== undefined)) {
     // Most pages fill from the newest calls, without a look at the period.
+    // With a text no name has, that would be a look at every call of it.
     const rows = await pageOf(
       sql`(SELECT * FROM ${modelCalls} c WHERE ${read} ${first(NEWEST)}) c`,
       false,
     );
     if (rows.length === page.limit) return rows;
   }
-  if (reader.agentIds === null && inPlaceOf(filter) === undefined) {
+  if (inDays) {
     // For one who sees little, a look at each call of the period is long.
     const rows = await oneMoment(db, async (tx) => {
       const seen = await seenInDays(tx, reader, period, filter.text);
