@@ -1,16 +1,12 @@
 import {
   agentIdParamsSchema,
   listDepartedRequesterSessionsResponseSchema,
+  listFrozenSessionsResponseSchema,
   listMembersQuerySchema,
   listMembersResponseSchema,
-  listTakeoversQuerySchema,
-  listTakeoversResponseSchema,
   memberUserParamsSchema,
-  sessionIdParamsSchema,
   setAccessRequestSchema,
   setAccessResponseSchema,
-  takeOverSessionRequestSchema,
-  takeOverSessionResponseSchema,
   updateMemberRequestSchema,
   updateMemberResponseSchema,
 } from "@werft-ai/contracts";
@@ -28,8 +24,7 @@ export function registerMemberRoutes(
   service: Pick<
     MemberService,
     | "listDepartedRequesterSessions"
-    | "listTakeovers"
-    | "takeOverSession"
+    | "listFrozenSessions"
     | "disableMember"
     | "enableMember"
     | "disableUser"
@@ -79,10 +74,9 @@ export function registerMemberRoutes(
     });
   }
 
-  apiRoute(router, "listTakeovers", async (context) => {
-    const query = requireQuery(context, listTakeoversQuerySchema);
-    const page = await service.listTakeovers(context.get("caller"), query);
-    return jsonWithSchema(context, listTakeoversResponseSchema, page);
+  apiRoute(router, "listFrozenSessions", async (context) => {
+    const page = await service.listFrozenSessions(context.get("caller"));
+    return jsonWithSchema(context, listFrozenSessionsResponseSchema, page);
   });
 
   apiRoute(router, "listDepartedRequesterSessions", async (context) => {
@@ -96,20 +90,5 @@ export function registerMemberRoutes(
       listDepartedRequesterSessionsResponseSchema,
       page,
     );
-  });
-
-  apiRoute(router, "takeOverSession", async (context) => {
-    const params = requireParams(context, sessionIdParamsSchema);
-    // The body is optional: a takeover inside the caller's share needs none.
-    const body =
-      (await context.req.arrayBuffer()).byteLength === 0
-        ? {}
-        : await parseJsonBody(context, takeOverSessionRequestSchema);
-    const receipt = await service.takeOverSession(
-      context.get("caller"),
-      params.id,
-      body.justification ?? null,
-    );
-    return jsonWithSchema(context, takeOverSessionResponseSchema, receipt);
   });
 }

@@ -64,8 +64,12 @@ function services(authorization: AuthorizationPolicy) {
 type Services = ReturnType<typeof services>;
 type Actor = Parameters<Services["work"]["dispatch"]>[0];
 type Call = (services: Services, actor: Actor) => Promise<unknown>;
-/** `platform` takes no caller: it carries out what was judged when asked. */
-type Method = { write: Call } | { read: Call } | "platform";
+/**
+ * `platform` takes no caller: it carries out what was judged when asked.
+ * `admin` is a workspace admin's act on a session they cannot speak to, so it
+ * is judged by its own action and not as a session write.
+ */
+type Method = { write: Call } | { read: Call } | { admin: Call } | "platform";
 
 const readBody = async () => ({});
 const METHODS: {
@@ -109,6 +113,10 @@ const METHODS: {
         pullRequests.comment(actor, SESSION, PUSH, {
           readBody: async () => ({ body: "Ready" }),
         }),
+    },
+    closeForAdmin: {
+      admin: ({ pullRequests }, actor) =>
+        pullRequests.closeForAdmin(actor, SESSION, "Left the workspace"),
     },
   },
   work: {
@@ -232,15 +240,16 @@ const AGENT = "019a0000-0000-7000-8000-0000000000c1";
 function person(
   by: "web" | "key" | "agent key",
   who: { kind: "member" | "guest"; external: boolean; alone: boolean },
+  role: "member" | "admin" = "member",
 ) {
-  const scopes = [...scopesForRole("member")];
+  const scopes = [...scopesForRole(role)];
   const principal: Extract<Principal, { kind: "user" | "api_key" }> =
     by === "web"
       ? {
           kind: "user",
           id: PERSON,
           workspace_id: WORKSPACE,
-          role: "member",
+          role,
           scopes,
         }
       : {
@@ -271,6 +280,7 @@ function person(
       visibleTo: async () => true,
       originOf: async () => null,
       cleanedUp: async () => null,
+      frozen: async () => true,
       guestsAlone: async () => who.alone,
     },
   });
@@ -369,7 +379,7 @@ describe("what a caller writes to GitHub", () => {
       ] as const) {
         const { actor, services: made } = person(by, who);
         for (const [name, method] of methods) {
-          if (method === "platform") continue;
+          if (method === "platform" || "admin" in method) continue;
           const isWrite = "write" in method;
           const call = isWrite ? method.write : method.read;
           expect([by, name, await outcomeOf(call(made, actor))]).toEqual([
@@ -378,6 +388,39 @@ describe("what a caller writes to GitHub", () => {
             isWrite && by !== "agent key" ? write : "went on",
           ]);
         }
+      }
+    }
+  });
+
+  test("an admin's write is refused to anyone who is not an admin", async () => {
+    for (const by of ["web", "key", "agent key"] as const) {
+      const { actor, services: made } = person(by, {
+        kind: "member",
+        external: false,
+        alone: false,
+      });
+      for (const [name, method] of methods) {
+        if (method === "platform" || !("admin" in method)) continue;
+        const outcome = await outcomeOf(method.admin(made, actor));
+        expect([by, name, outcome === "went on"]).toEqual([by, name, false]);
+      }
+    }
+  });
+
+  test("an admin's write asks of the admin what any write to GitHub asks", async () => {
+    const outside = { external: false, alone: false };
+    for (const [who, expected] of [
+      [{ ...outside, kind: "member" }, "went on"],
+      [{ ...outside, kind: "guest" }, "member_approval_only"],
+      [{ ...outside, kind: "member", external: true }, "member_approval_only"],
+      [{ ...outside, kind: "guest", alone: true }, "went on"],
+    ] as const) {
+      const { actor, services: made } = person("web", who, "admin");
+      for (const [name, method] of methods) {
+        if (method === "platform" || !("admin" in method)) continue;
+        expect([who, name, await outcomeOf(method.admin(made, actor))]).toEqual(
+          [who, name, expected],
+        );
       }
     }
   });
@@ -396,6 +439,9 @@ describe("what a caller writes to GitHub", () => {
       if (/\b(gate|github)\.grant\(/.test(text)) granted.push(path);
     }
     expect(writing).toEqual({
+      [`${ACTION}/change-request/pull-request-admin-close.ts`]: [
+        "setPullRequestState",
+      ],
       [`${ACTION}/change-request/pull-request-service.ts`]: [
         "createPullRequest",
         "mergePullRequest",

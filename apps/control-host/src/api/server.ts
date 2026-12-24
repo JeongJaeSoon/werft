@@ -816,7 +816,6 @@ const pendingRequests = createPendingRequestService({
 const members = createMemberService({
   authorization,
   store: createPostgresMemberStore(db),
-  sessions: sessionShares,
 });
 const slackIdentityStore = createPostgresAgentIdentityStore(db);
 const agentIdentities = createAgentIdentityService({

@@ -64,10 +64,14 @@ export async function across(
   return allowed === 0 ? "no" : allowed === worlds.length ? "yes" : "if";
 }
 
-/** The person made the session, sees it, and may use the agent. */
+/**
+ * The person made the session, sees it, and may use the agent. It is frozen
+ * and the far one is not, so an act on frozen sessions alone reads as "if".
+ */
 const near = (person: Person): World => ({
   agents: { isAdmin: async (_w, _a, userId) => userId !== PEOPLE.outside },
   sessions: {
+    frozen: async () => true,
     originOf: async () => ({
       creatorUserId: PEOPLE[person],
       creatorApiKeyId: null,
