@@ -49,14 +49,18 @@ const dayOf = (date: Date) => date.toISOString().slice(0, 10);
  * `added`, whether it is of the days'.
  */
 export type AddedDays = {
+  /**
+   * The calls read one by one, which the others go on from as `apart`, added
+   * up for either of them and for `waits`: read once, as a month's hidden
+   * calls take longer to read than all of its days, and never kept, as there
+   * are more than the memory of a query holds.
+   */
+  apart: (read: "sums" | "hours", waits?: DayWaits) => SQL;
   /** Which rows `c` have the text looked for, when one is. */
   kept: SQL | undefined;
-  /**
-   * As model_call_day_sums has them, by CALL_SUMMED_BY. These and those below
-   * each read the hidden calls again on purpose: added up by the workers that
-   * read them, a month of them takes less time than read once and shared.
-   */
+  /** As model_call_day_sums has them, by CALL_SUMMED_BY. */
   sums: SQL;
+  /** The same as `apart` was given. */
   waits: (waits: DayWaits) => SQL;
   /** As model_call_day_hours has them. */
   hours: SQL;
@@ -311,20 +315,13 @@ function addedDaysOf(
   period: ModelCallPeriod,
   names?: NamesIn,
 ): AddedDays {
-  const tokens = [
-    "input_tokens",
-    "output_tokens",
-    "cache_creation_input_tokens",
-    "cache_read_input_tokens",
-  ].map((kind) => sql.identifier(kind));
-  // Of the types the days' columns have: else the workers only read, and do
-  // not add up.
   const each = (sign: SQL, added: boolean, named: boolean) => sql`
     SELECT ${CALL_HOUR} AS hour, ${CALL_SUMMED_BY}, ${CALL_DAY_WAIT} AS ms,
-      ${sign} AS calls, ${sql.join(
-        tokens.map((kind) => sql`${sign} * c.${kind}::bigint AS ${kind}`),
-        sql`, `,
-      )}, ${added}::boolean AS added, ${named}::boolean AS named`;
+      ${sign} AS calls, ${sign} * c.input_tokens AS input_tokens,
+      ${sign} * c.output_tokens AS output_tokens,
+      ${sign} * c.cache_creation_input_tokens AS cache_creation_input_tokens,
+      ${sign} * c.cache_read_input_tokens AS cache_read_input_tokens,
+      ${added}::boolean AS added, ${named}::boolean AS named`;
   const readOneByOne = sql`${each(sql`-1`, true, false)}
       FROM ${callsOf(hidden)} WHERE ${of} AND ${inPeriod(period)}
         AND ${CALL_DAY} = ANY(${days}) AND NOT ${CALL_LEFT_OUT}
@@ -334,29 +331,53 @@ function addedDaysOf(
       sql`UNION ALL ${each(sql`1`, false, true)} FROM ${callsOf(names.places)}
         WHERE ${of} AND ${inPeriod(period)} AND NOT ${names.summed}`
     }`;
-  const sums = sql`day, agent_id, connection_id, model, kind, ended_as,
-    http_status, slow, calls, ${sql.join(tokens, sql`, `)}`;
+  const tokens = [
+    "input_tokens",
+    "output_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+  ].map((kind) => sql.identifier(kind));
+  const read = {
+    sums: {
+      by: sql`day, agent_id, connection_id, model, kind, ended_as, http_status, slow`,
+      also: sql.join(
+        tokens.map((kind) => sql`, sum(${kind}) AS ${kind}`),
+        sql``,
+      ),
+    },
+    hours: { by: sql`hour, connection_id, model, ended_as`, also: sql`` },
+  };
+  const sums = sql`${read.sums.by}, calls, ${sql.join(tokens, sql`, `)}`;
   return {
+    apart: (which, waits) => sql`
+      SELECT ${read[which].by}, added, named, by, ms, GROUPING(ms) = 0 AS waited,
+        sum(calls)::integer AS calls, sum(calls) FILTER (WHERE told) AS told
+        ${read[which].also}
+      FROM (SELECT c.*, ${waits?.by ?? sql`NULL::text`} AS by,
+          ${waits ? sql`${waits.where} AND ${onDays(waits.period)}` : sql`false`}
+            AND c.ms IS NOT NULL AS told
+        FROM (${readOneByOne}) c) c
+      GROUP BY GROUPING SETS ((${read[which].by}, added, named), (by, ms, added))`,
     kept: names && sql`(${names.summed} OR c.named)`,
     sums: sql`SELECT ${sums}, true AS added, false AS named
         FROM ${modelCallDaySums} WHERE ${inDays(period)}
-      UNION ALL SELECT ${sums}, added, named FROM (${readOneByOne}) c`,
+      UNION ALL SELECT ${sums}, added, named FROM apart WHERE NOT waited`,
     waits: ({ period, by, where }) => sql`
       SELECT by, ms, sum(calls) AS calls,
         COALESCE(sum(calls) FILTER (WHERE added), 0) AS added
-      FROM (SELECT ${by} AS by, waited.ms, waited.calls, true AS added
+      FROM (SELECT ${by} AS by, waited.ms, sum(waited.calls) AS calls, true AS added
           FROM (SELECT *, false AS named FROM ${modelCallDaySums}
             WHERE ${inDays(period)}) c
           CROSS JOIN LATERAL unnest(c.waits_ms, c.waits_calls) waited(ms, calls)
-          WHERE ${where}
-        UNION ALL SELECT ${by}, c.ms, c.calls, c.added FROM (${readOneByOne}) c
-          WHERE ${where} AND ${onDays(period)} AND c.ms IS NOT NULL) c
+          WHERE ${where} GROUP BY 1, 2
+        UNION ALL SELECT by, ms, told, added FROM apart
+          WHERE waited AND told IS NOT NULL) c
       GROUP BY 1, 2
       HAVING sum(calls) <> 0 OR sum(calls) FILTER (WHERE added) < 0`,
     hours: sql`SELECT hour, connection_id, model, ended_as, calls, true AS added
         FROM ${modelCallDayHours} WHERE ${inDays(period)}
       UNION ALL SELECT hour, connection_id, model, ended_as, calls, added
-        FROM (${readOneByOne}) c`,
+        FROM apart WHERE NOT waited`,
     unlike: (rows, by) => sql`(SELECT count(*) FROM (
       SELECT 1 FROM (${rows}
         UNION ALL SELECT ${by}, -c.calls FROM (

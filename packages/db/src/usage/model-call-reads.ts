@@ -180,8 +180,10 @@ export async function modelCallSummary(
     )`;
   // Of what nothing is left once the hidden calls are taken away, not even
   // the name is; a count below zero is kept, to be found out.
-  const fromDays = ({ kept, sums, waits }: AddedDays) => sql`
-    cube AS MATERIALIZED (
+  const fromDays = ({ apart, kept, sums, waits }: AddedDays) => {
+    const waited = { period, by: day, where: and(all, kept) ?? all };
+    return sql`
+    apart AS MATERIALIZED (${apart("sums", waited)}), cube AS MATERIALIZED (
       SELECT ${day} AS bucket, c.ended_as, c.http_status, c.model, c.agent_id,
         c.connection_id, c.kind, c.slow, ${kept ?? sql`true`} AS kept,
         sum(c.calls) AS calls,
@@ -191,7 +193,8 @@ export async function modelCallSummary(
         COALESCE(sum(c.calls) FILTER (WHERE c.added), 0) AS added
       FROM (${sums}) c GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
       HAVING sum(c.calls) <> 0 OR sum(c.calls) FILTER (WHERE c.added) < 0
-    ), waits AS MATERIALIZED (${waits({ period, by: day, where: and(all, kept) ?? all })})`;
+    ), waits AS MATERIALIZED (${waits(waited)})`;
+  };
   const figures = async (
     tx: Database,
     { calls, days }: { calls: Calls; days?: AddedDays },
@@ -383,6 +386,8 @@ export async function modelCallHealth(
       ? { period: picked, by: sql`c.connection_id`, where: sql`true` }
       : undefined;
     const pickedDays = waited && days;
+    const apart =
+      days && sql`apart AS MATERIALIZED (${days.apart("hours", waited)}), `;
     const byWait = pickedDays
       ? undefined
       : sql`by_wait AS MATERIALIZED (
@@ -397,7 +402,7 @@ export async function modelCallHealth(
       tx,
       // The hours after a failure's own are added up whole; the calls of the
       // hour it was in are read again, for its time and those after it.
-      sql`WITH ${byWait}ends AS MATERIALIZED (
+      sql`WITH ${apart}${byWait}ends AS MATERIALIZED (
       SELECT hour, connection_id, model, ended_as, ${left}
       FROM (${hours}) every(hour, connection_id, model, ended_as, calls, added)
       GROUP BY 1, 2, 3, 4 ${any}
