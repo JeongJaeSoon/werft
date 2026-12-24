@@ -996,6 +996,33 @@ describe("Slack interactions", () => {
     expect(called("ephemeral")).toHaveLength(1);
   });
 
+  test("a press refused for whose approval it is says so to the presser alone, and leaves the card", async () => {
+    for (const [reason, words] of [
+      ["member_approval_only", SLACK_NOTICE_MESSAGES.en.memberApprovalOnly],
+      ["role", SLACK_NOTICE_MESSAGES.en.noApproveRight],
+    ] as const) {
+      calls.length = 0;
+      answerError = new SessionServiceError("FORBIDDEN", "no", undefined, {
+        reason_code: reason,
+      });
+      expect(
+        await send(
+          press(SLACK_INTERACTION_ACTIONS.permissionAllow, {
+            s: SESSION,
+            r: "toolu_1",
+          }),
+        ),
+      ).toMatchObject({ result: "refused" });
+      expect(called("update")).toEqual([]);
+      const sent = called("ephemeral");
+      expect(sent).toHaveLength(1);
+      expect(JSON.stringify(sent[0]?.args)).toContain(words);
+    }
+    expect(SLACK_NOTICE_MESSAGES.ko.memberApprovalOnly).toBe(
+      "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
+    );
+  });
+
   test("an option button answers a single question with that option", async () => {
     listed = [{ request_id: "q_1", kind: "question", questions: [question] }];
     await send(
@@ -1598,6 +1625,30 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     expect((outcome as { result: string }).result).toBe("failed");
     expect(called("update")).toEqual([]);
     expect(called("ephemeral")).toHaveLength(1);
+  });
+
+  test("a turn whose message changed since leaves the notice as it is and tells the presser which", async () => {
+    for (const [error, result, text] of [
+      [
+        new SessionServiceError("REQUEST_STALE", "edited", undefined, {
+          reason_code: "source_edited",
+        }),
+        "refused:continueEdited",
+        "The original message was edited",
+      ],
+      [
+        new SessionServiceError("SOURCE_DELETED", "deleted"),
+        "refused:continueDeleted",
+        "The original message was deleted",
+      ],
+    ] as const) {
+      continueError = error;
+      const outcome = await send(pressContinue("3"));
+      expect((outcome as { result: string }).result).toBe(result);
+      expect(JSON.stringify(called("ephemeral").at(-1))).toContain(text);
+    }
+    expect(called("ephemeral")).toHaveLength(2);
+    expect(called("update")).toEqual([]);
   });
 });
 

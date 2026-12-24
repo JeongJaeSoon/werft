@@ -1,7 +1,7 @@
 import {
-  authorizationSubjectSchema,
   GITHUB_MCP_SERVER,
   type GitHubMcpTool,
+  givenSubjectSchema,
   MCP_TOOL_PREFIX,
 } from "@werft-ai/contracts";
 import { approvalInputHash } from "@werft-ai/runtime-core";
@@ -16,6 +16,8 @@ type JudgedAllow = {
   sessionId: string;
   ownerScope: string;
   allow: GivenAllow;
+  /** Kept for the session, past the call it answered. */
+  lasting: boolean;
   requestId: string;
 };
 
@@ -27,25 +29,24 @@ export type GiverJudgment = "allowed" | "refused" | "undecided";
 
 /**
  * Whether the person who gave an allow may still approve in the session,
- * judged as they stand now on the request they answered: their Slack click's
- * channel no longer stands in for the member check. A policy that throws is
- * the caller's to judge.
+ * judged as they stand now on the request they answered. A policy that throws
+ * is the caller's to judge.
  */
 export async function judgeGiver(
   authorization: AuthorizationPolicy,
   call: JudgedAllow,
 ): Promise<GiverJudgment> {
-  const subject = authorizationSubjectSchema.safeParse(call.allow.subject);
+  const subject = givenSubjectSchema.safeParse(call.allow.subject);
   if (!subject.success) return "undecided";
-  const { channel_id: _clicked, ...surface } = subject.data.surface;
   const decision = await authorization.authorize({
-    subject: { ...subject.data, surface },
+    subject: subject.data,
     action: "session.approve",
     resource: {
       kind: "session",
       id: call.sessionId,
       owner_scope: call.ownerScope,
       pending_request_id: call.allow.requestId,
+      ...(call.lasting ? { lasting: true } : {}),
     },
     request_id: call.requestId,
   });
@@ -125,7 +126,12 @@ export async function callApproved(
   const judged = (allow: GivenAllow) =>
     allowStillStands(
       deps.authorization,
-      { ...context, ownerScope: approval.ownerScope, allow },
+      {
+        ...context,
+        ownerScope: approval.ownerScope,
+        allow,
+        lasting: approval.kind === "kept",
+      },
       (error) => deps.onJudgeError?.(error, context),
     );
   if (approval.kind === "spent") {

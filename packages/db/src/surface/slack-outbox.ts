@@ -169,6 +169,7 @@ import {
 } from "./link-posting.ts";
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
+import { outsideRoutinesOf } from "./outside-routine-runs.ts";
 import { slackTurnNoteColumns } from "./session-slack-place.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft, channelNotWaiting } from "./slack-channel-left.ts";
@@ -1366,16 +1367,13 @@ export function createPostgresSlackOutboxStore(
           asc(joinedTurns.sequence),
         )
         .limit(limit);
-      const completed = rows.filter(
-        (row) => row.status === "completed" && row.attemptId !== null,
+      const said = await answersSaid(
+        db,
+        rows
+          .filter((row) => row.status === "completed" && row.attemptId !== null)
+          .map((row) => row.turnRowId),
       );
-      const said =
-        completed.length === 0
-          ? []
-          : await answersSaid(
-              db,
-              completed.map((row) => row.turnRowId),
-            );
+      const outside = await outsideRoutinesOf(db, rows);
       return rows.map(
         ({
           turnRowId,
@@ -1386,6 +1384,7 @@ export function createPostgresSlackOutboxStore(
         }): SurfaceUnansweredTurn => ({
           ...withoutNullNotes(row),
           ...(cutTurnRetry === null ? {} : { cutTurnRetry }),
+          ...outside.get(turnRowId),
           state: status === "completed" ? "completed" : "failed",
           events: said
             .filter((event) => event.turnId === turnRowId)

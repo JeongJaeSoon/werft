@@ -14,18 +14,26 @@ import { findLiveRole } from "./identity-reader.ts";
 import { guestTurnClosed, heldRequesterKind } from "./linked-slack-accounts.ts";
 import { readPermissionSources } from "./permission-store.ts";
 import type { Requester } from "./requester-locks.ts";
+import { routineRequesterAuth } from "./routine-writer.ts";
 
 /**
  * The credential a turn's requester came in on. A person with no credential
  * this can name (a caller assembled without a login) gets none; the input
  * is not refused for it.
  */
-export function requesterAuthOf(
+export async function requesterAuthOf(
+  db: Database,
   actor: RecordedActor | undefined,
   requester: Requester,
-): RequesterAuth | null {
-  // A routine's run came in on no credential; its kind and id say whose it is.
-  if (requester.routineId !== null) return null;
+): Promise<RequesterAuth | null> {
+  // A routine's run came in on no credential: it keeps whose word it was given.
+  if (requester.routineId !== null) {
+    return routineRequesterAuth(
+      db,
+      requester.routineId,
+      actor?.routineInstructions,
+    );
+  }
   const installationId =
     actor?.principal.kind === "installation" ? actor.principal.id : null;
   if (requester.slackBotUserId !== null) {
