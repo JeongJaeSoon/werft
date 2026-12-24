@@ -600,6 +600,21 @@ if [ -n "$FROM_RELEASE" ]; then
   # Every message that took anything but one turn, and each turn a runtime failed.
   jq -c 'select((.turns | length) != 1 or .turns[0].decision != "reply")' "$work/dm-turns.jsonl"
   grep -h 'conversation_turn\.ended.*"failed"\|conversation_turn\.report_failed\|serve_failed\|runner_failed\|Proxy stopping cut' "$work"/pod-*.log || true
+  # A message no turn answered: whether a model call of it was left open, which
+  # is not tried again, and what the api and the proxies warned of. The run may
+  # still pass, so the workflow is told to keep the logs all the same.
+  jq -r 'select(all(.turns[]; .decision != "reply")) | "\(.id) \(.topic_id) \(.phase)"' "$work/dm-turns.jsonl" >"$work/dm-unanswered"
+  if [ -s "$work/dm-unanswered" ]; then
+    while read -r message topic phase; do
+      echo "::warning::DM ${message}, sent in the ${phase} phase, was not answered"
+      k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
+        "SELECT 'its model call: ' || c.state || ', started ' || coalesce(c.started_at::text, '-') || ', ended ' || coalesce(c.ended_at::text, '-')
+         FROM conversation_calls c JOIN conversation_turns t ON t.id = c.conversation_turn_id
+         WHERE t.topic_id = '${topic}' ORDER BY c.started_at" </dev/null || true
+    done <"$work/dm-unanswered"
+    grep -H '"level":"\(warn\|error\)"' "$work"/pod-*-api-*.log "$work"/pod-*-egress-proxy-*.log | sed 's|.*/pod-||' | tail -n 150 || true
+    [ -z "${GITHUB_OUTPUT:-}" ] || echo "unanswered=true" >>"$GITHUB_OUTPUT"
+  fi
   # The worker phase replaces the runtimes and nothing else. The release's egress
   # proxy may cut the model calls under way, so the counts of the first two
   # phases are not judged; a turn lost with its runtime fails in any phase.
