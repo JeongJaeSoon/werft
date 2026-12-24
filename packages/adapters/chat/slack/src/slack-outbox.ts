@@ -205,7 +205,7 @@ export async function drainSlackOutbox(deps: {
   batchSize: number;
   leaseMs: number;
   deadline: number;
-  /** Sends what is queued already, writing no other row and no status. */
+  /** Sends what is queued already, judged as ever, and does nothing else. */
   queuedOnly?: boolean;
   /** Statuses in the first third, then posts; otherwise posts in the first two thirds, then statuses. */
   statusesFirst?: boolean;
