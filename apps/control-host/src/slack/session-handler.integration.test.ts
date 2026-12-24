@@ -5250,6 +5250,7 @@ describe.each(ENGINES)(
           read.map((ts) =>
             placeSource({ teamId: TEAM, channelId: CHANNEL, ts }),
           ),
+          [],
         );
       }
       const decision: ConversationDecision = {
@@ -6594,6 +6595,7 @@ describe.each(ENGINES)(
           read.map((ts) =>
             placeSource({ teamId: TEAM, channelId: CHANNEL, ts }),
           ),
+          [],
         );
       }
       const decision: ConversationDecision = {

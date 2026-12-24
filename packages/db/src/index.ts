@@ -310,6 +310,10 @@ export {
   sessionPackagesSwitch,
 } from "./sessions/package-holds.ts";
 export * from "./sessions/pending-control.ts";
+export {
+  markPostAuthorsSince,
+  POST_AUTHORS_SINCE_KEY,
+} from "./sessions/post-authors-since.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
 export {
   claimRepositoryEnvironment,
@@ -772,6 +776,8 @@ export * from "./surface/slack-install-states.ts";
 export * from "./surface/slack-installations.ts";
 export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-people-kinds.ts";
+export * from "./surface/slack-post-author-sweep.ts";
+export * from "./surface/slack-post-authors.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/slack-thread-conversation.ts";

@@ -398,7 +398,7 @@ describe("createConversationReadTools", () => {
           author: { kind: "person", slackUserId: "U2" },
           text: "deleted",
         },
-        { ts: "102.0", author: { kind: "bot" }, text: "kept" },
+        { ts: "102.0", author: { kind: "bot", botId: "B1" }, text: "kept" },
       ],
       withheld: 1,
     };

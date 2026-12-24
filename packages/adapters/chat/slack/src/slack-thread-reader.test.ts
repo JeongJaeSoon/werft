@@ -188,7 +188,11 @@ describe("createSlackThreadReader", () => {
           author: { kind: "person", slackUserId: "U0ASKER" },
           text: "first",
         },
-        { ts: "103.0", author: { kind: "bot" }, text: "bot said" },
+        {
+          ts: "103.0",
+          author: { kind: "bot", botId: "B0BOT", slackUserId: "U0BOTUSER" },
+          text: "bot said",
+        },
       ],
       withheld: 3,
     });

@@ -27,6 +27,7 @@ import {
 } from "./cut-turn-trace.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionRow } from "./fence.ts";
+import { textAuthorsAgain } from "./post-authors-since.ts";
 import { APPEND_MESSAGE } from "./postgres-unit-of-work.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { insertAcceptance, systemReceipt } from "./receipt-writes.ts";
@@ -167,6 +168,7 @@ export async function retryCutTurn(
       callerChannel: cut.callerChannel ?? cut.slackMessage?.channel_id ?? null,
       callerLimitDigest: cut.callerLimitDigest,
       sources: cut.sources,
+      textAuthors: textAuthorsAgain(cut),
       prependedTurn: cut.sequence,
       prependSkipReason: "retry",
       sentByPerson: cut.sentByPerson,

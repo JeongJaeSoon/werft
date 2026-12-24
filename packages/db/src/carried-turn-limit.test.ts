@@ -15,6 +15,8 @@ import {
   createPendingRequestService,
   type SessionCatalog,
   type TimedParkSettings,
+  UNKNOWN_AUTHOR,
+  UNRECORDED_AUTHOR,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -39,6 +41,7 @@ import {
   agentReleases,
   agentUsage,
   authzDecisions,
+  installationConfig,
   linkedAccounts,
   pendingRequests,
   permissionGrants,
@@ -53,6 +56,7 @@ import {
 } from "./schema.ts";
 import { closeParkedGroup } from "./sessions/parked-group.ts";
 import { parkTurnRequests } from "./sessions/pending-requests.ts";
+import { markPostAuthorsSince } from "./sessions/post-authors-since.ts";
 import { parkDueRequests } from "./sessions/timed-park.ts";
 import { carriedTurnRefusal } from "./sessions/turn-caller-limit.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
@@ -1154,6 +1158,39 @@ describe("start_fresh on an unknown turn", () => {
       source: "chat",
       joinedNow: true,
     });
+  });
+
+  test("runs it again with the authors of the posts the first run was given", async () => {
+    const guest = {
+      kind: "slack_user" as const,
+      team_id: "T0OPS",
+      id: "U0GUEST",
+      standing: "guest" as const,
+    };
+    for (const [kept, since, expected] of [
+      [[guest], null, [guest]],
+      // Kept by no release yet, and left out by one that keeps them.
+      [null, null, [UNRECORDED_AUTHOR]],
+      [null, "2020-01-01T00:00:00Z", [UNKNOWN_AUTHOR]],
+    ] as const) {
+      const asking = await unknownTurn();
+      await db
+        .update(turns)
+        .set({ textAuthors: kept === null ? null : [...kept] })
+        .where(eq(turns.id, asking.turnRowId));
+      if (since !== null) {
+        await markPostAuthorsSince(db as unknown as Database);
+        await db.update(installationConfig).set({ value: since });
+      }
+      expect((await startFresh(asking)).outcome).toBe("accepted");
+      const [again] = await db
+        .select({ textAuthors: turns.textAuthors })
+        .from(turns)
+        .where(
+          and(eq(turns.sessionId, asking.sessionId), eq(turns.sequence, 2)),
+        );
+      expect(again?.textAuthors).toEqual([...expected]);
+    }
   });
 
   test("runs a person's input again as a person's turn", async () => {

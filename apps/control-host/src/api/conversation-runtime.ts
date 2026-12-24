@@ -512,6 +512,7 @@ export function createMentionConversationTurns(deps: {
       ...(tried.retryOf === undefined && request.carried !== undefined
         ? { carried: request.carried }
         : {}),
+      written: request.written,
       ...(tried.retryOf === undefined && request.traceContext !== undefined
         ? { traceContext: request.traceContext }
         : {}),

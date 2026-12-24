@@ -207,7 +207,11 @@ export function createSlackThreadReader(deps: {
       if (post.botId !== undefined || post.subtype === "bot_message") {
         messages.push({
           ts: post.ts,
-          author: { kind: "bot" },
+          author: {
+            kind: "bot",
+            botId: post.botId ?? null,
+            slackUserId: post.user,
+          },
           text: unescapeSlackText(post.text),
         });
         continue;

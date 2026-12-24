@@ -164,8 +164,8 @@ import {
   originOf,
   type SessionInputParticipation,
   type StartFrom,
+  type TurnGiven,
   type TurnPlace,
-  type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
 import { runningRuntimeOf } from "./launch-record-reads.ts";
@@ -319,8 +319,7 @@ async function insertQueuedTurn(
     requesterKind?: string | null;
     requesterId?: string | null;
     requesterAuth?: RequesterAuth | null;
-    /** What the turn is stored with of where its input came from. */
-    sources: TurnSources;
+    given: TurnGiven;
     /** The lost turn this one continues, whose input it already is. */
     continues?: number;
     handedOn: boolean;
@@ -355,7 +354,8 @@ async function insertQueuedTurn(
             prependedTurn: input.continues,
             prependSkipReason: "continuation" as const,
           }),
-      sources: input.sources,
+      sources: input.given.sources,
+      textAuthors: input.given.textAuthors,
       ...turnPersonFlags(input),
       ...(await newTurnQueue(tx, input)),
     })
@@ -646,6 +646,7 @@ export function createPostgresSessionUnitOfWork(
           scope: input.shareScope,
           remember: input.rememberShareScope,
         });
+        const taken = { workspaceId, sessionId, from };
         await insertQueuedTurn(tx, {
           sessionId,
           sequence: 1,
@@ -657,15 +658,13 @@ export function createPostgresSessionUnitOfWork(
           ...usageRecord(usage, requester),
           requesterAuth: await requesterAuthOf(tx, actor, requester),
           ...callerRecord(callerLimit, input.callerSubject),
-          sources: await participation.startSources(tx, { sessionId, from }),
+          given: await participation.startSources(tx, taken),
           handedOn: input.task !== undefined,
         });
         await participation.takeInput(tx, {
-          workspaceId: actor?.workspaceId,
+          ...taken,
           agentOf: () => agentOfRelease(tx, input.agentReleaseId),
-          sessionId,
           sequence: 1,
-          from,
         });
         if (input.task !== undefined) {
           await writeTaskRequest(tx, {
@@ -1015,7 +1014,6 @@ export function createPostgresSessionUnitOfWork(
         ) {
           return { outcome: "source_edited" };
         }
-        const sources = carried.sources;
         const refused = await admitInput(tx, { message, limits: input.limits });
         if (refused) return refused;
         const sequence = await inputSequence(tx, session);
@@ -1024,7 +1022,7 @@ export function createPostgresSessionUnitOfWork(
           sequence,
           message,
           traceContext: input.traceContext ?? null,
-          sources,
+          given: carried.given,
           handedOn: conversationTurnId !== undefined,
           ...(input.continueTurn === undefined
             ? {}

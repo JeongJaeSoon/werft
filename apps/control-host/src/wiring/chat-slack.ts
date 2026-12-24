@@ -7,6 +7,7 @@ export {
   budgetZeroNoticeTo,
   classifySlackSendResult,
   composeSlackFinalize,
+  createCarriedAuthors,
   createOutboxSlackNoticeSink,
   createRowDelivery,
   createSlackAppHomeHandler,
