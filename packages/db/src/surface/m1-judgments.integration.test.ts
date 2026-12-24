@@ -332,7 +332,7 @@ integration("M1 judgment records", () => {
     expect(rows.map((r) => r.id)).toEqual([left]);
   });
 
-  describe("a batch's summary line (a1/J8)", () => {
+  describe("a batch's summary line", () => {
     async function closedBatch(place: Place, posts: [string, string][]) {
       for (const [ts, body] of posts) await hold(place, ts, body);
       await pool.query(
@@ -836,7 +836,7 @@ integration("M1 judgment records", () => {
     for (const reply of claimed) await store.finishReply(reply.id, null);
   });
 
-  test("a bound reply is graded by its session's admission (decision 35)", async () => {
+  test("a bound reply is graded by its session's admission", async () => {
     const place = await channel();
     const session = await newPartitionedSession(db, "m1-grade");
     await pool.query("UPDATE sessions SET status = 'idle' WHERE id = $1", [
@@ -1082,7 +1082,7 @@ integration("M1 judgment records", () => {
     for (const claim of next) await store.finishReply(claim.id, null);
   });
 
-  describe("check spot ② (a1/J6)", () => {
+  describe("posts changed during judgment", () => {
     const store = () => createPostgresM1JudgmentStore(db);
     const marks = () => createPostgresSlackSourceMarkStore(db);
     const mark = (place: Place, ts: string) => ({

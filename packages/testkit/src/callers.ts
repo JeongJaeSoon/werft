@@ -7,22 +7,19 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 
-/**
- * A service caller with no stored row: a legacy API key named by its owner
- * partition, holding `scopes`.
- */
+/** A service caller with no stored row: a key of `workspaceId` holding `scopes`. */
 export function testCaller(
-  ownerId: string,
+  workspaceId: string,
   scopes: readonly SessionScope[] = SESSION_SCOPE_VALUES,
 ): { ownerId: string; subject: AuthorizationSubject; requestId: string } {
   return {
-    ownerId,
+    ownerId: workspaceId,
     subject: {
       principal: {
         kind: "api_key",
-        id: ownerId,
-        owner_id: ownerId,
-        workspace_id: null,
+        id: workspaceId,
+        owner_id: workspaceId,
+        workspace_id: workspaceId,
         scopes: [...scopes],
       },
       surface: { kind: "api" },

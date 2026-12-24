@@ -112,7 +112,6 @@ export * from "./access-control/api-keys.ts";
 export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";
 export * from "./access-control/authz-decisions.ts";
-export { countUserVariables } from "./access-control/env-variables.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
 export * from "./access-control/identity-store.ts";
@@ -310,7 +309,6 @@ export {
 export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
 export { createPostgresEgressForwardBinding } from "./sessions/egress-token-address.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
-export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/execution-seats.ts";
 export { createPostgresEgressForwardMark } from "./sessions/forward-allowed-turn.ts";

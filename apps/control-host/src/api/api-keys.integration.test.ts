@@ -61,8 +61,8 @@ const PASSWORD = "an adequately long password";
 const catalog: SessionCatalog = litellmCatalog();
 const card = REVIEWER_CARD;
 
-// Design 4.1 scenario d over HTTP: who may issue which key, and what each
-// key then reaches.
+// Who may issue each kind of key over HTTP and which routes the
+// key can reach.
 integration("API keys by authority over HTTP on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;

@@ -128,7 +128,7 @@ function service(options: {
   return { review, reads, reasons, answers, proposalReads, speechReads };
 }
 
-describe("who sees M1's shadow records (a1/S3)", () => {
+describe("who sees M1's shadow records", () => {
   test("counts add up per channel: judgments, speak, and reasons most first", async () => {
     const { review } = service({
       tallies: [

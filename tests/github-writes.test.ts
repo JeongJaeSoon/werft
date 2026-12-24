@@ -218,23 +218,23 @@ function judge() {
   return { asked, services: services(authorization) };
 }
 
+const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const actorWith = (scopes: Principal["scopes"]): Actor => ({
-  caller: testCaller("owner-a"),
+  caller: testCaller(WORKSPACE),
   principal: {
     kind: "api_key",
     id: "key-1",
-    owner_id: "owner-a",
-    workspace_id: null,
+    owner_id: WORKSPACE,
+    workspace_id: WORKSPACE,
     scopes,
   },
-  ownerId: "owner-a",
+  ownerId: WORKSPACE,
 });
 const ACTORS = [
   actorWith(["sessions:read", "sessions:write"]),
   actorWith(["sessions:read", "sessions:write", "sessions:approve"]),
 ];
 
-const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const PERSON = "019a0000-0000-7000-8000-0000000000b1";
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
 

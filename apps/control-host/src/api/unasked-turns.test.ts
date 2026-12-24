@@ -140,7 +140,7 @@ function harness(
   return { turns, request, issued, enqueued, ended, released };
 }
 
-describe("an unasked turn's start (v1-b/U1)", () => {
+describe("an unasked turn's start", () => {
   test("gets no permit on an active release a removed runtime made, though a current connection took its id", async () => {
     const on = (kind: string) =>
       harness({
