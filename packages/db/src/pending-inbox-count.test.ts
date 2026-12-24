@@ -33,6 +33,7 @@ import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
+  agentUsage,
   agentVersions,
   apiKeys,
   attempts,
@@ -421,6 +422,25 @@ describe("the inbox counts every open request", () => {
       100,
       true,
     ]);
+  });
+
+  test("names the agent to whoever may use it, and to its requester outside it only that there is one", async () => {
+    const w = await world();
+    await ask(w, w.people.requester, "console");
+    const { service } = wire();
+    const said = async (person: Person) =>
+      (await service.listAnswerable(callerOf(w, person))).items.map((item) => [
+        item.agent_name,
+        item.agent_hidden,
+      ]);
+    expect(await said("requester")).toEqual([["agent", undefined]]);
+    await db.insert(agentUsage).values({
+      agentId: w.agentId,
+      workspaceId: w.workspaceId,
+      scope: "private",
+    });
+    expect(await said("requester")).toEqual([[null, true]]);
+    expect(await said("agentAdmin")).toEqual([["agent", undefined]]);
   });
 
   test("counts only what the approver table lets each person answer, as each request's own decision does", async () => {

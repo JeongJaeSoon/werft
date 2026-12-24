@@ -97,6 +97,19 @@ describe("usable agents read on in pages", () => {
     expect(next.map((row) => row.agent.id)).toEqual(w.order.slice(2, 3));
   });
 
+  test("a key held by an agent lists that agent alone, a key of no person and no agent nothing", async () => {
+    const w = await world();
+    const store = createPostgresAgentStore(db);
+    const page = { after: null, size: 10 };
+    const [held = ""] = w.order;
+    const listed = async (keyAgentId: string | null) =>
+      (await store.listUsable(w.ws, { userId: null, keyAgentId }, page)).map(
+        (row) => row.agent.id,
+      );
+    expect(await listed(held)).toEqual([held]);
+    expect(await listed(null)).toEqual([]);
+  });
+
   test("a cursor the store did not issue throws InvalidCursorError", async () => {
     const w = await world();
     const store = createPostgresAgentStore(db);

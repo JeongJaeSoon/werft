@@ -24,6 +24,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
+import { agentsNamedInSessions } from "../access-control/index.ts";
 import { createDatabaseIdentityReader } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -311,6 +312,15 @@ test("asking for an agent one may not use answers as asking for one that is not 
   expect((await reads(outsider, service(), agent.open)).summary.groups).toEqual(
     [expect.objectContaining({ id: agent.open, name: "Open agent" })],
   );
+});
+
+test("a key no person stands behind is told of its own agent alone", async () => {
+  const listed = [agent.open, agent.shut, null];
+  const told = async (keyAgentId: string | null) => [
+    ...(await agentsNamedInSessions(db, { userId: null, keyAgentId }, listed)),
+  ];
+  expect(await told(agent.shut)).toEqual([agent.shut]);
+  expect(await told(null)).toEqual([]);
 });
 
 // Keeps a Slack guest from learning an agent's name by the workspace's usage

@@ -25,7 +25,7 @@ const SCOPES = {
 export type SessionWrite = {
   principal: Principal;
   action: keyof typeof SCOPES;
-  /** As the policy's `session_act`: left out, the action's own. */
+  /** As the policy's `session_act`. */
   act?: "interrupt" | "control";
   /** A manager's, with a reason: the session's share does not limit it. */
   justified?: boolean;
@@ -39,12 +39,7 @@ export type SessionWrite = {
  */
 export async function lockSessionWriter(
   tx: Database,
-  {
-    principal,
-    action,
-    act = action === "session.submit" ? undefined : "control",
-    justified = false,
-  }: SessionWrite,
+  { principal, action, act, justified = false }: SessionWrite,
 ): Promise<{
   requester: Requester | null;
   refusal(

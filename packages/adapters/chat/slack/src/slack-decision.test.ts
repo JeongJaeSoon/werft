@@ -480,6 +480,21 @@ describe("the channel's stored binding (94S-177)", () => {
     ).toEqual(["public_channel", "dm", "public_channel"]);
   });
 
+  // Keeps [Continue in a new context] and `!mute` from being judged as a message.
+  test("a press that controls the session is judged as control", async () => {
+    link("U0B", 1);
+    const resource = { kind: "session", id: SESSION } as const;
+    await judge(input(slackUser("U0B"), { resource }));
+    await judge(
+      input(slackUser("U0B"), {
+        resource: { ...resource, sessionAct: "control" },
+      }),
+    );
+    expect(recorded.map(({ request }) => request.resource.session_act)).toEqual(
+      [undefined, "control"],
+    );
+  });
+
   test("an admin, the agent's admin and its team start it; an unlinked Slack user is told to link", async () => {
     link("U0A", OUTSIDER, "admin");
     link("U0L", AGENT_ADMIN);
