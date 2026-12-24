@@ -47,9 +47,13 @@ export async function readIntroductionChannel(
     latest: tsOf(input.invitedAt),
     limit: CHANNEL_INTRODUCTION_HISTORY_MAX,
   });
-  const messages = page
+  const messages = page.messages
     .filter(slackPersonMessage)
-    .map((message) => ({ ts: message.ts, text: message.text }))
+    .map((message) => ({
+      ts: message.ts,
+      slackUserId: message.user as string,
+      text: message.text,
+    }))
     .sort((a, b) => Number(a.ts) - Number(b.ts));
   return { about, messages };
 }

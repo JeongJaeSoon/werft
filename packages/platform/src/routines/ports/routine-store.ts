@@ -12,6 +12,7 @@ import { AppError } from "@werft-ai/runtime-core";
 import type { Principal } from "../../access-control/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { RoutineTick } from "../routine-tick.ts";
+import type { LookAroundChannel } from "./look-around-channel-store.ts";
 
 // Times are epoch ms, read on the database's clock.
 
@@ -141,6 +142,11 @@ export type RoutineRunRead = RoutineRunRecord & {
     | "unposted_refused",
     number
   >;
+  /** The Slack channels it watched, in id order. */
+  channels: Pick<
+    LookAroundChannel,
+    "channelId" | "name" | "state" | "reason" | "posts"
+  >[];
 };
 
 /** A look-around routine's runs since a time, summed. */
@@ -383,6 +389,18 @@ export interface RoutineStore {
       | { to: "paused" }
       | { to: "on"; nextRunAt: number | null; makerChecked: boolean }
       | { to: "deleted" },
+    audit: RoutineAudit,
+  ): Promise<RoutineMoveResult | null>;
+  /**
+   * Makes these the channels a look-around routine watches, its other places
+   * as they are; one it watched already keeps its id. Writes a
+   * `set_routine_channels` receipt with the ids before and after, or none
+   * when they are the same. Null when the workspace has no such routine.
+   */
+  setChannelsAudited(
+    workspaceId: string,
+    routineId: string,
+    channelIds: readonly string[],
     audit: RoutineAudit,
   ): Promise<RoutineMoveResult | null>;
   /**

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { slackChannelIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import {
@@ -34,7 +35,10 @@ const connectorSource = z
   .strict();
 const pastTasksSource = z.object({ kind: z.literal("past_tasks") }).strict();
 
-/** A place a look-around routine watches, as a request names it. */
+/**
+ * A place a look-around routine watches, as a request to make one names it.
+ * Channels are picked on a routine made already (`setRoutineChannels`).
+ */
 export const lookAroundSourceInputSchema = z.discriminatedUnion("kind", [
   repositorySource("code"),
   repositorySource("issues"),
@@ -53,7 +57,46 @@ export const lookAroundSourceSchema = z.discriminatedUnion("kind", [
   repositorySource("ci").extend(sourceId),
   connectorSource.extend(sourceId),
   pastTasksSource.extend(sourceId),
+  z
+    .object({ kind: z.literal("channel"), channel_id: slackChannelIdSchema })
+    .strict()
+    .extend(sourceId),
 ]);
+
+export const setRoutineChannelsRequestSchema = z
+  .object({
+    /** Every public channel the runs read, whole: one left out is dropped. */
+    channel_ids: z.array(slackChannelIdSchema),
+  })
+  .strict();
+export type SetRoutineChannelsRequest = z.infer<
+  typeof setRoutineChannelsRequestSchema
+>;
+
+/** Why a look-around run did not read a channel it watches. */
+export const LOOK_AROUND_CHANNEL_SKIP_VALUES = [
+  // A private channel, or one the agent's app cannot see.
+  "private_channel",
+  "external_shared",
+  // Slack did not say whether another organization shares it.
+  "sharing_unconfirmed",
+  // The agent is turned off in it, or does not listen to it.
+  "channel_off",
+  // The agent is not in it, or, when it is picked, could not join.
+  "not_in_channel",
+  // A guest or another organization reads the routine's own channel, or
+  // whether one does could not be told: no other channel is read for it.
+  "outsiders_here",
+  // Slack or the agent's model did not answer in the run's time.
+  "unavailable",
+] as const;
+export type LookAroundChannelSkip =
+  (typeof LOOK_AROUND_CHANNEL_SKIP_VALUES)[number];
+/** Why a channel picked for a look-around routine was not taken. */
+export type RoutineChannelRefusal = Exclude<
+  LookAroundChannelSkip,
+  "outsiders_here" | "unavailable"
+>;
 
 const placeFields = {
   schedule: routineScheduleSchema,
@@ -110,6 +153,8 @@ export const routineAllowedSchema = z
     pause: z.boolean(),
     resume: z.boolean(),
     delete: z.boolean(),
+    /** Of a `look_around` routine alone. Absent from an older server. */
+    set_channels: z.boolean().optional(),
     /** Saves its instructions. Absent from a server older than the field. */
     save_instructions: z.boolean().optional(),
   })
@@ -165,7 +210,7 @@ const routineRunProposalsSchema = z
     withdrawn: z.int().min(0),
     unposted: z.int().min(0).meta({
       description:
-        "Those of the counted that never went up in the routine's channel and will not: the send of the proposal's card, or of the post its run's cards go under, is over without Slack confirming it, or the proposal expired before a card was sent. One still being sent, or to be tried again, is not counted.",
+        "Those of the counted that never went up in Slack and will not: it had no channel to go up in, the send of the proposal's card, or of the post its run's cards go under, is over without Slack confirming it, or the proposal expired before a card was sent. One still being sent, or to be tried again, is not counted.",
     }),
     unposted_channel_shared: z.int().min(0).meta({
       description:
@@ -229,6 +274,25 @@ export const routineRunSchema = z
       description:
         "How the proposals the run made stand now, counted; one open past its time counts as `expired`. Null on a `task` routine's run. Absent from a server older than the field.",
     }),
+    /**
+     * The Slack channels the run watched: how many posts of the day before it
+     * each read, or why it was skipped, and never what a post said. Absent for
+     * a guest, and from an older server.
+     */
+    channels: z
+      .array(
+        z
+          .object({
+            channel_id: slackChannelIdSchema,
+            name: z.string().nullable(),
+            state: z.enum(["waiting", "read", "skipped"]),
+            // LookAroundChannelSkip, or one a later release added.
+            reason: z.string().nullable(),
+            posts: z.int().min(0),
+          })
+          .strict(),
+      )
+      .optional(),
     github_write_blocked_at: timestampSchema.nullable().default(null).meta({
       deprecated: true,
       description:
@@ -248,6 +312,24 @@ export const routineReceiptResponseSchema = z
   .strict();
 export type RoutineReceiptResponse = z.infer<
   typeof routineReceiptResponseSchema
+>;
+
+/** `refused`: the channels asked for that the routine does not watch, and why. */
+export const setRoutineChannelsResponseSchema = routineReceiptResponseSchema
+  .extend({
+    refused: z.array(
+      z
+        .object({
+          channel_id: slackChannelIdSchema,
+          // RoutineChannelRefusal, or one a later release added.
+          reason: z.string(),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type SetRoutineChannelsResponse = z.infer<
+  typeof setRoutineChannelsResponseSchema
 >;
 
 export const deleteRoutineResponseSchema = z

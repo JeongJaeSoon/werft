@@ -1528,6 +1528,9 @@ describe("워크스페이스 설정", () => {
     await screen.findByRole("region", { name: "Slack" });
     expect(screen.queryByText(START)).toBeNull();
     expect(
+      screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+    ).toEqual(["Slack 채널 읽기", "Slack"]);
+    expect(
       api.calls.filter((c) => c.path.endsWith("/slack/config-token")),
     ).toHaveLength(0);
   });

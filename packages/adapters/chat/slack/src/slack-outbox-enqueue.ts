@@ -811,17 +811,25 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.githubRefused !== true || card !== null || retrying || alone !== null
         ? null
         : SLACK_NOTICE_MESSAGES[locale].githubRefused;
-    const denied =
+    const blocked =
       !turn.egressDenied?.length || card !== null || retrying || alone !== null
         ? null
-        : turn.egressWithheld
-          ? SLACK_NOTICE_MESSAGES[locale].egressDeniedWithheld
-          : egressDeniedText(
-              locale,
-              turn.egressDenied,
-              agentAccessUrl(deps.consoleOrigin, turn.agentId),
-            );
+        : turn.egressDenied;
+    const addresses =
+      blocked === null || turn.egressWithheld
+        ? null
+        : egressDeniedText(
+            locale,
+            blocked,
+            agentAccessUrl(deps.consoleOrigin, turn.agentId),
+          );
     const direct = turn.channelId.startsWith("D");
+    const denied =
+      blocked === null
+        ? null
+        : direct && addresses !== null
+          ? addresses
+          : SLACK_NOTICE_MESSAGES[locale].egressDeniedWithheld;
     const unused = [skipped, githubRefused].filter((line) => line !== null);
     const below = [...(direct ? unused : []), denied].filter(
       (line) => line !== null,
@@ -854,6 +862,8 @@ export async function enqueueSlackTurnAnswers(deps: {
       body: {
         text: `${called}${[text, ...below].join("\n\n")}`,
         ...(below.length === 0 ? {} : { tail: below.join("\n\n") }),
+        // In a channel the addresses are the only line below an answer.
+        ...(direct || addresses === null ? {} : { for_members: addresses }),
         locale,
         ...(link_url === undefined ? {} : { link_url }),
         ...(budgetUrl === undefined ? {} : { link_url: budgetUrl }),

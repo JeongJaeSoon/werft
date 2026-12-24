@@ -95,6 +95,63 @@ describe("views.publish", () => {
   });
 });
 
+describe("what a read of channels takes from Slack's answer", () => {
+  const answering = (answer: object) =>
+    createSlackBotApi({
+      apiUrl: "http://slack.invalid/api",
+      fetch: (async () =>
+        Response.json({ ok: true, ...answer })) as unknown as typeof fetch,
+    });
+
+  test("a channel's history says there is more when Slack says so, or sent more than was asked for", async () => {
+    const posts = ["300.1", "200.1", "100.1"].map((ts) => ({ ts, text: "t" }));
+    for (const [sent, hasMore, more] of [
+      [2, false, false],
+      [2, true, true],
+      [3, false, true],
+    ] as const) {
+      const read = await answering({
+        messages: posts.slice(0, sent),
+        has_more: hasMore,
+      }).channelHistory("xoxb-fixture", {
+        channelId: "C0OPS",
+        oldest: "0",
+        latest: "900",
+        limit: 2,
+      });
+      expect(read.messages).toHaveLength(2);
+      expect(read.more).toBe(more);
+    }
+  });
+
+  test("a found post names its channel and author where Slack did", async () => {
+    const post = {
+      team_id: "T1",
+      channel_id: "C0OPS",
+      message_ts: "100.1",
+      content: "words",
+    };
+    const found = await answering({
+      results: {
+        messages: [
+          { ...post, channel_name: "ops", author_user_id: "U1" },
+          { ...post, is_author_bot: true },
+        ],
+      },
+    }).searchPublicMessages("xoxb-fixture", { query: "words", pass: "given" });
+    const read = {
+      teamId: "T1",
+      channelId: "C0OPS",
+      ts: "100.1",
+      text: "words",
+    };
+    expect(found).toStrictEqual([
+      { ...read, channelName: "ops", user: "U1" },
+      { ...read, subtype: "bot_message" },
+    ]);
+  });
+});
+
 describe("conversations.open", () => {
   const openWith = (answer: unknown) => {
     const calls: { url: string; body: string }[] = [];

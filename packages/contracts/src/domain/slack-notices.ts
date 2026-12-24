@@ -358,6 +358,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   proposalTargetGone: "원본이 없어져 시작하지 않았어요",
   proposalTargetClosed: "그사이 닫혀서 시작하지 않았어요",
   proposalTargetUnread: "지금 확인할 수 없어요. 잠시 뒤 다시 눌러 주세요",
+  // To a guest, or one whose kind is not known, alone: the proposal's
+  // look-around watched other channels.
+  proposalMembersOnly: "이 제안은 워크스페이스 구성원만 시작할 수 있어요",
   // To its starter alone, when the reply it started with could not be read
   // again for the task's first turn.
   proposalStartWordsUnread:
@@ -733,6 +736,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     proposalTargetClosed: "その間に閉じられたため、開始しませんでした",
     proposalTargetUnread:
       "今は確認できません。しばらくしてからもう一度押してください",
+    proposalMembersOnly:
+      "この提案を開始できるのは、ワークスペースのメンバーだけです",
     proposalStartWordsUnread:
       "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
     lookAroundPostHeading:
@@ -1075,6 +1080,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     proposalTargetClosed: "It was closed in the meantime, so it didn't start",
     proposalTargetUnread:
       "This can't be checked right now. Press again in a moment",
+    proposalMembersOnly:
+      "Only members of the workspace can start this proposal",
     proposalStartWordsUnread:
       "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
     lookAroundPostHeading:

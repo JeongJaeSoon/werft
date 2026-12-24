@@ -67,7 +67,7 @@ import {
   mentionOf,
   receivedAt,
 } from "./ports/mentions-waiting.ts";
-import { readByMembersAlone, readByOutsider } from "./read-by-members.ts";
+import { forMemberInside, readByOutsider } from "./read-by-members.ts";
 import { channelInside } from "./slack-channel-left.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -337,7 +337,7 @@ export function createPostgresMentionTurnRetries(
         caller_id: string | null;
         top_level: boolean;
         outsider: boolean;
-        members_only: boolean;
+        for_member: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.sources,
@@ -396,7 +396,7 @@ export function createPostgresMentionTurnRetries(
               WHERE e.conversation_turn_id = t.id
                 AND e.ts = tp.slack_thread_ts) AS top_level,
             ${readByOutsider(reader)} AS outsider,
-            ${readByMembersAlone(reader)} AS members_only
+            ${forMemberInside(reader)} AS for_member
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           LEFT JOIN users u
@@ -457,6 +457,9 @@ export function createPostgresMentionTurnRetries(
       // unknown price beside it when it refused the call too.
       const short =
         line === "budget" && turn.budget_short && !turn.unknown_price_too;
+      // That its provider refused is the company's alone to read: in a channel,
+      // said only if members alone read it as the line is sent.
+      const refusalNamed = line === "provider_refused" && turn.for_member;
       const text: SlackNoticeMessage =
         line === "waiting"
           ? "mentionWaiting"
@@ -471,7 +474,7 @@ export function createPostgresMentionTurnRetries(
                   : line === "too_large"
                     ? "mentionTooLarge"
                     : line === "provider_refused"
-                      ? turn.members_only
+                      ? refusalNamed && turn.channel_id.startsWith("D")
                         ? "mentionProviderRefused"
                         : "mentionExpiredShort"
                       : line === "expired"
@@ -533,6 +536,12 @@ export function createPostgresMentionTurnRetries(
               lift?.liftsOn,
             ),
             locale,
+            ...(refusalNamed &&
+              !channel_id.startsWith("D") && {
+                for_members: slackNoticeText(locale, {
+                  message: "mentionProviderRefused",
+                }),
+              }),
             ...(link_url === undefined ? {} : { link_url }),
           }),
           // The last line is the turn's one line, as its answer would be.
@@ -675,8 +684,8 @@ export function createPostgresMentionTurnRetries(
       const [turn] = rowsOf<{
         workspace_id: string;
         agent_id: string;
-        conversation_id: string;
-        topic_id: string;
+        conversation_id: ConversationId;
+        topic_id: ConversationTopicId;
         slack_installation_id: string;
         requester_id: string;
         slack_subject: ConversationTurnSurfaceSubject | null;
@@ -727,6 +736,7 @@ export function createPostgresMentionTurnRetries(
           ts: turn.ts,
         },
         requesterUserId: turn.requester_id,
+        written: [],
         text,
         surfaceSubject: turn.slack_subject,
         inputId: turn.input_id,

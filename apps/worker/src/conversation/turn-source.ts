@@ -1,5 +1,6 @@
 import {
   apiErrorResponseSchema,
+  type ChannelReadTool,
   CONVERSATION_RUNTIME_ROUTE_PREFIX,
   CONVERSATION_TURN_DECISION_VALUES,
   type CONVERSATION_TURN_REPOSITORY_READ_TOOLS,
@@ -25,11 +26,11 @@ import { messageOf } from "../message-of.ts";
 /** A repository read tool the control host serves now, by name. */
 export type ConversationRepositoryReadToolName =
   (typeof CONVERSATION_TURN_REPOSITORY_READ_TOOLS)[number];
-/** One read call: a read tool takes no argument, a repository read its own. */
+/** One read call: a read tool takes no argument, the others their own. */
 export type ConversationReadCall =
   | { tool: ConversationReadTool }
   | {
-      tool: ConversationRepositoryReadToolName;
+      tool: ConversationRepositoryReadToolName | ChannelReadTool;
       args: Record<string, unknown>;
     };
 
@@ -154,6 +155,7 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
         takes: [
           "reads_first",
           "repository_read_tools",
+          "channel_read_tools",
           "instructions_notice",
           "instructions_bytes",
         ] satisfies ConversationTurnTake[],

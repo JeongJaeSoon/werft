@@ -22,6 +22,8 @@ import {
   type AgentIdentityStore,
   type AgentStore,
   type AuthorizationPolicy,
+  type ChannelReadAudience,
+  type ChannelReadGate,
   createConsoleTaskProposalStart,
   createThreadSessionRouter,
   type LookAroundTargetReader,
@@ -35,6 +37,7 @@ import {
   type SurfaceBindingStore,
   startTaskProposal,
 } from "@werft-ai/platform";
+import { type SlackAuthorApi, slackCarriedAuthors } from "./carried-authors.ts";
 import {
   authorizeSlackInput,
   budgetZeroNoticeTo,
@@ -59,8 +62,9 @@ export type SlackProposalStartDeps = {
   secrets: () => SecretStore;
   botApi: Pick<
     ReturnType<typeof createSlackBotApi>,
-    "userInfo" | "postEphemeral" | "threadReplies" | "postMessage"
-  >;
+    "postEphemeral" | "threadReplies" | "postMessage"
+  > &
+    SlackAuthorApi;
   authorization: InteractionDeps["authorization"] & AuthorizationPolicy;
   agents: AgentIdentityStore;
   links: InteractionDeps["links"];
@@ -72,6 +76,10 @@ export type SlackProposalStartDeps = {
   consoleOrigin: string | null;
   /** A look-around proposal's target, read again at each press. */
   lookAroundTargets: LookAroundTargetReader;
+  /** What a thread's proposal was made from, judged again at each press. */
+  channelReads: Pick<ChannelReadGate, "standing">;
+  /** Who is in its channel, asked where its card tells of another. */
+  outsidersIn?: ChannelReadAudience["outsidersIn"];
   logger: StructuredLogger;
 };
 
@@ -150,9 +158,17 @@ export function slackTaskProposalStarter(
         },
         authorization: deps.authorization,
         repositoriesOf: agentRepositoriesOn(db, deps.catalog),
+        carriedAuthors: slackCarriedAuthors({
+          db,
+          slack: deps.botApi,
+          botToken: () => token(pressed),
+          logger: deps.logger,
+        }),
         messages: createPostgresTaskProposalMessages(db),
         connectUrl,
         logger: deps.logger,
+        channelReads: deps.channelReads,
+        outsidersIn: deps.outsidersIn,
         async lookAroundTarget(proposal) {
           const of = await lookAroundTargetOf(db, proposal);
           if (of === null) return { kind: "keep" };

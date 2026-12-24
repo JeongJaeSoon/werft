@@ -270,6 +270,7 @@ describe("a signed-in person on the routes keys no longer reach", () => {
     "POST /v1/agents/{id}/routines/preview",
     "POST /v1/routines/{id}/pause",
     "POST /v1/routines/{id}/resume",
+    "PUT /v1/routines/{id}/channels",
     "PUT /v1/routines/{id}/instructions",
     "POST /v1/admin/sessions/{id}/recovery-decisions",
     "GET /v1/sessions/counts",

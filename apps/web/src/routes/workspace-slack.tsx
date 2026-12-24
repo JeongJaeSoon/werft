@@ -63,8 +63,10 @@ import { reasonCode } from "../components/refusal.ts";
 import { SlackOverduePurges } from "../components/slack-overdue-purges.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { SECTION_TARGET } from "./agent-detail/slack/shared.ts";
+import { channelSearch } from "./channel-search-open.ts";
 import { IntegrationSections, sectionTarget } from "./integration-sections.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
+import { ChannelReading, ChannelSearch } from "./workspace-channel-reading.tsx";
 import { type OnOutcome, SECTIONS } from "./workspace-settings.tsx";
 import { SlackApps, useWorkspaceSlackApps } from "./workspace-slack-apps.tsx";
 import { SlackEventsSetting } from "./workspace-slack-events.tsx";
@@ -94,9 +96,9 @@ function useConfigToken() {
 
 /**
  * App integrations > Slack, laid out like App integrations > GitHub: one Slack
- * card, the app-making token and then the apps it made. Until a token works
- * and no app exists, nothing else can take effect, so only the card's start is
- * shown.
+ * card, the app-making token and then the apps it made, and the channel reading
+ * settings. Until a token works and no app exists, nothing else can take
+ * effect, so only the card's start is shown.
  */
 function WorkspaceSlackScreen() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -113,6 +115,16 @@ function WorkspaceSlackScreen() {
     unready && apps.status === "success" && apps.data.items.length === 0;
   const start = tokenOnly && token.data?.state === "unset";
   const ready = !tokenOnly && !deciding;
+  const settingKeys = [
+    "slack-reading",
+    ...(channelSearch.open ? (["slack-search"] as const) : []),
+  ] as const;
+  const settings = (
+    <>
+      <ChannelReading onOutcome={setOutcome} />
+      {channelSearch.open ? <ChannelSearch onOutcome={setOutcome} /> : null}
+    </>
+  );
   return (
     <>
       <OutcomeLine outcome={outcome} />
@@ -125,16 +137,19 @@ function WorkspaceSlackScreen() {
                 "slack-token",
                 ...(token.data && !start ? (["slack-addresses"] as const) : []),
                 ...(canSetEvents ? (["slack-events"] as const) : []),
-                ...(ready ? (["slack-apps"] as const) : []),
+                ...(ready ? (["slack-apps", ...settingKeys] as const) : []),
               ]
-            : ["slack"]
+            : [...settingKeys, "slack"]
         }
         danger={token.data?.configured ? "slack-danger" : null}
       >
+        {/* Members can only read these settings; they lead for them. */}
+        {canManage ? null : settings}
         <SlackCard
           start={start}
           deciding={deciding}
           withApps={ready}
+          after={canManage && ready ? settings : null}
           onOutcome={setOutcome}
         />
       </IntegrationSections>
@@ -168,6 +183,7 @@ function SlackCard({
   start,
   deciding,
   withApps,
+  after,
   onOutcome,
 }: {
   /** No token and no app yet: the card holds only the way to start. */
@@ -176,6 +192,8 @@ function SlackCard({
   readonly deciding: boolean;
   /** The apps the token made, under the token. */
   readonly withApps: boolean;
+  /** The sections between the card and the danger zone, which ends the page. */
+  readonly after?: ReactNode;
   readonly onOutcome: OnOutcome;
 }) {
   const { t, locale } = useI18n();
@@ -452,6 +470,7 @@ function SlackCard({
   return (
     <>
       {card}
+      {after}
       {canManage && summary?.configured ? (
         <DangerZone
           {...sectionTarget("slack-danger")}

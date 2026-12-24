@@ -30,6 +30,7 @@ import type {
   QueueOwnerKey,
   QueueSourceKey,
 } from "@werft-ai/contracts/queue-keys";
+import type { TextAuthor } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -273,6 +274,7 @@ export const sessions = pgTable(
     // shared with no one, and every input and answer is judged again against
     // the agent's admins. Fixed at create.
     preview: boolean().notNull().default(false),
+    closedToGuests: boolean("closed_to_guests").notNull().default(false),
     // The spec this session runs: its release's `spec_source` with the
     // session's own model, and what it derives. The release stays immutable;
     // a model move rewrites these four with `model` in one statement. Same
@@ -612,6 +614,10 @@ export const turns = pgTable(
     // What the turn came from (`StoredSourceSet`): Slack places and input
     // ids, never text. Null for none and before 0324.
     sources: jsonb().$type<TurnSourceSet>(),
+    // Who wrote what the turn was given beside its requester's own input
+    // (`TextAuthor`), and what each was then; [] for nobody else. Null on
+    // turns from before the column (post-authors-since.ts).
+    textAuthors: jsonb("text_authors").$type<TextAuthor[]>(),
     // How the agent's memory folder reaches this turn (`MEMORY_ACCESS_VALUES`),
     // judged once when the turn is handed out; harvesting reads this, never
     // the worker's word. Null when nothing judged it.

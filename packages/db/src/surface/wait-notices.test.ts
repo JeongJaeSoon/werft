@@ -23,6 +23,7 @@ import {
   slackChannelMemberCache,
   slackOutbox,
   slackPeopleKinds,
+  slackPeopleReads,
   surfaceBindings,
   turns,
 } from "../schema.ts";
@@ -45,6 +46,7 @@ import {
   waitWorld,
 } from "../testing/waits.ts";
 import { cancelWait, getWait } from "../waits/index.ts";
+import { readByMembersOnly } from "./session-slack-place.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /**
@@ -94,10 +96,16 @@ const mute = () =>
 /** The thread's lines in order, each day in them as `DAY`. */
 const lines = async () =>
   (await db.select().from(slackOutbox).orderBy(asc(slackOutbox.createdAt))).map(
-    ({ body }) => ({
-      text: (body as { text: string }).text.replaceAll(DAY_TOKEN, "DAY"),
-      calls: (body as { mention_user_ids?: string[] }).mention_user_ids ?? [],
-    }),
+    ({ body }) => {
+      const { for_members } = body as { for_members?: string };
+      return {
+        text: (body as { text: string }).text.replaceAll(DAY_TOKEN, "DAY"),
+        calls: (body as { mention_user_ids?: string[] }).mention_user_ids ?? [],
+        ...(for_members !== undefined && {
+          forMembers: for_members.replaceAll(DAY_TOKEN, "DAY"),
+        }),
+      };
+    },
   );
 
 /** What the sender would post now. */
@@ -157,6 +165,7 @@ async function membersAlone(kind: "member" | "guest" | null = "member") {
   await db
     .insert(slackPeopleKinds)
     .values({ installationId, slackUserId: ASKER, kind: "member", seenAt });
+  await db.insert(slackPeopleReads).values({ installationId, readAt: seenAt });
   await db.insert(slackChannelMemberCache).values({
     installationId,
     channelId,
@@ -594,7 +603,22 @@ describe("a wait that goes no further", () => {
       }
       await waitPastEnd(db, id);
       await wake();
-      return (await lines()).map(({ text }) => text);
+      return heard();
+    }
+
+    /** The lines as the thread reads them, sent now. */
+    async function heard() {
+      const [at] = await db
+        .select()
+        .from(sessionLinks)
+        .where(eq(sessionLinks.id, linkId));
+      if (at === undefined) throw new Error("no thread");
+      const members = await readByMembersOnly(db, at);
+      return (await lines()).map(({ text, forMembers }) => {
+        // A channel's row names it only in the line its readers are asked for.
+        if (!at.channelId.startsWith("D")) expect(text).not.toBe(CONNECTION);
+        return members ? (forMembers ?? text) : text;
+      });
     }
 
     test("where members alone read it, the end names the connection, once", async () => {
@@ -701,10 +725,15 @@ describe("a wait that goes no further", () => {
       ],
     ] as const)(
       "where not members alone read it (%s), the end says nothing of the connection",
-      async (_, place) => {
+      async (why, place) => {
         await place();
         // Judged first at its end: what came for a guest is told at once.
         expect(await endRefused(true, 1, false)).toEqual([UNFINISHED]);
+        const [line] = await lines();
+        // Who is in the channel is asked as the line is sent, the rest here.
+        expect(line?.forMembers).toBe(
+          why === "a guest is a member of it" ? CONNECTION : undefined,
+        );
       },
     );
   });

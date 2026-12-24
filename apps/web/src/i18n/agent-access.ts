@@ -56,6 +56,17 @@ export const agentAccessKo = {
   "agentWebSearch.savedOn":
     "이 에이전트가 다시 워크스페이스의 웹 검색 설정을 따릅니다.",
   "agentWebSearch.savedOff": "이 에이전트는 이제 웹 검색을 쓰지 않습니다.",
+  "agentChannelSearch.label": "이 에이전트의 Slack 채널 검색",
+  "agentChannelSearch.hint":
+    "켜면 Slack에서 부를 때 들어가지 않은 공개 채널의 글도 찾아 답합니다. 끄면 들어가 있는 채널만 읽습니다.",
+  "agentChannelSearch.workspaceOff":
+    "워크스페이스 설정에서 꺼져 있어 이 에이전트에서 켤 수 없습니다.",
+  "agentChannelSearch.unapproved":
+    "Slack 앱을 다시 승인하기 전에는 검색하지 않습니다. 아래 Slack 앱에서 다시 승인할 수 있습니다.",
+  "agentChannelSearch.savedOn":
+    "이 에이전트가 다시 모든 공개 채널에서 찾습니다.",
+  "agentChannelSearch.savedOff":
+    "이 에이전트는 이제 들어가 있는 채널만 읽습니다.",
 } as const;
 
 export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
@@ -116,6 +127,17 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentWebSearch.savedOn":
     "This agent follows the workspace's web search setting again.",
   "agentWebSearch.savedOff": "This agent no longer uses web search.",
+  "agentChannelSearch.label": "Slack channel search for this agent",
+  "agentChannelSearch.hint":
+    "While on, called in Slack it also finds posts in public channels it is not in. While off, it reads only the channels it is in.",
+  "agentChannelSearch.workspaceOff":
+    "It is off in the workspace settings, so it can't be turned on for this agent.",
+  "agentChannelSearch.unapproved":
+    "It doesn't search until its Slack app is approved again, under Slack app below.",
+  "agentChannelSearch.savedOn":
+    "This agent searches every public channel again.",
+  "agentChannelSearch.savedOff":
+    "This agent now reads only the channels it is in.",
 };
 
 export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
@@ -178,4 +200,15 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
     "このエージェントは再びワークスペースの Web 検索の設定に従います。",
   "agentWebSearch.savedOff":
     "このエージェントは Web 検索を使わなくなりました。",
+  "agentChannelSearch.label": "このエージェントの Slack チャンネル検索",
+  "agentChannelSearch.hint":
+    "オンのとき、Slack で呼ばれると参加していない公開チャンネルの投稿も探して答えます。オフのときは、参加しているチャンネルだけを読みます。",
+  "agentChannelSearch.workspaceOff":
+    "ワークスペースの設定でオフのため、このエージェントではオンにできません。",
+  "agentChannelSearch.unapproved":
+    "Slack アプリを再承認するまで検索しません。下の Slack アプリから再承認できます。",
+  "agentChannelSearch.savedOn":
+    "このエージェントは再びすべての公開チャンネルから探します。",
+  "agentChannelSearch.savedOff":
+    "このエージェントは参加しているチャンネルだけを読むようになりました。",
 };
