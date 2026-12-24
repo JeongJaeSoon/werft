@@ -4,7 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionShareScope } from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresRoutineStore,
@@ -13,6 +13,7 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { sessionFilter } from "../sessions/session-fleet.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { routineInput } from "../testing/routines.ts";
 import { seedSessionCleanup } from "../testing/session-cleanups.ts";
@@ -589,6 +590,102 @@ describe("a session passes the door of where it was asked for, then its share", 
         .where(eq(memberTeamMembers.userId, userId));
       await db.delete(memberships).where(eq(memberships.userId, userId));
     }
+  });
+
+  test("the sessions a count takes, the viewer's agents looked up once, are those a list takes asking of each: for every viewer, some sessions cleaned up", async () => {
+    const both = randomUUID();
+    const undo = new Error("undo");
+    const present = [conversation.private];
+    await db
+      .transaction(async (rolledBack) => {
+        const tx = rolledBack as unknown as Database;
+        await tx.insert(schema.users).values({
+          id: both,
+          email: `${both}@example.invalid`,
+          displayName: "person",
+        });
+        await tx
+          .insert(schema.memberships)
+          .values({ workspaceId: ws, userId: both, role: "member" });
+        for (const teamId of [teams.managing, teams.usage]) {
+          await tx
+            .insert(schema.memberTeamMembers)
+            .values({
+              id: randomUUID(),
+              workspaceId: ws,
+              teamId,
+              userId: both,
+            });
+        }
+        const cleaned = [
+          "console/workspace",
+          "console/team",
+          "public/people",
+          "private/private_channel",
+        ];
+        await tx
+          .update(schema.sessionCleanups)
+          .set({
+            state: "deleted",
+            deletedAt: sql`now()`,
+            purgeAfter: sql`now() + interval '27 days'`,
+          })
+          .where(
+            inArray(
+              schema.sessionCleanups.sessionId,
+              cleaned.map((name) => sessionOf.get(name) as string),
+            ),
+          );
+        const agentIds = [agentId];
+        const person = (userId: string) => [
+          { userId, apiKeyId: null, agentIds, privateChannels: present },
+          { userId, apiKeyId: null, agentIds, privateChannels: [] },
+          { userId, apiKeyId: null, agentIds: [], privateChannels: present },
+        ];
+        const viewers: SessionViewer[] = [
+          ...[...Object.values(people), both].flatMap(person),
+          {
+            userId: null,
+            apiKeyId: randomUUID(),
+            keyAgentId: agentId,
+            agentIds,
+          },
+        ];
+        const taken = async (viewer: SessionViewer, ofThousands: boolean) =>
+          named(
+            (
+              await tx
+                .select({ id: schema.sessions.id })
+                .from(schema.sessions)
+                .where(
+                  sessionFilter(
+                    tx,
+                    { titleDeletedAt: () => sql`NULL` },
+                    ws,
+                    {},
+                    viewer,
+                    ofThousands,
+                  ),
+                )
+            ).map(({ id }) => id),
+          );
+        const reader = createPostgresSessionReader(tx);
+        const seen = new Set<string>();
+        for (const viewer of viewers) {
+          const list = await taken(viewer, false);
+          expect(await taken(viewer, true)).toEqual(list);
+          const { counts } = await reader.countSessions(ws, {}, viewer);
+          expect(counts.stopped).toBe(list.length);
+          for (const name of cleaned) expect(list).not.toContain(name);
+          for (const name of list) seen.add(name);
+        }
+        // Told apart by something: every other session is some viewer's.
+        expect(seen.size).toBe(sessionOf.size - cleaned.length);
+        throw undo;
+      })
+      .catch((error) => {
+        if (error !== undo) throw error;
+      });
   });
 
   test("a viewer the policy judged nothing for is shut out of every conversation's", async () => {
