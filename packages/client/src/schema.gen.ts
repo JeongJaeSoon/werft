@@ -512,6 +512,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{id}/channel-reading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set how the workspace's agents read Slack channels (admin)
+         * @description How far back (`channel_history_days`, 7 days at first) and how many posts at a time (`channel_history_posts`, 50 at first) a conversation reads a channel its agent is in; it may go on to earlier posts from there. `channel_search` (true at first) is whether an agent someone calls in Slack may search every public channel, those it is not in too; while false, agents read only the channels they are in, and no agent can be turned on by itself (PUT /v1/agents/{id}/channel-search). A conversation turn that starts reading after the change goes by the new values. Writes a `set_channel_reading` receipt with the values before and after. The current values are in `workspace.settings` of GET /v1/auth/me.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["setChannelReading"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{id}/emergency-stop": {
         parameters: {
             query?: never;
@@ -5165,7 +5187,7 @@ export interface paths {
         };
         /**
          * One conversation turn, with what was said
-         * @description One turn of the agent, as GET /v1/agents/{id}/conversation-turns lists it (`turn`), with the message it answered and its answer. A turn that list would not show (another agent's, one of a conversation the caller may not view, a web message's holder row, an unasked message left unanswered, or none) answers 404. `messages` holds the message the turn answered (none for a turn whose input was not a message): its `id`, `source` (`web`, written in the console, or `slack`), `sent_at`, and `body`. A web message's text is Werft's own and kept; a Slack message's is not stored, so it is read from Slack on each request and kept nowhere. With no `body`, `body_state` says why (`withheld` is no longer answered): `loading` (Slack's read still on its way; read again), `unavailable` (Slack could not be read, or a web message's kept text is gone) or `deleted` (gone from Slack). `slack` is its place in Slack with a `url` (a web message's once Slack mirrors it). A Slack message whose record Werft has let go since is not in `messages`: `slack_only` says the turn answered one, its text Slack's alone, with its `slack` place and `url` (null when the turn kept none); it is null for any other turn, and an older server leaves it out. `answer` is a `reply` decision's text (null for any other decision), with the same `body_state` when it has no `body`. `repository_reads` are the places in repositories the agent's own turn read, first read first, as the server saw them and never what was read: each with its `kind` (`tree`, `file`, `pull_request`, `ci_status` or `ci_log`, or a kind a later release added), the `repository` catalog id, and its `path`, `number` (a pull request's or a CI run's) and `commit` where the kind has one, and `read_at`; none for a turn that read no repository, and an older server leaves it out. The turn is the conversation's: a DM's is its person's alone, a private channel's (or one no binding calls public) its members' now, as the conversation's own view is judged, and that decision is recorded. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.
+         * @description One turn of the agent, as GET /v1/agents/{id}/conversation-turns lists it (`turn`), with the message it answered and its answer. A turn that list would not show (another agent's, one of a conversation the caller may not view, a web message's holder row, an unasked message left unanswered, or none) answers 404. `messages` holds the message the turn answered (none for a turn whose input was not a message): its `id`, `source` (`web`, written in the console, or `slack`), `sent_at`, and `body`. A web message's text is Werft's own and kept; a Slack message's is not stored, so it is read from Slack on each request and kept nowhere. With no `body`, `body_state` says why (`withheld` is no longer answered): `loading` (Slack's read still on its way; read again), `unavailable` (Slack could not be read, or a web message's kept text is gone) or `deleted` (gone from Slack). `slack` is its place in Slack with a `url` (a web message's once Slack mirrors it). A Slack message whose record Werft has let go since is not in `messages`: `slack_only` says the turn answered one, its text Slack's alone, with its `slack` place and `url` (null when the turn kept none); it is null for any other turn, and an older server leaves it out. `answer` is a `reply` decision's text (null for any other decision), with the same `body_state` when it has no `body`. `repository_reads` are the places in repositories the agent's own turn read, first read first, as the server saw them and never what was read: each with its `kind` (`tree`, `file`, `pull_request`, `ci_status` or `ci_log`, or a kind a later release added), the `repository` catalog id, and its `path`, `number` (a pull request's or a CI run's) and `commit` where the kind has one, and `read_at`; none for a turn that read no repository, and an older server leaves it out. `channel_reads` are the turn's reads of the chat's other channels, first read first and never what a post said: each of `items` with its `channel` (`id` and `name`; null when the read was refused without saying of which channel), `method` (`history` or `search`, or one a later release added), the period read (`since`, `until`; null for a search), how many `posts`, `refused` (why it was not read or not used; null for one that was) and `read_at`. A read of a channel the caller may not see is only counted, in `hidden`; an older server leaves it out. The turn is the conversation's: a DM's is its person's alone, a private channel's (or one no binding calls public) its members' now, as the conversation's own view is judged, and that decision is recorded. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5211,7 +5233,7 @@ export interface paths {
         };
         /**
          * Open task proposals of the agents the caller is inside
-         * @description The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. A proposal is listed only when the caller may view its conversation (a DM is its person's alone; a private channel's is its members' now), with what it says: `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`. `withheld` is always false. No count for a badge is given. Signed in; API keys are refused. It changes nothing.
+         * @description The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. A proposal is listed only when the caller may view its conversation (a DM is its person's alone; a private channel's is its members' now), with what it says: `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`, and `looked_at` names the Slack channels that run read. What a run that watched any channel but its routine's own proposed is listed to no guest. `unposted=true` lists in their place the look-around proposals that never went up in Slack, each with why as `unposted_reason`, until `expires_at` or until the same is proposed again; none of them can be started. `withheld` is always false. No count for a badge is given. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5660,6 +5682,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{id}/channel-search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read whether the agent may search public Slack channels
+         * @description `channel_search_off` is the agent's own switch; `workspace_channel_search` is its workspace's. The agent searches only while the workspace's is on and the agent's is not off, and only with a Slack app whose bot token has `search:read.public`; with any other app it answers as if the switch were off. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["getAgentChannelSearch"];
+        /**
+         * Turn search of public Slack channels off or on for one agent (admin)
+         * @description Saves on the agent whether it is kept from searching public Slack channels while its workspace lets it; it makes no release and applies from the next search. While off, the agent reads only the channels it is in. Turned back on, the agent follows its workspace again; while the workspace has it off, turning one agent on is 400 `workspace_channel_search_off`. A change writes a `set_agent_channel_search` receipt with `channel_search_off_before` and `channel_search_off_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        put: operations["putAgentChannelSearch"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{id}/public-web-read": {
         parameters: {
             query?: never;
@@ -5833,7 +5883,7 @@ export interface paths {
         };
         /**
          * The agent's routines
-         * @description The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours, a `look_around` routine counted as a `task` one is. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. Signed in; API keys are refused. It changes nothing.
+         * @description The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours, a `look_around` routine counted as a `task` one is. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5883,7 +5933,7 @@ export interface paths {
         };
         /**
          * A routine and its runs
-         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. One with `reason` `budget_zero` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a `look_around` routine's run skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
+         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. One with `reason` `budget_zero` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a `look_around` routine's run skipped as `sharing_unconfirmed` when Slack could not say whether another organization shares the channel: its next time asks again. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A `look_around` routine's runs count their `proposals` by how each stands, and `this_month` sums its calendar month so far in its own time zone; its `cost_usd` is null for a caller who may not read the agent's usage. Both are null for a `task` routine. A run's `channels` are the Slack channels it watched: how many posts of the day before it each read, or in `reason` why it was skipped, and never what a post said; a guest is not given them. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5940,6 +5990,28 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
         post: operations["resumeRoutine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/routines/{id}/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the public channels a look-around routine reads
+         * @description Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
+         */
+        put: operations["setRoutineChannels"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6137,7 +6209,7 @@ export interface paths {
         };
         /**
          * Search the channels the agent's Slack bot can see
-         * @description Channels whose name starts with `q` (any case, a leading `#` ignored), by name, `limit` per page (default 20, at most 50): every public channel of the install and the private ones the bot is already in. `is_member` says whether the bot is in the channel. The server reads the app's whole list from Slack (`conversations.list` with the bot token) and keeps it for 60 seconds per app, up to 10,000 channels (`truncated: true` past that); a binding change in the same API process drops it sooner. Pass `next_cursor` back as `cursor` with the same `q` for the next page; once the list it pages through has been replaced the cursor answers 400 CURSOR_EXPIRED, and the search starts over. When Slack rate limits, the last list read is returned with `stale: true`, or 503 with Slack's `Retry-After` when there is none; Slack is not asked again before then. The agent needs an installed Slack app with a bot token (409 SLACK_NOT_INSTALLED). Admins and the agent's admins.
+         * @description Channels whose name starts with `q` (any case, a leading `#` ignored), by name, `limit` per page (default 20, at most 50): every public channel of the install and the private ones the bot is already in. `is_member` says whether the bot is in the channel, and `external_shared` is true where Slack lists it as shared with another organization, or an invitation to one as pending. The server reads the app's whole list from Slack (`conversations.list` with the bot token) and keeps it for 60 seconds per app, up to 10,000 channels (`truncated: true` past that); a binding change in the same API process drops it sooner. Pass `next_cursor` back as `cursor` with the same `q` for the next page; once the list it pages through has been replaced the cursor answers 400 CURSOR_EXPIRED, and the search starts over. When Slack rate limits, the last list read is returned with `stale: true`, or 503 with Slack's `Retry-After` when there is none; Slack is not asked again before then. The agent needs an installed Slack app with a bot token (409 SLACK_NOT_INSTALLED). Admins and the agent's admins.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -8623,6 +8695,8 @@ export interface components {
             agent_id?: string;
             /** Format: uuid */
             routine_id?: string;
+            /** @enum {string} */
+            unposted?: "true" | "false";
         };
         ListEgressAccessesQuery: {
             cursor?: string;
@@ -9447,8 +9521,23 @@ export interface components {
             public_web_read: boolean;
             workspace_public_web_read: boolean;
         };
+        ChannelReadingRequest: {
+            channel_history_days: number;
+            channel_history_posts: number;
+            channel_search: boolean;
+        };
+        ChannelReadingResponse: {
+            channel_history_days: number;
+            channel_history_posts: number;
+            channel_search: boolean;
+            /** Format: uuid */
+            receipt_id: string;
+        };
         AgentWebSearchRequest: {
             web_search_off: boolean;
+        };
+        AgentChannelSearchRequest: {
+            channel_search_off: boolean;
         };
         WorkspaceEmergencyStopRequest: {
             reason: string;
@@ -12362,6 +12451,12 @@ export interface components {
                     public_web_read: boolean;
                     /** @default false */
                     personal_mcp_review_all: boolean;
+                    /** @default 7 */
+                    channel_history_days: number;
+                    /** @default 50 */
+                    channel_history_posts: number;
+                    /** @default true */
+                    channel_search: boolean;
                     achievement_judge: {
                         /** @default null */
                         connection_id: string | null;
@@ -13327,7 +13422,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "retry_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_personal_mcp_review_all" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "set_audit_slack_text" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "rename_self" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "enroll_conversation_runtime_token" | "expire_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "delete_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_memory_again" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "save_routine_instructions" | "delete_routine" | "cancel_follow_up" | "cancel_wait" | "interject_look_around";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "transfer_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "retry_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_web_search" | "set_agent_web_search" | "set_public_web_read" | "set_agent_public_web_read" | "set_channel_reading" | "set_agent_channel_search" | "set_personal_mcp_review_all" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "set_audit_slack_text" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "rename_self" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "revoke_conversation_runtime_token" | "delete_conversation_runtime_token" | "enroll_conversation_runtime_token" | "expire_conversation_runtime_token" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "delete_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "set_agent_proactive" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_memory_again" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "save_routine_instructions" | "delete_routine" | "set_routine_channels" | "cancel_follow_up" | "cancel_wait" | "interject_look_around";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -13452,6 +13547,12 @@ export interface components {
                     public_web_read: boolean;
                     /** @default false */
                     personal_mcp_review_all: boolean;
+                    /** @default 7 */
+                    channel_history_days: number;
+                    /** @default 50 */
+                    channel_history_posts: number;
+                    /** @default true */
+                    channel_search: boolean;
                     achievement_judge: {
                         /** @default null */
                         connection_id: string | null;
@@ -15845,6 +15946,12 @@ export interface components {
                     public_web_read: boolean;
                     /** @default false */
                     personal_mcp_review_all: boolean;
+                    /** @default 7 */
+                    channel_history_days: number;
+                    /** @default 50 */
+                    channel_history_posts: number;
+                    /** @default true */
+                    channel_search: boolean;
                     achievement_judge: {
                         /** @default null */
                         connection_id: string | null;
@@ -21340,7 +21447,7 @@ export interface components {
                 }) | {
                     kind: string;
                 };
-                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
+                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce" | "report_channel") | null;
                 models: string[];
                 input_tokens: number;
                 output_tokens: number;
@@ -21406,7 +21513,7 @@ export interface components {
                 }) | {
                     kind: string;
                 };
-                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
+                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce" | "report_channel") | null;
                 models: string[];
                 input_tokens: number;
                 output_tokens: number;
@@ -21468,6 +21575,22 @@ export interface components {
                 /** Format: date-time */
                 read_at: string;
             }[] | null;
+            channel_reads?: {
+                items: {
+                    channel: {
+                        id: string;
+                        name: string | null;
+                    } | null;
+                    method: string;
+                    since: string | null;
+                    until: string | null;
+                    posts: number;
+                    refused: string | null;
+                    /** Format: date-time */
+                    read_at: string;
+                }[];
+                hidden: number;
+            };
         };
         ConversationAuditReadResponse: {
             conversation: {
@@ -21522,7 +21645,7 @@ export interface components {
                     }) | {
                         kind: string;
                     };
-                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce" | "report_channel") | null;
                     models: string[];
                     input_tokens: number;
                     output_tokens: number;
@@ -21577,6 +21700,22 @@ export interface components {
                     /** Format: date-time */
                     read_at: string;
                 }[] | null;
+                channel_reads?: {
+                    items: {
+                        channel: {
+                            id: string;
+                            name: string | null;
+                        } | null;
+                        method: string;
+                        since: string | null;
+                        until: string | null;
+                        posts: number;
+                        refused: string | null;
+                        /** Format: date-time */
+                        read_at: string;
+                    }[];
+                    hidden: number;
+                };
                 slack_only: {
                     slack: {
                         ts: string;
@@ -21902,6 +22041,11 @@ export interface components {
                     /** Format: uri */
                     url: string;
                 } | null;
+                looked_at?: {
+                    channel_id: string;
+                    name: string | null;
+                }[];
+                unposted_reason?: string;
                 withheld: boolean;
             }[];
             next_cursor: string | null;
@@ -21940,13 +22084,24 @@ export interface components {
                     /** Format: date-time */
                     started_at: string;
                     ended_at: string | null;
-                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce" | "report_channel") | null;
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                     /** @constant */
                     budget_short?: true;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
                     answer: string | null;
+                    channels_read?: {
+                        history: {
+                            id: string;
+                            name: string | null;
+                            days: number;
+                        }[];
+                        search: {
+                            id: string;
+                            name: string | null;
+                        }[];
+                    } | null;
                 }[];
                 /** Format: uuid */
                 topic_id: string;
@@ -21975,7 +22130,7 @@ export interface components {
                 last_turn: {
                     /** @enum {string} */
                     state: "waiting" | "running" | "ended";
-                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce" | "report_channel") | null;
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                 } | null;
                 slack_thread: {
@@ -22034,13 +22189,24 @@ export interface components {
                     /** Format: date-time */
                     started_at: string;
                     ended_at: string | null;
-                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce") | null;
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce" | "report_channel") | null;
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                     /** @constant */
                     budget_short?: true;
                     refusal_reserve_cost_usd?: string | null;
                     budget_left_usd?: string | null;
                     answer: string | null;
+                    channels_read?: {
+                        history: {
+                            id: string;
+                            name: string | null;
+                            days: number;
+                        }[];
+                        search: {
+                            id: string;
+                            name: string | null;
+                        }[];
+                    } | null;
                 }[];
             }[];
             next_cursor: string | null;
@@ -22142,6 +22308,10 @@ export interface components {
         AgentWebSearch: {
             web_search_off: boolean;
             workspace_web_search: boolean;
+        };
+        AgentChannelSearch: {
+            channel_search_off: boolean;
+            workspace_channel_search: boolean;
         };
         AgentEmergencyStopPreview: {
             /** Format: uuid */
@@ -22381,6 +22551,12 @@ export interface components {
                     kind: "past_tasks";
                     /** Format: uuid */
                     id: string;
+                } | {
+                    /** @constant */
+                    kind: "channel";
+                    channel_id: string;
+                    /** Format: uuid */
+                    id: string;
                 })[] | null;
                 /**
                  * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
@@ -22400,6 +22576,7 @@ export interface components {
                     pause: boolean;
                     resume: boolean;
                     delete: boolean;
+                    set_channels?: boolean;
                     save_instructions?: boolean;
                 };
             }[];
@@ -22601,6 +22778,12 @@ export interface components {
                     kind: "past_tasks";
                     /** Format: uuid */
                     id: string;
+                } | {
+                    /** @constant */
+                    kind: "channel";
+                    channel_id: string;
+                    /** Format: uuid */
+                    id: string;
                 })[] | null;
                 /**
                  * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
@@ -22620,10 +22803,127 @@ export interface components {
                     pause: boolean;
                     resume: boolean;
                     delete: boolean;
+                    set_channels?: boolean;
                     save_instructions?: boolean;
                 };
             };
             receipt_id: string | null;
+        };
+        SetRoutineChannelsRequest: {
+            channel_ids: string[];
+        };
+        SetRoutineChannelsResponse: {
+            routine: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                agent_id: string;
+                name: string;
+                instructions: string | null;
+                schedule: {
+                    /** @constant */
+                    kind: "once";
+                    date: string;
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "daily";
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "weekdays";
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "weekly";
+                    days: number[];
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "monthly";
+                    day: number;
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "every_hours";
+                    hours: number;
+                    date: string;
+                    time: string;
+                };
+                time_zone: string;
+                channel_id: string;
+                thread_ts: string | null;
+                run_token_max: number | null;
+                /**
+                 * @default task
+                 * @enum {string}
+                 */
+                kind: "task" | "look_around";
+                /** @default null */
+                sources: ({
+                    /** @constant */
+                    kind: "code";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "issues";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "ci";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "connector";
+                    /** Format: uuid */
+                    server_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "past_tasks";
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "channel";
+                    channel_id: string;
+                    /** Format: uuid */
+                    id: string;
+                })[] | null;
+                /**
+                 * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
+                 * @enum {string}
+                 */
+                state: "on" | "paused" | "ended";
+                paused_reason: ("person" | "misses" | "ignored") | null;
+                /** @description Why no run opens until a member saves the instructions: `guest_instructions`, a guest wrote them last; `writer_unconfirmed`, whoever did could not be told to be a member. Null when none waits for that. Present in the list and the detail, and in the reply to saving; absent from a server older than the field. */
+                held_reason?: ("guest_instructions" | "writer_unconfirmed") | null;
+                next_run_at: string | null;
+                consecutive_misses: number;
+                created_by_user_id: string | null;
+                /** Format: date-time */
+                created_at: string;
+                /** @description What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field. */
+                allowed?: {
+                    pause: boolean;
+                    resume: boolean;
+                    delete: boolean;
+                    set_channels?: boolean;
+                    save_instructions?: boolean;
+                };
+            };
+            receipt_id: string | null;
+            refused: {
+                channel_id: string;
+                reason: string;
+            }[];
         };
         SaveRoutineInstructionsRequest: {
             /** @description At most 32768 bytes of UTF-8, not whitespace alone */
@@ -22712,6 +23012,12 @@ export interface components {
                     kind: "past_tasks";
                     /** Format: uuid */
                     id: string;
+                } | {
+                    /** @constant */
+                    kind: "channel";
+                    channel_id: string;
+                    /** Format: uuid */
+                    id: string;
                 })[] | null;
                 /**
                  * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
@@ -22731,6 +23037,7 @@ export interface components {
                     pause: boolean;
                     resume: boolean;
                     delete: boolean;
+                    set_channels?: boolean;
                     save_instructions?: boolean;
                 };
             };
@@ -22756,7 +23063,7 @@ export interface components {
                     started: number;
                     expired: number;
                     withdrawn: number;
-                    /** @description Those of the counted that never went up in the routine's channel and will not: the send of the proposal's card, or of the post its run's cards go under, is over without Slack confirming it, or the proposal expired before a card was sent. One still being sent, or to be tried again, is not counted. */
+                    /** @description Those of the counted that never went up in Slack and will not: it had no channel to go up in, the send of the proposal's card, or of the post its run's cards go under, is over without Slack confirming it, or the proposal expired before a card was sent. One still being sent, or to be tried again, is not counted. */
                     unposted: number;
                     /** @description Those of `unposted` held back because another organization shares the channel, as judged before each try to send. */
                     unposted_channel_shared: number;
@@ -22765,6 +23072,14 @@ export interface components {
                     /** @description Those of `unposted` Slack did not take: withdrawn, so a later run may propose the same thing again. Absent from a server older than the field. */
                     unposted_refused?: number;
                 } | null;
+                channels?: {
+                    channel_id: string;
+                    name: string | null;
+                    /** @enum {string} */
+                    state: "waiting" | "read" | "skipped";
+                    reason: string | null;
+                    posts: number;
+                }[];
                 /**
                  * @deprecated
                  * @description Always null. A routine's GitHub writes follow its agent's GitHub settings like any session's, so none is refused for being a routine's. Kept so a client written for the earlier field still reads the run.
@@ -23027,6 +23342,7 @@ export interface components {
                 name: string;
                 is_private: boolean;
                 is_member: boolean;
+                external_shared?: boolean;
             }[];
             next_cursor: string | null;
             truncated: boolean;
@@ -23423,6 +23739,9 @@ export interface operations {
                      *           "web_fetch_preflight": false,
                      *           "audit_slack_text_hidden": false,
                      *           "personal_mcp_review_all": false,
+                     *           "channel_history_days": 7,
+                     *           "channel_history_posts": 50,
+                     *           "channel_search": true,
                      *           "achievement_judge": {
                      *             "connection_id": null,
                      *             "threshold": 0.9,
@@ -25796,6 +26115,159 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["PublicWebReadResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    setChannelReading: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The workspace's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "channel_history_days": 7,
+                 *       "channel_history_posts": 50,
+                 *       "channel_search": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["ChannelReadingRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved; the values as stored and the receipt's id. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "channel_history_days": 7,
+                     *       "channel_history_posts": 50,
+                     *       "channel_search": true,
+                     *       "receipt_id": "019a0000-0000-7000-8000-0000000000c3"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ChannelReadingResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
@@ -35549,6 +36021,9 @@ export interface operations {
                      *           "web_fetch_preflight": false,
                      *           "audit_slack_text_hidden": false,
                      *           "personal_mcp_review_all": false,
+                     *           "channel_history_days": 7,
+                     *           "channel_history_posts": 50,
+                     *           "channel_search": true,
                      *           "achievement_judge": {
                      *             "connection_id": null,
                      *             "threshold": 0.9,
@@ -59637,6 +60112,8 @@ export interface operations {
                 agent_id?: string;
                 /** @description Only the proposals this look-around routine's runs made. A routine of an agent the caller is not inside, or none, lists nothing. */
                 routine_id?: string;
+                /** @description `true` lists the look-around proposals that never went up in Slack in place of the open ones. */
+                unposted?: "true" | "false";
             };
             header?: never;
             path?: never;
@@ -62566,6 +63043,247 @@ export interface operations {
             };
         };
     };
+    getAgentChannelSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The agent's switch and its workspace's. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "channel_search_off": false,
+                     *       "workspace_channel_search": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AgentChannelSearch"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    putAgentChannelSearch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "channel_search_off": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["AgentChannelSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved; the setting as it is now. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "channel_search_off": true,
+                     *       "workspace_channel_search": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AgentChannelSearch"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     getAgentPublicWebRead: {
         parameters: {
             query?: never;
@@ -64679,6 +65397,192 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    setRoutineChannels: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required, 1–255 characters; a UUID per user intent works. A retry with the same key and the same body returns the original response and runs the command once; the same key with a different body answers `409 IDEMPOTENCY_CONFLICT`. A missing or invalid key answers `400 BAD_REQUEST`, after the body is read. */
+                "Idempotency-Key": string;
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "channel_ids": [
+                 *         "C0123456789",
+                 *         "C0987654321"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["SetRoutineChannelsRequest"];
+            };
+        };
+        responses: {
+            /** @description The routine as it is now, and what was not taken. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "routine": {
+                     *         "id": "2f6c8e1a-4b7d-4c9e-a1f3-6d8b0c2e4a57",
+                     *         "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *         "name": "Yesterday's failed deploys",
+                     *         "instructions": "Sum up yesterday's failed deploys and who is looking at each.",
+                     *         "schedule": {
+                     *           "kind": "weekdays",
+                     *           "time": "09:00"
+                     *         },
+                     *         "time_zone": "Asia/Seoul",
+                     *         "channel_id": "C0123456789",
+                     *         "thread_ts": null,
+                     *         "run_token_max": 200000,
+                     *         "kind": "look_around",
+                     *         "sources": [
+                     *           {
+                     *             "id": "4d0b9a57-6c1e-4f38-9a2d-7e5c3b1f8d60",
+                     *             "kind": "channel",
+                     *             "channel_id": "C0123456789"
+                     *           }
+                     *         ],
+                     *         "state": "on",
+                     *         "paused_reason": null,
+                     *         "next_run_at": "2026-12-15T00:00:00.000Z",
+                     *         "consecutive_misses": 0,
+                     *         "created_by_user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *         "created_at": "2026-12-14T02:10:00.000Z"
+                     *       },
+                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
+                     *       "refused": [
+                     *         {
+                     *           "channel_id": "C0987654321",
+                     *           "reason": "external_shared"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SetRoutineChannelsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };

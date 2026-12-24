@@ -89,6 +89,9 @@ export type AcceptSessionInput = {
   payloadHash: string;
   // Where the first input came from: its surface is `channel`'s.
   origin?: SessionInputOrigin;
+  // What other turns read to write the message (`ReadBefore`), handed to the
+  // surface's part as an origin's `intake` is.
+  readBefore?: unknown;
   // The surface the creating request came from, kept as the session's
   // channel; left out, the session records none.
   channel?: SurfaceKind;
@@ -153,6 +156,9 @@ export type AcceptSessionInput = {
   // A preview: the write refuses it unless the requester, a person, still
   // manages the release's agent over the locked rows.
   preview?: true;
+  // It is told of channels other than its own: no guest ever sees it. A fork
+  // takes its source's word for it, whatever is said here.
+  closedToGuests?: true;
   // The session's own waits, kept as given: a request takes the lower of
   // them and the installation's when it is raised.
   permissionWait?: PermissionWaitRequest;

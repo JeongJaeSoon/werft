@@ -3764,8 +3764,15 @@
     {
       "idx": 712,
       "version": "7",
-      "when": 1798116402445,
-      "tag": "0712_mcp_agent_account",
+      "when": 1798116544796,
+      "tag": "0712_agent_channel_reading",
+      "breakpoints": true
+    },
+    {
+      "idx": 713,
+      "version": "7",
+      "when": 1798119660657,
+      "tag": "0713_mcp_agent_account",
       "breakpoints": true
     }
   ]

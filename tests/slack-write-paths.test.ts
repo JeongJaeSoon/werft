@@ -55,6 +55,8 @@ test("each outbox row that names no session is one of these", () => {
     // conversation, which its channel reads.
     [`${slack}/slack-budget-notice.ts`]: 1,
     [`${slack}/slack-channel-notice.ts`]: 1,
+    // Said in a conversation's thread in place of an answer it may not have.
+    [`${slack}/slack-outbox.ts`]: 1,
     [`${slack}/slack-outbox-enqueue.ts`]: 2,
     [`${slack}/slack-publish-notice.ts`]: 2,
     [`${slack}/slack-shared-work.ts`]: 1,

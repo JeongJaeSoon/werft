@@ -30,7 +30,7 @@ import {
 import {
   type SecretStoreSource,
   slackApiOptions,
-  wireSlackChannelGuests,
+  wireSettledChannelGuests,
   wireSlackChannelMembers,
 } from "./slack-api.ts";
 
@@ -105,14 +105,13 @@ export function wireAuthorization(deps: {
     authorization,
     channelMembers,
     guestPauses,
-    channelGuests: wireSlackChannelGuests({
+    channelGuests: wireSettledChannelGuests({
       ...slackApiOptions(deps),
+      db,
       appStore: deps.appStore,
       secrets: deps.secrets,
-      members,
-      channelMembers,
+      members: channelMembers,
       installOf: guestPauses.installOf,
-      people: createPostgresSlackPeopleKindStore(db),
       storageUnavailable: isStorageUnavailable,
       logger,
     }),

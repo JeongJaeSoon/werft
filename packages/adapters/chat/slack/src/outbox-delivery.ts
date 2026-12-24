@@ -24,6 +24,7 @@ import {
   SURFACE_PROGRESS_STOPPED_CODE,
   SURFACE_RATE_LIMITED_CODE,
 } from "@werft-ai/platform";
+import { slackAiLabelSuffix } from "./slack-ai-label.ts";
 import {
   SlackApiError,
   type SlackBotSender,
@@ -36,7 +37,6 @@ import {
   type SlackTextGuard,
   sessionUrl,
   slackAgentSender,
-  slackAiLabelSuffix,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
   slackOutboxGuard,

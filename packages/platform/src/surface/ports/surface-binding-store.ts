@@ -549,6 +549,19 @@ export interface SurfaceBindingStore {
   ): Promise<void>;
 }
 
+export interface UnjoinedBindings {
+  /**
+   * Revokes a binding just made for a channel the bot then could not join,
+   * with a `set_surface_binding` receipt. One the bot is in by now, or that
+   * was saved again since `revision`, stays.
+   */
+  dropUnjoined(input: {
+    principal: Principal;
+    bindingId: string;
+    revision: number;
+  }): Promise<void>;
+}
+
 // The binding store as each of its users sees it. A user depends on the
 // narrow port it needs; only the store's implementation and the wiring name
 // the whole.
