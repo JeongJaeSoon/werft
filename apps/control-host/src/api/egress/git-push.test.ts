@@ -491,7 +491,7 @@ describe("[보안] a session's own git push", () => {
     ]);
   });
 
-  test("a branch is not deleted and a tag not pushed, each with its reason", async () => {
+  test("a branch is not deleted and a tag not pushed, with the reason", async () => {
     const own = await session();
     await own.commit({ "a.txt": "a\n" });
     expect((await own.gitPush("HEAD:refs/heads/topic")).code).toBe(0);
@@ -503,16 +503,70 @@ describe("[보안] a session's own git push", () => {
     const tagged = await own.gitPush("v1");
     expect(tagged.code).not.toBe(0);
     expect(tagged.said).toContain("never a tag");
-    const forced = await own.gitPush("--force", "HEAD~1:refs/heads/topic");
-    expect(forced.code).not.toBe(0);
-    expect(forced.said).toContain("never force-pushes");
     expect(await own.remote()).toEqual(before);
     expect(own.sentTo()).toHaveLength(1);
     expect(own.records.slice(1).map(({ outcome }) => outcome)).toMatchObject([
       { state: "failed", refusal: "target_refused" },
       { state: "failed", refusal: "target_refused" },
-      { state: "failed", refusal: "non_fast_forward" },
     ]);
+  });
+
+  describe("a push that would drop commits of a branch does not go, however it is forced", () => {
+    const unread: GitCommandRunner = async (args, options) =>
+      args.includes("--is-ancestor")
+        ? { exitCode: 128, stdout: "", stderr: "" }
+        : defaultGitRunner(args, options);
+    const forms: Array<
+      [string, (from: string, branch: string, there: string) => string[]]
+    > = [
+      ["--force", (from, branch) => ["--force", `${from}:${branch}`]],
+      [
+        "--force-with-lease, on the commit that is there",
+        (from, branch, there) => [
+          `--force-with-lease=${branch}:${there}`,
+          `${from}:${branch}`,
+        ],
+      ],
+      ["a + refspec", (from, branch) => [`+${from}:${branch}`]],
+    ];
+    for (const [form, args] of forms) {
+      test(form, async () => {
+        const own = await session();
+        await own.commit({ "a.txt": "a\n" });
+        const there = await own.commit({ "a.txt": "b\n" });
+        const branches = [`agent/${own.sessionId}`, "topic"].map(
+          (name) => `refs/heads/${name}`,
+        );
+        for (const branch of branches) {
+          expect((await own.gitPush(`HEAD:${branch}`)).code).toBe(0);
+        }
+        const before = await own.remote();
+        await own.git("checkout", "--quiet", "-b", "rewritten", "HEAD~1");
+        await own.commit({ "a.txt": "c\n" });
+        const refused = async (from: string, branch: string) => {
+          const pushed = await own.gitPush(...args(from, branch, there));
+          expect(pushed.code).not.toBe(0);
+          expect(pushed.said).toContain(
+            "the platform never force-pushes; fetch the branch, build on it and push again",
+          );
+          expect(own.records.at(-1)?.outcome).toMatchObject({
+            state: "failed",
+            refusal: "non_fast_forward",
+          });
+        };
+        for (const branch of branches) {
+          await refused("rewritten", branch);
+          await refused("rewritten~1", branch);
+        }
+        // What cannot be told to build on the branch does not go either.
+        own.settings.git = unread;
+        await own.git("checkout", "--quiet", "main");
+        await own.commit({ "a.txt": "d\n" });
+        await refused("main", "refs/heads/topic");
+        expect(await own.remote()).toEqual(before);
+        expect(own.sentTo()).toHaveLength(branches.length);
+      });
+    }
   });
 
   describe("answers as a push request does on the same commit, branch and settings", () => {

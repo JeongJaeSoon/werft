@@ -48,13 +48,14 @@ services:
     depends_on:
       github-com:
         condition: service_healthy
-  # A path of its own: `local.sh store-keys` reads the document at the source
-  # of the mount SETTINGS_DOCUMENT is in.
   migrate:
-    environment:
-      SETTINGS_DOCUMENT: /github-com/settings.json
     volumes:
-      - ./scripts/verify/github-com:/github-com:ro
+      - type: bind
+        source: ./scripts/verify/github-com/settings.json
+        target: /settings/fake-model.json
+        read_only: true
+        bind:
+          create_host_path: false
 
 networks:
   github-com:

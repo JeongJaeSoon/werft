@@ -517,8 +517,9 @@ settings_document() {
   [ -n "$migrate" ] || return 0
   docker inspect --format '{{json .}}' "$migrate" | jq -r '
     ([.Config.Env[]? | select(startswith("SETTINGS_DOCUMENT=")) | ltrimstr("SETTINGS_DOCUMENT=")][0] // "") as $doc
-    | first(.Mounts[]? | .Destination as $dir | select($doc | startswith($dir + "/"))
-      | .Source + ($doc | ltrimstr($dir))) // empty' 2>/dev/null || true
+    | first((.Mounts[]? | select(.Destination == $doc) | .Source),
+      (.Mounts[]? | .Destination as $dir | select($doc | startswith($dir + "/"))
+      | .Source + ($doc | ltrimstr($dir)))) // empty' 2>/dev/null || true
 }
 
 # The keys the imported settings leave to `"stored": true`, set as the demo
