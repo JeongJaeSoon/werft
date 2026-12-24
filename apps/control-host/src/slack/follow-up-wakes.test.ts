@@ -4,6 +4,7 @@ import {
   type ConversationTurnId,
   SCHEDULED_TURN_GRACE_MS,
 } from "@werft-ai/contracts";
+import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import type {
   DueFollowUp,
   FollowUpPlaceRead,
@@ -211,6 +212,7 @@ describe("how the Slack role's pass wakes a due follow-up", () => {
     expect([...tools].sort()).toEqual(["no_reply", "propose_task", "reply"]);
     expect(tools).not.toContain("spawn_task");
     expect(tools).not.toContain("route_to_task");
+    expect(asked.enqueue[0]?.turn.follow_up_tools).toEqual([FOLLOW_UP_TOOL]);
   });
 
   test("a woken turn in a channel that hears mentions alone may answer or stay quiet, not propose", async () => {
@@ -397,7 +399,7 @@ describe("the follow-ups' step of the Slack role's pass", () => {
 
   test("a step that did something says what; one that did nothing says nothing", async () => {
     const log = logger();
-    const none = { queued: 0, woken: 0, dropped: 0, failed: 0 };
+    const none = { queued: 0, woken: 0, held: 0, dropped: 0, failed: 0 };
     await slackFollowUpStep(async () => none, log);
     expect(log.lines).toEqual([]);
     await slackFollowUpStep(async () => ({ ...none, dropped: 2 }), log);

@@ -14,6 +14,7 @@ import {
   type FollowUpTryRead,
   type FollowUpWake,
   type FollowUpWakeInput,
+  followUpHold,
   placeSource,
   type StoredSourceSet,
   sameSource,
@@ -36,6 +37,7 @@ import {
   lockTurnTopic,
 } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
+import { followUpChain } from "./follow-up-chain.ts";
 import { leftForLaterTurns } from "./input-texts.ts";
 import { followUpClosedToAsker } from "./turn-asker.ts";
 import { conversationTurnHoldsPlace } from "./turn-sources.ts";
@@ -416,18 +418,41 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     if (input.block === "provider_refused") {
       return waitOr("connection", "provider_refused");
     }
-    if (input.late) {
-      return drop(
-        "server_down",
-        seen.channel_id === null || !seen.thread_ts
-          ? null
-          : {
-              installationId: live.installation_id,
-              channelId: seen.channel_id,
-              threadTs: seen.thread_ts,
-            },
+    const line =
+      seen.channel_id === null || !seen.thread_ts
+        ? null
+        : {
+            installationId: live.installation_id,
+            channelId: seen.channel_id,
+            threadTs: seen.thread_ts,
+          };
+    // One already judged to wake keeps its wake, however its tries go.
+    if (mine.woken_turn_id === null) {
+      const [at] = rowsOf<{ now: number; woken: boolean }>(
+        await tx.execute(sql`
+          SELECT (extract(epoch FROM now()) * 1000)::float8 AS now,
+            ${wokenByFollowUp(sql`${seen.armed_turn_id}::uuid`)} AS woken`),
       );
+      if (at === undefined) throw new Error("the clock read no row");
+      const reason = followUpHold({
+        armedBy: at.woken ? "woken" : "person",
+        ...(await followUpChain(tx, {
+          agentId: seen.agent_id,
+          topicId: seen.topic_id,
+        })),
+        now: at.now,
+      });
+      if (reason !== null) {
+        if (!input.dryRun) {
+          await tx.execute(sql`
+            UPDATE conversation_follow_ups
+            SET state = 'held', end_reason = ${reason}, held_at = now()
+            WHERE id = ${input.id}::uuid`);
+        }
+        return { outcome: "held", reason, line };
+      }
     }
+    if (input.late) return drop("server_down", line);
     const { turn } = input;
     if (input.dryRun || turn === null) return { outcome: "would_wake" };
 

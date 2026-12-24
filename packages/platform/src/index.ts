@@ -200,6 +200,11 @@ export * from "./conversations/conversation-runtime-liveness.ts";
 export * from "./conversations/memory-runtime-token-store.ts";
 export * from "./conversations/follow-up-pass.ts";
 export * from "./conversations/follow-up-place.ts";
+export {
+  FOLLOW_UP_THREAD_QUIET_MS,
+  type FollowUpThreadEvent,
+  followUpHold,
+} from "./conversations/follow-up-rules.ts";
 export * from "./conversations/follow-up-tool.ts";
 export * from "./conversations/follow-up-turns.ts";
 export * from "./conversations/task-proposal-console-start.ts";

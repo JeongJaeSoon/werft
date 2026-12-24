@@ -380,13 +380,14 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
             INSERT INTO conversation_follow_ups (
               id, workspace_id, agent_id, conversation_id, topic_id,
               armed_turn_id, asked_by_kind, asked_by_id, source_ts, due_at,
-              note, state
+              note, state, end_reason, held_at
             )
             SELECT ${input.id}::uuid, workspace_id, agent_id, conversation_id,
               topic_id, id, ${input.askedBy.kind}, ${input.askedBy.id},
               ${input.sourceTs},
               now() + ${dueAt.getTime() - now} * interval '1 millisecond',
-              ${input.note}, 'pending'
+              ${input.note}, ${input.hold === null ? "pending" : "held"},
+              ${input.hold}, ${input.hold === null ? sql`NULL` : sql`now()`}
             FROM conversation_turns WHERE id = ${input.armedTurnId}::uuid
             RETURNING *`),
           );

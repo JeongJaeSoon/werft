@@ -122,6 +122,24 @@ export async function followUpPlace(
   return { installationId, bindingId };
 }
 
+/** A post the inbox took in from the thread, `agoMs` before the database's now. */
+export async function followUpPost(
+  db: Database,
+  world: FollowUpWorld,
+  input: { threadTs: string; agoMs: number; fromBot?: boolean },
+): Promise<void> {
+  await db.execute(sql`
+    INSERT INTO slack_inbound_events (id, workspace_id, agent_id, team_id,
+      slack_app_id, app_id, event_id, event_type, status, from_bot,
+      conversation_key, received_at)
+    SELECT gen_random_uuid(), sa.workspace_id, sa.agent_id, ${FOLLOW_UP_TEAM},
+      sa.id, sa.app_id, ${`Ev${randomUUID()}`}, 'message', 'processed',
+      ${input.fromBot ?? false},
+      sa.id::text || ${`:${FOLLOW_UP_CHANNEL}:${input.threadTs}`},
+      now() - ${input.agoMs} * interval '1 millisecond'
+    FROM slack_apps sa WHERE sa.agent_id = ${world.agentId}::uuid`);
+}
+
 /** Moves a follow-up's time to `agoMs` before the database's now. */
 export async function followUpDueSince(
   db: Database,
@@ -305,5 +323,6 @@ export const followUpArmInput = (
   sourceTs: "1700000000.000200",
   afterMinutes: 60,
   note: "check whether the pull request merged",
+  hold: null,
   ...overrides,
 });

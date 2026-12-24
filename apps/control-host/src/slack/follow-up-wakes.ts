@@ -7,14 +7,15 @@ import {
   conversationTurnIdSchema,
   SCHEDULED_TURN_GRACE_MS,
 } from "@werft-ai/contracts";
+import { FOLLOW_UP_TOOL } from "@werft-ai/contracts/follow-ups";
 import {
   createPostgresAgentBudgetStore,
   createPostgresAgentStore,
   createPostgresConversationCalls,
   createPostgresConversationTurnQueue,
-  createPostgresFollowUpStore,
   createPostgresLateFollowUps,
   createPostgresMentionTurnStatuses,
+  createPostgresToldFollowUps,
   type Database,
   providerRefused,
 } from "@werft-ai/db";
@@ -183,6 +184,8 @@ export function createFollowUpWakes(deps: {
               issued.listen,
             ),
           ],
+          // It may set the thread's next one, or cancel it.
+          follow_up_tools: [FOLLOW_UP_TOOL],
         },
         {
           inputId: conversationInputIdSchema.parse(followUp.id),
@@ -225,9 +228,9 @@ export const slackFollowUpPlaces = (
 
 /**
  * The pass's step that wakes follow-ups whose time has come: each one's turn
- * waits in its thread's line as a mention's does, and one the server let
- * pass leaves its grey line through the outbox, so the step runs before the
- * outbox is drained.
+ * waits in its thread's line as a mention's does, and one held for a person
+ * or let pass by the server leaves its grey line through the outbox, so the
+ * step runs before the outbox is drained.
  */
 export function slackFollowUpWakes(deps: {
   db: Database;
@@ -242,7 +245,7 @@ export function slackFollowUpWakes(deps: {
   claimMs: number;
 }) {
   const { db, catalog } = deps;
-  const followUps = createPostgresFollowUpStore(db);
+  const followUps = createPostgresToldFollowUps(db);
   const calls = createPostgresConversationCalls(db);
   const pass: FollowUpPassDeps = {
     store: followUps,

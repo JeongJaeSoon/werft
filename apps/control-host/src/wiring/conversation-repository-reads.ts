@@ -6,6 +6,7 @@ import {
   createPostgresAgentWorkspaceMcpStore,
   createPostgresToldFollowUps,
   createPostgresTopicTurnContexts,
+  followUpChain,
 } from "@werft-ai/db";
 import {
   channelSharingNow,
@@ -72,6 +73,7 @@ export function wireConversationReads(
       followUps: createPostgresToldFollowUps(deps.db),
       sharingOf,
       budgets: createPostgresAgentBudgetStore(deps.db),
+      chains: { chainOf: (turn) => followUpChain(deps.db, turn) },
     }),
     topicSessionChecks: createTopicSessionChecks({
       contexts,

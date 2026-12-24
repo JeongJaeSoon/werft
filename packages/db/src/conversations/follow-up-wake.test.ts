@@ -9,6 +9,7 @@ import {
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
+  FOLLOW_UP_THREAD_QUIET_MS,
   type FollowUpDropReason,
   type FollowUpRecord,
   type FollowUpTryRead,
@@ -28,6 +29,7 @@ import {
   createPostgresToldFollowUps,
   followUpCancelledKey,
   followUpDownKey,
+  followUpHeldKey,
 } from "../surface/follow-up-notices.ts";
 import { closeSlackApp } from "../surface/slack-app-close.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
@@ -35,13 +37,16 @@ import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
+  FOLLOW_UP_ASKER,
   FOLLOW_UP_CHANNEL,
   FOLLOW_UP_TEAM,
   type FollowUpWorld,
   followUpArm,
   followUpArmInput,
   followUpDueSince,
+  followUpHeld,
   followUpPlace,
+  followUpPost,
   followUpQueuedTry,
   followUpThread,
   followUpTurn,
@@ -145,7 +150,7 @@ describe("waking a due follow-up", () => {
     followUp: Pick<FollowUpRecord, "id">,
     overrides: Partial<FollowUpWakeInput> = {},
   ) =>
-    store().wakeAtomic({
+    createPostgresToldFollowUps(db).wakeAtomic({
       id: followUp.id,
       workspaceId: world.workspaceId,
       block: null,
@@ -681,7 +686,7 @@ describe("waking a due follow-up", () => {
     });
   const outbox = async () =>
     (
-      await client.query(
+      await client.query<Record<string, unknown>>(
         `SELECT kind, status, channel_id, thread_ts, body->>'text' AS text,
            body->>'look' AS look, dedupe_key
          FROM slack_outbox WHERE workspace_id = $1`,
@@ -736,6 +741,146 @@ describe("waking a due follow-up", () => {
       ]);
     },
   );
+
+  /**
+   * The follow-up the last of `answers.length` woken turns set, due: a
+   * person's is first, and each turn it wakes sets the next as it answers
+   * (null: stays quiet).
+   */
+  async function chain(
+    answers: (string | null)[],
+    from?: FollowUpRecord,
+  ): Promise<FollowUpRecord> {
+    let followUp = from ?? (await due());
+    for (const answer of answers) {
+      const turn = turnWrite();
+      expect((await wake(followUp, { turn })).outcome).toBe("issued");
+      const next = await followUpArm(db, followUpArmInput(world, turn.turnId));
+      if (next.outcome !== "armed") throw new Error(next.outcome);
+      await endedConversationTurn(db, {
+        turnId: turn.turnId,
+        end: {
+          state: "decided",
+          decision: answer === null ? "no_reply" : "reply",
+          reason: null,
+          answer,
+        },
+      });
+      followUp = next.followUp;
+      await followUpDueSince(db, followUp.id, MINUTE);
+    }
+    return followUp;
+  }
+  const posted = (agoMs: number, fromBot = false) =>
+    followUpPost(db, world, { threadTs: THREAD_TS, agoMs, fromBot });
+
+  test.each([
+    [
+      "a week after the last person's post",
+      "thread_quiet",
+      "followUpHeldQuiet",
+    ],
+    ["after three quiet turns", "waits_for_person", "followUpHeldSame"],
+  ] as const)(
+    "a woken turn's follow-up due %s is held with its note, calling the one who asked in one grey line of its thread, and no turn is written",
+    async (_when, reason, message) => {
+      await posted(reason === "thread_quiet" ? FOLLOW_UP_THREAD_QUIET_MS : 60);
+      // A bot's post is no person's.
+      await posted(0, true);
+      const followUp = await chain(
+        reason === "thread_quiet" ? [null] : [null, null, null],
+      );
+      const turns = (await ownTurns()).length;
+      expect(await wake(followUp, { dryRun: true })).toMatchObject({
+        outcome: "held",
+        reason,
+      });
+      expect(await outbox()).toEqual([]);
+      expect(await wake(followUp)).toMatchObject({ outcome: "held", reason });
+      expect(await wake(followUp)).toEqual({ outcome: "gone" });
+      expect(await rowOf(followUp.id)).toEqual({
+        state: "held",
+        end_reason: reason,
+        note: "check whether the pull request merged",
+        woken_turn_id: null,
+        ended: false,
+      });
+      expect(await ownTurns()).toHaveLength(turns);
+      expect(await outbox()).toEqual([
+        {
+          kind: "conversation_reply",
+          status: "pending",
+          channel_id: FOLLOW_UP_CHANNEL,
+          thread_ts: THREAD_TS,
+          text: `<@${FOLLOW_UP_ASKER}> ${SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE][message]}`,
+          look: "notice",
+          dedupe_key: followUpHeldKey(followUp.armedTurnId),
+        },
+      ]);
+    },
+  );
+
+  test("a woken turn's follow-up wakes short of a week after a person's post, after two quiet turns, and after three with a person's post between", async () => {
+    await posted(FOLLOW_UP_THREAD_QUIET_MS - MINUTE);
+    const second = await chain([null, null]);
+    expect(await wake(second, { dryRun: true })).toEqual({
+      outcome: "would_wake",
+    });
+    const third = await chain([null], second);
+    expect(await wake(third, { dryRun: true })).toMatchObject({
+      outcome: "held",
+      reason: "waits_for_person",
+    });
+    await posted(0);
+    expect(await wake(third)).toMatchObject({ outcome: "issued" });
+  });
+
+  test("one a person set is not held in a thread quiet for weeks, nor one whose turn was written before its thread went quiet", async () => {
+    await posted(3 * FOLLOW_UP_THREAD_QUIET_MS);
+    expect((await wake(await due())).outcome).toBe("issued");
+
+    await posted(0);
+    const written = await chain([null]);
+    expect((await wake(written)).outcome).toBe("issued");
+    await client.query("DELETE FROM slack_inbound_events");
+    expect((await wake(written, { claimMs: 0 })).outcome).toBe("issued");
+  });
+
+  test("a set refused for a person leaves it held with its note in place of the one that woke the turn, its line once however often it asks, until a person sets another", async () => {
+    const woke = await due();
+    const turn = turnWrite();
+    await wake(woke, { turn });
+    const told = createPostgresToldFollowUps(db);
+    const ask = async (note: string) => {
+      const asked = await followUpHeld(db, turn.turnId);
+      try {
+        return await told.armAtomic({
+          ...followUpArmInput(world, turn.turnId, {
+            note,
+            hold: "thread_quiet",
+          }),
+          holder: asked.holder,
+        });
+      } finally {
+        await asked.release();
+      }
+    };
+    await ask("look again tomorrow");
+    const last = await ask("look again next week");
+    if (last.outcome !== "armed") throw new Error(last.outcome);
+    expect((await rowOf(woke.id))?.state).toBe("replaced");
+    expect(await rowOf(last.followUp.id)).toMatchObject({
+      state: "held",
+      end_reason: "thread_quiet",
+      note: "look again next week",
+    });
+    expect((await outbox()).map((line) => line.dedupe_key)).toEqual([
+      followUpHeldKey(turn.turnId),
+    ]);
+    const again = await due();
+    expect((await rowOf(last.followUp.id))?.state).toBe("replaced");
+    expect((await rowOf(again.id))?.state).toBe("pending");
+  });
 
   test("a cancel that ends nothing writes no line, and one where the agent is no longer bound ends it with none", async () => {
     expect(await cancelInThread()).toBeNull();

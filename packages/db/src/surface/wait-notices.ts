@@ -47,13 +47,13 @@ function lineOf(wait: SessionWait, notice: WaitNotice, now: Date) {
   }
 }
 
-/** The asker's Slack account in the installation's team, if one is linked. */
-async function slackUserOf(
+/** The asker's Slack account in the installation's team, if one is known. */
+export async function slackUserOf(
   tx: Database,
-  wait: SessionWait,
+  wait: { workspaceId: string; askedBy: SessionWait["askedBy"] },
   installationId: string,
 ): Promise<string | null> {
-  if (wait.askedBy.kind !== "user") return null;
+  if (wait.askedBy.kind === "slack_user") return wait.askedBy.id;
   const [account] = await tx
     .select({ slackUserId: linkedAccounts.externalUserId })
     .from(linkedAccounts)

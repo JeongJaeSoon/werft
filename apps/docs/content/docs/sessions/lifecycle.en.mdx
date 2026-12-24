@@ -254,7 +254,7 @@ Public channel replies are visible only to workspace admins and that agent's adm
 The **Watching** section on the agent's **Conversations** tab lists two kinds of items. You see only those from conversations you can view.
 
 - **Waits**: A session waits for the CI, a review, or the merge of a pull request. The server has the session carry on once it happens. See [Wait for a pull request and carry on](/sessions/waiting-and-resume#waits) for how to set one and when it stops.
-- **Reminders**: An agent plans to check a Slack thread again later. Each thread has at most one open reminder. At present, the wake pass only records its decision in server logs and does not wake the agent.
+- **Reminders**: An agent plans to check a Slack thread again later. Each thread has at most one open reminder. At present, the wake pass only records its decision in server logs and does not wake the agent. A reminder the agent set again after being woken becomes **Paused** when no person has posted in the thread for 7 days, or when the same answer came three times in a row. The thread is told why once, and the reminder stays in the list with its note. To pick it up again, mention the agent in the thread; if nothing is left to check, click **Turn off**. A reminder set because a person called the agent is never paused this way.
 
 1. Open the agent's **Conversations** tab and go to the **Watching** section. Each open item shows what is watched, its status, when it is due or ends, who asked, and its thread.
 2. Expand a wait to see its pull request, the agent's note, and what has come in.

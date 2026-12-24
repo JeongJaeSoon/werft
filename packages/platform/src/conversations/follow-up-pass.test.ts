@@ -152,6 +152,7 @@ describe("the pass that wakes follow-ups", () => {
       queued: 1,
       woken: 0,
       dropped: 0,
+      held: 0,
       failed: 0,
     });
     expect(pass.calls.wakes).toEqual([
@@ -214,6 +215,7 @@ describe("the pass that wakes follow-ups", () => {
       queued: 0,
       woken: 2,
       dropped: 0,
+      held: 0,
       failed: 0,
     });
     expect(pass.calls.woken).toEqual(
@@ -237,9 +239,31 @@ describe("the pass that wakes follow-ups", () => {
       queued: 0,
       woken: 0,
       dropped: 2,
+      held: 0,
       failed: 0,
     });
     expect(pass.calls.wakes.map((wake) => wake.late)).toEqual([true, true]);
+  });
+
+  test("one held for a person counts as held, and a recording pass logs why", async () => {
+    const due = dueOf();
+    const wake = (): FollowUpWoke => ({
+      outcome: "held",
+      reason: "thread_quiet",
+      line: null,
+    });
+    expect(await passOver([due], { wake }).run()).toEqual({
+      queued: 0,
+      woken: 0,
+      dropped: 0,
+      held: 1,
+      failed: 0,
+    });
+    const recording = passOver([due], { wake, waking: "record" });
+    expect(await recording.run()).toMatchObject({ held: 0 });
+    expect(recording.calls.logs[0]?.[1]).toMatchObject({
+      verdict: "held:thread_quiet",
+    });
   });
 
   test("a follow-up that waits, or is gone, counts as nothing", async () => {
@@ -256,6 +280,7 @@ describe("the pass that wakes follow-ups", () => {
       queued: 0,
       woken: 0,
       dropped: 0,
+      held: 0,
       failed: 0,
     });
   });
@@ -283,6 +308,7 @@ describe("the pass that wakes follow-ups", () => {
       queued: 1,
       woken: 0,
       dropped: 0,
+      held: 0,
       failed: 1,
     });
     const over = passOver(due, { deadline: DUE_AT });
@@ -306,6 +332,7 @@ describe("the pass that wakes follow-ups", () => {
       queued: 0,
       woken: 0,
       dropped: 0,
+      held: 0,
       failed: 0,
     });
     expect(first.calls.wakes).toEqual([

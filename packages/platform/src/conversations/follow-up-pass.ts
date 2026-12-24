@@ -17,7 +17,8 @@ import type {
 
 // The pass that wakes follow-ups: reads each one whose time has come, and
 // from its latest try in its thread's line waits, queues the agent's own
-// turn, ends it woken, or closes it as the server's down time.
+// turn, ends it woken, holds it for a person, or closes it as the server's
+// down time.
 
 /**
  * Whether the pass wakes turns. `record`: it reads and judges each due
@@ -91,10 +92,11 @@ export type FollowUpPassDeps = {
 };
 
 export type FollowUpPassResult = {
-  /** Turns queued, follow-ups ended woken, and follow-ups dropped. */
+  /** Turns queued, and follow-ups ended woken, dropped, or held for a person. */
   queued: number;
   woken: number;
   dropped: number;
+  held: number;
   failed: number;
 };
 
@@ -126,6 +128,7 @@ export async function runFollowUpPass(
     queued: 0,
     woken: 0,
     dropped: 0,
+    held: 0,
     failed: 0,
   };
 
@@ -154,8 +157,8 @@ export async function runFollowUpPass(
     });
     if (record) {
       const verdict =
-        woke.outcome === "dropped"
-          ? `dropped:${woke.reason}`
+        woke.outcome === "dropped" || woke.outcome === "held"
+          ? `${woke.outcome}:${woke.reason}`
           : woke.outcome === "wait"
             ? `wait:${woke.on}`
             : woke.outcome;
@@ -171,9 +174,12 @@ export async function runFollowUpPass(
         ...ids,
         turn_id: woke.turnId,
       });
-    } else if (woke.outcome === "dropped") {
-      result.dropped += 1;
-      deps.logger.info("Follow-up dropped", { ...ids, reason: woke.reason });
+    } else if (woke.outcome === "dropped" || woke.outcome === "held") {
+      result[woke.outcome] += 1;
+      deps.logger.info(`Follow-up ${woke.outcome}`, {
+        ...ids,
+        reason: woke.reason,
+      });
     }
   };
 
