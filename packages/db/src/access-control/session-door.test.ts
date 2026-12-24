@@ -389,6 +389,31 @@ describe("a session passes the door of where it was asked for, then its share", 
     expect(seen).toEqual(["console/workspace", "public/workspace"]);
   });
 
+  test("[보안] one told of other channels is no guest's, their own or in every channel though they are; a member sees it as before", async () => {
+    const marked = sessionOf.get("public/workspace") as string;
+    const starter = await viewerOf("starter", [conversation.private]);
+    const guest: SessionViewer = {
+      ...starter,
+      guest: { publicIn: Object.values(conversation), dms: true },
+    };
+    const before = await listed(starter);
+    expect(await listed(guest)).toEqual(before);
+    const mark = (closedToGuests: boolean) =>
+      db
+        .update(schema.sessions)
+        .set({ closedToGuests })
+        .where(eq(schema.sessions.id, marked));
+    await mark(true);
+    try {
+      expect(await listed(starter)).toEqual(before);
+      expect(await listed(guest)).toEqual(
+        before.filter((name) => name !== "public/workspace"),
+      );
+    } finally {
+      await mark(false);
+    }
+  });
+
   test("a guest keeps only the public channels they are in, their DMs while let in, and the console's", async () => {
     const origins = async (viewer: SessionViewer) =>
       new Set((await listed(viewer)).map((name) => name.split("/")[0]));

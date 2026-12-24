@@ -268,6 +268,8 @@ From this release nothing reads `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`
 
 This release's migration deletes the rows of the registered user variables and their grants. It cannot be undone, and the values cannot be read after the upgrade. Copy any value you have not saved elsewhere before you upgrade. Copies inside a database backup are not deleted by this release, so let them age out with your backup retention if you do not want them. The APIs under `/v1/workspace/variables` and `/v1/agents/{id}/variables` are gone too and return 404.
 
+The variable values copied into older sessions are deleted by the migration of the release after `v0.6.17`, from open and closed sessions alike, also when you skip the releases before it. Variable names and version numbers stay. It cannot be undone, and from that release the upgrade check (`upgrade-check`) no longer says how many variables are left.
+
 <a id="litellm-단가-스냅샷을-지우는-릴리스" />
 #### The release that removes the LiteLLM price snapshot
 
@@ -428,7 +430,7 @@ From this release a session already started also settles its skill list again fr
 From this release authorization decisions (`authz_decisions`), tool call audits (`tool_call_audits`) and refused addresses (`egress_denials`) are not deleted from the database when the workspace's audit retention (`audit_retention_days`) passes. The retention only sets the period the audit screens show. Migration `0582_audit_rows_kept` turns the cleanup functions `authz_decisions_expire` and `tool_call_audits_expire` into functions that delete no row, and the apps' role step of migrate takes back the role's `DELETE` on `egress_denials`. The two functions stay by name and are dropped in the next release.
 
 - **Bring control-host up right after migrate finishes.** In between, the reconciler of the previous release gets a permission error (`42501`) deleting refused addresses and ends that pass as failed. While a pass has failed the reconciler's healthcheck is unhealthy, and when three in a row fail the role restarts and repeats it. A new control-host ends it.
-- **Cleanup that waits meanwhile.** The previous reconciler does not reach the steps after that delete: deleting expired web session rows, clearing copied session variable values, cleaning up long-unused sessions, settling ended-attempt, judgment and provider exchanges and budgets (including reporting unknown budgets), conversation call cleanup, expiring task proposals and copying session forks. Nothing is lost; the new reconciler picks it up on its next pass.
+- **Cleanup that waits meanwhile.** The previous reconciler does not reach the steps after that delete: deleting expired web session rows, cleaning up long-unused sessions, settling ended-attempt, judgment and provider exchanges and budgets (including reporting unknown budgets), conversation call cleanup, expiring task proposals and copying session forks. Nothing is lost; the new reconciler picks it up on its next pass.
 - **The audit tables keep growing.** The database and its backups grow by the audit rows, so watch disk and backup size.
 
 <a id="v0614로-올릴-때" />

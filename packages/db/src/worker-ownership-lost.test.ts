@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  createAuthorizationPolicy,
+  type Caller,
   createPendingRequestService,
   type SessionCatalog,
   WORKER_LEASE_LOST_END_REASON,
   WORKER_OWNERSHIP_LOST_REASON,
   type WorkerGateway,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, ne, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -47,6 +46,8 @@ import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
+import { newWorkspaceAdmin } from "./testing/people.ts";
+import { databasePolicy } from "./testing/policy.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
@@ -59,7 +60,6 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
  * then the turn is `outcome_unknown` and an operator decides, as before.
  */
 
-const OWNER = testCaller("00000000-0000-4000-8000-00000000000b");
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -85,10 +85,12 @@ let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 let gateway: WorkerGateway;
 let woken: string[];
+let owner: Caller;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
+  owner = await newWorkspaceAdmin(db);
   gateway = testWorkerGateway(db, CATALOG);
   woken = [];
   await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
@@ -115,7 +117,7 @@ afterEach(async () => {
  * cut-turn-retry.test.ts has the turns that left no trace.
  */
 async function runningTurn({ trace = true } = {}) {
-  const worker = await claimedSession(db, gateway, OWNER);
+  const worker = await claimedSession(db, gateway, owner);
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   if (trace) await reachedOutside(worker.sessionId, next.input.turn_id);
@@ -126,7 +128,7 @@ async function runningTurn({ trace = true } = {}) {
 async function reachedOutside(sessionId: string, turnId: string) {
   await db.insert(receipts).values({
     id: crypto.randomUUID(),
-    ownerId: OWNER.ownerId,
+    ownerId: owner.ownerId,
     operation: "call_mcp",
     status: "accepted",
     targetRef: { session_id: sessionId, turn_id: turnId },
@@ -162,7 +164,7 @@ async function revisionOf(sessionId: string) {
 /** A person's terminate of the session, accepted and waiting on the exit. */
 async function terminateAsked(sessionId: string) {
   const asked = await createPostgresSessionControl(db).terminateAtomic({
-    principal: OWNER,
+    principal: owner,
     sessionId,
     idempotencyKey: crypto.randomUUID(),
     payloadHash: "terminate",
@@ -175,7 +177,7 @@ async function terminateAsked(sessionId: string) {
 
 async function append(sessionId: string, message: string) {
   const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-    principal: OWNER,
+    principal: owner,
     sessionId,
     idempotencyKey: crypto.randomUUID(),
     payloadHash: crypto.randomUUID(),
@@ -665,7 +667,7 @@ describe("a worker that went away with no word, where no person asked for the st
   test("a person's pause is not a stop of the turn: the turn fails as gone", async () => {
     const worker = await runningTurn();
     const paused = await createPostgresSessionControl(db).pauseAtomic({
-      principal: OWNER,
+      principal: owner,
       sessionId: worker.sessionId,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "pause",
@@ -692,7 +694,7 @@ describe("a worker that went away with no word, where no person asked for the st
     const worker = await runningTurn();
     const other = await runningTurn();
     const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
-      principal: OWNER,
+      principal: owner,
       sessionId: other.sessionId,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "interrupt",
@@ -711,7 +713,7 @@ describe("a worker that went away with no word, where no person asked for the st
     const worker = await runningTurn();
     await append(worker.sessionId, "second input");
     const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
-      principal: OWNER,
+      principal: owner,
       sessionId: worker.sessionId,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "interrupt",
@@ -756,7 +758,7 @@ describe("a worker that went away with no word, where no person asked for the st
       name: "an interrupt of the turn not yet settled",
       ask: async (worker: { sessionId: string }) => {
         const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
-          principal: OWNER,
+          principal: owner,
           sessionId: worker.sessionId,
           idempotencyKey: crypto.randomUUID(),
           payloadHash: "interrupt",
@@ -781,7 +783,7 @@ describe("a worker that went away with no word, where no person asked for the st
       name: "a close draining",
       ask: async (worker: { sessionId: string }) => {
         const asked = await createPostgresSessionControl(db).closeAtomic({
-          principal: OWNER,
+          principal: owner,
           sessionId: worker.sessionId,
           idempotencyKey: crypto.randomUUID(),
           payloadHash: "close",
@@ -828,7 +830,7 @@ describe("a worker that went away with no word, where no person asked for the st
   test("a lease the worker gave up settles as lost even under an interrupt, and the interrupt's answer names that end", async () => {
     const worker = await runningTurn();
     const asked = await createPostgresTurnInterrupts(db).interruptAtomic({
-      principal: OWNER,
+      principal: owner,
       sessionId: worker.sessionId,
       idempotencyKey: crypto.randomUUID(),
       payloadHash: "interrupt",
@@ -855,7 +857,7 @@ describe("a worker that went away with no word, where no person asked for the st
 describe("going on from a lost turn", () => {
   const goOn = (sessionId: string, turnId: number) =>
     createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      principal: { ...OWNER, requestId: crypto.randomUUID() },
+      principal: { ...owner, requestId: crypto.randomUUID() },
       sessionId,
       // Whatever key comes with it: the store keys a continuation by its turn.
       idempotencyKey: crypto.randomUUID(),
@@ -903,7 +905,7 @@ describe("going on from a lost turn", () => {
 
   const send = (sessionId: string, idempotencyKey: string, message: string) =>
     createPostgresSessionUnitOfWork(db).appendInputAtomic({
-      principal: OWNER,
+      principal: owner,
       sessionId,
       idempotencyKey,
       payloadHash: message,
@@ -1027,7 +1029,7 @@ describe("a turn waiting on a person when its worker gives the lease up", () => 
         },
       },
     });
-    const worker = await claimedSession(db, parking, OWNER);
+    const worker = await claimedSession(db, parking, owner);
     const next = await parking.nextInput(worker.principal, worker.scope);
     if (!next.input) throw new Error("no input delivered");
     await reachedOutside(worker.sessionId, next.input.turn_id);
@@ -1123,10 +1125,10 @@ describe("a turn waiting on a person when its worker gives the lease up", () => 
   test("an answer the worker took after the capture breaks it: the turn fails as lost", async () => {
     const worker = await waitingOnPerson();
     const answers = createPendingRequestService({
-      authorization: createAuthorizationPolicy(),
+      authorization: databasePolicy(db),
       store: createPostgresPendingRequests(db),
     });
-    await answers.answer(OWNER, worker.sessionId, {
+    await answers.answer(owner, worker.sessionId, {
       idempotencyKey: crypto.randomUUID(),
       body: {
         request_id: worker.requestId,
@@ -1310,7 +1312,7 @@ describe("the session after a lost turn", () => {
   });
 
   test("a worker with no open turn that gave its lease up settles at once, lease live or not", async () => {
-    const worker = await claimedSession(db, gateway, OWNER);
+    const worker = await claimedSession(db, gateway, owner);
     await leaseEndsIn(worker.scope.attempt_id, 60_000);
 
     expect(

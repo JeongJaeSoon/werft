@@ -140,7 +140,7 @@ function harness(
   return { turns, request, issued, enqueued, ended, released };
 }
 
-describe("an unasked turn's start (v1-b/U1)", () => {
+describe("an unasked turn's start", () => {
   test("gets no permit on an active release a removed runtime made, though a current connection took its id", async () => {
     const on = (kind: string) =>
       harness({
@@ -235,6 +235,16 @@ describe("an unasked turn's start (v1-b/U1)", () => {
     await dm.turns.start(dm.request);
     expect(dm.enqueued).toHaveLength(1);
     expect(dm.enqueued[0]?.[0]).not.toHaveProperty("repository_read_tools");
+  });
+
+  test("a reply in a thread the agent is in gets the channel read tools; a post it only overheard gets none", async () => {
+    const given = async (priorityClass: "overheard" | "engaged") => {
+      const h = harness();
+      await h.turns.start({ ...h.request, priorityClass });
+      return h.enqueued[0]?.[0].channel_read_tools;
+    };
+    expect(await given("engaged")).toEqual(["read_channel", "search_channels"]);
+    expect(await given("overheard")).toBeUndefined();
   });
 
   test("an overheard post's turn is to be handed out within three minutes of the post, however long it waited; a reply's turn in an engaged thread has no such time and waits on", async () => {

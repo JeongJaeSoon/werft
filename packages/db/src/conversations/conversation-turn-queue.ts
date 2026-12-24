@@ -45,6 +45,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { notifyAfterCommit } from "../commit-notices.ts";
+import { madeBy } from "../deletion-records.ts";
 import {
   closeLeaseEndedTurnCalls,
   topicCallInProgress,
@@ -258,6 +259,7 @@ const keepsInput = sql`((${queue.leaseId} IS NOT NULL AND EXISTS (
     WHERE t.id = ${queue.turnId} AND t.origin = 'm2'
       AND t.slack_installation_id IS NOT NULL AND t.decision IS NULL))`;
 const keptInputAt = (now: Date) => ({
+  searchPass: null,
   turnNonce: sql`CASE WHEN ${keepsInput} THEN ${queue.turnNonce} END`,
   turnCiphertext: sql`CASE WHEN ${keepsInput} THEN ${queue.turnCiphertext} END`,
   inputKeptUntil: sql`CASE WHEN ${keepsInput} THEN ${new Date(now.getTime() + SPAWN_INPUT_KEPT_MS).toISOString()}::timestamptz END`,
@@ -395,6 +397,33 @@ export const threadTopicKeepsUnansweredInput = (thread: {
     AND tp.slack_channel_id = ${thread.channelId}
     AND tp.slack_thread_ts = ${thread.threadTs}
     AND q.input_unanswered_at IS NOT NULL)`;
+
+export async function clearInstallTurnInputs(
+  tx: Database,
+  installationId: string,
+  upTo?: string,
+) {
+  const installTurns = sql`
+    SELECT id FROM conversation_turns
+    WHERE slack_installation_id = ${installationId}::uuid
+      ${madeBy("created_at", upTo)}`;
+  const sealedInputs = rowsOf(
+    await tx.execute(sql`
+      UPDATE conversation_turn_queue
+      SET search_pass = NULL, turn_nonce = NULL, turn_ciphertext = NULL,
+        input_kept_until = NULL, input_unanswered_at = NULL
+      WHERE turn_id IN (${installTurns}) AND state <> 'queued'
+        AND turn_nonce IS NOT NULL
+      RETURNING turn_id`),
+  ).length;
+  // A queued turn may not be emptied; the queue ends it on its own.
+  const queued = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM conversation_turn_queue
+      WHERE turn_id IN (${installTurns}) AND state = 'queued' LIMIT 1`),
+  ).length;
+  return { sealedInputs, queued };
+}
 
 /** Lets go at once of the unanswered inputs of a message Slack deleted. */
 export async function dropUnansweredInputsOf(
@@ -896,7 +925,8 @@ export function createPostgresConversationTurnQueue(
       tx
         .update(queue)
         // Its lease's ids and end stay: a turn queued behind it waits from then.
-        .set({ state: "forgotten", outcome: null })
+        // Its search pass went with its end, but for one an older image ended.
+        .set({ state: "forgotten", outcome: null, searchPass: null })
         .where(
           and(
             eq(queue.state, "ended"),
@@ -986,6 +1016,7 @@ export function createPostgresConversationTurnQueue(
         takeBy,
         now = new Date(),
         leaseBy,
+        searchPass = null,
       },
     ) {
       assertAttempt(attempt);
@@ -1036,6 +1067,7 @@ export function createPostgresConversationTurnQueue(
             requesterId: requester.id,
             turnNonce: sealed.nonce,
             turnCiphertext: sealed.ciphertext,
+            searchPass,
             // By the clock its take time is by: a sweep that starts its wait
             // again moves that, never when it was queued.
             createdAt: now,

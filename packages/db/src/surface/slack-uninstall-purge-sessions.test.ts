@@ -115,8 +115,16 @@ describe("deleting the sessions a removed install started", () => {
           SELECT message FROM turns WHERE session_id = ${id}::uuid
           ORDER BY sequence`),
       ).map((turn) => turn.message);
+    const storedBytes = async () => {
+      const [usage] = await db.select().from(schema.storageUsage);
+      if (!usage) throw new Error("missing storage counter");
+      return usage.bytes;
+    };
+    const before = await storedBytes();
 
     expect(await purge()).toEqual({ finished: 0, waiting: 1, failed: 0 });
+    const remaining = before - Buffer.byteLength("from T1 completed");
+    expect(await storedBytes()).toBe(remaining);
     expect(await session(id)).toEqual({ admission: "active", cleanup: null });
     expect(await messages()).toEqual([
       web?.message ?? "",
@@ -130,6 +138,9 @@ describe("deleting the sessions a removed install started", () => {
       WHERE session_id = ${id}::uuid AND sequence = 4`);
     expect(await purge()).toEqual({ finished: 1, waiting: 0, failed: 0 });
     expect((await messages())[3]).toBe("");
+    expect(await storedBytes()).toBe(
+      remaining - Buffer.byteLength("from T1 queued"),
+    );
     const [booking] = await db.select().from(schema.slackUninstallPurges);
     expect(booking?.counts.joined_turns).toBe(2);
   });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceMcpServer } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
@@ -9,6 +10,7 @@ import {
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { markMcpSignIn, mcpSignInOf } from "./mcp-sign-in-mark.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -238,6 +240,8 @@ describe("워크스페이스 MCP 서버", () => {
   });
 
   test("connect leaves for the authorization server the API names", async () => {
+    // An agent's sign-in left unfinished in this tab.
+    markMcpSignIn(WIKI, { kind: "agent", id: AGENT_ID });
     const authorization = "https://auth.example.com/authorize?state=s1";
     const { api, left } = renderAt(PAGE, {
       ...routes([oauthServer({ connection: UNCONNECTED })]),
@@ -252,6 +256,8 @@ describe("워크스페이스 MCP 서버", () => {
     expect(writes(api.calls).map((call) => call.path)).toEqual([
       `${LIST}/${WIKI}/oauth/start`,
     ]);
+    // The callback then finishes it as the workspace's, not that agent's.
+    expect(mcpSignInOf(WIKI)).toBe(null);
   });
 
   test("a refused start says the server's reason", async () => {
@@ -620,6 +626,7 @@ describe("워크스페이스 MCP 서버", () => {
       }),
     );
     const confirm = await screen.findByRole("dialog");
+    expect(confirm.textContent).toContain("인가 서버에 철회를 요청합니다");
     expect(writes(api.calls)).toEqual([]);
     await user.click(within(confirm).getByRole("button", { name: "끊기" }));
     expect(
@@ -628,6 +635,19 @@ describe("워크스페이스 MCP 서버", () => {
     expect(writes(api.calls).map((call) => call.path)).toEqual([
       `${LIST}/${WIKI}/disconnect`,
     ]);
+  });
+
+  test("disconnecting a token says it is deleted here, not that anyone is asked to revoke it", async () => {
+    renderAt(PAGE, routes([bearerServer()]));
+    const user = await setupUser();
+    await user.click(
+      within(await rowOf("tracker")).getByRole("button", {
+        name: "tracker 연결 끊기",
+      }),
+    );
+    const said = (await screen.findByRole("dialog")).textContent;
+    expect(said).toContain("저장한 token을 Werft에서 지웁니다");
+    expect(said).not.toContain("인가 서버");
   });
 
   test("a member reads the list and gets no buttons", async () => {
@@ -1187,5 +1207,47 @@ describe("OAuth 콜백", () => {
     expect(writes(api.calls).map((call) => call.path)).toEqual([
       `${LIST}/${WIKI}/oauth/complete`,
     ]);
+  });
+
+  test("an agent's sign-in completes on the agent and returns to its settings", async () => {
+    const AGENT_SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
+    const row = {
+      server_id: WIKI,
+      name: "wiki",
+      on: true,
+      state: "active" as const,
+      connected_by: OWNER,
+      tool_count: 0,
+      tool_default: "read_only" as const,
+      tools: [],
+      agent_connection: {
+        allowed: true,
+        accepted_auth_kinds: ["oauth" as const],
+        auth_kind: "oauth" as const,
+        bearer_last4: null,
+        state: "active" as const,
+        reauth_reason: null,
+        connected_by: OWNER,
+        connected_at: AT,
+      },
+    };
+    markMcpSignIn(WIKI, { kind: "agent", id: AGENT_ID });
+    const { api, history } = renderAt(`${CALLBACK}?code=c1&state=s1`, {
+      ...agentServer().routes,
+      ...routes([]),
+      [`GET ${AGENT_SERVERS}`]: () => json(200, { items: [row] }),
+      [`POST ${AGENT_SERVERS}/${WIKI}/oauth/complete`]: () =>
+        json(200, { servers: { items: [row] } }),
+    });
+    expect(
+      await screen.findByText("wiki에 에이전트 계정을 연결했습니다."),
+    ).toBeDefined();
+    expect(history.location.pathname).toBe(`/agents/${AGENT_ID}`);
+    expect(
+      writes(api.calls).map((call) => [call.path, call.body] as const),
+    ).toEqual([
+      [`${AGENT_SERVERS}/${WIKI}/oauth/complete`, { code: "c1", state: "s1" }],
+    ]);
+    expect(mcpSignInOf(WIKI)).toBe(null);
   });
 });

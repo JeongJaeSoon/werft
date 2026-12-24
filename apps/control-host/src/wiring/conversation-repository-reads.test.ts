@@ -616,6 +616,29 @@ describe("wireConversationReads", () => {
     ]);
   });
 
+  test("a read of another channel goes to the channel reads it was given", async () => {
+    const turn = { place: { kind: "channel" } } as ConversationToolTurn;
+    const calls: unknown[] = [];
+    const { readTools } = wireConversationReads({
+      db,
+      catalog: PRESS_CATALOG,
+      store: { admit: async () => ({ outcome: "admitted", turn }) },
+      channels: {
+        call: async (...asked: unknown[]) => {
+          calls.push(asked);
+          return { outcome: "read", text: "posts" };
+        },
+      },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    const read = { tool: "read_channel", args: { channel: "support" } };
+    expect(
+      await readTools.call(
+        read as unknown as Parameters<typeof readTools.call>[0],
+      ),
+    ).toEqual({ outcome: "read", text: "posts" });
+    expect(calls).toEqual([[turn, expect.objectContaining(read)]]);
+  });
+
   test("a look-around's places are the repositories and the workspace MCP servers the agent has on, over the database", async () => {
     const stage = await proposalPressStage(db);
     const scope = { workspaceId: stage.workspaceId, agentId: stage.agentId };

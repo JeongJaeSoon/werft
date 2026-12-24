@@ -5,24 +5,13 @@ import {
   type SessionShareScope,
 } from "@werft-ai/contracts";
 import { type MemoryTurnPlace, turnMemoryAccess } from "@werft-ai/platform";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  isNotNull,
-  isNull,
-  lt,
-  ne,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, type SQL, sql } from "drizzle-orm";
 import { agentIdOfRelease, memoryLevelsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
-import { attempts, queueMessages, sessions, turns } from "../schema.ts";
+import { attempts, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { askedInsideAgent, turnRequestersOf } from "./attempt-requesters.ts";
-import { notBeforeInput } from "./cut-off-input.ts";
+import { nextTurnOf } from "./next-turn.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
 /** `MemoryTurnPlace.turnOrigin` of the session's turn at `sequence`. */
@@ -134,43 +123,15 @@ export type MemoryReaders = Pick<SessionPlaceParticipation, "companyOnly">;
 /**
  * `memoryAccessNow` of the turn an attempt takes next, before it is handed
  * out: the folder an attempt lays out goes ahead of its first turn. Off when
- * nothing waits. A failed turn before it counts, whose input it may be
- * delivered with (`cutOffInput`).
+ * nothing waits.
  */
 export async function memoryAccessOfNext(
   db: Database,
   sessionId: string,
   readers: MemoryReaders,
 ): Promise<MemoryAccess> {
-  const [next] = await db
-    .select({ session: sessions, turn: turns })
-    .from(queueMessages)
-    .innerJoin(turns, eq(turns.id, queueMessages.turnId))
-    .innerJoin(sessions, eq(sessions.id, queueMessages.sessionId))
-    .where(
-      and(
-        eq(queueMessages.sessionId, sessionId),
-        eq(queueMessages.kind, "message"),
-      ),
-    )
-    .orderBy(asc(queueMessages.id))
-    .limit(1);
-  if (next === undefined) return "off";
-  const [before] = await db
-    .select({ sequence: turns.sequence, status: turns.status })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.sessionId, sessionId),
-        lt(turns.sequence, next.turn.sequence),
-        ne(turns.status, "cancelled"),
-        notBeforeInput,
-      ),
-    )
-    .orderBy(desc(turns.sequence))
-    .limit(1);
-  const prepended = before?.status === "failed" ? before.sequence : null;
-  return memoryAccessNow(db, { ...next, prepended }, readers);
+  const next = await nextTurnOf(db, sessionId);
+  return next === null ? "off" : memoryAccessNow(db, next, readers);
 }
 
 /** `memoryAccessNow` of a turn already handed out, as it stands since. */

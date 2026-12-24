@@ -98,7 +98,8 @@ const COPY: Readonly<
         place: string;
         placeChannel: string;
         readsOnly: string;
-        source: Record<LookAroundSourceKind, string>;
+        // A channel is picked on the routine once it is made.
+        source: Record<Exclude<LookAroundSourceKind, "channel">, string>;
       };
     }
   >

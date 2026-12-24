@@ -47,10 +47,10 @@ integration("0521 on a database with a mention's turn queued", () => {
     before = migrationsThrough(MIGRATION, { exclusive: true });
     through = migrationsThrough(MIGRATION);
     await migrate(drizzle(pool), { migrationsFolder: before });
-    // Today's queue names every column it has in an insert, this one from a
-    // later migration too.
+    // Today's queue names every column it has in an insert, these from later
+    // migrations too.
     await pool.query(
-      "ALTER TABLE conversation_turn_queue ADD COLUMN runtime_token_id uuid",
+      "ALTER TABLE conversation_turn_queue ADD COLUMN runtime_token_id uuid, ADD COLUMN search_pass text",
     );
     await pool.query(
       "ALTER TABLE conversation_topics ADD COLUMN muted_at timestamptz",
