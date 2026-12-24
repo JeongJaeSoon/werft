@@ -23,10 +23,11 @@ const turnOriginOf = (sessionId: SQL, sequence: SQL) =>
     THEN 'direct_message' ELSE 'other' END`;
 
 /**
- * Whether a session the forked `session` came from, or that one from, handed
- * out a turn below read-write up to the checkpoint that was copied: what such
- * a turn let in is in the fork's transcript. Every turn of a source whose
- * checkpoint names none counts.
+ * Whether a session the forked `session` came from, or that one from, is
+ * behind a private channel's door now or handed out a turn below read-write
+ * up to the checkpoint that was copied: what such a turn let in is in the
+ * fork's transcript. Every turn of a source whose checkpoint names none
+ * counts.
  */
 const sourceBelowReadWrite = (sessionId: string) => sql`EXISTS (
   WITH RECURSIVE source(id, revision) AS (
@@ -36,6 +37,9 @@ const sourceBelowReadWrite = (sessionId: string) => sql`EXISTS (
     SELECT s.forked_from_session_id, s.forked_from_revision
     FROM source JOIN sessions s ON s.id = source.id
   )
+  SELECT 1 FROM source JOIN ${sessions} ON ${sessions.id} = source.id
+  WHERE ${behindPrivateChannel}
+  UNION ALL
   SELECT 1 FROM source JOIN turns e ON e.session_id = source.id
   WHERE e.started_at IS NOT NULL
     AND e.memory_access IS DISTINCT FROM 'read_write'

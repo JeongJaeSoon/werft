@@ -475,6 +475,9 @@ describe("a turn's memory is judged by who reads its session", () => {
         (SELECT agent_id FROM agent_releases WHERE id = ${await makeFixtureRelease(db, { workspaceId: s.workspaceId })}),
         'slack', ${installationId}, ${SLACK_CHANNEL}, ${kind}, 'on', '{}', 'summary', 'ready')`);
   }
+  const kindUnknown = (s: SlackAcceptanceStage) =>
+    db.execute(sql`UPDATE surface_bindings SET surface_kind = NULL, status = 'partial'
+      WHERE id = ${s.bindingId}`);
   const shownTo = (sessionId: string, scope: string) =>
     db.execute(sql`
       INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
@@ -494,13 +497,7 @@ describe("a turn's memory is judged by who reads its session", () => {
       (s) => alsoBound(s, "private_channel"),
       "read_only",
     ],
-    [
-      "a channel's of no known kind",
-      (s) =>
-        db.execute(sql`UPDATE surface_bindings SET surface_kind = NULL, status = 'partial'
-          WHERE id = ${s.bindingId}`),
-      "read_only",
-    ],
+    ["a channel's of no known kind", kindUnknown, "read_only"],
     [
       "one shown to its starter alone",
       (_s, sessionId) => shownTo(sessionId, "private"),
@@ -513,27 +510,68 @@ describe("a turn's memory is judged by who reads its session", () => {
     await change(s, at.sessionId);
     expect((await judged(at)).memory).toBe(memory);
   });
+
+  // Keeps a fork, and a fork of it, from writing what its source's channel
+  // keeps to itself, though every turn of all three was read-write.
+  test.each<
+    [
+      string,
+      (s: SlackAcceptanceStage, sessionId: string) => Promise<unknown>,
+      "read_write" | "read_only",
+    ]
+  >([
+    ["a public channel's", (s) => alsoBound(s, "public_channel"), "read_write"],
+    [
+      "one opened in no channel",
+      (_s, sessionId) =>
+        db
+          .update(sessions)
+          .set({ parentConversationId: null })
+          .where(eq(sessions.id, sessionId)),
+      "read_write",
+    ],
+    [
+      "a private channel's",
+      (s) => alsoBound(s, "private_channel"),
+      "read_only",
+    ],
+    ["a channel's of no known kind", kindUnknown, "read_only"],
+  ])("a fork of %s", async (_what, change, memory) => {
+    const s = await stage();
+    const source = await readWriteSession(s);
+    const fork = await readWriteSession();
+    const further = await readWriteSession();
+    await forked(fork, source, 0);
+    await forked(further, fork, 0);
+    await change(s, source.sessionId);
+    expect((await judged(fork)).memory).toBe(memory);
+    expect((await judged(further)).memory).toBe(memory);
+  });
 });
+
+/** A session whose one turn was handed out read-write. */
+async function readWriteSession(s?: SlackAcceptanceStage) {
+  const at = await started(slackStart(s ?? (await stage())));
+  await db
+    .update(turns)
+    .set({ startedAt: new Date(), memoryAccess: "read_write" })
+    .where(eq(turns.id, (await rowOf(at)).id));
+  return at;
+}
+
+const forked = (fork: Turn, source: Turn, revision: number) =>
+  db
+    .update(sessions)
+    .set({
+      forkedFromSessionId: source.sessionId,
+      forkedFromRevision: revision,
+    })
+    .where(eq(sessions.id, fork.sessionId));
 
 // Keeps what a read-only turn let in from being written down by a session
 // that took its transcript over.
 test("a fork's memory is no wider than its source's turns up to the copied checkpoint", async () => {
-  const session = async () => {
-    const at = await started(slackStart(await stage()));
-    await db
-      .update(turns)
-      .set({ startedAt: new Date(), memoryAccess: "read_write" })
-      .where(eq(turns.id, (await rowOf(at)).id));
-    return at;
-  };
-  const forked = (fork: Turn, source: Turn, revision: number) =>
-    db
-      .update(sessions)
-      .set({
-        forkedFromSessionId: source.sessionId,
-        forkedFromRevision: revision,
-      })
-      .where(eq(sessions.id, fork.sessionId));
+  const session = () => readWriteSession();
   const memory = async (at: Turn) => (await judged(at)).memory;
 
   const source = await session();
