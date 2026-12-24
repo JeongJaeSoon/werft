@@ -1266,6 +1266,7 @@ async function slackPass({
         | "closeLinks"
         | "deadline"
         | "statusesFirst"
+        | "queuedOnly"
       >,
     ) =>
       drainSlackOutbox({
@@ -1300,10 +1301,8 @@ async function slackPass({
       const sent = await drainOutbox({
         batchSize: settings.batchSize,
         leaseMs: settings.leaseMs,
-        inputHoldMs: null,
-        closeLinks: false,
         deadline: started + settings.passBudgetMs * 0.75,
-        statusesFirst: false,
+        queuedOnly: true,
       });
       logger.info("Slack outbox pass", sent);
     }

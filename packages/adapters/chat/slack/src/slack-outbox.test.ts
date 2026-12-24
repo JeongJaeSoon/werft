@@ -6,6 +6,7 @@ import type {
   SurfaceOutboxEntry,
 } from "@werft-ai/platform";
 import { settleSlackCards } from "./slack-card-settle.ts";
+import { drainSlackOutbox } from "./slack-outbox.ts";
 import {
   createOutboxSlackNoticeSink,
   finalReplyText,
@@ -398,6 +399,51 @@ describe("slackOutboxText", () => {
     const fits = "b".repeat(SLACK_TEXT_MAX);
     expect(slackOutboxText({ text: fits })).toBe(fits);
   });
+});
+
+test("a drain of what is queued only sends it, after the closing of what may not go, and writes nothing else", async () => {
+  const asked: string[] = [];
+  const left = [
+    { id: "1", kind: "conversation_reply", channelId: "C", body: {} },
+  ];
+  const answers: Record<string, () => unknown> = {
+    expireSending: () => [],
+    closeUnaddressed: () => [],
+    claim: () => left.splice(0),
+    settle: () => true,
+  };
+  const outbox = new Proxy(
+    {},
+    {
+      get: (_, name: string) => async () => {
+        asked.push(name);
+        const answer = answers[name];
+        if (answer === undefined) throw new Error(`${name} was asked`);
+        return answer();
+      },
+    },
+  );
+  const drain = await drainSlackOutbox({
+    outbox,
+    slack: {},
+    botToken: async () => null,
+    delivery: { direct: async () => ({ kind: "sent", ref: "1.1" }) },
+    sharingOf: async () => "internal",
+    logger: { info: () => {}, warn: () => {} },
+    consoleOrigin: null,
+    batchSize: 10,
+    leaseMs: 1_000,
+    deadline: Date.now() + 10_000,
+    queuedOnly: true,
+  } as never);
+  expect(drain.sent).toBe(1);
+  expect(asked).toEqual([
+    "expireSending",
+    "closeUnaddressed",
+    "claim",
+    "settle",
+    "claim",
+  ]);
 });
 
 test("one dedupe key per turn and kind", () => {

@@ -263,7 +263,9 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   let wakeup: PassWakeup | undefined;
   let wakeListener: PassWakeListener | undefined;
   if (wakeDatabaseUrl !== undefined) {
-    wakeup = new Wakeup();
+    // A person waits on the Slack role: it gathers wakes for as long as those
+    // of one commit take, and those that come later while its pass runs.
+    wakeup = role === "slack" ? new Wakeup(10) : new Wakeup();
     wakeListener = await passWakeListener(
       role,
       wakeDatabaseUrl,

@@ -199,6 +199,8 @@ export async function drainSlackOutbox(deps: {
   batchSize: number;
   leaseMs: number;
   deadline: number;
+  /** Sends what is queued already, writing no other row and no status. */
+  queuedOnly?: boolean;
   /** Statuses in the first third, then posts; otherwise posts in the first two thirds, then statuses. */
   statusesFirst?: boolean;
   /**
@@ -487,84 +489,86 @@ export async function drainSlackOutbox(deps: {
       channel_id: closed.channelId,
     });
   }
-  drain.heldClosed =
-    deps.inputHoldMs === null
-      ? 0
-      : await deps.outbox.closeOverdueHeld(
-          deps.inputHoldMs ?? SLACK_INPUT_HOLD_MS,
-        );
-  if (drain.heldClosed > 0) {
-    deps.logger.warn(
-      "Slack rows held for a web input's post closed unsent; Slack never confirmed the post",
-      { count: drain.heldClosed },
-    );
-  }
-  // Also those a pass marked and died before telling, or told with a failed
-  // enqueue: the notice is the dedupe key's, so it goes once.
-  for (const row of await deps.outbox.untoldUncertain(deps.batchSize)) {
-    await noticeUncertain(row);
-  }
-  await deps.outbox.advanceAnswered();
-  // First, so an answer enqueued below is claimed after what it answers.
-  drain.enqueued = await enqueueSlackInstructions({
-    outbox: deps.outbox,
-    limit: deps.batchSize,
-  });
-  drain.enqueued += await enqueueSlackInputMirrors({
-    outbox: deps.outbox,
-    slack: deps.slack,
-    botToken: deps.botToken,
-    logger: deps.logger,
-    limit: deps.batchSize,
-    dmOpenWait: deps.dmOpenWait ?? { until: 0, streak: 0 },
-    now,
-  });
-  // Before the answers: a wait that ran out is told before its failure.
-  drain.enqueued += await enqueueSlackCapacityWaits({
-    outbox: deps.outbox,
-    consoleOrigin: deps.consoleOrigin,
-    limit: deps.batchSize,
-  });
-  drain.enqueued += await enqueueSlackProgress({
-    outbox: deps.outbox,
-    consoleOrigin: deps.consoleOrigin,
-    limit: deps.batchSize,
-  });
-  // Before the answers: a start line goes ahead of the reply it opens.
-  drain.enqueued += await enqueueSlackWorkReports({
-    outbox: deps.outbox,
-    consoleOrigin: deps.consoleOrigin,
-    limit: deps.batchSize,
-  });
-  drain.enqueued += await enqueueSlackTurnAnswers({
-    outbox: deps.outbox,
-    consoleOrigin: deps.consoleOrigin,
-    limit: deps.batchSize,
-  });
-  // After the answers: a follow-up waits for its turn's reply to go.
-  drain.enqueued += await enqueueSlackAfterTurnReplies({
-    outbox: deps.outbox,
-    consoleOrigin: deps.consoleOrigin,
-    limit: deps.batchSize,
-  });
-  drain.enqueued += await enqueueSlackPrompts({
-    outbox: deps.outbox,
-    consoleOrigin: deps.consoleOrigin,
-    limit: deps.batchSize,
-  });
-  drain.enqueued += await enqueueSlackChannelNotices({
-    outbox: deps.outbox,
-    limit: deps.batchSize,
-  });
-  drain.enqueued += await enqueueSlackBudgetNotices({
-    outbox: deps.outbox,
-    limit: deps.batchSize,
-  });
-  // After the enqueues, so a link closes only past its last report's row;
-  // the mark moves first past the rows just enqueued.
-  if (deps.closeLinks === true) {
+  if (!deps.queuedOnly) {
+    drain.heldClosed =
+      deps.inputHoldMs === null
+        ? 0
+        : await deps.outbox.closeOverdueHeld(
+            deps.inputHoldMs ?? SLACK_INPUT_HOLD_MS,
+          );
+    if (drain.heldClosed > 0) {
+      deps.logger.warn(
+        "Slack rows held for a web input's post closed unsent; Slack never confirmed the post",
+        { count: drain.heldClosed },
+      );
+    }
+    // Also those a pass marked and died before telling, or told with a failed
+    // enqueue: the notice is the dedupe key's, so it goes once.
+    for (const row of await deps.outbox.untoldUncertain(deps.batchSize)) {
+      await noticeUncertain(row);
+    }
     await deps.outbox.advanceAnswered();
-    drain.linksClosed = await deps.outbox.closeFinishedLinks(deps.batchSize);
+    // First, so an answer enqueued below is claimed after what it answers.
+    drain.enqueued = await enqueueSlackInstructions({
+      outbox: deps.outbox,
+      limit: deps.batchSize,
+    });
+    drain.enqueued += await enqueueSlackInputMirrors({
+      outbox: deps.outbox,
+      slack: deps.slack,
+      botToken: deps.botToken,
+      logger: deps.logger,
+      limit: deps.batchSize,
+      dmOpenWait: deps.dmOpenWait ?? { until: 0, streak: 0 },
+      now,
+    });
+    // Before the answers: a wait that ran out is told before its failure.
+    drain.enqueued += await enqueueSlackCapacityWaits({
+      outbox: deps.outbox,
+      consoleOrigin: deps.consoleOrigin,
+      limit: deps.batchSize,
+    });
+    drain.enqueued += await enqueueSlackProgress({
+      outbox: deps.outbox,
+      consoleOrigin: deps.consoleOrigin,
+      limit: deps.batchSize,
+    });
+    // Before the answers: a start line goes ahead of the reply it opens.
+    drain.enqueued += await enqueueSlackWorkReports({
+      outbox: deps.outbox,
+      consoleOrigin: deps.consoleOrigin,
+      limit: deps.batchSize,
+    });
+    drain.enqueued += await enqueueSlackTurnAnswers({
+      outbox: deps.outbox,
+      consoleOrigin: deps.consoleOrigin,
+      limit: deps.batchSize,
+    });
+    // After the answers: a follow-up waits for its turn's reply to go.
+    drain.enqueued += await enqueueSlackAfterTurnReplies({
+      outbox: deps.outbox,
+      consoleOrigin: deps.consoleOrigin,
+      limit: deps.batchSize,
+    });
+    drain.enqueued += await enqueueSlackPrompts({
+      outbox: deps.outbox,
+      consoleOrigin: deps.consoleOrigin,
+      limit: deps.batchSize,
+    });
+    drain.enqueued += await enqueueSlackChannelNotices({
+      outbox: deps.outbox,
+      limit: deps.batchSize,
+    });
+    drain.enqueued += await enqueueSlackBudgetNotices({
+      outbox: deps.outbox,
+      limit: deps.batchSize,
+    });
+    // After the enqueues, so a link closes only past its last report's row;
+    // the mark moves first past the rows just enqueued.
+    if (deps.closeLinks === true) {
+      await deps.outbox.advanceAnswered();
+      drain.linksClosed = await deps.outbox.closeFinishedLinks(deps.batchSize);
+    }
   }
   if (deps.botToken === null) return drain;
 
@@ -729,6 +733,8 @@ export async function drainSlackOutbox(deps: {
       }
     }
   }
-  if (!deps.statusesFirst) await writeStatuses(deps.deadline);
+  if (!deps.statusesFirst && !deps.queuedOnly) {
+    await writeStatuses(deps.deadline);
+  }
   return drain;
 }
