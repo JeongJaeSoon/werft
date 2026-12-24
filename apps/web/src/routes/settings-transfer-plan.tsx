@@ -265,7 +265,8 @@ export function ReadyTable({ lines }: { readonly lines: readonly PlanAdd[] }) {
   return (
     <LinesTable
       label={t("settingsTransfer.ready")}
-      lines={lines}
+      // `now` was read before the import; here now is what the file held.
+      lines={lines.map(({ now: _before, ...line }) => line)}
       columns={useKindAndValue()}
     />
   );

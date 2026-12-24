@@ -570,6 +570,8 @@ describe("after an import", () => {
     expect(within(todo).queryByText(/••••----/)).toBeNull();
     const ready = screen.getByRole("table", { name: "바로 쓸 수 있는 것" });
     within(ready).getByText("웹 검색(WebSearch)");
+    // What was here before the import is not here now.
+    within(ready).getByText("켜짐");
     expect(within(ready).queryByText("gateway")).toBeNull();
     within(screen.getByRole("table", { name: "가져오지 않은 것" })).getByText(
       "docs",
