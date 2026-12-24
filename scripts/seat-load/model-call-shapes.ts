@@ -94,6 +94,15 @@ try {
     FROM model_calls c WHERE ${PLACED} AND connection_id IS NOT NULL AND ended_at < ${today}
     GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2`);
   say(`모으기, ${DAYS}일치 모두: ${Math.round(performance.now() - folded)} ms`);
+  await run(`CREATE TABLE model_call_day_sums AS
+    SELECT workspace_id, day, agent_id, connection_id, model, kind, ended_as, http_status, slow,
+      sum(calls) AS calls, sum(input) AS input, sum(output) AS output, sum(created) AS created, sum(read) AS read
+    FROM model_call_days GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9 ORDER BY 1, 2`);
+  await run(`CREATE TABLE model_call_day_waits AS
+    SELECT workspace_id, day, agent_id, connection_id, model, kind, ended_as, http_status, slow, wait, calls
+    FROM model_call_days WHERE wait IS NOT NULL ORDER BY 1, 2`);
+  await run("CREATE INDEX ON model_call_day_sums (workspace_id, day)");
+  await run("CREATE INDEX ON model_call_day_waits (workspace_id, day)");
   await run("CREATE INDEX ON model_call_places (workspace_id, day)");
   await run("CREATE INDEX ON model_call_days (workspace_id, day)");
   await run("CREATE INDEX ON model_call_hours (workspace_id, hour)");
@@ -104,6 +113,8 @@ try {
     "model_calls",
     "model_call_places",
     "model_call_days",
+    "model_call_day_sums",
+    "model_call_day_waits",
     "model_call_hours",
   ]) {
     const { rows } = await run(
@@ -148,7 +159,7 @@ try {
   const ids = (list: string[]) => sql`${sql.param(list)}::uuid[]`;
 
   /** What one read does, whole: the places, who sees them, the figures. */
-  async function month(explain: boolean) {
+  async function month(explain: boolean, once: boolean) {
     for (const setting of [
       "jit = off",
       "work_mem = '32MB'",
@@ -195,8 +206,14 @@ try {
         FROM model_calls c WHERE ${place} = ANY(${ids(list)})
           AND c.workspace_id = ${workspaceId} AND c.ended_at >= ${from} AND c.ended_at < ${now}
         GROUP BY ${group}`;
-      return sql`${hidden(sql`c.session_id`, hiddenSessions)}
-        UNION ALL ${hidden(sql`c.conversation_id`, hiddenTalks)}
+      const less = once
+        ? hidden(sql`COALESCE(c.session_id, c.conversation_id)`, [
+            ...hiddenSessions,
+            ...hiddenTalks,
+          ])
+        : sql`${hidden(sql`c.session_id`, hiddenSessions)}
+          UNION ALL ${hidden(sql`c.conversation_id`, hiddenTalks)}`;
+      return sql`${less}
         UNION ALL SELECT ${columns}, count(*)::integer, sum(c.input_tokens), sum(c.output_tokens),
           sum(c.cache_creation_input_tokens), sum(c.cache_read_input_tokens)
         FROM model_calls c WHERE c.workspace_id = ${workspaceId}
@@ -204,19 +221,35 @@ try {
           AND COALESCE(c.session_id, c.conversation_id) = ANY(${ids([...seen])})
         GROUP BY ${group}`;
     };
+    const live = signed(
+      sql.raw(
+        `${DAY} AS day, agent_id, connection_id, model, kind, ended_as, ${CUBE}`,
+      ),
+      sql`1, 2, 3, 4, 5, 6, 7, 8, 9`,
+    );
+    const inMonth = sql`workspace_id = ${workspaceId} AND day >= ${day0}`;
     const figures = await rowsOf<{ calls: string }>(
       "합계, 그래프, 거르기의 수",
-      sql`WITH calls AS MATERIALIZED (
+      sql`WITH ${
+        once
+          ? sql`live AS MATERIALIZED (${live}), calls AS MATERIALIZED (
+          SELECT day, agent_id, connection_id, model, kind, ended_as, http_status, slow,
+            calls, input, output, created, read
+          FROM model_call_day_sums WHERE ${inMonth}
+          UNION ALL SELECT day, agent_id, connection_id, model, kind, ended_as, http_status, slow,
+            sum(calls), sum(input), sum(output), sum(created), sum(read)
+          FROM live GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
+        ), waited AS (
+          SELECT day, wait, calls FROM model_call_day_waits WHERE ${inMonth}
+          UNION ALL SELECT day, wait, calls FROM live
+        )`
+          : sql`calls AS MATERIALIZED (
           SELECT day, agent_id, connection_id, model, kind, ended_as, http_status, slow, wait,
             calls, input, output, created, read
-          FROM model_call_days WHERE workspace_id = ${workspaceId} AND day >= ${day0}
-          UNION ALL ${signed(
-            sql.raw(
-              `${DAY} AS day, agent_id, connection_id, model, kind, ended_as, ${CUBE}`,
-            ),
-            sql`1, 2, 3, 4, 5, 6, 7, 8, 9`,
-          )}
-        ), buckets AS (
+          FROM model_call_days WHERE ${inMonth}
+          UNION ALL ${live}
+        ), waited AS (SELECT day, wait, calls FROM calls)`
+      }, buckets AS (
           SELECT day, ended_as, http_status, sum(calls) AS calls, sum(input) AS input,
             sum(output) AS output, sum(created) AS created, sum(read) AS read
           FROM calls GROUP BY 1, 2, 3
@@ -224,7 +257,7 @@ try {
           SELECT agent_id, connection_id, model, kind, ended_as, http_status, slow, sum(calls) AS calls
           FROM calls GROUP BY 1, 2, 3, 4, 5, 6, 7
         ), waits AS MATERIALIZED (
-          SELECT day, wait, sum(calls) AS calls FROM calls WHERE wait IS NOT NULL GROUP BY 1, 2
+          SELECT day, wait, sum(calls) AS calls FROM waited WHERE wait IS NOT NULL GROUP BY 1, 2
         )
         SELECT 'bucket' AS part, day::text AS key, ended_as, calls, input FROM buckets
         UNION ALL SELECT 'model', model, ended_as, sum(calls), 0 FROM cube GROUP BY 2, 3
@@ -262,11 +295,11 @@ try {
     return { hiddenSessions, hiddenTalks, seen, figures, health };
   }
 
-  const timeAll = async (title: string) => {
+  const timeAll = async (title: string, once: boolean) => {
     for (const name of Object.keys(steps)) delete steps[name];
-    const first = await month(true);
+    const first = await month(true, once);
     for (const name of Object.keys(steps)) delete steps[name];
-    for (let nth = 0; nth < 7; nth += 1) await month(false);
+    for (let nth = 0; nth < 7; nth += 1) await month(false, once);
     const middle = (name: string) =>
       [...(steps[name] ?? [])].sort((a, b) => a - b)[3] ?? 0;
     const shared = middle("자리 찾기") + middle("볼 권한");
@@ -284,8 +317,14 @@ try {
     "| 색인 | 자리 찾기 | 볼 권한 | 합계 셈 | 연결 셈 | 합계 모두 | 연결 상태 모두 |",
   );
   say("|---|---:|---:|---:|---:|---:|---:|");
-  const first = await timeAll("지금 색인");
+  const first = await timeAll("지금 색인", false);
+  const single = await timeAll("지금 색인, 가려진 것을 한 번에", true);
   say("");
+  const sorted = (rows: unknown[]) =>
+    JSON.stringify(rows.map((row) => JSON.stringify(row)).sort());
+  say(
+    `두 모양의 답이 같음: ${sorted(first.figures) === sorted(single.figures) && sorted(first.health) === sorted(single.health)}`,
+  );
   const { rows: exact } = await run(
     `SELECT count(*)::text AS n FROM model_calls c WHERE workspace_id = $1
        AND ended_at >= ${today} - interval '29 days' AND ended_at < GREATEST($2::timestamptz, ${today})
@@ -313,7 +352,7 @@ try {
   const { rows: sizes } = await run(
     "SELECT indexrelname AS name, pg_size_pretty(pg_relation_size(indexrelid)) AS size FROM pg_stat_user_indexes WHERE relname = 'model_calls'",
   );
-  await timeAll("세션과 대화 색인에 열을 더함");
+  await timeAll("세션과 대화 색인에 열을 더함", false);
   for (const row of sizes) say(`| 색인 ${row.name} | ${row.size} |`);
 } finally {
   await mkdir(out, { recursive: true });
