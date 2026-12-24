@@ -228,6 +228,10 @@ For shared support-window and restore principles see [Upgrade compatibility in S
 
 From the release after `v0.6.17`, only the person who started an "Only me" session answers its requests. Nobody can answer in a session an agent key or a routine started. For the SQL that finds these sessions and how to end them, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스).
 
+### Release that keeps the writers of messages work is given [#작업에-전해진-글의-글쓴이를-남기는-릴리스]
+
+From the release after `v0.6.17`, the writer of each Slack message a turn is given is kept. The time from which every writer is kept (`post_authors_since`) is written by the hook Job `werft-cut-turn-retry-since` in [Verify](#확인) and by the command below it. Only when you went back to a release that kept no writers and upgraded again, run that command by hand with `--after-older-release` once the rollout is over. For what this time means, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#작업에-전해진-글의-글쓴이를-남기는-릴리스).
+
 ### Release that changes permission decisions [#권한-판정이-달라지는-릴리스]
 
 After `v0.6.16`, who sees usage and when a turn stops for someone who lost a right both change. The `v0.6.16` migrate Job adds the permission table, and a workspace with no saved assignments is judged by base roles. For the changed decisions, what to do before you upgrade, and how to check and undo, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#권한-판정이-달라지는-릴리스). For the upgrade commands, follow the [steps](#단계) above.
@@ -365,8 +369,6 @@ The platform runs a turn cut off by a lost worker again by itself, when it left 
 kubectl -n werft logs job/werft-cut-turn-retry-since
 kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
 ```
-
-The same Job and command also write the time from which the writer of every Slack message a turn is given is kept (`post_authors_since`). A message from after it with no writer kept counts as an unconfirmed person's ([Identity boundary](/agents/permissions#신원-경계와-외부-slack-차단)). Running them again leaves the time first written. Only when you went back to a release that kept no writers and upgraded again, run the command above with `--after-older-release` once the rollout is over to write it anew.
 
 ## Troubleshooting [#자주-막히는-곳]
 
