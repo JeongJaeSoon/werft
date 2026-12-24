@@ -221,7 +221,9 @@ async function world() {
   const places: Partial<typeof modelCalls.$inferInsert>[] = [
     { sessionId: await session(workspaceId, null) },
     { sessionId: await session(workspaceId, ann) },
-    { sessionId: await session(workspaceId, ben, "A talk of Ben's on model-b") },
+    {
+      sessionId: await session(workspaceId, ben, "A talk of Ben's on model-b"),
+    },
     { sessionId: cleaned },
     { conversationId: await dm(ann) },
     { conversationId: await dm(ben) },
