@@ -515,13 +515,14 @@ describe("a session allow judged again before a call it covers", () => {
     const { surface, ...rest } = SLACK_SUBJECT;
     const { channel_id: _channel, ...unclicked } = surface;
     expect(asked[0]).toEqual({
-      subject: { ...rest, surface: unclicked },
+      subject: { ...rest, surface: { ...unclicked, judged_again: true } },
       action: "session.approve",
       resource: {
         kind: "session",
         id: SESSION,
         owner_scope: "owner-a",
         pending_request_id: "req_1",
+        lasting: true,
       },
       request_id: "toolu_2",
     });

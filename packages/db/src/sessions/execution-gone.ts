@@ -493,6 +493,7 @@ export function refuseExitWithoutSources(
 ): void {
   refuseWithoutSources(sources, [
     "lockedDeletedSource",
+    "directSourceEditedSince",
     "inputReadable",
     "continuedSources",
   ]);

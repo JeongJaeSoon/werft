@@ -147,7 +147,7 @@ import {
   type SessionBudget,
   type Setting,
 } from "../limits/index.ts";
-import type { MemoryService } from "../memory/index.ts";
+import type { WorkerMemory } from "../memory/index.ts";
 import {
   appBotAuthor,
   claimGitOf,
@@ -581,14 +581,7 @@ export function createWorkerGateway(
     imagePackages?: ImagePackagesDeps;
     // Absent, no claim names a memory folder and `/memory-files` hands none:
     // every engine's own memory stays off.
-    memory?: Pick<
-      MemoryService,
-      | "sessionMounts"
-      | "mountFolder"
-      | "harvestTurn"
-      | "handDropped"
-      | "recordDropped"
-    >;
+    memory?: WorkerMemory;
     // Days a public registry's release is held back, asked at each grant (a
     // throw refuses it); absent or 0, the registries relay as they answer.
     packagesMinReleaseAgeDays?: () => Promise<number>;
@@ -1672,11 +1665,11 @@ export function createWorkerGateway(
     if (before.grant === null || deps.authorization === undefined) {
       return { allowed: false };
     }
-    const { ownerScope, subject } = before.grant;
     const judged = await judgeHeldAllow(deps.authorization, {
       sessionId: fence.sessionId,
-      ownerScope,
-      allow: { requestId: request.request_id, subject },
+      ownerScope: before.grant.ownerScope,
+      allow: { requestId: request.request_id, subject: before.grant.subject },
+      lasting: request.allow === "session",
       requestId: request.tool_call_id,
     });
     // The lease or the session may have moved while the policy was asked,
@@ -2665,6 +2658,10 @@ export function createWorkerGateway(
             // Read first: a failure leaves the input where it was.
             const stallAfterSec = await turnSettings.stallAfterSec();
             const seats = await turnSettings.seats();
+            // A quiet poll hands nothing out: Slack is asked for a turn only.
+            if (deps.memory !== undefined && (await ask(budget))) {
+              await deps.memory.settleReaders(fence.sessionId as SessionId);
+            }
             if (gone?.aborted === true) throw gone.reason;
             const result = await work.nextInputAtomic({
               fence,

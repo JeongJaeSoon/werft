@@ -45,10 +45,11 @@ scripts/local.sh up --fake-model
 
 ## 기여
 
-코드를 바꾸는 사람이 읽는 저장소 문서입니다. 시험과 CI가 이 파일들을 읽습니다.
+코드를 바꾸는 사람이 읽는 저장소 문서입니다. 일부는 시험과 CI가 읽습니다. 전체 색인은 [docs/README.md](docs/README.md)입니다.
 
 | 문서 | 내용 |
 | --- | --- |
+| [원칙](docs/principles/product.md) | 제품이 무엇을 위한 것인지, [화면과 말투](docs/principles/design.md), [보안](docs/principles/security.md) |
 | [Quickstart](docs/quickstart.md) | 로컬 스택을 띄우고 curl로 세션 한 바퀴 |
 | [모듈 지도](docs/architecture/modules.md) | 패키지와 도메인 폴더가 어느 모듈에 속하는지 |
 | [표 주인](docs/architecture/table-owners.md) | DB 표마다 어느 폴더가 쓰기를 맡는지 |
