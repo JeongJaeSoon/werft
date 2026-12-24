@@ -70,7 +70,7 @@ type Row = typeof slackApps.$inferSelect;
  * transaction that changed the list. Nothing is written when the list holds
  * the same bots as before.
  */
-export async function writeAllowedBotsReceipt(
+async function writeAllowedBotsReceipt(
   tx: Database,
   input: {
     workspaceId: string;
@@ -671,41 +671,6 @@ export function createPostgresSlackAppStore(
           after,
         });
         return "saved" as const;
-      });
-    },
-    changeAllowedBotAsOperator(input) {
-      const workspaceId = input.workspaceId.toLowerCase();
-      if (!UUID.test(input.agentId)) return Promise.resolve("not_found");
-      const agentId = input.agentId.toLowerCase();
-      return db.transaction(async (tx) => {
-        const [current] = await tx
-          .select({ allowed: agents.slackAllowedBotUserIds })
-          .from(agents)
-          .where(
-            and(eq(agents.workspaceId, workspaceId), eq(agents.id, agentId)),
-          )
-          .for("update");
-        if (!current) return "not_found" as const;
-        const before = [...current.allowed];
-        const { action, botUserId } = input.change;
-        const after =
-          action === "allow"
-            ? [...new Set([...before, botUserId])]
-            : before.filter((id) => id !== botUserId);
-        await tx
-          .update(agents)
-          .set({ slackAllowedBotUserIds: after })
-          .where(
-            and(eq(agents.workspaceId, workspaceId), eq(agents.id, agentId)),
-          );
-        await writeAllowedBotsReceipt(tx, {
-          workspaceId,
-          agentId,
-          by: "operator_cli",
-          before,
-          after,
-        });
-        return { before, after };
       });
     },
     beginAgentApp(input) {

@@ -252,7 +252,7 @@ export function conversationTurnQueueContract(
       expect(
         await h.report(taken, { outcome: "completed", text: "another" }),
       ).toBe("conflict");
-      expect(await h.turns.ended(turn.turn_id)).toEqual(done);
+      expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toEqual(done);
     });
 
     test("a report under another lease or from another runtime is refused, and the holder's still lands", async () => {
@@ -331,7 +331,9 @@ export function conversationTurnQueueContract(
       const now = await subject.token(seat, "enrolled");
 
       expect(await h.firstPoll(runtimeC, now)).toEqual([runtimeA]);
-      expect(await h.turns.ended(gone.turn_id)).toEqual(expired);
+      expect(await h.turns.queue.outcome(gone.turn_id, h.at())).toEqual(
+        expired,
+      );
       expect(await h.turns.queue.outcome(other.turn_id, h.at())).toBe(
         "pending",
       );
@@ -341,7 +343,9 @@ export function conversationTurnQueueContract(
       const e = await h.take(runtimeA, env);
       expect(e.turn_id).toBe(held.turn_id);
       expect(await h.firstPoll(runtimeC, env)).toEqual([runtimeA]);
-      expect(await h.turns.ended(held.turn_id)).toEqual(expired);
+      expect(await h.turns.queue.outcome(held.turn_id, h.at())).toEqual(
+        expired,
+      );
       expect(await h.turns.queue.outcome(other.turn_id, h.at())).toBe(
         "pending",
       );
@@ -378,12 +382,16 @@ export function conversationTurnQueueContract(
       h.advance(1);
 
       const expired = { outcome: "failed", reason: "lease_expired" } as const;
-      expect(await h.turns.ended(turn.turn_id)).toEqual(expired);
+      expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toEqual(
+        expired,
+      );
       expect(await h.report(taken)).toBe("lease_expired");
       expect(
         await h.turns.nextTurn({ runtimeId: runtimeB, waitMs: 0 }),
       ).toBeNull();
-      expect(await h.turns.ended(turn.turn_id)).toEqual(expired);
+      expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toEqual(
+        expired,
+      );
     });
 
     test("another runtime ending what a runtime holds closes both its topics' turns as lease expired: its late report is refused, the other's own turn runs on, the topic's next turn goes at once, and an ended turn never goes again", async () => {
@@ -410,8 +418,12 @@ export function conversationTurnQueueContract(
       ).toEqual([runtimeA, runtimeA]);
 
       const expired = { outcome: "failed", reason: "lease_expired" } as const;
-      expect(await h.turns.ended(first.turn_id)).toEqual(expired);
-      expect(await h.turns.ended(second.turn_id)).toEqual(expired);
+      expect(await h.turns.queue.outcome(first.turn_id, h.at())).toEqual(
+        expired,
+      );
+      expect(await h.turns.queue.outcome(second.turn_id, h.at())).toEqual(
+        expired,
+      );
       expect(await h.report(a1)).toBe("lease_expired");
       expect(await h.report(a2)).toBe("lease_expired");
       expect(await h.turns.queue.outcome(own.turn_id, h.at())).toBe("pending");
@@ -577,7 +589,7 @@ export function conversationTurnQueueContract(
       h.advance(1);
 
       // No runtime asked for a turn, held one or reported one all that time.
-      expect(await h.turns.ended(turn.turn_id)).toEqual({
+      expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toEqual({
         outcome: "failed",
         reason: "not_taken",
       });
@@ -595,7 +607,7 @@ export function conversationTurnQueueContract(
       expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toBe("pending");
       h.advance(1_000);
 
-      expect(await h.turns.ended(turn.turn_id)).toEqual({
+      expect(await h.turns.queue.outcome(turn.turn_id, h.at())).toEqual({
         outcome: "failed",
         reason: "not_taken",
       });
@@ -1541,8 +1553,9 @@ export function conversationTurnQueueContract(
         }),
       ).rejects.toThrow(/already queued/);
       expect(
-        await h.turns.ended(
+        await h.turns.queue.outcome(
           conversationTurnIdSchema.parse(crypto.randomUUID()),
+          h.at(),
         ),
       ).toBeNull();
     });

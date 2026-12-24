@@ -33,7 +33,6 @@ const one = `${base}/${SERVER_ID}`;
 const CONNECTION: PersonalMcpConnection = {
   server_id: SERVER_ID,
   name: "tracker",
-  url: "https://mcp.example.com/v1/mcp",
   accepted_auth_kinds: ["oauth", "bearer"],
   connection: {
     state: "active",

@@ -15,6 +15,7 @@ import {
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   revokeApiKey,
+  revokeExecutionAtomic,
 } from "@werft-ai/db";
 import { launchSession } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
@@ -212,12 +213,6 @@ async function issueKey(
   });
   expect(issued.plaintext).toStartWith("csp_");
   return issued;
-}
-
-async function grantsCli(
-  ...args: string[]
-): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  return cli("src/cli/grants.ts", args);
 }
 
 async function cli(
@@ -584,17 +579,16 @@ integration("API server on PostgreSQL", () => {
           (await call(plaintext, "GET", `/sessions/${sessionId}`)).status,
         ).toBe(200);
 
-        // The operator's execution revocation: the session stops, and its
-        // owner, whose key still works, cannot bring it back.
-        const grant = await grantsCli(
-          "revoke",
-          sessionId,
-          "--reason",
-          "integration",
-        );
-        expect(grant.exitCode, grant.stderr).toBe(0);
-        expect(grant.stdout).toStartWith(`revoked ${sessionId} `);
-        expect(grant.stdout).toContain("receipt_status=succeeded");
+        // An operator's execution revocation, as the removed command left it:
+        // the session stops, its owner, whose key still works, cannot bring
+        // it back, and the restore command does.
+        expect(
+          await revokeExecutionAtomic(db, {
+            sessionId,
+            reason: "integration",
+            now: new Date(),
+          }),
+        ).toMatchObject({ outcome: "revoked", receiptStatus: "succeeded" });
         const stopped = (await (
           await call(owner, "GET", `/sessions/${sessionId}`)
         ).json()) as { admission_state: string; revision: number };
@@ -609,12 +603,12 @@ integration("API server on PostgreSQL", () => {
         expect(await resumed.json()).toMatchObject({
           error: { code: "FORBIDDEN" },
         });
-        const restored = await grantsCli(
+        const restored = await cli("src/cli/grants.ts", [
           "restore",
           sessionId,
           "--reason",
           "integration",
-        );
+        ]);
         expect(restored.exitCode, restored.stderr).toBe(0);
         expect(restored.stdout).toStartWith(`restored ${sessionId} `);
       } finally {

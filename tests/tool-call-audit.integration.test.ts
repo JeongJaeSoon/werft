@@ -448,7 +448,7 @@ integration("tool call audit end to end", () => {
     expect(await rowsOf(worker.sessionId)).toHaveLength(1);
   }, 60_000);
 
-  describe("an approval claim is checked against the request (design 7.3.1)", () => {
+  describe("an approval claim is checked against the request", () => {
     const REQUEST_HASH = "c".repeat(64);
 
     async function ask(

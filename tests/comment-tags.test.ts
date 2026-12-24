@@ -22,7 +22,8 @@ import * as ts from "typescript";
 const tag = new RegExp(
   [
     String.raw`(?<![\w-])94S-\d+\b`,
-    String.raw`\b[Dd](?:ecision|esign) \d+(?:\.\d+)*\b`,
+    String.raw`\b[Dd](?:ecision|esign)\s+[D§]?\d+(?:\.\d+)*\b`,
+    String.raw`(?:\(\s*|\b\d{2}[a-z]?\s+)§\d+\b`,
     String.raw`\bv\d+-[a-z]/[A-Z]+\d+`,
     String.raw`\b[a-z]\d/[A-Z]\d+`,
     String.raw`(?<![\w-])S\d+-\d+\b`,
@@ -160,6 +161,11 @@ describe("comment tags", () => {
     for (const tagged of [
       "// the lead (decision 35)",
       "// shown (design 4.6)",
+      "// owner decision D11",
+      "// follow Design §4 rule 6",
+      "// outside (03 §3.2 allowlist)",
+      "// shared (§10)",
+      "// 03b §4.1: the installation",
       "// The task (v1-b/C1)",
       "// judged (a1/J5)",
       "// in S8-3 it",
@@ -200,6 +206,8 @@ describe("comment tags", () => {
   test("a bare design number and a tag inside a word", () => {
     const at = (code: string) => taggedCommentLines("apps/web/src/a.ts", code);
     expect(at("// see decision 35\nexport {};")).toHaveLength(1);
+    expect(at("// RFC 9112 §5.1 and RFC 6066 §3")).toEqual([]);
+    expect(at("// RFC 6066\n// §3")).toEqual([]);
     expect(at("// A94S-123abc and S8-3D\nexport {};")).toEqual([]);
   });
 

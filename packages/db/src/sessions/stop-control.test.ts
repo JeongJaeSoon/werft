@@ -197,7 +197,7 @@ test("a task whose worker claimed it but took no input yet closes too, with the 
   ).rejects.toThrow();
 });
 
-test("a stop leaves active, as decision 35 has it, a session that is no task and a task whose first turn started", async () => {
+test("a stop keeps a non-task session active and a task active once its first turn has started", async () => {
   // No task: nothing holds a task's place, and the next input runs it.
   const plain = await newPartitionedSession(db, "plain");
   expect(await stop(plain)).toMatchObject({ cancelled: 1, closed: false });

@@ -5,6 +5,7 @@ import {
   CONVERSATION_TURN_BEAT_LEASE_MS,
   CONVERSATION_TURN_LEASE_MS,
   type ConversationRuntimeTurn,
+  type ConversationTurnId,
   conversationIdSchema,
   conversationInputIdSchema,
   conversationNextTurnResponseSchema,
@@ -186,6 +187,8 @@ function harness(options: { followUps?: false } = {}) {
     advance(ms: number) {
       clock += ms;
     },
+    outcome: (turnId: ConversationTurnId) =>
+      turns.queue.outcome(turnId, new Date(clock)),
   };
 }
 
@@ -224,7 +227,7 @@ describe("the conversation runtime's routes", () => {
         }),
       ),
     ).toEqual({ status: 409, code: "IDEMPOTENCY_CONFLICT" });
-    expect(await h.turns.ended(turnId)).toEqual({
+    expect(await h.outcome(turnId)).toEqual({
       outcome: "completed",
       text: "answer",
     });
@@ -383,7 +386,7 @@ describe("the conversation runtime's routes", () => {
       status: 409,
       code: "REQUEST_EXPIRED",
     });
-    expect(await h.turns.ended(turnId)).toEqual({
+    expect(await h.outcome(turnId)).toEqual({
       outcome: "failed",
       reason: "lease_expired",
     });

@@ -184,7 +184,7 @@ Upgrade the api before the web. If the web changes first, the "costliest session
 
 From this release every agent has a monthly budget in US dollars, and it is $0 until someone sets it. **An agent with no monthly cost budget does not run for anyone after the upgrade.** Monthly token budgets are gone, so an agent that has only a token budget stops too ([Agent monthly budget](/usage-and-limits)).
 
-1. Before you upgrade, check which agents will stop. The command below uses the target release's control-host image, only reads the current database, and can run while the previous release is serving. It shows each agent's name, admins, and cost over the last 30 days, highest cost first.
+1. Before you upgrade, check which agents will stop. The command below exists only in the `v0.6.17` control-host image, so keep this tag even when you upgrade straight to a newer release. It only reads the current database and can run while the previous release is serving. It shows each agent's name, admins, and cost over the last 30 days, highest cost first.
 2. For each agent you want to keep, enter an amount in **Settings** › **Monthly cost budget (USD)**. Amounts set in the previous release carry over.
 3. Upgrade. If you missed an agent, find it with the **Budget** filter in the agent list and set its budget. It runs right away.
 
@@ -193,7 +193,7 @@ For a Compose installation:
 ```bash
 export DATABASE_URL="$(docker exec "$API_CONTAINER" printenv DATABASE_URL)"
 docker run --rm --network "container:$API_CONTAINER" -e DATABASE_URL \
-  "$TARGET_CONTROL_HOST_IMAGE" \
+  ghcr.io/jeongjaesoon/werft-control-host:v0.6.17 \
   bun run apps/control-host/src/cli/agents-without-budget.ts
 unset DATABASE_URL
 ```
@@ -220,7 +220,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: agents-without-budget
-          image: <target-control-host-image>
+          image: ghcr.io/jeongjaesoon/werft-control-host:v0.6.17
           args: ["bun", "run", "apps/control-host/src/cli/agents-without-budget.ts"]
           env:
             - name: DATABASE_URL
