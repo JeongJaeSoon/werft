@@ -136,6 +136,7 @@ async function run(
           buffered: result.counts.buffered,
           turns: result.counts.turns,
           posts: result.counts.posts,
+          introductions: result.counts.introductions,
           marked: result.counts.marked,
           sessions_stopped: result.sessionsStopped,
         },
