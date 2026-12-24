@@ -684,7 +684,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
         unpriced_calls: 2,
       },
       "Slack 스레드, 지난 대화, later_tool",
-      "claude-sonnet-5 · 입력 1,200 · 출력 300 · $0.01집계 전 호출 2건",
+      "claude-sonnet-5 · 입력 1.2K · 출력 300 · $0.01집계 전 호출 2건",
     ],
     [
       "says so where it read nothing and called no model",

@@ -156,6 +156,7 @@ The chart ships no alerting rules. Example Prometheus rules are in [Collect metr
 | `werft_slack_event_responses_total` | counter | `code` | Answers sent to Slack's Events API request URL (`/v1/slack/events/{agent_id}`), by HTTP status. The 503 sent when an event is not recorded within 2.5 seconds and the request deadline's 503 are counted too |
 | `werft_egress_authorizer_refusals_total` | counter | `code` | Answers of 401 or 409 from the egress authorizer listener (`EGRESS_AUTHORIZER_PORT`). 401 means the proxy's bearer was wrong, or a worker's egress token was missing, expired, or revoked. 409 means a report came again with values other than the one already taken. Each counted answer writes one api log line with `event: egress.authorizer.refused` (`fields.status`); Datadog counts those lines |
 | `werft_model_call_records_dropped_total` | counter | None | Records of how a model call ended that the egress proxies dropped. While the api cannot take them, each proxy holds up to 10,000 records in memory and drops new ones past that. The count arrives with the next record. The calls and their cost are not affected |
+| `werft_model_call_days_unlike_total` | counter | None | 30-day reads of the model calls in which the totals added up per day did not match the calls. Such a read counts the calls themselves, so what the screen shows is right. A call written late can raise it a few times just after its day is added up, until the reconciler adds that day up again. If it keeps rising, the totals cannot be trusted |
 
 <a id="라벨-규칙" />
 ## Label rules

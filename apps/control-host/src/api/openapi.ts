@@ -319,6 +319,7 @@ import {
   memoryHeldRevisionParamsSchema,
   memoryHeldRevisionResponseSchema,
   memoryIndexResponseSchema,
+  modelCallIdParamsSchema,
   myLoginMethodParamsSchema,
   openPullRequestQuerySchema,
   openPullRequestRequestSchema,
@@ -653,6 +654,11 @@ import {
   RESPONSE_HEADERS,
   SECURITY_SCHEME_DESCRIPTIONS,
 } from "./openapi-docs.ts";
+import {
+  MODEL_CALL_REQUEST_COMPONENTS,
+  MODEL_CALL_RESPONSE_COMPONENTS,
+  MODEL_CALL_ROUTE_DECLARATIONS,
+} from "./openapi-model-calls.ts";
 
 const OPENAPI_VERSION = "0.1.0-alpha";
 
@@ -707,6 +713,7 @@ const requestComponents = {
   UsageSessionsQuery: usageSessionsQuerySchema,
   UsageToolsQuery: usageToolsQuerySchema,
   UsageToolCallsQuery: usageToolCallsQuerySchema,
+  ...MODEL_CALL_REQUEST_COMPONENTS,
   PostSessionMessageRequest: postSessionMessageRequestSchema,
   ListTurnsQuery: listTurnsQuerySchema,
   ListSessionCheckpointsQuery: listSessionCheckpointsQuerySchema,
@@ -1037,6 +1044,7 @@ const responseComponents = {
   UsageSessionsResponse: usageSessionsResponseSchema,
   UsageToolsResponse: usageToolsResponseSchema,
   UsageToolCallsResponse: usageToolCallsResponseSchema,
+  ...MODEL_CALL_RESPONSE_COMPONENTS,
   SessionUsageResponse: sessionUsageResponseSchema,
   ListSessionOutputsResponse: listSessionOutputsResponseSchema,
   ListSessionCheckpointsResponse: listSessionCheckpointsResponseSchema,
@@ -1439,8 +1447,9 @@ export type RouteDeclaration = {
         // Parsed with `schema` by openapi.test.ts.
         example?: unknown;
       }
-    // A file download: the body is the file's bytes, not JSON.
-    | { status: 200; download: true; description: string }
+    // A file download: the body is the file's bytes, not JSON. `text/csv` is
+    // written as it is read, so its size is not told first.
+    | { status: 200; download: true | "text/csv"; description: string }
     // A picture a page draws: the body is its bytes, in one of these formats.
     | { status: 200; image: readonly string[]; description: string }
     | { status: 204; description?: string }
@@ -5482,7 +5491,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Count the sessions a list would return, per status",
     description:
-      "Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing. `status` and `admission_state` accept the same single values and comma-separated lists as the list endpoint. `cost_usd` and `awaiting_me` also follow those filters. The `cut_off` count is already included in `idle`.",
+      "Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing. `status` and `admission_state` accept the same single values and comma-separated lists as the list endpoint. `cost_usd` and `awaiting_me` also follow those filters. The `cut_off` count is already included in `idle`. `by=agent` also answers `agents`, the `running`, `needs_input` and `idle` sessions of each agent, which add up to the same counts. An agent that `GET /v1/sessions` does not name to the caller is never named here: its sessions stand in one row for all such agents. A server older than `by` ignores it and sends no `agents`.",
     scope: "read",
     auth: "session",
     query: "CountSessionsQuery",
@@ -14458,7 +14467,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Calls, failures and time per tool in a period",
     description:
-      "Counts the tool calls whose `tool_use` event was stored in `[since, until)`, per tool name, the most-called first and at most 200 names. `scope`, `since` and `until` work as in `GET /v1/usage/summary`; `agent_id` narrows to the sessions pinned to any settings of that agent. Subagent calls count too.\n\nA call is timed from its `tool_use` to the `tool_result` paired with it in the same session and attempt by `tool_use_id`. A call with no result yet, or with either event's time missing, counts in `calls` but in no `_ms` figure. `failed` counts results with `is_error: true`; a result without `is_error` is a success, and one whose `is_error` is not a boolean is neither. `median_ms` is read from a histogram: the middle call's time, or the mean of the two middle calls' for an even count, each read within 5% or 1 ms, except that a call of about 65 minutes or more reads as about 65 minutes, so a median that takes in such a call reads low. It is never above `max_ms`. Over whole UTC days `max_ms` is the largest time a call has had: if an earlier result later replaces a call's time, it does not come down there. Figures come from a table the reconciler fills on each pass, so a call shows up within one pass of being stored, usually seconds. Findings are chosen among every tool called in the period, past the 200 names `tools` lists too: `most_time` the largest `total_ms`, `fails_often` the highest `failed / calls`, `slowest` the largest `median_ms`; a kind no tool qualifies for is left out. A finding's `figures` are its tool's, as a row of `tools` gives them, so a finding naming a tool `tools` leaves out still shows its figures. `description` is the line an MCP server gave its tool when a session in the same scope started, the newest such session's, redacted, on one line and at most 200 characters; built-in tools, and tools no session in scope described, have `null`. The response names tools and figures only, never a session. It changes nothing.",
+      "Counts the tool calls whose `tool_use` event was stored in `[since, until)`, per tool name, the most-called first and at most 200 names. `scope`, `since` and `until` work as in `GET /v1/usage/summary`; `agent_id` narrows to the sessions pinned to any settings of that agent. Subagent calls count too.\n\nA call is timed from its `tool_use` to the `tool_result` paired with it in the same session and attempt by `tool_use_id`. A call with no result yet, or with either event's time missing, counts in `calls` but in no `_ms` figure. `failed` counts results with `is_error: true`; a result without `is_error` is a success, and one whose `is_error` is not a boolean is neither. `median_ms` is read from a histogram: the middle call's time, or the mean of the two middle calls' for an even count, each read within 5% or 1 ms, except that a call of about 65 minutes or more reads as about 65 minutes, so a median that takes in such a call reads low. It is never above `max_ms`. Over whole UTC days `max_ms` is the largest time a call has had: if an earlier result later replaces a call's time, it does not come down there. Figures come from a table the reconciler fills on each pass, so a call shows up within one pass of being stored, usually seconds. Findings are chosen among every tool called in the period, past the 200 names `tools` lists too: `most_time` the largest `total_ms`, `fails_often` the highest `failed / calls`, `slowest` the largest `median_ms`; a kind no tool qualifies for is left out. A finding's `figures` are its tool's, as a row of `tools` gives them, so a finding naming a tool `tools` leaves out still shows its figures. `description` is the line an MCP server gave its tool when a session in the same scope started, the newest such session's, redacted, on one line and at most 200 characters; built-in tools, and tools no session in scope described, have `null`. The response names tools and figures only, never a session. `per_hour` counts the calls of every tool on each UTC hour the period touches, zeros included, for a period of at most 24 hours. `refreshed_at` is when the figures were read. A server older than these two sends neither. It changes nothing.",
     scope: "read",
     auth: "session",
     query: "UsageToolsQuery",
@@ -14533,7 +14542,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Recent or slowest calls of one tool, and its calls per day",
     description:
-      "Lists the calls of the tool `name` whose `tool_use` event was stored in `[since, until)`, with the scopes, period and `agent_id` of `GET /v1/usage/tools`; the period spans at most 366 days. `sort=recent` (the default) lists the latest `occurred_at` first, `sort=slowest` the longest `duration_ms` first with untimed calls last; ties go to the later event. Read the next page with `next_cursor`, which is null on the last page; a cursor from the other sort is 400. `outcome` lists only the calls that ended so (`outcome=failed` for the failed ones); keep it the same from page to page. A server older than the parameter ignores it and lists every call.\n\n`calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent, and for one of an agent the caller is not told of, which has `agent_hidden`. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included, whatever `outcome` asks for. Calls show up within one reconciler pass of being stored. It changes nothing.",
+      "Lists the calls of the tool `name` whose `tool_use` event was stored in `[since, until)`, with the scopes, period and `agent_id` of `GET /v1/usage/tools`; the period spans at most 366 days. `sort=recent` (the default) lists the latest `occurred_at` first, `sort=slowest` the longest `duration_ms` first with untimed calls last; ties go to the later event. Read the next page with `next_cursor`, which is null on the last page; a cursor from the other sort is 400. `outcome` lists only the calls that ended so (`outcome=failed` for the failed ones); keep it the same from page to page. A server older than the parameter ignores it and lists every call.\n\n`calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent, and for one of an agent the caller is not told of, which has `agent_hidden`. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included, whatever `outcome` asks for. `per_hour` counts them the same way on every UTC hour, for a period of at most 24 hours; a server older than it sends none. Calls show up within one reconciler pass of being stored. It changes nothing.",
     scope: "read",
     auth: "session",
     query: "UsageToolCallsQuery",
@@ -14646,6 +14655,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [401, 404, 503],
   },
+  ...MODEL_CALL_ROUTE_DECLARATIONS,
 ] as const satisfies readonly RouteDeclaration[];
 
 export const OPENAPI_COMPONENT_SCHEMAS: Record<ComponentName, z.ZodType> = {
@@ -15088,6 +15098,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/usage/tools/{name}/calls") {
     return usageToolCallsParamsSchema;
   }
+  if (path === "/v1/usage/model-calls/{id}") return modelCallIdParamsSchema;
   if (
     path.startsWith("/v1/auth/providers/{id}/") ||
     path.startsWith("/v1/login-providers/{id}")
@@ -15248,19 +15259,23 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
                     "Always `attachment`, with the file's name as `filename*` (RFC 6266, UTF-8) and an ASCII `filename` fallback.",
                   schema: { type: "string" },
                 },
-                "Content-Length": {
-                  description: "The file's size in bytes.",
-                  schema: { type: "integer" },
-                },
-              },
-              content: {
-                "application/octet-stream": {
-                  schema: {
-                    type: "string",
-                    contentMediaType: "application/octet-stream",
+                ...(success.download === true && {
+                  "Content-Length": {
+                    description: "The file's size in bytes.",
+                    schema: { type: "integer" },
                   },
-                },
+                }),
               },
+              content: Object.fromEntries(
+                [
+                  success.download === true
+                    ? "application/octet-stream"
+                    : success.download,
+                ].map((contentMediaType) => [
+                  contentMediaType,
+                  { schema: { type: "string", contentMediaType } },
+                ]),
+              ),
             }
           : "image" in success
             ? {
