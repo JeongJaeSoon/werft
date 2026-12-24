@@ -621,7 +621,10 @@ describe("a change of some settings", () => {
     if (!before) throw new Error("no binding");
     expect(before.mode).toBe("on");
     // Someone turns the channel off, makes it home and narrows its ceiling.
-    const ceiling = { actions: [], disclosure: "summary" as const };
+    const ceiling = {
+      actions: ["session.read" as const],
+      disclosure: "summary" as const,
+    };
     expect(
       await store().set({ ...at(), mode: "off", home: true, ceiling }),
     ).toMatchObject({ outcome: "set" });

@@ -1657,6 +1657,8 @@ describe("Slack management", () => {
         );
         await user.selectOptions(report as HTMLElement, "progress");
         const alert = await within(sheet).findByRole("alert");
+        // Said once: the page behind the sheet does not say it too.
+        expect(document.querySelectorAll(`[id="${alert.id}"]`)).toHaveLength(1);
         expect((report as HTMLElement).getAttribute("aria-describedby")).toBe(
           alert.id,
         );
