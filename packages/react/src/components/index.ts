@@ -204,6 +204,7 @@ export {
 export { ReceiptLink, type ReceiptLinkProps } from "./receipt/receipt-link.tsx";
 export {
   RECEIPT_OPERATION_LABEL,
+  RECEIPT_OPERATION_LABELS,
   type ReceiptError,
   ReceiptSummary,
   type ReceiptSummaryProps,

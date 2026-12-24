@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   type LoginProvider,
   type LoginProviderAdminStore,
@@ -454,6 +455,51 @@ export function createPostgresLoginProviderAdminStore(
           outcome: "updated" as const,
           provider: await recordOf(tx, updated),
         };
+      });
+    },
+
+    setJitRole({ jitRole, read, audit }) {
+      return db.transaction(async (tx) => {
+        await holdPrimaryOwner(tx, audit);
+        const rows = await tx
+          .select()
+          .from(loginProviders)
+          .where(notDeleted(loginProviders))
+          .orderBy(asc(loginProviders.id))
+          .for("update");
+        const revisions = new Map(read.map((one) => [one.id, one.revision]));
+        if (
+          revisions.size !== rows.length ||
+          rows.some((row) => revisions.get(row.id) !== row.revision)
+        ) {
+          return { outcome: "stale" as const };
+        }
+        for (const row of rows) {
+          if (row.jitRole === jitRole) continue;
+          // Nobody joins by themselves without a domain list.
+          if (jitRole !== null && row.allowedDomains.length === 0) continue;
+          const configRevision = row.configRevision + 1;
+          await tx
+            .update(loginProviders)
+            .set({
+              jitRole,
+              configRevision,
+              revision: row.revision + 1,
+              updatedAt: DB_NOW,
+            })
+            .where(eq(loginProviders.id, row.id));
+          await writeUserWorkspaceReceipt(
+            tx,
+            { ...audit, receiptId: randomUUID() },
+            "update_login_provider",
+            {
+              provider_id: row.id,
+              fields: ["jit_role"],
+              config_revision: configRevision,
+            },
+          );
+        }
+        return { outcome: "updated" as const };
       });
     },
 

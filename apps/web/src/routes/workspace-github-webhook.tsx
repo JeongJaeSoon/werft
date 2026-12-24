@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
+  GitHubWebhookDeliveryStatus,
+  GitHubWebhookFailure,
   GitHubWebhookSettings,
   GitHubWebhookUpdate,
   GitHubWebhookUpdateFailure,
@@ -12,6 +14,7 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
+  Badge,
   Button,
   Field,
   FieldDescription,
@@ -19,6 +22,8 @@ import {
   FieldLabel,
   FormActions,
   Input,
+  RelativeTime,
+  SettingRow,
   SettingsSection,
   Skeleton,
   Text,
@@ -50,6 +55,81 @@ export const WEBHOOK_REASON = {
 } as const satisfies Record<GitHubWebhookUpdateFailure, string>;
 
 type Failed = Extract<GitHubWebhookUpdate, { outcome: "failed" }>;
+
+const DELIVERY_STATE = {
+  none: { variant: "gray", label: "github.deliveries.state.none" },
+  ok: { variant: "green", label: "github.deliveries.state.ok" },
+  failing: { variant: "red", label: "github.deliveries.state.failing" },
+} as const satisfies Record<GitHubWebhookDeliveryStatus["state"], object>;
+
+const DELIVERY_FAILURE = {
+  rate_limited: "github.deliveries.failure.rate_limited",
+  body_unreadable: "github.deliveries.failure.body_unreadable",
+  processing_failed: "github.deliveries.failure.processing_failed",
+} as const satisfies Record<GitHubWebhookFailure, string>;
+
+/** What GitHub last sent for one App, and whether it was taken. */
+function DeliveryRow({
+  name,
+  deliveries: { state, last, failed_24h, mismatched },
+}: {
+  readonly name: string;
+  readonly deliveries: GitHubWebhookDeliveryStatus;
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <SettingRow
+      title={name}
+      badge={
+        <Badge variant={DELIVERY_STATE[state].variant}>
+          {t(DELIVERY_STATE[state].label)}
+        </Badge>
+      }
+      description={
+        last ? (
+          <>
+            {t("github.deliveries.last")}{" "}
+            <RelativeTime value={last.received_at} locale={locale} />
+            {[last.event, last.repository].map((part) =>
+              part === null ? null : ` · ${part}`,
+            )}
+          </>
+        ) : (
+          t("github.deliveries.none")
+        )
+      }
+      meta={
+        <>
+          {last?.failure ? (
+            <Text variant="sub">{t(DELIVERY_FAILURE[last.failure])}</Text>
+          ) : null}
+          {failed_24h > 0 ? (
+            <Text variant="sub">
+              {t("github.deliveries.failed", { count: failed_24h })}
+            </Text>
+          ) : null}
+          {mismatched ? (
+            <>
+              <Text variant="sub">
+                {t(
+                  mismatched.at_least
+                    ? "github.deliveries.mismatchedAtLeast"
+                    : "github.deliveries.mismatched",
+                  { count: mismatched.count_24h },
+                )}{" "}
+                {t("github.deliveries.mismatchedWhy")}
+              </Text>
+              <Text variant="sub">
+                {t("github.deliveries.mismatchedLast")}{" "}
+                <RelativeTime value={mismatched.last_at} locale={locale} />
+              </Text>
+            </>
+          ) : null}
+        </>
+      }
+    />
+  );
+}
 
 /**
  * Where GitHub's App webhooks enter, for the whole installation: the
@@ -183,9 +263,8 @@ export function GitHubWebhookSetting({
 
   const section = {
     ...sectionTarget("github-webhook"),
-    titleAs: "h3",
     title: t("github.webhook.title"),
-  } as const;
+  };
   if (read.isPending) {
     return (
       <SettingsSection {...section} box>
@@ -209,6 +288,17 @@ export function GitHubWebhookSetting({
   const sends = !invalid && !unchanged && base !== "";
   const shared = apps.filter((app) => app.other_workspaces > 0);
   const busy = save.isPending || retry.isPending;
+  const delivered = apps.flatMap((app) =>
+    app.deliveries
+      ? [
+          <DeliveryRow
+            key={app.app_id}
+            name={app.name}
+            deliveries={app.deliveries}
+          />,
+        ]
+      : [],
+  );
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -222,7 +312,12 @@ export function GitHubWebhookSetting({
   };
 
   return (
-    <SettingsSection {...section} description={t("github.webhook.hint")} box>
+    <SettingsSection
+      {...section}
+      description={t("github.webhook.hint")}
+      box
+      rows={delivered.length > 0 ? delivered : undefined}
+    >
       <form className="flex w-full flex-col gap-4" noValidate onSubmit={submit}>
         <Field>
           <FieldLabel>{t("github.webhook.label")}</FieldLabel>
@@ -242,6 +337,7 @@ export function GitHubWebhookSetting({
               setShownError(null);
             }}
           />
+          <FieldDescription>{t("github.webhook.scope")}</FieldDescription>
           <FieldError>{shownError}</FieldError>
         </Field>
         <div className="flex min-w-0 flex-col gap-1">

@@ -40,6 +40,7 @@ export {
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export { placedFor } from "./egress-bundle-match.ts";
+export { keepEgressDenial } from "./egress-denials.ts";
 export { createPostgresEgressForwardRead } from "./egress-forward.ts";
 export { egressTurnStopped, lastHandedTurn } from "./egress-turn.ts";
 export {
@@ -243,9 +244,11 @@ export {
 export {
   closedTaskReasonOf,
   fromSessions,
+  fromToldSession,
   joinSession,
   leftJoinSession,
   linkedSessionNarrowed,
+  type OutboxRowName,
   parentConversationOf,
   privateSession,
   type SessionRowName,
@@ -258,6 +261,7 @@ export {
   shareScopeOf,
   taskCloseReason,
   titleSources,
+  toldSession,
   workspaceOfSession,
 } from "./session-projections.ts";
 export {
@@ -269,7 +273,10 @@ export {
   sessionUncovered,
   turnYieldStore,
 } from "./slot-room.ts";
-export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
+export {
+  endSourceDeletedSession,
+  stopSessionsOnDeletedSource,
+} from "./source-deletion.ts";
 export type {
   SessionSourceParticipation,
   SourceMessage,

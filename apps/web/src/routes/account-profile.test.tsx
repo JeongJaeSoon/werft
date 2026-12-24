@@ -211,7 +211,7 @@ describe("changing one's own name", () => {
 });
 
 describe("a member's photo", () => {
-  test("shows on the account page, in the sidebar, the member list and a team, only for the one who has it", async () => {
+  test("shows on the account page, in the sidebar, the member list and a team; who has none shows initials", async () => {
     const { history } = renderAt("/account", server(MY_PHOTO).routes);
     expect(sources(await profile())).toEqual([MY_PHOTO]);
     // The account page's and the sidebar's.
@@ -222,7 +222,8 @@ describe("a member's photo", () => {
         await screen.findByRole("heading", { name: "결제팀" });
       expect(sources(await row("Owner"))).toEqual([MY_PHOTO]);
       const mate = await row("Mate");
-      expect(mate.querySelector("[data-slot=avatar]") === null).toBe(true);
+      expect(sources(mate)).toEqual([]);
+      expect(mate.querySelector("[data-slot=avatar]")?.textContent).toBe("MA");
     }
   });
 

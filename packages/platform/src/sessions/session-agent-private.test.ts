@@ -272,26 +272,6 @@ describe("a start of a private agent by someone outside it", () => {
   }
 });
 
-describe("a start of an open agent by someone outside its managing team", () => {
-  test("is a missing release and never reads the release's integrity", async () => {
-    const { service, resolved, accepted } = setup({
-      usage: { allowed: true, basis: "public", teamId: null },
-      inside: false,
-      decides: "role",
-      accept: "agent_private",
-    });
-    const hidden = await failure(
-      service.createSession(actor, start("rel-1") as never),
-    );
-    const missing = await failure(
-      setup({}).service.createSession(actor, start("rel-gone") as never),
-    );
-    expect(shapeOf(hidden)).toBe(shapeOf(missing));
-    expect(resolved()).toBe(0);
-    expect(accepted[0]).toMatchObject({ agentPrivate: true });
-  });
-});
-
 describe("a start by agent_id of an agent hidden from the requester", () => {
   const byAgent = {
     idempotencyKey: "key-1",
@@ -317,29 +297,13 @@ describe("a start by agent_id of an agent hidden from the requester", () => {
       agentReleaseId: "rel-1",
     });
   });
-
-  test("an open agent sent by someone outside its managing team is 404, not 403", async () => {
-    const { service, resolved } = setup({
-      agentActive: "rel-1",
-      usage: { allowed: true, basis: "public", teamId: null },
-      inside: false,
-      decides: "role",
-      releaseResolves: true,
-      accept: "agent_private",
-    });
-    const hidden = await failure(
-      service.createSession(actor, byAgent as never),
-    );
-    expect((hidden as SessionServiceError).code).toBe("NOT_FOUND");
-    expect(shapeOf(hidden)).toBe(shapeOf(await missingAgent()));
-    expect(resolved()).toBe(0);
-  });
 });
 
 describe("an agent that turned private after the release was read", () => {
-  test("someone who may see the agent meets the integrity check", async () => {
+  test("someone its usage lets in, outside its managing team, meets the integrity check", async () => {
     const open = setup({
       usage: { allowed: true, basis: "public", teamId: null },
+      inside: false,
     });
     const error = await failure(
       open.service.createSession(actor, start("rel-1") as never),
@@ -373,7 +337,7 @@ describe("an agent that turned private after the release was read", () => {
     const { service, accepted } = setup({
       usage: { allowed: true, basis: "public", teamId: null },
       releaseResolves: true,
-      accept: "agent_use_refused",
+      accept: "agent_private",
     });
     const error = await failure(
       service.createSession(actor, start("rel-1") as never),

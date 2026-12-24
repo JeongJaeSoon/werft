@@ -47,7 +47,6 @@ import type {
   SessionRecord,
   SessionUnitOfWork,
   SessionViewer,
-  SessionViewerIdentity,
   UsageDecision,
   WokenBy,
 } from "@werft-ai/platform";
@@ -77,12 +76,11 @@ import {
   sql,
 } from "drizzle-orm";
 import {
-  agentReachable,
+  agentNamedInSession,
   agentsNamedInSessions,
   inputRefusal,
   keyReaches,
   lockAgentUsage,
-  lockAgentUse,
   lockCallerLimit,
   lockPreviewManager,
   lockRequester,
@@ -216,7 +214,7 @@ import {
   lockForkSource,
   openFork,
 } from "./session-forks.ts";
-import { sharedToDm } from "./session-projections.ts";
+import { sharedToDm, toldColumns } from "./session-projections.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import { sessionWakeups } from "./session-wakeups.ts";
 import {
@@ -475,23 +473,17 @@ export function createPostgresSessionUnitOfWork(
             workspaceId,
             input.agentReleaseId,
           );
+          // Before every refusal that names a limit or the agent's state: the
+          // caller may have lost the agent since the policy decided.
           if (input.agentPrivate || !usage.allowed) {
             return { outcome: "agent_private" };
           }
-          // Before every refusal that names a limit or the agent's state: the
-          // caller may have left the agent since the policy decided.
-          const releaseId = input.agentReleaseId;
-          const useRefused = async () =>
-            !(await lockAgentUse(tx, requester, workspaceId, releaseId));
           if (input.callerLimited !== undefined) {
-            if (await useRefused()) return { outcome: "agent_use_refused" };
             return {
               outcome: "caller_limited",
               dimension: input.callerLimited,
             };
           }
-          // Right after the usage rows, which already hold what lockAgentUse
-          // reads again.
           limitedAgentId = await agentOfRelease(tx, input.agentReleaseId);
           if (limitedAgentId !== null) {
             callerLimit = await lockCallerLimit(tx, {
@@ -501,7 +493,6 @@ export function createPostgresSessionUnitOfWork(
               channelId: input.callerSubject?.surface.channel_id ?? null,
             });
           }
-          if (await useRefused()) return { outcome: "agent_use_refused" };
           if (
             input.preview &&
             (limitedAgentId === null ||
@@ -521,7 +512,13 @@ export function createPostgresSessionUnitOfWork(
         // As a fork that never was, to someone who no longer sees its source.
         if (
           forkSource !== undefined &&
-          (await lockSessionReach(tx, requester, forkSource)) !== "ok"
+          // A fork runs its source's agent, whose use is held above.
+          (await lockSessionReach(
+            tx,
+            requester,
+            forkSource,
+            usage?.allowed === true,
+          )) !== "ok"
         ) {
           return { outcome: "fork_not_copied", status: null };
         }
@@ -593,13 +590,9 @@ export function createPostgresSessionUnitOfWork(
           workspaceId,
           releaseId: input.agentReleaseId,
           from,
+          readBefore: input.readBefore,
         });
-        if (surfaceRefusal === "source_deleted") {
-          return { outcome: "source_deleted" };
-        }
-        if (surfaceRefusal === "emergency_stopped") {
-          return { outcome: "emergency_stopped" };
-        }
+        if (surfaceRefusal !== null) return { outcome: surfaceRefusal };
         const refused = await admitInput(tx, {
           message: input.message,
           limits: input.limits,
@@ -650,7 +643,7 @@ export function createPostgresSessionUnitOfWork(
           unmetered: input.unmetered ?? false,
           agentReleaseId: input.agentReleaseId,
           preview: input.preview === true,
-          closedToGuests: input.closedToGuests === true,
+          ...toldColumns(input.closedToGuests),
           ...((await newSessionPin(tx, input.agentReleaseId, model)) ?? {}),
           permissionWaitOverride: input.permissionWait ?? null,
           workspaceId: actor?.workspaceId ?? null,
@@ -932,7 +925,12 @@ export function createPostgresSessionUnitOfWork(
             )));
         if (
           platform === undefined &&
-          (await lockSessionReach(tx, requester, session)) !== "ok"
+          (await lockSessionReach(
+            tx,
+            requester,
+            session,
+            usage?.allowed === true,
+          )) !== "ok"
         ) {
           return { outcome: "not_found" };
         }
@@ -1388,7 +1386,7 @@ export function createPostgresSessionReader(
     line: LineRead | undefined,
     // Whose eyes: a session whose agent this viewer may not use shows no
     // agent. Absent for a read that never reaches a person (internal).
-    viewer?: SessionViewerIdentity,
+    viewer?: SessionViewer,
   ): Promise<SessionRecord[]> {
     if (rows.length === 0) return [];
     const ids = rows.map(({ session }) => session.id);
@@ -1469,11 +1467,13 @@ export function createPostgresSessionReader(
         ),
       );
     const waits = await sessionWaits(executor, ids, line);
-    const agentIds = [...new Set(releases.map((release) => release.id))];
     const usable =
-      viewer === undefined || agentIds.length === 0
-        ? null
-        : await agentsNamedInSessions(executor, viewer, agentIds);
+      viewer &&
+      (await agentsNamedInSessions(
+        executor,
+        viewer,
+        releases.map((release) => release.id),
+      ));
     const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
     return rows.map(({ session: row, awaiting, lastEventAt }) => {
@@ -1921,11 +1921,7 @@ export function createPostgresSessionReader(
       const agentIds = new Set<string>();
       const releaseIds = new Set<string>();
       if (!isUuid(ownerId)) return { agentIds, releaseIds };
-      const who = {
-        userId: viewer.userId,
-        keyAgentId: viewer.keyAgentId ?? null,
-      };
-      const unusable = not(agentReachable(db, ownerId, who, agents.id));
+      const unusable = not(agentNamedInSession(db, ownerId, viewer, agents.id));
       const named = refs.agentIds.filter(isUuid).map((id) => id.toLowerCase());
       if (named.length > 0) {
         for (const row of await db

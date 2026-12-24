@@ -111,6 +111,8 @@
 | `github_installation_snapshots` | `github` | 걸침 |
 | `github_installation_states` | `github` | 걸침 |
 | `github_packages_settings` | `github` | 걸침 |
+| `github_webhook_deliveries` | `github` | 걸침. 서명이 맞은 전달. 정리 회차가 7일과 워크스페이스마다 1,000줄로 줄인다 |
+| `github_webhook_mismatches` | `github` | 걸침. 서명이 틀린 요청의 수. 연결마다 한 줄 |
 | `github_webhook_settings` | `github` | 걸침 |
 | `github_workflow_dispatches` | `github` | 걸침 |
 | `github_workspace_settings` | `github` | 걸침 |

@@ -191,18 +191,31 @@ Changing a team role is not blocked. Deleting a responsible team returns `409 TE
 - **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team and admins can always use the agent.
 - A workspace admin can choose any team. An agent admin who is a `member` can add only teams they are in, and can remove any team.
 - It applies once the agent is published. Before that, only the people who manage it reach it.
-- It sets usage only and does not lift the limits on [members outside the responsible team](#outside-members). With chosen teams only, people outside those teams cannot post in web conversations, DMs included, or send new input to existing sessions.
+- Whoever can use the agent can call it from Slack channels, DMs and the web, and sees the sessions started in public channels, past ones included. It does not let them manage the agent or see its settings ([members outside the responsible team](#outside-members)).
+- With chosen teams only, people outside those teams cannot call the agent, see its public channel sessions, or send new input to existing sessions. It applies from the next request.
+- Whoever starts a session, its cost counts against the agent's monthly budget and the responsible team's usage. With a monthly budget of 0, nobody can start one.
 - Caller limits, which narrow tools, repositories and MCP servers per person, are stored separately.
 
 In the API this is `GET /v1/agents/{id}/usage` and `PUT /v1/agents/{id}/usage` (`If-Match` required).
 
 ### Members outside the responsible team [#outside-members]
 
-Only workspace admins, agent administrators, and responsible team members ("inside") can view and use an agent. No workspace setting widens this (behavior is always `none` / `managing_team`).
+Only workspace admins, agent administrators, and responsible team members ("inside") see an agent's screens and settings. What any other `member` can do depends on whether they are among [Who can use it](#who-can-use).
 
-- To an outside `member`, the agent is absent from lists and counts, and both reading and starting a session return `404`. Shared sessions remain visible with the agent hidden.
-- Slack mentions or DMs from an outside `member` start no session and return a short permission notice (unlinked Slack users get a link-account notice).
-- `workspace`-shared sessions are also visible only inside (`audience_limited: true` in `GET /v1/sessions/{id}/share`); usage totals stay unchanged while unreadable rows drop from recent achievements. Outside members still see sessions they started or sessions shared via `people`/`team`. Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
+| What they can do | `member` who can use it | `member` who cannot |
+| --- | --- | --- |
+| The agent list and the agent's screens | Not shown (`404`) | Not shown (`404`) |
+| Start a session from a channel, a DM or the web | Yes. The agent is in the list to pick from (`GET /v1/usable-agents`) | No. Slack answers with a short permission notice |
+| A public channel's sessions | View, send messages, interrupt the running turn | Not shown |
+| Sessions of a private channel they are in now | View, send messages, control | Not shown |
+| Another person's `workspace` session started on the web or through the API | Not shown (`audience_limited: true` in `GET /v1/sessions/{id}/share`) | Not shown |
+| Make a channel's routine, or pause someone else's | No | No |
+| The agent's name in sessions, usage and achievements | Shown | Hidden |
+
+- Web and API sessions they started, and those shared with them through `people` or `team`, stay visible after they can no longer use the agent.
+- In the API a hidden agent has `agent_hidden: true` in place of its id and name. Usage folds hidden agents into one row and keeps the totals.
+- A session's cost is shown only to people inside and to the person who started it.
+- Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
 - Every screen shows sessions by the same rule as the session list. A session you can't see leaves only its run in a routine's history, and reads "Session whose title you can't see" in a workspace admin's cleanup list.
 - A [Slack guest](/integrations/slack#guest-use) cannot use agents, nor see conversations and sessions that came from Slack.
 - Changing or leaving the responsible team applies from the next request for existing sessions too; open event streams close at the next check.
@@ -241,7 +254,7 @@ Workspace MCP servers, built-in `werft` and `github` servers, and skills load on
 
 ### Per-tool allow and block
 
-1. A workspace admin opens **Tool access** on the server row, sets the default for unset tools (new servers default to read allowed, write blocked; no block-all default) and each tool's override (follow default, allow, block), then clicks **Save tool access**. Members view read-only.
+1. A workspace admin opens the server by its name and, under **Tool access**, sets the default for unset tools (new servers default to read allowed, write blocked; no block-all default) and each tool's override (follow default, allow, block), then clicks **Save tool access**. Members view read-only.
 2. An agent administrator can block additional workspace-allowed tools on the agent's **Settings** tab (cannot allow tools blocked by the workspace).
 
 Blocked tools fail from the next call even in running sessions; allowed tools apply to sessions already started from their next turn. Read allowance trusts the server's reported `readOnlyHint`, so block tools individually or turn off untrusted servers. If any tool has a non-boolean `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint`, sessions cannot read that server's tool list and use none of its tools; **Tool access** (after **Read tools again** if needed) names the offending tool.
@@ -279,6 +292,7 @@ Whoever asked, whoever answered the agent's question, and whoever wrote a messag
 
 - The writer of a Slack message is judged by what Slack says of them as a turn is given the message. When Slack does not answer, or nobody can tell who wrote it, the writer is an unconfirmed person. Asking again after that run ends asks Slack anew.
 - Messages from the agent and from bots of the same workspace do not count. A message from another organization's bot counts as one from that organization's people. When Slack does not say whose bot it is, it is taken as the workspace's own only in a channel no other organization shares.
+- Messages read by an older release that did not keep writers do not count.
 
 The tools of the built-in `github` server are refused for the same reasons (`forbidden`, `details.reason_code`). `list_repositories` and `attach_repository`, which list and attach an allowed repository, and clone, fetch and LFS work as usual.
 
@@ -311,20 +325,9 @@ A Slack DM or a web session uses the agent's account only while everyone who had
 
 A switch takes effect from the next call. Each `call_mcp` receipt records whose connection was used and how it signs in, in `connection_owner` (`workspace` or `agent`) and `connection_auth_kind`. A server's tool list is always read with the workspace's connection. Tools only the workspace's account has are listed too, but the service may refuse them when called with the agent's account. Also, a server the workspace has never been connected to shows no tools even with an agent account; ask a workspace admin to connect the workspace first. A server set not to take the workspace's connection shows no tools either.
 
-### Slack card asking which account to try again with
-
-This version does not send this card yet. Sending the card and retrying with the chosen value will be added in a later PR.
-
-When the channel's shared account could not complete an MCP server call, or writing to the server from the channel is allowed only with the account of the person who asked, the agent asks that person which account to try again with. The card is an ephemeral Slack message in the turn's thread that only the requester sees. Others in the channel do not see it, and the answer goes to the requester only.
-
-- **Buttons**: only the choices the card offers appear, from **With the agent's account**, **With my own account** (**Do it with my account** for a write), **Allow**, **Review before posting** and **Don't**. When none of the choices uses a personal account, a **Connect (server name) in the console** link appears instead, but only if a `connectUrl` exists and is safe.
-- When **Allow** and **Review before posting** appear together, the card adds: "The check for sensitive content is a screen, not a guarantee. To see everything first, choose [Review before posting]." To see every result first, choose **Review before posting**.
-- Pressing a button with the **Do the same for (server name) next time** checkbox ticked records the chosen value (it is put to use in a later PR).
-- **Who can press**: only the person who asked the turn. A question takes one answer. If someone else presses, only they see "Only the person who asked can answer this question". On a question already answered they see "This question has already been answered", and once its time has run out, "This question has closed because its time ran out. Ask again if it is still needed". A button that does not match the card is refused with "This button can't be handled. Please ask again".
-
 ### Sign-in methods [#workspace-mcp-accepted-auth-kinds]
 
-Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **Sign-in methods** on the server's row. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
+Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **How it connects** on the server's page. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
 
 The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. All three connections (the workspace's, an agent's and a person's own) sign in with one of the methods the server takes. **Only that person connects, changes and disconnects their own connection.** When it is a token, an admin can neither read nor put in its value; deleting the server or taking the token method out of what it takes only removes it. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's and an agent's connection. No call uses a person's own connection yet.
 
@@ -332,7 +335,7 @@ Taking a method out disconnects every connection made with it, whoever's it is. 
 
 ### Connection levels [#workspace-mcp-connection-layers]
 
-Each server has its **connection levels**: whose connections it may have. They are one or more of workspace, agent and personal. A server nobody has set takes all three, whichever sign-in methods it takes. A workspace admin changes them under **Connection levels** on the server's row (`PUT /v1/workspace/mcp-servers/{id}/connection-layers`).
+Each server has its **connection levels**: whose connections it may have. They are one or more of workspace, agent and personal. A server nobody has set takes all three, whichever sign-in methods it takes. A workspace admin changes them under **How it connects** on the server's page (`PUT /v1/workspace/mcp-servers/{id}/connection-layers`).
 
 Turning a level off disconnects the connections at that level and deletes their stored secrets. Connections at the other levels stay. When some would be disconnected, the number is confirmed first, as with sign-in methods (`acknowledge_disconnects: true`). Each change leaves a `set_workspace_mcp_connection_layers` receipt.
 

@@ -244,6 +244,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_channel_search",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
+  // A workspace's name changed; the result holds the name before and after.
+  "rename_workspace",
   "set_workspace_permissions",
   // An agent's memory setting, or its workspace's ceiling, changed; the
   // result holds the value before and after.

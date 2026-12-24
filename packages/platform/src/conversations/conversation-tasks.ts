@@ -456,7 +456,10 @@ async function openPendingTask(
           ),
         }),
     shareScope: task.shareScope ?? undefined,
-    ...(reads.elsewhere && { closedToGuests: true }),
+    // Given the person's words alone, it is told of no channel.
+    ...(reads.elsewhere && {
+      closedToGuests: { channels: reads.open ? reads.channels : [] },
+    }),
     parent: { conversationId: task.conversationId },
     origin: messageOrigin(
       {

@@ -5,6 +5,7 @@ import {
   MESSAGE_MAX_BYTES,
   taskInterpretationSchema,
 } from "@werft-ai/contracts";
+import type { ChannelReadStanding } from "./channel-read-gate.ts";
 import {
   agentRepositoriesOf,
   type PendingConversationTask,
@@ -34,7 +35,7 @@ describe("a spawn_task's task", () => {
     doneWhen = "it passes",
     goal = "fix the build",
     logged: string[] = [],
-    reads = { elsewhere: false, open: true },
+    reads: ChannelReadStanding = { elsewhere: false, open: true, channels: [] },
     outcome: "opened" | "failed" = "opened",
     wokenBy: PendingConversationTask["wokenBy"] = null,
   ): Promise<ThreadOpening | undefined> {
@@ -173,12 +174,13 @@ describe("a spawn_task's task", () => {
   });
 
   test.each([
-    ["others, open", { elsewhere: true, open: true }, true, true],
-    ["others, not open", { elsewhere: true, open: false }, false, true],
+    ["others, open", { elsewhere: true, open: true }, true, ["C0READ"]],
+    ["others, not open", { elsewhere: true, open: false }, false, []],
     ["its own, not open", { elsewhere: false, open: false }, false, undefined],
   ] as const)(
-    "[보안] one whose turn read %s is asked as that stands when it opens",
-    async (_name, reads, readToo, closedToGuests) => {
+    "[보안] one whose turn read %s is asked, and keeps the channels it is told of, as that stands when it opens",
+    async (_name, standing, readToo, told) => {
+      const reads = { ...standing, channels: ["C0READ"] };
       const opening = await openingOf(
         "the build is red",
         "it passes",
@@ -196,7 +198,7 @@ describe("a spawn_task's task", () => {
         handed.includes("it passes"),
       ]).toEqual([readToo, readToo]);
       expect(opening?.message).toStartWith("the build is red");
-      expect(opening?.closedToGuests).toBe(closedToGuests);
+      expect(opening?.closedToGuests).toEqual(told && { channels: [...told] });
       expect(
         taskInterpretationSchema.safeParse(opening?.task?.interpretation)
           .success,
@@ -251,7 +253,7 @@ describe("a spawn_task's task", () => {
         "it passes",
         "fix the build",
         [],
-        { elsewhere: true, open: false },
+        { elsewhere: true, open: false, channels: ["C0READ"] },
         "failed",
       ),
     ).toBeUndefined();

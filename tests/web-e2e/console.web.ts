@@ -83,7 +83,7 @@ const changed = (route: Route) =>
     body: JSON.stringify({ ...doHyun, role: "admin" }),
   });
 
-/** Opens /members, picks admin for 김도현 and returns the confirm button. */
+/** Opens /members, asks to make 김도현 an admin and returns the confirm button. */
 async function roleConfirm(page: Page) {
   await page.goto(`${site.url}/members`);
   await page
@@ -92,13 +92,11 @@ async function roleConfirm(page: Page) {
     })
     .click();
   await page
-    .getByRole("menuitem", { name: membersEn["members.edit.title"] })
+    .getByRole("menuitem", { name: membersEn["members.promote"] })
     .click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("radio", { name: commonEn["role.admin"] }).click();
-  return dialog.getByRole("button", {
-    name: membersEn["members.roleChangeConfirm"],
-  });
+  return page
+    .getByRole("dialog")
+    .getByRole("button", { name: membersEn["members.promote"] });
 }
 
 scene(

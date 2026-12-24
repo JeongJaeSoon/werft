@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type Principal, scopesForRole } from "@werft-ai/contracts";
+import {
+  type Principal,
+  type SetLoginJoinRequest,
+  scopesForRole,
+} from "@werft-ai/contracts";
 import {
   type Caller,
   callerFor,
@@ -67,6 +71,10 @@ beforeAll(async () => {
 afterAll(() => idp.stop());
 
 const SECRET = { last4: "9f3a", secretVersion: 1, updatedAt: AT };
+const JOIN = {
+  join: "invited",
+  providers: [{ id: ID, revision: 5 }],
+} as const satisfies SetLoginJoinRequest;
 
 function record(over: Partial<LoginProviderRecord> = {}): LoginProviderRecord {
   return {
@@ -134,6 +142,7 @@ function service(
     list: async () => rows,
     create: answering("create", { outcome: "created", provider: rows[0] }),
     update: answering("update", { outcome: "updated", provider: rows[0] }),
+    setJitRole: answering("setJitRole", { outcome: "updated" }),
     refreshDiscovery: answering("refreshDiscovery", {
       outcome: "updated",
       provider: rows[0],
@@ -192,6 +201,7 @@ describe("sign-in provider settings service", () => {
         admin.discover(who, idp.issuer),
         admin.create(who, { display_name: "Mock", issuer: idp.issuer }),
         admin.update(who, ID, "5", { display_name: "Renamed" }),
+        admin.setJoin(who, JOIN),
         admin.refreshDiscovery(who, ID),
         admin.setClientSecret(who, ID, "example-client-secret"),
         admin.startTest(who, ID, SESSION),
@@ -215,6 +225,7 @@ describe("sign-in provider settings service", () => {
         admin.create(who, { display_name: "Mock", issuer: idp.issuer }),
       update: (admin) =>
         admin.update(who, ID, "5", { display_name: "Renamed" }),
+      setJoin: (admin) => admin.setJoin(who, JOIN),
       refreshDiscovery: (admin) => admin.refreshDiscovery(who, ID),
       setClientSecret: (admin) =>
         admin.setClientSecret(who, ID, crypto.randomUUID()),
@@ -240,6 +251,7 @@ describe("sign-in provider settings service", () => {
       () =>
         admin.create(otherAdmin, { display_name: "Mock", issuer: idp.issuer }),
       () => admin.update(otherAdmin, ID, "5", { display_name: "Renamed" }),
+      () => admin.setJoin(otherAdmin, JOIN),
       () => admin.refreshDiscovery(otherAdmin, ID),
       () => admin.setClientSecret(otherAdmin, ID, "example-client-secret"),
       () => admin.startTest(otherAdmin, ID, SESSION),
@@ -459,6 +471,20 @@ describe("sign-in provider settings service", () => {
     expect(
       Object.keys((asked[1]?.input as { changes: object }).changes),
     ).toEqual(["jitRole"]);
+  });
+
+  test("saying who may join sends the role and what was read, and a change since then is a stale read", async () => {
+    const { admin, asked } = service();
+    await admin.setJoin(caller("admin"), JOIN);
+    await admin.setJoin(caller("admin"), { ...JOIN, join: "open" });
+    expect(asked.map(({ input }) => input)).toMatchObject([
+      { jitRole: null, read: JOIN.providers },
+      { jitRole: "member", read: JOIN.providers },
+    ]);
+    const stale = service({ answers: { setJitRole: { outcome: "stale" } } });
+    expect(
+      (await refusal(stale.admin.setJoin(caller("admin"), JOIN))).code,
+    ).toBe("VERSION_MISMATCH");
   });
 
   test("update has the store refuse the rules a provider's accounts cannot be given, as they would stand", async () => {

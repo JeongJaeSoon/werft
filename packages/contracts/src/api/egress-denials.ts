@@ -21,7 +21,28 @@ import {
  * does not trust it would not). `web_search_off`: a model call carried the
  * web search tool while WebSearch is off for the session's agent; its host
  * is the model connection's.
+ *
+ * The last of them are of a request to an API connection's address. A row
+ * keeps those in a column of their own, so an api from before them reads the
+ * row as one with no reason and does not refuse its own answer.
  */
+export const EGRESS_CONNECTION_DENIAL_REASONS = [
+  /** No connection of the session's agent is on for the address. */
+  "not_connected",
+  /** A key header held a value other than the one the session was given. */
+  "foreign_key",
+  /** The address opens only to a request carrying the session's key. */
+  "keyless",
+  /** No key is used in a look-around run. */
+  "look_around",
+  "two_connections",
+  /** No key is used where guests or other organizations take part. */
+  "place",
+  "no_key",
+  "key_unusable",
+] as const;
+export type EgressConnectionDenialReason =
+  (typeof EGRESS_CONNECTION_DENIAL_REASONS)[number];
 export const EGRESS_DENIAL_REASONS = [
   "not_listed",
   "blocked",
@@ -32,6 +53,7 @@ export const EGRESS_DENIAL_REASONS = [
   "websocket",
   "tls_handshake_failed",
   "web_search_off",
+  ...EGRESS_CONNECTION_DENIAL_REASONS,
 ] as const;
 export const egressDenialReasonSchema = z.enum(EGRESS_DENIAL_REASONS);
 export type EgressDenialReason = z.infer<typeof egressDenialReasonSchema>;

@@ -7,7 +7,10 @@ import type {
 } from "@werft-ai/contracts";
 import type { StoppedWaitStore } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import {
+  agentsNamedInSessions,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
 import { agentNameOfRelease } from "../agents/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -71,12 +74,17 @@ export function createPostgresStoppedWaitStore(
                 AND n.created_at > w.created_at))
           ORDER BY ${STOPPED_AT}, w.id LIMIT ${limit}`),
       );
+      const named = await agentsNamedInSessions(
+        db,
+        viewer,
+        rows.map((row) => row.agent_id),
+      );
       return rows.map((row) => ({
         id: row.id,
         sessionId: row.session_id,
         sessionTitle: row.session_title,
-        agentId: row.agent_id,
-        agentName: row.agent_name,
+        agentId: named.has(row.agent_id) ? row.agent_id : null,
+        agentName: named.has(row.agent_id) ? row.agent_name : null,
         reason: row.reason,
         heldCause: row.held_cause,
         repository: row.repository,

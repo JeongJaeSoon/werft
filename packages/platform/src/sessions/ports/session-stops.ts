@@ -40,13 +40,20 @@ export type StopQueuedResult =
        * so nothing is left to carry on.
        */
       closed: boolean;
+      /**
+       * Set when the caller may not control the session and turns they did
+       * not ask for are still queued: the session goes on with those.
+       */
+      othersWait?: true;
     };
 
 export interface SessionStops {
   /**
    * Cancels the session's queued input in one transaction, and names the
    * turn still running. A turn that carries on a
-   * parked one is the platform's, not queued input, and stays.
+   * parked one is the platform's, not queued input, and stays. Someone who may
+   * stop the running turn but not control the session cancels the input they
+   * alone sent, and never closes it.
    */
   cancelQueued(input: StopQueuedInput): Promise<StopQueuedResult>;
   /** Whether a stop under this key was made in any of these sessions. */

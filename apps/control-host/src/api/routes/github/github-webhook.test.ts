@@ -54,6 +54,8 @@ function setup() {
               return gate.admit(appId);
             },
           },
+          log: { received: async () => {}, mismatched: async () => {} },
+          logFailed: () => {},
         }),
       }),
   });

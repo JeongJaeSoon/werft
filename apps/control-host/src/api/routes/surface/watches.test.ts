@@ -21,6 +21,7 @@ import {
   type WatchService,
 } from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
+import type { HiddenAgentRefs } from "../../agent-refs.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { registerWatchRoutes } from "./watches.ts";
 
@@ -64,9 +65,11 @@ const app = (
   service: Partial<WatchService>,
   markSeen: StoppedWaitService["markSeen"] = unused,
   restarts: Partial<SessionRestartService> = {},
+  names: { hiddenAgentRefs?: HiddenAgentRefs } = {},
 ) =>
   createApiApp({
     identity,
+    ...names,
     registerRoutes: (router) =>
       registerWatchRoutes(
         router,
@@ -300,6 +303,30 @@ describe("POST /v1/waits/{wait_id}/cancel", () => {
     );
     expect((await post(service, WAIT, false)).status).toBe(403);
     expect(asked).toEqual([WAIT]);
+  });
+
+  // Keeps the registered route behind agent-refs.ts, whose own test goes over
+  // every such answer.
+  test("names the wait's agent to no one who is not told of it", async () => {
+    const names: { hiddenAgentRefs: HiddenAgentRefs } = {
+      hiddenAgentRefs: async (_, { agentIds }) => ({
+        agentIds: new Set(agentIds),
+        releaseIds: new Set(),
+      }),
+    };
+    const response = await app(
+      { cancel: async () => cancelled },
+      unused,
+      {},
+      names,
+    ).request(`/v1/waits/${WAIT}/cancel`, {
+      method: "POST",
+      headers: signedIn(),
+    });
+    expect(cancelWaitResponseSchema.parse(await response.json())).toEqual({
+      ...cancelled,
+      wait: { ...ITEM, agent_id: null },
+    });
   });
 
   test("refuses an id that is no UUID, and keeps the service's refusals", async () => {

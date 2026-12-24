@@ -40,12 +40,14 @@ import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { SkillSourceIcon } from "../components/skill-source.tsx";
+import { UsingAgentsSection } from "../components/using-agents.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useSkillWrite } from "./settings-skills.tsx";
 import {
   type AttachMode,
   attachable,
   digestShort,
+  givenToAll,
   MODE_LABEL,
   MODES,
   REVIEW_BADGE,
@@ -132,6 +134,7 @@ export function SkillDetailScreen() {
           // Keyed so a move to another skill starts its form afresh.
           <WorkspaceAttachment key={`attachment:${skill.name}`} skill={skill} />
         )}
+        <UsingAgentsSection agents={skill.agents} all={givenToAll(skill)} />
         <Versions skill={skill} readAt={skills.dataUpdatedAt} />
       </div>
     </Page>

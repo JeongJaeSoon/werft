@@ -55,7 +55,8 @@ export const waitEventSchema = z.object({
 
 export const waitItemSchema = z.object({
   id: waitIdSchema,
-  agent_id: agentIdSchema,
+  /** Null for an agent the caller is not told of. */
+  agent_id: agentIdSchema.nullable(),
   /** The session that carries on; null where the agent does in its thread. */
   session_id: sessionIdSchema.nullable(),
   state: z.enum(WAIT_STATE_VALUES),

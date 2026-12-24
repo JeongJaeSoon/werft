@@ -43,18 +43,36 @@ import { recordTaskClosedReason } from "./task-fields.ts";
 export const STOP_BEFORE_START = "stop_before_start";
 
 /**
+ * How a turn ends whose requester, who may not control the session, stopped
+ * the work: their input taken back, not the session's work stopped.
+ */
+export const OWN_INPUT_STOPPED_REASON = "own_input_stopped";
+
+/**
  * Of the session's stops whose key is `keyPrefix` and then a Slack ts, the
- * latest ts after `after`; null for none.
+ * latest ts after `after` that reached what `writer` had waiting; null for
+ * none.
  */
 export async function stopKeyedAfter(
   tx: Database,
-  input: { sessionId: string; keyPrefix: string; after: string },
+  input: {
+    sessionId: string;
+    keyPrefix: string;
+    after: string;
+    writer: { teamId: string; slackUserId: string };
+  },
 ): Promise<string | null> {
   const ts = sql`substr(s.idempotency_key, ${input.keyPrefix.length + 1})`;
   const [row] = rowsOf<{ ts: string }>(
     await tx.execute(sql`
       SELECT ${ts} AS ts FROM session_stops s
       WHERE s.session_id = ${input.sessionId.toLowerCase()}::uuid
+        AND (s.own_input_of IS NULL OR EXISTS (
+          SELECT 1 FROM linked_accounts la
+          WHERE la.user_id = s.own_input_of AND la.provider = 'slack'
+            AND la.external_tenant = ${input.writer.teamId}
+            AND la.external_user_id = ${input.writer.slackUserId}
+            AND la.status <> 'revoked'))
         AND left(s.idempotency_key, ${input.keyPrefix.length}) = ${input.keyPrefix}
         AND CASE WHEN ${ts} ~ '^[0-9]+[.][0-9]+$' THEN ${ts}::numeric END
           > ${input.after}::numeric
@@ -115,6 +133,7 @@ export function createPostgresSessionStops(
         const writer = await lockSessionWriter(tx, {
           principal: input.principal,
           action: "session.control",
+          act: input.restart ? "control" : "interrupt",
         });
         // The lock a dispatch and a finalize take too: no queued turn starts
         // and no running one ends while this reads and cancels.
@@ -132,6 +151,8 @@ export function createPostgresSessionStops(
             kind: sessionStops.kind,
             cancelled: sessionStops.cancelled,
             runningTurnId: sessionStops.runningTurnId,
+            ownInputOf: sessionStops.ownInputOf,
+            othersWait: sessionStops.othersWait,
           })
           .from(sessionStops)
           .where(
@@ -148,7 +169,9 @@ export function createPostgresSessionStops(
             outcome: "cancelled",
             cancelled: done.cancelled,
             runningTurnId: done.runningTurnId,
+            ...(done.othersWait ? { othersWait: true as const } : {}),
             closed:
+              done.ownInputOf === null &&
               session.admissionState === "closed" &&
               session.taskClosedReason === "cancelled" &&
               done.runningTurnId === null &&
@@ -174,16 +197,23 @@ export function createPostgresSessionStops(
           return { outcome: "recovery_required" };
         }
         const now = await dbNow(tx);
+        const ownInputOf = writer.turnOnly();
         const cancelled = await cancelQueuedInput(tx, {
           sessionId,
-          terminalReason: "stop_requested",
+          terminalReason:
+            ownInputOf === null ? "stop_requested" : OWN_INPUT_STOPPED_REASON,
           error: {
             code: "CONTROL_SUPERSEDED",
             message: "input cancelled by a stop before it ran",
           },
           now,
           inputOnly: true,
+          ...(ownInputOf === null
+            ? {}
+            : { requestedBy: ownInputOf, alone: true as const }),
         });
+        const othersWait =
+          ownInputOf !== null && (await anyTurnQueued(tx, sessionId));
         const [running] = await tx
           .select({ sequence: turns.sequence })
           .from(turns)
@@ -196,6 +226,7 @@ export function createPostgresSessionStops(
           .orderBy(desc(turns.sequence))
           .limit(1);
         const closed =
+          ownInputOf === null &&
           running === undefined &&
           cancelled.length > 0 &&
           session.taskClosing !== null &&
@@ -247,8 +278,15 @@ export function createPostgresSessionStops(
           kind,
           ...result,
           ...restarted,
+          ownInputOf,
+          othersWait,
         });
-        return { outcome: "cancelled", ...result, closed };
+        return {
+          outcome: "cancelled",
+          ...result,
+          ...(othersWait ? { othersWait } : {}),
+          closed,
+        };
       });
     },
   };
@@ -262,6 +300,18 @@ async function lastTurnOf(tx: Database, sessionId: string): Promise<number> {
     .from(turns)
     .where(eq(turns.sessionId, sessionId));
   return last?.sequence ?? 0;
+}
+
+async function anyTurnQueued(
+  tx: Database,
+  sessionId: string,
+): Promise<boolean> {
+  const [queued] = await tx
+    .select({ sequence: turns.sequence })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "queued")))
+    .limit(1);
+  return queued !== undefined;
 }
 
 async function anyTurnStarted(

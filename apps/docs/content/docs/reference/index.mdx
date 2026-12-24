@@ -3,9 +3,9 @@ title: "HTTP API 개요"
 description: /v1 HTTP API의 기본 URL, 인증 헤더, 공통 오류 형식, 멱등성·페이지네이션과 OpenAPI/Scalar 문서를 안내합니다.
 ---
 
-이 문서에서는 SDK·HTTP API 개발자가 Werft `/v1` API의 기본 URL, 인증 방식, 공통 오류·멱등성·페이지네이션 규칙과 OpenAPI/Scalar 참조 문서를 빠르게 찾아볼 수 있게 정리한다.
+이 문서에서는 HTTP API 개발자가 Werft `/v1` API의 기본 URL, 인증 방식, 공통 오류·멱등성·페이지네이션 규칙과 OpenAPI/Scalar 참조 문서를 빠르게 찾아볼 수 있게 정리한다.
 
-## 공통 규칙
+## 공통 규칙 [#common-rules]
 
 - **기본 URL**: 모든 API 경로는 `/v1` 아래에 있다(로컬 개발 서버 기본값 `http://127.0.0.1:3000/v1`, 배포 서버의 인증 없는 `GET /docs`에서 Scalar 문서를 제공).
 - **인증**:
@@ -24,4 +24,3 @@ description: /v1 HTTP API의 기본 URL, 인증 헤더, 공통 오류 형식, �
 - [HTTP API operation별 레퍼런스](/reference/http-api/auth/getApiRoot): `docs/openapi.json`에서 생성한 엔드포인트별 스키마
 - <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>: 같은 OpenAPI 명세를 한 페이지에서 탐색·시험
 - [HTTP API 가이드](/reference/api-guide): `curl`로 인증·세션·승인·닫기·push·산출물까지 순서대로 실행
-- [HTTP API·SDK 예제 모음](/reference/examples): 유즈케이스별 `@werft-ai/sdk` CLI 샘플과 API 대응표

@@ -32,6 +32,7 @@ import { notRunnable } from "./not-runnable.ts";
 import type {
   AcceptSessionTask,
   SessionInputOrigin,
+  ToldChannels,
   WokenBy,
 } from "./ports/session-unit-of-work.ts";
 import { forkNotCopied } from "./session-forks.ts";
@@ -159,7 +160,7 @@ export function sessionStart(
         shareScope?: "private" | "private_channel";
         parentConversationId?: ConversationId;
         /** As `AcceptSessionInput.closedToGuests`. */
-        closedToGuests?: true;
+        closedToGuests?: ToldChannels;
         origin?: SessionInputOrigin;
         /** As `AcceptSessionInput.readBefore`. */
         readBefore?: unknown;

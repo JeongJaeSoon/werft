@@ -961,6 +961,17 @@ export async function holdWait(
   return "held";
 }
 
+/** Whether the session has work left to end, and whether it was stopped. */
+async function workOf(tx: Database, sessionId: string) {
+  const [work] = rowsOf<{ idle: boolean; stopped: boolean }>(
+    await tx.execute(sql`
+      SELECT ${sessionIdle(sql`s.id`)} AS idle, ${workStopped} AS stopped
+      FROM sessions s WHERE s.id = ${sessionId}::uuid`),
+  );
+  if (work === undefined) throw new Error(`session ${sessionId} is not there`);
+  return work;
+}
+
 /** A wait whose woken turn ended without arming it again. */
 async function afterWokenTurn(
   tx: Database,
@@ -1000,6 +1011,17 @@ async function afterWokenTurn(
       if (stands === "no") {
         await endWait(tx, wait, "asker_gone", parts, now);
         return "ended";
+      }
+      // Work still in line goes on after the stop: how that ends says whether
+      // the session stopped.
+      const { idle, stopped } = await workOf(tx, session.id);
+      if (!stopped) {
+        if (!idle) return null;
+        await moveWait(tx, wait.workspaceId, wait.id, {
+          to: "waiting",
+          nextCheckAt: now,
+        });
+        return "waiting";
       }
       const held = { reason: "work_stopped", cause: null } as const;
       return holdWait(tx, wait, held, wait.failureShapes, parts, now);
@@ -1107,17 +1129,11 @@ async function judgeHappened(
   const events = createPostgresInboundEventStore(tx);
   const { open: event } = await events.ofWait(workspaceId, id);
   if (event === null) throw new Error(`wait ${id} has no event to judge`);
-  const [facts] = rowsOf<{ idle: boolean; stopped: boolean }>(
-    await tx.execute(sql`
-      SELECT ${sessionIdle(sql`s.id`)} AS idle, ${workStopped} AS stopped
-      FROM sessions s WHERE s.id = ${session.id}::uuid`),
-  );
+  const facts = await workOf(tx, session.id);
   // Past its limit nothing of the session is launched, what is in line included.
   const overLimit = budgetExceeded(session, sessionBudget);
   // The turn before it may do this one's work too: judged once it ended.
-  if (facts === undefined || !(facts.idle || facts.stopped || overLimit)) {
-    return null;
-  }
+  if (!(facts.idle || facts.stopped || overLimit)) return null;
   const armedBy = await armingTurnOf(tx, wait);
   const asker = await askerStands(tx, wait, session, armedBy, parts);
   if (asker.stands === "agent_paused") return null;

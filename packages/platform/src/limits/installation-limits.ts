@@ -89,6 +89,12 @@ export const STORAGE_ACCOUNTED_CONTENT = STORAGE_ACCOUNTED_CONTENT_VALUES;
 export const MAX_PROVIDER_RETRIES = PROVIDER_MAX_RETRIES_MAX;
 export const MAX_TURN_SECONDS_CEILING = MAX_TURN_SECONDS_MAX;
 
+/**
+ * How long one turn runs before it goes on in a new one. No setting changes
+ * it: a change would replace every worker, since each is started with it.
+ */
+export const TURN_TIME_SECONDS = 3600;
+
 export class InstallationConfigError extends Error {
   constructor(readonly problems: readonly string[]) {
     super(`Invalid installation limits: ${problems.join("; ")}`);

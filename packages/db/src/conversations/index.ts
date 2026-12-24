@@ -129,6 +129,7 @@ export {
 } from "./judgment-buffer.ts";
 export {
   liveHome,
+  lookAroundSources,
   lookedAtChannels,
   offered,
   watchedOtherChannels,

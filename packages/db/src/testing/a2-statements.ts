@@ -1791,12 +1791,12 @@ export async function a2Statements(
   await path("pendingRequests.listOpen (a thread's session)", async () => {
     listedOpen = (await pending.listOpen(ws, answered))?.length ?? -1;
   });
+  const viewer = { userId: person, apiKeyId: null, agentIds: [] };
   let listedAcross = -1;
   await path("pendingRequests.listOpenAcross", async () => {
-    listedAcross = (await pending.listOpenAcross(ws, 10)).length;
+    listedAcross = (await pending.listOpenAcross(ws, viewer, 10)).length;
   });
   const reader = createPostgresSessionReader(db);
-  const viewer = { userId: person, apiKeyId: null, agentIds: [] };
   // A term that also passes as an id prefix keeps the id branch in the
   // recorded statement; the dash sits where no uuid has one before its 9th
   // character, so no other session id can match by chance.

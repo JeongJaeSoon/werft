@@ -565,6 +565,35 @@ describe("a person's stop", () => {
     expect(await turnsOf(db, world.sessionId)).toHaveLength(2);
   });
 
+  /** The woken turn cut off with someone's message in line behind it. */
+  const cutOffWithOneInLine = async () => {
+    const id = await passed();
+    expect((await wake()).woken).toBe(1);
+    const woken = (await lastTurn()).sequence;
+    await sendInput(db, world.asker, world.sessionId, "and this");
+    await endTurn(db, world.sessionId, woken, "interrupted", "user_interrupt");
+    return id;
+  };
+
+  test("holds no wait and says nothing of one while another message is in line", async () => {
+    const id = await cutOffWithOneInLine();
+    expect(await wake()).toMatchObject({ held: 0, waiting: 0 });
+    expect(await standsAt(id)).toEqual(["waking", null]);
+    await end("completed");
+    expect(await wake()).toMatchObject({ held: 0, waiting: 1 });
+    expect(await standsAt(id)).toEqual(["waiting", null]);
+    expect((await waitOf(id)).toldAt).toBeNull();
+    await readPassed(id);
+    expect((await wake()).woken).toBe(1);
+  });
+
+  test("of the message in line too holds the wait", async () => {
+    const id = await cutOffWithOneInLine();
+    await end("interrupted", "user_interrupt");
+    expect((await wake()).held).toBe(1);
+    expect(await standsAt(id)).toEqual(["held", "work_stopped"]);
+  });
+
   test("a turn that goes on by itself has the wait judged once it ended", async () => {
     const id = await passed();
     await sendInput(db, world.asker, world.sessionId, "do this");

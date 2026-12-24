@@ -111,7 +111,10 @@ export type ConversationTurnRecord = {
 /** A task of the conversation that has not ended. */
 export type ConversationOpenTask = {
   sessionId: string;
-  /** Null when it has none, or its title came from a deleted message. */
+  /**
+   * Null when it has none, its title came from a deleted message, or it was
+   * told of channels other than its own.
+   */
   title: string | null;
   /** What the title was made from: a reader of it holds these too. */
   titleSources: SourceKey[];
@@ -123,6 +126,8 @@ export type ConversationOpenTask = {
 export type ConversationThreadTask = ConversationOpenTask & {
   /** The partition its events are read in. */
   ownerId: string;
+  /** Told of channels other than its own: it says what its thread was told. */
+  told: boolean;
   /** Its newest events are the ones after this cursor; undefined: all. */
   eventsAfter: string | undefined;
 };

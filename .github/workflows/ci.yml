@@ -15,7 +15,7 @@ on:
         type: choice
         required: false
         default: all
-        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, sdk-pack-smoke, compose-scenes, otel-ingest, web-e2e, web-snapshots]
+        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots]
       update_snapshots:
         description: 'web-snapshots: upload the taken images as the web-snapshots-baseline artifact instead of comparing (a reviewer other than the worker checks them before they are committed)'
         type: boolean
@@ -88,7 +88,6 @@ jobs:
       k8s: ${{ steps.reuse.outputs.k8s == 'true' && 'false' || steps.plan.outputs.k8s }}
       domains: ${{ steps.plan.outputs.domains }}
       integration_files: ${{ steps.plan.outputs.files }}
-      sdk_pack: ${{ steps.reuse.outputs.sdk_pack == 'true' && 'false' || steps.sdk.outputs.run }}
       reused: ${{ steps.reuse.outputs.reused }}
       # The newest earlier main commit whose push run passed, when it is not
       # this push's before (ci-plan.sh); `unknown` when that could not be read.
@@ -152,54 +151,6 @@ jobs:
       - if: steps.plan.outputs.observed != ''
         name: Observed domains ${{ steps.plan.outputs.observed }}
         run: "true"
-      - id: sdk
-        name: Plan SDK consumer check
-        env:
-          # The base ci-plan.sh diffed against; empty where it kept the full plan.
-          BASE_SHA: ${{ steps.plan.outputs.base }}
-          # Where the changes since main's last passed push run start, up to
-          # BASE_SHA (ci-plan.sh); `unknown` runs the check.
-          DROPPED: ${{ steps.plan.outputs.dropped }}
-        run: |
-          # Whether a path list (NUL-separated) names what the check builds from.
-          sdk_paths() {
-            local path hit=false
-            # A list that cannot be read proves nothing: run the check.
-            [ -r "$1" ] || return 0
-            while IFS= read -r -d '' path; do
-              case "$path" in
-                packages/sdk/*|packages/client/*|packages/contracts/*|examples/*|scripts/sdk-pack-smoke.ts|LICENSE|bun.lock|scripts/bun-install.sh|.github/actions/bun-setup/*|.github/workflows/sdk-release.yml|.github/workflows/ci.yml)
-                  hit=true ;;
-              esac
-            done <"$1"
-            [ "$hit" = true ]
-          }
-          run=true
-          fetched=false
-          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$BASE_SHA" != 0000000000000000000000000000000000000000 ]; then
-            # A main push that cannot fetch its before keeps run=true.
-            if git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
-              fetched=true
-            elif [ "$GITHUB_EVENT_NAME" != push ]; then
-              exit 1
-            fi
-          fi
-          if [ "$fetched" = true ]; then
-            git diff --name-only --no-renames -z "$BASE_SHA" HEAD >"$RUNNER_TEMP/sdk-pack-paths"
-            run=false
-            sdk_paths "$RUNNER_TEMP/sdk-pack-paths" && run=true
-            # Read apart from this push's own range: one diff across both can
-            # hide a path this push changed back.
-            if [ "$run" = false ] && [ -n "${DROPPED:-}" ]; then
-              run=true
-              if [[ "$DROPPED" =~ ^[0-9a-f]{40}$ ]] &&
-                git fetch --no-tags --depth=1 origin "$DROPPED" &&
-                git diff --name-only --no-renames -z "$DROPPED" "$BASE_SHA" >"$RUNNER_TEMP/sdk-pack-dropped"; then
-                sdk_paths "$RUNNER_TEMP/sdk-pack-dropped" || run=false
-              fi
-            fi
-          fi
-          echo "run=$run" >>"$GITHUB_OUTPUT"
       # Conformance, e2e, quickstart and workspace-quota run before a release:
       # on the main push that adds a CHANGELOG `## vX.Y.Z` (images.yml and
       # release-auto.sh require these results on that commit). If release
@@ -280,7 +231,6 @@ jobs:
           HELM: ${{ steps.plan.outputs.helm }}
           K8S: ${{ steps.plan.outputs.k8s }}
           UI_PACK: ${{ steps.plan.outputs.ui_pack }}
-          SDK_PACK: ${{ steps.sdk.outputs.run }}
           DOMAINS: ${{ steps.plan.outputs.domains }}
           INTEGRATION_MATRIX: ${{ steps.domains.outputs.matrix }}
           UNIT_PARTS: ${{ steps.units.outputs.matrix }}
@@ -706,7 +656,7 @@ jobs:
   # Heavy jobs stay cancellable; this required gate rejects missing or cancelled results.
   # The scenario and the guides reach it as the verdicts of their own gates.
   integration:
-    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, sdk-pack-smoke, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots]
+    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, ui-pack, compose-scenes, otel-ingest, web-e2e, web-snapshots]
     if: >-
       always()
       && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
@@ -778,7 +728,6 @@ jobs:
             | .changes.outputs as $plan
             | {
                 "k8s-smoke": ($plan.k8s == "true"),
-                "sdk-pack-smoke": ($plan.sdk_pack == "true"),
                 "ui-pack": ($plan.ui_pack == "true"),
                 "compose-scenes": ($plan.compose_scenes == "true"),
                 "otel-ingest": ($plan.otel == "true"),
@@ -786,7 +735,7 @@ jobs:
                 "web-snapshots": ($plan.web_e2e == "true")
               } as $expected
             | (["all", "integration"] | index($only) != null)
-              and (["k8s", "sdk_pack", "ui_pack", "compose_scenes", "otel", "web_e2e"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
+              and (["k8s", "ui_pack", "compose_scenes", "otel", "web_e2e"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
               and ($expected | to_entries | all(.[];
                 $needs[.["key"]].result == (if $only == "all" and .value then "success" else "skipped" end)))
           ' <<<"$RESULTS" >/dev/null; then
@@ -1004,7 +953,7 @@ jobs:
             *) echo "::error::invalid quickstart plan"; exit 1 ;;
           esac
           case "$QUICKSTART:$DOCS_ONLY:$GUIDES" in
-            true:false:success | true:true:success) echo "quickstart: both guides passed" ;;
+            true:false:success | true:true:success) echo "quickstart: every guide passed" ;;
             false:true:skipped | false:false:skipped) echo "quickstart: intentionally omitted; executable guides unchanged" ;;
             *) echo "::error::required executable guide did not pass"; exit 1 ;;
           esac
@@ -1095,37 +1044,6 @@ jobs:
           name: ui-pack-button
           path: ${{ runner.temp }}/ui-pack-button.png
           retention-days: 7
-
-  # Preserve the release workflow's PR consumer check without publishing.
-  sdk-pack-smoke:
-    needs: [changes]
-    if: >-
-      needs.changes.outputs.sdk_pack == 'true'
-      && contains(fromJSON('["all","sdk-pack-smoke"]'), github.event.inputs.only || 'all')
-      && !cancelled()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/bun-setup
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - run: scripts/bun-install.sh --frozen-lockfile
-      - run: bun test packages/sdk examples
-      - name: SDK_VERSION matches package.json
-        run: |
-          version=$(node -p 'require("./packages/sdk/package.json").version')
-          grep -qx "export const SDK_VERSION = \"${version}\";" packages/sdk/src/version.ts \
-            || { echo "::error::SDK_VERSION does not match packages/sdk/package.json"; exit 1; }
-      - run: bun run --cwd packages/sdk build:package
-      - name: The bundle reports the version it is published as
-        run: |
-          version=$(node -p 'require("./packages/sdk/dist/package.json").version')
-          grep -qF "\"${version}\"" packages/sdk/dist/index.js \
-            || { echo "::error::SDK bundle does not carry its package version"; exit 1; }
-      - name: Install, type-check and run the sample in an empty project
-        run: bun scripts/sdk-pack-smoke.ts
 
   # The only place the workspace byte ceiling can actually be exercised. The
   # `local` volume driver honours `size` only when the storage under the
@@ -1305,7 +1223,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Execute both guides as written, with the CI mirror compose overlay, each
+  # Execute the guides as written, with the CI mirror compose overlay, each
   # on a runner and stack of its own so they run side by side.
   # No pull request runs it (see e2e-gate). Only a plan that reaches the
   # guides starts it; like e2e, the required
@@ -1327,6 +1245,9 @@ jobs:
           - guide: docs/quickstart.md
             path: docs/quickstart.md
             out: quickstart
+          - guide: getting-started/quickstart.mdx
+            path: apps/docs/content/docs/getting-started/quickstart.mdx
+            out: first-session
           - guide: reference/api-guide.mdx
             path: apps/docs/content/docs/reference/api-guide.mdx
             out: api-guide

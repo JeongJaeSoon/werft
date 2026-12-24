@@ -15,10 +15,12 @@ import { createPostgresInboundEventStore } from "../inbound/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentUsage,
   agentWaits,
   catalogRepositories,
   channelContexts,
   conversations,
+  memberships,
   providerRefusals,
   receipts,
   sessionShares,
@@ -216,6 +218,25 @@ describe("the waits a scope lists", () => {
       await db.update(sessions).set({ closedToGuests: true });
       expect(await told(guest)).toEqual(NOTHING);
       expect(await told(member)).toEqual(seen);
+    });
+
+    test("by an agent its asker may not use any more, none, and its session's still", async () => {
+      const id = await armedWait(db, world);
+      const viewer = viewerOf(world.asker);
+      expect((await told(viewer)).open).toEqual([id]);
+      await db.insert(agentUsage).values({
+        agentId: world.agentId,
+        workspaceId: world.workspaceId,
+        scope: "private",
+      });
+      await db
+        .update(memberships)
+        .set({ role: "member" })
+        .where(eq(memberships.userId, idOf(world.asker)));
+      expect(await told(viewer)).toEqual(NOTHING);
+      const ofSession = { viewer, sessionId: world.sessionId };
+      expect(ids(await page(ofSession))).toEqual([id]);
+      expect(ids(await page({ viewer, agentId: null }))).toEqual([id]);
     });
 
     test("a DM's are told to its person alone: no row or count to the agent's team, an admin or a member", async () => {
