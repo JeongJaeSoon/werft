@@ -207,13 +207,12 @@ function Figure({
         ) : typeof value === "object" ? (
           // A screen reader hears the reason under it instead.
           <span aria-hidden="true">—</span>
-        ) : flag ? (
-          <span className="inline-flex flex-wrap items-center gap-2">
+        ) : (
+          // A cost with calls of unknown price is longer than the card.
+          <span className="inline-flex flex-wrap items-center gap-2 whitespace-normal">
             {value}
             {flag}
           </span>
-        ) : (
-          value
         )
       }
       muted={missing !== null}
