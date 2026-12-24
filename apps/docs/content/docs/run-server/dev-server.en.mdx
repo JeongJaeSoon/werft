@@ -5,7 +5,7 @@ description: Bring up a Werft server on your local machine and get an API key
 
 A Werft server consists of an API server, a scheduler, a reconciler, a worker container started for each session, PostgreSQL, S3 (SeaweedFS), a read-only Git server for the example repository, and an egress proxy. This page brings all of them up on one machine with Docker Compose. It uses a fake model that runs without a key, so you do not need an Anthropic account.
 
-Once it is up, the server address is `http://127.0.0.1:3000`. The SDK and curl examples connect to the server with this address and the API key you get here.
+Once it is up, the server address is `http://127.0.0.1:3000`. The curl examples in these docs connect to the server with this address and the API key you get here.
 
 ## Prerequisites
 
@@ -73,7 +73,7 @@ csp_…
 
 `demo-key` uses the web sign-in session of the demo owner that `up` created to call `POST /v1/api-keys`, and issues that owner a personal key. `key_id` and the expiry go to stderr, and the key itself is printed to stdout only once. You cannot see it again, so keep it only in a variable. Sessions created with this key belong to the demo owner. `scripts/local.sh demo-release release-notes` prints the release id of the demo agent to create sessions with. Scopes are described in [API key](/api-keys).
 
-Pass the server address (`API`) to the SDK as `baseUrl` and this key as `apiKey` ([Install the SDK](/getting-started/quickstart#create-a-client)). An environment variable such as `WERFT_API_KEY="$KEY"` works too. The HTTP API examples keep using `API` and `KEY` in the same terminal.
+The HTTP API examples keep using `API` and `KEY` in the same terminal.
 
 ## Stop the stack
 
@@ -96,5 +96,5 @@ To stop while preserving data and removing worker containers and networks, use `
 
 ## Next steps
 
-- [Install the SDK](/getting-started/quickstart): Connect to this server with the SDK and create your first session
+- [Your first session with the API](/getting-started/quickstart): Connect to this server with `curl` and create a session
 - [Self-hosting](/run-server/self-hosting): Run a server that several people use

@@ -288,7 +288,6 @@ const TYPECHECK_COMMANDS: Record<string, string[]> = {
   "packages/platform": PACKAGE_TYPECHECK,
   "packages/react": PACKAGE_TYPECHECK,
   "packages/runtime-core": PACKAGE_TYPECHECK,
-  "packages/sdk": PACKAGE_TYPECHECK,
   "packages/storage": PACKAGE_TYPECHECK,
   "packages/system": PACKAGE_TYPECHECK,
   "packages/testkit": PACKAGE_TYPECHECK,
@@ -299,7 +298,7 @@ test("every typecheck target runs the command it ran before the script existed, 
   const { typecheckTargets } = await import("../scripts/typecheck.ts");
   const root = join(import.meta.dir, "..");
   const targets = typecheckTargets();
-  expect(Object.keys(TYPECHECK_COMMANDS)).toHaveLength(29);
+  expect(Object.keys(TYPECHECK_COMMANDS)).toHaveLength(28);
   expect(
     Object.fromEntries(targets.map((target) => [target.name, target.command])),
   ).toEqual(TYPECHECK_COMMANDS);
@@ -699,7 +698,6 @@ const plannedConsumers = ["helm-chart", "docs", "workspace-quota"] as const;
 // The heavy jobs `integration` holds to the plan; `check` does not wait for them.
 const heavyConsumers = [
   "k8s-smoke",
-  "sdk-pack-smoke",
   "ui-pack",
   "compose-scenes",
   "otel-ingest",
@@ -714,7 +712,6 @@ function productNeeds() {
       outputs: {
         helm: "true",
         k8s: "true",
-        sdk_pack: "true",
         site: "true",
         product: "true",
         conformance: "true",
@@ -731,7 +728,6 @@ function productNeeds() {
     "k8s-smoke": { result: "success" },
     docs: { result: "success" },
     "ui-pack": { result: "success" },
-    "sdk-pack-smoke": { result: "success" },
     "workspace-quota": { result: "success" },
   };
 }
@@ -764,15 +760,9 @@ test("product results bind named jobs to the plan and selection", () => {
   Object.assign(web.changes.outputs, {
     helm: "false",
     k8s: "false",
-    sdk_pack: "false",
     domains: '["surface"]',
   });
-  for (const job of [
-    "helm-chart",
-    "k8s-smoke",
-    "sdk-pack-smoke",
-    "workspace-quota",
-  ] as const)
+  for (const job of ["helm-chart", "k8s-smoke", "workspace-quota"] as const)
     web[job].result = "skipped";
   web["check-part"].result = "success";
   expect(productVerdict(web)).toBe(0);
@@ -780,7 +770,6 @@ test("product results bind named jobs to the plan and selection", () => {
   Object.assign(docs.changes.outputs, {
     helm: "false",
     k8s: "false",
-    sdk_pack: "false",
     site: "false",
     product: "false",
     ui_pack: "false",
@@ -845,7 +834,6 @@ test("omitted consumers must be skipped and workspace requires a product Docker 
     Object.assign(needs.changes.outputs, {
       helm: "false",
       k8s: "false",
-      sdk_pack: "false",
       site: "false",
       product: "false",
       ui_pack: "false",
@@ -932,7 +920,6 @@ test("required integration never treats an unplanned skip as success", () => {
     "conformance",
     "quickstart-gate",
     "k8s-smoke",
-    "sdk-pack-smoke",
     "ui-pack",
     "compose-scenes",
     "otel-ingest",
@@ -986,7 +973,6 @@ function heavyVerdict(needs: unknown, only = "all") {
 
 const planKey = {
   "k8s-smoke": "k8s",
-  "sdk-pack-smoke": "sdk_pack",
   "ui-pack": "ui_pack",
   "compose-scenes": "compose_scenes",
   "otel-ingest": "otel",
@@ -1014,7 +1000,6 @@ test.each(heavyConsumers)(
         result: "success",
         outputs: {
           k8s: "false",
-          sdk_pack: "false",
           ui_pack: "false",
           compose_scenes: "false",
           otel: "false",
@@ -1023,7 +1008,6 @@ test.each(heavyConsumers)(
         },
       },
       "k8s-smoke": { result: "skipped" },
-      "sdk-pack-smoke": { result: "skipped" },
       "ui-pack": { result: "skipped" },
       "compose-scenes": { result: "skipped" },
       "otel-ingest": { result: "skipped" },
@@ -2008,9 +1992,11 @@ esac
     e2e: [1, 2, 3].map((n) =>
       passed(`e2e (scenario ${n}/3)`, "Alpha path against the compose stack"),
     ),
-    quickstart: ["docs/quickstart.md", "reference/api-guide.mdx"].map((g) =>
-      passed(`quickstart (${g})`, g),
-    ),
+    quickstart: [
+      "docs/quickstart.md",
+      "getting-started/quickstart.mdx",
+      "reference/api-guide.mdx",
+    ].map((g) => passed(`quickstart (${g})`, g)),
     "workspace-quota": [
       passed(
         "workspace-quota",
@@ -2654,7 +2640,6 @@ describe("scripts/changed.ts plan", () => {
     "packages/db/only.integration.test.ts",
     "apps/web/w.test.ts",
     "tests/t.test.ts",
-    "examples/e/e.test.ts",
   ];
   const names = (made: ReturnType<typeof plan>) =>
     made.run === "typecheck" ? made.targets.map(({ name }) => name) : [];

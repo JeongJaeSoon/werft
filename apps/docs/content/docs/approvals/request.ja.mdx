@@ -3,7 +3,7 @@ title: "push リクエストとレシート追跡"
 description: "セッションのコミットを GitHub ブランチへ push 要求し、レシート（receipt）で非同期コマンドの結果を追跡します。"
 ---
 
-このページでは、SDK・HTTP API 開発者がセッションの checkpoint コミットを `agent/<session-id>` ブランチへ push 要求し、レシート（`receipt`）で push や制御コマンドの結果を最後まで追跡する方法を説明します。
+このページでは、HTTP API 開発者がセッションの checkpoint コミットを `agent/<session-id>` ブランチへ push 要求し、レシート（`receipt`）で push や制御コマンドの結果を最後まで追跡する方法を説明します。
 
 セッションはリポジトリへ直接 push しません。作業結果は checkpoint にコミットとして保存され、push リクエスト（`sessions:write` スコープ）でプラットフォームに push を依頼します。push に人の承認手順はなく、エージェントの push ポリシー（GitHub タブの**添付リポジトリの push**）が許可していれば作成と同時に `approved` となってプラットフォームが push します。不許可の場合はリクエストが作成されず `403 FORBIDDEN`（`repository_not_allowed`）で拒否され、拒否記録がレシートに残ります。
 
@@ -16,29 +16,9 @@ description: "セッションのコミットを GitHub ブランチへ push 要�
 
 ## 1. push リクエストを作る
 
-プラットフォームが作成時点の最新 checkpoint コミットと `agent/<session-id>` ブランチを自動で固定します。既定の対象はセッション開始時のリポジトリです。リポジトリなしで始めたセッションで attach したリポジトリを push するには、HTTP API 本文に `repository_id` を指定します（SDK の `pushRequests.create` はまだ `repository_id` 引数を受け取りません）。1 リクエストにつき 1 リポジトリを扱います。
+プラットフォームが作成時点の最新 checkpoint コミットと `agent/<session-id>` ブランチを自動で固定します。既定の対象はセッション開始時のリポジトリです。リポジトリなしで始めたセッションで attach したリポジトリを push するには、HTTP API 本文に `repository_id` を指定します。1 リクエストにつき 1 リポジトリを扱います。
 
-以下の例は、コミット済み checkpoint を持つセッション（`sessionId` または `SID`）と[SDK のインストールから最初のセッションまで](/getting-started/quickstart#create-a-client)の `werft` クライアント（またはシェル変数 `API`・`KEY`）を前提とします。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForPushRequest } from "@werft-ai/sdk";
-
-const push = await werft.sessions.pushRequests.create(sessionId);
-const done = await waitForPushRequest(werft, sessionId, push.id, {
-  signal: AbortSignal.timeout(5 * 60_000),
-});
-console.log({
-  state: done.state,
-  repository_id: done.repository_id,
-  target_branch: done.target_branch,
-});
-```
-
-</Tab>
-<Tab>
+以下の例は、コミット済み checkpoint を持つセッション（`SID`）と[API で最初のセッションまで](/getting-started/quickstart)のシェル変数 `API`・`KEY` を前提とします。
 
 ```bash
 push=$(curl -sS "$API/v1/sessions/$SID/push-requests" \
@@ -52,10 +32,7 @@ PUSH_ID=$(echo "$push" | jq -r .id)
 
 リファレンス: [`POST /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/createPushRequest)
 
-</Tab>
-</Tabs>
-
-応答は `201` です。一覧は `pushRequests.list`（`GET /v1/sessions/{id}/push-requests`）、単体取得は `pushRequests.get`（`GET /v1/sessions/{id}/push-requests/{push_request_id}`）で読みます。
+応答は `201` です。一覧は `GET /v1/sessions/{id}/push-requests`、単体取得は `GET /v1/sessions/{id}/push-requests/{push_request_id}` で読みます。
 
 | エラー応答 | 意味 |
 | --- | --- |
@@ -76,30 +53,6 @@ PUSH_ID=$(echo "$push" | jq -r .id)
 
 メッセージ（`create_session`・`append_message`）のレシートはターンが人の応答待ちで止まっても `succeeded` になるため、作業完了はターン状態で確認します。ポリシー承認された push は `resolve_push` レシート（`actor: null`）を残し、拒否されたリクエストもエラー本文の `error.details.receipt_id` で確認できます。レシートにシークレットは入らず、権限範囲外のレシートは `404` になります。
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForReceipt } from "@werft-ai/sdk";
-
-const pr = await werft.sessions.pushRequests.get(sessionId, push.id);
-for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
-  if (!id) continue;
-  const receipt = await werft.receipts.get(id);
-  const result = receipt.result as { action?: string | null } | null;
-  console.log(receipt.operation, receipt.status, result?.action);
-}
-
-// For asynchronous control commands (e.g. pause or close), wait until settled:
-const settled = await waitForReceipt(werft, receiptId, {
-  signal: AbortSignal.timeout(5 * 60_000),
-});
-console.log(settled.operation, settled.status, settled.result);
-```
-
-</Tab>
-<Tab>
-
 ```bash
 pr=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" -H "Authorization: Bearer $KEY")
 for id in $(echo "$pr" | jq -r '.request_receipt_id, .resolution_receipt_id // empty'); do
@@ -116,9 +69,6 @@ curl -sS "$API/v1/receipts/$RID" -H "Authorization: Bearer $KEY" | jq '{operatio
 ```
 
 リファレンス: [`GET /v1/receipts/{id}`](/reference/http-api/limits-and-receipts/getReceipt)
-
-</Tab>
-</Tabs>
 
 ## 次のステップ
 
