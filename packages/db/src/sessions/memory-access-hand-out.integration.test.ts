@@ -53,7 +53,7 @@ import {
   workerOf,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
-import { withGuestUseOpen } from "../testing/linked-slack.ts";
+import { linkSlackAccount, withGuestUseOpen } from "../testing/linked-slack.ts";
 import { conversationTurnOf } from "../testing/memory-scenes.ts";
 import { idOf, person, teamPerson } from "../testing/people.ts";
 import { claimedSession, sessionClaim } from "../testing/sessions.ts";
@@ -1891,6 +1891,10 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     expect(await paths(worker.userId, 1)).toEqual(["note.md"]);
     expect(await paths(await outsider(worker), 1)).toBeNull();
     expect(await paths(worker.userId, 2)).toBeNull();
+    // Somebody of the team whose Slack account is another organization's.
+    const userId = await teamPerson(db, worker.workspaceId);
+    await linkSlackAccount(db, { ...worker, userId, kind: "external" });
+    expect(await paths(userId, 1)).toBeNull();
   });
 
   test("a turn no session answers is judged by its channel", async () => {
