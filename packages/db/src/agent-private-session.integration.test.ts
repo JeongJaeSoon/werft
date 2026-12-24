@@ -337,16 +337,20 @@ integration("private agents on PostgreSQL", () => {
   }
 
   describe("who may use it, and what the turn keeps of why", () => {
-    test("a member of a usage team outside the managing team does not start it", async () => {
+    test("a member of a usage team outside the managing team starts it on the team's basis", async () => {
       const w = await world();
-      expect(await create(w.insider, w.releaseId)).toEqual({
-        outcome: "agent_use_refused",
+      const created = await create(w.insider, w.releaseId);
+      expect(created).toMatchObject({ outcome: "accepted" });
+      expect(
+        await turnOf(
+          created.outcome === "accepted" ? created.response.session_id : "",
+        ),
+      ).toEqual({
+        usageBasis: "team",
+        usageTeamId: w.teamId,
+        requesterKind: "user",
+        requesterId: idOf(w.insider),
       });
-      const started = await db
-        .select({ id: sessions.id })
-        .from(sessions)
-        .where(eq(sessions.workspaceId, w.ws));
-      expect(started).toEqual([]);
     });
 
     test("a managing-team member's start and input keep the basis, agent_admin, and the requester", async () => {
@@ -437,27 +441,21 @@ integration("private agents on PostgreSQL", () => {
       });
     });
 
-    test("a workspace agent passes usage for every member, but only those inside start it", async () => {
+    test("every member starts a workspace agent, until it is narrowed", async () => {
       const w = await world();
-      expect(await setUsage(w.owner, w.agentId, "workspace", [])).toMatchObject(
-        { outcome: "set" },
-      );
-      expect(await create(w.outsider, w.releaseId)).toEqual({
-        outcome: "agent_use_refused",
-      });
-      // Left the agent after the policy judged a limit or its state: told
-      // neither, as if they had never been inside.
+      // Outside after the policy judged a limit or its state: told neither.
       for (const extra of [
         { notRunnableReason: "agent_inactive" },
         { callerLimited: "repository" },
       ] as const) {
         expect(await create(w.outsider, w.releaseId, extra)).toEqual({
-          outcome: "agent_use_refused",
+          outcome: "agent_private",
         });
       }
-      const manager = await person(w.ws);
-      await teamMember(w.owner, w.managingTeamId, manager);
-      const created = await create(manager, w.releaseId);
+      expect(await setUsage(w.owner, w.agentId, "workspace", [])).toMatchObject(
+        { outcome: "set" },
+      );
+      const created = await create(w.outsider, w.releaseId);
       expect(created).toMatchObject({ outcome: "accepted" });
       expect(
         await turnOf(

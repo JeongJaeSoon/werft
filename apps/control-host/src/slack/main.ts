@@ -56,6 +56,7 @@ import {
   type Database,
   dropUnopenedSessionLink,
   endShadowDays,
+  endSourceDeletedSession,
   getSlackAppSettings,
   lookAroundRead,
   newSessionGitHubReaders,
@@ -571,14 +572,15 @@ function slackSessionServices(deps: {
       logger,
     });
   const agentStore = createPostgresAgentStore(db);
+  const controls = createPostgresSessionControl(db, {
+    connect: () => deps.pool.connect(),
+    logger,
+  });
   const sessions = createSessionService({
     originWording: slackOriginWording,
     authorization,
     inputs: createPostgresSessionUnitOfWork(db),
-    controls: createPostgresSessionControl(db, {
-      connect: () => deps.pool.connect(),
-      logger,
-    }),
+    controls,
     reader: createPostgresSessionReader(db, {
       logger,
       neutralize: eventNeutralizer(logger),
@@ -605,6 +607,7 @@ function slackSessionServices(deps: {
   });
   return {
     authorization,
+    controls,
     sessions,
     channelMembers,
     guestPauses,
@@ -830,7 +833,7 @@ export function slackRoutineRuns(deps: {
   fetch?: typeof fetch;
 }) {
   const { db, logger } = deps;
-  const { authorization, sessions, channelMembers } =
+  const { authorization, controls, sessions, channelMembers } =
     slackSessionServices(deps);
   const store = createPostgresRoutineStore(db);
   const threads = createThreadSessionRouter({
@@ -917,6 +920,8 @@ export function slackRoutineRuns(deps: {
       logger,
     }),
     sessions,
+    endSourceDeletedSession: (sessionId) =>
+      endSourceDeletedSession(db, controls, sessionId),
     logger,
   };
   return (options: { limit: number; deadline: number }) =>

@@ -7,10 +7,14 @@ export {
 } from "./conversation-tasks.ts";
 export { dataBlock } from "./data-block.ts";
 export {
+  mergeSources,
+  placeSource,
   SESSION_READ_TOO_MUCH,
+  SOURCE_SET_LIMIT,
   type SourceKey,
   type SourcePlace,
   type StoredSourceSet,
+  storedSourceSet,
 } from "./source-sets.ts";
 export {
   type StoredTaskProposal,

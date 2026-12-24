@@ -102,6 +102,7 @@ import {
   heldReplyPosts,
   SLACK_HELD_REPLY_MAX,
   slackTsBefore,
+  stoppedNotice,
   stoppedWorkHandling,
   stoppedWorkKeptNotice,
   stoppedWorkLineKey,
@@ -1528,7 +1529,7 @@ export function createSlackSessionHandler(
           ...here,
           slackUserId: event.user,
           reason: "nothing_to_stop",
-          notice: { message: "nothingToStop" },
+          notice: stoppedNotice(stopped),
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop:${event.ts}`,
         });
         return true;
@@ -1562,10 +1563,7 @@ export function createSlackSessionHandler(
       }
       await deps.notices.recordInThread({
         ...line,
-        notice:
-          stopped.cancelled > 0
-            ? { message: "sessionStoppedQueued", count: stopped.cancelled }
-            : { message: "sessionStopped" },
+        notice: stoppedNotice(stopped),
       });
       return true;
     };

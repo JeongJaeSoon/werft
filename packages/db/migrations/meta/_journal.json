@@ -3785,15 +3785,22 @@
     {
       "idx": 715,
       "version": "7",
-      "when": 1798131979554,
-      "tag": "0715_answer_resumes",
+      "when": 1798126756974,
+      "tag": "0715_stop_own_input",
       "breakpoints": true
     },
     {
       "idx": 716,
       "version": "7",
-      "when": 1798131979555,
-      "tag": "0716_wait_authors",
+      "when": 1798138528244,
+      "tag": "0716_answer_resumes",
+      "breakpoints": true
+    },
+    {
+      "idx": 717,
+      "version": "7",
+      "when": 1798138528245,
+      "tag": "0717_wait_authors",
       "breakpoints": true
     }
   ]

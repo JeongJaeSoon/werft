@@ -58,11 +58,12 @@ export type AuthorStanding = z.infer<typeof authorStandingSchema>;
 
 /**
  * What other turns read before an input that was made from it, when the input
- * itself does not carry it: who wrote it counts for the input's turn, and the
- * turn's sources do not name it.
+ * itself does not carry it: who wrote it counts for the input's turn.
  */
 export type ReadBefore = {
   sources: StoredSourceSet;
+  /** The posts among them the input's words rest on: its turn's sources. */
+  restsOn?: StoredSourceSet;
   /** As an input's own: asked of Slack just before. */
   standings: readonly AuthorStanding[];
 };

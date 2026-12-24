@@ -10,6 +10,7 @@ import * as schema from "../schema.ts";
 import {
   agentReleases,
   agents,
+  agentUsage,
   deletedSources,
   memberTeams,
   providerUsage,
@@ -214,9 +215,16 @@ test("the agent reads as it does in the session list", async () => {
     agent: { id: agent.id, name: String(named?.name) },
     agentHidden: false,
   };
+  for (const reader of [maker, colleague, admin])
+    expect(await agentOf(reader, id)).toEqual(seen);
+  // Narrowed to its team, it is no longer the maker's to use.
+  await db
+    .insert(agentUsage)
+    .values({ agentId: agent.id, workspaceId: ws, scope: "private" });
   expect(await agentOf(maker, id)).toEqual({ agent: null, agentHidden: true });
-  expect(await agentOf(colleague, id)).toEqual(seen);
-  expect(await agentOf(admin, id)).toEqual(seen);
+  for (const reader of [colleague, admin])
+    expect(await agentOf(reader, id)).toEqual(seen);
+  await db.delete(agentUsage).where(eq(agentUsage.agentId, agent.id));
   for (const reader of [maker, admin])
     expect(await agentOf(reader, bare)).toEqual({
       agent: null,
