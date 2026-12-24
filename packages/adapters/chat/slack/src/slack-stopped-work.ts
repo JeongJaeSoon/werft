@@ -27,12 +27,12 @@ export function slackTsBefore(a: string, b: string): boolean {
     : x < y;
 }
 
-/** A reply a turn may carry; `bot`: an allowed bot's mention a bot talk held. */
+/** A reply a turn may carry; `botId`: an allowed bot's mention a bot talk held. */
 export type HeldReplyPost = {
   ts: string;
   body: string;
   slackUserId: string;
-  bot?: true;
+  botId?: string;
 };
 
 /**
@@ -78,7 +78,7 @@ export function heldOf(
  * replies were held by a hidden session's days (`hidden`): nothing answered
  * a post then. `bots`: a bot talk that waited for a person held the replies;
  * the agent's allowed bots' mentions of it made no turn then, so they are
- * kept, marked `bot` (their allow is their check, not a person's request),
+ * kept with their `botId` (their allow is their check, not a person's request),
  * and no other post of a bot is.
  */
 export function heldReplyPosts(
@@ -136,7 +136,7 @@ export function heldReplyPosts(
       return [];
     }
     const kept = { ts: post.ts, body, slackUserId: post.user };
-    return [waitedBot ? { ...kept, bot: true as const } : kept];
+    return [post.botId === undefined ? kept : { ...kept, botId: post.botId }];
   });
 }
 

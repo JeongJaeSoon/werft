@@ -43,6 +43,7 @@ import type {
   ConversationWebInputTurnInput,
   ConversationWebInputTurnIssue,
 } from "./ports/conversation-call-store.ts";
+import type { WrittenPost } from "./text-authors.ts";
 
 export const CONVERSATION_CALL_TOKEN_PREFIX = "wec_";
 // A conversation turn's permit, good for each of its calls while it runs.
@@ -392,6 +393,7 @@ export function createConversationCalls(deps: {
         mentions: readonly string[];
         inboundEventIds: readonly string[];
       };
+      written: readonly WrittenPost[];
       releaseId: string | null;
       connectionId: string;
       model: string;

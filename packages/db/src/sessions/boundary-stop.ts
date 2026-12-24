@@ -372,6 +372,7 @@ async function carryStoppedTurnOn(
         reason: CARRIED_BY_BOUNDARY_STOP,
       }),
       sources: await input.sources.continuedSources(tx, session.id),
+      textAuthors: [],
       ...(await carriedTurnQueue(tx, session.id, stopped)),
     })
     .returning({ id: turns.id });

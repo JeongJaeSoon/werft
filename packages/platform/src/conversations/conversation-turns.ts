@@ -43,6 +43,7 @@ import {
   type MentionTurnRetryStore,
 } from "./mention-turn-retry-store.ts";
 import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
+import type { WrittenPost } from "./text-authors.ts";
 import type { TopicSessionChecks } from "./topic-session-checks.ts";
 import { letGoUnansweredInputs } from "./unanswered-inputs.ts";
 import type { WebInputTurnRetryStart } from "./web-inputs.ts";
@@ -81,6 +82,8 @@ export type MentionTurnRequest = {
     mentions: readonly string[];
     inboundEventIds: readonly string[];
   };
+  /** Who wrote the mention and each post of `carried`; a try again names none. */
+  written: readonly WrittenPost[];
   traceContext?: string;
 };
 

@@ -73,6 +73,7 @@ const handOff = (
     origin: slackOriginAt(SECOND_TS, {
       topic: { topicId: s.topicId, engagement: "mention" },
       sources: { direct: [slackPlaceAt(THIRD_TS)], inherited: [] },
+      standings: [],
     }),
     ...more,
   });

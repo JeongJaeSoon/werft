@@ -16,6 +16,7 @@ import {
   type ConversationTaskDraft,
   type ConversationToolTurn,
   holdsLease,
+  placeSource,
   type SourcePlace,
   sourceSetOf,
   storedSourceSet,
@@ -40,10 +41,16 @@ import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   recordIntroductionDrafts,
+  recordSlackPostAuthors,
   threadLinkSession,
+  touchSlackPostAuthors,
 } from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
-import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
+import {
+  directSourceDeletedAt,
+  lockedDeletedSource,
+  servedTitle,
+} from "./deleted-sources.ts";
 import { TAKEN_BY_SLACK, turnAnswerTexts } from "./input-texts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
@@ -425,8 +432,26 @@ export function createPostgresConversationReadToolStore(
       return row?.closed === true;
     },
 
-    addDirectSources(turnId, keys) {
+    addDirectSources(turnId, keys, written) {
       return db.transaction(async (tx) => {
+        const [of] = rowsOf<{ workspace_id: string }>(
+          await tx.execute(sql`
+            SELECT workspace_id FROM conversation_turns
+            WHERE id = ${turnId}::uuid`),
+        );
+        if (of === undefined) return false;
+        // The marks before the rows, as every write naming a message takes
+        // them: no author is kept for a post being deleted.
+        await lockedDeletedSource(tx, {
+          workspaceId: of.workspace_id,
+          sessionId: null,
+          sources: storedSourceSet({
+            direct: written.map(({ place }) => placeSource(place)),
+            inherited: [],
+            overflow: false,
+          }),
+          throughTurn: null,
+        });
         const [turn] = rowsOf<{ sources: unknown }>(
           await tx.execute(sql`
             SELECT sources FROM conversation_turns
@@ -435,6 +460,8 @@ export function createPostgresConversationReadToolStore(
         );
         // An ended turn's sources are what it ended with.
         if (turn === undefined) return false;
+        await recordSlackPostAuthors(tx, of.workspace_id, written);
+        await touchSlackPostAuthors(tx, of.workspace_id, keys);
         const stored = storedSourceSet(
           withDirectSources(sourceSetOf(turn.sources), keys),
         );
