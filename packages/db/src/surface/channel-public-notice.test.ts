@@ -141,7 +141,6 @@ async function world(
       reason: "slack_channel_converted",
       by: "slack_event",
       noInstall: () => false,
-      peopleLosing: null,
     });
   const lines = async () =>
     (
@@ -220,7 +219,7 @@ test("public again after private is a new line", async () => {
   ]);
 });
 
-test("an operator run keys its line by the run", async () => {
+test("a scheduled run keys its line by the run", async () => {
   const w = await world(["private_channel"]);
   const runId = randomUUID();
   await w.turn("public_channel", { run_id: runId });

@@ -103,12 +103,14 @@ import {
   verifySlackInstallation,
   workspaces,
 } from "@werft-ai/db";
+import { removeAllRecords } from "@werft-ai/db/testing/conversation-records";
 import { emptyAdminTeam } from "@werft-ai/db/testing/empty-admin-team";
 import {
   confirmExecutionGone,
   launchSession,
 } from "@werft-ai/db/testing/launches";
 import { withGuestUseOpen } from "@werft-ai/db/testing/linked-slack";
+import { issueTurnPermit } from "@werft-ai/db/testing/turn-permit";
 import { createLogger } from "@werft-ai/observability";
 import {
   type Caller,
@@ -3712,7 +3714,7 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
         workspaceId: fixture.workspaceId,
         agentId: fixture.agentId,
         rollout: "off",
-        by: "operator_cli",
+        by: { userId: fixture.ownerId },
       }),
     ).toEqual({
       outcome: "changed",
@@ -9513,16 +9515,14 @@ describe.each(ENGINES)(
       for (const topicId of [row.topicId]) {
         const turnId = conversationTurnIdSchema.parse(randomUUID());
         const token = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${randomUUID()}`;
-        const issued = await calls.issueTurnPermitAtomic({
+        const issued = await issueTurnPermit(db as never, {
           turnId,
           tokenHash: hashConversationCallToken(token),
           workspaceId: row.workspaceId,
           agentId: row.agentId,
           conversationId: row.conversationId,
           topicId,
-          requester: { kind: "operator", id: "ops@host" },
           releaseId: null,
-          root: { kind: "key", keyKind: "operator", createdByUserId: null },
           connectionId: "main",
           path: "/v1/messages",
           model: turn.model,
@@ -12040,10 +12040,7 @@ describe.each(ENGINES)(
         ...store,
         async claimThreads(limit, claimMs) {
           const claimed = await store.claimThreads(limit, claimMs);
-          await schema.deleteConversationRecords(db, {
-            conversationId: conversation?.id as ConversationId,
-            by: `${fixture.ownerId}@example.invalid`,
-          });
+          await removeAllRecords(db, conversation?.id as ConversationId);
           await endings();
           return claimed;
         },
@@ -12076,11 +12073,7 @@ describe.each(ENGINES)(
         .select({ id: schema.conversations.id })
         .from(schema.conversations)
         .where(eq(schema.conversations.agentId, fixture.agentId));
-      const deleted = await schema.deleteConversationRecords(db, {
-        conversationId: conversation?.id as ConversationId,
-        by: `${fixture.ownerId}@example.invalid`,
-      });
-      expect(deleted.outcome).toBe("deleted");
+      await removeAllRecords(db, conversation?.id as ConversationId);
       expect(await mentionTurnsOf(fixture)).toEqual([]);
       await endings();
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -12901,7 +12894,7 @@ describe.each(ENGINES)(
     }
 
     // The rollout switch machine: shadow → on → shadow
-    // by the switch, as an admin or the operator command changes it.
+    // by the switch, as an admin changes it.
     test("rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on", async () => {
       const fixture = await agentInSlack("main", { rollout: "shadow" });
       const { handle } = handler();
@@ -12917,7 +12910,7 @@ describe.each(ENGINES)(
         await schema.setConversationRollout(db, {
           ...place,
           rollout: "on",
-          by: "operator_cli",
+          by: { userId: fixture.ownerId },
         }),
       ).toMatchObject({ outcome: "changed", reportModesKept: 1 });
       // The work's thread keeps the mode it began with.
@@ -12935,7 +12928,7 @@ describe.each(ENGINES)(
         await schema.setConversationRollout(db, {
           ...place,
           rollout: "shadow",
-          by: "operator_cli",
+          by: { userId: fixture.ownerId },
         }),
       ).toMatchObject({ outcome: "changed", cancelledTurns: 1 });
       expect(

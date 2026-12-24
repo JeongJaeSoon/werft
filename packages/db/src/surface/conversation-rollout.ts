@@ -122,8 +122,7 @@ export const ROLLOUT_LOWERED = "rollout_lowered";
 
 /**
  * Changes the agent's conversation switch, by a workspace admin
- * (`by.userId`, checked under its lock) or the operator CLI, under the
- * agent's row lock. `on` is taken from `shadow` alone. A change writes one
+ * (`by.userId`, checked under its lock), under the agent's row lock. `on` is taken from `shadow` alone. A change writes one
  * `set_conversation_rollout` receipt in its transaction; `off` also empties
  * the agent's judgment buffer, a change from `on` cancels its Slack turns
  * not started yet and tells each of their threads once, and a change across
@@ -135,19 +134,13 @@ export async function setConversationRollout(
   db: Database,
   input: Place & {
     rollout: ConversationRollout;
-    by: "operator_cli" | { userId: string };
+    by: { userId: string };
     requestId?: string;
   },
 ): Promise<ConversationRolloutChange> {
   return db.transaction(async (tx) => {
-    if (typeof input.by === "string") {
-      if ((await rolloutOf(tx, input, "no key update")) === null) {
-        return { outcome: "not_found" };
-      }
-    } else {
-      const refused = await lockAdminAndAgent(tx, input, input.by.userId);
-      if (refused !== null) return { outcome: refused };
-    }
+    const refused = await lockAdminAndAgent(tx, input, input.by.userId);
+    if (refused !== null) return { outcome: refused };
     const before = await rolloutOf(tx, input);
     if (before === null) return { outcome: "not_found" };
     if (before === input.rollout) {
@@ -316,14 +309,14 @@ export async function endShadowDays(
   return turnedOn;
 }
 
-/** Who changed the switch on a new agent's day: no person, no CLI. */
+/** Who changed the switch on a new agent's day: no person. */
 const SHADOW_DAY = "shadow_day";
 
 export async function changeRollout(
   tx: Database,
   input: Place & {
     rollout: ConversationRollout;
-    by: "operator_cli" | typeof SHADOW_DAY | { userId: string };
+    by: typeof SHADOW_DAY | { userId: string };
     requestId?: string;
   },
   before: ConversationRollout,

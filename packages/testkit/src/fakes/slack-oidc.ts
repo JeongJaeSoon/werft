@@ -6,8 +6,8 @@ import type { FakeSlackWebApi } from "./slack.ts";
 // made at start. Consent is automatic; which Slack account comes back is
 // the configured one, or `mock_team`/`mock_user` on the authorize URL, and
 // `mock_team_name`/`mock_user_name` replace its names.
-// It also answers the Web API calls the slack-install CLI makes
-// (`/api/auth.test`, `/api/bots.info`) for one bot in the configured team.
+// It also answers `/api/auth.test` and `/api/bots.info` for one bot in the
+// configured team.
 
 export type MockSlackAccount = {
   teamId: string;

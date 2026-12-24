@@ -4,7 +4,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationTurnId,
   conversationCallKeySchema,
-  conversationIdSchema,
   conversationRuntimeIdSchema,
   conversationTurnLeaseIdSchema,
   SLACK_NOTICE_VERSIONS,
@@ -32,7 +31,6 @@ import {
   agentVersions,
   conversationTopics,
   conversationTurns,
-  memberships,
   memberTeams,
   slackApps,
   slackInstallations,
@@ -41,6 +39,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
@@ -52,10 +51,7 @@ import {
   createPostgresChannelIntroductionTurns,
 } from "./channel-introduction-turns.ts";
 import { createPostgresChannelIntroductionStore } from "./channel-introductions.ts";
-import {
-  deleteConversationRecords,
-  deleteConversationRecordsAgain,
-} from "./conversation-records.ts";
+import { removeConversationRecords } from "./conversation-records.ts";
 import { createPostgresPublishNoticeStore } from "./publish-notices.ts";
 import { unnoticedSlackChannels } from "./slack-channel-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -1047,33 +1043,6 @@ describe("an introduction's turn and post", () => {
     });
 
     describe("and a delete of its conversation's records", () => {
-      /** An admin of the workspace deletes them; `again` for an older time. */
-      async function deleter(w: World, conversationId: string) {
-        const id = randomUUID();
-        const by = `${id}@example.invalid`;
-        await db.insert(users).values({ id, email: by, displayName: "admin" });
-        await db
-          .insert(memberships)
-          .values({ workspaceId: w.workspaceId, userId: id, role: "admin" });
-        const conversation = conversationIdSchema.parse(conversationId);
-        return {
-          run: (dryRun = false) =>
-            deleteConversationRecords(db, {
-              conversationId: conversation,
-              by,
-              dryRun,
-            }),
-          again: (at: Date) =>
-            deleteConversationRecordsAgain(db, {
-              v: 1,
-              id: randomUUID(),
-              kind: "conversation_records_deleted",
-              workspace_id: w.workspaceId,
-              conversation_id: conversation,
-              at: at.toISOString(),
-            }),
-        };
-      }
       const isDue = async (w: World) =>
         (await store().due(1_000)).some(
           (intro) => intro.installationId === w.installationId,
@@ -1113,16 +1082,9 @@ describe("an introduction's turn and post", () => {
               lease_expires_at = CASE WHEN ${claim}::uuid IS NOT NULL
                 THEN now() + interval '1 minute' END
             WHERE installation_id = ${w.installationId}::uuid`);
-          const records = await deleter(w, placed.conversationId);
-          const counts = { turns: 1, posts: 1, introductions: 1 };
-          expect(await records.run(true)).toMatchObject({
-            outcome: "dry_run",
-            counts,
-          });
-          expect(await records.run()).toMatchObject({
-            outcome: "deleted",
-            counts,
-          });
+          expect(
+            await removeAllRecords(db, placed.conversationId),
+          ).toMatchObject({ counts: { turns: 1, posts: 1, introductions: 1 } });
           expect(await w.row()).toMatchObject({
             state,
             drafts: [],
@@ -1131,7 +1093,9 @@ describe("an introduction's turn and post", () => {
           expect(await outboxOf(w.installationId)).toEqual([]);
           expect(await isOwed(w)).toBe(owed);
           await expectMetOnce(w);
-          expect(await records.run()).toMatchObject({ outcome: "unchanged" });
+          expect(
+            await removeAllRecords(db, placed.conversationId),
+          ).toMatchObject({ counts: { turns: 0, posts: 0, introductions: 0 } });
         },
       );
 
@@ -1149,7 +1113,7 @@ describe("an introduction's turn and post", () => {
         expect(await proposals.gone(press)).toBe(false);
         const another = { ...press, agentId: randomUUID() };
         expect(await proposals.gone(another)).toBe(true);
-        await (await deleter(w, placed.conversationId)).run();
+        await removeAllRecords(db, placed.conversationId);
         expect(await w.row()).toMatchObject({
           state: "posted",
           drafts: [],
@@ -1176,7 +1140,7 @@ describe("an introduction's turn and post", () => {
             }
           }
           const read = await w.due();
-          await (await deleter(w, placed.conversationId)).run();
+          await removeAllRecords(db, placed.conversationId);
           expect(await w.row()).toMatchObject({
             state: "withdrawn",
             // Null still says its turn decided nothing.
@@ -1206,11 +1170,9 @@ describe("an introduction's turn and post", () => {
           await db.execute(sql`
             SELECT id FROM conversations WHERE agent_id = ${w.agentId}::uuid`),
         );
-        const records = await deleter(w, conversation?.id ?? "");
-        expect(await records.run()).toMatchObject({
-          outcome: "deleted",
-          counts: { turns: 0, posts: 0, introductions: 1 },
-        });
+        expect(
+          await removeAllRecords(db, conversation?.id ?? ""),
+        ).toMatchObject({ counts: { turns: 0, posts: 0, introductions: 1 } });
         expect(await w.row()).toMatchObject({
           drafts: [],
           posted_ts: POSTED_TS,
@@ -1251,7 +1213,7 @@ describe("an introduction's turn and post", () => {
               conversation_id, topic_id, drafts, posted_ts
             FROM channel_introductions
             WHERE installation_id = ${w.installationId}::uuid`);
-          await (await deleter(w, placed.conversationId)).run();
+          await removeAllRecords(db, placed.conversationId);
           expect((await w.row())?.drafts).toEqual([]);
           const [left] = rowsOf<{ drafts: unknown }>(
             await db.execute(sql`
@@ -1282,8 +1244,10 @@ describe("an introduction's turn and post", () => {
             outbox: await outboxOf(w.installationId),
           });
           const before = await read();
-          const records = await deleter(w, placed.conversationId);
-          await records.again(new Date(Date.now() - 3_600_000));
+          await removeConversationRecords(db, {
+            conversationId: placed.conversationId,
+            upTo: new Date(Date.now() - 3_600_000).toISOString(),
+          });
           expect(await read()).toEqual(before);
         },
       );
