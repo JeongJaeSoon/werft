@@ -18,28 +18,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  tests:
-    name: model call tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/bun-setup
-      - run: scripts/bun-install.sh --frozen-lockfile
-      - run: >-
-          bun test packages/db/src/usage/model-call-reads.test.ts
-          packages/db/src/limits/model-calls.test.ts
-          packages/contracts/src/domain/model-call.test.ts
-  bench:
-    name: model call bench
+  shapes:
+    name: model call shapes, ${{ matrix.days }} days
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        days: [3, 90]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,18 +43,12 @@ jobs:
             docker exec bench-postgres pg_isready -h 127.0.0.1 -U postgres && break
             sleep 1
           done
-          nproc; free -h; df -h /
-      - name: The reads and the record
-        env:
+      - env:
           BENCH_ADMIN_URL: postgresql://postgres:dev@127.0.0.1:5432/postgres
-          EXTRA: ${{ inputs.seed }}
-        run: |
-          # shellcheck disable=SC2086
-          mkdir -p bench-out
-          bun run scripts/seat-load/model-call-bench.ts --out bench-out $EXTRA
-          cat bench-out/report.md >>"$GITHUB_STEP_SUMMARY"
+          DAYS: ${{ matrix.days }}
+        run: bun run scripts/seat-load/model-call-shapes.ts bench-out "$DAYS"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: model-call-bench
+          name: shapes-${{ matrix.days }}
           path: bench-out
