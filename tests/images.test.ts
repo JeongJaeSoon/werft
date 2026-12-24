@@ -174,6 +174,20 @@ describe("app Dockerfiles", () => {
     expect(smoke).toContain("Module not found");
   });
 
+  test("the control-host image holds the listed server commands and no other", () => {
+    const listed = read("scripts/server-commands.txt")
+      .split("\n")
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    // What scripts/image-prune.sh leaves: the smoke compares the image itself.
+    const shipped = readdirSync(join(root, "apps/control-host/src/cli")).filter(
+      (name) => !/^test-support$|^demo-|\.test\.ts$/.test(name),
+    );
+    expect(shipped.sort()).toEqual(listed.sort());
+    expect(read(".github/scripts/image-smoke.sh")).toContain(
+      "scripts/server-commands.txt",
+    );
+  });
+
   test("all of them share one base digest", () => {
     expect(new Set(apps.map((app) => basePins[app].pin)).size).toBe(1);
   });

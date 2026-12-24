@@ -126,7 +126,6 @@ describe("newList", () => {
       expect(picked.some((file) => file.startsWith(prefix))).toBe(true);
     }
     expect(picked).toEqual([
-      "apps/control-host/src/api/conversation-runtime.test.ts",
       "apps/control-host/src/api/master-key-loader.test.ts",
       "apps/control-host/src/api/openapi-parity.test.ts",
       "apps/control-host/src/api/openapi-schema-binding.test.ts",

@@ -61,10 +61,6 @@ const TELLS_INSIDE: Record<string, [opens: number, why: string]> = {
   ],
   "apps/control-host/src/cli/session-archive.ts": [1, "one-shot job"],
   "apps/control-host/src/cli/session-purge.ts": [2, "one-shot job"],
-  "apps/control-host/src/cli/slack-interaction-sign.ts": [
-    1,
-    "operator command",
-  ],
   "apps/control-host/src/cli/test-support/failed-query.ts": [
     1,
     "a test fixture: an in-memory database that fails one query",
