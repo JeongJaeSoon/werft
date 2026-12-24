@@ -36,7 +36,12 @@ export async function seedModelCalls(
     randomUUID(),
     randomUUID(),
   ];
-  const [admin, member, stranger] = [randomUUID(), randomUUID(), randomUUID()];
+  const [admin, member, stranger, talker] = [
+    randomUUID(),
+    randomUUID(),
+    randomUUID(),
+    randomUUID(),
+  ];
   const until = new Date();
   await query(
     `INSERT INTO workspaces (id, slug, name) VALUES ($1, 'ws-calls', 'ws'), ($2, 'ws-other', 'other')`,
@@ -45,12 +50,12 @@ export async function seedModelCalls(
   await query(
     `INSERT INTO users (id, email, display_name)
      SELECT id, id || '@example.test', 'person' FROM unnest($1::uuid[]) id`,
-    [[admin, member, stranger]],
+    [[admin, member, stranger, talker]],
   );
   await query(
     `INSERT INTO memberships (workspace_id, user_id, role)
-     VALUES ($1, $2, 'admin'), ($1, $3, 'member'), ($1, $4, 'member')`,
-    [workspace, admin, member, stranger],
+     VALUES ($1, $2, 'admin'), ($1, $3, 'member'), ($1, $4, 'member'), ($1, $5, 'admin')`,
+    [workspace, admin, member, stranger, talker],
   );
   const agents = Array.from({ length: AGENTS }, (_, n) => ({
     id: randomUUID(),
@@ -117,10 +122,16 @@ export async function seedModelCalls(
      SELECT id, $1::uuid, agent_id, kind,
        CASE WHEN kind = 'channel' THEN 'T0CALLS' END,
        CASE WHEN kind = 'channel' THEN 'C' || lpad(g::text, 7, '0') END,
-       CASE WHEN kind = 'dm' THEN gen_random_uuid() END
+       CASE WHEN g > ${CHANNELS + inWorkspace} THEN gen_random_uuid()
+         WHEN kind = 'dm' THEN $2::uuid END
      FROM seed_conversations`,
-    [workspace],
+    [workspace, talker],
   );
+  const privateChannels = (
+    (await query(
+      `SELECT id FROM seed_conversations WHERE kind = 'channel' AND g % 4 = 0`,
+    )) as { rows: { id: string }[] }
+  ).rows.map(({ id }) => id);
   await query(
     `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id,
        external_surface_id, surface_kind, mode, listen, ceiling_actions, ceiling_disclosure, status)
@@ -246,6 +257,17 @@ export async function seedModelCalls(
   return {
     readers: {
       어드민: reader(admin, usable, null),
+      // In every private channel, and with a DM of each agent: a fifth of all
+      // conversations' calls, which most of the workspace does not see.
+      "비공개 대화가 많은 어드민": {
+        ...reader(talker, usable, null),
+        viewer: {
+          userId: talker,
+          apiKeyId: null,
+          agentIds: usable,
+          privateChannels,
+        },
+      },
       "한 에이전트를 맡은 구성원": reader(member, [own.id], [own.id]),
       // A session a day, and what conversations asked for them.
       "자기 것만 보는 구성원": { ...reader(member, usable, []), own: true },

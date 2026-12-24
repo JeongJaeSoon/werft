@@ -92,6 +92,7 @@ export {
   conversationVisibleTo,
   createPostgresSessionShareStore,
   ownerPrivateChannels,
+  placeMostlySeen,
   requestPlace,
   sessionAudienceCount,
   sessionCostSeenBy,

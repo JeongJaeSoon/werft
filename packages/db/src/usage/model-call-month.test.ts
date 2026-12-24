@@ -5,7 +5,7 @@ import type { ConversationId, ModelCallEnd } from "@werft-ai/contracts";
 import type { ModelCallFilter, ModelCallReader } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
-import { eq, sql } from "drizzle-orm";
+import { eq, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { addUpModelCallDays } from "../limits/model-call-days.ts";
 import type { Database } from "../queries.ts";
@@ -21,6 +21,8 @@ import {
   sessionCleanups,
   sessionShares,
   sessions,
+  slackInstallations,
+  surfaceBindings,
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -84,6 +86,13 @@ const TABLES = [
   modelCallDayHours,
 ];
 
+/** Of one session, another and the channel: who may see them follows. */
+type Doors = {
+  shared: boolean;
+  gone: boolean;
+  kind: "public_channel" | "private_channel" | null;
+};
+
 /** Two workspaces' sessions and conversations, and who reads them. */
 async function world() {
   const [workspaceId, other] = [randomUUID(), randomUUID()];
@@ -143,19 +152,62 @@ async function world() {
     channelId: "C1",
     channelName: "small-talk",
   });
-  const cleaned = await session(workspaceId, null, "Talk that is gone");
-  const now = new Date();
-  await db.insert(sessionCleanups).values({
-    sessionId: cleaned,
-    state: "deleted",
-    noticeId: randomUUID(),
-    periodDays: 30,
-    lastUsedAt: now,
-    notifiedAt: now,
-    slackNotice: "sent",
-    deletedAt: now,
-    purgeAfter: now,
+  const installationId = randomUUID();
+  await db.insert(slackInstallations).values({
+    id: installationId,
+    workspaceId,
+    appId: "A1",
+    teamId: "T1",
   });
+  const cleaned = await session(workspaceId, null, "Talk that is gone");
+  const turned = await session(workspaceId, null, "Shared for a while");
+  const ofChannel = await session(workspaceId, null);
+  await db
+    .update(sessions)
+    .set({ parentConversationId: channel })
+    .where(eq(sessions.id, ofChannel));
+  /** How what may change is now: a share, a cleanup and a channel's kind. */
+  const be = async ({ shared, gone, kind }: Doors) => {
+    await db.delete(sessionShares).where(eq(sessionShares.sessionId, turned));
+    if (!shared) {
+      await db.insert(sessionShares).values({
+        sessionId: turned,
+        ownerId: workspaceId,
+        workspaceId,
+        scope: "people",
+      });
+    }
+    await db.delete(sessionCleanups);
+    if (gone) {
+      const now = new Date();
+      await db.insert(sessionCleanups).values({
+        sessionId: cleaned,
+        state: "deleted",
+        noticeId: randomUUID(),
+        periodDays: 30,
+        lastUsedAt: now,
+        notifiedAt: now,
+        slackNotice: "sent",
+        deletedAt: now,
+        purgeAfter: now,
+      });
+    }
+    await db.delete(surfaceBindings);
+    if (kind !== null) {
+      await db.insert(surfaceBindings).values({
+        id: randomUUID(),
+        workspaceId,
+        agentId,
+        installationId,
+        surfaceKind: kind,
+        externalSurfaceId: "C1",
+        mode: "on",
+        ceilingActions: [],
+        ceilingDisclosure: "full",
+      });
+    }
+  };
+  await be({ shared: true, gone: true, kind: null });
   const places: Partial<typeof modelCalls.$inferInsert>[] = [
     { sessionId: await session(workspaceId, null) },
     { sessionId: await session(workspaceId, ann) },
@@ -168,10 +220,18 @@ async function world() {
     { workspaceId: null },
     { sessionId: await session(workspaceId, null), agentId: helper },
     { conversationId: channel },
+    { sessionId: turned },
+    { sessionId: ofChannel },
   ];
+  // Ben is in the channel, whatever its kind.
   const readers: ModelCallReader[] = [ann, ben, randomUUID()].map((userId) => ({
     workspaceId,
-    viewer: { userId, apiKeyId: null, agentIds: [agentId] },
+    viewer: {
+      userId,
+      apiKeyId: null,
+      agentIds: [agentId],
+      privateChannels: userId === ben ? [channel] : [],
+    },
     agentIds: null,
   }));
   const call = async (
@@ -191,7 +251,7 @@ async function world() {
     });
     return exchangeId;
   };
-  return { workspaceId, ann, ben, places, readers, call };
+  return { workspaceId, ann, ben, places, readers, call, be };
 }
 type World = Awaited<ReturnType<typeof world>>;
 
@@ -242,6 +302,14 @@ async function toldByCalls(it: World) {
 }
 
 const addUp = () => addUpModelCallDays(db, { budgetMs: 60_000 });
+const dayAt = (nth: number) =>
+  new Date(SINCE + nth * DAY).toISOString().slice(0, 10);
+/** As if a day had never been added up. */
+async function forget(nth: number) {
+  for (const table of TABLES) {
+    await db.delete(table).where(eq(table.day, dayAt(nth)));
+  }
+}
 const never = () => {
   throw new Error("the days added up were not trusted");
 };
@@ -259,7 +327,7 @@ const ENDS: [ModelCallEnd, number | null][] = [
   ["unreported", null],
 ];
 const callArbitrary = fc.record({
-  place: fc.nat({ max: 10 }),
+  place: fc.nat({ max: 12 }),
   // The first milliseconds of a day and its last ones too.
   hour: fc.oneof(
     fc.nat({ max: DAYS * 24 - 1 }),
@@ -276,6 +344,11 @@ const callArbitrary = fc.record({
   tokens: fc.option(fc.nat({ max: 9 })),
 });
 type Made = typeof callArbitrary extends fc.Arbitrary<infer Of> ? Of : never;
+const doorsArbitrary: fc.Arbitrary<Doors> = fc.record({
+  shared: fc.boolean(),
+  gone: fc.boolean(),
+  kind: fc.constantFrom("public_channel", "private_channel", null),
+});
 
 const make = (it: World, of: Made) => {
   const endedAt = new Date(SINCE + of.hour * HOUR + of.ms);
@@ -302,11 +375,20 @@ test("a month told from its days added up is, for each viewer and to the letter,
     fc.asyncProperty(
       fc.array(callArbitrary, { minLength: 1, maxLength: 60 }),
       fc.array(callArbitrary, { maxLength: 10 }),
-      async (first, later) => {
+      doorsArbitrary,
+      doorsArbitrary,
+      fc.nat({ max: DAYS - 2 }),
+      async (first, later, then, now, again) => {
         for (const table of [modelCalls, ...TABLES]) await db.delete(table);
+        await it.be(then);
         for (const of of first) await make(it, of);
         await addUp();
         expect(await told(it, never)).toBe(await toldByCalls(it));
+        // Who may see a place, once its days are added up, and one day of
+        // them added up after that: a place is open on some days alone.
+        await it.be(now);
+        await forget(again);
+        await addUp();
         // What is written once its day is added up, and the end that came of
         // one nobody knew the end of.
         for (const of of later) {
@@ -344,8 +426,68 @@ const daysAdded = async () =>
     .map(({ day }) => day)
     .sort()
     .reverse();
-const dayAt = (nth: number) =>
-  new Date(SINCE + nth * DAY).toISOString().slice(0, 10);
+
+test("which part of the days a place was added up in tells nothing: turned around, they tell the same", async () => {
+  const it = await world();
+  for (const kind of ["public_channel", "private_channel"] as const) {
+    await it.be({ shared: true, gone: false, kind });
+    await filled(it);
+    const expected = await toldByCalls(it);
+    for (const table of TABLES) await db.delete(table);
+    await addUp();
+    expect(
+      new Set((await db.select().from(modelCallDaySums)).map((of) => of.open)),
+    ).toEqual(new Set([true, false]));
+    for (const half of [sql`day <= ${dayAt(1)}`, sql`true`]) {
+      for (const table of [
+        modelCallDayPlaces,
+        modelCallDaySums,
+        modelCallDayHours,
+      ]) {
+        await db
+          .update(table)
+          .set({ open: not(table.open) })
+          .where(half);
+      }
+      expect(await told(it, never)).toBe(expected);
+    }
+  }
+}, 60_000);
+
+test("a place is added up as open when the workspace sees it: shared with it, not cleaned up, and of no channel but a public one", async () => {
+  const it = await world();
+  const [open, shared, , cleaned, dm] = it.places;
+  const [channel, turned, ofChannel] = it.places.slice(-3);
+  const named = { open, shared, cleaned, dm, channel, turned, ofChannel };
+  const openNow = async () => {
+    await addUp();
+    const places = await db.select().from(modelCallDayPlaces);
+    for (const table of TABLES) await db.delete(table);
+    const isOpen = new Set(
+      places
+        .filter((place) => place.open)
+        .map((place) => place.sessionId ?? place.conversationId),
+    );
+    return Object.entries(named)
+      .filter(([, of]) =>
+        isOpen.has(of?.sessionId ?? of?.conversationId ?? null),
+      )
+      .map(([name]) => name);
+  };
+  await filled(it);
+  await it.be({ shared: true, gone: false, kind: "public_channel" });
+  expect(await openNow()).toEqual([
+    "open",
+    "cleaned",
+    "channel",
+    "turned",
+    "ofChannel",
+  ]);
+  await it.be({ shared: false, gone: true, kind: "private_channel" });
+  expect(await openNow()).toEqual(["open"]);
+  await it.be({ shared: false, gone: true, kind: null });
+  expect(await openNow()).toEqual(["open"]);
+});
 
 test("days not added up are told from their calls, wherever they are: none is missing and none is 0", async () => {
   const it = await world();
@@ -353,11 +495,7 @@ test("days not added up are told from their calls, wherever they are: none is mi
   const expected = await toldByCalls(it);
   await addUp();
   for (const gone of [[1], [0, 3], [1, 2, 3], [0, 1, 2, 3]]) {
-    for (const nth of gone) {
-      for (const table of TABLES) {
-        await db.delete(table).where(eq(table.day, dayAt(nth)));
-      }
-    }
+    for (const nth of gone) await forget(nth);
     expect(await told(it, never)).toBe(expected);
     await addUp();
   }
@@ -399,11 +537,26 @@ test("a month's first responses are to a tenth of a second, from its days and fr
 test("days that do not add up to what the viewer may see are not used, and that is told", async () => {
   const it = await world();
   await filled(it);
+  const narrowed: Doors = { shared: false, gone: true, kind: null };
+  await it.be(narrowed);
   const expected = await toldByCalls(it);
   const [open, shared] = it.places.map((place) => place.sessionId ?? "");
   for (const [broken, spoil] of Object.entries({
     "a sum too many": sql`UPDATE model_call_day_sums SET calls = calls + 1
-      WHERE ctid = (SELECT ctid FROM model_call_day_sums WHERE workspace_id = ${it.workspaceId} LIMIT 1)`,
+      WHERE ctid = (SELECT ctid FROM model_call_day_sums
+        WHERE workspace_id = ${it.workspaceId} AND open LIMIT 1)`,
+    "sums in the other part than their places": sql`UPDATE model_call_day_sums
+      SET open = NOT open`,
+    "a sum in the other part than its place": sql`UPDATE model_call_day_sums
+      SET open = true
+      WHERE ctid = (SELECT ctid FROM model_call_day_sums
+        WHERE workspace_id = ${it.workspaceId} AND NOT open LIMIT 1)`,
+    "an hour in the other part than its place": sql`UPDATE model_call_day_hours
+      SET open = true
+      WHERE ctid = (SELECT ctid FROM model_call_day_hours
+        WHERE workspace_id = ${it.workspaceId} AND NOT open LIMIT 1)`,
+    "a place in the other part than its calls": sql`UPDATE model_call_day_places
+      SET open = NOT open WHERE session_id = ${shared ?? ""}`,
     "two sums that even out in the end": sql`UPDATE model_call_day_sums
       SET calls = calls + CASE WHEN day = ${dayAt(0)} THEN 1 ELSE -1 END
       WHERE day IN (${dayAt(0)}, ${dayAt(1)}) AND ended_as = 'busy'`,
@@ -413,10 +566,12 @@ test("days that do not add up to what the viewer may see are not used, and that 
       WHERE session_id = ${shared ?? ""}`,
     "a seen place not listed": sql`DELETE FROM model_call_day_places
       WHERE session_id = ${open ?? ""}`,
-    "a hidden call added as another's": sql`UPDATE model_call_day_sums
+    "a call hidden since then, added as another's": sql`UPDATE model_call_day_sums
       SET model = 'model-z' WHERE workspace_id = ${it.workspaceId}`,
   })) {
+    await it.be({ ...narrowed, shared: true });
     await addUp();
+    await it.be(narrowed);
     expect(await told(it, never), broken).toBe(expected);
     await db.execute(spoil);
     let unlike = 0;
@@ -431,15 +586,17 @@ test("days that do not add up to what the viewer may see are not used, and that 
   }
 }, 60_000);
 
-test("a viewer who sees fewer calls than are hidden is told of theirs, read by their places alone", async () => {
+test("a viewer who sees fewer calls than the days need putting right is told of theirs, read by their places alone", async () => {
   const it = await world();
-  const [open, , hidden] = it.places;
+  const [open] = it.places;
+  const hidden = it.places.at(-2);
   for (let nth = 0; nth < 5; nth += 1) {
     const endedAt = new Date(SINCE + DAY + nth);
     await it.call({ ...hidden, endedAt, model: "model-hidden" });
     if (nth < 2) await it.call({ ...open, endedAt });
   }
   await addUp();
+  await it.be({ shared: false, gone: false, kind: null });
   // Only the places' own calls are read: these figures are not looked at.
   await db.delete(modelCallDaySums);
   const [reader] = it.readers;

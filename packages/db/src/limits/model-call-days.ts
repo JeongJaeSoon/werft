@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { placeMostlySeen } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   modelCallAddedDays,
@@ -65,28 +66,41 @@ const write = (db: Database, day: string, { anew }: { anew: boolean }) =>
       await tx.execute(sql`INSERT INTO ${modelCallAddedDays} (day, calls)
         SELECT ${day}::date, count(*) FROM ${calls}`);
       await tx.execute(sql`INSERT INTO ${modelCallDayPlaces}
-          (workspace_id, day, session_id, conversation_id, calls)
-        SELECT c.workspace_id, ${CALL_DAY}, c.session_id, c.conversation_id, count(*)
-        FROM ${calls} GROUP BY 1, 2, 3, 4 ORDER BY 1`);
+          (workspace_id, day, open, session_id, conversation_id, calls)
+        SELECT workspace_id, day,
+          ${placeMostlySeen(sql`asked.session_id`, sql`asked.conversation_id`)},
+          session_id, conversation_id, calls
+        FROM (SELECT c.workspace_id, ${CALL_DAY} AS day, c.session_id,
+            c.conversation_id, count(*) AS calls
+          FROM ${calls} GROUP BY 1, 2, 3, 4) asked ORDER BY 1, 3`);
+      // The places just written are taken for a few, each looked up in turn.
+      await tx.execute(sql`SET LOCAL enable_nestloop = off`);
+      const placed = sql`${calls} JOIN ${modelCallDayPlaces} place
+        ON place.day = ${day}::date AND place.workspace_id = c.workspace_id
+          AND COALESCE(place.session_id, place.conversation_id)
+            = COALESCE(c.session_id, c.conversation_id)`;
       await tx.execute(sql`INSERT INTO ${modelCallDaySums}
-          (workspace_id, day, agent_id, connection_id, model, kind, ended_as,
-           http_status, slow, waits_ms, waits_calls, calls, input_tokens,
-           output_tokens, cache_creation_input_tokens, cache_read_input_tokens)
-        SELECT workspace_id, day, agent_id, connection_id, model, kind, ended_as,
-          http_status, slow, ${waitsOf(sql`wait_ms`)}, ${waitsOf(sql`calls`)},
-          sum(calls), sum(input), sum(output), sum(created), sum(read)
-        FROM (SELECT c.workspace_id, ${CALL_SUMMED_BY}, ${CALL_DAY_WAIT} AS wait_ms,
+          (workspace_id, open, day, agent_id, connection_id, model, kind,
+           ended_as, http_status, slow, waits_ms, waits_calls, calls,
+           input_tokens, output_tokens, cache_creation_input_tokens,
+           cache_read_input_tokens)
+        SELECT workspace_id, open, day, agent_id, connection_id, model, kind,
+          ended_as, http_status, slow, ${waitsOf(sql`wait_ms`)},
+          ${waitsOf(sql`calls`)}, sum(calls), sum(input), sum(output),
+          sum(created), sum(read)
+        FROM (SELECT c.workspace_id, place.open, ${CALL_SUMMED_BY},
+            ${CALL_DAY_WAIT} AS wait_ms,
             count(*)::integer AS calls, sum(c.input_tokens) AS input,
             sum(c.output_tokens) AS output,
             sum(c.cache_creation_input_tokens) AS created,
             sum(c.cache_read_input_tokens) AS read
-          FROM ${calls} GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10) by_wait
-        GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9 ORDER BY 1`);
+          FROM ${placed} GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11) by_wait
+        GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 ORDER BY 1, 2`);
       await tx.execute(sql`INSERT INTO ${modelCallDayHours}
-          (workspace_id, day, hour, connection_id, model, ended_as, calls)
-        SELECT c.workspace_id, ${CALL_DAY}, ${CALL_HOUR}, c.connection_id,
-          c.model, c.ended_as, count(*)
-        FROM ${calls} GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 1`);
+          (workspace_id, open, day, hour, connection_id, model, ended_as, calls)
+        SELECT c.workspace_id, place.open, ${CALL_DAY}, ${CALL_HOUR},
+          c.connection_id, c.model, c.ended_as, count(*)
+        FROM ${placed} GROUP BY 1, 2, 3, 4, 5, 6, 7 ORDER BY 1, 2`);
     },
     { isolationLevel: "repeatable read" },
   );

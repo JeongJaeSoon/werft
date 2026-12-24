@@ -190,7 +190,8 @@ export async function modelCallSummary(
         sum(c.input_tokens) AS input, sum(c.output_tokens) AS output,
         sum(c.cache_creation_input_tokens) AS created,
         sum(c.cache_read_input_tokens) AS read,
-        COALESCE(sum(c.calls) FILTER (WHERE c.added), 0) AS added
+        COALESCE(sum(c.calls) FILTER (WHERE c.added), 0) AS added,
+        COALESCE(sum(c.calls) FILTER (WHERE c.added IS NOT FALSE), 0) AS of_days
       FROM (${sums}) c GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
       HAVING sum(c.calls) <> 0 OR sum(c.calls) FILTER (WHERE c.added) < 0
     ), waits AS MATERIALIZED (${waits(waited)})`;
@@ -245,7 +246,7 @@ export async function modelCallSummary(
       sql`UNION ALL SELECT 'unlike', NULL, NULL, NULL, NULL,
         (SELECT count(*) FROM cube WHERE added < 0)
         + (SELECT count(*) FROM waits WHERE added < 0)
-        + ${days.unlike(sql`SELECT bucket, added FROM cube`, day)}, NULL, NULL`
+        + ${days.unlike(sql`SELECT bucket, of_days FROM cube`, day)}, NULL, NULL`
     }
     ORDER BY part, bucket, key, ended_as, http_status`,
       true,
@@ -396,7 +397,8 @@ export async function modelCallHealth(
       FROM ${from} WHERE ${where} AND ${inPeriod(picked)} GROUP BY 1, 2, 3, 4
     ), `;
     const left = sql`sum(calls) AS calls,
-      COALESCE(sum(calls) FILTER (WHERE added), 0) AS added`;
+      COALESCE(sum(calls) FILTER (WHERE added), 0) AS added,
+      COALESCE(sum(calls) FILTER (WHERE added IS NOT FALSE), 0) AS of_days`;
     const any = sql`HAVING sum(calls) <> 0 OR sum(calls) FILTER (WHERE added) < 0`;
     const rows = await planned<HealthRow>(
       tx,
@@ -458,7 +460,7 @@ export async function modelCallHealth(
         (SELECT count(*) FROM ends WHERE added < 0)
         + (SELECT count(*) FROM waits WHERE added < 0)
         + ${days.unlike(
-          sql`SELECT (hour AT TIME ZONE 'UTC')::date, added FROM ends`,
+          sql`SELECT (hour AT TIME ZONE 'UTC')::date, of_days FROM ends`,
           sql`c.day`,
         )}, 0, 0, 0, 0, NULL`
     }

@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS "model_call_added_days" (
 CREATE TABLE IF NOT EXISTS "model_call_day_hours" (
 	"workspace_id" uuid NOT NULL,
 	"day" date NOT NULL,
+	"open" boolean NOT NULL,
 	"hour" timestamp with time zone NOT NULL,
 	"connection_id" text,
 	"model" text NOT NULL,
@@ -23,6 +24,7 @@ CREATE TABLE IF NOT EXISTS "model_call_day_hours" (
 CREATE TABLE IF NOT EXISTS "model_call_day_places" (
 	"workspace_id" uuid NOT NULL,
 	"day" date NOT NULL,
+	"open" boolean NOT NULL,
 	"session_id" uuid,
 	"conversation_id" uuid,
 	"calls" integer NOT NULL
@@ -31,6 +33,7 @@ CREATE TABLE IF NOT EXISTS "model_call_day_places" (
 CREATE TABLE IF NOT EXISTS "model_call_day_sums" (
 	"workspace_id" uuid NOT NULL,
 	"day" date NOT NULL,
+	"open" boolean NOT NULL,
 	"agent_id" uuid,
 	"connection_id" text,
 	"model" text NOT NULL,
@@ -47,8 +50,8 @@ CREATE TABLE IF NOT EXISTS "model_call_day_sums" (
 	"cache_read_input_tokens" bigint
 );
 --> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "model_call_day_hours_idx" ON "model_call_day_hours" USING btree ("workspace_id","day");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "model_call_day_places_idx" ON "model_call_day_places" USING btree ("workspace_id","day");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "model_call_day_sums_idx" ON "model_call_day_sums" USING btree ("workspace_id","day");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "model_call_day_hours_idx" ON "model_call_day_hours" USING btree ("workspace_id","open","day");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "model_call_day_places_idx" ON "model_call_day_places" USING btree ("workspace_id","open","day");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "model_call_day_sums_idx" ON "model_call_day_sums" USING btree ("workspace_id","open","day");--> statement-breakpoint
 DROP INDEX CONCURRENTLY IF EXISTS "model_calls_rest_idx";--> statement-breakpoint
 CREATE INDEX CONCURRENTLY "model_calls_rest_idx" ON "model_calls" USING btree ("workspace_id","ended_at") WHERE "model_calls"."ended_as" = 'unreported' OR "model_calls"."recorded_at" >= ((date_trunc('day', "model_calls"."ended_at" AT TIME ZONE 'UTC') + interval '25 hours') AT TIME ZONE 'UTC');

@@ -263,13 +263,18 @@ try {
       "model_call_day_hours",
     ]) {
       const [row] = await size(
-        `SELECT count(*)::text AS rows, pg_size_pretty(pg_total_relation_size('${table}')) AS bytes FROM ${table}`,
+        `SELECT count(*)::text AS rows, pg_size_pretty(pg_total_relation_size('${table}')) AS bytes,
+           round(pg_total_relation_size('${table}')::numeric / (SELECT count(*) FROM model_calls), 1) AS each
+         FROM ${table}`,
       );
-      say(`| ${table} (색인까지) | ${row?.rows} | ${row?.bytes} |`);
+      say(
+        `| ${table} (색인까지, 호출 하나에 ${row?.each} B) | ${row?.rows} | ${row?.bytes} |`,
+      );
     }
+    const days = Math.max(added[0]?.added ?? 0, 1);
     say(
       "",
-      `모으기: 모든 날 ${Math.round(every)} ms, 다시 세기 ${Math.round(again)} ms, ${JSON.stringify(added)}`,
+      `모으기: 모든 날 ${Math.round(every)} ms, 하루 평균 ${Math.round(every / days)} ms, 다시 세기 ${Math.round(again)} ms, ${JSON.stringify(added)}`,
       "",
     );
     await build.end();
@@ -429,6 +434,98 @@ try {
     const [who, reader] = all;
     const thirty = periods.at(-1);
     if (thirty === undefined) throw new Error("no period");
+    // The days' answers beside the calls' own, to the letter; then again once
+    // shares are changed after the days were added up, both ways.
+    const toldOf = async (of: ModelCallReader) => {
+      let unlike = 0;
+      const onUnlike = () => {
+        unlike += 1;
+      };
+      const { period, buckets } = thirty;
+      const answers = [];
+      for (const filter of [{}, failed, { text: "MODEL-1" }]) {
+        answers.push(
+          await modelCallSummary(
+            after.db,
+            of,
+            period,
+            filter,
+            buckets,
+            onUnlike,
+          ),
+        );
+      }
+      answers.push(
+        await modelCallHealth(after.db, of, period, period, onUnlike),
+      );
+      return { text: JSON.stringify(answers), unlike };
+    };
+    const sameAsCalls = async (when: string) => {
+      const told: [string, { text: string; unlike: number }][] = [];
+      for (const [name, of] of readers) told.push([name, await toldOf(of)]);
+      const pool = after.pool;
+      await pool.query(
+        "CREATE TABLE kept_days AS SELECT * FROM model_call_added_days",
+      );
+      await pool.query("TRUNCATE model_call_added_days");
+      for (const [name, { text, unlike }] of told) {
+        const same = (await toldOf(readerOf(name))).text === text;
+        say(
+          `- ${when}, ${name}: 원자료와 ${same ? "같음" : "**다름**"}, 모은 값을 못 쓴 횟수 ${unlike}`,
+        );
+        if (!same || unlike > 0) process.exitCode = 1;
+      }
+      await pool.query(
+        "INSERT INTO model_call_added_days SELECT * FROM kept_days",
+      );
+      await pool.query("DROP TABLE kept_days");
+    };
+    const readerOf = (name: string) => {
+      const found = readers.find(([of]) => of === name)?.[1];
+      if (found === undefined) throw new Error(`no reader ${name}`);
+      return found;
+    };
+    if (ONLY.test("합계")) {
+      say("", "### 모은 값과 원자료", "");
+      await sameAsCalls("모은 그대로");
+      let narrowed = 0;
+      for (const percent of [1, 10]) {
+        // Sessions the workspace sees, then as many in a hundred of the rest.
+        const change = await after.pool.query(
+          `WITH drawn AS (SELECT s.id, s.owner_id, s.workspace_id, sh.session_id IS NOT NULL AS closed,
+              mod(abs(hashtext(s.id::text)), 100) AS nth
+            FROM sessions s LEFT JOIN session_shares sh ON sh.session_id = s.id),
+          opened AS (DELETE FROM session_shares USING drawn
+            WHERE session_shares.session_id = drawn.id AND closed AND nth >= $1 AND nth < $2),
+          closed AS (INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
+            SELECT id, owner_id, workspace_id, 'people' FROM drawn
+            WHERE NOT closed AND nth >= $1 AND nth < $2 RETURNING 1)
+          SELECT count(*)::integer AS closed FROM closed`,
+          [narrowed, percent],
+        );
+        narrowed = percent;
+        await after.pool.query("VACUUM ANALYZE session_shares");
+        say(
+          "",
+          `${percent}%: 이번에 닫은 세션 ${change.rows[0]?.closed}개`,
+          "",
+          "| 조회 | 기간 | 보는 사람 | 호출 | 색인 없음 p50 | p95 | 색인 p50 | p95 |",
+          "|---|---|---|---:|---:|---:|---:|---:|",
+        );
+        const { period, buckets } = thirty;
+        const on = `30일, ${percent}% 바뀜`;
+        await compare("합계, 그래프, 거르기의 수", on, who, (side) =>
+          modelCallSummary(side.db, reader, period, {}, buckets),
+        );
+        await compare("합계, 거르개 실패만", on, who, (side) =>
+          modelCallSummary(side.db, reader, period, failed, buckets),
+        );
+        await compare("연결 상태, 붐빈 시간", on, who, (side) =>
+          modelCallHealth(side.db, reader, period),
+        );
+        await sameAsCalls(`${percent}% 바뀜`);
+      }
+    }
     const sample = (
       await modelCallPage(
         after.db,

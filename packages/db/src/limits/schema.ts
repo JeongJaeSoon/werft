@@ -362,23 +362,32 @@ export const modelCallAddedDays = pgTable("model_call_added_days", {
   checked: boolean().notNull().default(false),
 });
 
-// Where a day's added-up calls were asked for: who may see each is decided as
-// it is read, and what they may not is taken away again.
+// Where a day's added-up calls were asked for. `open`: most of the workspace
+// could see the place when the day was added up. It splits this and the two
+// tables below, so that a read adds up the open part alone, and is no
+// permission: who may see each place is asked as it is read, and the places
+// it is wrong of for them are put right by their calls. When it is out of
+// date a read takes longer and tells the same, so nothing need write it again.
 export const modelCallDayPlaces = pgTable(
   "model_call_day_places",
   {
     workspaceId: uuid("workspace_id").notNull(),
     day: date({ mode: "string" }).notNull(),
+    open: boolean().notNull(),
     sessionId: uuid("session_id"),
     conversationId: uuid("conversation_id").$type<ConversationId>(),
     calls: integer().notNull(),
   },
   (table) => [
-    index("model_call_day_places_idx").on(table.workspaceId, table.day),
+    index("model_call_day_places_idx").on(
+      table.workspaceId,
+      table.open,
+      table.day,
+    ),
   ],
 );
 
-// A day's calls by all a month is told or filtered by. http_status is an
+// A day's calls by `open` of their place and by all a month is told or filtered by. http_status is an
 // error's alone. waits_ms are the first responses, to a tenth of a second, and
 // waits_calls how many calls had each: a row for each would be six times as
 // many to read.
@@ -387,6 +396,7 @@ export const modelCallDaySums = pgTable(
   {
     workspaceId: uuid("workspace_id").notNull(),
     day: date({ mode: "string" }).notNull(),
+    open: boolean().notNull(),
     agentId: uuid("agent_id"),
     connectionId: text("connection_id"),
     model: text().notNull(),
@@ -407,7 +417,11 @@ export const modelCallDaySums = pgTable(
     }),
   },
   (table) => [
-    index("model_call_day_sums_idx").on(table.workspaceId, table.day),
+    index("model_call_day_sums_idx").on(
+      table.workspaceId,
+      table.open,
+      table.day,
+    ),
   ],
 );
 
@@ -417,6 +431,7 @@ export const modelCallDayHours = pgTable(
   {
     workspaceId: uuid("workspace_id").notNull(),
     day: date({ mode: "string" }).notNull(),
+    open: boolean().notNull(),
     hour: timestamp({ withTimezone: true }).notNull(),
     connectionId: text("connection_id"),
     model: text().notNull(),
@@ -424,7 +439,11 @@ export const modelCallDayHours = pgTable(
     calls: integer().notNull(),
   },
   (table) => [
-    index("model_call_day_hours_idx").on(table.workspaceId, table.day),
+    index("model_call_day_hours_idx").on(
+      table.workspaceId,
+      table.open,
+      table.day,
+    ),
   ],
 );
 

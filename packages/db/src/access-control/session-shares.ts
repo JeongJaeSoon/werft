@@ -257,6 +257,23 @@ export const conversationVisibleTo = (viewer: SessionViewer, at: SQL): SQL =>
     sql`oc`,
   )})`;
 
+/**
+ * Whether most of a workspace sees a session, or a conversation, by its id: a
+ * public channel, or a session shared with the workspace that came of none
+ * but one, and is not cleaned up. Tells what figures are worth keeping apart,
+ * and permits nothing: who sees it is the two above's to say.
+ */
+export const placeMostlySeen = (session: SQL, conversation: SQL): SQL => {
+  const publicChannel = (at: SQL) =>
+    sql`EXISTS (SELECT 1 FROM ${conversations} oc WHERE oc.id = ${at}
+      AND oc.kind = 'channel' AND ${channelKindOf(sql`oc`)} = 'public_channel')`;
+  const at = sql`${sessions}.parent_conversation_id`;
+  return sql`(${publicChannel(conversation)} OR EXISTS (SELECT 1 FROM ${sessions}
+    WHERE ${sessions.id} = ${session} AND ${shareScope} = 'workspace'
+      AND (${at} IS NULL OR ${publicChannel(at)})
+      AND NOT ${sessionCleanedUp(sessions.id)}))`;
+};
+
 // The channels the viewer is in now; no key is a channel member.
 const presentIn = (viewer: SessionViewer): readonly string[] =>
   viewer.apiKeyId === null ? (viewer.privateChannels ?? []) : [];

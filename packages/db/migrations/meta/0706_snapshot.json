@@ -35681,6 +35681,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "open": {
+          "name": "open",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
         "hour": {
           "name": "hour",
           "type": "timestamp with time zone",
@@ -35723,6 +35729,12 @@
               "nulls": "last"
             },
             {
+              "expression": "open",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
               "expression": "day",
               "isExpression": false,
               "asc": true,
@@ -35758,6 +35770,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "open": {
+          "name": "open",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
         "session_id": {
           "name": "session_id",
           "type": "uuid",
@@ -35783,6 +35801,12 @@
           "columns": [
             {
               "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "open",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -35820,6 +35844,12 @@
         "day": {
           "name": "day",
           "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "open": {
+          "name": "open",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": true
         },
@@ -35914,6 +35944,12 @@
           "columns": [
             {
               "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "open",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
