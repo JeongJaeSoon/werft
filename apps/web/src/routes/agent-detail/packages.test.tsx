@@ -6,7 +6,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=access`;
+const ACCESS = `/agents/${AGENT_ID}?tab=settings`;
 
 function routes(patches: unknown[] = []) {
   const server = agentServer();

@@ -17,6 +17,7 @@ import type {
 import { Value } from "./placeholders.tsx";
 import { ToolCalls } from "./tool-calls.tsx";
 import type { UsageTool, UsageToolCall } from "./tools.ts";
+import { hourLabel, monthDay } from "./usage-trend.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 /** The calls the panel lists; a host asks the API for this many. */
@@ -28,9 +29,6 @@ const CHART_HEIGHT = "5.25rem";
 const PICKS: readonly ToolCallPick[] = ["failed", "all"];
 const SORTS: readonly ToolCallSort[] = ["recent", "slowest"];
 
-const monthDay = (date: string) =>
-  `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
-
 export interface ToolDetailProps {
   /** The tool's `GET /v1/usage/tools` row. */
   readonly tool: UsageTool;
@@ -41,6 +39,10 @@ export interface ToolDetailProps {
   /** `GET /v1/usage/tools/{name}/calls` `per_day`; undefined while it is read. */
   readonly perDay:
     | readonly { readonly date: string; readonly calls: number }[]
+    | undefined;
+  /** The same answer's `per_hour`, drawn in place of the days when it came. */
+  readonly perHour?:
+    | readonly { readonly since: string; readonly calls: number }[]
     | undefined;
   /** `GET /v1/usage/tools/{name}/calls` `calls`; undefined while it is read. */
   readonly calls: readonly UsageToolCall[] | undefined;
@@ -55,13 +57,15 @@ export interface ToolDetailProps {
 
 /**
  * One tool in a side panel whose heading is the tool's name: its figures, its
- * calls per day, and the failed ones or all of them, each with its session.
+ * calls per day or hour, and the failed ones or all of them, each with its
+ * session.
  */
 export function ToolDetail({
   tool,
   loading = false,
   note,
   perDay,
+  perHour,
   calls,
   callPick,
   onCallPickChange,
@@ -71,12 +75,32 @@ export function ToolDetail({
   messages: override,
 }: ToolDetailProps): JSX.Element {
   const { messages, format } = useOperationsMessages("toolDetail", override);
-  const days = perDay?.slice(-TOOL_DETAIL_DAYS);
-  const peak = days?.reduce(
-    (a, b) => (b.calls > a.calls ? b : a),
-    days[0] ?? { date: "", calls: 0 },
+  const bars = perHour
+    ? perHour.map(({ since, calls }) => ({ x: since, y: calls }))
+    : perDay
+        ?.slice(-TOOL_DETAIL_DAYS)
+        .map(({ date, calls }) => ({ x: date, y: calls }));
+  const peak = bars?.reduce(
+    (a, b) => (b.y > a.y ? b : a),
+    bars[0] ?? { x: "", y: 0 },
   );
-  const total = days?.reduce((sum, d) => sum + d.calls, 0) ?? 0;
+  const total = format.count(bars?.reduce((sum, bar) => sum + bar.y, 0) ?? 0);
+  const chartLabel = (count: number, top: { x: string; y: number }) =>
+    perHour
+      ? messages.perHourChart({
+          name: tool.name,
+          hours: count,
+          total,
+          peakHour: hourLabel(top.x),
+          peak: format.count(top.y),
+        })
+      : messages.perDayChart({
+          name: tool.name,
+          days: count,
+          total,
+          peakDay: monthDay(top.x),
+          peak: format.count(top.y),
+        });
   return (
     <div data-slot="tool-detail" className="flex min-w-0 flex-col gap-6">
       {note ? (
@@ -110,10 +134,14 @@ export function ToolDetail({
           <Section
             titleAs="h3"
             className="min-w-0"
-            title={messages.perDay}
-            description={messages.perDayNote(days?.length ?? TOOL_DETAIL_DAYS)}
+            title={perHour ? messages.perHour : messages.perDay}
+            description={
+              perHour
+                ? messages.perHourNote(perHour.length)
+                : messages.perDayNote(bars?.length ?? TOOL_DETAIL_DAYS)
+            }
           >
-            {days === undefined || peak === undefined ? (
+            {bars === undefined || peak === undefined ? (
               <Skeleton
                 decorative
                 shape="block"
@@ -123,16 +151,10 @@ export function ToolDetail({
             ) : (
               <BarChart
                 compact
-                data={days.map((d) => ({ x: d.date, y: d.calls }))}
-                yMax={peak.calls || undefined}
-                label={messages.perDayChart({
-                  name: tool.name,
-                  days: days.length,
-                  total: format.count(total),
-                  peakDay: monthDay(peak.date),
-                  peak: format.count(peak.calls),
-                })}
-                formatX={monthDay}
+                data={bars}
+                yMax={peak.y || undefined}
+                label={chartLabel(bars.length, peak)}
+                formatX={perHour ? hourLabel : monthDay}
               />
             )}
           </Section>

@@ -248,15 +248,6 @@
       "ja": "implemented"
     }
   },
-  "P32": {
-    "paths": ["sdk"],
-    "integrated": true,
-    "locales": {
-      "ko": "implemented",
-      "en": "korean-link",
-      "ja": "korean-link"
-    }
-  },
   "P34": {
     "paths": ["run-server/self-hosting/sso"],
     "locales": {

@@ -79,25 +79,11 @@ API와 egress proxy에서 `<ghes-host>:443`으로 나가는 경로를 열어 둔
 
 ## 사용자가 할 일
 
-에이전트 관리자가 에이전트의 **GitHub** 탭에서 허용할 저장소를 켠다. 처음 저장소를 켜면 **첨부 저장소 push** 정책 기본값(`allow`)도 함께 저장되므로, push를 막으려면 같은 탭의 **push 규칙**에서 **허용하지 않음**(`deny`)으로 바꾸고 저장한다. push에는 사람 승인이 없다.
+에이전트 관리자가 에이전트의 **GitHub** 탭에서 허용할 저장소를 켠다. 이 탭에서 바꾼 것은 바로 저장된다. 처음 저장소를 켜면 첨부 저장소 push 정책의 기본값(`allow`)도 함께 저장된다. push에는 사람 승인이 없으므로, 막으려면 저장소 스위치를 끄거나 GitHub의 저장소 규칙을 쓴다. 전에 push를 막아 둔 에이전트에는 **이 에이전트의 push는 모든 저장소에서 막혀 있습니다.**와 **막음 풀기**가 보인다. 한번 풀면 이 화면에서 다시 막을 수 없다.
 
 1. 저장소의 `repository_id`로 세션을 시작한다([세션 시작](/sessions/start)). GitHub 설정이 있는 에이전트는 저장소 없이 시작해 작업 도중 필요한 저장소를 붙일 수도 있다.
 2. 작업 결과를 [push 요청](/approvals/request)한다. 정책이 `allow`이면 즉시 승인되어 `agent/<session-id>` 브랜치로 push된다.
 3. 요청이 `pushed`가 되면 PR을 연다(`sessions:approve` 또는 `sessions:write` 필요).
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const opened = await werft.sessions.pushRequests.openPullRequest(sessionId, push.id, {
-  title: "Add release notes",
-  body: "Written by the agent, approved by me.",
-});
-console.log(opened.pull_request.number, opened.pull_request.url, opened.created);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
@@ -109,24 +95,9 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
 
 레퍼런스: [`POST …/push-requests/{push_request_id}/pull-request`](/reference/http-api/push-requests/openPullRequest)
 
-</Tab>
-</Tabs>
-
-이 호출은 `Idempotency-Key`를 쓰지 않으므로 SDK가 자동 재전송하지 않는다([재시도와 Idempotency-Key](/sdk#retries-and-idempotency-key)). 같은 브랜치에 열린 PR이 이미 있으면 새로 열지 않고 기존 PR을 반환한다(`created: false`).
+이 호출은 `Idempotency-Key`를 쓰지 않는다. 같은 브랜치에 열린 PR이 이미 있으면 새로 열지 않고 기존 PR을 반환한다(`created: false`).
 
 4. 필요하면 PR에 코멘트를 단다. 같은 `marker`(기본 `status`) 코멘트가 있으면 새 댓글 대신 기존 댓글을 수정한다.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-await werft.sessions.pushRequests.commentPullRequest(sessionId, push.id, {
-  body: "Tests pass on the agent branch.",
-});
-```
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
@@ -136,9 +107,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 ```
 
 레퍼런스: [`POST …/pull-request/comments`](/reference/http-api/push-requests/commentPullRequest)
-
-</Tab>
-</Tabs>
 
 제목·본문·코멘트에서는 비밀값 형태의 줄을 가리고 `@멘션`과 `Closes #N` 같은 자동 닫기 키워드를 무력화한다. PR 본문 끝에는 세션 id·commit·에이전트·요청자(`Requested by`) 꼬리가 자동으로 붙는다.
 
@@ -203,7 +171,7 @@ GitHub 설정이 있는 에이전트 세션은 기본으로 저장소 없이 시
 - 워크스페이스 설정 밖의 저장소는 읽지 않는다. CI 상태와 CI log는 워크스페이스와 에이전트 둘 다 **workflow 파일 수정과 CI 결과 보기**가 켜져 있을 때만 읽는다.
 - env 파일, 키, 인증서처럼 보이는 경로는 읽지 않고(PR에서 그런 경로의 patch나 그런 경로에서 이름을 바꾼 파일도), 읽은 글·patch·log의 비밀값 형태 줄은 가린다.
 - 서버에는 읽은 위치(저장소, 종류, 경로나 PR 번호, commit)만 남고 읽은 내용은 남지 않는다. 내용은 대화 runtime에만 있다가 그 대화 주제가 10분 조용하면 사라진다. 위치는 턴을 지우면 함께 지워진다.
-- 읽은 위치는 에이전트 **대화** 탭에서 턴을 열면 **읽은 저장소 위치**에 보인다. 턴의 글과 같이 DM은 그 사람만, 비공개 채널은 지금 멤버만 본다. API 키로는 볼 수 없다.
+- 읽은 위치는 에이전트 **대화 기록** 탭에서 턴을 열면 **읽은 저장소 위치**에 보인다. 턴의 글과 같이 DM은 그 사람만, 비공개 채널은 지금 멤버만 본다. API 키로는 볼 수 없다.
 - 운영자는 도구별 읽음과 거절 까닭을 지표 `werft_conversation_repository_reads_total`(라벨 `tool`, `outcome`)로 본다([지표](/run-server/self-hosting/reference/metrics)).
 
 ## 내 GitHub 계정 연결
@@ -222,7 +190,7 @@ GitHub 계정 하나는 구성원 한 명에게만 연결된다. 모든 commit�
 
 1. **저장소 추가**: **설정 > 연결·도구 > 스킬 라이브러리 > 저장소**에서 **저장소 추가**를 눌러 `owner/name` 또는 URL과 ref(비우면 현재 기본 브랜치)를 입력한다. 루트에 `.claude-plugin/marketplace.json`이 있으면 그 목록을, 없으면 `SKILL.md`가 있는 폴더를 나열한다. 스킬 이름은 `<출처 이름>:<SKILL.md 이름>` 형식을 따른다.
 2. **스킬 켜기와 승인**: 쓸 스킬 스위치를 켜면 자동 검사(허용 파일·숨김 Unicode·비밀값·외부 host·라이선스)를 거쳐 **승인 대기**에 오른다. admin이 **검토하고 승인**에서 변경점과 경고를 확인하고 승인하면 현재 버전이 된다.
-3. **에이전트에 지정**: 에이전트 **접근 > 스킬**에서 **필수** 또는 **금지** 모드로 지정한다. API에서 `follow: true`를 주면 최신 승인 버전을 따른다. 이미 시작한 세션도 다음 턴부터 바뀐 버전을 받는다([세션의 스킬 목록](/agents/skills#skills-in-a-session)).
+3. **에이전트에 지정**: 에이전트 **설정 > 스킬**에서 스킬을 추가하고 스위치로 켜고 끈다. API에서 `follow: true`를 주면 최신 승인 버전을 따른다. 이미 시작한 세션도 다음 턴부터 바뀐 버전을 받는다([세션의 스킬 목록](/agents/skills#skills-in-a-session)).
 4. **업데이트**: 브랜치·태그를 따르는 저장소는 하루 한 번 자동 확인하며 **지금 확인**으로 즉시 갱신할 수 있다. GitHub 요청 한도에 걸리면 `github_waiting` 상태로 대기 후 재시도한다.
 5. **끄기와 제거**: 스위치를 끄거나 **저장소 제거**를 누르면 새 세션에서 빠지고, 이미 실행 중인 세션도 다음 턴부터 빠진다.
 
@@ -269,33 +237,6 @@ Werft는 알림의 시각, 이벤트 이름, 저장소, 결과만 7일 동안 �
 
 로컬 스택의 `sample-app`은 내부 Git 서버에 GitHub App으로 연결돼 있어 push와 PR 열기를 바로 시험할 수 있다. 아직 `pushed`가 아닌 요청에 PR을 열면 `409 PUSH_NOT_PUSHED`가 돌아온다.
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { isApiError } from "@werft-ai/sdk";
-
-const requests = await werft.sessions.pushRequests.list(sessionId);
-const unpushed = requests.find((request) => request.state !== "pushed");
-if (unpushed) {
-  try {
-    await werft.sessions.pushRequests.openPullRequest(sessionId, unpushed.id, {
-      title: "Add release notes",
-    });
-  } catch (error) {
-    if (!isApiError(error)) throw error;
-    console.log(error.status, error.code);
-  }
-}
-```
-
-```text
-409 PUSH_NOT_PUSHED
-```
-
-</Tab>
-<Tab>
-
 ```bash
 UNPUSHED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
   | jq -r '[.items[] | select(.state != "pushed")][0].id')
@@ -312,9 +253,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
 ```
 
 레퍼런스: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/listPushRequests), [`POST …/pull-request`](/reference/http-api/push-requests/openPullRequest)
-
-</Tab>
-</Tabs>
 
 | 응답 | 뜻 |
 | --- | --- |

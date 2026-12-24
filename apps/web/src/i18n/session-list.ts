@@ -21,7 +21,6 @@ export const sessionListKo = {
   "sessionList.unknown": "—",
   "sessionList.agentNone": "에이전트 없음",
   "sessionList.agent.all": "모든 에이전트",
-  "sessionList.agentHidden": "볼 수 없는 에이전트",
   "sessionList.agentArchived": "보관됨",
   "sessionList.hidden":
     "볼 수 없는 세션 {count}개: 남의 DM과 비공개 세션, 내가 들어가 있지 않은 비공개 채널의 세션",
@@ -41,6 +40,10 @@ export const sessionListKo = {
   "sessionList.source.routine": "루틴",
   "mySessions.intro": "내가 시작한 세션입니다.",
   "mySessions.tab.ended": "끝남",
+  "mySessions.watching": "지켜보는 중",
+  "mySessions.watching.hint":
+    "에이전트가 일하다가 걸어 둔 일입니다. PR에 소식이 오면 이어서 합니다. 때맞춰 스레드를 다시 보기로 한 일은 지금은 때가 되었는지 기록만 합니다.",
+  "mySessions.stopped": "사람이 볼 일",
   "mySessions.count": "{count}개",
   "mySessions.when": "때",
   "mySessions.empty":
@@ -134,7 +137,6 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.unknown": "—",
   "sessionList.agentNone": "No agent",
   "sessionList.agent.all": "All agents",
-  "sessionList.agentHidden": "Agent you can't view",
   "sessionList.agentArchived": "Archived",
   "sessionList.hidden":
     "{count} sessions you can't see: others' DMs and private sessions, and sessions in private channels you are not in",
@@ -154,6 +156,10 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.source.routine": "Routine",
   "mySessions.intro": "Sessions you started.",
   "mySessions.tab.ended": "Ended",
+  "mySessions.watching": "Watching",
+  "mySessions.watching.hint":
+    "What agents set for themselves while working. They go on when a pull request has news. For a thread one said it would look at again, Werft for now only records when the time comes.",
+  "mySessions.stopped": "Needs a look",
   "mySessions.count": "Total {count}",
   "mySessions.when": "When",
   "mySessions.empty":
@@ -248,7 +254,6 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.unknown": "—",
   "sessionList.agentNone": "エージェントなし",
   "sessionList.agent.all": "すべてのエージェント",
-  "sessionList.agentHidden": "表示できないエージェント",
   "sessionList.agentArchived": "アーカイブ済み",
   "sessionList.hidden":
     "見られないセッション {count}件: 他の人のDMと非公開セッション、参加していない非公開チャンネルのセッション",
@@ -268,6 +273,10 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.source.routine": "ルーティン",
   "mySessions.intro": "自分が開始したセッションです。",
   "mySessions.tab.ended": "終了",
+  "mySessions.watching": "見守り中",
+  "mySessions.watching.hint":
+    "エージェントが作業の途中で見守ると決めたものです。PRに動きがあれば続けます。時間をおいてスレッドをもう一度見ると決めたものは、現時点では時刻になったかを記録するだけです。",
+  "mySessions.stopped": "人の確認が必要",
   "mySessions.count": "{count}件",
   "mySessions.when": "日時",
   "mySessions.empty":

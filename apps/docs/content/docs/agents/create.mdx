@@ -85,27 +85,6 @@ description: 웹 콘솔에서 에이전트를 만들고 카드를 편집해 저�
 
 지금 세션을 열 수 있는 에이전트와 그 ID(`id`)는 `GET /v1/usable-agents`로 조회한다(오래된 순, 페이지당 최대 200개, `next_cursor`로 다음 페이지 조회). 에이전트 API 키는 웹 콘솔에서 발급한다([API 키](/api-keys)). `repository_id`는 선택이며, 생략 시 동작은 [저장소 없이 시작하기](/sessions/start#without-repository)를 본다.
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { Werft } from "@werft-ai/sdk";
-
-// WERFT_API_KEY holds the agent key; WERFT_AGENT_ID the agent's ID.
-const agent = new Werft();
-const started = await agent.sessions.create({
-  repository_id: "sample-app",
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  message: 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}',
-});
-console.log(started.status, started.turn_id);
-```
-
-에이전트 키로 만든 세션의 권한 요청과 질문에는 웹 콘솔이나 Slack에서 로그인한 사람이 답한다.
-
-</Tab>
-<Tab>
-
 ```bash
 # AGENT_KEY holds the agent key issued in the console; WERFT_AGENT_ID the agent's ID.
 curl -sS "$API/v1/sessions" \
@@ -124,10 +103,7 @@ curl -sS "$API/v1/sessions" \
 }
 ```
 
-다른 워크스페이스의 키로 보내면 에이전트를 찾지 못해 `404`다. 레퍼런스: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
-
-</Tab>
-</Tabs>
+다른 워크스페이스의 키로 보내면 에이전트를 찾지 못해 `404`다. 에이전트 키로 만든 세션의 권한 요청과 질문에는 웹 콘솔이나 Slack에서 로그인한 사람이 답한다. 레퍼런스: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 ## 지금 설정을 바꾸면 끝나지 않은 세션은 다음 턴부터 따른다 [#활성-release-변경과-턴-경계-전환]
 
@@ -146,7 +122,7 @@ curl -sS "$API/v1/sessions" \
 
 ## 에이전트 긴급 정지 [#emergency-stop]
 
-에이전트가 잘못 움직일 때 그 에이전트의 일을 한 번에 멈춘다. 채널, DM, 웹, API 세션을 가리지 않는다. 채널 하나만 멈추려면 Slack 탭의 채널 **긴급 정지**를 쓴다([세션 수명 주기](/sessions/lifecycle)).
+에이전트가 잘못 움직일 때 그 에이전트의 일을 한 번에 멈춘다. 채널, DM, 웹, API 세션을 가리지 않는다. 채널 하나만 멈추려면 Slack 탭에서 채널 줄의 메뉴(⋯)에 있는 **긴급 정지**를 쓴다([세션 수명 주기](/sessions/lifecycle)).
 
 이 에이전트의 관리자와 워크스페이스 관리자가 누를 수 있다. API 키로는 할 수 없다.
 

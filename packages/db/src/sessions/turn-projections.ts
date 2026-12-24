@@ -239,6 +239,7 @@ export const egressDeniedOfTurn = sql<NonNullable<
     WHERE ed.session_id = ${turns.sessionId}
       AND ed.turn_id = ${turns.id}
       AND ed.reason IS NULL
+      AND ed.connection_reason IS NULL
       AND NOT ed.credential_route
     GROUP BY ed.host, ed.port
   ) d

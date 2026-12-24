@@ -17,7 +17,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 document="${1:-docs/quickstart.md}"
 case "$document" in
-  docs/quickstart.md | apps/docs/content/docs/reference/api-guide.mdx) ;;
+  docs/quickstart.md | apps/docs/content/docs/getting-started/quickstart.mdx | apps/docs/content/docs/reference/api-guide.mdx) ;;
   *) echo "unsupported executable guide: $document" >&2; exit 1 ;;
 esac
 out="${QUICKSTART_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/quickstart.XXXXXX")}"

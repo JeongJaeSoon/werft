@@ -85,27 +85,6 @@ description: Webコンソールでエージェントを作成し、カードを�
 
 いまセッションを開始できるエージェントとその ID（`id`）は `GET /v1/usable-agents` で調べます（古い順、1 ページ最大 200 件、`next_cursor` で次ページ取得）。エージェント API キーは Webコンソールで発行する（[API キー](/api-keys)）。`repository_id` は任意で、省略時の挙動は[リポジトリなしで始める](/sessions/start#without-repository)を参照する。
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { Werft } from "@werft-ai/sdk";
-
-// WERFT_API_KEY holds the agent key; WERFT_AGENT_ID the agent's ID.
-const agent = new Werft();
-const started = await agent.sessions.create({
-  repository_id: "sample-app",
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  message: 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}',
-});
-console.log(started.status, started.turn_id);
-```
-
-エージェントキーで作ったセッションの権限要求や質問には、Webコンソールまたは Slack にログインした人が回答する。
-
-</Tab>
-<Tab>
-
 ```bash
 # AGENT_KEY holds the agent key issued in the console; WERFT_AGENT_ID the agent's ID.
 curl -sS "$API/v1/sessions" \
@@ -124,10 +103,7 @@ curl -sS "$API/v1/sessions" \
 }
 ```
 
-別のワークスペースのキーで送るとエージェントが見つからず `404` になります。リファレンス: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
-
-</Tab>
-</Tabs>
+別のワークスペースのキーで送るとエージェントが見つからず `404` になります。エージェントキーで作ったセッションの権限リクエストと質問には、Webコンソールか Slack でログインした人が回答します。リファレンス: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 ## 現在の設定を変えると未完了のセッションは次のターンから従う [#有効なリリースの変更とターン境界での切り替え]
 
@@ -146,7 +122,7 @@ curl -sS "$API/v1/sessions" \
 
 ## エージェントの緊急停止 [#emergency-stop]
 
-エージェントがおかしな動きをしたとき、そのエージェントの仕事をまとめて止める。チャンネル、DM、Web、API のセッションを区別しない。一つのチャンネルだけを止めるなら、Slack タブのチャンネルの **緊急停止** を使う（[セッションのライフサイクル](/sessions/lifecycle)）。
+エージェントがおかしな動きをしたとき、そのエージェントの仕事をまとめて止める。チャンネル、DM、Web、API のセッションを区別しない。一つのチャンネルだけを止めるなら、Slack タブで、チャンネルの行のメニュー（⋯）にある **緊急停止** を使う（[セッションのライフサイクル](/sessions/lifecycle)）。
 
 このエージェントの管理者とワークスペースの管理者が押せる。API キーではできない。
 

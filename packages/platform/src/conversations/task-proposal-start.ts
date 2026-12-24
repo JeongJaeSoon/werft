@@ -143,6 +143,15 @@ function draftMessage(
   return `${PROPOSED_TASK_LINE}\n${draftBlock({ goal })}${said}`;
 }
 
+/** The places a proposal read, as they end the task's first message. */
+export function readPlacesBlock(
+  places: readonly RepositoryReadLocation[],
+): string {
+  return places.length === 0
+    ? ""
+    : `\n\n${PROPOSAL_READS_LABEL}\n${places.map(placeLine).join("\n")}`;
+}
+
 /**
  * The task's first message: its draft and starter's words, then the places
  * its proposal read, never what was read there. Left out when they would
@@ -154,7 +163,7 @@ function withReadPlaces(
   dropped: (count: number) => void,
 ): string {
   if (places.length === 0) return text;
-  const message = `${text}\n\n${PROPOSAL_READS_LABEL}\n${places.map(placeLine).join("\n")}`;
+  const message = `${text}${readPlacesBlock(places)}`;
   if (fitsSessionMessage(message)) return message;
   dropped(places.length);
   return text;

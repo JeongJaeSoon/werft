@@ -138,7 +138,8 @@ export function ReleaseChangesSummary({
   );
 }
 
-function ReleaseChangeList({
+/** Each changed field with its value before and after, by area. */
+export function ReleaseChangeList({
   changes,
   beforeLabel,
   afterLabel,

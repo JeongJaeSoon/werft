@@ -518,7 +518,7 @@ describe("Table 칸", () => {
     expect(toggle.matches(`td > ${selector}`)).toBe(true);
   });
 
-  test("text 열은 맞추기 전 남는 폭과 하한을 갖고, 재는 동안에는 내용 폭으로 돌아간다", () => {
+  test("text 열은 맞추기 전 남는 폭과 하한을 갖고, 재는 동안과 맞춘 뒤에는 그 폭을 내려놓는다", () => {
     const { getByRole } = render(
       <table className="group/table">
         <thead>
@@ -536,6 +536,7 @@ describe("Table 칸", () => {
       "group-data-[measuring]/table:w-auto",
       "group-data-[measuring]/table:min-w-0",
       "group-data-[measuring]/table:max-w-none",
+      "group-data-[fitted]/table:w-auto",
     ])
       expect(head.classList.contains(name)).toBe(true);
   });

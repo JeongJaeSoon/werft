@@ -79,25 +79,11 @@ Allow outbound traffic from the API and the egress proxy to `<ghes-host>:443`. T
 
 ## What the user does
 
-An agent admin turns on allowed repositories in the agent's **GitHub** tab. Turning on the first repository also saves the default **Attached repository push** policy (`allow`). To block pushes, switch it to **Deny** (`deny`) under **Push policy** and save. Pushes do not ask a person for approval.
+An agent admin turns on allowed repositories in the agent's **GitHub** tab. Changes on this tab save immediately. Turning on the first repository also saves the default push policy for attached repositories (`allow`). Pushes do not ask a person for approval, so to block them, turn the repository's switch off or use GitHub's repository rules. An agent whose pushes were blocked earlier shows a notice with **Unblock**. Once lifted, the block cannot be set again on this screen.
 
 1. Start a session with the repository's `repository_id` ([Start a session](/sessions/start)). Agents with GitHub configured can also start without a repository and attach repositories mid-session.
 2. Create a [push request](/approvals/request). When policy is `allow`, the request is approved immediately and pushed to `agent/<session-id>`.
 3. Once the request reaches `pushed`, open a pull request (requires `sessions:approve` or `sessions:write`).
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const opened = await werft.sessions.pushRequests.openPullRequest(sessionId, push.id, {
-  title: "Add release notes",
-  body: "Written by the agent, approved by me.",
-});
-console.log(opened.pull_request.number, opened.pull_request.url, opened.created);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
@@ -109,24 +95,9 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
 
 Reference: [`POST …/push-requests/{push_request_id}/pull-request`](/reference/http-api/push-requests/openPullRequest)
 
-</Tab>
-</Tabs>
-
-This call has no `Idempotency-Key`, so the SDK does not resend it automatically ([Retries and Idempotency-Key](/sdk#retries-and-idempotency-key)). If a PR is already open for that branch, the existing PR is returned (`created: false`).
+This call takes no `Idempotency-Key`. If a PR is already open for that branch, the existing PR is returned (`created: false`).
 
 4. Add a comment when needed. If a comment with the same `marker` (default `status`) already exists, it is edited in place.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-await werft.sessions.pushRequests.commentPullRequest(sessionId, push.id, {
-  body: "Tests pass on the agent branch.",
-});
-```
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
@@ -136,9 +107,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 ```
 
 Reference: [`POST …/pull-request/comments`](/reference/http-api/push-requests/commentPullRequest)
-
-</Tab>
-</Tabs>
 
 Titles, bodies, and comments redact secret-looking lines and neutralize `@mentions` and auto-close keywords such as `Closes #N`. The platform appends a footer containing the session id, commit, agent, and `Requested by`.
 
@@ -205,7 +173,7 @@ Before an agent proposes work from channel posts it noticed itself, it reads the
 - Repositories outside the workspace settings are not read. CI status and CI logs are read only while **Edit workflow files and view CI results** is on for both the workspace and the agent.
 - Paths that look like env files, keys or certificates are not read (nor, in a pull request, such a path's patch or a file renamed from one), and secret-shaped lines in files, patches and logs that are read are masked.
 - The server keeps only where it read (repository, kind, path or pull request number, commit), never what it read. The content stays in the response server and is gone once the topic has been quiet for 10 minutes. The places go when the turn is deleted.
-- Open a turn on the agent's **Conversations** tab to see them under **Repository places read**. Like the turn's text, a DM's are its person's alone and a private channel's its members' now. API keys cannot read them.
+- Open a turn on the agent's **Conversation log** tab to see them under **Repository places read**. Like the turn's text, a DM's are its person's alone and a private channel's its members' now. API keys cannot read them.
 - Operators see reads and refusal reasons per tool in the metric `werft_conversation_repository_reads_total` (labels `tool`, `outcome`; see [metrics](/run-server/self-hosting/reference/metrics)).
 
 <a id="내-github-계정-연결" />
@@ -226,7 +194,7 @@ Workspace admins can import skills from `github.com` repositories, approve versi
 
 1. **Add repository**: Open **Settings > Connections & tools > Skill library > Repositories**, click **Add repository**, and enter `owner/name` or URL plus an optional ref (defaults to the current default branch). Werft reads `.claude-plugin/marketplace.json` if present, or discovers directories containing `SKILL.md`. Skills are named `<source-name>:<SKILL.md name>`.
 2. **Enable and approve**: Toggling a skill on runs automated checks (file types, hidden Unicode, secrets, external hosts, licenses) and queues the version under **Pending approval**. An admin reviews diffs and warnings and approves it to become the current version.
-3. **Assign to agents**: Under an agent's **Access > Skills**, assign skills as **Required** or **Blocked**. Pass `follow: true` via API to track the current approved version. Sessions already started take a changed version from their next turn ([Skills in a session](/agents/skills#skills-in-a-session)).
+3. **Assign to agents**: Under an agent's **Settings > Skills**, add skills and turn each one on or off with its switch. Pass `follow: true` via API to track the current approved version. Sessions already started take a changed version from their next turn ([Skills in a session](/agents/skills#skills-in-a-session)).
 4. **Updates**: Repositories following a branch or tag check roughly once a day, or immediately via **Check now**. Rate-limited syncs wait as `github_waiting` and retry after reset.
 5. **Disable or remove**: Toggling a skill off or clicking **Remove repository** excludes it from new sessions, and running sessions drop it from their next turn.
 
@@ -274,33 +242,6 @@ Werft keeps the time, event name, repository and result of each event for 7 days
 
 `sample-app` on the local stack is registered against the stack's Git server, so pushes and PRs work locally. Calling open PR on an unpushed request returns `409 PUSH_NOT_PUSHED`.
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { isApiError } from "@werft-ai/sdk";
-
-const requests = await werft.sessions.pushRequests.list(sessionId);
-const unpushed = requests.find((request) => request.state !== "pushed");
-if (unpushed) {
-  try {
-    await werft.sessions.pushRequests.openPullRequest(sessionId, unpushed.id, {
-      title: "Add release notes",
-    });
-  } catch (error) {
-    if (!isApiError(error)) throw error;
-    console.log(error.status, error.code);
-  }
-}
-```
-
-```text
-409 PUSH_NOT_PUSHED
-```
-
-</Tab>
-<Tab>
-
 ```bash
 UNPUSHED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
   | jq -r '[.items[] | select(.state != "pushed")][0].id')
@@ -317,9 +258,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
 ```
 
 Reference: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/listPushRequests), [`POST …/pull-request`](/reference/http-api/push-requests/openPullRequest)
-
-</Tab>
-</Tabs>
 
 | Response | Meaning |
 | --- | --- |

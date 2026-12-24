@@ -68,10 +68,10 @@ export {
   type UsageInitiatorSplitMessages,
   type UsageKpisMessages,
   type UsageOutcomesMessages,
-  type UsageTokenMixMessages,
   type UsageTotalsMessages,
   type UsageTrendMessages,
 } from "./operations/messages.ts";
+export * from "./operations/model-calls/index.ts";
 export {
   OperationsHead,
   type OperationsHeadProps,
@@ -182,10 +182,6 @@ export {
   type UsageOutcomesProps,
 } from "./operations/usage-outcomes.tsx";
 export {
-  UsageTokenMix,
-  type UsageTokenMixProps,
-} from "./operations/usage-token-mix.tsx";
-export {
   UsageToolCallsCard,
   type UsageToolCallsCardProps,
   type UsageToolCallsView,
@@ -210,11 +206,6 @@ export {
   type ReceiptSummaryProps,
   type ReceiptTimestamps,
 } from "./receipt/receipt-summary.tsx";
-export {
-  AgentSessionRow,
-  type AgentSessionRowMessages,
-  type AgentSessionRowProps,
-} from "./session/agent-session-row.tsx";
 export {
   ApprovalCard,
   type ApprovalCardMessages,

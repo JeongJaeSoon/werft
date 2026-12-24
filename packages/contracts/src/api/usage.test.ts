@@ -1,16 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import {
-  usageAgentCostsQuerySchema,
   usageAgentCostsResponseSchema,
-  usageBreakdownQuerySchema,
   usageBreakdownResponseSchema,
   usageConversationCostSchema,
-  usagePeopleQuerySchema,
   usagePeopleResponseSchema,
-  usageSeriesQuerySchema,
   usageSeriesResponseSchema,
-  usageSummaryQuerySchema,
 } from "./usage.ts";
+import {
+  usageAgentCostsQuerySchema,
+  usageBreakdownQuerySchema,
+  usagePeopleQuerySchema,
+  usageSeriesQuerySchema,
+  usageSummaryQuerySchema,
+} from "./usage-queries.ts";
 
 describe("usageBreakdownResponseSchema", () => {
   const figures = {

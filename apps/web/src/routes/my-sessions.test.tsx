@@ -2,6 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { SessionSummary } from "@werft-ai/contracts";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { json, me } from "../test-support/fake-api.ts";
+import {
+  followUp,
+  SET_AT,
+  wait,
+  waitEvent,
+  watchServer,
+} from "../test-support/fake-watches.ts";
 import { workSession } from "../test-support/fake-work.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 import { mySessionsSearch } from "./my-sessions.tsx";
@@ -144,6 +151,179 @@ describe("my sessions (/my-sessions)", () => {
     );
   });
 
+  test("the watching tab lists what is watched with its count, and neither the table nor the panel", async () => {
+    const watched = session("웹훅 고치기", "idle");
+    const { routes } = server([watched, session("다른 일", "idle")]);
+    renderAt("/my-sessions", {
+      ...routes,
+      "GET /v1/watches": watchServer([
+        wait({ session_id: watched.id }),
+        followUp(),
+      ]),
+    });
+    // A watched row says it is watched, and no other does.
+    await waitFor(async () =>
+      expect(
+        within(await table())
+          .getAllByRole("row")
+          .slice(1, -1)
+          .map((row) => row.textContent?.includes("지켜보는 중")),
+      ).toEqual([true, false]),
+    );
+    const user = await setupUser();
+    await user.click(screen.getByRole("tab", { name: /지켜보는 중\s*2/ }));
+    await waitFor(() => expect(screen.queryByRole("table")).toBeNull());
+    expect(document.querySelector("[data-slot=my-session-panel]")).toBeNull();
+    const list = within(
+      screen.getByRole("region", { name: "지켜보는 일" }),
+    ).getAllByRole("listitem");
+    expect(list).toHaveLength(2);
+    expect(list[0]?.textContent).toContain("PR #491 · CI가 끝나면");
+    expect(list[0]?.textContent).toContain("12월 21일까지");
+    expect(list[0]?.textContent).toContain("요청한 사람 Owner");
+    expect(list[1]?.textContent).toContain("다음 리마인드 12월 17일 09:00");
+    // A line of a thread with no session has nowhere to open.
+    expect(
+      list.map((item) =>
+        within(item)
+          .queryByRole("link", { name: /세션에서 보기/ })
+          ?.getAttribute("href"),
+      ),
+    ).toEqual([`/sessions/${watched.id}`, undefined]);
+  });
+
+  test("the follow-ups section lists open ones, folds the ended, and an opened wait says what came in", async () => {
+    renderAt("/my-sessions?tab=watching", {
+      ...server(five()).routes,
+      "GET /v1/watches": watchServer(
+        [wait()],
+        [
+          wait({
+            state: "ended",
+            end_reason: "expired",
+            ended_at: SET_AT,
+            note: null,
+          }),
+        ],
+      ),
+    });
+    const user = await setupUser();
+    const section = within(
+      await screen.findByRole("region", { name: "지켜보는 일" }),
+    );
+    await user.click(await section.findByRole("button", { name: /자세히/ }));
+    expect(section.getByText("아직 들어온 것이 없습니다.")).toBeTruthy();
+    await user.click(section.getByRole("button", { name: /끝난 것\s*1/ }));
+    expect(await section.findByText(/12월 14일 · 기한이 지남/)).toBeTruthy();
+  });
+
+  test("a wait of a newer server, on no pull request and in no session, lists as unknown and links nowhere", async () => {
+    const newer = wait({
+      state: "held",
+      held_reason: "newer_reason" as never,
+      session_id: null as never,
+      target: {
+        kind: "newer_kind" as never,
+        repository: null as never,
+        pull_request_number: null,
+        branch: null,
+        url: null,
+      },
+      events: [waitEvent({ state: "delivered" })],
+    });
+    renderAt(
+      "/my-sessions?tab=watching",
+      {
+        ...server(five()).routes,
+        "GET /v1/watches": watchServer([newer]),
+      },
+      "ko",
+      "warn",
+    );
+    const section = within(
+      await screen.findByRole("region", { name: "지켜보는 일" }),
+    );
+    await (await setupUser()).click(
+      await section.findByRole("button", { name: "자세히: 알 수 없음" }),
+    );
+    const item = section.getAllByRole("listitem")[0] as HTMLElement;
+    expect(item.textContent).toContain("멈춤");
+    expect(item.textContent).not.toMatch(/PR|null/);
+    expect(
+      within(item)
+        .queryAllByRole("link")
+        .map((link) => link.getAttribute("href"))
+        .filter((href) => href?.startsWith("/sessions/")),
+    ).toEqual([]);
+  });
+
+  test("turning one off asks first", async () => {
+    const line = wait();
+    const { api } = renderAt("/my-sessions?tab=watching", {
+      ...server(five()).routes,
+      "GET /v1/watches": watchServer([line]),
+      [`POST /v1/waits/${line.wait.id}/cancel`]: () =>
+        json(200, { wait: line.wait, receipt_id: crypto.randomUUID() }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: /끄기/ }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "이 일을 더 지켜보지 않을까요?",
+    });
+    const posted = () => api.calls.filter((call) => call.method === "POST");
+    expect(posted()).toHaveLength(0);
+    await user.click(within(dialog).getByRole("button", { name: "끄기" }));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+  });
+
+  test("a wait of mine that stopped marks its session's row with why, out of the waiting count", async () => {
+    const stopped = session("고치다 멈춘 일", "idle");
+    renderAt("/my-sessions", {
+      ...server([stopped, session("다른 일", "idle")]).routes,
+      "GET /v1/pending-requests": () =>
+        json(200, {
+          items: [],
+          more: false,
+          stopped_waits: [
+            {
+              wait_id: crypto.randomUUID(),
+              session_id: stopped.id,
+              session_title: stopped.title,
+              agent_id: crypto.randomUUID(),
+              agent_name: null,
+              reason: "same_failure",
+              repository: "hanbit/payments",
+              pull_request_number: 491,
+              stopped_at: SET_AT,
+            },
+          ],
+        }),
+    });
+    await waitFor(async () =>
+      expect(
+        within(await table())
+          .getAllByRole("row")
+          .slice(1, -1)
+          .map((row) =>
+            row.textContent?.includes("사람이 볼 일 · 같은 실패 세 번"),
+          ),
+      ).toEqual([true, false]),
+    );
+    expect(tabs().some((tab) => tab?.startsWith("답변 대기"))).toBe(false);
+    expect(panel().getByRole("link", { name: "세션 열기" })).toBeTruthy();
+  });
+
+  test("a session of an agent out of the viewer's sight says so in place of a name", async () => {
+    renderAt(
+      "/my-sessions",
+      server([session("가린 일", "idle", { agent: null, agent_hidden: true })])
+        .routes,
+    );
+    const row = within(await table()).getAllByRole("row")[1] as HTMLElement;
+    expect(row.querySelector("[data-slot=hidden-agent]") === null).toBe(false);
+    expect(panel().getByText("볼 수 없는 에이전트")).toBeTruthy();
+  });
+
   test("the done tab loads ended sessions at once", async () => {
     const { asked, routes } = server(five());
     const { history } = renderAt("/my-sessions?tab=ended", routes);
@@ -284,6 +464,9 @@ describe("the address", () => {
       page: 3,
     });
     expect(mySessionsSearch({ tab: "all", page: 1 })).toEqual({});
-    expect(mySessionsSearch({ tab: "watching", page: "x" })).toEqual({});
+    expect(mySessionsSearch({ tab: "watching", page: "x" })).toEqual({
+      tab: "watching",
+    });
+    expect(mySessionsSearch({ tab: "nope" })).toEqual({});
   });
 });

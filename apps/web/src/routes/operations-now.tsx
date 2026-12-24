@@ -6,6 +6,7 @@ import { readOnceMore, scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   AgentsNowCard,
+  type AgentsNowCardProps,
   MoreLink,
   QueueHistoryChart,
   type QueueHistorySpan,
@@ -22,7 +23,7 @@ import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { UnansweredAgentsNotice } from "../components/unanswered-agents.tsx";
 import { INSTALLATION_READ, useInstallationLimits } from "./execution-now.tsx";
-import { NowFigures } from "./home-figures.tsx";
+import { NowFigures, useNowCounts } from "./home-figures.tsx";
 import { SEATS_ID } from "./operations-search.ts";
 
 export function OperationsNowScreen() {
@@ -32,8 +33,32 @@ export function OperationsNowScreen() {
     <div className="flex min-w-0 flex-col gap-4">
       <UnansweredAgentsNotice />
       <NowFigures now={now} line={true} />
-      {reader ? <InstallationNow /> : null}
+      {reader ? <InstallationNow /> : <ViewerAgentsNow />}
     </div>
+  );
+}
+
+const agentLink: AgentsNowCardProps["agentLink"] = (id, link) => (
+  <Link to="/agents/$id" params={{ id }} className={link.className}>
+    {link.children}
+  </Link>
+);
+
+/**
+ * The sessions the viewer may see, by agent: the split of the figures above,
+ * from the same answer. An older api sends none, and the card is left out. A
+ * failed read is said by the figures.
+ */
+function ViewerAgentsNow() {
+  const counts = useNowCounts(true);
+  if (counts.isError || (counts.data && !counts.data.agents)) return null;
+  return (
+    <AgentsNowCard
+      agents={counts.data?.agents}
+      counted={true}
+      lines={false}
+      agentLink={agentLink}
+    />
   );
 }
 
@@ -123,15 +148,7 @@ function InstallationNow() {
               agents={flow?.agents}
               // The two came in one release.
               counted={flow === undefined || flow.seat_sessions !== undefined}
-              agentLink={(id, link) => (
-                <Link
-                  to="/agents/$id"
-                  params={{ id }}
-                  className={link.className}
-                >
-                  {link.children}
-                </Link>
-              )}
+              agentLink={agentLink}
             />
           </UsageCell>
         ) : null}

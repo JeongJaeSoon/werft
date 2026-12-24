@@ -120,6 +120,11 @@ export type RoutineRunRead = Omit<RoutineRunRecord, "reason"> & {
   reason: RoutineRunReason | null;
   /** Its session's provider tokens now; read only while the run is open. */
   sessionTokensNow: number | null;
+  /**
+   * What its session cost, as a decimal string; null with no session, one
+   * another run or earlier work shares, or one whose cost `viewer` is not told.
+   */
+  costUsd: string | null;
   /** The run is open and its session is paused, or pausing, for its tokens. */
   pausedForTokens: boolean;
   /**
