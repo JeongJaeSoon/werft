@@ -73,6 +73,7 @@ import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
 import { viewerFor } from "./session-viewer.ts";
+import { turnRecordFields } from "./turn-record-fields.ts";
 
 /**
  * What the caller may know of the routine that opened a session or a turn;
@@ -649,11 +650,12 @@ export function sessionReads(
             );
             const kept = stored.get(turn.turn_id);
             return {
-              ...turn,
-              terminal_reason: kept?.terminal_reason ?? turn.terminal_reason,
               // The setting wins over what was deleted. The answer is the
               // agent's own words, which the setting does not cover.
-              message: hidden ? "" : (kept?.message ?? turn.message),
+              ...(hidden
+                ? turnRecordFields(turn)
+                : { ...turn, message: kept?.message ?? turn.message }),
+              terminal_reason: kept?.terminal_reason ?? turn.terminal_reason,
               message_hidden: hidden,
               answer: kept?.answer ?? null,
               answer_archived: kept?.answer_archived ?? false,

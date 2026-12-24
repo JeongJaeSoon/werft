@@ -182,6 +182,27 @@ describe("the work side's rows", () => {
     ]);
   });
 
+  test("a session of an agent the person may not see says that and hints at no name", async () => {
+    renderAt("/inbox", {
+      ...signedIn,
+      ...workRoutes({
+        sessions: [
+          {
+            ...workSession("가린 일", "idle"),
+            agent: null,
+            agent_hidden: true,
+          },
+        ],
+      }),
+    });
+    await waitFor(() =>
+      expect(sessionRows()).toEqual(["볼 수 없는 에이전트 · 가린 일"]),
+    );
+    const row = within(group("세션")).getByRole("link", { name: /가린 일/ });
+    expect(row.querySelector("[data-slot=hidden-agent]") === null).toBe(false);
+    expect(row.querySelector("[data-slot=avatar]") === null).toBe(true);
+  });
+
   test("the open session is among the six when it is seventh", async () => {
     const all = sessions();
     const seventh = all[5];

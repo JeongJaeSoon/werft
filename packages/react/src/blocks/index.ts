@@ -33,3 +33,8 @@ export {
   type SessionListProps,
   WaitingSessions,
 } from "./session-list.tsx";
+export type {
+  SessionReminder,
+  SessionWatching,
+  SessionWatchRow,
+} from "./session-watching.ts";

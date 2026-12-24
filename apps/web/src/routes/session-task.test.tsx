@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionDetail, SessionTask } from "@werft-ai/contracts";
+import {
+  sessionTaskEn,
+  sessionTaskJa,
+  sessionTaskKo,
+} from "../i18n/session-task.ts";
 import { json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen } = await appHarness();
+const { cleanup, renderAt, screen, waitFor } = await appHarness();
 
 const SESSION_ID = "4c2e8f1a-7b3d-4e9a-8c1f-2d6b5a9e0f13";
 const AT = "2026-11-29T06:00:00.000Z";
@@ -50,21 +55,31 @@ const open: SessionTask = {
   closed_by: null,
 };
 
-function show(session: Partial<SessionDetail>) {
-  renderAt(`/sessions/${SESSION_ID}`, {
-    "GET /v1/auth/me": () => json(200, me()),
-    "GET /v1/connections": () => json(200, { items: [] }),
-    [`GET /v1/sessions/${SESSION_ID}`]: () =>
-      json(200, { ...detail, ...session }),
-    [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
-      json(200, { answerable: true, items: [] }),
-    [`GET /v1/sessions/${SESSION_ID}/events`]: (request: Request) =>
-      new Promise<Response>((_, reject) =>
-        request.signal.addEventListener("abort", () =>
-          reject(new DOMException("aborted", "AbortError")),
+const sessionTask = { ko: sessionTaskKo, en: sessionTaskEn, ja: sessionTaskJa };
+
+function show(
+  session: Partial<SessionDetail>,
+  search = "?tab=info",
+  locale: keyof typeof sessionTask = "ko",
+) {
+  renderAt(
+    `/sessions/${SESSION_ID}${search}`,
+    {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/connections": () => json(200, { items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, { ...detail, ...session }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/events`]: (request: Request) =>
+        new Promise<Response>((_, reject) =>
+          request.signal.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
         ),
-      ),
-  });
+    },
+    locale,
+  );
 }
 
 describe("a task's closing rules and closed reason", () => {
@@ -189,7 +204,8 @@ describe("a task's closing rules and closed reason", () => {
     [
       "completed",
       "pull_request_event",
-      "작업을 마쳤습니다.",
+      // "세션을 닫음" above it says as much.
+      null,
       "PR이 병합되어 닫혔습니다.",
     ],
     [
@@ -210,10 +226,9 @@ describe("a task's closing rules and closed reason", () => {
       "작업을 취소했습니다.",
       "사람이 직접 닫았습니다.",
     ],
-    ["failed", "operator", "작업이 실패로 닫혔습니다.", "운영자가 닫았습니다."],
-    ["completed", null, "작업을 마쳤습니다.", null],
+    ["completed", null, null, null],
   ] as const)(
-    "a task closed %s by %s says so in the same place",
+    "a task closed %s by %s says why under the line that it finished, with no box above the chat",
     async (reason, by, line, byLine) => {
       show({
         admission_state: "closed",
@@ -226,13 +241,124 @@ describe("a task's closing rules and closed reason", () => {
           closed_by: by,
         },
       });
-      const box = await screen.findByRole("region", { name: "닫힌 이유" });
-      expect(box.textContent).toContain(line);
-      if (byLine) expect(box.textContent).toContain(byLine);
-      else expect(box.querySelectorAll("p")).toHaveLength(1);
+      const finished = await waitFor(() => {
+        const found = document.querySelector("[data-slot=session-finished]");
+        expect(found === null).toBe(false);
+        return found as HTMLElement;
+      });
+      expect(finished.textContent).toContain("세션을 닫음");
+      expect(finished.nextElementSibling?.textContent ?? null).toBe(
+        [line, byLine].filter((part) => part !== null).join(" ") || null,
+      );
+      expect(screen.queryByRole("region", { name: "닫힌 이유" })).toBeNull();
       expect(screen.queryByRole("region", { name: "닫는 조건" })).toBeNull();
     },
   );
+
+  test("a task closed as failed keeps its box above the chat", async () => {
+    show({
+      admission_state: "closed",
+      status: "stopped",
+      task: {
+        ...open,
+        estimated_close_at: null,
+        estimated_close_rule: null,
+        closed_reason: "failed",
+        closed_by: "operator",
+      },
+    });
+    const box = await screen.findByRole("region", { name: "닫힌 이유" });
+    expect(box.textContent).toBe(
+      "작업이 실패로 닫혔습니다.운영자가 닫았습니다.",
+    );
+  });
+
+  test("above the chat an open task says only what changes soon: its workspace within a day, or its conversation's deletion", async () => {
+    const soon = () => screen.queryByRole("region", { name: "곧 바뀌는 것" });
+    const at = (hours: number) =>
+      new Date(Date.now() + hours * 3_600_000).toISOString();
+    const shown = async (session: Partial<SessionDetail>) => {
+      show(session, "");
+      await screen.findByRole("tab", { name: "상세" });
+      const words = soon()?.textContent ?? null;
+      cleanup();
+      return words;
+    };
+    expect(
+      await shown({ task: { ...open, estimated_close_at: at(48) } }),
+    ).toBeNull();
+    expect(
+      await shown({ task: { ...open, estimated_close_at: at(23) } }),
+    ).toContain("쯤 작업 공간을 내려 둡니다.");
+    expect(await shown({ deleted_after: null })).toBeNull();
+  });
+
+  test.each([
+    [
+      "ko",
+      "이 세션을 오래 쓰지 않아, 12월 31일 12:00이 지나면 세션과 대화 기록이 지워집니다.",
+      "그 전에 이 세션에 메시지를 보내면 지워지지 않고",
+      "그 전에 이 세션의 Slack 스레드에 글을 쓰면 지워지지 않고",
+      "닫힌 세션에는 메시지를 보낼 수 없으니",
+    ],
+    [
+      "en",
+      "It and its conversation are deleted after Dec 31, 12:00 PM.",
+      "Send it a message before then to keep it.",
+      "Write in its Slack thread before then to keep it.",
+      "A closed session takes no messages",
+    ],
+    [
+      "ja",
+      "12月31日 12:00 を過ぎるとセッションと会話の記録が削除されます。",
+      "それまでにこのセッションにメッセージを送ると削除されず",
+      "それまでにこのセッションの Slack スレッドに書き込むと削除されず",
+      "閉じたセッションにはメッセージを送れないため",
+    ],
+  ] as const)(
+    "%s: a session to be deleted says the date and what keeps it, alone where its workspace goes too",
+    async (locale, date, message, thread, none) => {
+      const name = sessionTask[locale]["session.task.soon"];
+      const told = async (session: Partial<SessionDetail>) => {
+        show(
+          { deleted_after: "2026-12-31T03:00:00.000Z", ...session },
+          "",
+          locale,
+        );
+        const boxes = await screen.findAllByRole("region", { name });
+        const words = boxes.map((box) => box.textContent);
+        cleanup();
+        expect(words).toHaveLength(1);
+        expect(words[0]).toContain(date);
+        return words[0];
+      };
+      const soon = new Date(Date.now() + 3_600_000).toISOString();
+      const open_ = await told({ task: { ...open, estimated_close_at: soon } });
+      expect(open_).toContain(message);
+      expect(open_).not.toContain(
+        sessionTask[locale]["session.task.soon.workspace"].split("{at}")[1],
+      );
+      const closed = {
+        admission_state: "closed",
+        status: "stopped",
+        task: { ...open, closed_reason: "completed", closed_by: "requester" },
+      } as const;
+      expect(await told({ ...closed, channel: "slack" })).toContain(thread);
+      expect(await told({ ...closed, channel: "web" })).toContain(none);
+    },
+  );
+
+  test("a session that waits on a recovery decision is not told it is deleted", async () => {
+    show(
+      {
+        admission_state: "recovery_required",
+        deleted_after: "2026-12-31T03:00:00.000Z",
+      },
+      "",
+    );
+    await screen.findByRole("tab", { name: "상세" });
+    expect(screen.queryByRole("region", { name: "곧 바뀌는 것" })).toBeNull();
+  });
 
   test.each([
     [

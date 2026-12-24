@@ -1,6 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import type { ApiClient } from "@werft-ai/client";
 import type {
   AgentListItem,
   AgentSlackAction,
@@ -55,8 +54,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { AgentTile } from "../components/agent-avatar.tsx";
+import { AgentTile, HiddenAgentTile } from "../components/agent-avatar.tsx";
 import { useInboxProposals } from "../components/inbox-proposals.ts";
+import {
+  OpenSession,
+  StoppedWait,
+  useSeen,
+} from "../components/stopped-wait.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import {
@@ -70,7 +74,6 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { objectParticle } from "../i18n/korean-particle.ts";
-import { BudgetStopHelp } from "./agent-detail/budget.tsx";
 import { type InboxProposal, ProposalInboxDetail } from "./inbox-proposal.tsx";
 import { loadError, useUnavailable } from "./sessions.tsx";
 
@@ -104,6 +107,8 @@ interface Row {
   readonly kind: Kind;
   readonly title: string;
   readonly agent: string;
+  /** `agent` says that there is one and not which. */
+  readonly agentHidden?: boolean;
   /** When it began waiting; a proposal waits on no one, and setup has no start the API tells. */
   readonly since: string | null;
   readonly request?: AnswerablePendingRequest;
@@ -192,6 +197,7 @@ function Inbox() {
       agent:
         item.agent_name ??
         t(item.agent_hidden ? "session.agent.hidden" : "session.agent.none"),
+      agentHidden: item.agent_name === null && item.agent_hidden === true,
       since: item.request.created_at,
       request: item,
     }));
@@ -213,6 +219,7 @@ function Inbox() {
     kind: "stopped",
     title: wait.session_title ?? shortSessionId(wait.session_id),
     agent: wait.agent_name ?? t("session.agent.hidden"),
+    agentHidden: wait.agent_name === null,
     since: wait.stopped_at,
     stopped: wait,
   }));
@@ -543,7 +550,7 @@ function Inbox() {
                       </TableCell>
                       <TableCell>
                         <span className="inline-flex items-center gap-2 align-middle">
-                          <AgentTile name={item.agent} />
+                          <RowAgentTile row={item} />
                           {item.agent}
                         </span>
                       </TableCell>
@@ -611,7 +618,7 @@ function Inbox() {
                   </div>
                   <p className="m-0 flex flex-wrap items-center gap-x-1.5 text-caption text-subtle-foreground">
                     <span className="inline-flex items-center gap-1.5">
-                      <AgentTile name={picked.agent} />
+                      <RowAgentTile row={picked} />
                       {picked.agent}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -699,7 +706,7 @@ function Inbox() {
                     />
                   </>
                 ) : picked.stopped ? (
-                  <StoppedDetail wait={picked.stopped} />
+                  <StoppedWait wait={picked.stopped} />
                 ) : picked.ending ? (
                   <EndingDetail ending={picked.ending} />
                 ) : picked.proposal ? (
@@ -760,6 +767,9 @@ const dockerTarget = (agentId: string) =>
     search: { tab: "settings" },
   }) as const;
 
+const RowAgentTile = ({ row }: { readonly row: Row }) =>
+  row.agentHidden ? <HiddenAgentTile /> : <AgentTile name={row.agent} />;
+
 /** Where a setup row leads: the agent's Slack tab, or the team that owns the managing channel. */
 function setupTarget({
   agent,
@@ -778,37 +788,6 @@ function setupTarget({
         params: { id: agent.id },
         search: { tab: "slack" },
       } as const);
-}
-
-/** Takes a row out of the list, by its own route. */
-function useSeen(mark: (client: ApiClient) => Promise<unknown>) {
-  const { client } = useWerft();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: () => mark(client),
-    onSettled: () =>
-      queryClient.invalidateQueries(answerablePendingRequestsQuery(client)),
-  });
-}
-
-function OpenSession({
-  sessionId,
-  onOpen,
-}: {
-  readonly sessionId: string;
-  readonly onOpen: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <div>
-      <Button asChild size="sm">
-        <Link to="/sessions/$id" params={{ id: sessionId }} onClick={onOpen}>
-          {t("inbox.stopped.open")}
-          <ArrowRight aria-hidden="true" />
-        </Link>
-      </Button>
-    </div>
-  );
 }
 
 /**
@@ -845,47 +824,6 @@ function EndingDetail({ ending }: { readonly ending: EndingNoticeItem }) {
           onOpen={() => seen.mutate()}
         />
       )}
-    </>
-  );
-}
-
-/**
- * Why the work stopped and what to do about it. The row leaves the list once
- * its session is opened from here, not when it is drawn: the first row is
- * drawn unasked.
- */
-function StoppedDetail({ wait }: { readonly wait: StoppedWaitItem }) {
-  const { t } = useI18n();
-  const seen = useSeen((client) =>
-    client.POST("/v1/waits/{wait_id}/seen", {
-      params: { path: { wait_id: wait.wait_id } },
-    }),
-  );
-  const number = wait.pull_request_number;
-  return (
-    <>
-      <p className="m-0 [overflow-wrap:anywhere]">
-        {knownCodeLabel(
-          t,
-          "inbox.stopped",
-          number === null && wait.reason === "expired"
-            ? "not_opened"
-            : wait.held_cause
-              ? `refused_${wait.held_cause}`
-              : wait.reason,
-          {
-            repository: wait.repository,
-            pr:
-              number === null
-                ? t("inbox.stopped.newPr")
-                : t("inbox.stopped.pr", { number }),
-          },
-        )}
-      </p>
-      {wait.reason === "budget" && wait.agent_id !== null ? (
-        <BudgetStopHelp agentId={wait.agent_id} />
-      ) : null}
-      <OpenSession sessionId={wait.session_id} onOpen={() => seen.mutate()} />
     </>
   );
 }

@@ -722,6 +722,50 @@ describe("GET /v1/sessions validation", () => {
     ]);
   });
 
+  test("counts by agent answers the rows as they were read, and refuses another split", async () => {
+    const seen: unknown[] = [];
+    const counted = {
+      counts: {
+        queued: 0,
+        running: 1,
+        needs_input: 0,
+        idle: 0,
+        failed: 0,
+        stopped: 0,
+        cut_off: 0,
+      },
+      agents: [
+        {
+          agent: null,
+          agent_hidden: true,
+          sessions: { running: 1, needs_input: 0, idle: 0 },
+        },
+      ],
+      total: 1,
+    };
+    const reader = app(
+      {
+        countSessions: async (_owner, query) => {
+          seen.push(query);
+          return counted;
+        },
+      },
+      undefined,
+      allowing,
+    );
+    const headers = { Authorization: bearerFor("owner-a") };
+    const response = await reader.request("/v1/sessions/counts?by=agent", {
+      headers,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(counted);
+    expect(seen).toEqual([{ by: "agent" }]);
+    expect(
+      (await reader.request("/v1/sessions/counts?by=model", { headers }))
+        .status,
+    ).toBe(400);
+  });
+
   test("counts take agent_id as the list does and refuse one that is not an id", async () => {
     const seen: unknown[] = [];
     const reader = app(

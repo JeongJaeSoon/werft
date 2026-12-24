@@ -1,11 +1,11 @@
 /** The rows model-call-bench.ts reads and writes against. */
 import { randomUUID } from "node:crypto";
+import type { ModelCallReader } from "@werft-ai/platform";
 import { withAdminTeam } from "../../packages/db/src/testing/fixture-agent.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../../packages/db/src/testing/spec-pins.ts";
-import type { ModelCallReader } from "../../packages/db/src/usage/model-call-reads.ts";
 
 export type SeededCalls = {
   /** By what the person may see. */
@@ -36,7 +36,12 @@ export async function seedModelCalls(
     randomUUID(),
     randomUUID(),
   ];
-  const [admin, member, stranger] = [randomUUID(), randomUUID(), randomUUID()];
+  const [admin, member, stranger, talker] = [
+    randomUUID(),
+    randomUUID(),
+    randomUUID(),
+    randomUUID(),
+  ];
   const until = new Date();
   await query(
     `INSERT INTO workspaces (id, slug, name) VALUES ($1, 'ws-calls', 'ws'), ($2, 'ws-other', 'other')`,
@@ -45,12 +50,12 @@ export async function seedModelCalls(
   await query(
     `INSERT INTO users (id, email, display_name)
      SELECT id, id || '@example.test', 'person' FROM unnest($1::uuid[]) id`,
-    [[admin, member, stranger]],
+    [[admin, member, stranger, talker]],
   );
   await query(
     `INSERT INTO memberships (workspace_id, user_id, role)
-     VALUES ($1, $2, 'admin'), ($1, $3, 'member'), ($1, $4, 'member')`,
-    [workspace, admin, member, stranger],
+     VALUES ($1, $2, 'admin'), ($1, $3, 'member'), ($1, $4, 'member'), ($1, $5, 'admin')`,
+    [workspace, admin, member, stranger, talker],
   );
   const agents = Array.from({ length: AGENTS }, (_, n) => ({
     id: randomUUID(),
@@ -117,10 +122,16 @@ export async function seedModelCalls(
      SELECT id, $1::uuid, agent_id, kind,
        CASE WHEN kind = 'channel' THEN 'T0CALLS' END,
        CASE WHEN kind = 'channel' THEN 'C' || lpad(g::text, 7, '0') END,
-       CASE WHEN kind = 'dm' THEN gen_random_uuid() END
+       CASE WHEN g > ${CHANNELS + inWorkspace} THEN gen_random_uuid()
+         WHEN kind = 'dm' THEN $2::uuid END
      FROM seed_conversations`,
-    [workspace],
+    [workspace, talker],
   );
+  const privateChannels = (
+    (await query(
+      `SELECT id FROM seed_conversations WHERE kind = 'channel' AND g % 4 = 0`,
+    )) as { rows: { id: string }[] }
+  ).rows.map(({ id }) => id);
   await query(
     `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id,
        external_surface_id, surface_kind, mode, listen, ceiling_actions, ceiling_disclosure, status)
@@ -146,9 +157,10 @@ export async function seedModelCalls(
   await query(`CREATE UNIQUE INDEX ON seed_sessions (n)`);
   await query(
     `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repo_url, branch,
-       created_by_user_id, created_at)
+       created_by_user_id, created_at, title)
      SELECT id, workspace_id::text, workspace_id, release, 'https://github.com/acme/app.git', 'main',
-       CASE WHEN n % ${perDay} = 1 THEN $1::uuid ELSE gen_random_uuid() END, began
+       CASE WHEN n % ${perDay} = 1 THEN $1::uuid ELSE gen_random_uuid() END, began,
+       CASE WHEN n % 50 = 2 THEN 'Weekly report ' ELSE 'Session ' END || n
      FROM seed_sessions`,
     [member],
   );
@@ -175,7 +187,7 @@ export async function seedModelCalls(
        session_id, conversation_id, requester_user_id, attempt_id, turn_sequence, model, ended_as, http_status,
        provider_request_id, provider_message_id, input_tokens, output_tokens,
        cache_creation_input_tokens, cache_read_input_tokens,
-       first_header_ms, duration_ms, ended_at)
+       first_header_ms, duration_ms, ended_at, recorded_at)
      SELECT gen_random_uuid()::text, CASE WHEN talk THEN 'm2' ELSE 'session' END,
        m.workspace_id, CASE WHEN talk THEN c.agent_id ELSE m.agent_id END,
        'connection-' || m.agent_n % 5,
@@ -196,7 +208,7 @@ export async function seedModelCalls(
        CASE WHEN ended_as NOT IN ('unreached', 'unreported')
          THEN (300 + exp(6 + 2 * r2))::integer END,
        CASE WHEN ended_as <> 'unreported' THEN (3000 + exp(7 + 4 * r2))::integer END,
-       ended_at
+       ended_at, ended_at
      FROM (
        SELECT s.*, call, s.workspace_id = $1::uuid AND (s.n + call) % 5 = 0 AS talk,
          s.began + (call + random()) * interval '8 hours' / ${scale.calls} AS ended_at,
@@ -241,10 +253,22 @@ export async function seedModelCalls(
     workspaceId: workspace,
     viewer: { userId, apiKeyId: null, agentIds: usableIds },
     agentIds,
+    hiddenAgentIds: [],
   });
   return {
     readers: {
       어드민: reader(admin, usable, null),
+      // In every private channel, and with a DM of each agent: a fifth of all
+      // conversations' calls, which most of the workspace does not see.
+      "비공개 대화가 많은 어드민": {
+        ...reader(talker, usable, null),
+        viewer: {
+          userId: talker,
+          apiKeyId: null,
+          agentIds: usable,
+          privateChannels,
+        },
+      },
       "한 에이전트를 맡은 구성원": reader(member, [own.id], [own.id]),
       // A session a day, and what conversations asked for them.
       "자기 것만 보는 구성원": { ...reader(member, usable, []), own: true },

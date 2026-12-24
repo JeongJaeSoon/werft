@@ -22,6 +22,7 @@ import type { JSX, ReactNode } from "react";
 import { useWerft } from "../../provider.tsx";
 import { shortSessionId } from "../session/session-overview.tsx";
 import { SessionStatusLabel } from "../session/session-status-label.tsx";
+import { COST_CARDS_MESSAGES } from "./cost-cards-messages.ts";
 import { OPERATIONS_MESSAGES } from "./messages.ts";
 import { Rows, Value } from "./placeholders.tsx";
 import { lastMinutes, SEAT_SPAN_MINUTES } from "./queue-history.tsx";
@@ -269,9 +270,22 @@ export function StorageCard({ limits }: StorageCardProps): JSX.Element {
   );
 }
 
+/** An agent's row of either answer; only the queue's says what is in line. */
+type AgentNow = Pick<ExecutionQueueAgent, "sessions"> &
+  Partial<Pick<ExecutionQueueAgent, "seat_line" | "model_line">> & {
+    readonly agent: { readonly id: string; readonly name: string } | null;
+    /** One row for every agent the viewer may not see. */
+    readonly agent_hidden?: boolean;
+  };
+
 export interface AgentsNowCardProps {
-  /** `GET /v1/execution-queue` `agents`; undefined while it is read. */
-  readonly agents: readonly ExecutionQueueAgent[] | undefined;
+  /**
+   * `agents` of `GET /v1/execution-queue`, or of `GET /v1/sessions/counts`
+   * for a viewer's own; undefined while it is read.
+   */
+  readonly agents: readonly AgentNow[] | undefined;
+  /** False leaves the lines out, which `/v1/sessions/counts` does not tell. */
+  readonly lines?: boolean;
   /**
    * False for an api from before the counts: it lists the waiting agents
    * alone, so none listed does not say that none works.
@@ -290,13 +304,15 @@ export interface AgentsNowCardProps {
  */
 export function AgentsNowCard({
   agents,
+  lines: showsLines = true,
   counted,
   agentLink,
 }: AgentsNowCardProps): JSX.Element {
   const { locale } = useWerft();
   const messages = RUNNING_NOW_MESSAGES[locale].agents;
+  const { hiddenAgent } = COST_CARDS_MESSAGES[locale].topSessions;
   const { format } = OPERATIONS_MESSAGES[locale];
-  const waits = ({ seat_line, model_line }: ExecutionQueueAgent) =>
+  const waits = ({ seat_line = null, model_line = null }: AgentNow) =>
     (
       [
         ["seat", seat_line, messages.seatLine],
@@ -333,24 +349,26 @@ export function AgentsNowCard({
               <TableHead scope="col" variant="numeric">
                 {messages.idle}
               </TableHead>
-              <TableHead scope="col" ratio={1} className="text-right">
-                {messages.inLine}
-              </TableHead>
+              {showsLines ? (
+                <TableHead scope="col" ratio={1} className="text-right">
+                  {messages.inLine}
+                </TableHead>
+              ) : null}
             </TableRow>
           </TableHeader>
           <TableBody>
             <Rows
               items={agents}
-              columns={5}
+              columns={showsLines ? 5 : 4}
               empty={counted ? messages.empty : messages.emptyLine}
             >
               {(row) => {
-                const { agent, sessions } = row;
+                const { agent, sessions, agent_hidden: hidden = false } = row;
                 const lines = waits(row);
                 const count = (value: number | undefined) =>
                   value === undefined ? messages.unknown : format.count(value);
                 return (
-                  <TableRow key={agent?.id ?? ""}>
+                  <TableRow key={agent?.id ?? (hidden ? "hidden" : "")}>
                     <TableCell
                       summary={[
                         `${messages.running} ${count(sessions?.running)}`,
@@ -361,7 +379,7 @@ export function AgentsNowCard({
                     >
                       {agent === null ? (
                         <span className="text-muted-foreground">
-                          {messages.noAgent}
+                          {hidden ? hiddenAgent : messages.noAgent}
                         </span>
                       ) : (
                         <span className="flex min-w-0 items-center gap-2">
@@ -388,18 +406,20 @@ export function AgentsNowCard({
                     <TableCell variant="numeric">
                       {count(sessions?.idle)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {lines.length === 0
-                        ? "0"
-                        : lines.map((wait) => (
-                            <span key={wait.line} className="block">
-                              {wait.count}{" "}
-                              <Text as="span" variant="meta">
-                                {wait.words}
-                              </Text>
-                            </span>
-                          ))}
-                    </TableCell>
+                    {showsLines ? (
+                      <TableCell className="text-right tabular-nums">
+                        {lines.length === 0
+                          ? "0"
+                          : lines.map((wait) => (
+                              <span key={wait.line} className="block">
+                                {wait.count}{" "}
+                                <Text as="span" variant="meta">
+                                  {wait.words}
+                                </Text>
+                              </span>
+                            ))}
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 );
               }}

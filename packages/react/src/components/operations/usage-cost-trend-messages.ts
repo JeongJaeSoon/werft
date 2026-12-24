@@ -44,7 +44,7 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
     dayCount: (days) => `${days}일`,
     weekNote:
       "7일씩 묶었습니다. 마지막 묶음이 오늘까지이고, 첫 묶음은 더 짧을 수 있습니다(표에 날 수).",
-    note: "추정값이라 프로바이더 청구액과 다를 수 있습니다.",
+    note: "추정값이라 모델 회사의 청구액과 다를 수 있습니다.",
   },
   en: {
     title: "Cost over time",
@@ -83,6 +83,6 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
     dayCount: (days) => `${days} 日`,
     weekNote:
       "7 日ずつまとめています。最後のまとまりは今日までで、最初のまとまりは短いことがあります(日数は表に)。",
-    note: "推定値のため、プロバイダーの請求額と異なる場合があります。",
+    note: "推定値のため、モデル提供会社の請求額と異なる場合があります。",
   },
 };

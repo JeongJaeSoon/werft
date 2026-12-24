@@ -66,6 +66,7 @@ import {
   type UsageSummaryFilter,
   type UsageSummaryRecord,
   type UsageToolRecord,
+  type UsageToolsFilter,
   type UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
 
@@ -341,6 +342,19 @@ export function createUsageService(deps: {
       "This caller started no sessions of its own to sum",
     );
   }
+
+  // The tool calls by hour of a period a series would answer in hours for.
+  const toolHours = (
+    filter: UsageSummaryFilter,
+    { period, ...tools }: UsageToolsFilter & { name?: string },
+    until: Date,
+  ) =>
+    until.getTime() - period.since.getTime() > DAY_MS
+      ? undefined
+      : reader.usageToolHours(filter, {
+          ...tools,
+          period: { since: period.since, until },
+        });
 
   // Another workspace's agent, one the caller is not told of, or none, is not
   // found; only then does the caller's standing on it decide.
@@ -942,16 +956,19 @@ export function createUsageService(deps: {
       };
       // Every date of a longer period would be thousands of rows; such a
       // period answers as before, without them.
-      const until = query.until ?? new Date();
+      const readAt = new Date();
+      const until = query.until ?? readAt;
       const days =
         until.getTime() - query.since.getTime() <=
-        USAGE_PERIOD_MAX_DAYS * 86_400_000;
-      const [rows, findings, perDay] = await Promise.all([
+        USAGE_PERIOD_MAX_DAYS * DAY_MS;
+      const [rows, findings, perDay, perHour] = await Promise.all([
         reader.usageTools(filter, tools, USAGE_TOOLS_LIMIT),
         reader.usageToolFindings(filter, tools),
         days ? reader.usageToolDays(filter, tools) : undefined,
+        toolHours(filter, tools, until),
       ]);
       return {
+        refreshed_at: readAt.toISOString(),
         tools: rows.map((row) => ({
           name: row.name,
           ...toolFigures(row),
@@ -963,6 +980,15 @@ export function createUsageService(deps: {
           figures: toolFigures(finding),
         })),
         ...(perDay === undefined ? {} : { per_day: perDay }),
+        ...(perHour === undefined
+          ? {}
+          : {
+              per_hour: perHour.map((hour) => ({
+                since: hour.since.toISOString(),
+                calls: hour.calls,
+                failed: hour.failed,
+              })),
+            }),
       };
     },
 
@@ -990,6 +1016,11 @@ export function createUsageService(deps: {
         ownerId: actor.ownerId,
         viewer,
       });
+      const named = { ...tools, name };
+      const [perDay, perHour] = await Promise.all([
+        reader.usageToolDays(filter, named),
+        toolHours(filter, named, query.until ?? new Date()),
+      ]);
       return {
         calls: page.calls.map((call) => ({
           session_id: call.sessionId,
@@ -1001,9 +1032,15 @@ export function createUsageService(deps: {
           outcome: call.outcome,
         })),
         next_cursor: page.nextCursor,
-        per_day: (await reader.usageToolDays(filter, { ...tools, name })).map(
-          ({ date, calls }) => ({ date, calls }),
-        ),
+        per_day: perDay.map(({ date, calls }) => ({ date, calls })),
+        ...(perHour === undefined
+          ? {}
+          : {
+              per_hour: perHour.map(({ since, calls }) => ({
+                since: since.toISOString(),
+                calls,
+              })),
+            }),
       };
     },
 

@@ -3813,8 +3813,15 @@
     {
       "idx": 719,
       "version": "7",
-      "when": 1798149251740,
-      "tag": "0719_session_endings",
+      "when": 1798148242227,
+      "tag": "0719_model_call_days",
+      "breakpoints": true
+    },
+    {
+      "idx": 720,
+      "version": "7",
+      "when": 1798152960843,
+      "tag": "0720_session_endings",
       "breakpoints": true
     }
   ]
