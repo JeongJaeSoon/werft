@@ -59,9 +59,15 @@ import {
   useRef,
   useState,
 } from "react";
+import { useHasPermission, useMe } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { GitHubTileMark } from "../../components/brand-marks.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import {
+  PHONE_LINE,
+  PHONE_ROW,
+  WRAPPED_CELL,
+} from "../../components/stacked-cells.ts";
 import { type Notify, useToast } from "../../components/toast.tsx";
 import {
   errorKey,
@@ -70,6 +76,7 @@ import {
   type Translate,
   useI18n,
 } from "../../i18n/i18n.tsx";
+import { gitHubAppsQuery } from "../github-apps-data.ts";
 import { SECTIONS } from "../workspace-settings.tsx";
 import {
   agentGitHubQuery,
@@ -225,7 +232,6 @@ function ReceiptRow({
         ? `${result.workflow} @ ${result.ref}`
         : result.workflow
       : null,
-    repository ?? null,
     result.purpose && receipt.operation === "mint_github_token"
       ? t(`agentGitHub.purpose.${result.purpose}` as MessageKey)
       : null,
@@ -243,35 +249,16 @@ function ReceiptRow({
       ? t("agentGitHub.activity.byAdmin")
       : null,
   ].filter((part): part is string => part !== null);
-  const detailLine =
-    parts.length > 0 || result.session_id ? (
-      <Text as="span" variant="sub">
-        {/* Each part wraps as a whole ("acme/werft-sandbox" never splits at
-            its hyphen); only a part wider than the line breaks inside. */}
-        {parts.map((part, index) => (
-          <Fragment key={part}>
-            {index > 0 ? " · " : null}
-            <span className="inline-block max-w-full [overflow-wrap:anywhere]">
-              {part}
-            </span>
-          </Fragment>
-        ))}
-        {result.session_id ? (
-          <>
-            {parts.length > 0 ? " · " : null}
-            <Link asChild className="inline-block">
-              <RouterLink to="/sessions/$id" params={{ id: result.session_id }}>
-                {t("agentGitHub.activity.session")}{" "}
-                <Code>{shortSessionId(result.session_id)}</Code>
-              </RouterLink>
-            </Link>
-          </>
-        ) : null}
-      </Text>
-    ) : null;
   return (
-    <TableRow>
-      <TableCell className="whitespace-normal py-2">
+    <TableRow className={PHONE_ROW}>
+      <TableCell variant="nowrap" className={PHONE_LINE}>
+        <RelativeTime
+          value={receipt.created_at}
+          locale={locale}
+          className="whitespace-nowrap text-caption text-muted-foreground"
+        />
+      </TableCell>
+      <TableCell keepOnPhone className={WRAPPED_CELL}>
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Text as="span" weight="medium">
@@ -281,15 +268,44 @@ function ReceiptRow({
               <Badge variant="red">{t("agentGitHub.refused")}</Badge>
             ) : null}
           </div>
-          {detailLine}
+          {parts.length > 0 ? (
+            <Text as="span" variant="sub">
+              {/* Each part wraps as a whole; only a part wider than the line
+                  breaks inside. */}
+              {parts.map((part, index) => (
+                <Fragment key={part}>
+                  {index > 0 ? " · " : null}
+                  <span className="inline-block max-w-full [overflow-wrap:anywhere]">
+                    {part}
+                  </span>
+                </Fragment>
+              ))}
+            </Text>
+          ) : null}
         </div>
       </TableCell>
-      <TableCell variant="nowrap">
-        <RelativeTime
-          value={receipt.created_at}
-          locale={locale}
-          className="whitespace-nowrap text-caption text-muted-foreground"
-        />
+      <TableCell
+        keepOnPhone
+        data-label={t("agentGitHub.table.repository")}
+        className={WRAPPED_CELL}
+      >
+        {repository ?? "—"}
+      </TableCell>
+      <TableCell
+        keepOnPhone
+        variant="nowrap"
+        data-label={t("agentGitHub.activity.session")}
+        className={PHONE_LINE}
+      >
+        {result.session_id ? (
+          <Link asChild variant="table">
+            <RouterLink to="/sessions/$id" params={{ id: result.session_id }}>
+              <Code>{shortSessionId(result.session_id)}</Code>
+            </RouterLink>
+          </Link>
+        ) : (
+          "—"
+        )}
       </TableCell>
     </TableRow>
   );
@@ -334,14 +350,20 @@ function Activity({
           <EmptyState framed size="sm" title={t("agentGitHub.activityEmpty")} />
         ) : (
           <TableContainer label={t("agentGitHub.section.activity")} framed>
-            <Table aria-label={t("agentGitHub.section.activity")}>
+            <Table aria-label={t("agentGitHub.section.activity")} stackOnPhone>
               <TableHeader>
                 <TableRow>
-                  <TableHead scope="col">
-                    {t("agentGitHub.table.receipt")}
-                  </TableHead>
-                  <TableHead scope="col" variant="nowrap">
+                  <TableHead scope="col" variant="nowrap" ratio={0}>
                     {t("agentGitHub.table.at")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={3}>
+                    {t("agentGitHub.table.did")}
+                  </TableHead>
+                  <TableHead scope="col">
+                    {t("agentGitHub.table.repository")}
+                  </TableHead>
+                  <TableHead scope="col" variant="nowrap" ratio={0}>
+                    {t("agentGitHub.activity.session")}
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -497,6 +519,24 @@ function AllowAddDialog({
   );
 }
 
+/**
+ * The Apps the workspace's agents work as, for its admins: the API names them
+ * to no one else, and a failed read only leaves the names out.
+ */
+function useAuthorAppNames(): readonly string[] {
+  const { client } = useWerft();
+  const workspaceId = useMe()?.workspace?.id ?? "";
+  const admin = useHasPermission("workspace.manage");
+  const apps = useQuery({
+    ...gitHubAppsQuery(client, workspaceId),
+    enabled: admin && workspaceId !== "",
+    retry: false,
+  });
+  return (admin ? (apps.data?.github_apps ?? []) : [])
+    .filter((app) => app.role !== "reviewer")
+    .map((app) => app.name);
+}
+
 function GitHubSettings({
   agentId,
   detail,
@@ -514,6 +554,7 @@ function GitHubSettings({
   const { client } = useWerft();
   const cache = useQueryClient();
   const manages = useManagesAgent();
+  const apps = useAuthorAppNames();
   const toggles = useRepositoryToggles(agentId);
   // The settings the server holds, or what a first save starts from.
   const base = data.github ?? data.legacy_defaults;
@@ -635,6 +676,9 @@ function GitHubSettings({
             </Badge>
           }
           summary={[
+            ...(apps.length > 0
+              ? [t("agentGitHub.status.app", { name: apps.join(", ") })]
+              : []),
             base === null || data.github === null
               ? t("agentGitHub.status.repositoriesLegacy")
               : t("agentGitHub.status.repositories", {
@@ -1003,6 +1047,7 @@ function GitHubSettings({
           title={t("workspace.danger")}
         >
           <DangerZoneRow
+            stackOnPhone
             title={t("agentGitHub.disableRow")}
             description={t("agentGitHub.enabledHint")}
             actionLabel={t("agentGitHub.disableConfirm")}

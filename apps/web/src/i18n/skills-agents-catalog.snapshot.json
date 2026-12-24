@@ -797,7 +797,8 @@
     "agentAdmins.direct": "따로 추가",
     "agentAdmins.directTeam": "따로 추가 · 구성원 {count}명",
     "agentAdmins.unnamed": "이름 없는 구성원",
-    "agentAdmins.noActive": "{team} 팀에 활성 구성원이 없습니다. 다른 관리자를 추가하세요."
+    "agentAdmins.noActive": "{team} 팀에 활성 구성원이 없습니다. 다른 관리자를 추가하세요.",
+    "agent.settings.others": "그 밖"
   },
   "en": {
     "skills.nav": "Skill library",
@@ -1597,7 +1598,8 @@
     "agentAdmins.direct": "Added directly",
     "agentAdmins.directTeam": "Added directly · members: {count}",
     "agentAdmins.unnamed": "Unnamed member",
-    "agentAdmins.noActive": "The team {team} has no active members. Add another admin."
+    "agentAdmins.noActive": "The team {team} has no active members. Add another admin.",
+    "agent.settings.others": "Other"
   },
   "ja": {
     "skills.nav": "スキルライブラリ",
@@ -2397,6 +2399,7 @@
     "agentAdmins.direct": "個別に追加",
     "agentAdmins.directTeam": "個別に追加 · メンバー{count}人",
     "agentAdmins.unnamed": "名前のないメンバー",
-    "agentAdmins.noActive": "{team}には有効なメンバーがいません。ほかの管理者を追加してください。"
+    "agentAdmins.noActive": "{team}には有効なメンバーがいません。ほかの管理者を追加してください。",
+    "agent.settings.others": "その他"
   }
 }

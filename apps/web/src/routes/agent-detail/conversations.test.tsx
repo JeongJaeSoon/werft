@@ -817,7 +817,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
           name: /대화 턴 자세히 보기/,
         }),
       );
-      const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+      const dialog = await screen.findByRole("dialog", { name: "대화 자세히" });
       await within(dialog).findByText("배포 절차를 물어 답함");
       return dialog;
     }

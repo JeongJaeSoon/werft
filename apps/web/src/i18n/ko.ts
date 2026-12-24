@@ -216,7 +216,6 @@ export const slackKo = {
     "에이전트가 소개와 알림을 올릴 홈 채널을 먼저 고르세요. 고른 채널은 바로 사용으로 켜집니다. 비공개 채널은 채널에서 /invite로 봇을 초대해야 합니다.",
   "slack.channelHome": "{channel} 홈 지정",
   "slack.channelConnect": "{channel} 연결",
-  "slack.connectedChannels": "연결된 채널",
   "slack.channelsAudience":
     "이 채널의 모든 사람이 답을 읽습니다. 담당 팀 밖 사람도 포함됩니다.",
   "slack.noConnectedChannels": "연결된 채널이 없습니다",

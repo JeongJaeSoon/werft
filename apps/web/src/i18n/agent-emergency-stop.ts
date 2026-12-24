@@ -5,7 +5,7 @@ export const agentEmergencyStopKo = {
   "agent.estop.byUnknown": "{at}에 멈췄습니다. 이유: {reason}",
   "agent.estop.row": "에이전트 긴급 정지",
   "agent.estop.rowHint":
-    "도는 턴을 바로 멈추고, 다시 켤 때까지 새 세션과 대화, 세션에 들어오는 새 입력을 받지 않습니다. 이 에이전트의 관리자와 워크스페이스 어드민이 누를 수 있습니다.",
+    "열린 세션을 모두 바로 멈추고, 다시 켤 때까지 새 세션과 대화를 받지 않습니다. 이 에이전트의 관리자와 워크스페이스 어드민이 누를 수 있습니다.",
   "agent.estop.action": "긴급 정지",
   "agent.estop.title": "{agent} 긴급 정지",
   "agent.estop.what":
@@ -66,7 +66,7 @@ export const agentEmergencyStopEn: Record<
   "agent.estop.byUnknown": "Stopped {at}. Reason: {reason}",
   "agent.estop.row": "Emergency-stop the agent",
   "agent.estop.rowHint":
-    "Stops running turns at once and, until it is turned on again, takes no new session, conversation or session input. This agent's admins and workspace admins can press it.",
+    "Stops every open session at once and takes no new session or conversation until it is turned on again. This agent's admins and workspace admins can press it.",
   "agent.estop.action": "Emergency stop",
   "agent.estop.title": "Emergency-stop {agent}",
   "agent.estop.what":
@@ -129,7 +129,7 @@ export const agentEmergencyStopJa: Record<
   "agent.estop.byUnknown": "{at} に停止しました。理由: {reason}",
   "agent.estop.row": "エージェントを緊急停止",
   "agent.estop.rowHint":
-    "実行中のターンをすぐに止め、再びオンにするまで新しいセッションと会話、セッションへの新しい入力を受け付けません。このエージェントの管理者とワークスペースの管理者が押せます。",
+    "開いているセッションをすべてすぐに止め、再びオンにするまで新しいセッションと会話を受け付けません。このエージェントの管理者とワークスペースの管理者が押せます。",
   "agent.estop.action": "緊急停止",
   "agent.estop.title": "{agent} を緊急停止",
   "agent.estop.what":

@@ -134,7 +134,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     const user = await setupUser();
     const mcp = await section();
     expect(mcp.textContent).toContain(
-      "워크스페이스의 서버는 모두 기본으로 켜져 있습니다.",
+      "워크스페이스에 등록한 MCP 서버는 기본으로 씁니다.",
     );
     await user.click(
       await within(mcp).findByRole("switch", { name: "srv-2 켜기" }),

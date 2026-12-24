@@ -61,8 +61,8 @@ export function LandOnHash() {
 }
 
 /**
- * A part of a tab that an address or a button lands on; with `ref` it takes
- * focus, and `label` is what a screen reader says on landing. `anchor` is its
+ * A part of a tab that an address, the tab's section list or a button lands on;
+ * with `ref`, `label` is what a screen reader says on landing. `anchor` is its
  * id, fixed because addresses name it.
  */
 export function TabSection({
@@ -77,7 +77,7 @@ export function TabSection({
   | { readonly ref?: undefined; readonly label?: undefined }
   | { readonly ref: Ref<HTMLDivElement>; readonly label: string }
 )) {
-  const className = "flex flex-col gap-8";
+  const className = "flex scroll-mt-4 flex-col gap-8 outline-none";
   return ref ? (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, this is a landing place named for focus
     <div
@@ -91,7 +91,7 @@ export function TabSection({
       {children}
     </div>
   ) : (
-    <div id={anchor} className={className}>
+    <div id={anchor} tabIndex={-1} className={className}>
       {children}
     </div>
   );

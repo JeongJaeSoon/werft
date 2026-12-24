@@ -22,7 +22,12 @@ import type { Outcome } from "../../components/outcome.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { AgentBasics } from "./basics.tsx";
-import { AgentBudget } from "./budget.tsx";
+import {
+  AgentBudget,
+  BUDGET_ANCHOR,
+  budgetWithheld,
+  useAgentBudget,
+} from "./budget.tsx";
 import { AgentDangerZone } from "./delete-agent.tsx";
 import { AgentDocker } from "./docker.tsx";
 import { AgentInstructions } from "./instructions.tsx";
@@ -34,6 +39,7 @@ import {
   TakesFocus,
 } from "./placement.tsx";
 import { Releases } from "./releases.tsx";
+import { SectionNavLayout } from "./section-nav.tsx";
 import { AgentSkills } from "./skills.tsx";
 
 /** What the screen showed when its activation lost the race. */
@@ -210,8 +216,34 @@ export function SettingsTab({
   readonly releaseSection: RefObject<HTMLDivElement | null>;
 }) {
   const { t } = useI18n();
+  const budget = useAgentBudget(detail.agent.id);
   return (
-    <>
+    <SectionNavLayout
+      label={t("integrations.sectionNav")}
+      groups={[
+        {
+          items: [
+            { id: "set-basic", label: t("agent.basic.title") },
+            { id: "set-instr", label: t("agent.instructions.title") },
+            { id: "set-skills", label: t("agentSkills.title") },
+          ],
+        },
+        {
+          label: t("agent.settings.others"),
+          items: [
+            { id: "set-docker", label: t("agent.docker.title") },
+            { id: "set-packages", label: t("agent.packages.title") },
+            { id: "set-release", label: t("agent.releases.title") },
+            ...(budgetWithheld(budget)
+              ? []
+              : [{ id: BUDGET_ANCHOR, label: t("agentBudget.title") }]),
+            ...(manages
+              ? [{ id: "set-danger", label: t("workspace.danger") }]
+              : []),
+          ],
+        },
+      ]}
+    >
       <TabSection anchor="set-basic">
         <AgentBasics detail={detail} manages={manages} />
       </TabSection>
@@ -221,8 +253,12 @@ export function SettingsTab({
       <TabSection anchor="set-skills">
         <AgentSkills agentId={detail.agent.id} />
       </TabSection>
-      <AgentDocker detail={detail} />
-      <AgentPackages detail={detail} />
+      <TabSection anchor="set-docker">
+        <AgentDocker detail={detail} />
+      </TabSection>
+      <TabSection anchor="set-packages">
+        <AgentPackages detail={detail} />
+      </TabSection>
       <TabSection
         anchor="set-release"
         ref={releaseSection}
@@ -237,8 +273,10 @@ export function SettingsTab({
         />
       </TabSection>
       <AgentBudget agent={detail.agent} />
-      {manages ? <AgentDangerZone agent={detail.agent} /> : null}
-    </>
+      {manages ? (
+        <AgentDangerZone anchor="set-danger" agent={detail.agent} />
+      ) : null}
+    </SectionNavLayout>
   );
 }
 

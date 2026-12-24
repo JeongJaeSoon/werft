@@ -382,6 +382,81 @@ describe("에이전트 월 예산", () => {
     );
   });
 
+  test("[저장]은 구역 제목 줄에 있고, 저장하지 않은 변경이 있는지는 글로 말하지 않으며, 칸에서 Enter로도 저장한다", async () => {
+    const user = await setupUser();
+    const { api } = renderAt(
+      CARD,
+      budgetServer({ limit: { cost_usd: 100 } }).routes,
+    );
+    const box = await section();
+    const save = await within(box).findByRole("button", { name: "저장" });
+    const title = within(box).getByRole("heading", { name: "월 예산" });
+    expect(title.parentElement?.parentElement?.contains(save)).toBe(true);
+    expect(save.getAttribute("aria-disabled")).toBe("true");
+    expect(box.textContent).not.toContain("저장하지 않은");
+    await user.clear(amountField(box));
+    await user.type(amountField(box), "120");
+    expect(save.getAttribute("aria-disabled")).toBeNull();
+    expect(box.textContent).not.toContain("저장하지 않은");
+    await user.keyboard("{Enter}");
+    await said(box, "notice");
+    expect(budgetCalls(api, "PUT").map((call) => call.body)).toEqual([
+      { cost_usd: 120, expected_revision: "1" },
+    ]);
+  });
+
+  test("설정 탭의 목차는 구역을 화면의 차례로 잇고, 누르면 그 구역으로 가며, 볼 수 없는 구역은 빠진다", async () => {
+    const all = [
+      "기본",
+      "에이전트 지침",
+      "스킬",
+      "Docker",
+      "패키지 레지스트리",
+      "변경 이력",
+      "월 예산",
+      "위험 구역",
+    ];
+    for (const [server, shown] of [
+      [budgetServer(), all],
+      [
+        budgetServer({
+          who: memberMe(),
+          read: () => apiError(403, "FORBIDDEN", "Forbidden"),
+        }),
+        all.filter((name) => name !== "월 예산"),
+      ],
+    ] as const) {
+      renderAt(CARD, server.routes);
+      const nav = await screen.findByRole("navigation", {
+        name: "이 쪽의 구역",
+      });
+      const links = () =>
+        within(nav).getAllByRole("link") as HTMLAnchorElement[];
+      await waitFor(() =>
+        expect(links().map((link) => link.textContent)).toEqual([...shown]),
+      );
+      const targets = links().map((link) =>
+        document.getElementById(link.getAttribute("href")?.slice(1) ?? ""),
+      );
+      expect(targets.map((target) => target?.tabIndex)).toEqual(
+        shown.map(() => -1),
+      );
+      for (const [at, target] of targets.entries())
+        expect(
+          at === 0 ||
+            Boolean(
+              targets[at - 1]?.compareDocumentPosition(target as Node) ===
+                Node.DOCUMENT_POSITION_FOLLOWING,
+            ),
+          shown[at],
+        ).toBe(true);
+      const user = await setupUser();
+      await user.click(within(nav).getByRole("link", { name: "Docker" }));
+      expect(document.activeElement?.id).toBe("set-docker");
+      cleanup();
+    }
+  });
+
   test("읽기가 403인 사람에게는 절을 그리지 않는다", async () => {
     const { api } = renderAt(
       CARD,

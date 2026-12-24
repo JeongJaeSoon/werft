@@ -13,7 +13,7 @@ import {
 import { appHarness } from "../../test-support/render-app.tsx";
 import { expectStackGap } from "../../test-support/stack-gap.ts";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the screen pulls in @werft-ai/ui, which must load
 // against the test DOM.
 const { retryUnlessUnusable } = await import("../installed-repositories.tsx");
@@ -800,11 +800,15 @@ describe("에이전트 GitHub 탭", () => {
     await openSection(user, "최근 기록");
     const table = await screen.findByRole("table", { name: "최근 기록" });
     expect(within(table).getByText("GitHub 설정 저장")).toBeTruthy();
-    // 시각 is as wide as the longest relative time, unwrapped; 기록 takes
-    // the rest, and each part of its detail line wraps whole.
     expect(
-      [...table.querySelectorAll("th")].map((head) => head.dataset.variant),
-    ).toEqual(["default", "nowrap"]);
+      [...table.querySelectorAll("th")].map((head) => head.textContent),
+    ).toEqual(["시각", "한 일", "저장소", "세션"]);
+    // A receipt about no repository or session says so with a dash.
+    expect(
+      [...table.querySelectorAll("tbody td")]
+        .slice(2)
+        .map((cell) => cell.textContent),
+    ).toEqual(["—", "—"]);
     expect(table.querySelector("time")?.className).toContain(
       "whitespace-nowrap",
     );
@@ -1856,16 +1860,56 @@ describe("에이전트 GitHub 탭", () => {
     const rows = await screen.findByRole("table", { name: "최근 기록" });
     expect(within(rows).getByText("GitHub 설정 저장")).toBeTruthy();
     expect(within(rows).getByText("워크플로 실행 거절")).toBeTruthy();
-    // Each part wraps whole, so the repository never splits at its hyphen.
-    const repository = within(rows).getByText("acme/werft-sandbox");
-    expect(repository.className).toContain("inline-block");
-    expect(repository.parentElement?.textContent).toMatch(
-      /^deploy\.yml @ main · acme\/werft-sandbox · 허용 목록 밖 · 세션/,
+    const [, did, repository, session] =
+      within(rows).getAllByRole("row")[1]?.querySelectorAll("td") ?? [];
+    expect(did?.textContent).toBe(
+      "워크플로 실행 거절거절deploy.yml @ main · 허용 목록 밖",
     );
-    expect(within(rows).queryByText(/(^| )werft-sandbox( |$)/)).toBeNull();
-    expect(
-      within(rows).getByRole("link", { name: /세션/ }).getAttribute("href"),
-    ).toBe(`/sessions/${SESSION}`);
+    expect(repository?.textContent).toBe("acme/werft-sandbox");
+    expect(session?.querySelector("a")?.getAttribute("href")).toBe(
+      `/sessions/${SESSION}`,
+    );
+  });
+
+  test("[보안] 머리의 GitHub App 이름은 어드민에게만 읽어 보이고, 에이전트 관리자는 App 목록을 부르지 않는다", async () => {
+    const { server } = await activeAgent();
+    const AT = "2026-10-30T00:00:00.000Z";
+    const app = (role: "author" | "reviewer", name: string) => ({
+      role,
+      app_id: 1,
+      slug: name,
+      name,
+      html_url: `https://github.com/apps/${name}`,
+      private_key: { updated_at: AT, updated_by: null },
+      created_at: AT,
+      updated_at: AT,
+    });
+    for (const [who, shown] of [
+      [me(), true],
+      [memberMe(), false],
+    ] as const) {
+      const path = `/v1/workspaces/${who.workspace?.id}/github-apps`;
+      const { api } = renderAt(
+        DETAIL,
+        routesFor(server, TAB, {
+          "GET /v1/auth/me": () => json(200, who),
+          [`GET ${path}`]: () =>
+            json(200, {
+              github_apps: [
+                app("author", "werft-hanbit"),
+                app("reviewer", "werft-reviewer"),
+              ],
+            }),
+        }),
+      );
+      const head = await screen.findByRole("region", { name: "GitHub" });
+      await within(head).findByText(
+        shown ? "GitHub App werft-hanbit · 저장소 1개" : "저장소 1개",
+      );
+      expect(head.textContent).not.toContain("werft-reviewer");
+      expect(api.calls.some((call) => call.path === path)).toBe(shown);
+      cleanup();
+    }
   });
 
   test("설정을 읽는 동안 자리표시 셋 중 하나만 불러오는 중이라고 읽는다", async () => {

@@ -26,7 +26,7 @@ describe("에이전트 삭제", () => {
     const page = within(container);
     const user = await setupUser();
     const zone = await page.findByRole("region", { name: "위험 구역" });
-    expectStackGap(zone, "var(--werft-space-8)");
+    expectStackGap(zone, "var(--werft-space-section)");
     expectPaneGap(zone);
     const row = within(zone).getByRole("button", { name: "에이전트 삭제" });
     await user.click(row);

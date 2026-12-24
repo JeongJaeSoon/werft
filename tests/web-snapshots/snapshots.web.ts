@@ -267,17 +267,18 @@ test(
         // The section the tab opens on either way, past its loading.
         await page
           .getByRole("heading", {
-            name: home ? en["slack.connectedChannels"] : en["slack.homeStep"],
+            name: home ? en["slack.channels"] : en["slack.homeStep"],
+            exact: true,
           })
           .waitFor();
         if (home) {
           await page
-            .getByRole("table", { name: en["slack.connectedChannels"] })
+            .getByRole("table", { name: en["slack.channels"], exact: true })
             .waitFor();
         }
         counts[home ? "home" : "no home"] = {
           tables: await page
-            .getByRole("table", { name: en["slack.connectedChannels"] })
+            .getByRole("table", { name: en["slack.channels"], exact: true })
             .count(),
           stops: await page
             .getByRole("button", {

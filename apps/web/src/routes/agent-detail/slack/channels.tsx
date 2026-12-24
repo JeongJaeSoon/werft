@@ -662,7 +662,7 @@ export function SlackChannels({
         tabIndex={-1}
         className={SECTION_TARGET}
         titleAs="h3"
-        title={t(stepOnly ? "slack.homeStep" : "slack.connectedChannels")}
+        title={t(stepOnly ? "slack.homeStep" : "slack.channels")}
         description={
           <>
             {homeStep ? <p className="m-0">{t("slack.homeStepHint")}</p> : null}
@@ -734,8 +734,8 @@ export function SlackChannels({
                 <Text variant="sub">{t("slack.addChannelHint")}</Text>
               </div>
             ) : (
-              <TableContainer label={t("slack.connectedChannels")} framed>
-                <Table aria-label={t("slack.connectedChannels")} stackOnPhone>
+              <TableContainer label={t("slack.channels")} framed>
+                <Table aria-label={t("slack.channels")} stackOnPhone>
                   <TableHeader>
                     <TableRow>
                       <TableHead scope="col" ratio={1}>

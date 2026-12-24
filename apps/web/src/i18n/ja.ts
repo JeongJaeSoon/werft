@@ -209,7 +209,6 @@ export const slackJa = {
     "まず、エージェントが紹介やお知らせを投稿するホームチャンネルを選んでください。選んだチャンネルはすぐに使用中になります。非公開チャンネルはチャンネルで /invite を使ってボットを招待してください。",
   "slack.channelHome": "{channel} をホームに設定",
   "slack.channelConnect": "{channel} に接続",
-  "slack.connectedChannels": "接続済みチャンネル",
   "slack.channelsAudience":
     "このチャンネルの全員が返信を読めます。担当チーム外の人も含まれます。",
   "slack.noConnectedChannels": "接続済みチャンネルはありません",

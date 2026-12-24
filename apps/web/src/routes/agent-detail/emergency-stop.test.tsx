@@ -16,7 +16,7 @@ import {
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { render, renderAt, waitFor, within } = await appHarness();
+const { cleanup, render, renderAt, waitFor, within } = await appHarness();
 const { I18nProvider } = await import("../../i18n/i18n.tsx");
 const { AgentStateText } = await import("../../components/agent-state.tsx");
 const { agentEmergencyStopEn, agentEmergencyStopJa, agentEmergencyStopKo } =
@@ -250,6 +250,29 @@ describe("긴급 정지 대화상자", () => {
       expect(zone.textContent).toMatch(said);
     },
   );
+
+  test("폰에서 [긴급 정지], [다시 켜기], [삭제]는 글 아래에 있고, 멈추기 전 설명은 열린 세션이 멈춘다고 적는다", async () => {
+    for (const emergencyStop of [null, STOPPED]) {
+      const { container } = renderAt(SETTINGS, {
+        ...agentServer({ emergencyStop }).routes,
+        "GET /v1/auth/me": () => json(200, me()),
+      });
+      const zone = await within(container).findByRole("region", {
+        name: "위험 구역",
+      });
+      const buttons = within(zone).getAllByRole("button");
+      expect(buttons).toHaveLength(2);
+      for (const button of buttons) {
+        expect(button.closest(".max-sm\\:row-start-3")).not.toBeNull();
+      }
+      expect(
+        zone.textContent?.includes(
+          "열린 세션을 모두 바로 멈추고, 다시 켤 때까지 새 세션과 대화를 받지 않습니다.",
+        ),
+      ).toBe(emergencyStop === null);
+      cleanup();
+    }
+  });
 
   test("위험 구역 안 [다시 켜기]는 시안의 되돌리는 단추처럼 센 테두리다", async () => {
     const { container } = renderAt(SETTINGS, {

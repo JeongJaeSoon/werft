@@ -23,6 +23,7 @@ export const agentSettingsKo = {
   "agent.conflict.reload": "최신 상태 불러오기",
   "agent.conflict.reloaded":
     "보던 화면의 설정: {seen}. 지금 설정: {now}. 아래 차이를 확인하고 필요하면 다시 그 설정을 쓰세요.",
+  "agent.settings.others": "그 밖",
   "agent.basic.title": "기본",
   "agent.basic.intro":
     "저장하면 바로 적용됩니다. 하던 세션도 다음 메시지부터 새 설정을 씁니다. 게시하기 전이면 게시한 뒤부터 씁니다.",
@@ -106,6 +107,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.conflict.reload": "Load the latest state",
   "agent.conflict.reloaded":
     "This page showed {seen} as the current settings; they are now {now}. Check the difference below and use those settings again if you still want to.",
+  "agent.settings.others": "Other",
   "agent.basic.title": "Basics",
   "agent.basic.intro":
     "Saved changes apply at once. Sessions under way use them from their next message. Before the agent is published, they are used once it is.",
@@ -190,6 +192,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.conflict.reload": "最新の状態を読み込む",
   "agent.conflict.reloaded":
     "このページでは {seen} が現在の設定と表示されていましたが、現在は {now} です。下の差分を確認し、必要であれば再度その設定を使ってください。",
+  "agent.settings.others": "その他",
   "agent.basic.title": "基本",
   "agent.basic.intro":
     "保存するとすぐに適用されます。進行中のセッションも次のメッセージから新しい設定を使います。公開前なら公開してから使います。",

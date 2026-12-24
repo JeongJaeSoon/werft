@@ -205,7 +205,7 @@ Agent admins can ask workspace admins to allow a refused destination for their a
 
 ### Agent admins: submit an allow request
 
-1. On the agent's **Connections** tab under **Refusal log**, click **Ask to allow** on the row. Rows with an open or already-allowed request hide the button.
+1. On the agent's **Connections** tab under **Refusal log**, click **Ask to allow** on the row. Rows with an open or already-allowed request hide the button. Workspace admins see **Allow** in place of **Ask to allow**. It opens the allow dialog described below and allows the address there. An open request of this agent is allowed by it; with none, the allowed address is added directly.
 2. Optionally add a one-line note for the workspace admins and submit.
 3. Opening or joining a request records a `request_egress_destination` receipt along with the agent's first/last refused times and `recorded_denied_turns` ("N recorded refused turns").
 4. Track request status (Requested, Allowed, or Returned with reason) on the agent's **Connections** tab. A returned request shown there is only one that this agent also asked for.

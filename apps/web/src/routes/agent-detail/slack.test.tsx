@@ -446,7 +446,7 @@ describe("Slack management", () => {
         }),
     });
     await screen.findByRole("navigation", { name: "Slack 구역" });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     expect(await within(list).findByText("채널 ID: C123")).toBeDefined();
     await waitFor(() =>
       expect(
@@ -605,7 +605,7 @@ describe("Slack management", () => {
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const use = await within(list).findByRole("switch", {
       name: "채널 ID: C123에서 사용",
     });
@@ -640,7 +640,7 @@ describe("Slack management", () => {
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const use = await within(list).findByRole("switch");
     // Its mode says on, but a channel that hears nothing is not in use.
     expect(use.getAttribute("aria-checked")).toBe("false");
@@ -672,7 +672,7 @@ describe("Slack management", () => {
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const use = await within(list).findByRole("switch");
     await user.click(use);
     await waitFor(() => expect(use.getAttribute("aria-checked")).toBe("false"));
@@ -707,7 +707,7 @@ describe("Slack management", () => {
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const report = (await within(list).findByRole("combobox", {
       name: "채널 ID: C123 보고 방식",
     })) as HTMLSelectElement;
@@ -763,7 +763,7 @@ describe("Slack management", () => {
           can_approve: true,
         }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const report = (await within(list).findByRole("combobox", {
       name: "채널 ID: C123 보고 방식",
     })) as HTMLSelectElement;
@@ -778,7 +778,7 @@ describe("Slack management", () => {
   // option label shrink inside its cell instead of widening the page.
   test("lets the report select shrink inside its cell", async () => {
     renderAt(DETAIL, routes(APP, true));
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const select = await within(list).findByRole("combobox", {
       name: "채널 ID: C123 보고 방식",
     });
@@ -800,7 +800,7 @@ describe("Slack management", () => {
         apiError(409, "REVISION_CONFLICT", "internal message", false),
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const report = (await within(list).findByRole("combobox", {
       name: "채널 ID: C123 보고 방식",
     })) as HTMLSelectElement;
@@ -824,7 +824,7 @@ describe("Slack management", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [{ ...BINDING, listen: "off" }] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await waitFor(() => expect(list.textContent).toContain("꺼짐"));
     expect(list.textContent).toContain("듣지 않음");
     // Its report mode too: none picked, so the default.
@@ -848,7 +848,7 @@ describe("Slack management", () => {
         }),
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     const use = within(list).getByRole("switch");
     const connected = within(use.closest("tr, [role=row]") as HTMLElement);
     const tag = connected.getByText("공개");
@@ -895,7 +895,7 @@ describe("Slack management", () => {
     });
     const user = await setupUser();
     // The bound channel is listed while the home step leads.
-    await screen.findByRole("table", { name: "연결된 채널" });
+    await screen.findByRole("table", { name: "채널" });
     await user.click(screen.getByRole("button", { name: "홈 채널 고르기" }));
     const dialog = screen.getByRole("dialog");
     // A private channel tells how to let the bot in before it is picked.
@@ -1050,7 +1050,7 @@ describe("Slack management", () => {
         }),
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findByText("#priv-waiting");
     const hinted = (scope: HTMLElement) =>
       within(scope)
@@ -1152,7 +1152,7 @@ describe("Slack management", () => {
             }),
         });
         const user = await setupUser();
-        const list = await screen.findByRole("table", { name: "연결된 채널" });
+        const list = await screen.findByRole("table", { name: "채널" });
         const said = (scope: HTMLElement) => {
           for (const line of each.lines)
             expect(within(scope).getByText(line)).toBeDefined();
@@ -1209,7 +1209,7 @@ describe("Slack management", () => {
           [`GET ${PATH}/slack-channels`]: () =>
             json(200, { items: [lookedUp.item] }),
         });
-        const list = await screen.findByRole("table", { name: "연결된 채널" });
+        const list = await screen.findByRole("table", { name: "채널" });
         expect(await within(list).findByText(lookedUp.shown)).toBeDefined();
       });
     }
@@ -1231,7 +1231,7 @@ describe("Slack management", () => {
             ],
           }),
       });
-      const list = await screen.findByRole("table", { name: "연결된 채널" });
+      const list = await screen.findByRole("table", { name: "채널" });
       const why = await within(list).findByText(
         `${JOIN_FAILED_WHY} (Slack 오류: ${code})`,
       );
@@ -1699,7 +1699,7 @@ describe("Slack management", () => {
       });
       try {
         await screen.findByRole("navigation", { name: "Slack 구역" });
-        const list = await screen.findByRole("table", { name: "연결된 채널" });
+        const list = await screen.findByRole("table", { name: "채널" });
         await user.click(
           await within(list).findByRole("button", {
             name: "/invite 명령 복사",
@@ -1769,7 +1769,7 @@ describe("Slack management", () => {
       .map((heading) => heading.textContent);
     expect(headings).toEqual([
       "대화 스위치",
-      "연결된 채널",
+      "채널",
       "판단 기록",
       "Slack 앱 생성",
       "Slack 앱",
@@ -1809,7 +1809,7 @@ describe("Slack management", () => {
       try {
         // The section first; the table's scroller inside it shares the name.
         const [advanced] = (await screen.findAllByRole("region", {
-          name: "연결된 채널",
+          name: "채널",
         })) as [HTMLElement];
         const button = within(advanced).getByRole("button", {
           name: "/invite 명령 복사",
@@ -2051,7 +2051,7 @@ describe("Slack management", () => {
       subscribed({ state: "pending", checked_at: AT, url: SENT }),
     );
     const channels = await screen.findByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     });
     const lock = await within(channels).findByRole("group", { name: LOCK });
     await screen.findByRole("button", { name: "다시 설치" });
@@ -2208,7 +2208,7 @@ describe("Slack management", () => {
     });
     const user = await setupUser();
     const app = await screen.findByRole("region", { name: "Slack 앱" });
-    const channels = screen.getByRole("region", { name: "연결된 채널" });
+    const channels = screen.getByRole("region", { name: "채널" });
     const recheck = await within(app).findByRole("button", {
       name: "다시 확인",
     });
@@ -2409,7 +2409,7 @@ describe("Slack management", () => {
           reauthorization: { missing_scopes: ["reactions:write"] },
         }),
     });
-    await screen.findByRole("table", { name: "연결된 채널" });
+    await screen.findByRole("table", { name: "채널" });
     expect(screen.queryByText("Slack 재승인 필요")).toBeNull();
     expect(screen.queryByRole("button", { name: "다시 승인" })).toBeNull();
   });
@@ -2435,7 +2435,7 @@ describe("Slack management", () => {
     test("no switch shows while the apps Werft makes do not ask for the search", async () => {
       channelSearch.open = false;
       const { api } = renderAt(DETAIL, routes(APP, true));
-      await screen.findByRole("table", { name: "연결된 채널" });
+      await screen.findByRole("table", { name: "채널" });
       expect(document.body.textContent).not.toContain("Slack 채널 검색");
       expect(api.calls.some((call) => call.path === SEARCH)).toBe(false);
     });
@@ -2531,7 +2531,7 @@ describe("Slack management", () => {
       });
       expect(toggle.hasAttribute("disabled")).toBe(true);
       expect(box.textContent).toContain(
-        "워크스페이스 관리자만 바꿀 수 있습니다.",
+        "워크스페이스 어드민만 바꿀 수 있습니다.",
       );
     });
   });
@@ -2622,7 +2622,7 @@ describe("Slack management", () => {
     });
     const user = await setupUser();
     const channels = await screen.findByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     });
     const lock = await within(channels).findByRole("group", { name: LOCK });
     const app = screen.getByRole("region", { name: "Slack 앱" });
@@ -2690,7 +2690,7 @@ describe("Slack management", () => {
       [`GET ${PATH}/admins`]: () => json(200, { users: [], teams: [] }),
     });
     const channels = await screen.findByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     });
     const lock = await within(channels).findByRole("group", { name: LOCK });
     expect(screen.queryByRole("region", { name: "Slack 앱" }) === null).toBe(
@@ -2756,7 +2756,7 @@ describe("Slack management", () => {
       subscribed({ state: "pending", checked_at: AT, url: SENT }),
     );
     const channels = await screen.findByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     });
     await within(channels).findByRole("group", {
       name: LOCK,
@@ -2783,7 +2783,7 @@ describe("Slack management", () => {
       subscribed({ state: "verified", checked_at: AT, url: SENT }),
     );
     const [channels] = (await screen.findAllByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     })) as [HTMLElement];
     await screen.findByRole("button", { name: "다시 설치" });
     const add = await within(channels).findByRole("button", {
@@ -2805,7 +2805,7 @@ describe("Slack management", () => {
         json(200, { ...appResponse(APP), event_url: SENT, events: read }),
     });
     const channels = await screen.findByRole("region", {
-      name: "연결된 채널",
+      name: "채널",
     });
     const lock = await within(channels).findByRole("group", {
       name: LOCK,
@@ -3834,7 +3834,7 @@ describe("Slack private channel states", () => {
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findByText("승인 대기");
     expect(
       within(list).getByText(
@@ -3874,7 +3874,7 @@ describe("Slack private channel states", () => {
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await user.click(
       await within(list).findByRole("button", { name: /^채널 거절/ }),
     );
@@ -3900,7 +3900,7 @@ describe("Slack private channel states", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, pending] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findByText("승인 대기");
     // An owner still manages the channel; only the approval is the admins'.
     expect(within(list).getAllByRole("switch")).toHaveLength(2);
@@ -3934,7 +3934,7 @@ describe("Slack private channel states", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, pending] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     expect(
       await within(list).findByRole("button", { name: /^채널 승인/ }),
     ).toBeDefined();
@@ -3953,7 +3953,7 @@ describe("Slack private channel states", () => {
       },
     });
     const user = await setupUser();
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await user.click(
       await within(list).findByRole("button", { name: /^채널 승인/ }),
     );
@@ -3988,7 +3988,7 @@ describe("Slack private channel states", () => {
         }),
     });
     const user = await setupUser();
-    await screen.findByRole("table", { name: "연결된 채널" });
+    await screen.findByRole("table", { name: "채널" });
     await user.click(screen.getByRole("button", { name: "홈 지정" }));
     const dialog = await screen.findByRole("dialog");
     const secret = await within(dialog).findByRole("button", {
@@ -4008,7 +4008,7 @@ describe("Slack private channel states", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, left] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findByText("채널에서 내보내짐");
     expect(within(list).getByText("비활성")).toBeDefined();
     expect(
@@ -4038,7 +4038,7 @@ describe("Slack private channel states", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, gone] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findByText("삭제됨");
     expect(within(list).getByText("비활성")).toBeDefined();
     expect(
@@ -4058,7 +4058,7 @@ describe("Slack private channel states", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, { ...pending, status: "ready" }] }),
     });
-    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    const list = await screen.findByRole("table", { name: "채널" });
     await within(list).findAllByRole("switch");
     expect(within(list).queryByText("승인 대기")).toBeNull();
     expect(within(list).queryByText("채널에서 내보내짐")).toBeNull();
@@ -4995,7 +4995,7 @@ describe("M1 judgment records behind the Slack tab", () => {
 
     const page = document.getElementById("slack-judgments") as HTMLElement;
     await user.click(within(page).getByRole("link", { name: "Slack" }));
-    await screen.findByRole("table", { name: "연결된 채널" });
+    await screen.findByRole("table", { name: "채널" });
     expect(history.location.search).not.toContain("judge=");
     expect(await rows()).toBe(4);
     await waitFor(() => expect(focused()).toBe("slack-judgments"));
@@ -5075,7 +5075,7 @@ describe("Slack emergency stop", () => {
         }),
       [`GET ${PATH}/slack/channels`]: listed,
     });
-    const table = await screen.findByRole("table", { name: "연결된 채널" });
+    const table = await screen.findByRole("table", { name: "채널" });
     expect(
       await within(table).findByRole("button", {
         name: "#general에서 긴급 정지",
@@ -5090,7 +5090,7 @@ describe("Slack emergency stop", () => {
       "section",
     ) as HTMLElement;
     expect(
-      within(section).getByRole("heading", { name: "연결된 채널" }),
+      within(section).getByRole("heading", { name: "채널" }),
     ).toBeDefined();
     expect(within(section).getByText(/홈 채널을 먼저 고르세요/)).toBeDefined();
     expect(
@@ -5107,7 +5107,7 @@ describe("Slack emergency stop", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack/channels`]: listed,
     });
-    const table = await screen.findByRole("table", { name: "연결된 채널" });
+    const table = await screen.findByRole("table", { name: "채널" });
     expect(
       await within(table).findByRole("button", {
         name: "#general에서 긴급 정지",
@@ -5131,7 +5131,7 @@ describe("Slack emergency stop", () => {
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [{ ...BINDING, home: false }] }),
     });
-    const table = await screen.findByRole("table", { name: "연결된 채널" });
+    const table = await screen.findByRole("table", { name: "채널" });
     await waitFor(() => expect(table.textContent).toContain("켜짐"));
     expect(screen.queryByRole("button", { name: /긴급 정지/ })).toBeNull();
     expect(within(table).queryAllByRole("switch")).toHaveLength(0);

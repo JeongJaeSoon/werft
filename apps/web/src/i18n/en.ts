@@ -210,7 +210,6 @@ export const slackEn = {
     "First choose the home channel where the agent posts its introduction and notices. The channel you choose is in use right away. For a private channel, invite the bot there with /invite.",
   "slack.channelHome": "Set home: {channel}",
   "slack.channelConnect": "Connect {channel}",
-  "slack.connectedChannels": "Connected channels",
   "slack.channelsAudience":
     "Everyone in a connected channel reads the replies, including people outside the responsible team.",
   "slack.noConnectedChannels": "No connected channels",

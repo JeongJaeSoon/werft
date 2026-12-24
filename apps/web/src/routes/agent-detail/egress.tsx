@@ -1,7 +1,11 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
-import type { ListEgressDenialSummariesResponse } from "@werft-ai/contracts";
+import type {
+  EgressDenialSummary,
+  EgressDestination,
+  ListEgressDenialSummariesResponse,
+} from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   Badge,
@@ -31,6 +35,8 @@ import {
   RulesLine,
 } from "../network-access-rules.tsx";
 import {
+  AllowedBadge,
+  AllowRefused,
   AskToAllow,
   RequestState,
   useAgentRequests,
@@ -147,8 +153,22 @@ const onlyWebSearch = (reasons: readonly string[] | undefined) =>
   reasons.length > 0 &&
   reasons.every((reason) => reason === "web_search_off");
 
+/** An allow for the very address was added after its last refusal. */
+const allowedSince = (
+  line: EgressDenialSummary,
+  rows: readonly EgressDestination[],
+) =>
+  rows.some(
+    (row) =>
+      row.kind !== "block" &&
+      row.host === line.host &&
+      row.port === line.port &&
+      Date.parse(row.created_at) > Date.parse(line.last_denied_at),
+  );
+
 function RefusedAddresses({ agentId }: { readonly agentId: string }) {
   const { t, locale } = useI18n();
+  const managesWorkspace = useHasPermission("workspace.manage");
   const { client } = useWerft();
   const asked = useAgentRequests(agentId);
   // A line's reasons cover all its history: only the rows say what is
@@ -184,6 +204,7 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
       </SettingsSection>
     );
   const items = lines.data.pages.flatMap((page) => page.items);
+  const rows = destinations.data?.items ?? [];
   return (
     <SettingsSection
       title={title}
@@ -203,9 +224,13 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                       {addressOf(line.host, line.port)}
                     </Code>
                   </Text>
-                  <RequestState
-                    request={asked.get(addressOf(line.host, line.port))}
-                  />
+                  {allowedSince(line, rows) ? (
+                    <AllowedBadge />
+                  ) : (
+                    <RequestState
+                      request={asked.get(addressOf(line.host, line.port))}
+                    />
+                  )}
                 </div>
                 <Text as="span" variant="meta">
                   {t("agentEgress.denied.summary", {
@@ -220,11 +245,18 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
               {onlyWebSearch(line.reasons) ||
               destinations.isPending ? null : blockedOver(
                   { agent_id: agentId, host: line.host, port: line.port },
-                  destinations.data?.items ?? [],
+                  rows,
                 ) ? (
                 <Text as="span" variant="meta">
                   {t("networkAccess.block.noRequest")}
                 </Text>
+              ) : allowedSince(line, rows) ? null : managesWorkspace ? (
+                <AllowRefused
+                  agentId={agentId}
+                  line={line}
+                  request={asked.get(addressOf(line.host, line.port))}
+                  onOutcome={setOutcome}
+                />
               ) : (
                 <AskToAllow
                   agentId={agentId}
