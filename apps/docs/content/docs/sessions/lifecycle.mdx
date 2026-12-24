@@ -182,7 +182,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 | `STARTUP_FAILED`, `RESTORE_FAILED` | worker 시작 또는 checkpoint 복원 실패 |
 | `CATALOG_MISMATCH` | 연결 비활성화, 모델 제거, 또는 저장소 설정 변경 |
 | `CONTEXT_GAP` | 복구 결정으로 이전 대화 일부 누락 |
-| `SOURCE_DELETED` | 출처 Slack 글 삭제(`409 SOURCE_DELETED`, 닫기만 가능, 최우선) |
+| `SOURCE_DELETED` | 출처 Slack 글 삭제(하던 턴도 멈춤, `409 SOURCE_DELETED`, 닫기만 가능, 최우선) |
 
 ## 사용량과 설정값 조회
 
