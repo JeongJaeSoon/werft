@@ -215,8 +215,27 @@ gate가 지키는 동작은 어느 경로의 코드로도 바뀔 수 있다. 아
 실측은 `gh api`로 받은 그 기간의 run과 job 시각에서 나왔다. 한 라운드는 성공한 PR run 208개(첫 시도)의 필수 판정 job이 끝난 시각이다. main 실패는 push run 최근 100개의 실패 job을 오류 문장으로 분류했다.
 
 - 실행 시간 예산은 job이 runner를 잡은 뒤의 시간이다. 대기는 들어 있지 않다.
-- 이 저장소는 job이 약 20개까지 동시에 돈다. 공유 코드를 바꾼 PR run 하나가 job 27개, 약 76 job-분을 쓴다. 그래서 시간당 약 16 run이 한계다. PR run은 시간당 p50 9개, p90 26개, 최대 60개가 생긴다. 바쁜 시간에는 대기가 실행보다 길다.
+- 이 저장소는 job이 40개까지 동시에 돈다. 전부 도는 PR run 하나가 job 약 36개, 약 160 job-분을 쓴다. 그래서 시간당 약 15 run이 한계다.
+- job의 `created_at`은 앞 job(`needs`)이 끝난 때다. `created_at`에서 `started_at`까지가 runner를 기다린 시간이다. 앞 job을 기다린 시간은 run이 생긴 때부터 `created_at`까지로, integration job은 약 1.3분이다.
 - job을 더 잘게 나누면 job 하나는 짧아지지만 총량은 줄지 않는다. shard마다 설치와 서비스 기동이 반복되어 조금 는다(나누기 전 약 71 job-분). 대기를 줄이는 것은 run의 수와 run당 job-분이다. job을 더할 때 이 두 수를 PR 본문에 적는다.
+
+**붐빌 때.** 12-23과 12-24에 첫 시도로 성공한, 전부 도는 PR run 184개를 그 run이 도는 동안 함께 돈 `ci.yml` run의 최대 수로 나눴다. 값은 중앙값(분)이다. 8개부터 줄이 생기고 10개부터는 기다림이 실행보다 길다.
+
+| 함께 돈 run | PR run | 필수 check가 끝날 때까지 | runner를 가장 오래 기다린 job |
+| --- | --- | --- | --- |
+| 2~3 | 15 | 13.1 | 0.1 |
+| 4~5 | 23 | 14.6~15.6 | 1.5~2.0 |
+| 6~7 | 27 | 15.8 | 2.5 |
+| 8~9 | 12 | 20.0 | 6.1 |
+| 10~13 | 42 | 32.6 | 17.9 |
+| 14 이상 | 65 | 40.1 | 24.1 |
+
+PR을 여는 쪽이 줄을 줄이는 방법이다.
+
+- push 전에 `gh run list --workflow ci.yml --limit 40 --json status --jq '[.[] | select(.status != "completed")] | length'`로 도는 run을 센다. 8 이상이면 급하지 않은 push를 미룬다.
+- 고칠 것을 모아 한 번에 push한다. 새 push는 앞 run을 취소하지만, 이미 쓴 job-분은 돌아오지 않고 약 160 job-분이 처음부터 다시 든다.
+- main에 뒤처지기만 한 PR에는 main을 받지 않는다. 충돌이 있을 때만 받는다.
+- 이어지는 작은 PR은 base를 feature branch로 둔다. 그 PR에서는 `ci.yml`이 돌지 않는다.
 
 `ci.yml`의 성공한 PR run의 길이는 이렇게 본다. `check`, `integration`, `e2e`, `quickstart`가 이 run에 있다. `gitleaks`, `supply-chain`은 다른 workflow가 내고 보통 먼저 끝난다. 실패한 라운드는 들어 있지 않다.
 
