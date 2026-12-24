@@ -238,6 +238,8 @@ export type StartableTaskProposal = Omit<
     closedToGuests: boolean;
     /** Its run's records were cleaned up, what it was made from with them. */
     runPurged: boolean;
+    /** The channels its run read, by id. */
+    channels: readonly string[];
     /** What the turns that read its run's channels read; null for nothing. */
     read: StoredSourceSet | null;
   } | null;

@@ -738,7 +738,11 @@ export async function startTaskProposal(
             ),
           }),
       shareScope: proposal.shareScope ?? undefined,
-      ...(elsewhere && { closedToGuests: true }),
+      ...(elsewhere && {
+        closedToGuests: {
+          channels: (turnReads ?? lookAround)?.channels ?? null,
+        },
+      }),
       parent: { conversationId: proposal.conversationId },
       origin: messageOrigin(source, {
         topic: {

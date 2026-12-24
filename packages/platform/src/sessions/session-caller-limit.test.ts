@@ -290,7 +290,7 @@ describe("the key and the hash a write is handed", () => {
       ...start,
       ...slack,
       parentConversationId: "019a0000-0000-7000-8000-0000000000c1",
-      closedToGuests: true,
+      closedToGuests: { channels: ["C0READ"] },
       readBefore,
     } as never);
     expect(
@@ -303,7 +303,7 @@ describe("the key and the hash a write is handed", () => {
       channel: "slack",
       ...slack,
       parentConversationId: "019a0000-0000-7000-8000-0000000000c1",
-      closedToGuests: true,
+      closedToGuests: { channels: ["C0READ"] },
       readBefore,
     });
     expect(accepted[0]).not.toHaveProperty("closedToGuests");

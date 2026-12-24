@@ -454,7 +454,7 @@ export async function submitterStandsIn(
   );
   const ids = own.map(({ sessionId }) => sessionId);
   if (workspaceId === null) return new Set(ids);
-  const standing = await submittedSessionsInShare(tx, ids, who);
+  const standing = await submittedSessionsInShare(tx, workspaceId, ids, who);
   const shared = own.filter(({ sessionId }) => standing.has(sessionId));
   for (const agentId of new Set(shared.map((one) => one.agentId))) {
     if (agentId === null) continue;

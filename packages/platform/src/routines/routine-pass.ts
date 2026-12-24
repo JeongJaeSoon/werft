@@ -751,7 +751,13 @@ export async function runRoutinePass(
           parentConversationId: parent.id,
           ...(channels.some(
             ({ channelId }) => channelId !== routine.channelId,
-          ) && { closedToGuests: true }),
+          ) && {
+            closedToGuests: {
+              channels: channels
+                .filter(({ state }) => state === "read")
+                .map(({ channelId }) => channelId),
+            },
+          }),
           ...((read !== null || handed.restsOn !== null) && {
             readBefore: {
               sources: read ?? { direct: [], inherited: [] },
