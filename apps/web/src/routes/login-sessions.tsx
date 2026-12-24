@@ -7,16 +7,23 @@ import {
   Button,
   ConfirmDialog,
   EmptyState,
-  formatTimestamp,
   RowAction,
-  RowList,
   SettingsSection,
   StatusText,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableTime,
   Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -77,7 +84,7 @@ function useBrowserName(): (session: LoginSession) => string {
 function useMethodName(): (session: LoginSession) => string {
   const { t } = useI18n();
   return ({ login_method: method }) => {
-    if (method === null) return t("loginSessions.method.unknown");
+    if (method === null) return t("loginSessions.notRecorded");
     if (method.kind === "password") return t("loginSessions.method.password");
     return method.provider_display_name ?? t("loginSessions.method.oidc");
   };
@@ -169,7 +176,6 @@ function LoginSessionsSection() {
     : [];
   const others = sessions.some((session) => !session.current);
   const busy = revoke.isPending || revokeOthers.isPending;
-  const at = (iso: string) => formatTimestamp(iso, locale);
   const dialog: {
     title: MessageKey;
     consequence: MessageKey;
@@ -224,84 +230,128 @@ function LoginSessionsSection() {
         <EmptyState framed title={t("loginSessions.empty")} />
       ) : (
         <>
-          <RowList variant="joined" aria-label={t("loginSessions.listTitle")}>
-            {sessions.map((session) => {
-              const name = browserName(session);
-              return (
-                <li
-                  key={session.id}
-                  data-current={session.current}
-                  className="flex min-h-12 flex-col items-start gap-2 px-[var(--werft-row-padding-x)] py-3 sm:flex-row sm:items-center sm:gap-3"
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Text
-                        as="span"
-                        weight="medium"
-                        className="min-w-0 [overflow-wrap:anywhere]"
+          <TableContainer label={t("loginSessions.listTitle")} framed>
+            <Table aria-label={t("loginSessions.listTitle")} stackOnPhone>
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col" ratio={3}>
+                    {t("loginSessions.browser")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={2}>
+                    {t("loginSessions.methodLabel")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={1} variant="nowrap">
+                    {t("loginSessions.signedIn")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={2} variant="nowrap">
+                    {t("loginSessions.lastSeen")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={1} variant="nowrap">
+                    {t("loginSessions.expires")}
+                  </TableHead>
+                  <TableHead scope="col" ratio={0} variant="actions">
+                    <span className="sr-only">
+                      {t("members.column.actions")}
+                    </span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {sessions.map((session) => {
+                  const name = browserName(session);
+                  return (
+                    <TableRow
+                      key={session.id}
+                      className={PHONE_ROW}
+                      data-current={session.current}
+                    >
+                      <TableCell className={PHONE_LINE}>
+                        <span className="inline-flex flex-wrap items-center gap-2">
+                          <Text as="span" weight="medium">
+                            {name}
+                          </Text>
+                          {session.current ? (
+                            <Text as="span" variant="meta">
+                              <StatusText status="done">
+                                {t("loginSessions.current")}
+                              </StatusText>
+                            </Text>
+                          ) : null}
+                        </span>
+                      </TableCell>
+                      {/* A provider's name can be one 64-letter word, or carry
+                          direction marks: it wraps anywhere and is isolated. */}
+                      <TableCell
+                        keepOnPhone
+                        className={`${PHONE_LINE} whitespace-normal wrap-anywhere`}
+                        data-label={t("loginSessions.methodLabel")}
                       >
-                        {name}
-                      </Text>
-                      {session.current ? (
-                        <Text as="span" variant="meta">
-                          <StatusText status="done">
-                            {t("loginSessions.current")}
-                          </StatusText>
-                        </Text>
-                      ) : null}
-                    </div>
-                    {/* A provider's name can be one 64-letter word, or carry
-                        direction marks: it wraps anywhere and is isolated. */}
-                    <Text
-                      as="span"
-                      variant="meta"
-                      data-field="login-method"
-                      className="min-w-0 [overflow-wrap:anywhere]"
-                    >
-                      {t("loginSessions.methodLabel")}:{" "}
-                      <bdi>{methodName(session)}</bdi>
-                    </Text>
-                    <Text
-                      as="div"
-                      variant="meta"
-                      className="flex flex-wrap gap-x-3 gap-y-1"
-                    >
-                      <span>
-                        {t("loginSessions.signedInAt", {
-                          at: at(session.created_at),
-                        })}
-                      </span>
-                      <span>
-                        {session.last_seen_at === null
-                          ? t("loginSessions.lastSeenNone")
-                          : t("loginSessions.lastSeenAt", {
-                              at: at(session.last_seen_at),
-                            })}
-                      </span>
-                      <span>
-                        {t("loginSessions.expiresAt", {
-                          at: at(session.expires_at),
-                        })}
-                      </span>
-                    </Text>
-                  </div>
-                  <RowAction
-                    variant="danger"
-                    className="shrink-0"
-                    disabled={busy}
-                    aria-label={t("loginSessions.revokeFor", {
-                      session: session.current
-                        ? `${name} (${t("loginSessions.current")})`
-                        : name,
-                    })}
-                    onClick={() => setConfirming({ kind: "one", session })}
-                  >
-                    {t("loginSessions.revoke")}
-                  </RowAction>
-                </li>
-              );
-            })}
-          </RowList>
+                        <bdi>{methodName(session)}</bdi>
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="nowrap"
+                        className={PHONE_LINE}
+                        data-label={t("loginSessions.signedIn")}
+                      >
+                        <TableTime
+                          value={session.created_at}
+                          locale={locale}
+                          dateAlone
+                        />
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="nowrap"
+                        className={PHONE_LINE}
+                        data-label={t("loginSessions.lastSeen")}
+                      >
+                        {session.last_seen_at === null ? (
+                          t("loginSessions.notRecorded")
+                        ) : (
+                          <TableTime
+                            value={session.last_seen_at}
+                            locale={locale}
+                          />
+                        )}
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="nowrap"
+                        className={PHONE_LINE}
+                        data-label={t("loginSessions.expires")}
+                      >
+                        <TableTime
+                          value={session.expires_at}
+                          locale={locale}
+                          dateAlone
+                        />
+                      </TableCell>
+                      <TableCell
+                        keepOnPhone
+                        variant="actions"
+                        className={`${PHONE_LINE} max-md:text-left`}
+                      >
+                        <RowAction
+                          disabled={busy}
+                          aria-label={t("loginSessions.revokeFor", {
+                            session: session.current
+                              ? `${name} (${t("loginSessions.current")})`
+                              : name,
+                          })}
+                          onClick={() =>
+                            setConfirming({ kind: "one", session })
+                          }
+                        >
+                          {t("loginSessions.revoke")}
+                        </RowAction>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
           <Text as="p" variant="meta">
             {t("loginSessions.lastSeenNote")}
           </Text>
