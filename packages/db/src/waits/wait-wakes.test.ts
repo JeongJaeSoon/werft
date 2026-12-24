@@ -1077,6 +1077,24 @@ describe("who and where", () => {
     expect(await eventsOf(id)).toEqual(["target_ended"]);
   });
 
+  test("the wait of a session stopped on a deleted source ends with no notice, past its last check too", async () => {
+    const id = await armedWait(db, world);
+    await read(id);
+    await db
+      .update(sessions)
+      .set({ sourceDeletedAt: new Date() })
+      .where(eq(sessions.id, world.sessionId));
+    await db
+      .update(schema.agentWaits)
+      .set({
+        createdAt: new Date(Date.now() - 2_000),
+        expiresAt: new Date(Date.now() - 1_000),
+      })
+      .where(eq(schema.agentWaits.id, id));
+    expect(await wake()).toEqual({ ...NOTHING, ended: 1 });
+    expect((await waitOf(id)).endReason).toBe("place_gone");
+  });
+
   test.each([
     ["the agent paused", () => setAgent("paused"), () => setAgent("active")],
     [

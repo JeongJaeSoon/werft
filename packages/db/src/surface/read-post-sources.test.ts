@@ -20,6 +20,7 @@ import { createPostgresConversationReadToolStore } from "../conversations/conver
 import {
   createPostgresPendingRequests,
   createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -224,6 +225,8 @@ async function approve(s: SlackAcceptanceStage, at: Parked) {
   return (await createPostgresPendingRequests(db).answerAtomic(input)).outcome;
 }
 
+const ANSWER = "the login page fails";
+
 /** Whether the answer of the way's first turn is sent to its thread. */
 async function answerSent(s: SlackAcceptanceStage, at: Parked) {
   const outbox = createPostgresSlackOutboxStore(db);
@@ -238,13 +241,13 @@ async function answerSent(s: SlackAcceptanceStage, at: Parked) {
     surfaceUserId: null,
     sessionLinkId: null,
     sessionId: at.sessionId,
-    body: { text: "the login page fails" },
+    body: { text: ANSWER },
     dedupeKey: randomUUID(),
     sources: at.sources,
   });
   expect(queued).toBe("enqueued");
   const claimed = (await outbox.claim({ limit: 50, leaseMs: 60_000 })).find(
-    ({ sessionId }) => sessionId === at.sessionId,
+    ({ sessionId, body }) => sessionId === at.sessionId && body.text === ANSWER,
   );
   if (claimed === undefined) throw new Error("not claimed");
   const begun = await outbox.beginSend(claimed);
@@ -257,7 +260,9 @@ async function running(s: SlackAcceptanceStage, input: AcceptSessionInput) {
   if (made.outcome !== "accepted") throw new Error(made.outcome);
   const sessionId = made.response.session_id;
   await linked(s, sessionId);
-  const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+  const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]), {
+    pending: createPostgresWorkerPendingStore(db),
+  });
   const { claimed, worker } = await claimLaunch(db, gateway, sessionId);
   const { input: first } = await gateway.nextInput(
     worker.principal,
@@ -266,10 +271,10 @@ async function running(s: SlackAcceptanceStage, input: AcceptSessionInput) {
   if (!first) throw new Error("no input delivered");
   const { auth } = claimed.runtime_config.provider;
   if (auth.kind !== "egress_token") throw new Error("no egress token");
+  const { token } = auth;
   return {
     sessionId,
-    callModel: () =>
-      gateway.authorizeEgress({ token: [REDACTED], purpose: "provider" }),
+    callModel: () => gateway.authorizeEgress({ token, purpose: "provider" }),
     poll: () =>
       gateway.pendingControl(worker.principal, {
         ...worker.scope,
@@ -400,6 +405,7 @@ for (const [way, inputOf] of Object.entries(WAYS)) {
           admission: "pausing",
         },
       ]);
+      expect((await turn.poll()).control).toMatchObject({ kind: "pause" });
       expect(await toldIn(turn.sessionId)).toEqual([DELETED]);
     });
 
