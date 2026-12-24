@@ -1431,6 +1431,43 @@ describe("another workflow's file", () => {
     ]);
   });
 
+  test.each([
+    ".github/workflows/ci.yml",
+    ".github/actions/image-cache/action.yml",
+    ".github/scripts/ci-plan.sh",
+    ".github/scripts/ci-reuse.sh",
+  ])("beside %s, every conditional job and domain runs", (core) => {
+    const result = plan(
+      fixture(undefined, [".github/workflows/k8s-upgrade.yml", core]),
+    );
+    expect(result.output).toMatchObject({
+      site: "true",
+      helm: "true",
+      ui_pack: "true",
+      domains: full.domains,
+    });
+    const { composeScenes, otel, webE2e } = result;
+    expect([composeScenes, otel, webE2e]).toEqual(["true", "true", "true"]);
+  });
+
+  test("beside integration-domains.yml, every domain runs", () => {
+    const paths = [
+      ".github/workflows/k8s-upgrade.yml",
+      ".github/integration-domains.yml",
+    ];
+    expect(plan(fixture(undefined, paths)).output).toEqual(shared);
+  });
+
+  test("is no job of ci.yml: it calls no reusable workflow", () => {
+    const { jobs } = Bun.YAML.parse(
+      readFileSync(
+        join(import.meta.dir, "../.github/workflows/ci.yml"),
+        "utf8",
+      ),
+    ) as { jobs: Record<string, { uses?: string }> };
+    expect(Object.values(jobs).flatMap(({ uses }) => uses ?? [])).toEqual([]);
+  });
+
   test("is read by nothing a conditional job runs", () => {
     const { jobs } = Bun.YAML.parse(
       readFileSync(
