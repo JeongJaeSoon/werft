@@ -1338,7 +1338,8 @@ integration("parked pending requests on PostgreSQL", () => {
       expires_at: (a.expiresAt < b.expiresAt ? a : b).expiresAt.toISOString(),
     });
     expect(await listed(owner)).toEqual({ state: "waiting" });
-    const items = (await service.listPendingRequests(owner, sessionId)).items;
+    const items = (await service.listPendingRequests(owner.admin, sessionId))
+      .items;
     expect(
       items.map(({ state, park_at, group }) => ({ state, park_at, group })),
     ).toEqual([
@@ -1365,7 +1366,8 @@ integration("parked pending requests on PostgreSQL", () => {
       input_wait: { state: "parked", request_ids: [p.requestId] },
     });
     expect(
-      (await service.listPendingRequests(p.owner, p.sessionId)).items[0]?.state,
+      (await service.listPendingRequests(p.owner.admin, p.sessionId)).items[0]
+        ?.state,
     ).toBe("parked");
 
     // The group expired unanswered: the wait reads expired until a resume.
@@ -1668,7 +1670,7 @@ integration("parked pending requests on PostgreSQL", () => {
       },
     });
     const items = (
-      await service.listPendingRequests(running.owner, running.sessionId)
+      await service.listPendingRequests(running.owner.admin, running.sessionId)
     ).items;
     expect(items.find((item) => item.request_id === classified)).toMatchObject({
       classifier: refused,
