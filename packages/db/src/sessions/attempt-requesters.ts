@@ -339,22 +339,9 @@ async function countedTurns(db: Database, sessionId: string, named: SQL) {
       requesterKind: turns.requesterKind,
       requesterId: turns.requesterId,
       requesterAuth: turns.requesterAuth,
-      answeredOutside: sql<boolean>`EXISTS (
-        SELECT 1 FROM pending_requests answered
-        WHERE answered.session_id = ${turns.sessionId}
-          AND answered.turn_id = ${turns.id}
-          AND answered.kind = 'question'
-          AND answered.answered_at IS NOT NULL
-          AND answered.answered_by_kind <> 'member')`,
+      answeredOutside: sql<boolean>`COALESCE(answered.outside, false)`,
       // Answered on an image that kept no kind: the answerers' user ids.
-      answeredUnkept: sql<(string | null)[]>`COALESCE((
-        SELECT json_agg(DISTINCT answered.answered_by->>'actor_user_id')
-        FROM pending_requests answered
-        WHERE answered.session_id = ${turns.sessionId}
-          AND answered.turn_id = ${turns.id}
-          AND answered.kind = 'question'
-          AND answered.answered_at IS NOT NULL
-          AND answered.answered_by_kind IS NULL), '[]')`,
+      answeredUnkept: sql<(string | null)[]>`COALESCE(answered.unkept, '[]')`,
       // An old session names no workspace: its agent's is where its tools are.
       workspaceId: sql<
         string | null
@@ -364,6 +351,19 @@ async function countedTurns(db: Database, sessionId: string, named: SQL) {
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
     .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
     .leftJoin(agents, eq(agents.id, agentReleases.agentId))
+    // The session's answers, read once and not once a turn.
+    .leftJoin(
+      sql`(SELECT turn_id,
+          bool_or(answered_by_kind <> 'member') AS outside,
+          json_agg(DISTINCT answered_by->>'actor_user_id')
+            FILTER (WHERE answered_by_kind IS NULL) AS unkept
+        FROM pending_requests
+        WHERE session_id = ${sessionId}
+          AND kind = 'question'
+          AND answered_at IS NOT NULL
+        GROUP BY turn_id) answered`,
+      sql`answered.turn_id = ${turns.id}`,
+    )
     .where(
       and(eq(turns.sessionId, sessionId), countedSequences(sessionId, named)),
     )
