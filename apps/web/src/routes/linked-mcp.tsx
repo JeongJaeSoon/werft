@@ -49,6 +49,17 @@ const CONSENT = [
   "personalMcp.consent.leave",
 ] as const;
 
+const STATE_LABEL = {
+  none: "personalMcp.state.none",
+  active: "personalMcp.state.active",
+  needs_reauth: "personalMcp.state.needs_reauth",
+} as const;
+
+const UNUSABLE_NOTE = {
+  layer_off: "personalMcp.unusable.layer_off",
+  no_agent: "personalMcp.unusable.no_agent",
+} as const;
+
 const personalMcpKey = (client: ApiClient) => scopedKey(client, "personal-mcp");
 
 /** The server's reason first, its own words here before the workspace's. */
@@ -276,7 +287,7 @@ function ServerRow({
   ].filter((line) => line !== null);
   const note =
     unusable !== undefined
-      ? t(`personalMcp.unusable.${unusable}`)
+      ? t(UNUSABLE_NOTE[unusable])
       : again
         ? t("personalMcp.reauth")
         : state === "active" && server.tool_count === null
@@ -301,7 +312,9 @@ function ServerRow({
             variant={unusable === undefined ? MCP_STATE_BADGE[state] : "gray"}
           >
             {t(
-              `personalMcp.state.${unusable === undefined ? state : "unusable"}`,
+              unusable === undefined
+                ? STATE_LABEL[state]
+                : "personalMcp.state.unusable",
             )}
           </Badge>
         </span>

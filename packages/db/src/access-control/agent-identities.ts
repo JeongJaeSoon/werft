@@ -11,6 +11,7 @@ import type {
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { turnOffAccountIfRelinked } from "../agents/index.ts";
 import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -199,22 +200,7 @@ async function link(
     if (bound === "ref_in_use") {
       return { outcome: "credential_ref_in_use" };
     }
-    // An agent back in Slack starts with its own account off everywhere: its
-    // channels' switches went with the bindings, and this is what new ones
-    // follow.
-    const turnedOff = await tx
-      .update(agents)
-      .set({ agentAccountPublicChannels: false, updatedAt: DB_NOW })
-      .where(
-        and(
-          eq(agents.id, agentId),
-          eq(agents.agentAccountPublicChannels, true),
-          sql`EXISTS (SELECT 1 FROM ${agentIdentities}
-            WHERE ${agentIdentities.agentId} = ${agentId}::uuid
-              AND ${agentIdentities.status} = 'revoked')`,
-        ),
-      )
-      .returning({ id: agents.id });
+    const turnedOff = await turnOffAccountIfRelinked(tx, agentId);
     await tx.insert(agentIdentities).values({
       id,
       workspaceId,
@@ -233,7 +219,7 @@ async function link(
       input.principal,
       "link_agent_identity",
       identity,
-      turnedOff.length > 0 ? { agent_account_public_channels: false } : {},
+      turnedOff ? { agent_account_public_channels: false } : {},
     );
     return { outcome: "linked", identity, receiptId };
   });

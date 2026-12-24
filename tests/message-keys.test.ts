@@ -75,6 +75,7 @@ const BUILT = [
   "loginProviders.state.*",
   "loginProviders.stateHint.*",
   "permission.*",
+  "personalMcp.error.*",
   "preferences.languageNote.*",
   "preferences.themeNote.*",
   "role.*",
