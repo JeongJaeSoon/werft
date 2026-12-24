@@ -241,12 +241,12 @@ import {
 } from "./legacy-configs.ts";
 import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
+import { parkAndRedraw } from "./park-and-redraw.ts";
 import {
   type ContinuationSources,
   settleContinuationInputs,
 } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
-import { parkAndRedraw } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
