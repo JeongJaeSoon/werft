@@ -140,7 +140,7 @@ purge job はセッションの内容を消す前に[削除の記録](/run-serve
 <a id="대화-기록의-관리자-삭제" />
 ## 会話記録の管理者削除
 
-ワークスペースの管理者の依頼時にチャンネル会話一件の関与記録・チャンネル要約（全版）・会話ターン（ルーティンのターンを含む）・そのターンが Slack に投稿した内容の送信行（`slack_outbox`）・判断バッファを削除する運用者 CLI です（API route なし、DM は `dm_not_supported` 拒否）。まだ送信していない投稿は送信しません。先に `--dry-run` で件数を確認します。
+ワークスペースの管理者の依頼時にチャンネル会話一件の関与記録・チャンネル要約（全版）・会話ターン（ルーティンのターンを含む）・そのターンが Slack に投稿した内容の送信行（`slack_outbox`）・チャンネル紹介が提案したタスク・判断バッファを削除する運用者 CLI です（API route なし、DM は `dm_not_supported` 拒否）。まだ送信していない投稿は送信しません。チャンネルを紹介した記録は残るため、紹介の投稿が再び送られることはありません。先に `--dry-run` で件数を確認します。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run

@@ -20,7 +20,7 @@ export const memoryAccessKo = {
     "저장하면 다음 턴부터 어느 에이전트도 기억에 쓰지 못하고 읽기만 합니다.",
   "memoryAccess.agent.title": "기억 설정",
   "memoryAccess.agent.hint":
-    "턴은 이 설정, 워크스페이스 상한, 그 턴을 보낸 곳의 판정 가운데 가장 낮은 것으로 동작합니다.",
+    "턴은 이 설정, 워크스페이스 상한, 그 턴의 판정 가운데 가장 낮은 것으로 동작합니다. 담당 팀 밖 사람이 시킨 턴과 회사 밖 사람이 볼 수 있는 채널의 턴은 기억을 읽지도 저장하지도 않습니다.",
   "memoryAccess.agent.offIsNotErase":
     "끄기는 지우기가 아닙니다. 끄면 세션에 기억 폴더를 펴지 않을 뿐, 쌓인 기억은 그대로 남습니다.",
   "memoryAccess.agent.aboveCeiling":
@@ -59,7 +59,7 @@ export const memoryAccessEn: Record<keyof typeof memoryAccessKo, string> = {
     "Once saved, every agent only reads its memory from its next turn and keeps nothing.",
   "memoryAccess.agent.title": "Memory setting",
   "memoryAccess.agent.hint":
-    "A turn works by the lowest of this setting, the workspace ceiling and what the place it came from allows.",
+    "A turn works by the lowest of this setting, the workspace ceiling and what the turn itself is allowed. Turns asked by people outside the managing team, and turns in channels people outside the company can see, neither read memory nor save to it.",
   "memoryAccess.agent.offIsNotErase":
     "Turning memory off does not erase it. Sessions just get no memory folder; what is stored stays.",
   "memoryAccess.agent.aboveCeiling":
@@ -98,7 +98,7 @@ export const memoryAccessJa: Record<keyof typeof memoryAccessKo, string> = {
     "保存すると、次のターンからどのエージェントもメモリを読むだけで、書き込めません。",
   "memoryAccess.agent.title": "メモリ設定",
   "memoryAccess.agent.hint":
-    "ターンは、この設定・ワークスペースの上限・そのターンを送った場所の判定のうち最も低いもので動きます。",
+    "ターンは、この設定・ワークスペースの上限・そのターンの判定のうち最も低いもので動きます。担当チーム外の人が依頼したターンと、社外の人が見られるチャンネルのターンは、メモリを読むことも保存することもありません。",
   "memoryAccess.agent.offIsNotErase":
     "オフは削除ではありません。オフにするとセッションにメモリフォルダを置かないだけで、蓄えたメモリはそのまま残ります。",
   "memoryAccess.agent.aboveCeiling":
