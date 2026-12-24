@@ -81,7 +81,11 @@ export {
   sessionHoldsSource,
   titleDeletedAt,
 } from "./deleted-sources.ts";
-export { deleteChannelEngagements, postEngaged } from "./engagements.ts";
+export {
+  deleteChannelEngagements,
+  deleteInstallEngagements,
+  postEngaged,
+} from "./engagements.ts";
 export {
   dropFollowUpsOfAgent,
   dropFollowUpsOfSource,

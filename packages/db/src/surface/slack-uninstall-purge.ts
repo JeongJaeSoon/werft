@@ -6,6 +6,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import {
   deleteChannelSummary,
+  deleteInstallEngagements,
   dropBufferedInputs,
 } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
@@ -153,13 +154,7 @@ async function purgeConversationRecords(
     summaryLines += summary.lines;
   }
 
-  const engagements = rowsOf(
-    await tx.execute(sql`
-      DELETE FROM conversation_engagements
-      WHERE workspace_id = ${b.workspace_id}::uuid AND team_id = ${b.team_id}
-        AND agent_id IN ${agents} ${madeBy("created_at", upTo)}
-      RETURNING ts`),
-  ).length;
+  const engagements = await deleteInstallEngagements(tx, b, agents, upTo);
   const buffered = await dropBufferedInputs(tx, held);
   const judgments = rowsOf(
     await tx.execute(sql`
