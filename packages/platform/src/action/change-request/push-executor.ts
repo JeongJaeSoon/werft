@@ -2,27 +2,15 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  ENGINE_COAUTHOR_EMAILS,
   isSessionPushBranch,
   PUSH_BRANCH_PREFIX,
-  type PushReasonCode,
   type PushRefusal,
 } from "@werft-ai/contracts";
 import { messageOf } from "@werft-ai/runtime-core";
-import {
-  repositoryBinding,
-  repositoryUpstreamOf,
-  type SessionCatalog,
-} from "../../catalog/index.ts";
+import { repositoryBinding, type SessionCatalog } from "../../catalog/index.ts";
 import type { PushBundlesResult } from "../../checkpoints/index.ts";
-import {
-  type GitHubGate,
-  GitHubGateError,
-  GitHubUnavailableError,
-  type GrantWith,
-} from "../../github/ports/github-gate.ts";
+import type { GitHubGate } from "../../github/ports/github-gate.ts";
 import { startPolling } from "../../polling.ts";
-import type { RepositoryReadable } from "../ports/capabilities.ts";
 import type { CommitAttributionLedger } from "../ports/commit-attributions.ts";
 import type { Pushable } from "../ports/git-push.ts";
 import type {
@@ -30,6 +18,7 @@ import type {
   PushOutcome,
   PushRequestStore,
 } from "../ports/push-requests.ts";
+import { createPushSender } from "./push-sender.ts";
 
 /**
  * How long a claim holds its row. The push's git is cut off at
@@ -70,10 +59,6 @@ export function createPushExecutor(deps: {
   gate: GitHubGate;
   bundles: PushBundleSource;
   pusher: Pushable;
-  /**
-   * What each claim of a session issued; absent, a push is not checked for
-   * attribution (a host that never recorded any).
-   */
   attributions?: CommitAttributionLedger;
   logger: PushExecutorLogger;
   leaseMs?: number;
@@ -81,6 +66,7 @@ export function createPushExecutor(deps: {
   tempRoot?: string;
 }) {
   const { store, catalog, logger } = deps;
+  const sender = createPushSender(deps);
   const leaseMs = deps.leaseMs ?? PUSH_LEASE_MS;
   const maxAttempts = deps.maxAttempts ?? PUSH_MAX_ATTEMPTS;
 
@@ -88,13 +74,7 @@ export function createPushExecutor(deps: {
     const refuse = (
       refusal: PushRefusal,
       remote?: { remoteUrl: string; remoteRef: string },
-      reasonCode?: PushReasonCode,
-    ): PushOutcome => ({
-      state: "failed",
-      refusal,
-      ...remote,
-      ...(reasonCode === undefined ? {} : { reasonCode }),
-    });
+    ): PushOutcome => ({ state: "failed", refusal, ...remote });
     if (job.attempt > maxAttempts) return refuse("lease_expired");
     const repository = Object.hasOwn(catalog.repositories, job.repositoryId)
       ? catalog.repositories[job.repositoryId]
@@ -117,7 +97,6 @@ export function createPushExecutor(deps: {
     ) {
       return refuse("target_refused", remote);
     }
-    if (branch === repository.branch) return refuse("default_branch", remote);
     const directory = await mkdtemp(
       join(deps.tempRoot ?? tmpdir(), "platform-push-"),
     );
@@ -139,12 +118,6 @@ export function createPushExecutor(deps: {
       }
       const work = join(directory, "git");
       await mkdir(work);
-      // Read here, after approval, from what the server issued: also for a
-      // push the policy approved with no person looking.
-      const expectations =
-        deps.attributions === undefined
-          ? []
-          : await deps.attributions.list(job.sessionId);
       // A light checkpoint's base is a commit of the session's own
       // repository; another repository does not have it.
       const { remoteBase } = source;
@@ -152,99 +125,29 @@ export function createPushExecutor(deps: {
         remoteBase === undefined
           ? null
           : (await store.findSession(job.ownerId, job.sessionId))?.repositoryId;
-      let grant: GrantWith<Pick<RepositoryReadable, "getRepository">> | null;
-      try {
-        grant = await deps.gate.grant({
+      return await sender.send(
+        {
           sessionId: job.sessionId,
-          purpose: "push",
           repositoryId: job.repositoryId,
-          actor: null,
-        });
-      } catch (error) {
-        if (error instanceof GitHubGateError) {
-          return refuse("github_refused", remote, error.reasonCode);
-        }
-        if (error instanceof GitHubUnavailableError) {
-          return refuse("no_push_credential", remote);
-        }
-        throw error;
-      }
-      let headers: ReadonlyArray<readonly [string, string]>;
-      if (grant !== null) {
-        const { defaultBranch } = await grant.api.getRepository();
-        if (branch === defaultBranch) return refuse("default_branch", remote);
-        headers = repositoryUpstreamOf(repository, grant.gitCredential).headers;
-      } else if (repository.auth?.kind === "github_app") {
-        return refuse("no_push_credential", remote);
-      } else {
-        headers = repositoryUpstreamOf(repository).headers;
-      }
-      if (headers.length === 0) return refuse("no_push_credential", remote);
-
-      const pushed = await deps.pusher.push({
-        ...(remoteBase === undefined
-          ? {}
-          : {
-              remoteBase: {
-                ...remoteBase,
-                fetch: baseRepository === job.repositoryId,
-              },
-            }),
-        ...(expectations.length === 0
-          ? {}
-          : {
-              attribution: {
-                expectations,
-                stripEmails: [...ENGINE_COAUTHOR_EMAILS],
-                baseRef: `refs/heads/${repository.branch}`,
-              },
-            }),
-        directory: work,
-        bundles: source.files,
-        commit: job.gitCommit,
-        remoteUrl: repository.url,
-        ref: remote.remoteRef,
-        headers,
-        deadline,
-      });
-      if (pushed.status === "refused") {
-        // The token asks for `workflows` only when the agent's settings and
-        // the workspace ceiling have it on, so what it asked for (or the
-        // gate finding the installation without it) says which side lacks
-        // it, and the gate names which switch is off. A push without an App
-        // token cannot tell.
-        const reasonCode =
-          pushed.reasonCode === undefined || grant === null
-            ? pushed.reasonCode
-            : grant.permissions.workflows !== undefined ||
-                grant.workflowsUngranted === true
-              ? "workflows_permission_missing"
-              : grant.workflowsOff === "ceiling"
-                ? "workflows_ceiling_off"
-                : grant.workflowsOff === "both"
-                  ? "workflows_both_off"
-                  : "workflows_off";
-        logger.warn("Push refused", {
-          push_request_id: job.id,
-          refusal: pushed.refusal,
-          detail: pushed.detail,
-          ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
-        });
-        const refusal = refuse(pushed.refusal, remote, reasonCode);
-        if (refusal.state !== "failed") return refusal;
-        return {
-          ...refusal,
-          ...(pushed.mismatches === undefined
+          repository,
+          branch,
+        },
+        {
+          ...(remoteBase === undefined
             ? {}
-            : { mismatches: pushed.mismatches }),
-          ...(pushed.files === undefined ? {} : { files: pushed.files }),
-        };
-      }
-      return {
-        state: "pushed",
-        ...remote,
-        previousCommit: pushed.previousCommit,
-      };
+            : {
+                remoteBase: {
+                  ...remoteBase,
+                  fetch: baseRepository === job.repositoryId,
+                },
+              }),
+          directory: work,
+          bundles: source.files,
+          commit: job.gitCommit,
+          deadline,
+        },
+        { push_request_id: job.id },
+      );
     } finally {
       await rm(directory, { force: true, recursive: true });
     }
