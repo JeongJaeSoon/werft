@@ -36,7 +36,7 @@ const segmentTrackClassName =
 /** Stacks the track's items when its own line breaks them, and only then. */
 function stackWhenBroken(track: HTMLElement): void {
   delete track.dataset.stacked;
-  const items = [...track.children] as HTMLElement[];
+  const items = Array.from(track.children) as HTMLElement[];
   const first = items[0];
   if (
     first &&
