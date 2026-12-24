@@ -105,9 +105,13 @@ export const linkedSessionNarrowed = condition(
 );
 
 /** The columns a new session keeps of the channels it is told of. */
-export const toldColumns = (told: AcceptSessionInput["closedToGuests"]) => ({
+export const toldColumns = ({
+  closedToGuests: told,
+  foundBySearch,
+}: Pick<AcceptSessionInput, "closedToGuests" | "foundBySearch">) => ({
   closedToGuests: told !== undefined,
   toldChannelIds: told?.channels?.slice() ?? null,
+  foundBySearch: foundBySearch ?? null,
 });
 
 /**
