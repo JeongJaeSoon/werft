@@ -63,7 +63,14 @@ const scopeSchema = z.object({
     .describe("Whose calls to read. The description says who reads each."),
   period: z.enum(PERIOD_VALUES).describe("How far back to read, up to now."),
 });
-const timeSchema = timestampSchema.transform((at) => new Date(at));
+// PostgreSQL reads no year 0000, nor the 10000 that the end of 9999 rounds
+// up to.
+const timeSchema = timestampSchema
+  .refine(
+    (at) => !at.startsWith("0000-") && !at.startsWith("9999-"),
+    "must be of a year from 0001 to 9998",
+  )
+  .transform((at) => new Date(at));
 const rangeSchema = z.object({
   from: timeSchema
     .optional()
@@ -121,6 +128,8 @@ const wholeRange = (
   },
   ctx: z.RefinementCtx,
 ) => {
+  // A time that was refused is not yet a Date here.
+  if (ctx.issues.length > 0) return;
   if (from === undefined && to === undefined) return;
   const { buckets, seconds } = MODEL_CALL_PERIODS[period];
   if (

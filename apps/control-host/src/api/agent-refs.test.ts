@@ -79,8 +79,8 @@ const NAMED_TO_THOSE_TOLD = {
     "setRoutineChannels",
   ],
   "its reader leaves the others out": [
-    "countSessions agents",
-    "getModelCallSummary filters.agents",
+    "countSessions agents.*",
+    "getModelCallSummary filters.agents.*",
     "getReceipt",
     "getUsageAchievements",
     "getUsageToolCalls",
