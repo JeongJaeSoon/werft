@@ -393,6 +393,23 @@ describe("an account that cannot be told", () => {
   });
 });
 
+describe("an account of another organization", () => {
+  test("holds a member to the guest setting, in a guest's words, and never an admin", async () => {
+    const kind = "external";
+    for (const enabled of [false, true]) {
+      const member = world({ kind, enabled });
+      expect(await member.start()).toBe(enabled ? "ok" : "guest_disabled");
+      expect(await open({ kind, enabled })).toEqual(
+        enabled ? ["joined", "private", "dm"] : [],
+      );
+      expect(await member.policy.slackAccountOf?.(member.subject())).toBeNull();
+      const role = "admin";
+      expect(await world({ kind, enabled, role }).start()).toBe("ok");
+      expect(await open({ kind, enabled, role })).toEqual(EVERY);
+    }
+  });
+});
+
 describe("a guest's use of an agent", () => {
   test("starts, messages and answers nothing while the setting is off", async () => {
     const { reason, start, policy, subject } = world();

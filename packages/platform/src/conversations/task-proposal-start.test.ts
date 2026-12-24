@@ -63,6 +63,8 @@ const usable = [
 ];
 
 let proposal: Proposal;
+/** Whether the store has the proposal, and a place to start it from. */
+let row: "placed" | "unplaced" | "gone";
 let place: ProposalPressPlace | null;
 let judgment: ProposalPresserJudgment;
 let spawn: AuthorizationDecision;
@@ -161,7 +163,8 @@ const run = (input = press(), words?: ProposalStarterWords) =>
   startTaskProposal(
     {
       store: {
-        startable: async () => ({ ...proposal }),
+        startable: async () => (row === "placed" ? { ...proposal } : null),
+        gone: async () => row === "gone",
         async startAtomic({ starter, replyTs }) {
           starts.push(starter);
           if (proposal.state === "started") {
@@ -377,6 +380,7 @@ beforeEach(() => {
     },
     shareScope: null,
   };
+  row = "placed";
   place = {
     rollout: "on",
     mode: "on",
@@ -534,6 +538,20 @@ describe("a press of a proposal's [Start]", () => {
     expect(starts).toEqual([]);
     expect(told).toEqual([]);
   });
+
+  test.each([
+    ["gone", "expired"],
+    ["unplaced", "unavailable"],
+  ] as const)(
+    "one the store has %s is answered %s, and starts nothing",
+    async (standing, result) => {
+      row = standing;
+      expect(await run()).toBe(result);
+      expect(starts).toEqual([]);
+      expect(opened).toEqual([]);
+      expect(told).toEqual([]);
+    },
+  );
 
   test("a second press, at once or later, is already_started and opens no second task", async () => {
     const results = await Promise.all([run(), run()]);

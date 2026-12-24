@@ -72,7 +72,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
-  AuthorizationUndecidedError,
   type CallerLimitDimension,
   callerLimitedMessage,
 } from "../access-control/index.ts";
@@ -82,7 +81,6 @@ import {
   type JudgeConnections,
   type JudgmentEgressStore,
 } from "../achievements/index.ts";
-import { giverMayApprove } from "../action/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
 import type {
@@ -176,7 +174,11 @@ import {
 } from "../titles/index.ts";
 import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
-import { standingAnswers } from "./answer-recheck.ts";
+import {
+  judgeHeldAllow,
+  standingAnswers,
+  withdrawAllow,
+} from "./answer-recheck.ts";
 import { forgeUnavailable, moved } from "./catalog-refusals.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import { claimGrantsOf, refusedCallConfigOf } from "./claim-grants.ts";
@@ -539,7 +541,7 @@ export function createWorkerGateway(
       observePlace?: SessionPlaceObserver;
     };
     onMcpReceiptError?: (error: unknown) => void;
-    onAnswerJudgeError?: Parameters<typeof standingAnswers>[3];
+    onAnswerJudgeError?: Parameters<typeof standingAnswers>[4];
     // Called when the note on why a model was cut could not be written; the
     // cut stands either way, and a lost note is not retried by a later regrant.
     onModelCutError?: (
@@ -1671,33 +1673,22 @@ export function createWorkerGateway(
       return { allowed: false };
     }
     const { ownerScope, subject } = before.grant;
-    const stands = await giverMayApprove(deps.authorization, {
+    const judged = await judgeHeldAllow(deps.authorization, {
       sessionId: fence.sessionId,
       ownerScope,
       allow: { requestId: request.request_id, subject },
       requestId: request.tool_call_id,
-    }).catch((error: unknown) => {
-      // Neither yes nor no: the worker asks again rather than a person.
-      if (error instanceof AuthorizationUndecidedError) {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
-          "The allow could not be checked: storage is unavailable",
-          true,
-          undefined,
-          undefined,
-          error.retry?.afterSeconds,
-        );
-      }
-      throw error;
     });
     // The lease or the session may have moved while the policy was asked,
     // and a limit set meanwhile refuses the call even when the policy says
     // no: refused, it is not put to a person.
     const after = await read();
     if (after.outcome !== "ok") return rejected(after);
+    if (judged === "refused" && request.allow === "grant") {
+      await withdrawAllow(requirePending(), fence, request.request_id);
+    }
     if (after.callerLimited !== undefined) return limited(after.callerLimited);
-    return { allowed: stands && after.grant !== null };
+    return { allowed: judged === "allowed" && after.grant !== null };
   }
 
   const imagePackages = imagePackagesCalls(deps.imagePackages);
@@ -2949,6 +2940,7 @@ export function createWorkerGateway(
         deps.authorization,
         fence.sessionId,
         result.answers,
+        (requestId) => withdrawAllow(requirePending(), fence, requestId),
         deps.onAnswerJudgeError,
       );
       return pendingControlResponseOf(

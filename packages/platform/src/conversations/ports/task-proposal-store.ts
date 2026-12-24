@@ -95,6 +95,11 @@ export interface TaskProposalStore {
     proposalId: TaskProposalId;
     agentId: string;
   }): Promise<void>;
+  /** Whether the agent has no such proposal, as after a delete of its records. */
+  gone(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+  }): Promise<boolean>;
   /**
    * Moves an open proposal to `expired` on a press of its [Start] where the
    * channel listens to nothing; true when this press moved it.

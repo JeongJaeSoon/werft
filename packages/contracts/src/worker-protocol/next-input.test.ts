@@ -85,6 +85,19 @@ describe("nextInputResponseSchema stop_background_for", () => {
   });
 });
 
+describe("nextInputResponseSchema refused_calls", () => {
+  test("an outcome this version does not know is dropped, and the refusal it came with stands", () => {
+    const input_hash = "a".repeat(64);
+    const refused = (outcome?: unknown) =>
+      nextInputResponseSchema.parse(
+        response({ refused_calls: [{ input_hash, outcome }] }),
+      ).input?.refused_calls;
+    expect(refused("denied")).toEqual([{ input_hash, outcome: "denied" }]);
+    expect(refused("added_later")).toEqual([{ input_hash }]);
+    expect(refused()).toEqual([{ input_hash }]);
+  });
+});
+
 describe("nextInputResponseSchema queued_at", () => {
   test("an answer without the field still parses, as older control hosts send it", () => {
     expect(

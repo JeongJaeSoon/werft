@@ -77,8 +77,9 @@ export function rejected(rejection: FenceRejection): never {
  */
 export function unanswerable(
   message: string,
-  reasonCode: string,
+  reasonCode: string | undefined,
   retryable = false,
+  retryAfterSeconds?: number,
 ): WorkerGatewayError {
   return new WorkerGatewayError(
     503,
@@ -87,6 +88,7 @@ export function unanswerable(
     retryable,
     undefined,
     reasonCode,
+    retryAfterSeconds,
   );
 }
 

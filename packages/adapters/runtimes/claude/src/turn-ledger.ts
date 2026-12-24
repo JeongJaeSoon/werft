@@ -209,6 +209,11 @@ export class TurnLedger {
     return this.lastEndedUnprompted;
   }
 
+  /** Such an answer is running now. */
+  answeringUnprompted(): boolean {
+    return this.unprompted;
+  }
+
   /**
    * Tools and tasks stay outstanding: the end of the stream does not prove
    * the engine or anything it started has exited, so a run that lost its
@@ -371,7 +376,10 @@ export class TurnLedger {
   permissionSettled(toolUseId: string): void {
     const index = this.asking.indexOf(toolUseId);
     if (index !== -1) this.asking.splice(index, 1);
-    this.askingInSubagent.delete(toolUseId);
+    // Another callback for the same call may still be open.
+    if (!this.asking.includes(toolUseId)) {
+      this.askingInSubagent.delete(toolUseId);
+    }
   }
 
   private waits(toolUseId: string, agentId: string | undefined): void {

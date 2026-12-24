@@ -506,7 +506,7 @@ export type DeliveredInput = {
   memoryAccess: MemoryAccess;
   /** The agent's instructions changed since the session's previous turn. */
   preface?: { agents_md: string | null };
-  /** The refusals of the parked turn this one carries on that stay in it. */
+  /** The calls that stay refused in this turn; none ends every refusal. */
   refusedCalls?: RefusedCall[] | undefined;
 };
 export type NextInputResult =

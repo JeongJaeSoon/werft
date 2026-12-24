@@ -271,6 +271,7 @@ import {
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
+import { standingRefusals } from "./standing-refusals.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
@@ -281,11 +282,7 @@ import {
   settleTurnInterrupts,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
-import {
-  carriedRefusals,
-  grantMissedBy,
-  unspentGrants,
-} from "./unspent-grants.ts";
+import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import { leavesAtBoundary } from "./worker-change.ts";
 import {
@@ -2333,7 +2330,7 @@ export function createPostgresWorkerUnitOfWork(
               memoryAccessSchema.nullable().parse(turn.memoryAccess) ??
               "off",
             ...(preface === undefined ? {} : { preface }),
-            refusedCalls: await carriedRefusals(tx, turn),
+            refusedCalls: await standingRefusals(tx, turn),
           },
         };
       });

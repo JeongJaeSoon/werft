@@ -1243,8 +1243,8 @@ export const slackOutbox = pgTable(
     /**
      * The conversation turn a `conversation_reply` row answers, or a
      * `task_proposal` row's proposal was made in; set on those alone. No
-     * foreign key: deleting conversation records takes the turn and leaves
-     * what was already sent.
+     * foreign key: deleting conversation records takes the row by its turn
+     * being gone.
      */
     conversationTurnId: uuid(
       "conversation_turn_id",

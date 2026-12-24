@@ -2049,6 +2049,7 @@ const EXAMPLE_CONVERSATION_RUNTIME_TOKEN = {
   revoked_at: null,
   revoke_reason: null,
   held_turns: 1,
+  responding: true,
 } as const;
 
 /** Every key at its default, nothing saved, on an installation that archives. */
@@ -2844,13 +2845,13 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/slack-guest",
     operationId: "setSlackGuest",
     tag: "Workspace settings",
-    summary: "Let Slack guests call agents, or stop them (admin)",
+    summary: "Stop Slack guests from calling agents (admin)",
     description:
-      "Off by default. While off, a Slack guest (`is_restricted`) who calls an agent is refused with `guest_disabled`; while on, a guest still has to link their Slack account. The same holds on the console and for a personal key, by the Slack account the person linked: while off, a guest uses no agent and sees no conversation or session that came from Slack; while on, only those of the channels they are in now. A linked account Slack cannot tell of is held to this setting until it can, save an admin's; `slack_account` in GET /v1/auth/me says so. Slack Connect users from other organizations are refused either way. An app with Slack's agent features on is closed to guests by Slack itself. The current value is `workspace.settings.slack_guest_enabled` in GET /v1/auth/me.",
+      "Slack guests cannot use agents in this version, so the setting reads as off and `true` is refused with 422. A Slack guest (`is_restricted`) who calls an agent is refused with `guest_disabled`. The same holds on the console and for a personal key, by the Slack account the person linked: a guest uses no agent and sees no conversation or session that came from Slack. A linked account Slack cannot tell of is held to this until it can, save an admin's; `slack_account` in GET /v1/auth/me says so. Slack Connect users from other organizations are refused as well. The current value is `workspace.settings.slack_guest_enabled` in GET /v1/auth/me.",
     auth: "session",
     body: "SlackGuestRequest",
     success: { status: 200, schema: "SlackGuestResponse" },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 413, 422, 503],
     idempotent: false,
   },
   {
@@ -4822,6 +4823,7 @@ export const API_ROUTE_DECLARATIONS = [
           revoked_at: "2026-12-16T09:05:00.000Z",
           revoke_reason: "operator",
           held_turns: 0,
+          responding: false,
         },
         ended_turn_ids: ["5f0c3a52-0a43-4b62-9d0e-2c1b8a7e6f11"],
         receipt_id: "9b6d2f0e-7a1c-4e55-8f3a-6c2d1e0b4a97",

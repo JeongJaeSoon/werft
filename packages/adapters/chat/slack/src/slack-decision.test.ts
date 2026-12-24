@@ -786,6 +786,7 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
         slackUserKind:
           slackBatchCallerOf(member, authors).actor?.slackUserKind ?? "unknown",
         slackPlace: "internal",
+        turnOrigin: "other",
         preview: false,
         conversation: false,
         earlierBelowReadWrite: false,
