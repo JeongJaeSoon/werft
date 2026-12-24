@@ -403,6 +403,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Revoking and restoring any session's execution Grant by its id, share
   // and private channel aside: it stops the run and opens no content.
   "session.execution_revoke",
+  // Closing a frozen session's open pull requests; it opens no content.
+  "session.admin_close_pull_requests",
   // A conversation's topics, threads, summary and turns.
   "conversation.view",
   // A new topic or a thread reply from the web, posted under the person.
@@ -512,6 +514,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
   "session.execution_revoke": new Set(["workspace"]),
+  "session.admin_close_pull_requests": new Set(["session"]),
   "conversation.view": new Set(["conversation"]),
   "conversation.post": new Set(["conversation"]),
   "task.spawn": new Set(["conversation"]),
@@ -883,12 +886,22 @@ export const authorizationResourceSchema = z
      */
     release_id: agentReleaseIdSchema.optional(),
     /**
+     * The session's turn an audit read of tool calls opens. It decides
+     * nothing; the decision row keeps it.
+     */
+    turn_id: z.number().int().positive().max(INT4_MAX).optional(),
+    /**
      * The push request a `session.approve` decides: on a private channel's
      * session, the channel's members decide a push whose requester left.
      */
     push_request_id: z.string().min(1).optional(),
     /** The `session.submit` writes to GitHub, not only to the session. */
     github_write: z.literal(true).optional(),
+    /**
+     * The `session.control` is an admin ending the session with a reason, and
+     * not a pause, an interrupt or a resume.
+     */
+    admin_end: z.literal(true).optional(),
     /**
      * The permission or question request a `session.approve` answers: the
      * same rule as a push's, for a requester who left a private channel.
@@ -903,6 +916,7 @@ export const authorizationResourceSchema = z
       "push_request_id",
       "pending_request_id",
       "github_write",
+      "admin_end",
     ] as const) {
       if (
         resource[key] !== undefined &&

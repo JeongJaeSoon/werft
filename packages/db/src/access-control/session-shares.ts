@@ -68,6 +68,7 @@ import {
   requesterOfPlace,
   sessionCleanedUp,
   sessionCleanedUpAt,
+  sessionFrozen,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -103,7 +104,7 @@ export const behindPrivateChannel = sql`(${shareScope} = 'private_channel' OR EX
 // order is in requester-locks.ts.
 
 // The creator branches of sessionVisibleTo: the caller holds the session
-// now, which a takeover hands to someone else.
+// now, which is not the starter for one taken over before takeover was removed.
 function ownedBy(viewer: SessionViewerIdentity): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const apiKeyId = uuidOrNull(viewer.apiKeyId);
@@ -767,6 +768,22 @@ export function createPostgresSessionShareStore(
     async cleanedUp(ownerId, sessionId) {
       if (!UUID.test(sessionId)) return null;
       return sessionCleanedUpAt(db, ownerId, sessionId.toLowerCase());
+    },
+
+    async frozen(ownerId, sessionId) {
+      if (!UUID.test(sessionId)) return false;
+      const [row] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.id, sessionId.toLowerCase()),
+            eq(sessions.ownerId, ownerId),
+            sessionFrozen(),
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
     },
 
     privateChannels: (ownerId, sessionId) =>

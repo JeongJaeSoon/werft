@@ -125,7 +125,7 @@ Werft는 세션을 지우는 API를 제공하지 않는다. [안 쓰는 세션 �
 
 ## 안 쓰는 세션 정리
 
-설치 설정 `session_cleanup_after_days`(기본 `0` 꺼짐, `30`–`3650`일)를 켜면 reconciler가 미사용 만료 `7`일 전 스레드·콘솔에 알린 뒤 만료 시 숨김 표시하고, `7`일 복구 유예 후 열린 세션을 닫아 purge job이 완전 삭제한다. 알림 후 스레드 활동이 있거나 대기·실행 중인 세션은 제외된다.
+설치 설정 `session_cleanup_after_days`(기본 `0` 꺼짐, `30`–`3650`일)를 켜면 reconciler가 미사용 만료 `7`일 전 스레드·콘솔에 알린 뒤 만료 시 숨김 표시하고, `7`일 복구 유예 후 열린 세션을 닫아 purge job이 완전 삭제한다. 알림 후 스레드 활동이 있거나 대기·실행 중인 세션은 제외된다. 에이전트가 건 기다리기가 끝나지 않은 세션은 그 기다리기가 끝나거나 기한이 될 때까지 알리지도 숨기지도 않는다.
 
 - **삭제 범위**: 세션 이벤트, checkpoint 행·객체(`sessions/<id>/`), 보관 이벤트(`session-archive/`), push 요청, `slack_outbox`. 세션·turn 행은 뼈대만 남기고, receipt·도구 호출·사용량·PR·대화 기록·메모리는 유지한다(`purge_inactive_session` receipt 기록).
 - **일정과 수동 실행**: Helm은 `sessionPurge.schedule`(기본 `0 6 * * *`), Compose는 `maintenance`가 주 `1`회 실행한다. 백업과 겹치지 않게 실행한다([백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)).

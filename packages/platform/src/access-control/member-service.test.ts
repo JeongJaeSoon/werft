@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { answerOf, outsideTypeRows } from "../testing/store-outcomes.ts";
+import { answerOf } from "../testing/store-outcomes.ts";
 import { createMemberService, type MemberService } from "./member-service.ts";
 import { callerFor, createAuthorizationPolicy } from "./policy.ts";
 import type { DecisionEntry } from "./ports/decision-log.ts";
@@ -35,11 +35,9 @@ function serviceAnswering(result: SetAccessResult) {
         calls.push(input);
         return result;
       },
-      listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+      listFrozenSessions: async () => ({ items: [], total: 0 }),
       listDepartedRequesterSessions: async () => null,
-      takeOver: async () => ({ outcome: "not_found" }),
     },
-    sessions: { privateChannels: async () => [] },
   });
   return { service, calls, recorded };
 }
@@ -73,14 +71,12 @@ test("the sessions of a departed requester are read through the doors the policy
     },
     store: {
       setAccess: async () => ({ outcome: "not_found" }),
-      listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+      listFrozenSessions: async () => ({ items: [], total: 0 }),
       listDepartedRequesterSessions: async ({ viewer }) => {
         viewers.push(viewer);
         return { items: [], total: 0 };
       },
-      takeOver: async () => ({ outcome: "not_found" }),
     },
-    sessions: { privateChannels: async () => [] },
   });
   await service.listDepartedRequesterSessions(asAdmin(), AGENT);
   expect(viewers).toEqual([
@@ -270,8 +266,6 @@ describe("each store outcome keeps its code, words, status and answer byte for b
   const RUN = {
     access: (service: MemberService) =>
       service.disableMember(asAdmin(), MEMBER),
-    takeover: (service: MemberService) =>
-      service.takeOverSession(asAdmin(), crypto.randomUUID(), "pin"),
   } as const;
 
   const error = (
@@ -354,58 +348,18 @@ describe("each store outcome keeps its code, words, status and answer byte for b
         403,
       ),
     ],
-    [
-      "takeover",
-      { outcome: "taken_over", receiptId: RECEIPT },
-      { receipt_id: RECEIPT, receipt_status: "succeeded" },
-    ],
-    ["takeover", { outcome: "not_found" }, NOT_FOUND],
-    [
-      "takeover",
-      { outcome: "not_awaiting" },
-      error("REQUEST_STALE", "Session is not awaiting a takeover", 409),
-    ],
-    [
-      "takeover",
-      { outcome: "actor_inactive" },
-      error(
-        "FORBIDDEN",
-        "This principal is no longer a member of the workspace",
-        403,
-      ),
-    ],
     // A kind no write answers, or a name every object inherits, is no
     // refusal: it goes the success way, where an access change has no member.
-    ...(
-      [
-        ["access", { thrown: "TypeError" }],
-        ["takeover", { receipt_id: undefined, receipt_status: "succeeded" }],
-      ] as const
-    ).flatMap(
-      ([method, answer]): [
-        keyof typeof RUN,
-        Record<string, unknown>,
-        unknown,
-      ][] =>
-        ["somewhere_else", "toString", "constructor", "__proto__"].map(
-          (outcome) => [method, { outcome }, answer],
-        ),
+    ...["somewhere_else", "toString", "constructor", "__proto__"].map(
+      (outcome): [keyof typeof RUN, Record<string, unknown>, unknown] => [
+        "access",
+        { outcome },
+        { thrown: "TypeError" },
+      ],
     ),
   ];
-  // Refusal kinds outside a write's result type: before the shared table they
-  // went the success way.
-  const OUTSIDE = outsideTypeRows(ROWS, {
-    takeover: [
-      "last_admin",
-      "emergency_admin",
-      "elsewhere",
-      "self_protected",
-      "account_disabled",
-    ],
-    access: ["not_awaiting"],
-  });
 
-  for (const [method, result, expected] of [...ROWS, ...OUTSIDE]) {
+  for (const [method, result, expected] of ROWS) {
     test(`${method} → ${result.outcome}`, async () => {
       const service = createMemberService({
         authorization: createAuthorizationPolicy({
@@ -413,11 +367,9 @@ describe("each store outcome keeps its code, words, status and answer byte for b
         }),
         store: {
           setAccess: async () => result as never,
-          listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+          listFrozenSessions: async () => ({ items: [], total: 0 }),
           listDepartedRequesterSessions: async () => null,
-          takeOver: async () => result as never,
         },
-        sessions: { privateChannels: async () => [] },
       });
       expect(await answerOf(() => RUN[method](service))).toEqual(expected);
     });

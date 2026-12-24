@@ -459,9 +459,10 @@ const ROWS: Row[] = [
     "append",
     { outcome: "awaiting_takeover" },
     error(
-      "TAKEOVER_REQUIRED",
-      "The person who asked for this session has left; it takes no messages until an owner takes it over",
-      409,
+      "FORBIDDEN",
+      "The person who asked for this session is disabled; it takes no more input",
+      403,
+      { reason_code: "requester_inactive" },
     ),
   ],
   ["append", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
@@ -837,6 +838,31 @@ describe("only a terminate with a justification is an admin's stop", () => {
     });
     expect(seen).toHaveLength(1);
     expect(seen[0]).not.toHaveProperty("adminReason");
+  });
+
+  test("the admin's end alone is asked of the policy with its mark", async () => {
+    const asked: unknown[] = [];
+    const recording: AuthorizationPolicy = {
+      authorize: async (request) => {
+        if (request.action === "session.control") {
+          asked.push(request.resource.admin_end);
+        }
+        return decided("allow", "ok");
+      },
+    };
+    for (const method of ["terminate", "pause", "close", "resume"] as const) {
+      await seenFrom(method, ACCEPTED, recording);
+    }
+    await sessionsAnswering(
+      "terminateAtomic",
+      ACCEPTED,
+      recording,
+    ).terminateSession(caller, SESSION, {
+      idempotencyKey: KEY,
+      body: { expected_revision: 1 },
+      justification: "Leaked a customer list",
+    });
+    expect(asked).toEqual([undefined, undefined, undefined, undefined, true]);
   });
 
   test("an admin's terminate carries the justification as the admin reason", async () => {

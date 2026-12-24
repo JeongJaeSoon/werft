@@ -126,6 +126,9 @@ function harness(
     maxBodyLength?: number;
     /** The agent of a preview session; not a preview when absent. */
     previewAgent?: string;
+    frozen?: boolean | (() => boolean);
+    /** The push requests an admin's close walks. */
+    sourceIds?: string[];
   } = {},
 ) {
   const attribution =
@@ -156,6 +159,11 @@ function harness(
   const failed: Array<Record<string, unknown>> = [];
   const store: PullRequestStore = {
     previewAgent: async () => options.previewAgent ?? null,
+    isFrozenSession: async () =>
+      typeof options.frozen === "function"
+        ? options.frozen()
+        : (options.frozen ?? false),
+    listPullRequestSources: async () => options.sourceIds ?? [],
     failHeadMoved: async ({ details }) => {
       failed.push(details);
       source.prState = "failed";
@@ -296,6 +304,8 @@ function harness(
       throw new Error("not used");
     },
     listPullRequestFiles: unused,
+    listPullRequestReviews: unused,
+    getRepositoryPermission: unused,
     listWorkflowRunJobs: unused,
     readJobLog: unused,
     getPullRequest: async (number) => {
@@ -679,6 +689,112 @@ describe("opening a pull request", () => {
         }),
       ).toMatchObject({ created: true });
       expect(calls).toEqual([`find ${HEAD}`, `create ${HEAD}`]);
+    });
+  });
+
+  describe("an admin's close of a frozen session", () => {
+    // Who may call it is the policy tables' to say.
+    const allow: AuthorizationPolicy = {
+      authorize: async () => ({
+        outcome: "allow",
+        reason_code: "ok",
+        effective_scopes: [],
+        policy_version: "test",
+        decision_id: crypto.randomUUID(),
+      }),
+    };
+    const opened = async (options: Parameters<typeof harness>[0]) => {
+      const made = harness({ ...options, authorization: allow });
+      await made.service.open(actor, SESSION, PUSH, {
+        readBody: async () => ({}),
+      });
+      made.calls.length = 0;
+      made.receipts.length = 0;
+      return made;
+    };
+
+    test("closes its open pull request once and answers numbers and states only", async () => {
+      const { service, calls, receipts } = await opened({
+        frozen: true,
+        // Two pushes of one branch name one pull request.
+        sourceIds: [PUSH, PUSH],
+      });
+      const answer = { pull_requests: [{ number: 7, state: "closed" }] };
+      expect(await service.closeForAdmin(actor, SESSION, "left")).toEqual(
+        answer as never,
+      );
+      expect(await service.closeForAdmin(actor, SESSION, "left")).toEqual(
+        answer as never,
+      );
+      expect(calls.filter((call) => call.startsWith("state "))).toEqual([
+        "state 7 closed",
+      ]);
+      expect(receipts.map((receipt) => receipt.result.changed)).toEqual([
+        true,
+        false,
+      ]);
+      // Written for the list read right after.
+      expect(receipts).toMatchObject([
+        { outcome: "closed" },
+        { outcome: "closed" },
+      ]);
+    });
+
+    test("answers open for one GitHub would not close, with a receipt", async () => {
+      const { service, receipts, failForge } = await opened({
+        frozen: true,
+        sourceIds: [PUSH],
+      });
+      failForge();
+      expect(await service.closeForAdmin(actor, SESSION, "left")).toEqual({
+        pull_requests: [{ number: 7, state: "open" }],
+      });
+      expect(receipts.map((receipt) => receipt.result.refusal)).toEqual([
+        "forge_failed",
+      ]);
+    });
+
+    test("refuses a session that is not frozen", async () => {
+      const { service, calls } = await opened({ sourceIds: [PUSH] });
+      await expect(
+        service.closeForAdmin(actor, SESSION, "left"),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(calls).toEqual([]);
+    });
+
+    test("leaves open a pull request whose head is not the recorded branch", async () => {
+      const { service, calls, receipts, setOpen } = await opened({
+        frozen: true,
+        sourceIds: [PUSH],
+      });
+      setOpen({
+        number: 7,
+        url: "https://github.com/acme/app/pull/7",
+        state: "open",
+        head: "someone-elses-branch",
+        base: "main",
+      });
+      expect(await service.closeForAdmin(actor, SESSION, "left")).toEqual({
+        pull_requests: [{ number: 7, state: "open" }],
+      });
+      expect(calls.filter((call) => call.startsWith("state "))).toEqual([]);
+      expect(receipts.map((receipt) => receipt.result.refusal)).toEqual([
+        "no_pull_request",
+      ]);
+    });
+
+    test("closes nothing once the requester is enabled again", async () => {
+      let asked = 0;
+      // Frozen when the call starts, released by the time of the write.
+      const { service, calls, receipts } = await opened({
+        frozen: () => ++asked === 1,
+        sourceIds: [PUSH],
+      });
+      expect(await service.closeForAdmin(actor, SESSION, "left")).toEqual({
+        pull_requests: [{ number: 7, state: "open" }],
+      });
+      expect(calls).toEqual(["read 7"]);
+      expect(receipts).toEqual([]);
     });
   });
 

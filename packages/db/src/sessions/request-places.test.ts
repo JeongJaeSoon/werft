@@ -8,12 +8,52 @@ import { approverRule, type RequestPlace } from "@werft-ai/platform";
 import {
   approvalPlaceOf,
   requesterOfPlace,
+  requesterRootOf,
   sessionAllowCovers,
 } from "./request-places.ts";
 
 const KEY_MAKER = "019a0000-0000-7000-8000-0000000000b1";
 const STARTER = "019a0000-0000-7000-8000-0000000000b2";
 const OTHER = "019a0000-0000-7000-8000-0000000000b3";
+
+describe("requesterRootOf", () => {
+  const asked = { requesterKind: "user", requesterId: STARTER };
+
+  test("a person's turn is the root itself, with how they asked but not what it carried on", () => {
+    expect(
+      requesterRootOf({
+        ...asked,
+        requesterAuth: {
+          method: "slack_link",
+          carried_from: { turn: "1" },
+          via: ["slack"],
+        },
+      }),
+    ).toEqual({
+      requester_kind: "user",
+      requester_id: STARTER,
+      requester_auth: { method: "slack_link" },
+      via: ["slack"],
+    } as never);
+    expect(requesterRootOf({ ...asked, requesterAuth: null })).toEqual({
+      requester_kind: "user",
+      requester_id: STARTER,
+      requester_auth: null,
+      via: [],
+    });
+  });
+
+  test("a turn with a root of its own passes that on, so roots never nest", () => {
+    const root = { requester_kind: "user", requester_id: OTHER };
+    expect(
+      requesterRootOf({
+        requesterKind: "agent",
+        requesterId: randomUUID(),
+        requesterAuth: { method: "wait", wait_id: randomUUID(), root },
+      }),
+    ).toEqual(root as never);
+  });
+});
 
 describe("requesterOfPlace", () => {
   const followUp = (rootKeyCreator: string | null) =>

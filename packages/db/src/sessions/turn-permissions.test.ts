@@ -196,7 +196,10 @@ test("the guest setting is read again as a queued console turn is handed out, fo
       kind: Parameters<typeof linkSlackAccount>[1]["kind"],
       enabled: boolean,
       role: "member" | "admin" = "member",
-      as?: (userId: string) => Partial<typeof schema.turns.$inferInsert>,
+      as?: (
+        userId: string,
+        link: { id: string; revision: number },
+      ) => Partial<typeof schema.turns.$inferInsert>,
     ) => {
       const principal = await person(db, workspaceId, role);
       await joinTeam(db, admin, teamId, principal);
@@ -206,9 +209,14 @@ test("the guest setting is read again as a queued console turn is handed out, fo
       const userId = idOf(principal);
       await linkSlackAccount(db, { workspaceId, agentId, userId, kind });
       if (as !== undefined) {
+        const [link] = await db
+          .select()
+          .from(schema.linkedAccounts)
+          .where(eq(schema.linkedAccounts.userId, userId));
+        if (link === undefined) throw new Error("no linked account");
         await db
           .update(schema.turns)
-          .set(as(userId))
+          .set(as(userId, link))
           .where(eq(schema.turns.sessionId, sessionId));
       }
       await allowGuests(db, workspaceId, enabled);
@@ -268,13 +276,14 @@ test("the guest setting is read again as a queued console turn is handed out, fo
     }
     // One asked in Slack goes by what Slack said of them then.
     const fromSlack =
-      (slack_user_kind: "guest" | "member") => (userId: string) => {
+      (slack_user_kind: "guest" | "member") =>
+      (userId: string, link: { id: string; revision: number }) => {
         const turn = carrying("push_decision")(userId);
         turn.requesterAuth.root.requester_auth = {
           method: "slack_link",
           installation_id: crypto.randomUUID(),
-          linked_account_id: crypto.randomUUID(),
-          linked_account_revision: 1,
+          linked_account_id: link.id,
+          linked_account_revision: link.revision,
           slack_user_kind,
         } as never;
         return turn;

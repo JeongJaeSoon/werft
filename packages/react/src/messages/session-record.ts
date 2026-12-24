@@ -30,6 +30,8 @@ export const sessionRecordKo = {
     "Slack에서 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
   "session.record.toolsSkipped.earlierRequester":
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 워크스페이스에 연결된 도구를 쓰지 않았습니다",
+  "session.record.toolsSkipped.agentTurn":
+    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해, 에이전트가 스스로 이어 간 턴에서는 워크스페이스에 연결된 도구를 쓰지 않았습니다. 구성원이 글을 쓰면 이어서 할 수 있습니다",
 } as const;
 
 export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
@@ -63,6 +65,8 @@ export const sessionRecordEn: Record<keyof typeof sessionRecordKo, string> = {
     "Slack could not confirm whether the channel is shared or who made the request, so tools connected to the workspace were not used",
   "session.record.toolsSkipped.earlierRequester":
     "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used",
+  "session.record.toolsSkipped.agentTurn":
+    "A guest or someone who could not be confirmed took part in this work, so tools connected to the workspace were not used in the turn the agent carried on by itself. It can go on once a member writes",
 };
 
 export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
@@ -96,4 +100,6 @@ export const sessionRecordJa: Record<keyof typeof sessionRecordKo, string> = {
     "Slackでチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
   "session.record.toolsSkipped.earlierRequester":
     "この作業にゲストまたは確認できない人が加わったため、ワークスペースに接続されたツールは使いませんでした",
+  "session.record.toolsSkipped.agentTurn":
+    "この作業にゲストまたは確認できない人が加わったため、エージェントが自分で続けたターンでは、ワークスペースに接続されたツールは使いませんでした。メンバーが書き込むと続けられます",
 };

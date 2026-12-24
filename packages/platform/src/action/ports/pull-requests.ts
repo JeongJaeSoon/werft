@@ -199,6 +199,10 @@ export interface PullRequestStore {
   }): Promise<ScheduleOutcome>;
   /** The agent of a preview session; null for any other session. */
   previewAgent(ownerId: string, sessionId: string): Promise<string | null>;
+  /** Whether the owner's session is frozen: its requester was disabled. */
+  isFrozenSession(ownerId: string, sessionId: string): Promise<boolean>;
+  /** The session's push requests that may have a pull request, oldest first. */
+  listPullRequestSources(ownerId: string, sessionId: string): Promise<string[]>;
   /** null when the owner has no such push request in the session. */
   findSource(
     ownerId: string,
@@ -235,7 +239,11 @@ export interface PullRequestStore {
    * refresher's next read: it no longer reads one closed over 30 days ago.
    */
   recordStateChange(
-    input: PullRequestReceipt & { url: string },
+    input: PullRequestReceipt & {
+      url: string;
+      // Written now, for a list read before the refresher's next pass.
+      outcome?: "closed" | "merged";
+    },
   ): Promise<string>;
   /**
    * Ends the pull request stage as `failed` with `head_moved`, keeping the

@@ -30,11 +30,9 @@ import {
   workspaces,
 } from "./schema.ts";
 import { enqueueWithin } from "./sessions/enqueue.ts";
-import { takeOverSession } from "./sessions/takeover-marks.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { insertUnreservedLaunch } from "./testing/launches.ts";
-import { idOf, person } from "./testing/people.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -864,30 +862,18 @@ describe("an unclaimed exit", () => {
   test("whose takeover mark is cleared between the give-back teardown and the rebuild is built again as the same launch and claimed, with no failure counted and no LAUNCH_FAILED", async () => {
     const backend = new NonceHoldingBackend();
     const { sessionId, receiptId, ref } = await launched(backend);
-    const workspaceId = crypto.randomUUID();
-    await db
-      .insert(workspaces)
-      .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-    const manager = await person(db, workspaceId, "admin");
-    await db
-      .update(sessions)
-      .set({ workspaceId, takeoverRequiredAt: new Date() })
-      .where(eq(sessions.id, sessionId));
+    await markTakeover(sessionId, new Date());
     expect((await claim(ref, backend.nonceOf(ref))).outcome).toBe("no_session");
     backend.exit(ref);
-    let takeover: string | undefined;
+    let cleared = false;
     backend.onTerminated = async () => {
       backend.onTerminated = undefined;
-      takeover = await takeOverSession(db, {
-        sessionId,
-        ownerId: "owner-a",
-        workspaceId,
-        newRequesterId: idOf(manager),
-      });
+      await markTakeover(sessionId, null);
+      cleared = true;
     };
 
     const exited = await pass(backend, ONE_FAILURE);
-    expect(takeover).toBe("taken_over");
+    expect(cleared).toBe(true);
     expect(exited.reensured).toEqual([ref]);
     expect(exited.launchesAwaitingTakeover).toEqual([]);
     expect(exited.launchesQuarantined).toEqual([]);

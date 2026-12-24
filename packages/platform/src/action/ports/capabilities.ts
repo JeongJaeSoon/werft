@@ -39,6 +39,12 @@ export type WorkflowRunnable = Pick<
   "dispatchWorkflow" | "getWorkflowRun" | "getCommitCi" | "rerunWorkflow"
 >;
 
+/** The reviews a pull request has, and what their authors may do in its repository. */
+export type ReviewReadable = Pick<
+  GitHubApi,
+  "listPullRequestReviews" | "getRepositoryPermission"
+>;
+
 /** A run's jobs and a job's log. */
 export type WorkflowLogReadable = Pick<
   GitHubApi,

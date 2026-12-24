@@ -122,10 +122,12 @@ function gateway(
   overrides: Partial<WorkerUnitOfWork>,
   clock: { now: Date } = { now: new Date("2026-09-22T00:00:00Z") },
   options: Partial<Parameters<typeof createWorkerGateway>[0]["options"]> = {},
+  holdUntil?: Parameters<typeof createWorkerGateway>[0]["holdUntil"],
 ) {
   const slept: number[] = [];
   const instance = createWorkerGateway({
     work: work(overrides),
+    holdUntil,
     catalog: { connections: {}, repositories: {} },
     checkpoints: acceptAllCheckpoints,
     options: {
@@ -146,6 +148,8 @@ function gateway(
 type Gateway = ReturnType<typeof gateway>["instance"];
 
 const TRACEPARENT = "00-49195af5635b4ac7af24c52c73de7491-b7ad6b7169203331-01";
+
+const SOON = new Date("2026-09-22T00:20:00.000Z");
 
 const GO = (at: Date) => ({
   turnId: "1",
@@ -702,6 +706,39 @@ describe("WorkerGateway", () => {
     expect(fencedReads).toBe(2);
     expect(idle.slept).toHaveLength(10);
   });
+
+  test.each([
+    ["no input and a wait", false, SOON, SOON.toISOString()],
+    ["no input and no wait", false, null, undefined],
+    ["an input", true, SOON, undefined],
+  ])(
+    "a poll answered with %s tells the worker how long to stay, or nothing",
+    async (_, queued, until, told) => {
+      const asked: string[] = [];
+      const { instance } = gateway(
+        {
+          nextInputAtomic: async ({ now }) => ({
+            outcome: "ok",
+            input: queued ? GO(now) : null,
+            leaseExpiresAt: now,
+          }),
+        },
+        undefined,
+        undefined,
+        async (sessionId) => {
+          asked.push(sessionId);
+          return until;
+        },
+      );
+      const answer = await instance.nextInput(principal, {
+        ...scope,
+        wait_ms: 0,
+      });
+      expect(answer.input === null).toBe(!queued);
+      expect(answer.hold_until).toBe(told);
+      expect(asked).toEqual(queued ? [] : [scope.session_id]);
+    },
+  );
 
   test("a fence that stopped holding while the poll waited is refused, not waited out", async () => {
     let fencedReads = 0;
