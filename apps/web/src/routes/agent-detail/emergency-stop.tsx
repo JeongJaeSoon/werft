@@ -124,6 +124,7 @@ export function EmergencyStopRow({
     return (
       <>
         <SettingRow
+          stackOnPhone
           title={t("agent.estop.status")}
           description={
             <span className="[overflow-wrap:anywhere]">
@@ -147,6 +148,7 @@ export function EmergencyStopRow({
   return (
     <>
       <DangerZoneRow
+        stackOnPhone
         title={t("agent.estop.row")}
         description={t("agent.estop.rowHint")}
         actionLabel={t("agent.estop.action")}

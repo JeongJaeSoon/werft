@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentCard, AgentRelease } from "@werft-ai/contracts";
-import { previousRelease, releaseChanges } from "./release-changes.ts";
+import {
+  previousRelease,
+  releaseChanges,
+  rollbackChanges,
+} from "./release-changes.ts";
 
 const FEATURES = {
   workflows: false,
@@ -137,6 +141,44 @@ describe("releaseChanges", () => {
       },
       { area: "secrets", field: { path: "env_ref" }, kind: "changed" },
     ]);
+  });
+
+  test("a rollback lists what it brings back, and leaves out the GitHub settings it does not", () => {
+    const withGitHub = (item: AgentRelease, on: boolean) =>
+      release({
+        ...item,
+        policy_pins: {
+          ...item.policy_pins,
+          github: {
+            repositories: on ? ["sample-app", "agent-skills"] : ["sample-app"],
+            push_approval: on,
+            features: { ...FEATURES, workflows: on },
+            actions_allow: on ? [{ workflow: "deploy.yml" }] : [],
+          },
+        },
+      });
+    const target = withGitHub(before, false);
+    const current = withGitHub(after, true);
+    const github = (changes: ReturnType<typeof releaseChanges>) =>
+      changes.filter(
+        ({ area, field }) =>
+          area === "repositories" ||
+          ("path" in field
+            ? field.path.startsWith("github.")
+            : field.key === "actionsAllow"),
+      );
+    const all = releaseChanges(current, target, (id) => cards.get(id));
+    expect(github(all).length).toBeGreaterThan(2);
+    const kept = rollbackChanges(current, target, (id) => cards.get(id));
+    expect(github(kept)).toEqual([]);
+    expect(kept).toHaveLength(all.length - github(all).length);
+    expect(kept).toContainEqual({
+      area: "model",
+      field: { key: "model" },
+      kind: "value",
+      before: "claude-opus-5",
+      after: "claude-sonnet-5",
+    });
   });
 
   test("the MCP server and its tools are agent settings, so a release does not list them", () => {

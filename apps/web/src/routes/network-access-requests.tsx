@@ -81,10 +81,12 @@ function useRequestWrite<V, R>(
       refusal: (t: Translate, error, role) =>
         reasonRefusal(t, error, REFUSALS, "workspace.manage", role),
       // A decision changes the requests, the count beside the menu and, once
-      // allowed, the allowed addresses.
+      // allowed, the allowed addresses, here and on the agents' own screens.
       reread: (client) => [
         egressAllowRequestsKey(client),
         scopedKey(client, "egress-destinations"),
+        scopedKey(client, "agent-egress-allow-requests"),
+        scopedKey(client, "agent-egress-destinations"),
       ],
       after: "settled",
     },
@@ -311,7 +313,14 @@ function RequestRow({
           <AllowDialog
             open={allowing}
             onOpenChange={setAllowing}
-            request={request}
+            host={request.host}
+            port={request.port}
+            refusals={request.agents}
+            description={t("networkAccess.requests.allowBody")}
+            agentScope={t("networkAccess.requests.scope.agent", {
+              count: String(request.agents.length),
+            })}
+            write={decideAllow(request.id)}
             onOutcome={onOutcome}
           />
           <ReturnDialog
@@ -344,41 +353,63 @@ function RequestRow({
 
 /** What the allow form sends; the private acknowledgement only once confirmed. */
 type AllowBody = {
-  readonly decision: "allow";
   readonly scope: EgressAllowRequestScope;
   readonly acknowledge_private?: true;
   readonly methods?: EgressEntryMethod[];
 };
 
-function AllowDialog({
+/** Allows the address by answering the open request for it. */
+export const decideAllow =
+  (requestId: string) => (client: ApiClient, body: AllowBody) =>
+    unwrap(
+      client.POST("/v1/workspace/egress-allow-requests/{id}/decision", {
+        params: { path: { id: requestId } },
+        body: { decision: "allow", ...body },
+      }),
+    );
+
+/**
+ * Allows a refused address: how widely, and for which methods. `write` is
+ * how, answering a request or adding the address with none open.
+ */
+export function AllowDialog({
   open,
   onOpenChange,
-  request,
+  host,
+  port,
+  refusals,
+  description,
+  agentScope,
+  defaultScope = "workspace",
+  write,
   onOutcome,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly request: EgressAllowRequest;
+  readonly host: string;
+  readonly port: number;
+  /** What was refused: its methods are picked ahead. */
+  readonly refusals: Parameters<typeof allowRequestRules>[0];
+  readonly description: string;
+  /** The words for allowing it for the agents only. */
+  readonly agentScope: string;
+  readonly defaultScope?: EgressAllowRequestScope | undefined;
+  readonly write: (client: ApiClient, body: AllowBody) => Promise<unknown>;
   readonly onOutcome: (outcome: Outcome) => void;
 }) {
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
-  const [rules, setRules] = useState(() => allowRequestRules(request.agents));
+  const [rules, setRules] = useState(() => allowRequestRules(refusals));
   const [noMethod, setNoMethod] = useState(false);
   // The body the server last answered as private; sent again only once the
   // person confirms, never on the screen's own guess.
   const [privateAsk, setPrivateAsk] = useState<AllowBody | null>(null);
   const sent = useRef<AllowBody | null>(null);
-  const address = addressOf(request.host, request.port);
+  const address = addressOf(host, port);
   const allow = useRequestWrite(
     (client, body: AllowBody) => {
       sent.current = body;
-      return unwrap(
-        client.POST("/v1/workspace/egress-allow-requests/{id}/decision", {
-          params: { path: { id: request.id } },
-          body,
-        }),
-      );
+      return write(client, body);
     },
     {
       onDone: () => {
@@ -411,12 +442,12 @@ function AllowDialog({
         setError(null);
         setPrivateAsk(null);
         setNoMethod(false);
-        if (!next) setRules(allowRequestRules(request.agents));
+        if (!next) setRules(allowRequestRules(refusals));
         onOpenChange(next);
       }}
       pending={allow.isPending}
       title={t("networkAccess.requests.allowTitle", { address })}
-      description={t("networkAccess.requests.allowBody")}
+      description={description}
       error={error}
       submitLabel={t("networkAccess.requests.allow")}
       pendingLabel={t("networkAccess.requests.allowPending")}
@@ -427,20 +458,16 @@ function AllowDialog({
         if (narrowed === null) return;
         const scope: EgressAllowRequestScope =
           form.get("scope") === "agent" ? "agent" : "workspace";
-        allow.mutate({ decision: "allow", scope, ...narrowed });
+        allow.mutate({ scope, ...narrowed });
       }}
     >
       <Field>
         <FieldLabel>{t("networkAccess.form.scope")}</FieldLabel>
-        <NativeSelect name="scope" defaultValue="workspace">
+        <NativeSelect name="scope" defaultValue={defaultScope}>
           <NativeSelectOption value="workspace">
             {t("networkAccess.scope.workspace")}
           </NativeSelectOption>
-          <NativeSelectOption value="agent">
-            {t("networkAccess.requests.scope.agent", {
-              count: String(request.agents.length),
-            })}
-          </NativeSelectOption>
+          <NativeSelectOption value="agent">{agentScope}</NativeSelectOption>
         </NativeSelect>
       </Field>
       <RulesFields
@@ -452,7 +479,7 @@ function AllowDialog({
         paths={false}
         invalid={noMethod}
       />
-      <IpNarrowedWarning host={request.host} draft={rules} />
+      <IpNarrowedWarning host={host} draft={rules} />
       <ConfirmDialog
         open={privateAsk !== null}
         onOpenChange={(next) => (next ? null : setPrivateAsk(null))}
