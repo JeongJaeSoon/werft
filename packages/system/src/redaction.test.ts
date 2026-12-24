@@ -112,6 +112,27 @@ describe("masking", () => {
     expect(leaked).toEqual([]);
   });
 
+  test("a value that starts with werft_ or egress-trace- stays", () => {
+    for (const prefix of ["werft_", "egress-trace-"]) {
+      const said = `got ${prefix}${randomBytes(32).toString("base64url")} now`;
+      expect(sanitizeText(said) === said).toBe(true);
+    }
+  });
+
+  test("the werft_ names that hold no secret stay, however long", () => {
+    const names = [
+      "werft_slack_link",
+      "werft_github_link",
+      "werft_app",
+      "werft_mcp",
+      "__Host-werft_session",
+      "__Host-werft_login_flow",
+      "werft_conversation_overheard_unlistened_dropped_total",
+      `werft_${crypto.randomUUID()}-${crypto.randomUUID()}`,
+    ];
+    expect(names.map((name) => sanitizeText(name))).toEqual(names);
+  });
+
   test("a value glued to letters or digits stays when a percent sign is further back", () => {
     const masked: string[] = [];
     for (const { shape, value } of fakeSecrets()) {
