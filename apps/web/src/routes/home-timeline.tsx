@@ -16,10 +16,10 @@ import {
 import {
   Button,
   EmptyState,
-  formatRelativeTime,
-  formatTimestamp,
+  formatTableDateTime,
   ItemCount,
   Link,
+  RelativeTime,
   Section,
   Skeleton,
   Table,
@@ -36,7 +36,7 @@ import { scopedKey } from "../api/queries.ts";
 import { AgentTile } from "../components/agent-avatar.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
-import { type Locale, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 
 const DAY_MS = 86_400_000;
 export const FIRST_VISIT_DAYS = 7;
@@ -92,42 +92,6 @@ async function seenAt(client: ApiClient): Promise<string | null> {
     if (isApiError(error, "NOT_FOUND")) return null;
     throw error;
   }
-}
-
-function monthDay(at: Date, locale: Locale): string {
-  return new Intl.DateTimeFormat(locale, {
-    month: "long",
-    day: "numeric",
-  }).format(at);
-}
-
-function monthDayClock(at: Date, locale: Locale): string {
-  return `${monthDay(at, locale)} ${clock(at, locale)}`;
-}
-
-function clock(at: Date, locale: Locale): string {
-  return new Intl.DateTimeFormat(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(at);
-}
-
-/** How long ago today, yesterday's clock time, or the day before that. */
-function eventTime(
-  at: string,
-  now: number,
-  locale: Locale,
-  yesterday: (time: string) => string,
-): string {
-  const date = new Date(at);
-  const day = new Date(now);
-  if (date.toDateString() === day.toDateString())
-    return formatRelativeTime(at, locale, now);
-  day.setDate(day.getDate() - 1);
-  return date.toDateString() === day.toDateString()
-    ? yesterday(clock(date, locale))
-    : monthDay(date, locale);
 }
 
 /**
@@ -286,14 +250,12 @@ export function HomeTimeline() {
             <TableBody>
               {items.map((item) => {
                 const when = (
-                  <time
-                    dateTime={item.at}
-                    title={formatTimestamp(item.at, locale)}
-                  >
-                    {eventTime(item.at, now, locale, (time) =>
-                      t("home.timeline.yesterday", { time }),
-                    )}
-                  </time>
+                  <RelativeTime
+                    value={item.at}
+                    locale={locale}
+                    now={now}
+                    tableForm
+                  />
                 );
                 const agent = item.agent?.name ?? t("home.timeline.noAgent");
                 return (
@@ -377,7 +339,7 @@ export function HomeTimeline() {
           : mark.data === null
             ? t("home.timeline.basisFirst")
             : t("home.timeline.basis", {
-                time: monthDayClock(new Date(mark.data), locale),
+                time: formatTableDateTime(mark.data, locale),
               })
       }
     >

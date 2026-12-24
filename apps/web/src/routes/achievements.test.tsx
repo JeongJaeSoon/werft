@@ -745,7 +745,7 @@ describe("성과", () => {
   }
 
   test.each([
-    ["en", "Recent achievements", ["Yesterday 11:59 PM", "Oct 20"]],
+    ["en", "Recent achievements", ["Yesterday 23:59", "Oct 20"]],
     ["ja", "最近の成果", ["昨日 23:59", "10月20日"]],
   ] as const)(
     "a past day in the recent table has no clock (%s)",
@@ -983,7 +983,7 @@ describe("성과", () => {
       "",
     ]);
     expect(document.querySelector("tbody time")?.textContent).toBe(
-      "Today 11:05 AM",
+      "Today 11:05",
     );
     expect(heads("Recent achievements")).toEqual([
       "Time",

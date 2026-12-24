@@ -34,7 +34,6 @@ import {
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
-  RelativeTime,
   RowLines,
   SettingRow,
   SettingsSection,
@@ -46,6 +45,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableTime,
   Text,
   Link as TextLink,
   Tooltip,
@@ -193,9 +193,6 @@ export function LoginProvidersScreen() {
         <StatusScreen kind="forbidden" />
       </Page>
     );
-  // One instant for every "N분 전", so they read the same; it moves on with
-  // each fetch.
-  const now = list.dataUpdatedAt;
 
   return (
     <Page
@@ -277,10 +274,9 @@ export function LoginProvidersScreen() {
                     <TableCell variant="nowrap" className="max-md:hidden">
                       <Text as="span" variant="meta">
                         {provider.tested_at ? (
-                          <RelativeTime
+                          <TableTime
                             value={provider.tested_at}
                             locale={locale}
-                            now={now}
                           />
                         ) : (
                           t("loginProviders.neverTested")
@@ -762,7 +758,7 @@ function ProviderSettings({
                 // One line: a row's lines stack.
                 <Text as="span" variant="meta">
                   {t("loginProviders.discoveryChecked")}{" "}
-                  <RelativeTime
+                  <TableTime
                     value={provider.discovery_checked_at}
                     locale={locale}
                   />
@@ -930,10 +926,7 @@ function ProviderSettings({
                     {provider.tested_at ? (
                       <Text as="span" variant="meta">
                         {t("loginProviders.testedAt")}{" "}
-                        <RelativeTime
-                          value={provider.tested_at}
-                          locale={locale}
-                        />
+                        <TableTime value={provider.tested_at} locale={locale} />
                       </Text>
                     ) : null}
                     {elsewhere ? (
