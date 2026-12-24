@@ -3896,7 +3896,9 @@ describe("에이전트 상세", () => {
     await user.click(change);
     const unchanged = await screen.findByRole("dialog");
     await user.click(within(unchanged).getByRole("button", { name: "저장" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryAllByRole("dialog")).toHaveLength(0),
+    );
     await user.click(change);
     const dialog = await screen.findByRole("dialog");
     const name = within(dialog).getByLabelText("이름") as HTMLInputElement;
@@ -5038,7 +5040,7 @@ describe("편집 중 다른 곳의 저장", () => {
     await pickLanguage(user, "en");
     await act(async () => history.push("/agents"));
     await waitFor(() =>
-      expect(screen.queryByLabelText("답변 언어")).toBeNull(),
+      expect(screen.queryAllByLabelText("답변 언어")).toHaveLength(0),
     );
     held.release();
     await waitFor(() =>

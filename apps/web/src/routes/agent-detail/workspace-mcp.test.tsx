@@ -234,7 +234,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     });
     const mcp = await section();
     await waitFor(() =>
-      expect(within(mcp).queryAllByRole("switch")).toEqual([]),
+      expect(within(mcp).queryAllByRole("switch")).toHaveLength(0),
     );
     expect(mcp.textContent).toMatch(/권한/);
   });

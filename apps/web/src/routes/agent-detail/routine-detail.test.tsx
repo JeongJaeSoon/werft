@@ -1060,7 +1060,7 @@ describe("둘러보기의 열린 제안", () => {
     expect(await screen.findByText("제안 1건 · 시작됨 1")).toBeDefined();
     const kept = await rowOf("패키지 둘에 보안 경고가 떴습니다");
     await waitFor(() =>
-      expect(within(kept).queryAllByRole("button")).toEqual([]),
+      expect(within(kept).queryAllByRole("button")).toHaveLength(0),
     );
     expect(within(kept).getByRole("status").textContent).toBe(
       "작업을 시작했습니다.",

@@ -963,12 +963,12 @@ describe("에이전트 GitHub 탭", () => {
       await user.click(remove);
       await user.click(switchNamed(WORKFLOWS));
       await user.click(switchNamed("리뷰 승인"));
-      expect(screen.queryAllByRole("dialog")).toEqual([]);
+      expect(screen.queryAllByRole("dialog")).toHaveLength(0);
       history.push(`/agents/${AGENT_ID}?tab=settings`);
       await waitFor(() =>
-        expect(screen.queryAllByRole("switch", { name: WORKFLOWS })).toEqual(
-          [],
-        ),
+        expect(
+          screen.queryAllByRole("switch", { name: WORKFLOWS }),
+        ).toHaveLength(0),
       );
       answer();
       history.push(DETAIL);
@@ -1021,7 +1021,7 @@ describe("에이전트 GitHub 탭", () => {
       await waitFor(() =>
         expect(
           screen.queryAllByText(/이 에이전트에는 저장한 GitHub 설정이 아직/),
-        ).toEqual([]),
+        ).toHaveLength(0),
       );
       expect(sent).toEqual([
         {
@@ -1120,9 +1120,9 @@ describe("에이전트 GitHub 탭", () => {
         actions_allow: [],
       });
       await waitFor(() =>
-        expect(screen.queryAllByRole("heading", { name: ALLOWLIST })).toEqual(
-          [],
-        ),
+        expect(
+          screen.queryAllByRole("heading", { name: ALLOWLIST }),
+        ).toHaveLength(0),
       );
     });
 
@@ -1146,8 +1146,8 @@ describe("에이전트 GitHub 탭", () => {
 
     test("an agent whose pushes go through says nothing of a block", async () => {
       await open();
-      expect(screen.queryAllByText(BLOCKED)).toEqual([]);
-      expect(screen.queryAllByText("push 막힘")).toEqual([]);
+      expect(screen.queryAllByText(BLOCKED)).toHaveLength(0);
+      expect(screen.queryAllByText("push 막힘")).toHaveLength(0);
     });
 
     // The last two are an older server's: both refuse a push now, and
@@ -1198,8 +1198,8 @@ describe("에이전트 GitHub 탭", () => {
         await waitFor(() =>
           expect(document.activeElement?.id).toBe("github-features"),
         );
-        expect(screen.queryAllByText(BLOCKED)).toEqual([]);
-        expect(screen.queryAllByText("push 막힘")).toEqual([]);
+        expect(screen.queryAllByText(BLOCKED)).toHaveLength(0);
+        expect(screen.queryAllByText("push 막힘")).toHaveLength(0);
       },
     );
 
@@ -1711,7 +1711,9 @@ describe("에이전트 GitHub 탭", () => {
     expect(within(allowlist).queryByRole("button")).toBeNull();
     // Told of the block, but the server would refuse the way out.
     expect(screen.queryAllByText(BLOCKED)).toHaveLength(1);
-    expect(screen.queryAllByRole("button", { name: "막음 풀기" })).toEqual([]);
+    expect(screen.queryAllByRole("button", { name: "막음 풀기" })).toHaveLength(
+      0,
+    );
     expect(switchNamed(WORKFLOWS).disabled).toBe(true);
   });
 
