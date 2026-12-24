@@ -1,9 +1,4 @@
-import {
-  type AuthorizationPolicy,
-  type Caller,
-  type SessionReader,
-  viewerFor,
-} from "@werft-ai/platform";
+import type { SessionService } from "@werft-ai/platform";
 import type { MiddlewareHandler } from "hono";
 import type { ApiEnvironment } from "./app.ts";
 import type { ApiOperationId } from "./openapi.ts";
@@ -47,27 +42,7 @@ export const AGENT_REF_PATHS: Partial<Record<ApiOperationId, AgentRefPaths>> = {
   pauseRoutine: { agents: ["routine.agent_id"] },
 };
 
-/** Those of the ids given that name an agent the caller is not told of. */
-export type HiddenAgentRefs = (
-  caller: Caller,
-  refs: { agentIds: readonly string[]; releaseIds: readonly string[] },
-) => Promise<{
-  agentIds: ReadonlySet<string>;
-  releaseIds: ReadonlySet<string>;
-}>;
-
-export const hiddenAgentRefsFrom =
-  (
-    authorization: AuthorizationPolicy,
-    reader: Pick<SessionReader, "hiddenAgentRefs">,
-  ): HiddenAgentRefs =>
-  async (caller, refs) => {
-    const { viewer } = await viewerFor(authorization, caller);
-    return reader.hiddenAgentRefs(caller.ownerId, viewer, {
-      ...refs,
-      sessionId: null,
-    });
-  };
+export type HiddenAgentRefs = SessionService["hiddenAgentRefs"];
 
 /** `node` with `change` made to each id at `path`; a list drops its nulls. */
 function changeAt(

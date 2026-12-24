@@ -120,7 +120,6 @@ import {
   createApiKeyService,
   createAuditLogService,
   createCatalogRegistry,
-  createConversationCalls,
   createConversationRuntimeTurns,
   createDecisionsClient,
   createExtensionBundleService,
@@ -238,7 +237,6 @@ import {
   STOP_UNSAID,
   startAddressReports,
 } from "./address-reports.ts";
-import { hiddenAgentRefsFrom } from "./agent-refs.ts";
 import { agentSettingRoutes } from "./agent-setting-routes.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
 import { apiCounters, countingFront, serveApiMetrics } from "./api-metrics.ts";
@@ -257,7 +255,6 @@ import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedAgentDeps,
   installedGatewayRuntimes,
-  installedRuntimeKinds,
   launchableKindsFromEnv,
   loadSecretKey,
   restorableRuntimesFromEnv,
@@ -278,11 +275,7 @@ import {
 } from "./checkpoints.ts";
 import { consoleRoutes } from "./console-notifier.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
-import {
-  conversationRuntimeConfigFromEnv,
-  createOperatorConversationTurns,
-  serveOperatorConversationTurns,
-} from "./conversation-runtime.ts";
+import { conversationRuntimeConfigFromEnv } from "./conversation-runtime.ts";
 import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
@@ -1847,9 +1840,8 @@ const conversationTurns = createConversationRuntimeTurns({
   topicSessions: conversationReads.topicSessionChecks,
   logger,
 });
-// Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read
-// on a clock of their own (the keepalive, the poll interval), so a listener
-// that is down only adds latency, never loses an event or an input.
+// Wakes SSE streams and waiting worker polls on NOTIFY. Both still re-read on
+// a clock of their own, so a listener that is down only adds latency.
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
@@ -2163,7 +2155,7 @@ const app = createApiApp({
   keyStore: new DatabaseApiKeyStore(db),
   identity,
   authorization,
-  hiddenAgentRefs: hiddenAgentRefsFrom(authorization, sessionReader),
+  hiddenAgentRefs: sessions.hiddenAgentRefs,
   skillUploads: skills !== undefined,
   slackEventResponses: counters.slackEventResponses,
   registerPublicRoutes: (router) => {
@@ -2407,27 +2399,6 @@ logger.info("Internal API listening", { port: internalServer.port });
 // Off unless METRICS_PORT is set; never on the public or /internal port.
 const metricsServer = serveApiMetrics(process.env, counters, logger);
 
-const operatorTurns =
-  conversationRuntime === null
-    ? undefined
-    : await serveOperatorConversationTurns({
-        socketPath: conversationRuntime.socketPath,
-        operator: createOperatorConversationTurns({
-          turns: conversationTurns,
-          calls: createConversationCalls({
-            store: conversationCallStore,
-            catalog,
-          }),
-          agents: agentStore,
-          catalog,
-          runtimeKinds: installedRuntimeKinds,
-          liveRuntimes: () => runtimeEnrollment.live(),
-        }),
-        runtimeTokens: runtimeEnrollment.operator,
-        logger,
-        guard: ambiguousPaths,
-      });
-
 // Workers and the conversation runtime send spans here, not to the collector.
 const ingestListener = await startTelemetryIngest(
   tracingSettings,
@@ -2472,7 +2443,7 @@ onStopSignals(
                 close: () => conversationTurnNotifier.close(),
               },
             ]),
-        ...runtimeEnrollment.closers(operatorTurns),
+        runtimeEnrollment.closer,
         // Spans already accepted get a bounded time to reach the collector.
         ...(ingestListener === undefined
           ? []

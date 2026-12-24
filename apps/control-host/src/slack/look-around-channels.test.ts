@@ -9,7 +9,7 @@ import {
   LOOK_AROUND_CHANNEL_OPEN_MS,
   type LookAroundChannel,
 } from "@werft-ai/platform";
-import { OPERATOR_TURN_TAKE_MS } from "../api/conversation-runtime.ts";
+import { TURN_TAKE_MS } from "../api/conversation-runtime.ts";
 import {
   TEST_CONNECTION_ID,
   TEST_MODEL,
@@ -138,7 +138,7 @@ describe("how the Slack role's pass writes the turn that reads one channel", () 
       requester: { kind: "agent", id: reader.routine.agentId },
     });
     const by = queued?.how as { takeBy: Date; leaseBy: Date };
-    expect(by.takeBy.getTime()).toBe(NOW.getTime() + OPERATOR_TURN_TAKE_MS);
+    expect(by.takeBy.getTime()).toBe(NOW.getTime() + TURN_TAKE_MS);
     expect(by.leaseBy.getTime()).toBe(CREATED_AT + LOOK_AROUND_CHANNEL_OPEN_MS);
   });
 

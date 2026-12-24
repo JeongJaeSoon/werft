@@ -378,6 +378,24 @@ export function sessionReads(
     );
     return { ...page, items: await shownTurnsOf(actor, items) };
   }
+  /**
+   * Those of the ids given, and of the agent `sessionId` runs, that the caller
+   * is not told of: what every answer that names an agent leaves out.
+   */
+  async function hiddenAgentRefs(
+    actor: Caller,
+    refs: {
+      agentIds: readonly string[];
+      releaseIds: readonly string[];
+      sessionId?: string | null;
+    },
+  ) {
+    const { viewer } = await viewerFor(authorization, actor);
+    return reader.hiddenAgentRefs(actor.ownerId, viewer, {
+      sessionId: null,
+      ...refs,
+    });
+  }
   /** The page without the releases of an agent the caller is not told of. */
   async function withAgentsShown(
     actor: Caller,
@@ -385,12 +403,7 @@ export function sessionReads(
   ): Promise<EventPage> {
     const releaseIds = releasesNamedIn(page.items);
     if (releaseIds.length === 0) return page;
-    const { viewer } = await viewerFor(authorization, actor);
-    const hidden = await reader.hiddenAgentRefs(actor.ownerId, viewer, {
-      agentIds: [],
-      releaseIds,
-      sessionId: null,
-    });
+    const hidden = await hiddenAgentRefs(actor, { agentIds: [], releaseIds });
     return {
       ...page,
       items: page.items.map((event) =>
@@ -399,6 +412,8 @@ export function sessionReads(
     };
   }
   return {
+    hiddenAgentRefs,
+
     async listSessions(
       actor: Caller,
       query: ListSessionsQuery,
@@ -731,11 +746,7 @@ export function sessionReads(
           refs.releaseIds.length > 0 ||
           (sessionId !== null && agentRefsRowOf(receipt) !== undefined)
         ) {
-          const { viewer } = await viewerFor(authorization, actor);
-          hidden = await reader.hiddenAgentRefs(actor.ownerId, viewer, {
-            ...refs,
-            sessionId,
-          });
+          hidden = await hiddenAgentRefs(actor, { ...refs, sessionId });
           if (targetsHidden(receipt, hidden)) return notThere();
         }
       }

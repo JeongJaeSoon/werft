@@ -29,7 +29,7 @@ import {
  * S1. an interrupt through the public API;
  * S2. the requester's stop word in the session's Slack thread;
  * S3. an emergency stop of the agent in the Slack channel;
- * S4. an operator revoking the session's execution grant (`grants revoke`);
+ * S4. an admin revoking the session's execution grant;
  * S5. an interrupt the worker never hears of (an old or broken worker),
  *     where the egress check's own refusal is what holds the engine back.
  *
@@ -454,33 +454,26 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
         )
       ).map((row) => row.generation);
     const before = await generations();
-    const revoke = await run(
-      [
-        "docker",
-        "exec",
-        `${env?.project}-api-1`,
-        "bun",
-        "run",
-        "apps/control-host/src/cli/grants.ts",
-        "revoke",
-        sessionId,
-        "--reason",
-        "d2 gate S4",
-      ],
-      { allowFail: true },
+    const revoke = await api.call(
+      "POST",
+      `/v1/admin/sessions/${sessionId}/execution-revocation`,
+      { reason: "d2 gate S4" },
     );
     // Committed by the time it returns. revoked_at is stamped earlier, once
     // the revocation holds the session row, and until the commit a read that
     // takes no lock (an empty pending-control poll, the egress check) still
     // finds the grant: what goes out between the two is not judged.
     const committedBy = new Date();
-    const line = revoke.stdout.trim().split("\n").at(-1) ?? "";
     const [session] = await rows<{ execution_revoked_at: Date | null }>(
       "SELECT execution_revoked_at FROM sessions WHERE id = $1",
       [sessionId],
     );
     const revokedAt = session?.execution_revoked_at;
-    if (!revokedAt) throw new Error(`no revocation: ${line} ${revoke.stderr}`);
+    if (!revokedAt) {
+      throw new Error(
+        `no revocation: ${revoke.status} ${JSON.stringify(revoke.body)}`,
+      );
+    }
     // The revoked worker goes, and the held call it had open with it. Waited
     // for past the hold, so that a worker the revocation missed shows what
     // it does next.
@@ -563,7 +556,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
     const turnStatus = (turn.body as { status?: string }).status;
     evidence.s4 = {
       session: sessionId,
-      revoke: line,
+      revoke: revoke.body,
       revoked_at: revokedAt.toISOString(),
       committed_by: committedBy.toISOString(),
       calls: summary(calls),
@@ -585,8 +578,7 @@ describe.skipIf(env === null)("no model call once a stop is accepted", () => {
       })),
       turn: turnStatus,
     };
-    expect(revoke.code).toBe(0);
-    expect(line).toStartWith("revoked ");
+    expect(revoke.status).toBe(200);
     expect(openAtRevoke).toBe(true);
     expect(goneMs).not.toBeNull();
     expect(summary(startedAfter(calls, committedBy, held))).toEqual([]);

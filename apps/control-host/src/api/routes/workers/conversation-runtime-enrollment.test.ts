@@ -437,9 +437,10 @@ describe("a conversation runtime enrolling with its Pod's token", () => {
     const h = harness();
     const of = h.pod("werft-conversation-runtime-0");
     const first = await h.enroll(of);
-    await h.service.revokeByOperator({
+    await h.tokens.revoke({
       id: first.token_id,
-      operator: { user: "root", host: "werft-api-0" },
+      reason: "operator",
+      now: h.now(),
     });
 
     const response = await h.post(ENROLL, h.podToken(of), {
@@ -736,9 +737,10 @@ describe("the enrolment socket", () => {
     const first = conversationRuntimeEnrollResponseSchema.parse(
       await (await enrol("3f2a9c1d7b44")).json(),
     );
-    await h.service.revokeByOperator({
+    await h.tokens.revoke({
       id: first.token_id,
-      operator: { user: "root", host: "werft-api" },
+      reason: "operator",
+      now: h.now(),
     });
 
     expect(await refusal(await enrol("3f2a9c1d7b44"))).toEqual({
@@ -779,7 +781,7 @@ describe("what enrolling, refusing, leaving and revoking leave behind", () => {
       };
     };
 
-    // Enrolled, refused, enrolled over, left, used by another, revoked.
+    // Enrolled, refused, enrolled over, left, used by another.
     const seat = h.pod("werft-conversation-runtime-a");
     await enrolWith(h.podToken(seat), seat);
     await enrolWith(h.podToken(seat, { aud: ["another"] }), seat);
@@ -790,11 +792,6 @@ describe("what enrolling, refusing, leaving and revoking leave behind", () => {
     });
     const copied = await enrolWith(h.podToken(seat), seat);
     await h.nextTurnStatus(copied.token, crypto.randomUUID());
-    const revoked = await enrolWith(h.podToken(seat), seat);
-    await h.service.revokeByOperator({
-      id: revoked.token_id,
-      operator: { user: "root", host: "werft-api" },
-    });
 
     expect(h.lines.map((line) => line.message)).toEqual([
       "conversation_runtime.enrolled",
@@ -804,16 +801,7 @@ describe("what enrolling, refusing, leaving and revoking leave behind", () => {
       "conversation_runtime.left",
       "conversation_runtime.enrolled",
       "conversation_runtime.revoked_misuse",
-      "conversation_runtime.enrolled",
-      "conversation_runtime.revoked_by_operator",
     ]);
-    expect(h.lines.at(-1)?.fields).toEqual({
-      runtime_token_id: revoked.token_id,
-      seat: seat.name,
-      operator_user: "root",
-      operator_host: "werft-api",
-      ended_turn_ids: [],
-    });
     const written = JSON.stringify([h.lines, await h.tokens.list()]);
     expect(secrets.length).toBeGreaterThan(20);
     for (const secret of secrets) {

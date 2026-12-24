@@ -82,8 +82,6 @@ const READERS: Record<string, GoesTo> = {
     "its own post",
   "packages/db/src/surface/channel-introductions.ts#clearIntroductions":
     "nobody",
-  "packages/db/src/surface/channel-introductions.ts#introductionsToClear":
-    "nobody",
   "packages/db/src/surface/conversation-proposals.ts#propose": "its own post",
   "packages/db/src/surface/conversation-replies.ts#post": "its own post",
   "packages/db/src/surface/conversation-tasks.ts#pending": "work",
