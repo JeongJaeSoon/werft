@@ -10,8 +10,9 @@ import type {
   ModelCallSort,
   ModelCallStore,
 } from "@werft-ai/platform";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
-import { insideAgent } from "../access-control/index.ts";
+import { and, eq, inArray, not, type SQL, sql } from "drizzle-orm";
+import { agentNamedInSession, insideAgent } from "../access-control/index.ts";
+import { servedTitle } from "../conversations/index.ts";
 import { decodeModelCallCursor, encodeModelCallCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -21,7 +22,6 @@ import {
   modelCalls,
   providerUsage,
   sessions,
-  workspaces,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -101,7 +101,7 @@ export async function modelCallBusy(
     sql`${await inReach(db, reader)}
       AND ${inPeriod({ since: new Date(Math.min(...starts)), until })}
       AND c.connection_id = ANY(${sql.param(connections)}::text[])
-      AND ${keptBy(filter)}`,
+      AND ${keptBy(reader, filter)}`,
   );
   const listed = sql.join(
     spells.map(
@@ -175,7 +175,7 @@ export async function modelCallChunk(
     sql`SELECT c.exchange_id AS id, c.ended_at::text AS at,
         c.session_id AS session, c.conversation_id AS conversation
       FROM ${modelCalls} c
-      WHERE ${await inReach(db, reader)} AND ${inPeriod(period)} AND ${keptBy(filter)}
+      WHERE ${await inReach(db, reader)} AND ${inPeriod(period)} AND ${keptBy(reader, filter)}
         AND ${
           after === undefined
             ? sql`true`
@@ -202,7 +202,10 @@ export async function modelCallChunk(
   };
 }
 
-/** `row` is one the viewer may see, and so is all its session or channel. */
+/**
+ * `row` is one the reader is told of. Others of its session or channel may not
+ * be: they are of no count, place or row here.
+ */
 export async function modelCallsNear(
   db: Database,
   reader: ModelCallReader,
@@ -247,7 +250,7 @@ export async function modelCallNames(
   const ids = sql.param(rows.map(({ exchangeId }) => exchangeId));
   const names = rowsOf<ModelCallNames & { id: string }>(
     await db.execute(sql`SELECT c.exchange_id AS id, a.name AS "agentName",
-        s.title AS "sessionTitle", v.channel_name AS "channelName",
+        ${servedTitle("s")} AS "sessionTitle", v.channel_name AS "channelName",
         v.kind AS "conversationKind", t.execution_id AS "executionId",
         conversation_calls.conversation_turn_id AS "conversationTurnId",
         (CASE WHEN COALESCE(u.priced_by, conversation_calls.priced_by) = 'unknown' THEN NULL
@@ -272,15 +275,30 @@ export function createPostgresModelCallStore(
   onUnlike?: () => void,
 ): ModelCallStore {
   return {
-    async recordedSince() {
-      const [row] = rowsOf<{ at: string | null }>(
-        await db.execute(sql`SELECT date_trunc('hour', min(first.ended_at), 'UTC')::text AS at
-          FROM ${workspaces} CROSS JOIN LATERAL (
-            SELECT c.ended_at FROM ${modelCalls} c
-            WHERE c.workspace_id = ${workspaces.id} ORDER BY c.ended_at LIMIT 1
-          ) first`),
+    async recordedSince(workspaceId) {
+      const [row] = rowsOf<{ at: string }>(
+        await db.execute(sql`SELECT date_trunc('hour', c.ended_at, 'UTC')::text AS at
+          FROM ${modelCalls} c WHERE c.workspace_id = ${workspaceId}::uuid
+          ORDER BY c.ended_at LIMIT 1`),
       );
-      return row?.at == null ? null : new Date(row.at);
+      return row === undefined ? null : new Date(row.at);
+    },
+
+    async agentsHiddenFrom(workspaceId, viewer) {
+      const who = {
+        userId: viewer.userId,
+        keyAgentId: viewer.keyAgentId ?? null,
+      };
+      const rows = await db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.workspaceId, workspaceId),
+            not(agentNamedInSession(db, workspaceId, who, agents.id)),
+          ),
+        );
+      return rows.map(({ id }) => id);
     },
 
     async agentsInside(workspaceId, userId) {

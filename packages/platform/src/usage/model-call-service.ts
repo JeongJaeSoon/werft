@@ -147,7 +147,14 @@ const tokensOf = (tokens: ModelCallTokens) => ({
   cache_read: tokens.cacheRead,
 });
 
-function callOf(row: ModelCallRow, names: ModelCallNames | undefined) {
+const hides = ({ hiddenAgentIds }: ModelCallReader, agentId: string | null) =>
+  agentId !== null && hiddenAgentIds.includes(agentId);
+
+function callOf(
+  reader: ModelCallReader,
+  row: ModelCallRow,
+  names: ModelCallNames | undefined,
+) {
   return {
     id: row.exchangeId,
     ended_at: iso(row.endedAt),
@@ -155,8 +162,9 @@ function callOf(row: ModelCallRow, names: ModelCallNames | undefined) {
     kind: row.kind,
     model: row.model,
     connection_id: row.connectionId,
-    agent_id: row.agentId,
-    agent_label: names?.agentName ?? null,
+    ...(hides(reader, row.agentId)
+      ? { agent_id: null, agent_label: null, agent_hidden: true as const }
+      : { agent_id: row.agentId, agent_label: names?.agentName ?? null }),
     session_id: row.sessionId,
     conversation_id: row.conversationId,
     conversation_kind: names?.conversationKind ?? null,
@@ -327,8 +335,10 @@ export function createModelCallService(deps: {
         id: workspaceId,
       }),
     ]);
+    const hiddenAgentIds = await store.agentsHiddenFrom(workspaceId, viewer);
+    const as = { workspaceId, viewer, hiddenAgentIds };
     if (scope === "all" && everyAgent) {
-      return { reader: { workspaceId, viewer, agentIds: null }, everyAgent };
+      return { reader: { ...as, agentIds: null }, everyAgent };
     }
     const agentIds: string[] = [];
     if (scope === "all") {
@@ -342,12 +352,15 @@ export function createModelCallService(deps: {
         if (allowed) agentIds.push(id);
       }
     }
-    return { reader: { workspaceId, viewer, agentIds, own: true }, everyAgent };
+    return { reader: { ...as, agentIds, own: true }, everyAgent };
   }
 
-  const callsOf = async (rows: readonly ModelCallRow[]) => {
+  const callsOf = async (
+    reader: ModelCallReader,
+    rows: readonly ModelCallRow[],
+  ) => {
     const names = await store.names(rows);
-    return rows.map((row) => callOf(row, names.get(row.exchangeId)));
+    return rows.map((row) => callOf(reader, row, names.get(row.exchangeId)));
   };
 
   return {
@@ -360,12 +373,14 @@ export function createModelCallService(deps: {
       const { picked, buckets } = periodOf(query, readAt);
       const [summary, recordedSince] = await Promise.all([
         store.summary(reader, picked, filterOf(query), buckets),
-        store.recordedSince(),
+        store.recordedSince(reader.workspaceId),
       ]);
       const { counts } = summary;
+      const named = counts.agents.filter(({ key }) => !hides(reader, key));
+      const hidden = counts.agents.filter(({ key }) => hides(reader, key));
       const labels = await store.agentNames(
         reader.workspaceId,
-        counts.agents.flatMap(({ key }) => key ?? []),
+        named.flatMap(({ key }) => key ?? []),
       );
       return {
         period: told(picked),
@@ -386,10 +401,25 @@ export function createModelCallService(deps: {
           results: resultsOf(counts.ends),
           slow: counts.slow,
           models: counts.models.map(choiceOf),
-          agents: counts.agents.map((choice) => ({
-            ...choiceOf(choice),
-            label: labels.get(choice.key ?? "") ?? null,
-          })),
+          agents: [
+            ...named.map((choice) => ({
+              ...choiceOf(choice),
+              label: labels.get(choice.key ?? "") ?? null,
+            })),
+            // How many agents are hidden is not told either.
+            ...(hidden.length > 0
+              ? [
+                  {
+                    ...choiceOf({
+                      key: null,
+                      ends: hidden.flatMap(({ ends }) => ends),
+                    }),
+                    label: null,
+                    agent_hidden: true as const,
+                  },
+                ]
+              : []),
+          ],
           connections: counts.connections.map(choiceOf),
           kinds: counts.kinds.map(choiceOf),
         },
@@ -495,7 +525,7 @@ export function createModelCallService(deps: {
         limit: query.limit,
         ...(query.cursor !== undefined && { after: query.cursor }),
       });
-      return { items: await callsOf(rows), next_cursor: next };
+      return { items: await callsOf(reader, rows), next_cursor: next };
     },
 
     /**
@@ -518,7 +548,10 @@ export function createModelCallService(deps: {
         const names = await store.names(rows);
         yield rows.map((row) => {
           const own = names.get(row.exchangeId);
-          return { call: callOf(row, own), costUsd: own?.costUsd ?? null };
+          return {
+            call: callOf(reader, row, own),
+            costUsd: own?.costUsd ?? null,
+          };
         });
         after = next ?? undefined;
       } while (after !== undefined);
@@ -535,7 +568,8 @@ export function createModelCallService(deps: {
           ...(query.cursor !== undefined && { after: query.cursor }),
         });
         if (rows.length > 0) {
-          return { found, items: await callsOf(rows), next_cursor: next };
+          const items = await callsOf(reader, rows);
+          return { found, items, next_cursor: next };
         }
       }
       return { found: null, items: [], next_cursor: null };
@@ -573,7 +607,7 @@ export function createModelCallService(deps: {
             ? null
             : traceIds.conversationTurn(turnId);
       return {
-        call: callOf(row, own),
+        call: callOf(reader, row, own),
         http_status: row.httpStatus,
         provider_request_id: row.providerRequestId,
         attempt_id: row.attemptId,
@@ -591,7 +625,9 @@ export function createModelCallService(deps: {
         near: {
           call_count: near.calls,
           position: near.position,
-          items: near.rows.map((of) => callOf(of, names.get(of.exchangeId))),
+          items: near.rows.map((of) =>
+            callOf(reader, of, names.get(of.exchangeId)),
+          ),
         },
       };
     },

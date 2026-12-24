@@ -43,6 +43,10 @@ const periodSchema = z
   .object({ since: timestampSchema, until: timestampSchema })
   .strict();
 
+// Beside a null id and label: an agent GET /v1/sessions does not name to the
+// caller. Absent with one there is none of any more.
+const agentHiddenSchema = z.literal(true).optional();
+
 /** `results` is empty for a value the other filters leave no call of. */
 const choiceSchema = z
   .object({
@@ -56,7 +60,8 @@ export const modelCallSummaryResponseSchema = z
   .object({
     period: periodSchema,
     refreshed_at: timestampSchema,
-    // No call before it is told of anywhere; null with none recorded yet.
+    // The hour of the workspace's first call, whoever may see it; null with
+    // none recorded yet.
     recorded_since: timestampSchema.nullable(),
     // Every bucket of the period in order, one with no call too. A part of
     // the period, asked for with `from` and `to`, is one.
@@ -80,9 +85,13 @@ export const modelCallSummaryResponseSchema = z
         slow: countSchema,
         models: z.array(choiceSchema),
         agents: z.array(
-          // null for an agent there is none of any more.
+          // A null label is an agent there is none of any more, and with
+          // `agent_hidden` all those hidden from the caller, as one.
           choiceSchema
-            .extend({ label: z.string().nullable() })
+            .extend({
+              label: z.string().nullable(),
+              agent_hidden: agentHiddenSchema,
+            })
             .strict(),
         ),
         connections: z.array(choiceSchema),
@@ -185,10 +194,11 @@ export const modelCallSchema = z
     connection_id: z.string().nullable(),
     agent_id: agentIdSchema.nullable(),
     agent_label: z.string().nullable(),
+    agent_hidden: agentHiddenSchema,
     session_id: sessionIdSchema.nullable(),
     conversation_id: z.uuid().nullable(),
     conversation_kind: conversationKindSchema.nullable(),
-    // The session's title or the channel's name; null for neither.
+    // The session's title, unless withheld, or the channel's name; else null.
     place_label: z.string().nullable(),
     // The number of its turn and of the call in it, from 1.
     turn_sequence: countSchema.nullable(),

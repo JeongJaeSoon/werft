@@ -8432,9 +8432,9 @@ export interface paths {
          * How a period's model calls went, and what each filter keeps
          * @description Counts the model calls of a period by how they ended, with their tokens and the wait for the first response, in `buckets` in order; a part picked with `from` and `to` is one bucket. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
          *
-         *     `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at. Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case.
+         *     `period` ends with the bucket that is under way: `1h` has 12 of five minutes, `6h` 24 of fifteen minutes, `24h` 24 of an hour, `7d` 28 of six hours and `30d` 30 of a day, all cut on UTC. `from` and `to` go together and pick a part of it, no longer than the period. A call belongs to the time it ended at. Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would.
          *
-         *     `results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters. No call from before `recorded_since` is told of. It changes nothing.
+         *     `results` counts by the result a person is shown: `succeeded`, four kinds of failure (`busy`, `refused`, `model_error`, `interrupted`), `stopped` by a person, and `unknown` for a call nothing said the end of. The last two are of no success or failure rate. `first_response` is the median and the 95th percentile of the time until the provider's answer began, to ten milliseconds, or to a tenth of a second for `30d`. `filters` counts, for each filter, what each of its values would keep under the other filters; a value the others leave nothing of has empty `results`. `period_call_count` is the period's, whatever the filters. `recorded_since` is the hour of the workspace's first recorded call, the same for every caller and filter, and null while there is none. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -8504,7 +8504,7 @@ export interface paths {
          * When a provider turned a model's calls away
          * @description The spells of a period in which a model was busy, the latest first: the hours in which its provider turned away two calls or more, and over one in five, on one connection. Hours that touch are one spell, and so are those of one model on several connections. They are found among every call the caller may see and counted among those the scope and the filters keep, `result` aside; a spell with no failure left among them is not told of. `scope=me` is the calls of the sessions the caller started and the conversation calls made for them; `scope=all` adds those of every agent whose usage the caller may read, which for the workspace's admins is every agent. Either way, a call of a session or conversation the caller may not see is in no figure, filter value or list, and nothing says it was left out: these figures can be lower than those of `GET /v1/usage/summary`.
          *
-         *     Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. It changes nothing.
+         *     Each filter may be repeated, and keeps the calls with any of its values; `q` is looked for in the names of the model, connection, agent, session and channel, whatever the case. An agent whose name `GET /v1/sessions` does not give the caller is here without its name and id, with `agent_hidden`: its calls count, and a filter, a text or a number of it finds what one that does not exist would. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -8548,7 +8548,7 @@ export interface paths {
         };
         /**
          * Download a period's model calls as CSV
-         * @description Every call `GET /v1/usage/model-calls/summary` counts for the same query, a line each, oldest first, as UTF-8 CSV with a byte order mark and its headings in `language`. Times are UTC. A text that begins as a spreadsheet's formula does (`=`, `+`, `-`, `@`, a tab or a line break) has `'` put before it. No question or answer is in it. It is written as it is read, and what the caller may see is asked again all along: a file that breaks off, the caller having signed out or a read having failed, ends in an error and not as a whole one. It changes nothing.
+         * @description Every call `GET /v1/usage/model-calls/summary` counts for the same query, a line each, oldest first, as UTF-8 CSV with a byte order mark and its headings in `language`. Times are UTC. A text that begins as a spreadsheet's formula does (`=`, `+`, `-` or `@`, wide ones too and after any spaces, a tab or a line break) has `'` put before it. No question or answer is in it. It is written as it is read, and what the caller may see is asked again all along: a file that breaks off, the caller having signed out or a read having failed, ends in an error and not as a whole one. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -17068,6 +17068,8 @@ export interface components {
                         [key: string]: number;
                     };
                     label: string | null;
+                    /** @constant */
+                    agent_hidden?: true;
                 }[];
                 connections: {
                     key: string | null;
@@ -17136,6 +17138,8 @@ export interface components {
                 connection_id: string | null;
                 agent_id: string | null;
                 agent_label: string | null;
+                /** @constant */
+                agent_hidden?: true;
                 session_id: string | null;
                 conversation_id: string | null;
                 conversation_kind: ("channel" | "dm") | null;
@@ -17167,6 +17171,8 @@ export interface components {
                 connection_id: string | null;
                 agent_id: string | null;
                 agent_label: string | null;
+                /** @constant */
+                agent_hidden?: true;
                 session_id: string | null;
                 conversation_id: string | null;
                 conversation_kind: ("channel" | "dm") | null;
@@ -17197,6 +17203,8 @@ export interface components {
                 connection_id: string | null;
                 agent_id: string | null;
                 agent_label: string | null;
+                /** @constant */
+                agent_hidden?: true;
                 session_id: string | null;
                 conversation_id: string | null;
                 conversation_kind: ("channel" | "dm") | null;
@@ -17241,6 +17249,8 @@ export interface components {
                     connection_id: string | null;
                     agent_id: string | null;
                     agent_label: string | null;
+                    /** @constant */
+                    agent_hidden?: true;
                     session_id: string | null;
                     conversation_id: string | null;
                     conversation_kind: ("channel" | "dm") | null;

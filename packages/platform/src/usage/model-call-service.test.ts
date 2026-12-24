@@ -154,6 +154,7 @@ function reading(actions: Set<AuthorizationAction>) {
     } as unknown as AuthorizationPolicy,
     store: {
       agentsInside: async () => [inside, refused],
+      agentsHiddenFrom: async () => [],
       took: async (reader, period) => {
         readers.push(reader);
         periods.push(period);

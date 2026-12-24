@@ -37,6 +37,7 @@ export interface ModelCallsMessages {
   readonly connection: string;
   readonly work: string;
   readonly noAgent: string;
+  readonly hiddenAgent: string;
   readonly noConnection: string;
   readonly noTitle: string;
   readonly views: Readonly<Record<CallsView, string>>;
@@ -252,6 +253,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     connection: "연결",
     work: "하던 일",
     noAgent: "삭제된 에이전트",
+    hiddenAgent: "볼 수 없는 에이전트",
     noConnection: "모르는 연결",
     noTitle: "제목 없는 세션",
     views: {
@@ -487,6 +489,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     connection: "Connection",
     work: "What it was for",
     noAgent: "Deleted agent",
+    hiddenAgent: "Agent you can't view",
     noConnection: "Unknown connection",
     noTitle: "Untitled session",
     views: { calls: "Calls", tokens: "Tokens", speed: "First response" },
@@ -722,6 +725,7 @@ export const MODEL_CALLS_MESSAGES: Readonly<
     connection: "接続",
     work: "用途",
     noAgent: "削除されたエージェント",
+    hiddenAgent: "表示できないエージェント",
     noConnection: "不明な接続",
     noTitle: "タイトルのないセッション",
     views: { calls: "呼び出し", tokens: "トークン", speed: "初回応答" },

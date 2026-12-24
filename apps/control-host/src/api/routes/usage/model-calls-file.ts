@@ -133,6 +133,9 @@ const WORDS: Record<UserLocale, Words> = {
 
 type Cell = string | number | null;
 
+/** Spreadsheets skip the spaces before a sign, and some take a wide one. */
+const FORMULA = /^(?:[\t\r\n]|\s*[=+\-@＝＋－＠])/;
+
 /**
  * A text a spreadsheet would run as a formula gets a quote before it: a
  * session's title and an agent's name are whatever a person wrote.
@@ -140,7 +143,7 @@ type Cell = string | number | null;
 function cell(value: Cell): string {
   if (value === null) return "";
   if (typeof value === "number") return String(value);
-  const text = /^[=+\-@\t\r\n]/.test(value) ? `'${value}` : value;
+  const text = FORMULA.test(value) ? `'${value}` : value;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

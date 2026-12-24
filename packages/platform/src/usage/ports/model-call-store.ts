@@ -18,6 +18,11 @@ export type ModelCallReader = {
    * they started, or a conversation's made for them.
    */
   own?: boolean;
+  /**
+   * `ModelCallStore.agentsHiddenFrom` the viewer. Their calls count like any
+   * other, and no filter, text or number finds one by such an agent.
+   */
+  hiddenAgentIds: readonly string[];
 };
 
 /** By when a call ended, from `since` up to `until`. */
@@ -218,8 +223,16 @@ export type ModelCallRows = {
  * conversation the reader's viewer may see, as the rules are at that moment.
  */
 export type ModelCallStore = {
-  /** When a call was first recorded, to the hour before; null for none yet. */
-  recordedSince(): Promise<Date | null>;
+  /**
+   * The hour in which the first call of the workspace ended, whoever may see
+   * it; null for none yet.
+   */
+  recordedSince(workspaceId: string): Promise<Date | null>;
+  /** The workspace's agents a session list would not name to the viewer. */
+  agentsHiddenFrom(
+    workspaceId: string,
+    viewer: SessionViewer,
+  ): Promise<readonly string[]>;
   /** The agents the person is inside of, as an agent's usage is read. */
   agentsInside(workspaceId: string, userId: string): Promise<string[]>;
   /** The names of those of `ids` the workspace has. */

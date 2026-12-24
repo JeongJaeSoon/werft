@@ -105,7 +105,9 @@ const write = (db: Database, day: string, { anew }: { anew: boolean }) =>
  * Adds up the calls of each day (UTC) once two hours past its end, the newest
  * first, until `budgetMs` is spent; every day since the first call is in turn.
  * A day an earlier pass added is counted again once, for a call whose write
- * was still under way then, and written anew when the count is another.
+ * was still under way then, and written anew when the count is another. A day
+ * that fails holds up none of the others: they are done first, and it is
+ * thrown at the end.
  */
 export async function addUpModelCallDays(
   db: Database,
@@ -113,12 +115,21 @@ export async function addUpModelCallDays(
 ): Promise<{ added: number; rewritten: number }> {
   const until = performance.now() + budgetMs;
   const told = { added: 0, rewritten: 0 };
+  const failures: unknown[] = [];
+  const inTurn = async <Day>(
+    days: readonly Day[],
+    work: (day: Day) => Promise<void>,
+  ) => {
+    for (const day of days) {
+      if (performance.now() >= until) return;
+      await work(day).catch((error: unknown) => failures.push(error));
+    }
+  };
   const unchecked = rowsOf<{ day: string; calls: number }>(
     await db.execute(sql`SELECT day::text AS day, calls
       FROM ${modelCallAddedDays} WHERE NOT checked ORDER BY 1 DESC`),
   );
-  for (const { day, calls } of unchecked) {
-    if (performance.now() >= until) return told;
+  await inTurn(unchecked, async ({ day, calls }) => {
     const [now] = rowsOf<{ calls: number }>(
       await db.execute(
         sql`SELECT count(*)::integer AS calls FROM ${addedOf(day)}`,
@@ -131,7 +142,7 @@ export async function addUpModelCallDays(
       await write(db, day, { anew: true });
       told.rewritten += 1;
     }
-  }
+  });
   const due = rowsOf<{ day: string }>(
     await db.execute(sql`SELECT due.day::date::text AS day FROM generate_series(
         (SELECT min((first.ended_at AT TIME ZONE 'UTC')::date)
@@ -146,10 +157,10 @@ export async function addUpModelCallDays(
         WHERE added.day = due.day::date)
       ORDER BY 1 DESC`),
   );
-  for (const { day } of due) {
-    if (performance.now() >= until) break;
+  await inTurn(due, async ({ day }) => {
     await write(db, day, { anew: false });
     told.added += 1;
-  }
+  });
+  if (failures.length > 0) throw failures[0];
   return told;
 }

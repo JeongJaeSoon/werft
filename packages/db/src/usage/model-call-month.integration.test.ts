@@ -83,6 +83,7 @@ integration(
         workspaceId,
         viewer: { userId: randomUUID(), apiKeyId: null, agentIds: [] },
         agentIds: null,
+        hiddenAgentIds: [],
       };
     }, 60_000);
 

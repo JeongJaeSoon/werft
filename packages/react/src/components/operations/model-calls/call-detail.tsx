@@ -13,6 +13,7 @@ import { type JSX, type ReactNode, useEffect, useRef } from "react";
 
 import { useWerft } from "../../../provider.tsx";
 import {
+  agentName,
   CallPlace,
   CallTime,
   CallWorkText,
@@ -289,7 +290,7 @@ function Detail({
         <div className="grid min-w-0 gap-0.5 text-control">
           <CallPlace call={call} />
           <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-subtle-foreground">
-            <span>{call.agent_label ?? m.noAgent}</span>
+            <span>{agentName(call, m)}</span>
             {helper === undefined && turnless(call) ? null : (
               <span aria-hidden="true">·</span>
             )}
@@ -555,7 +556,7 @@ function NearCall({
           workOf(call.kind) === "session" ? (
             <CallWorkText call={call} />
           ) : (
-            <span className="truncate">{call.agent_label ?? m.noAgent}</span>
+            <span className="truncate">{agentName(call, m)}</span>
           )
         ) : (
           <span className="truncate">{helper}</span>

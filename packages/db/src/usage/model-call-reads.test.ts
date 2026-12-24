@@ -28,6 +28,8 @@ import {
   sessionCleanups,
   sessionShares,
   sessions,
+  slackInstallations,
+  surfaceBindings,
 } from "../schema.ts";
 import {
   modelCallHealth,
@@ -95,6 +97,7 @@ async function world() {
     workspaceId,
     viewer: { userId, apiKeyId: null, agentIds: [agentId] },
     agentIds: null,
+    hiddenAgentIds: [],
   };
   return {
     workspaceId,
@@ -407,6 +410,90 @@ test("each bucket counts its own calls by how they ended, with the wait of the c
     ]),
   );
   expect(read.firstResponse).toEqual({ p50Ms: 300, p95Ms: 5_000 });
+});
+
+test("a bucket holds its first moment and not the next one's, in however many the period is cut", async () => {
+  const it = await world();
+  // Of these, width_bucket puts the 15th's first moment in the 14th.
+  const count = 22;
+  for (let nth = 0; nth < count; nth += 1) {
+    await it.call({ sessionId: it.open, endedAt: after(nth * HOUR) });
+  }
+  const read = await modelCallSummary(
+    db,
+    it.reader,
+    { since: SINCE, until: after(count * HOUR) },
+    {},
+    count,
+  );
+  expect(read.buckets.map(({ ends }) => total(ends))).toEqual(
+    Array.from({ length: count }, () => 1),
+  );
+});
+
+test("[보안] of the calls about one in its channel, those the reader may not see are of no count, place or row", async () => {
+  const it = await world();
+  const channel = randomUUID() as ConversationId;
+  await db.insert(conversations).values({
+    id: channel,
+    workspaceId: it.workspaceId,
+    agentId: it.agentId,
+    kind: "channel",
+    teamId: "T1",
+    channelId: "C1",
+  });
+  const installationId = randomUUID();
+  await db.insert(slackInstallations).values({
+    id: installationId,
+    workspaceId: it.workspaceId,
+    appId: "A1",
+    teamId: "T1",
+  });
+  await db.insert(surfaceBindings).values({
+    id: randomUUID(),
+    workspaceId: it.workspaceId,
+    agentId: it.agentId,
+    installationId,
+    surfaceKind: "private_channel",
+    externalSurfaceId: "C1",
+    mode: "on",
+    ceilingActions: [],
+    ceilingDisclosure: "full",
+  });
+  const asked = (nth: number, requesterUserId: string | null) =>
+    it.call({
+      conversationId: channel,
+      requesterUserId,
+      endedAt: after(nth * 1_000),
+    });
+  const others = [await asked(0, randomUUID()), await asked(1, randomUUID())];
+  const own = await asked(2, it.reader.viewer.userId);
+  others.push(await asked(3, randomUUID()));
+  const store = createPostgresModelCallStore(db);
+  const near = async (more: Partial<ModelCallReader>) => {
+    const viewer = { ...it.reader.viewer, privateChannels: [channel] };
+    const reader = { ...it.reader, viewer, ...more };
+    const { rows } = await store.numbered(
+      reader,
+      { exchangeId: own },
+      { limit: 1 },
+    );
+    const [row] = rows;
+    if (row === undefined) throw new Error("the reader's own is not found");
+    const read = await store.near(reader, row, 5);
+    return { ...read, rows: read.rows.map(({ exchangeId }) => exchangeId) };
+  };
+  // In the channel, and told of no other's calls of its agent.
+  expect(await near({ agentIds: [], own: true })).toEqual({
+    calls: 1,
+    position: 1,
+    rows: [own],
+  });
+  expect(await near({ agentIds: [it.agentId] })).toEqual({
+    calls: 4,
+    position: 3,
+    rows: [others[0], others[1], own, others[2]] as string[],
+  });
 });
 
 test("a bucket's tokens are of the calls it kept whose answer began", async () => {

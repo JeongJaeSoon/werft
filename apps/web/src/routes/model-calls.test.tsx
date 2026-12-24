@@ -393,6 +393,73 @@ describe("모델 호출 탭", () => {
     expect(shown.history.location.search).not.toContain("call=");
   });
 
+  test("볼 수 없는 에이전트는 삭제된 것이라고 하지 않고, 에이전트로 가는 링크도 번호도 없다", async () => {
+    const chat = {
+      kind: "m2",
+      session_id: null,
+      conversation_id: crypto.randomUUID(),
+      conversation_kind: "channel",
+      turn_sequence: null,
+      turn_call: null,
+    } as const;
+    const nameless = { agent_id: null, agent_label: null };
+    const known = call("14:12:00", chat);
+    const hidden = call("13:30:00", {
+      ...chat,
+      ...nameless,
+      agent_hidden: true,
+    });
+    const deleted = call("13:10:00", { ...chat, ...nameless });
+    const items = [known, hidden, deleted];
+    const shownWith = async (of: ModelCall) => {
+      at(`?call=${of.id}`, {
+        [BASE]: () => json(200, page(items)),
+        ...Object.fromEntries(
+          items.map((one) => [
+            `${BASE}/${one.id}`,
+            () => json(200, detail(one)),
+          ]),
+        ),
+      });
+      const dialog = await screen.findByRole("dialog", { name: "호출 상세" });
+      await within(dialog).findByText("시도 번호");
+      const words = dialog.textContent ?? "";
+      const link = within(dialog).queryByRole("link", {
+        name: "대화 기록에서 보기",
+      });
+      const rows = screen.getByRole("table", { name: "호출", hidden: true });
+      const listed = rows.textContent ?? "";
+      cleanup();
+      return {
+        listed: ["볼 수 없는 에이전트", "삭제된 에이전트"].every((name) =>
+          listed.includes(name),
+        ),
+        hidden: words.includes("볼 수 없는 에이전트"),
+        deleted: words.includes("삭제된 에이전트"),
+        link: link !== null,
+        number: words.includes("에이전트 ID"),
+      };
+    };
+    const none = { listed: true, link: false, number: false };
+    expect(await shownWith(hidden)).toEqual({
+      ...none,
+      hidden: true,
+      deleted: false,
+    });
+    expect(await shownWith(deleted)).toEqual({
+      ...none,
+      hidden: false,
+      deleted: true,
+    });
+    expect(await shownWith(known)).toEqual({
+      listed: true,
+      hidden: false,
+      deleted: false,
+      link: true,
+      number: true,
+    });
+  });
+
   test("볼 수 없는 호출의 주소는 없는 번호와 같은 글이다", async () => {
     const id = crypto.randomUUID();
     at(`?call=${id}`, {

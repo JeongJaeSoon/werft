@@ -58,7 +58,13 @@ export const FAILED = endedWith(["busy", "model_error", "interrupted"]);
 /** Neither stopped by a person nor of an unknown end: what a ratio is of. */
 export const KNOWN = sql`NOT ${endedWith(["stopped", "unknown"])}`;
 
-const filters = (filter: ModelCallFilter, slow = CALL_SLOW) => {
+const DAY_MS = 86_400_000;
+
+const filters = (
+  { hiddenAgentIds }: ModelCallReader,
+  filter: ModelCallFilter,
+  slow = CALL_SLOW,
+) => {
   const oneOf = (column: SQL, values: readonly string[] | undefined) =>
     values && inArray(column, [...values]);
   const refused = inArray(sql`c.http_status`, [...MODEL_CALL_REFUSED_STATUSES]);
@@ -69,7 +75,13 @@ const filters = (filter: ModelCallFilter, slow = CALL_SLOW) => {
         THEN ${filter.results.includes("refused")}::boolean
         ELSE ${endedWith(filter.results)} END`,
     models: oneOf(sql`c.model`, filter.models),
-    agents: oneOf(sql`c.agent_id`, filter.agentIds),
+    // One not named to the reader keeps what one there is none of does.
+    agents: oneOf(
+      sql`c.agent_id`,
+      filter.agentIds?.filter(
+        (id) => !hiddenAgentIds.includes(id.toLowerCase()),
+      ),
+    ),
     connections: oneOf(sql`c.connection_id`, filter.connectionIds),
     kinds: oneOf(sql`c.kind`, filter.kinds),
     slow: filter.slow ? slow : undefined,
@@ -87,14 +99,18 @@ const inPlaceOf = ({ sessionId, conversationId }: ModelCallFilter) =>
   );
 
 /** The calls `c` the filters keep, but for a text looked for. */
-const keptByOthers = (filter: ModelCallFilter): SQL =>
-  and(inPlaceOf(filter), ...Object.values(filters(filter))) ?? sql`true`;
+const keptByOthers = (reader: ModelCallReader, filter: ModelCallFilter): SQL =>
+  and(inPlaceOf(filter), ...Object.values(filters(reader, filter))) ??
+  sql`true`;
 
 /** The calls `c` the filters keep. */
-export const keptBy = (filter: ModelCallFilter): SQL =>
+export const keptBy = (
+  reader: ModelCallReader,
+  filter: ModelCallFilter,
+): SQL =>
   filter.text === undefined
-    ? keptByOthers(filter)
-    : sql`${keptByOthers(filter)} AND ${named(filter.text)}`;
+    ? keptByOthers(reader, filter)
+    : sql`${keptByOthers(reader, filter)} AND ${named(reader, filter.text)}`;
 
 // To ten milliseconds, so that a period's calls share few enough waits to be
 // counted by them: sorting each call's own takes longer than all the rest.
@@ -132,9 +148,10 @@ type SummaryRow = {
 
 /**
  * What the viewer may see of a period: its calls by how they ended and the
- * wait for the first response in `count` equal buckets, the days of a daily
- * one, and what each filter would keep. `onUnlike` is told when its days
- * added up were not to be trusted, and the calls were read instead.
+ * wait for the first response in `count` equal buckets, and what each filter
+ * would keep. A daily one is read from its days added up when each bucket is of
+ * whole days. `onUnlike` is told when those were not to be trusted, and the
+ * calls were read instead.
  */
 export async function modelCallSummary(
   db: Database,
@@ -146,10 +163,14 @@ export async function modelCallSummary(
 ): Promise<ModelCallSummary> {
   const since = period.since.getTime();
   const width = (period.until.getTime() - since) / count;
-  const bucket = sql`width_bucket(date_part('epoch', c.ended_at),
-    ${since / 1_000}::float8, ${period.until.getTime() / 1_000}::float8, ${count}::integer)`;
-  const day = sql`(c.day - ${period.since.toISOString()}::date + 1)`;
-  const kept = filters(filter, sql`c.slow`);
+  // Not width_bucket: it puts the first moment of some buckets in the one
+  // before, by how it rounds.
+  const bucket = sql`(floor((date_part('epoch', c.ended_at)
+    - ${since / 1_000}::float8) / ${width / 1_000}::float8)::integer + 1)`;
+  const bucketOfDay = sql`((c.day - ${period.since.toISOString()}::date)
+    / ${Math.max(1, Math.floor(width / DAY_MS))}::integer + 1)`;
+  const ofWholeDays = width % DAY_MS === 0;
+  const kept = filters(reader, filter, sql`c.slow`);
   const all = and(...Object.values(kept)) ?? sql`true`;
   const besides = (own: keyof typeof kept) =>
     and(...Object.values({ ...kept, [own]: undefined })) ?? sql`true`;
@@ -175,24 +196,24 @@ export async function modelCallSummary(
     ), waits AS MATERIALIZED (
       SELECT ${bucket} AS by, ${waitOf(period)} AS ms, count(*) AS calls
       FROM ${from}
-      WHERE ${where} AND ${and(...Object.values(filters(filter))) ?? sql`true`}
+      WHERE ${where} AND ${and(...Object.values(filters(reader, filter))) ?? sql`true`}
         AND c.first_header_ms IS NOT NULL GROUP BY 1, 2
     )`;
   // Of what nothing is left once the hidden calls are taken away, not even
   // the name is; a count below zero is kept, to be found out.
   const fromDays = ({ apart, kept, sums, waits }: AddedDays) => {
-    const waited = { period, by: day, where: and(all, kept) ?? all };
+    const waited = { period, by: bucketOfDay, where: and(all, kept) ?? all };
     return sql`
     apart AS MATERIALIZED (${apart("sums", waited)}), cube AS MATERIALIZED (
-      SELECT ${day} AS bucket, c.ended_as, c.http_status, c.model, c.agent_id,
-        c.connection_id, c.kind, c.slow, ${kept ?? sql`true`} AS kept,
-        sum(c.calls) AS calls,
+      SELECT ${bucketOfDay} AS bucket, c.ended_as, c.http_status, c.model,
+        c.agent_id, c.connection_id, c.kind, c.slow, ${kept ?? sql`true`} AS kept,
+        c.day, sum(c.calls) AS calls,
         sum(c.input_tokens) AS input, sum(c.output_tokens) AS output,
         sum(c.cache_creation_input_tokens) AS created,
         sum(c.cache_read_input_tokens) AS read,
         COALESCE(sum(c.calls) FILTER (WHERE c.added), 0) AS added,
         COALESCE(sum(c.calls) FILTER (WHERE c.added IS NOT FALSE), 0) AS of_days
-      FROM (${sums}) c GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
+      FROM (${sums}) c GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
       HAVING sum(c.calls) <> 0 OR sum(c.calls) FILTER (WHERE c.added) < 0
     ), waits AS MATERIALIZED (${waits(waited)})`;
   };
@@ -246,7 +267,7 @@ export async function modelCallSummary(
       sql`UNION ALL SELECT 'unlike', NULL, NULL, NULL, NULL,
         (SELECT count(*) FROM cube WHERE added < 0)
         + (SELECT count(*) FROM waits WHERE added < 0)
-        + ${days.unlike(sql`SELECT bucket, of_days FROM cube`, day)}, NULL, NULL`
+        + ${days.unlike(sql`SELECT day, of_days FROM cube`)}, NULL, NULL`
     }
     ORDER BY part, bucket, key, ended_as, http_status`,
       true,
@@ -255,11 +276,13 @@ export async function modelCallSummary(
     const unlike = rows.find((row) => row.part === "unlike");
     return { rows, unlike: Number(unlike?.calls ?? 0) };
   };
-  const rows = await readPeriod(db, reader, period, figures, {
-    text: filter.text,
-    inPlace: inPlaceOf(filter),
-    onUnlike,
-  });
+  const rows = await readPeriod(
+    db,
+    reader,
+    { ...period, daily: period.daily === true && ofWholeDays },
+    figures,
+    { text: filter.text, inPlace: inPlaceOf(filter), onUnlike },
+  );
   const of = (part: (typeof rows)[number]["part"]) =>
     rows.filter((row) => row.part === part);
   const endCount = (row: (typeof rows)[number]): ModelCallEndCount => ({
@@ -333,7 +356,7 @@ export async function modelCallTook(
         tx,
         sql`SELECT min(ms) FILTER (WHERE upto >= total * 0.5) AS ms FROM (${ranked(
           sql`(SELECT 1 AS by, (c.duration_ms + 50) / 100 * 100 AS ms, count(*) AS calls
-            FROM ${from} WHERE ${where} AND ${keptByOthers(filter)}
+            FROM ${from} WHERE ${where} AND ${keptByOthers(reader, filter)}
               AND c.duration_ms IS NOT NULL GROUP BY 2) took`,
         )}) waited`,
       ),
@@ -459,10 +482,7 @@ export async function modelCallHealth(
       sql`UNION ALL SELECT 'unlike', NULL, NULL, NULL,
         (SELECT count(*) FROM ends WHERE added < 0)
         + (SELECT count(*) FROM waits WHERE added < 0)
-        + ${days.unlike(
-          sql`SELECT (hour AT TIME ZONE 'UTC')::date, of_days FROM ends`,
-          sql`c.day`,
-        )}, 0, 0, 0, 0, NULL`
+        + ${days.unlike(sql`SELECT (hour AT TIME ZONE 'UTC')::date, of_days FROM ends`)}, 0, 0, 0, 0, NULL`
     }
     ORDER BY part, connection_id, model, at`,
       true,
@@ -608,7 +628,7 @@ export async function modelCallPage(
         ? sql`true`
         : sql`${by} <= ${from} AND (${by}, c.exchange_id) < (${from}, ${last.exchangeId})`
     }`;
-  const read = readOf(keptBy(filter));
+  const read = readOf(keptBy(reader, filter));
   const first = (rows: number) =>
     sql`ORDER BY ${by} DESC, c.exchange_id DESC LIMIT ${rows}`;
   const pageOf = async (calls: SQL, shared: boolean) =>
@@ -638,7 +658,7 @@ export async function modelCallPage(
         planned<ModelCallRow>(
           tx,
           sql`SELECT ${COLUMNS} FROM ${seen.from}
-            WHERE ${seen.where} AND ${readOf(keptByOthers(filter))}
+            WHERE ${seen.where} AND ${readOf(keptByOthers(reader, filter))}
             ${first(page.limit)}`,
         )
       );

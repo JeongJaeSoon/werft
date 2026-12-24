@@ -4,6 +4,7 @@ import type { JSX, ReactNode } from "react";
 
 import { LoadMoreButton } from "../../list/load-more-button.tsx";
 import {
+  agentName,
   CallPlace,
   CallTime,
   CallWorkText,
@@ -191,7 +192,7 @@ function CallRow({
   const { m, locale } = useCallsMessages();
   const at = Date.parse(call.ended_at);
   const when = dated ? `${shortDate(at)} ${clock(at)}` : clockSeconds(at);
-  const agent = call.agent_label ?? m.noAgent;
+  const agent = agentName(call, m);
   const connection = call.connection_id ?? m.noConnection;
   const place = <CallPlace call={call} />;
   const model = <ModelName model={call.model} />;

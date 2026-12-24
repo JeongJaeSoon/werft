@@ -13,6 +13,7 @@ import {
   useCallsMessages,
   WorkMark,
 } from "./marks.tsx";
+import type { ModelCallsMessages } from "./messages.ts";
 
 /** The time of one call: to its first response, then its answer. */
 export function CallTime({
@@ -78,6 +79,10 @@ export function TookText({ call }: { readonly call: ModelCall }): JSX.Element {
     </span>
   );
 }
+
+/** The agent's name, or which of the two it is without one: hidden or gone. */
+export const agentName = (call: ModelCall, m: ModelCallsMessages): string =>
+  call.agent_label ?? (call.agent_hidden ? m.hiddenAgent : m.noAgent);
 
 /** Where a call was made: its session, as a link, or its channel's name. */
 export function CallPlace({ call }: { readonly call: ModelCall }): ReactNode {

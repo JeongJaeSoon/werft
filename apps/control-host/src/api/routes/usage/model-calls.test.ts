@@ -23,6 +23,7 @@ import {
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
   createPostgresModelCallStore,
+  deletedSources,
   executions,
   memberships,
   modelCallAddedDays,
@@ -32,6 +33,7 @@ import {
   modelCalls,
   sessionShares,
   sessions,
+  turns,
   users,
   workspaces,
 } from "@werft-ai/db";
@@ -59,7 +61,7 @@ const NOW = new Date(Math.floor(Date.now() / DAY) * DAY - DAY + 90 * 60_000);
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
 
 const workspaceId = randomUUID();
-const AGENTS = { a: randomUUID(), b: randomUUID() };
+const AGENTS = { a: randomUUID(), b: randomUUID(), c: randomUUID() };
 const PEOPLE = {
   admin: randomUUID(),
   /** An admin of agent A alone. */
@@ -100,6 +102,7 @@ beforeAll(async () => {
   for (const [slug, id, userId] of [
     ["agent-a", AGENTS.a, PEOPLE.lead],
     ["agent-b", AGENTS.b, PEOPLE.other],
+    ["agent-c", AGENTS.c, PEOPLE.other],
   ] as const) {
     await fixtureAgent(
       db,
@@ -160,6 +163,8 @@ beforeEach(async () => {
     modelCalls,
     sessions,
     sessionShares,
+    turns,
+    deletedSources,
     conversations,
     attempts,
     executions,
@@ -432,6 +437,201 @@ test("a call one may not see changes no answer at all, nor does its number answe
   expect(theirs.items).toHaveLength(8);
 });
 
+/** All that is told `who` of the calls `query` keeps. */
+async function keptBy(
+  who: Person,
+  query: string,
+  scopes = ["me", "all"],
+  periods = ["24h", "30d"],
+) {
+  const answers: string[] = [];
+  for (const scope of scopes) {
+    for (const period of periods) {
+      const asked = `scope=${scope}&period=${period}&${query}`;
+      for (const path of ["/summary", "/duration", "/busy", "", "/file"]) {
+        const response = await get(who, `${path}?${asked}`);
+        expect(response.status, path).toBe(200);
+        answers.push(`${path} ${scope} ${period} ${await response.text()}`);
+      }
+    }
+  }
+  return answers;
+}
+
+test("[보안] an agent the sessions list does not name to one has no name or id here, and is found as one there is none of; its calls count", async () => {
+  const [gone, none] = [randomUUID(), randomUUID()];
+  const sessionId = await session("lead", "Fix the login");
+  const sent: string[] = [];
+  for (const agentId of [AGENTS.a, AGENTS.b, AGENTS.b, AGENTS.c, gone]) {
+    // Three that failed in one hour, for a busy one.
+    for (const endedAs of ["succeeded", "busy"] as const) {
+      sent.push(await call({ sessionId, agentId, endedAs }));
+    }
+  }
+  const [, , ofHidden = ""] = sent;
+  const told = async (who: Person) => {
+    const month = "scope=all&period=30d";
+    const summary = await read(
+      who,
+      `/summary?${month}`,
+      modelCallSummaryResponseSchema,
+    );
+    expect(summary.period_call_count).toBe(sent.length);
+    const everywhere = [
+      ...(await keptBy(who, "")),
+      ...(await Promise.all(
+        [`/find?number=${sessionId}`, `/${ofHidden}`].map(async (path) =>
+          (await get(who, path)).text(),
+        ),
+      )),
+    ].join("\n");
+    const { items } = await read(who, `?${month}`, modelCallListResponseSchema);
+    return {
+      named: ["agent-a", "agent-b", "agent-c"].filter((name) =>
+        everywhere.includes(name),
+      ),
+      ids: Object.values(AGENTS).filter((id) => everywhere.includes(id)),
+      hidden: items.filter((item) => item.agent_hidden).length,
+      gone: items.filter((item) => item.agent_id === gone).length,
+      choices: summary.filters.agents
+        .map(({ key, label, agent_hidden, results }) => [
+          key,
+          label,
+          agent_hidden ?? false,
+          results.succeeded,
+        ])
+        .sort((a, b) => String(a[1]).localeCompare(String(b[1]))),
+    };
+  };
+  expect(await told("lead")).toEqual({
+    named: ["agent-a"],
+    ids: [AGENTS.a],
+    hidden: 6,
+    gone: 2,
+    choices: [
+      [AGENTS.a, "agent-a", false, 1],
+      [gone, null, false, 1],
+      // Two agents and three calls, in one row that tells of neither.
+      [null, null, true, 3],
+    ],
+  });
+  expect(await told("admin")).toMatchObject({
+    named: ["agent-a", "agent-b", "agent-c"],
+    hidden: 0,
+    gone: 2,
+  });
+  const found = async (who: Person, number: string) =>
+    (await get(who, `/find?number=${number}`)).text();
+  for (const id of [AGENTS.b, AGENTS.b.toUpperCase()]) {
+    expect(await keptBy("lead", `agent_id=${id}`)).toEqual(
+      await keptBy("lead", `agent_id=${none}`),
+    );
+    expect(await found("lead", id)).toBe(await found("lead", none));
+  }
+  expect(await keptBy("lead", "q=agent-b")).toEqual(
+    await keptBy("lead", "q=agent-z"),
+  );
+  // For one told of it, each of them finds its calls.
+  expect(await found("admin", AGENTS.b)).toContain(ofHidden);
+  for (const query of [`agent_id=${AGENTS.b}`, "q=agent-b"]) {
+    expect((await keptBy("admin", query)).join()).toContain(ofHidden);
+  }
+});
+
+test("[보안] a session's title is told and looked through as the sessions list serves it, from the days added up and from the calls", async () => {
+  const source = { team_id: "T1", channel_id: "C1", ts: "1700000001.000001" };
+  const made = await session("lead", "Zebra stripes");
+  const given = await session("lead", "Yellow submarine");
+  for (const sessionId of [made, given]) {
+    await db.insert(turns).values({
+      sessionId,
+      sequence: 1,
+      message: "go",
+      status: "completed",
+      actorId: PEOPLE.lead,
+      sources: { direct: [source], inherited: [] },
+    });
+    for (const day of [0, 2, 3]) {
+      await call({ sessionId, endedAt: ago(day * DAY + HOUR) });
+    }
+  }
+  await db
+    .update(sessions)
+    .set({ titleSource: "generated" })
+    .where(eq(sessions.id, made));
+  const [ofMade = ""] = (
+    await read("lead", `/find?number=${made}`, modelCallFindResponseSchema)
+  ).items.map(({ id }) => id);
+  // A lead's calls are read one by one, and an admin's month from its days.
+  const month = (who: Person, query: string) =>
+    keptBy(who, query, ["all"], ["30d"]);
+  const answers = async (who: Person) => ({
+    zebra: await month(who, "q=zebra"),
+    yellow: (await month(who, "q=yellow")).join(),
+    none: await month(who, "q=no-such-name"),
+    everywhere: [
+      ...(await month(who, "")),
+      await (await get(who, `/find?number=${made}`)).text(),
+      await (await get(who, `/${ofMade}`)).text(),
+    ].join(),
+  });
+  for (const added of [false, true]) {
+    if (added) await addUpModelCallDays(db, { budgetMs: 60_000 });
+    for (const who of ["lead", "admin"] as const) {
+      await db.delete(deletedSources);
+      const before = await answers(who);
+      expect(before.zebra).not.toEqual(before.none);
+      expect(before.everywhere).toContain("Zebra");
+      await db.insert(deletedSources).values({
+        workspaceId,
+        teamId: source.team_id,
+        channelId: source.channel_id,
+        ts: source.ts,
+        deletedAt: NOW,
+      });
+      const after = await answers(who);
+      expect(after.zebra).toEqual(after.none);
+      expect(after.none).toEqual(before.none);
+      expect(after.everywhere).not.toContain("Zebra");
+      // One a person gave stays, and so do the calls themselves.
+      expect(after.yellow).toBe(before.yellow);
+      expect(after.everywhere).toContain("Yellow");
+      expect(after.everywhere).toContain(ofMade);
+    }
+  }
+  expect((await db.select().from(modelCallAddedDays)).length).toBeGreaterThan(
+    0,
+  );
+});
+
+test("recording began, for everyone and whatever they pick, with the workspace's own first call", async () => {
+  const since = async (who: Person, query = "scope=all&period=24h") =>
+    (await read(who, `/summary?${query}`, modelCallSummaryResponseSchema))
+      .recorded_since;
+  const other = randomUUID();
+  await db.insert(workspaces).values({ id: other, slug: other, name: "Other" });
+  await call({ workspaceId: other, endedAt: ago(90 * DAY) });
+  await call({ workspaceId: null, endedAt: ago(91 * DAY) });
+  for (const who of ["admin", "member"] as const) {
+    expect(await since(who)).toBeNull();
+  }
+  const secret = await session("other", "secret plan");
+  await narrow(secret);
+  const first = ago(9 * DAY);
+  await call({ sessionId: secret, endedAt: first });
+  await call({ sessionId: await session("member", "Fix"), endedAt: ago(1) });
+  const hour = new Date(Math.floor(first.getTime() / HOUR) * HOUR);
+  for (const who of ["admin", "lead", "member", "other"] as const) {
+    for (const query of [
+      "scope=me&period=1h",
+      "scope=all&period=30d",
+      "scope=all&period=24h&model=model-z&q=none",
+    ]) {
+      expect(await since(who, query)).toBe(hour.toISOString());
+    }
+  }
+});
+
 test("another agent's number finds an agent's admin nothing, and an execution's is looked for only for the workspace's admin", async () => {
   const it = await calls();
   const found = async (who: Person, number: string) =>
@@ -627,7 +827,8 @@ test("a model's busy hours are told of from every call one sees, and counted by 
 });
 
 test("the file has a line a call, oldest first, in the asked language, and runs no text as a formula", async () => {
-  const titles = ["=1+1", "+cmd", "-2", "@sum", "\tx", "\nx", 'a "b", c'];
+  const signs = ["+cmd", "-2", "@sum", "  =2+2", "\u3000+3", "＝4", "－5"];
+  const titles = ["=1+1", ...signs, "\tx", "\nx", 'a "b", c', "6 = 6"];
   const rows: string[] = [];
   for (const [nth, title] of titles.entries()) {
     const sessionId = await session("member", title);
@@ -657,7 +858,8 @@ test("the file has a line a call, oldest first, in the asked language, and runs 
   expect(file).toContain(
     `\r\n${endedAt},성공,model-a,conn-a,agent-a,세션,'=1+1,1,1,0.9,9,1,4,3,2,,${rows[0]},`,
   );
-  for (const cell of ["'+cmd", "'-2", "'@sum", "'\tx", `"'\nx"`]) {
+  const quoted = signs.map((sign) => `'${sign}`);
+  for (const cell of [...quoted, "'\tx", `"'\nx"`, "6 = 6"]) {
     expect(file).toContain(`,세션,${cell},1,1,`);
   }
   expect(file).toContain(',"a ""b"", c",');

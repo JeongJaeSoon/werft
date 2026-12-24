@@ -1,5 +1,6 @@
 import type { ModelCallPeriod, ModelCallReader } from "@werft-ai/platform";
 import { and, inArray, or, type SQL, sql } from "drizzle-orm";
+import { servedTitle } from "../conversations/index.ts";
 import {
   CALL_DAY,
   CALL_DAY_WAIT,
@@ -67,25 +68,36 @@ export type AddedDays = {
   /** As model_call_day_hours has them. */
   hours: SQL;
   /**
-   * How many of `rows` (`by`, `n`: the calls of the days, `added` or null)
+   * How many of `rows` (`day`, `n`: the calls of the days, `added` or null)
    * are not what the places the viewer may see add up to on their own, by
-   * `by` of a place's `day`. Both ways count the same calls, so anything but 0 is a hidden call
+   * day. Both ways count the same calls, so anything but 0 is a hidden call
    * told or a seen one lost.
    */
-  unlike: (rows: SQL, by: SQL) => SQL;
+  unlike: (rows: SQL) => SQL;
 };
 
 export const hasText = (name: SQL, text: string): SQL =>
   sql`strpos(lower(${name}), lower(${text})) > 0`;
 
-/** `text` in one of a call's names, whatever its case. */
-export function named(text: string): SQL {
-  const among = (table: SQL, name: SQL) =>
-    sql`(SELECT id FROM ${table} WHERE ${hasText(name, text)})`;
+/** The agents with `text` in their name, of those named to the reader. */
+const agentsNamed = ({ hiddenAgentIds }: ModelCallReader, text: string) =>
+  sql`SELECT id FROM ${agents} WHERE ${hasText(sql`name`, text)}
+    AND id <> ALL(${listed(hiddenAgentIds)})`;
+
+/**
+ * `text` in the title a session `s` is served with. The one it has is looked
+ * through first: that is cheap, and it has all the served one does.
+ */
+const titled = (text: string) =>
+  sql`${hasText(sql`s.title`, text)} AND ${hasText(servedTitle("s"), text)}`;
+
+/** `text` in one of a call's names as the reader is told them, in any case. */
+export function named(reader: ModelCallReader, text: string): SQL {
   return sql`(${hasText(sql`c.model`, text)} OR ${hasText(sql`c.connection_id`, text)}
-    OR c.agent_id IN ${among(sql`${agents}`, sql`name`)}
-    OR c.session_id IN ${among(sql`${sessions}`, sql`title`)}
-    OR c.conversation_id IN ${among(sql`${conversations}`, sql`channel_name`)})`;
+    OR c.agent_id IN (${agentsNamed(reader, text)})
+    OR c.session_id IN (SELECT s.id FROM ${sessions} s WHERE ${titled(text)})
+    OR c.conversation_id IN (SELECT id FROM ${conversations}
+      WHERE ${hasText(sql`channel_name`, text)}))`;
 }
 
 /**
@@ -114,7 +126,7 @@ export function readPeriod<Row>(
       const names =
         text === undefined
           ? undefined
-          : await namesIn(tx, places, period, text);
+          : await namesIn(tx, reader, places, period, text);
       const { calls } = names ?? places;
       if (!period.daily || places.few || names?.many) {
         return (await read(tx, { calls })).rows;
@@ -125,7 +137,7 @@ export function readPeriod<Row>(
       onUnlike?.();
     }
     const where = sql`${await inReach(tx, reader)} AND ${inPeriod(period)}
-      AND ${and(text === undefined ? undefined : named(text), inPlace) ?? sql`true`}`;
+      AND ${and(text === undefined ? undefined : named(reader, text), inPlace) ?? sql`true`}`;
     const calls = {
       from: sql`${modelCalls} c`,
       where: await seenOnly(tx, reader, where),
@@ -147,7 +159,7 @@ export async function seenInDays(
 ): Promise<Calls | null> {
   const places = await placesIn(db, reader, period);
   if (places === null || text === undefined) return places?.calls ?? null;
-  return (await namesIn(db, places, period, text)).calls;
+  return (await namesIn(db, reader, places, period, text)).calls;
 }
 
 /**
@@ -290,6 +302,7 @@ type PlacesIn = NonNullable<Awaited<ReturnType<typeof placesIn>>>;
  */
 async function namesIn(
   db: Database,
+  reader: ModelCallReader,
   { of, inDays, besides, callsOf, seen, seenCalls, calls }: PlacesIn,
   period: ModelCallPeriod,
   text: string,
@@ -307,9 +320,9 @@ async function namesIn(
       SELECT DISTINCT 'model' AS part, model AS name FROM used WHERE ${has(sql`model`)}
       UNION ALL SELECT DISTINCT 'connection', connection_id FROM used
         WHERE ${has(sql`connection_id`)}
-      UNION ALL SELECT 'agent', id::text FROM ${agents} WHERE ${has(sql`name`)}
-      UNION ALL SELECT 'place', id::text FROM ${sessions}
-        WHERE id = ANY(${listedOf("session")}) AND ${has(sql`title`)}
+      UNION ALL SELECT 'agent', id::text FROM (${agentsNamed(reader, text)}) a
+      UNION ALL SELECT 'place', s.id::text FROM ${sessions} s
+        WHERE s.id = ANY(${listedOf("session")}) AND ${titled(text)}
       UNION ALL SELECT 'place', id::text FROM ${conversations}
         WHERE id = ANY(${listedOf("conversation")}) AND ${has(sql`channel_name`)}`,
   );
@@ -410,11 +423,11 @@ function addedDaysOf(
         FROM ${modelCallDayHours} WHERE ${open}
       UNION ALL SELECT hour, connection_id, model, ended_as, calls, added
         FROM apart WHERE NOT waited`,
-    unlike: (rows, by) => sql`(SELECT count(*) FROM (
+    unlike: (rows) => sql`(SELECT count(*) FROM (
       SELECT 1 FROM (${rows}
-        UNION ALL SELECT ${by}, -c.calls FROM (
+        UNION ALL SELECT c.day, -c.calls FROM (
           SELECT day, session_id, conversation_id, calls
           FROM ${modelCallDayPlaces} WHERE ${inDays(period)}) c WHERE ${inSeen}
-      ) both_ways(by, n) GROUP BY by HAVING sum(n) <> 0) other)`,
+      ) both_ways(day, n) GROUP BY day HAVING sum(n) <> 0) other)`,
   };
 }
