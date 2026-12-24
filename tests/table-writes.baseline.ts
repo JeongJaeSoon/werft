@@ -49,7 +49,7 @@ export const tableWritesBaseline = {
 
     // A session's work reaching another folder's record of it, or the other
     // way round, in the transaction that settles the work.
-    "packages/db/src/action/pull-requests.ts -> session_outcomes": 2,
+    "packages/db/src/action/pull-requests.ts -> session_outcomes": 3,
     "packages/db/src/action/push-follow-ups.ts -> turns": 1,
     "packages/db/src/checkpoints/checkpoint-store.ts -> sessions": 1,
     "packages/db/src/sessions/context-restart.ts -> checkpoints": 1,
@@ -60,6 +60,7 @@ export const tableWritesBaseline = {
     "packages/db/src/sessions/restore-failures.ts -> checkpoints": 1,
     "packages/db/src/sessions/session-forks.ts -> checkpoints": 1,
     "packages/db/src/sessions/worker-unit-of-work.ts -> checkpoints": 1,
+    "packages/db/src/waits/wait-wakes.ts -> turns": 1,
 
     // The settings screens: one document or switch over several folders.
     "packages/db/src/github/github-settings.ts -> session_outcomes": 1,
