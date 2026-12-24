@@ -365,6 +365,10 @@ export {
   turnsHoldPlace,
 } from "./turn-source-commands.ts";
 export {
+  confirmTextAuthors,
+  unconfirmedAuthors,
+} from "./unconfirmed-authors.ts";
+export {
   lastTurnStatus,
   routineTurnStatuses,
   turnAwaitsInput,

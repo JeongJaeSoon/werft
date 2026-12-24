@@ -501,6 +501,7 @@ const outsiderBefore = async (
   db: Database,
   sessionId: string,
   sequence: number | null,
+  but?: "unconfirmed_writers",
 ): Promise<boolean> =>
   anyOutside(
     db,
@@ -512,16 +513,19 @@ const outsiderBefore = async (
         sequence === null ? undefined : lt(turns.sequence, sequence),
       ),
     ),
+    but,
   );
 
 /**
  * Whether the agent may not carry on by itself for `root`: they, or anyone
  * whose words a turn the session has run took in, are not known to be a
- * member. A person has to write first.
+ * member. A person has to write first. `but` leaves out the writers Slack
+ * may be asked about once more: false with it says only that asking may help.
  */
 export async function carryingOnNeedsPerson(
   db: Database,
   { sessionId, root }: { sessionId: string; root: PushRoot },
+  but?: "unconfirmed_writers",
 ): Promise<boolean> {
   const asked = rootSlackKindOf(root);
   if (outside(asked)) return true;
@@ -537,7 +541,7 @@ export async function carryingOnNeedsPerson(
     const kind = await creditedUnlinkedKindOf(db, workspaceId, asker);
     if (outside(kind)) return true;
   }
-  return outsiderBefore(db, sessionId, null);
+  return outsiderBefore(db, sessionId, null, but);
 }
 
 /**
@@ -797,6 +801,7 @@ export const turnRequestersOf = (
 async function anyOutside(
   db: Database,
   counted: readonly CountedTurn[],
+  but?: "unconfirmed_writers",
 ): Promise<boolean> {
   const workspaceId = counted[0]?.workspaceId ?? null;
   // Whoever is known by what was kept goes first: the rest are read for.
@@ -823,7 +828,8 @@ async function anyOutside(
         outside(await creditedRequesterKindOf(db, workspaceId, asked)),
       );
     } else if (voice.author.kind !== "agent") {
-      const { standing } = voice.author;
+      const { kind, standing } = voice.author;
+      if (but && kind !== "unknown" && standing === "unknown") continue;
       if (standing !== "member" && standing !== "unrecorded") return true;
     }
   }

@@ -51,6 +51,8 @@ import {
   createPostgresSurfaceBindingStore,
   createPostgresThreadConversationReads,
   createPostgresTurnInterrupts,
+  createPostgresUnsureAnswerStore,
+  createPostgresWaitAuthorStore,
   type Database,
   dropUnopenedSessionLink,
   endShadowDays,
@@ -58,6 +60,7 @@ import {
   lookAroundRead,
   newSessionGitHubReaders,
   providerRefused,
+  readSettingsGeneration,
   rolloutOf,
   sendNoticesAfterCommit,
   takeMentionCarried,
@@ -71,6 +74,7 @@ import { noopTracer, type StructuredLogger } from "@werft-ai/observability";
 import type { OtelTracer } from "@werft-ai/observability/otel";
 import {
   agentReleaseReaders,
+  CATALOG_REFRESH_MS,
   type ConversationRouteOutcome,
   type ConversationTaskOutcome,
   channelSharingNow,
@@ -131,6 +135,7 @@ import {
 } from "../wiring/channel-reading.ts";
 import {
   agentSlackBotToken,
+  checkWaitAuthors,
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
   createSlackBotApi,
@@ -143,6 +148,7 @@ import {
   type SlackInboxDrain,
   type SlackNoticeSink,
   setMentionThreadStatus,
+  settleUnsureAnswers,
   slackOriginWording,
   slackWerftNoticeEphemeral,
 } from "../wiring/chat-slack.ts";
@@ -375,7 +381,24 @@ export function slackRoleStartup(environment: Environment): {
   return { secretKey: loadSecretKey(environment) };
 }
 
-export function slackCatalog(db: Database, environment: Environment) {
+const slackCatalogRegistry = (db: Database) =>
+  createCatalogRegistry({
+    repositories: createPostgresCatalogRepositoryStore(db),
+    generation: { read: () => readSettingsGeneration(db) },
+    settings: {
+      read: async () =>
+        settingsView(
+          await createPostgresInstallationSettingsStore(db, null).read(),
+          () => SLACK_ROLE_CREDENTIAL,
+        ),
+    },
+  });
+
+export function slackCatalog(
+  db: Database,
+  environment: Environment,
+  registry = slackCatalogRegistry(db),
+) {
   const runtimeVersions = runtimeVersionsFromEnv(environment);
   return registryCatalog(
     {
@@ -384,16 +407,7 @@ export function slackCatalog(db: Database, environment: Environment) {
         ? {}
         : { runtime_versions: runtimeVersions }),
     },
-    createCatalogRegistry({
-      repositories: createPostgresCatalogRepositoryStore(db),
-      settings: {
-        read: async () =>
-          settingsView(
-            await createPostgresInstallationSettingsStore(db, null).read(),
-            () => SLACK_ROLE_CREDENTIAL,
-          ),
-      },
-    }),
+    registry,
     // The api's catalog, so a release the console's repositories allow runs
     // here too.
     (rows, settings) => slackRepositoryViews(rows, settings?.repositories),
@@ -1053,15 +1067,9 @@ export function slackOutboundDeps(
   return { ...deps, ...slackSend(otel) };
 }
 
-export async function main(
-  environment: Environment = process.env,
-): Promise<SlackInboxDrain> {
-  const settings = slackRoleSettings();
+/** What a pass child opens at its first pass and keeps for the next ones. */
+function openSlackRole(environment: Environment) {
   const logger = roleLogger(environment);
-  tracerOnce ??= slackTracer(environment);
-  const otel = await tracerOnce;
-  const tracer = otel ?? noopTracer;
-  const send = slackSend(otel);
   const pool = createEnforcedPool(
     queueDatabaseUrl(environment),
     logger,
@@ -1069,17 +1077,78 @@ export async function main(
     JOB_POOL_TIMEOUTS,
     { max: SLACK_ROLE_POOL_MAX },
   );
-  // What the pass tells (a session queued for the scheduler, a worker's next
+  // What a pass tells (a session queued for the scheduler, a worker's next
   // input, a conversation turn) leaves after its commit, on a connection of
-  // the pass's own, and the pass ends once the last of it is sent.
+  // its own.
   const notices = new CommitNoticeSender(
     queueDatabaseUrl(environment),
     logger,
     "slack-notify",
   );
+  const db = sendNoticesAfterCommit(drizzle(pool, { schema }), notices);
+  const registry = slackCatalogRegistry(db);
+  return {
+    environment,
+    logger,
+    pool,
+    db,
+    registry,
+    catalog: slackCatalog(db, environment, registry),
+    /** Sends the last of what its passes told. */
+    async close() {
+      await pool.end();
+      await notices.close();
+    },
+  };
+}
+type SlackRole = ReturnType<typeof openSlackRole>;
+
+/** One pass alone: what it opened ends with it. */
+export async function main(
+  environment: Environment = process.env,
+): Promise<SlackInboxDrain> {
+  const role = openSlackRole(environment);
+  try {
+    return await slackPass(role);
+  } finally {
+    await role.close();
+  }
+}
+
+let kept: SlackRole | undefined;
+
+/**
+ * A pass of the serving child, on what its first pass opened. One that fails
+ * ends the child, and what it kept with it.
+ */
+export async function servedPass(
+  environment: Environment = process.env,
+): Promise<void> {
+  kept ??= openSlackRole(environment);
+  try {
+    await slackPass(kept);
+  } catch (error) {
+    await kept.close();
+    kept = undefined;
+    throw error;
+  }
+}
+
+async function slackPass({
+  environment,
+  logger,
+  pool,
+  db,
+  registry,
+  catalog,
+}: SlackRole): Promise<SlackInboxDrain> {
+  const settings = slackRoleSettings();
+  tracerOnce ??= slackTracer(environment);
+  const otel = await tracerOnce;
+  const tracer = otel ?? noopTracer;
+  const send = slackSend(otel);
   const passOver = new AbortController();
   try {
-    const db = sendNoticesAfterCommit(drizzle(pool, { schema }), notices);
     // Inbox and outbox share one pass budget. The inbox stops at half of it,
     // so a steady stream of mentions cannot starve the answers.
     const started = Date.now();
@@ -1089,8 +1158,10 @@ export async function main(
     // the outbox's hold and switch from the same.
     const config = installationConfigOf(db, logger);
     const { taskReplyWaitMs } = await slackInboxPassSettings(config);
-    const catalog = slackCatalog(db, environment);
-    await catalog.refresh();
+    // Read again when a connection or a repository changed, and now and then
+    // whatever the generation says: a restored database's may be lower.
+    await registry.caughtUp();
+    await registry.refresh(CATALOG_REFRESH_MS);
     const outbox = createPostgresSlackOutboxStore(db, {
       neutralize: eventNeutralizer(logger),
     });
@@ -1267,6 +1338,32 @@ export async function main(
       }),
       logger,
     );
+    await checkWaitAuthors({
+      store: createPostgresWaitAuthorStore(db),
+      ask: (agent, authors) =>
+        slackCarriedAuthors({
+          db,
+          slack: slackApi,
+          botToken: (workspaceId, agentId) =>
+            agentSlackBotToken(
+              { apps: createPostgresSlackAppStore(db, secretKey), secrets },
+              workspaceId,
+              agentId,
+            ),
+          authorsOf: async () => authors,
+          logger,
+        })(agent, null),
+      logger,
+      limit: settings.batchSize,
+    });
+    // Before the outbox: an answer Slack does not hold goes again now.
+    await settleUnsureAnswers({
+      store: createPostgresUnsureAnswerStore(db),
+      slack: slackApi,
+      botToken,
+      logger,
+      limit: settings.batchSize,
+    });
     // A routines' step that fails is logged and leaves the answers their pass.
     await slackRoutinesThenOutbox(
       config,
@@ -1316,8 +1413,6 @@ export async function main(
     return drain;
   } finally {
     passOver.abort();
-    await pool.end();
-    await notices.close();
     await flushSlackSpans(otel);
   }
 }

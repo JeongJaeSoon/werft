@@ -141,10 +141,12 @@ async function runOnce(
   if (role === "slack") {
     // No SIGTERM handler either: an event claimed by a pass that ends early
     // is claimed again once its lease runs out.
-    const { main, slackRoleStartup } = await import("./slack/main.ts");
+    const { main, servedPass, slackRoleStartup } = await import(
+      "./slack/main.ts"
+    );
     // Every pass, the loop's or one run by hand, passes the startup gate.
     await slackRoleStartup(process.env);
-    await main();
+    await (mode === "--serve" ? servedPass() : main());
     return { code: 0 };
   }
   const { answerFor, main } = await import("./scheduler/main.ts");

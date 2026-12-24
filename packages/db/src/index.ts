@@ -92,10 +92,12 @@ import { slackSessionInputParticipation } from "./surface/session-input-particip
 import { slackSessionPurgeParticipation } from "./surface/session-purge-participation.ts";
 import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
+import { authorsToAsk } from "./surface/slack-post-authors.ts";
 import { slackWaitNotices } from "./surface/wait-notices.ts";
 import {
   createPostgresStoppedWaitStore as createStoppedWaitStoreWith,
   createPostgresWaitArmStore as createWaitArmStoreWith,
+  createPostgresWaitAuthorStore as createWaitAuthorStoreWith,
   createPostgresWaitReadStore as createWaitReadStoreWith,
   recheckBudgetHeldWaits,
   runWaitWakes as runWaitWakesWith,
@@ -675,6 +677,10 @@ export const runWaitWakes = (
   onError: Parameters<typeof runWaitWakesWith>[2],
 ) => runWaitWakesWith(db, waitWakeParts, onError);
 
+/** The waits whose writers Slack is asked about again. */
+export const createPostgresWaitAuthorStore = (db: Database) =>
+  createWaitAuthorStoreWith(db, authorsToAsk);
+
 /** The stopped waits an inbox lists, a deleted source's title withheld. */
 export const createPostgresStoppedWaitStore = (db: Database) =>
   createStoppedWaitStoreWith(db, sessionSources);
@@ -860,6 +866,7 @@ export * from "./surface/surface-bindings.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";
 export * from "./surface/unjoined-bindings.ts";
+export { createPostgresUnsureAnswerStore } from "./surface/unsure-answers.ts";
 export * from "./surface/welcome-due.ts";
 export * from "./usage/agent-usage.ts";
 export { fillCacheHourWrites } from "./usage/cache-hour-writes.ts";

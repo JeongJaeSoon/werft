@@ -25,6 +25,8 @@ import {
   pushFailureShape,
   pushStands,
   sessionWorkClosed,
+  WAIT_AUTHOR_CHECK_OVERDUE_MS,
+  WAIT_AUTHOR_CHECKS,
   WAIT_PUSH_LOOK_EVERY_MS,
   type WaitReadStore,
   waitExpired,
@@ -661,6 +663,8 @@ async function waitsToJudge(db: Database, now: Date) {
         OR (w.state = 'waking' AND NOT ${wokenTurnUnfinished})
         OR (a.status = 'active' AND NOT ${workspaceStoppedOf(sql`w.workspace_id`)}
           AND ((w.state = 'waiting' AND w.next_check_at IS NULL
+              AND (w.author_check_at IS NULL OR w.author_check_at
+                <= ${timestamp(authorCheckOverdue(now))})
               AND (${sessionIdle(sql`s.id`)} OR ${workStopped}))
             OR (w.state = 'held' AND CASE w.held_reason
               WHEN 'budget' THEN w.next_check_at <= ${timestamp(now)}
@@ -838,6 +842,40 @@ async function nextBudgetCheck(
   });
 }
 
+const authorCheckOverdue = (now: Date) =>
+  new Date(now.getTime() - WAIT_AUTHOR_CHECK_OVERDUE_MS);
+
+/**
+ * Leaves a wait that only writers Slack said nothing of keep from going on
+ * to the role that may ask Slack again (`WaitAuthorStore`). False when anyone
+ * else keeps it, or the asking is over.
+ */
+async function askAuthorsAgain(
+  tx: Database,
+  wait: SessionWait,
+  root: PushRoot,
+  now: Date,
+): Promise<boolean> {
+  if (wait.authorCheckAt !== null) {
+    return wait.authorCheckAt > authorCheckOverdue(now);
+  }
+  const { sessionId } = wait.place;
+  if (
+    wait.authorChecks >= WAIT_AUTHOR_CHECKS ||
+    (await carryingOnNeedsPerson(
+      tx,
+      { sessionId, root },
+      "unconfirmed_writers",
+    ))
+  ) {
+    return false;
+  }
+  await tx.execute(sql`
+    UPDATE agent_waits SET author_check_at = ${timestamp(now)}
+    WHERE id = ${wait.id}::uuid`);
+  return true;
+}
+
 /** A held wait whose reason may have passed: back to waiting, read anew. */
 async function resumeHeld(
   tx: Database,
@@ -915,6 +953,12 @@ async function judgeHappened(
         : facts.stopped
           ? "work_stopped"
           : "open";
+  if (
+    place === "needs_person" &&
+    (await askAuthorsAgain(tx, wait, asker.root, now))
+  ) {
+    return null;
+  }
   const verdict = wakeVerdict({
     now,
     expiresAt: wait.expiresAt,
