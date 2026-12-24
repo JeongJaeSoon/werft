@@ -39,7 +39,9 @@ import {
 import { lineEntries } from "./sessions/line-facts.ts";
 import { actionable, heldAfterExpiry } from "./sessions/pending-status.ts";
 import { parkDueRequests } from "./sessions/timed-park.ts";
+import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { rowsOf } from "./statement-rows.ts";
+import { redrawParkedCards } from "./surface/parked-card-redraws.ts";
 import {
   type TestWorker,
   testWorkerGateway,
@@ -585,6 +587,7 @@ async function postedCard(
   sessionId: string,
   requestId: string,
   settleState: "abandoned" | null = null,
+  row: { dedupeKey?: string; settleClaimToken?: string } = {},
 ) {
   const id = crypto.randomUUID();
   await client.exec("SET session_replication_role = replica");
@@ -604,6 +607,10 @@ async function postedCard(
     slackTs: "2.2",
     settleState,
     settleRendered: "open",
+    ...(row.settleClaimToken === undefined
+      ? {}
+      : { settleLeaseExpiresAt: new Date(Date.now() + 60_000) }),
+    ...row,
   });
   await client.exec("SET session_replication_role = origin");
   return async () => {
@@ -655,6 +662,57 @@ describe("a posted card, when a park moves its request's expiry", () => {
     });
     expect(await card()).toEqual(owed);
     expect(await gone()).toEqual({ state: "abandoned", rendered: "open" });
+  });
+
+  test("leaves another session's card and a push card, and wakes the sender only for a card it owes", async () => {
+    const turn = await asking();
+    const elsewhere = await asking();
+    const theirs = await postedCard(elsewhere.sessionId, turn.requestId);
+    const push = await postedCard(turn.sessionId, turn.requestId, null, {
+      dedupeKey: `push:${crypto.randomUUID()}:${turn.requestId}`,
+    });
+    let wakes = 0;
+    await client.listen(SLACK_WAKE_CHANNEL, () => {
+      wakes += 1;
+    });
+    const redraw = (requestId: string) =>
+      db.transaction((tx) =>
+        redrawParkedCards(tx, {
+          sessionId: turn.sessionId,
+          requestIds: [requestId],
+        }),
+      );
+    await redraw(turn.requestId);
+    expect(wakes).toBe(0);
+    expect(await theirs()).toEqual({ state: null, rendered: "open" });
+    expect(await push()).toEqual({ state: null, rendered: "open" });
+    await postedCard(turn.sessionId, turn.requestId);
+    await redraw(turn.requestId);
+    expect(wakes).toBe(1);
+  });
+
+  test("leaves a card being drawn owed past that draw", async () => {
+    const turn = await asking();
+    const drawn = async (claim?: string) => {
+      const requestId = `req_${crypto.randomUUID()}`;
+      await postedCard(turn.sessionId, requestId, null, {
+        ...(claim === undefined ? {} : { settleClaimToken: claim }),
+      });
+      await redrawParkedCards(db, {
+        sessionId: turn.sessionId,
+        requestIds: [requestId],
+      });
+      const [row] = await db
+        .select({
+          rev: schema.slackOutbox.settleUncertainRev,
+          at: schema.slackOutbox.settleUncertainLatestAt,
+        })
+        .from(schema.slackOutbox)
+        .where(sql`${schema.slackOutbox.dedupeKey} LIKE ${`%:${requestId}`}`);
+      return [row?.rev, row?.at !== null];
+    };
+    expect(await drawn(crypto.randomUUID())).toEqual([1, true]);
+    expect(await drawn()).toEqual([0, false]);
   });
 });
 
