@@ -1699,6 +1699,20 @@ describe("sessions list", () => {
     expect(history.location.search).toBe("?status=failed");
   });
 
+  test("an address whose agent is no id asks for no agent's sessions", async () => {
+    const { api } = renderAt("/sessions?agent_id=deploy", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": () =>
+        json(200, { items: [summary(OTHER_ID)], next_cursor: null }),
+    });
+    await screen.findByRole("link", { name: opener(OTHER_ID) });
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/sessions")
+        .map((call) => call.search),
+    ).toEqual(["?limit=15"]);
+  });
+
   test("the status tabs carry the counts the API reads for the same relation and search", async () => {
     renderAt("/sessions?relation=started", {
       "GET /v1/auth/me": () => json(200, memberMe()),
