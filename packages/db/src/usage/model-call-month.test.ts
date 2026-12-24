@@ -389,9 +389,11 @@ test("a month told from its days added up is, for each viewer and to the letter,
       doorsArbitrary,
       doorsArbitrary,
       fc.nat({ max: DAYS - 2 }),
-      // Two a run, for time: the tests below ask every one of them.
-      fc.shuffledSubarray(TEXTS, { minLength: 2, maxLength: 2 }),
-      async (first, later, then, now, again, texts) => {
+      // One more a run, for time: the tests below ask every one of them, and
+      // only here is there a call "model-b" finds by two of its names.
+      fc.constantFrom(...TEXTS.filter((text) => text !== "model-b")),
+      async (first, later, then, now, again, text) => {
+        const texts = ["model-b", text];
         const same = async () =>
           expect(await told(it, never, texts)).toBe(
             await toldByCalls(it, texts),
