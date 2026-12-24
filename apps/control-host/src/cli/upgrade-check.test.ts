@@ -60,10 +60,6 @@ async function run(
   },
   listWriters: () => Promise<readonly UpgradeImage[]> = async () => [],
   listWorkers: () => Promise<readonly string[]> = async () => [],
-  countUserVariables: () => Promise<{
-    registered: number;
-    openSessionsWithValues: number;
-  }> = async () => ({ registered: 0, openSessionsWithValues: 0 }),
 ) {
   const lines: string[] = [];
   const code = await runUpgradeCheck({
@@ -72,7 +68,6 @@ async function run(
     listSessions,
     listWriters,
     listWorkers,
-    countUserVariables,
     databaseUnused,
     write: (line) => lines.push(line),
   });
@@ -91,84 +86,6 @@ describe("runUpgradeCheck", () => {
       targetPreviousWorker: "worker@sha256:n",
       affected: [],
       approved: [],
-    });
-  });
-
-  describe("user variables the release stops using", () => {
-    const counted =
-      (registered: number, openSessionsWithValues: number) => async () => ({
-        registered,
-        openSessionsWithValues,
-      });
-    const check = (
-      count: ReturnType<typeof counted> | (() => Promise<never>),
-      listSessions?: () => Promise<readonly UpgradeSession[]>,
-    ) => run({}, listSessions, undefined, undefined, undefined, count);
-
-    test("are counted beside the verdict, which they do not change", async () => {
-      const quiet = await check(counted(0, 0));
-      const { code, output } = await check(counted(3, 2));
-      expect(code).toBe(0);
-      const { userVariables, ...verdict } = output;
-      expect(verdict).toEqual(quiet.output);
-      expect(userVariables).toEqual({
-        registered: 3,
-        openSessionsWithValues: 2,
-        notice:
-          "User variables are retired and this release deletes what is left of them: the 3 registered variable(s) and the values copied into 2 session(s) not closed. Note down any value still needed before upgrading; it cannot be read back afterwards.",
-      });
-    });
-
-    test("are said when only one of the two counts is above none, and left out when both are none", async () => {
-      expect((await check(counted(1, 0))).output.userVariables).toMatchObject({
-        registered: 1,
-        openSessionsWithValues: 0,
-      });
-      expect((await check(counted(0, 4))).output.userVariables).toMatchObject({
-        registered: 0,
-        openSessionsWithValues: 4,
-      });
-      expect("userVariables" in (await check(counted(0, 0))).output).toBe(
-        false,
-      );
-    });
-
-    test("are said beside a refusal too, and the refusal stays", async () => {
-      const { code, output } = await check(counted(3, 2), async () => [
-        unrecorded,
-      ]);
-      expect(code).toBe(2);
-      expect(output.verdict).toBe("refused");
-      expect(output.userVariables).toMatchObject({
-        registered: 3,
-        openSessionsWithValues: 2,
-      });
-    });
-
-    test("that cannot be counted stop the upgrade with exit 1", async () => {
-      const { code, output } = await check(async () => {
-        throw new Error("connection refused");
-      });
-      expect(code).toBe(1);
-      expect(output).toMatchObject({
-        verdict: "check_failed",
-        reason: "could not count user variables: connection refused",
-      });
-    });
-
-    test("are not read when nothing was deployed on the database", async () => {
-      const { code, output } = await run(
-        nothingDeployed,
-        undefined,
-        async () => true,
-        undefined,
-        undefined,
-        async () => {
-          throw new Error("the variables were counted");
-        },
-      );
-      expect(code).toBe(0);
-      expect("userVariables" in output).toBe(false);
     });
   });
 

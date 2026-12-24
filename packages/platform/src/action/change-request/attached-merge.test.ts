@@ -29,6 +29,7 @@ import { createPullRequestService } from "./pull-request-service.ts";
 
 // 94S-2556: a DM session with no repository of its own merges, in a
 // repository it attached, the pull request it opened, through the real gate.
+const WORKSPACE = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const OTHER_SESSION = "33333333-3333-4333-8333-333333333333";
 const PUSH = "22222222-2222-4222-8222-222222222222";
@@ -53,14 +54,14 @@ const CATALOG = {
 const human: Principal = {
   kind: "api_key",
   id: "key-1",
-  owner_id: "owner-a",
-  workspace_id: null,
+  owner_id: WORKSPACE,
+  workspace_id: WORKSPACE,
   scopes: ["sessions:approve"],
 };
 const actor = {
-  caller: testCaller("owner-a"),
+  caller: testCaller(WORKSPACE),
   principal: human,
-  ownerId: "owner-a",
+  ownerId: WORKSPACE,
 };
 
 const features = (merge: boolean): AgentGitHubFeatures => ({
@@ -243,14 +244,14 @@ function harness(
       role === "author" ? { kind: "fixed", connection } : null,
     store: {
       context: async (sessionId) => ({
-        ownerId: "owner-a",
+        ownerId: WORKSPACE,
         sessionId,
         // A DM session: no repository of its own.
         repositoryId: null,
         attachedRepositoryIds: ["sandbox", "outside"],
         repository: null,
         startedBy: null,
-        agent: { id: "agent-1", workspaceId: "owner-a", githubEnabled: true },
+        agent: { id: "agent-1", workspaceId: WORKSPACE, githubEnabled: true },
         release: { id: "release-1" },
         policy: effectiveGitHubPolicy({
           source: "agent",

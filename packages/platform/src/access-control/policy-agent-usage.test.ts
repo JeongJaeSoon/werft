@@ -307,6 +307,35 @@ describe("a private agent's usage", () => {
     });
   });
 
+  test("a key without a workspace is held to it like any other", async () => {
+    const { agents } = authority(CLOSED);
+    const policy = policyOf(agents, {
+      identity: {
+        reread: async (subject) => ({
+          status: "ok",
+          principal: subject.principal as Principal,
+        }),
+      },
+    });
+    const key = callerFor(
+      {
+        kind: "api_key",
+        id: KEY,
+        owner_id: WORKSPACE,
+        workspace_id: null,
+        scopes: [...SESSION_SCOPE_VALUES],
+      },
+      { kind: "api" },
+      "req-5",
+    );
+    expect(await policy.authorize(feeding(key))).toMatchObject({
+      reason_code: "agent_private",
+    });
+    expect(
+      await policy.usageOfRelease?.(key.subject, WORKSPACE, RELEASE),
+    ).toEqual({ agentId: AGENT, relation: "outside" });
+  });
+
   test("an approval does not read usage", async () => {
     const { agents, asked } = authority(CLOSED, {
       // The creator answers for their own session.

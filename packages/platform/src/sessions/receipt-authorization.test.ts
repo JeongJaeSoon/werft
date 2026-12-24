@@ -7,6 +7,8 @@ import {
 } from "../access-control/policy.ts";
 import { createSessionService } from "./session-service.ts";
 
+const WORKSPACE = crypto.randomUUID();
+
 const receipt: Receipt = {
   id: "4d6d1a3e-1f1c-4c3a-9f3e-2b1c1d1e1f10",
   operation: "close",
@@ -55,7 +57,7 @@ function service(stored: Receipt | null = receipt, identity = bound) {
       {
         get: (_target, name) =>
           name === "getReceipt"
-            ? async (owner: string) => (owner === "owner-a" ? stored : null)
+            ? async (owner: string) => (owner === WORKSPACE ? stored : null)
             : () => {
                 throw new Error("unexpected reader call");
               },
@@ -65,7 +67,7 @@ function service(stored: Receipt | null = receipt, identity = bound) {
 }
 
 test("an agent key reads the receipt of its own session", async () => {
-  expect(await service().getReceipt(testCaller("owner-a"), receipt.id)).toEqual(
+  expect(await service().getReceipt(testCaller(WORKSPACE), receipt.id)).toEqual(
     receipt,
   );
 });
@@ -80,7 +82,7 @@ test("an agent key cannot read another agent's session receipt", async () => {
     },
   };
   await expect(
-    service(other).getReceipt(testCaller("owner-a"), receipt.id),
+    service(other).getReceipt(testCaller(WORKSPACE), receipt.id),
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
@@ -89,22 +91,22 @@ test("non-session receipts and absent receipts do not grant an agent broader acc
     ...receipt,
     target_ref: {
       resource: { kind: "agent", id: "own-agent" },
-      workspace_id: "owner-a",
+      workspace_id: WORKSPACE,
     },
   };
   for (const stored of [other, null]) {
     await expect(
-      service(stored).getReceipt(testCaller("owner-a"), receipt.id),
+      service(stored).getReceipt(testCaller(WORKSPACE), receipt.id),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   }
   await expect(
-    service().getReceipt(testCaller("owner-b"), receipt.id),
+    service().getReceipt(testCaller(crypto.randomUUID()), receipt.id),
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
 test("receipt disclosure still requires a live identity and read scope", async () => {
   await expect(
-    service().getReceipt(testCaller("owner-a", ["sessions:write"]), receipt.id),
+    service().getReceipt(testCaller(WORKSPACE, ["sessions:write"]), receipt.id),
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
   for (const identity of [
     { reread: async () => ({ status: "disabled" as const }) },
@@ -115,7 +117,7 @@ test("receipt disclosure still requires a live identity and read scope", async (
     },
   ]) {
     await expect(
-      service(receipt, identity).getReceipt(testCaller("owner-a"), receipt.id),
+      service(receipt, identity).getReceipt(testCaller(WORKSPACE), receipt.id),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   }
 });

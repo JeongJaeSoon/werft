@@ -33,6 +33,8 @@ import { registerPullRequestRoutes } from "./pull-requests.ts";
 
 const createApiApp = recordRouteErrors("routes/action/pull-requests.test.ts");
 
+const WORKSPACE = crypto.randomUUID();
+const ADMIN = crypto.randomUUID();
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const PUSH = "22222222-2222-4222-8222-222222222222";
 const AGENT = "019a0000-0000-7000-8000-0000000000e1";
@@ -210,7 +212,7 @@ function app(
       role === "author" ? { kind: "fixed", connection } : null,
     store: {
       context: async (sessionId) => ({
-        ownerId: "owner-a",
+        ownerId: WORKSPACE,
         sessionId,
         repositoryId: "app",
         attachedRepositoryIds: null,
@@ -238,11 +240,22 @@ function app(
     authorization:
       options.authorization ??
       createAuthorizationPolicy({
+        // The approver's key is an admin's; the others stand for no person.
+        identity: {
+          reread: async ({ principal }) => ({
+            status: "ok",
+            principal,
+            ...(principal.id === "key-csp_approver" && {
+              keyCreator: { userId: ADMIN, role: "admin" },
+            }),
+          }),
+        },
         sessions: {
           visibleTo: async () => true,
-          originOf: async () => {
-            throw new Error("no session share store");
-          },
+          originOf: async () => ({
+            creatorUserId: null,
+            creatorApiKeyId: null,
+          }),
           cleanedUp: async () => null,
           frozen: async () => options.frozen ?? false,
         },
@@ -270,7 +283,7 @@ function app(
       },
       scheduleTarget: async () => null,
       findSource: async (ownerId, sessionId, pushRequestId) =>
-        ownerId === "owner-a" && sessionId === SESSION && pushRequestId === PUSH
+        ownerId === WORKSPACE && sessionId === SESSION && pushRequestId === PUSH
           ? source
           : null,
       findPullRequest: async () => recorded,
@@ -312,12 +325,13 @@ function app(
         const agent = key === "csp_agent";
         return {
           id: `key-${key}`,
-          ownerId: "owner-a",
-          workspaceId: null,
+          ownerId: WORKSPACE,
+          workspaceId: WORKSPACE,
           kind: agent ? ("agent" as const) : ("personal" as const),
           agentId: agent ? AGENT : null,
-          createdByUserId: null,
-          creatorRole: null,
+          ...(key === "csp_approver"
+            ? { createdByUserId: ADMIN, creatorRole: "admin" as const }
+            : { createdByUserId: null, creatorRole: null }),
           scopes: [...(KEYS[key] ?? [])],
         };
       },

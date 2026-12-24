@@ -27,6 +27,7 @@ import {
 } from "@werft-ai/observability";
 import {
   type AgentIdentityStore,
+  type ChannelGuestsReadable,
   type ChannelMemberStore,
   type ChannelReadAudience,
   type ChannelSharingReadable,
@@ -44,12 +45,14 @@ import {
   type SessionStartChannels,
   type SurfaceAppStore,
   type SurfaceBindingStore,
+  type SurfaceGuestPauseStore,
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
 import {
   agentSlackBotToken,
+  type ChannelGuests,
   composeSlackFinalize,
   createSlackAppService,
   createSlackAudience,
@@ -78,6 +81,7 @@ import {
   createSlackTokenRevoked,
   createSlackWelcome,
   type SlackChannelMembers,
+  type SlackGuestQuestion,
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
@@ -219,6 +223,7 @@ type ChannelGuestsDeps = {
   fetch?: typeof fetch;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;
+  storageUnavailable?: (error: unknown) => boolean;
 };
 
 /** Whether a guest is in a channel, asked of Slack with the agent's own app. */
@@ -235,7 +240,35 @@ export const wireSlackChannelGuests = (deps: ChannelGuestsDeps) =>
         agentId,
       ),
     logger: deps.logger,
+    ...(deps.storageUnavailable === undefined
+      ? {}
+      : { storageUnavailable: deps.storageUnavailable }),
   });
+
+const GUESTS_WAIT_MS = 5_000;
+
+/**
+ * `wireSlackChannelGuests`, waiting a few seconds for whichever of the
+ * channel's members and the install's people is being read.
+ */
+export function wireSettledChannelGuests(
+  deps: ChannelGuestsDeps & { installOf: SurfaceGuestPauseStore["installOf"] },
+): ChannelGuestsReadable & {
+  settled(question: SlackGuestQuestion): Promise<ChannelGuests>;
+} {
+  const guests = wireSlackChannelGuests(deps);
+  const settled = (question: SlackGuestQuestion) =>
+    guests.guestsWithin(question, GUESTS_WAIT_MS);
+  return {
+    settled,
+    async guestsIn(workspaceId, agentId, channelId) {
+      const install = await deps.installOf(workspaceId, agentId);
+      return install === null
+        ? "unknown"
+        : settled({ workspaceId, agentId, channelId, ...install });
+    },
+  };
+}
 
 /**
  * Asks Slack, with the agent's own app, whether another organization shares

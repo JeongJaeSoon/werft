@@ -807,6 +807,15 @@ describe("[보안] a session's own git push", () => {
     const unchecked: Array<[string, Partial<Session>]> = [
       ["the pack does not index", { git: failing("index-pack") }],
       ["the commits do not walk", { git: failing("rev-list") }],
+      [
+        "the list of commits is cut off",
+        {
+          git: async (args, options) => ({
+            ...(await defaultGitRunner(args, options)),
+            ...(args.includes("--missing=print") ? { truncated: true } : {}),
+          }),
+        },
+      ],
       ["the new lines do not read", { git: failing("diff") }],
       ["the remote does not list", { git: failing("--symref") }],
       ["the ledger does not answer", { issued: new Error("down") }],

@@ -131,6 +131,14 @@ export const agents = pgTable(
      * the row, so a change makes no release.
      */
     dockerPolicy: text("docker_policy").notNull().default("repository"),
+    /**
+     * An admin let MCP calls use the agent's own account in every public
+     * channel no one set by hand, later ones included. On the row, so a change
+     * makes no release.
+     */
+    agentAccountPublicChannels: boolean("agent_account_public_channels")
+      .notNull()
+      .default(false),
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
     dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**

@@ -491,7 +491,7 @@ describe("세션 공유 바꾸기: 나만 보는 세션", () => {
       document.getElementById(group.getAttribute("aria-describedby") ?? "")
         ?.textContent;
     expect(hint()).toBe(
-      "워크스페이스 모두가 봅니다. 에이전트 계정으로 합니다.",
+      "워크스페이스 모두가 봅니다. MCP 서버는 워크스페이스 연결로 부릅니다.",
     );
     await user.click(within(dialog).getByRole("radio", { name: "나만 보기" }));
     expect(hint()).toBe(

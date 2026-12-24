@@ -191,6 +191,8 @@ describe("a workspace MCP call's record", () => {
           server_id: "tracker",
           workspace_server_id: crypto.randomUUID(),
           connection_generation: 1,
+          connection_owner: "workspace",
+          connection_auth_kind: "bearer",
           tool: "create",
         },
       }),

@@ -363,23 +363,11 @@ describe("a Claude session on this build is claimed and fed", () => {
   });
 });
 
-test("a re-sent claim of a legacy Codex session whose variables lapsed is refused before anything is written", async () => {
+test("a re-sent claim of a legacy Codex session is refused before anything is written", async () => {
   const sessionId = await queuedSession();
   const launch = await launchSession(db, { sessionId });
   const worker = workerOf(await claim(older, launch), launch.executionId);
   await storeCodexRuntime(sessionId);
-  // Past the retention a snapshot is refused: on its own, the re-sent claim
-  // would end the attempt, revoke its token and fail the session.
-  await db
-    .update(schema.sessions)
-    .set({
-      envStart: {
-        entries: [],
-        skipped: [],
-        captured_at: "2000-01-01T00:00:00.000Z",
-      },
-    })
-    .where(eq(schema.sessions.id, sessionId));
   const state = async () => ({
     session: (
       await db
