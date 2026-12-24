@@ -25,6 +25,12 @@ export async function renameOutboxSources(
   }
 }
 
+/**
+ * When an answer whose send Slack did not confirm is looked up there: it may
+ * still land for a while.
+ */
+export const ANSWER_LANDS_BY = sql`now() + interval '30 seconds'`;
+
 // The outbox port names its fields for any surface; the table keeps Slack's.
 // `entry` reads a row under the port's names, `rowOf` writes one back.
 export const entry = {

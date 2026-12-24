@@ -32,6 +32,7 @@ import {
   slackCallerOf,
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
+import { withoutFilesNote } from "./slack-files.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { placeOf, withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
@@ -421,7 +422,7 @@ export async function unmuteOnRequest(
   },
 ): Promise<void> {
   if (!(asked.mentioned || asked.dm) || asked.fromBot) return;
-  if (isStopRequest(asked.message)) return;
+  if (isStopRequest(withoutFilesNote(asked.message))) return;
   const { link, sessionId } = asked.route;
   const work =
     link === null || sessionId === null ? null : { linkId: link.id, sessionId };

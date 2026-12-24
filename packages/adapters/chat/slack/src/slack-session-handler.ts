@@ -73,6 +73,7 @@ import {
 } from "./slack-inbox.ts";
 import { mentionsBot, placeOf, withoutBotMention } from "./slack-mention.ts";
 import {
+  permalinkOf,
   slackBodyOf,
   slackMessageSchema,
   unreadablePlace,
@@ -2504,13 +2505,7 @@ export function createSlackSessionHandler(
       await continueOnMention(deps, mentioned && !fromBot && route, on);
       return;
     }
-    const words = withoutFilesNote(message);
-    await unmuteOnRequest(deps, {
-      ...asked,
-      mentioned,
-      fromBot,
-      message: words,
-    });
+    await unmuteOnRequest(deps, { ...asked, mentioned, fromBot, message });
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go
       // together are one turn. Elsewhere each is its own.
@@ -2554,7 +2549,7 @@ export function createSlackSessionHandler(
       found !== null &&
       sessionId !== null &&
       found.openedByTs !== event.ts &&
-      isStopRequest(words) &&
+      isStopRequest(withoutFilesNote(message)) &&
       (await stopHandling()) === "stop_session"
     ) {
       // A stop that takes ends here, so the link learns its session first.
@@ -2603,7 +2598,7 @@ export function createSlackSessionHandler(
       channel_id: event.channel,
       ts: event.ts,
       thread_ts: event.thread_ts ?? null,
-      permalink: await permalinkOf(botToken, event.channel, event.ts, ids),
+      permalink: await permalinkOf(deps, botToken, event, ids),
     };
 
     const held = await deps.inbox.renew(claim, deps.leaseMs);
@@ -3000,21 +2995,5 @@ export function createSlackSessionHandler(
       engagement,
       ...judgment,
     };
-  }
-
-  /** The message's link for the web; a turn goes on without one. */
-  async function permalinkOf(
-    botToken: string,
-    channelId: string,
-    ts: string,
-    ids: Record<string, unknown>,
-  ): Promise<string | null> {
-    try {
-      return await deps.slack.permalink(botToken, { channelId, ts });
-    } catch (error) {
-      const code = error instanceof SlackApiError ? error.code : "error";
-      deps.logger.warn("Slack permalink not given; going on", { ...ids, code });
-      return null;
-    }
   }
 }

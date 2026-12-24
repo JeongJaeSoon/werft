@@ -1662,9 +1662,8 @@ const proposalStarts = {
   channelReads,
   outsidersIn: channelReads.outsidersIn,
 };
-// Off unless the runtime's bearer is set.
+// Off unless the runtime's bearer is set, and so is what wakes the queue's polls.
 const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
-// Wakes the polls on the turn queue; while it hears nothing they poll as before.
 const conversationTurnNotifier =
   conversationRuntime === null
     ? undefined

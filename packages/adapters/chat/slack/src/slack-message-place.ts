@@ -1,8 +1,10 @@
 import { slackScopeSegmentSchema, slackTsSchema } from "@werft-ai/contracts";
 import { z } from "zod";
+import { SlackApiError } from "./slack-config-api.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import { slackFileCount, withFilesNote } from "./slack-files.ts";
 import { withoutBotMention } from "./slack-mention.ts";
+import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
 
 const slackMessageShape = z.object({
   type: z.enum(["app_mention", "message"]),
@@ -50,6 +52,25 @@ export const slackBodyOf = (
     ),
     message.fileCount,
   );
+
+/** The message's link for the web; a turn goes on without one. */
+export async function permalinkOf(
+  deps: Pick<SlackSessionHandlerDeps, "slack" | "logger">,
+  botToken: string,
+  message: { channel: string; ts: string },
+  ids: Record<string, unknown>,
+): Promise<string | null> {
+  try {
+    return await deps.slack.permalink(botToken, {
+      channelId: message.channel,
+      ts: message.ts,
+    });
+  } catch (error) {
+    const code = error instanceof SlackApiError ? error.code : "error";
+    deps.logger.warn("Slack permalink not given; going on", { ...ids, code });
+    return null;
+  }
+}
 
 /**
  * The place fields of a channel message that are in no form Slack gives;
