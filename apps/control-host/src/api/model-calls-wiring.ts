@@ -4,17 +4,32 @@ import {
   type AuthorizationPolicy,
   createModelCallService,
 } from "@werft-ai/platform";
+import type { ApiRouter } from "./app.ts";
+import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
 
-export const wireModelCalls = (deps: {
-  db: Database;
-  authorization: AuthorizationPolicy;
-  catalog: { readonly connections: Readonly<Record<string, unknown>> };
-  /** Days added up were not to be trusted, and the calls were read instead. */
-  onUnlike: () => void;
-}) =>
-  createModelCallService({
-    authorization: deps.authorization,
-    store: createPostgresModelCallStore(deps.db, deps.onUnlike),
-    connectionIds: () => Object.keys(deps.catalog.connections),
-    traceIds: { turn: turnTraceId, conversationTurn: conversationTurnTraceId },
-  });
+export function wireModelCallRoutes(
+  router: ApiRouter,
+  deps: {
+    db: Database;
+    authorization: AuthorizationPolicy;
+    catalog: { readonly connections: Readonly<Record<string, unknown>> };
+    /** Days added up were not to be trusted, and the calls were read instead. */
+    counters: { modelCallDaysUnlike: { add: () => void } };
+  },
+) {
+  registerModelCallRoutes(
+    router,
+    createModelCallService({
+      authorization: deps.authorization,
+      store: createPostgresModelCallStore(
+        deps.db,
+        deps.counters.modelCallDaysUnlike.add,
+      ),
+      connectionIds: () => Object.keys(deps.catalog.connections),
+      traceIds: {
+        turn: turnTraceId,
+        conversationTurn: conversationTurnTraceId,
+      },
+    }),
+  );
+}

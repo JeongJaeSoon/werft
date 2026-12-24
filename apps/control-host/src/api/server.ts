@@ -359,7 +359,7 @@ import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { internalApiPortFromEnv, serveApiApp } from "./listeners.ts";
 import { createLoginSettingsAdmin } from "./login-settings.ts";
 import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
-import { wireModelCalls } from "./model-calls-wiring.ts";
+import { wireModelCallRoutes } from "./model-calls-wiring.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
@@ -467,7 +467,6 @@ import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
-import { registerModelCallRoutes } from "./routes/usage/model-calls.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
@@ -2046,8 +2045,7 @@ const authorizerListener =
                     db,
                     logger,
                     sessionBudget: installationConfig.sessionBudget,
-                    modelCallRecordsDropped:
-                      counters.modelCallRecordsDropped.add,
+                    counters,
                   }),
                   ...(githubMcpGrantKey === null
                     ? {}
@@ -2247,15 +2245,7 @@ const app = createApiApp({
     registerCloseRoutes(router, sessions);
     registerReceiptRoutes(router, sessions);
     registerUsageRoutes(router, usage);
-    registerModelCallRoutes(
-      router,
-      wireModelCalls({
-        db,
-        authorization,
-        catalog,
-        onUnlike: counters.modelCallDaysUnlike.add,
-      }),
-    );
+    wireModelCallRoutes(router, { db, authorization, catalog, counters });
     registerInstallationSettingsRoutes(router, settingsDocument);
     registerSettingsConsoleRoutes(router, settingsConsole);
     registerLoginProviderRoutes(router, providerAdmin);

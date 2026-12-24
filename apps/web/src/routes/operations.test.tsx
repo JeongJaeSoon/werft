@@ -2,7 +2,6 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import { operationsToolsSearch } from "./operations-search.ts";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
@@ -998,7 +997,7 @@ describe("사용량", () => {
       screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
     // Both open the calls they are of, over the same period.
-    for (const name of [/^토큰 /, /^캐시 적중률 /]) {
+    for (const name of [/^토큰 /, /^캐시 사용 비율 /]) {
       const link = screen.getByRole("link", { name }) as HTMLAnchorElement;
       expect(link.pathname).toBe("/operations/model-calls");
       expect(new URLSearchParams(link.search).get("period")).toBe("30d");
@@ -1403,9 +1402,9 @@ describe("사용량", () => {
           (cell) => cell.textContent,
         ),
       ).toEqual([
-        "나머지 2개모두 보기전체의 18.9%비용 $379.00 · 전체의 18.9%",
+        "나머지 2개모두 보기전체의 18.9%비용 $379.00 · 전체의 18.9% · 세션 20 · 토큰 72K",
         "20",
-        "7만",
+        "72K",
         "$0.00",
         "$379.00",
       ]);
@@ -1820,7 +1819,7 @@ describe("사용량", () => {
     expect(history.location.search).toBe("?days=90");
   });
 
-  test("사용량 탭: 24시간은 다음 UTC 정시에서 끊은 지난 24시간을 bucket=auto로 읽고, 도구 탭에는 24시간이 없다", async () => {
+  test("사용량 탭: 24시간은 다음 UTC 정시에서 끊은 지난 24시간을 bucket=auto로 읽는다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage?days=1", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -1847,7 +1846,58 @@ describe("사용량", () => {
       ["2026-10-23T13:00:00.000Z", "2026-10-24T13:00:00.000Z", "auto"],
       ["2026-10-23T13:00:00.000Z", "2026-10-24T13:00:00.000Z", "auto"],
     ]);
-    expect(operationsToolsSearch({ days: "1" })).toEqual({});
+  });
+
+  test("도구 활동 탭: 24시간은 시간마다 한 막대이고, 숫자를 읽은 시각이 필터 줄 끝에 선다", async () => {
+    setSystemTime(NOW);
+    const since = Date.parse("2026-10-23T13:00:00.000Z");
+    const { api } = renderAt("/operations/tools?days=1", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+      "GET /v1/usage/tools": () =>
+        json(200, {
+          refreshed_at: NOW.toISOString(),
+          tools: [
+            {
+              name: "ReadMcpResourceTool",
+              calls: 6,
+              failed: 0,
+              total_ms: 1,
+              median_ms: 1,
+              max_ms: 1,
+              description: null,
+            },
+          ],
+          findings: [],
+          per_day: [
+            { date: "2026-10-23", calls: 6, failed: 0 },
+            { date: "2026-10-24", calls: 0, failed: 0 },
+          ],
+          per_hour: Array.from({ length: 24 }, (_, hour) => ({
+            since: new Date(since + hour * 3_600_000).toISOString(),
+            calls: hour === 0 ? 6 : 0,
+            failed: 0,
+          })),
+        }),
+    });
+    expect(
+      await screen.findByRole("figure", { name: "시간별 도구 호출, 24시간" }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "24시간" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByText("10월 24일 12:40 기준 · UTC")).toBeTruthy();
+    expect(screen.getByText("MCP 서버가 내주는 자료를 읽습니다")).toBeTruthy();
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/tools")
+        .map((call) => {
+          const query = new URLSearchParams(call.search);
+          return [query.get("since"), query.get("until")];
+        }),
+    ).toEqual([["2026-10-23T13:00:00.000Z", "2026-10-24T13:00:00.000Z"]]);
   });
 
   test("사용량 탭: 주소의 by를 따라 비용 추이를 나누고, 나머지 수는 같은 by의 breakdown 줄 수에서 상위 수를 뺀 것이다", async () => {
@@ -2225,7 +2275,7 @@ describe("사용량", () => {
     expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
     release();
     expect(
-      await screen.findByRole("link", { name: /^캐시 적중률 [\d.]+%$/ }),
+      await screen.findByRole("link", { name: /^캐시 사용 비율 [\d.]+%$/ }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });

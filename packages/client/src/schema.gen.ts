@@ -1956,7 +1956,7 @@ export interface paths {
         };
         /**
          * Count the sessions a list would return, per status
-         * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing. `status` and `admission_state` accept the same single values and comma-separated lists as the list endpoint. `cost_usd` and `awaiting_me` also follow those filters. The `cut_off` count is already included in `idle`.
+         * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing. `status` and `admission_state` accept the same single values and comma-separated lists as the list endpoint. `cost_usd` and `awaiting_me` also follow those filters. The `cut_off` count is already included in `idle`. `by=agent` also answers `agents`, the `running`, `needs_input` and `idle` sessions of each agent, which add up to the same counts. An agent that `GET /v1/sessions` does not name to the caller is never named here: its sessions stand in one row for all such agents. A server older than `by` ignores it and sends no `agents`.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -7940,7 +7940,7 @@ export interface paths {
          * Calls, failures and time per tool in a period
          * @description Counts the tool calls whose `tool_use` event was stored in `[since, until)`, per tool name, the most-called first and at most 200 names. `scope`, `since` and `until` work as in `GET /v1/usage/summary`; `agent_id` narrows to the sessions pinned to any settings of that agent. Subagent calls count too.
          *
-         *     A call is timed from its `tool_use` to the `tool_result` paired with it in the same session and attempt by `tool_use_id`. A call with no result yet, or with either event's time missing, counts in `calls` but in no `_ms` figure. `failed` counts results with `is_error: true`; a result without `is_error` is a success, and one whose `is_error` is not a boolean is neither. `median_ms` is read from a histogram: the middle call's time, or the mean of the two middle calls' for an even count, each read within 5% or 1 ms, except that a call of about 65 minutes or more reads as about 65 minutes, so a median that takes in such a call reads low. It is never above `max_ms`. Over whole UTC days `max_ms` is the largest time a call has had: if an earlier result later replaces a call's time, it does not come down there. Figures come from a table the reconciler fills on each pass, so a call shows up within one pass of being stored, usually seconds. Findings are chosen among every tool called in the period, past the 200 names `tools` lists too: `most_time` the largest `total_ms`, `fails_often` the highest `failed / calls`, `slowest` the largest `median_ms`; a kind no tool qualifies for is left out. A finding's `figures` are its tool's, as a row of `tools` gives them, so a finding naming a tool `tools` leaves out still shows its figures. `description` is the line an MCP server gave its tool when a session in the same scope started, the newest such session's, redacted, on one line and at most 200 characters; built-in tools, and tools no session in scope described, have `null`. The response names tools and figures only, never a session. It changes nothing.
+         *     A call is timed from its `tool_use` to the `tool_result` paired with it in the same session and attempt by `tool_use_id`. A call with no result yet, or with either event's time missing, counts in `calls` but in no `_ms` figure. `failed` counts results with `is_error: true`; a result without `is_error` is a success, and one whose `is_error` is not a boolean is neither. `median_ms` is read from a histogram: the middle call's time, or the mean of the two middle calls' for an even count, each read within 5% or 1 ms, except that a call of about 65 minutes or more reads as about 65 minutes, so a median that takes in such a call reads low. It is never above `max_ms`. Over whole UTC days `max_ms` is the largest time a call has had: if an earlier result later replaces a call's time, it does not come down there. Figures come from a table the reconciler fills on each pass, so a call shows up within one pass of being stored, usually seconds. Findings are chosen among every tool called in the period, past the 200 names `tools` lists too: `most_time` the largest `total_ms`, `fails_often` the highest `failed / calls`, `slowest` the largest `median_ms`; a kind no tool qualifies for is left out. A finding's `figures` are its tool's, as a row of `tools` gives them, so a finding naming a tool `tools` leaves out still shows its figures. `description` is the line an MCP server gave its tool when a session in the same scope started, the newest such session's, redacted, on one line and at most 200 characters; built-in tools, and tools no session in scope described, have `null`. The response names tools and figures only, never a session. `per_hour` counts the calls of every tool on each UTC hour the period touches, zeros included, for a period of at most 24 hours. `refreshed_at` is when the figures were read. A server older than these two sends neither. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -7964,7 +7964,7 @@ export interface paths {
          * Recent or slowest calls of one tool, and its calls per day
          * @description Lists the calls of the tool `name` whose `tool_use` event was stored in `[since, until)`, with the scopes, period and `agent_id` of `GET /v1/usage/tools`; the period spans at most 366 days. `sort=recent` (the default) lists the latest `occurred_at` first, `sort=slowest` the longest `duration_ms` first with untimed calls last; ties go to the later event. Read the next page with `next_cursor`, which is null on the last page; a cursor from the other sort is 400. `outcome` lists only the calls that ended so (`outcome=failed` for the failed ones); keep it the same from page to page. A server older than the parameter ignores it and lists every call.
          *
-         *     `calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included, whatever `outcome` asks for. Calls show up within one reconciler pass of being stored. It changes nothing.
+         *     `calls` leaves out the calls of a session the caller may not read; `per_day` counts them. `title` is null for a session without a title. `agent` is null for a session made without an agent. `outcome` is `unknown` while no result is paired or when the result's `is_error` is not a boolean; `duration_ms` is null without a paired result or with either time missing, and set even when `outcome` is `unknown`. `per_day` counts the tool's calls on every UTC date the period touches, zeros included, whatever `outcome` asks for. `per_hour` counts them the same way on every UTC hour, for a period of at most 24 hours; a server older than it sends none. Calls show up within one reconciler pass of being stored. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -8642,6 +8642,11 @@ export interface components {
             agent_id?: string;
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
             q?: string;
+            /**
+             * @description `agent` also answers `agents`, the same sessions split by agent. A server older than the parameter ignores it.
+             * @enum {string}
+             */
+            by?: "agent";
         };
         TimelineQuery: {
             cursor?: string;
@@ -10294,6 +10299,20 @@ export interface components {
             awaiting_me?: number;
             /** @description True when more than 100 were open and judged one at a time, so `awaiting_me` counts only the oldest. */
             awaiting_me_more?: boolean;
+            /** @description With `by=agent`, the counted sessions that are `running`, `needs_input` or `idle`, a row per agent, each counted to the end. The rows were read with `counts` and add up to it. The agents GET /v1/sessions does not name to the caller are one row with `agent` null and `agent_hidden` true; the sessions no agent runs are the row with `agent` null and `agent_hidden` false. */
+            agents?: {
+                agent: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                agent_hidden: boolean;
+                sessions: {
+                    running: number;
+                    needs_input: number;
+                    idle: number;
+                };
+            }[];
         };
         SessionSummary: {
             /** Format: uuid */
@@ -16350,6 +16369,8 @@ export interface components {
             }[];
         };
         UsageToolsResponse: {
+            /** Format: date-time */
+            refreshed_at?: string;
             tools: {
                 name: string;
                 calls: number;
@@ -16377,6 +16398,12 @@ export interface components {
                 calls: number;
                 failed: number;
             }[];
+            per_hour?: {
+                /** Format: date-time */
+                since: string;
+                calls: number;
+                failed: number;
+            }[];
         };
         UsageToolCallsResponse: {
             calls: {
@@ -16394,6 +16421,11 @@ export interface components {
             per_day: {
                 /** Format: date */
                 date: string;
+                calls: number;
+            }[];
+            per_hour?: {
+                /** Format: date-time */
+                since: string;
                 calls: number;
             }[];
         };
@@ -36811,6 +36843,7 @@ export interface operations {
                 relation?: "all" | "started" | "shared" | "administered";
                 agent_id?: string;
                 q?: string;
+                by?: "agent";
             };
             header?: never;
             path?: never;

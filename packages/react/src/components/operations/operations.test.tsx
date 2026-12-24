@@ -278,6 +278,26 @@ describe("ToolDetail", () => {
     );
   });
 
+  test("the hours of a day, when they came, are drawn in place of the days", () => {
+    const { getByRole } = withPlatform(
+      detail({
+        perDay: [
+          { date: "2026-10-05", calls: 5 },
+          { date: "2026-10-06", calls: 5 },
+        ],
+        perHour: Array.from({ length: 24 }, (_, i) => ({
+          since: new Date(Date.UTC(2026, 9, 5, 9 + i)).toISOString(),
+          calls: i === 2 ? 7 : i === 20 ? 3 : 0,
+        })),
+        calls: [],
+      }),
+    );
+    expect(getByRole("heading", { name: "시간별 호출" })).toBeTruthy();
+    expect(getByRole("img").getAttribute("aria-label")).toBe(
+      "Bash 시간별 호출, 최근 24시간, 합계 10번, 가장 많은 시각 11:00 7번",
+    );
+  });
+
   test("durations under a minute are seconds, never 0 minutes", () => {
     const { container } = withPlatform(
       detail({
@@ -1291,10 +1311,13 @@ describe("UsageBasis", () => {
 });
 
 describe("OPERATIONS_MESSAGES format", () => {
-  test("토큰은 ko 억·만, ja 億·万, en compact로 쓴다", () => {
-    expect(OPERATIONS_MESSAGES.ko.format.tokens(123_456_789)).toBe("1.2억");
-    expect(OPERATIONS_MESSAGES.ja.format.tokens(38_160_000)).toBe("3,816万");
-    expect(OPERATIONS_MESSAGES.en.format.tokens(9_999)).toBe("9,999");
+  test("토큰은 세 말 모두 시안 꼴로 쓴다: 백만부터 M 한 자리, 천부터 K", () => {
+    for (const locale of ["ko", "en", "ja"] as const)
+      expect(
+        [123_456_789, 1_000_000, 999_500, 999_499, 1_000, 999, 0].map(
+          OPERATIONS_MESSAGES[locale].format.tokens,
+        ),
+      ).toEqual(["123.5M", "1.0M", "1.0M", "999K", "1K", "999", "0"]);
   });
 
   test("단가 미상 호출이 있는 비용은 세션 화면과 같은 꼴로, 없으면 금액만 쓴다", () => {

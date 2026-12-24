@@ -14,7 +14,6 @@ import {
   type UsageTotals,
   unknownPriceNote,
 } from "./usage-kpis.tsx";
-import { tokenFigure } from "./usage-trend.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 type Mix = Pick<
@@ -161,7 +160,7 @@ export function UsageTotalsCard({
             {value}
           </>,
         );
-  const tokens = figure("7ch", (t) => tokenFigure(t.token_count));
+  const tokens = figure("7ch", (t) => format.tokens(t.token_count));
   return (
     <UsageCard card="totals" title={messages.title}>
       {/* Two a row in its grid cell; all six in one row across a whole one. */}
@@ -194,12 +193,6 @@ export function UsageTotalsCard({
             note={messages.runTimeNote}
           />
           <Tile
-            label={kpis.messages.tokens}
-            {...tokens}
-            value={linked(kpis.messages.tokens, tokens.value)}
-            note={tokensNote(totals, notes)}
-          />
-          <Tile
             label={messages.perSession}
             {...figure("7ch", (t) =>
               t.session_count === 0
@@ -207,6 +200,12 @@ export function UsageTotalsCard({
                 : usd(t.session_cost_usd / t.session_count),
             )}
             note={messages.perSessionNote}
+          />
+          <Tile
+            label={kpis.messages.tokens}
+            {...tokens}
+            value={linked(kpis.messages.tokens, tokens.value)}
+            note={tokensNote(totals, notes)}
           />
           <Tile
             label={messages.cacheHit}

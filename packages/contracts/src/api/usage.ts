@@ -657,9 +657,12 @@ const usageToolFiguresShape = {
  * `per_day` sums every tool called, listed or not, per UTC date the period
  * touches, zeros included; it is left out when the period spans more than
  * USAGE_PERIOD_MAX_DAYS days, and a server older than it sends none.
+ * `per_hour` sums the same calls per UTC hour, for a period of a day at most.
  */
 export const usageToolsResponseSchema = z
   .object({
+    // Absent from a server older than the field.
+    refreshed_at: timestampSchema.optional(),
     tools: z
       .array(
         z
@@ -687,6 +690,17 @@ export const usageToolsResponseSchema = z
         z
           .object({
             date: z.iso.date(),
+            calls: countSchema,
+            failed: countSchema,
+          })
+          .strict(),
+      )
+      .optional(),
+    per_hour: z
+      .array(
+        z
+          .object({
+            since: timestampSchema,
             calls: countSchema,
             failed: countSchema,
           })
@@ -747,7 +761,8 @@ export const usageToolCallsQuerySchema = usagePeriodQuerySchema
 /**
  * `calls` are those of the sessions the caller may read; `per_day` counts
  * every session's, on every UTC date the period touches, zeros included, and
- * is the same whatever `outcome` asks for.
+ * is the same whatever `outcome` asks for. `per_hour` is the same per UTC
+ * hour, for a period of a day at most.
  * `title` is null for an untitled session, `agent` for one made without one.
  */
 export const usageToolCallsResponseSchema = z
@@ -770,6 +785,9 @@ export const usageToolCallsResponseSchema = z
     per_day: z.array(
       z.object({ date: z.iso.date(), calls: countSchema }).strict(),
     ),
+    per_hour: z
+      .array(z.object({ since: timestampSchema, calls: countSchema }).strict())
+      .optional(),
   })
   .strict();
 

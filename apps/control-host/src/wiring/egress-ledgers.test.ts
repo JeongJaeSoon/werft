@@ -120,7 +120,9 @@ beforeEach(async () => {
       db,
       logger,
       sessionBudget: async () => ({ costUsd: 25, tokens: null }),
-      modelCallRecordsDropped: (count) => dropped.push(count),
+      counters: {
+        modelCallRecordsDropped: { add: (count) => dropped.push(count) },
+      },
     }),
     token: bearer,
   });

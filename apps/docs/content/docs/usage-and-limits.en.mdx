@@ -111,7 +111,7 @@ When no response server has been there for over two minutes (a server that died 
 
 ### Running now
 
-**Usage > Running now** starts with the number of sessions in progress, waiting for an answer and idle. Admins see the whole installation. Other members see the sessions they can view. Only admins with whole-installation usage access see the cards below.
+**Usage > Running now** starts with the number of sessions in progress, waiting for an answer and idle. Admins see the whole installation. Other members see the sessions they can view. Only admins with whole-installation usage access see all the cards below. Other members see one of them, **Now, by agent**. Theirs counts only the sessions they can view and leaves out the work in line. Sessions of agents they can't view are one row, **Agent you can't view**, without a name.
 
 | Card | What it shows |
 | --- | --- |
@@ -138,9 +138,9 @@ The **Totals for the period** card sums up the whole period in six tiles.
 | Run time | Turn start to end time, including waits for answers |
 | Tokens | Total tokens across all model calls |
 | Cost per session | Session cost ÷ sessions (conversation cost left out; `—` when there are no sessions) |
-| Cache hit rate | Input tokens read from cache ÷ (cache reads + fresh input + cache writes) (`—` when nothing was input or the per-model figures could not be read) |
+| Cache use | Input tokens read from cache ÷ (cache reads + fresh input + cache writes) (`—` when nothing was input or the per-model figures could not be read) |
 
-Click the value of **Tokens** or **Cache hit rate** to open the [Model calls](#model-calls) tab for the same period. The longest period that tab offers is 30 days, so 90 days opens as 30.
+Click the value of **Tokens** or **Cache use** to open the [Model calls](#model-calls) tab for the same period. The longest period that tab offers is 30 days, so 90 days opens as 30.
 
 The **Sessions** (bars) and **Run time** (line) trend cards show the total and how it moved over the period. 7 and 30 days show one slot a day; 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days; its x-axis label is a range such as `11/13–11/19`, and only as many labels as fit the card are shown. Each slot's value is also in a table that screen readers read. If the trend cannot be read, only these two cards show the failure and **Try again**; the other cards stay.
 
@@ -208,6 +208,10 @@ Paste a model call number, a session ID, the number of a turn or an attempt, or 
 #### Downloading CSV
 
 The file has one row for each call of the period, the filters and the time picked on the graph. What you may see is checked again when you download it. The text of questions and answers is not in it.
+
+### Tool activity
+
+**Usage > Tool activity** shows the calls, failures and time of each tool agents used. Pick the last 24 hours, or 7, 30 or 90 days. The graph has one bar an hour over 24 hours, and one a day or week over longer periods. The filter row ends with the time the figures were read, in UTC. Click a tool's name to see its calls, each with its session.
 
 ## When a budget stops a call (`403 budget_exceeded`)
 

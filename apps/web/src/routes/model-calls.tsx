@@ -48,9 +48,9 @@ import {
 import {
   APP_NAV_ROOMY,
   Button,
-  buttonVariants,
   cn,
   EmptyState,
+  Link as FileLink,
   linkVariants,
   SegmentedControl,
   SegmentedControlItem,
@@ -438,15 +438,17 @@ export function OperationsModelCallsScreen() {
           error={whole.error ? failure(whole.error, whole.refetch) : undefined}
           actions={
             total ? (
-              <a
-                href={fileAddress({ ...reads.query, language: locale })}
-                download
-                title={m.csvOf(wholeNumber(total))}
-                className={buttonVariants({ variant: "outline", size: "sm" })}
-              >
-                <Download aria-hidden="true" />
-                {m.csv}
-              </a>
+              <Button asChild variant="outline" size="sm">
+                <FileLink
+                  href={fileAddress({ ...reads.query, language: locale })}
+                  download
+                  title={m.csvOf(wholeNumber(total))}
+                  className="hover:no-underline"
+                >
+                  <Download aria-hidden="true" />
+                  {m.csv}
+                </FileLink>
+              </Button>
             ) : null
           }
         />

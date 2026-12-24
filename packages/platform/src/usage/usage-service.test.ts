@@ -491,6 +491,10 @@ function service(
         askedDays.push({ filter, tools });
         return [{ date: "2026-10-01", calls: 1, failed: 1 }];
       },
+      usageToolHours: async (filter, tools) => {
+        askedHours.push({ filter, tools });
+        return [{ since: tools.period.since, calls: 1, failed: 1 }];
+      },
       usageOutcomes: async (filter, period) => {
         asked.push(filter);
         const figures = {
@@ -530,6 +534,7 @@ function service(
 
 const askedCalls: UsageToolCallsFilter[] = [];
 const askedDays: unknown[] = [];
+const askedHours: unknown[] = [];
 
 const query = (scope: "installation" | "me") =>
   usageSummaryQuerySchema.parse({ scope, since: "2026-10-01" });
@@ -949,6 +954,7 @@ describe("usage service", () => {
       },
     ]);
     expect(usageToolsResponseSchema.parse(body)).toEqual({
+      refreshed_at: expect.any(String),
       per_day: [{ date: "2026-10-01", calls: 1, failed: 1 }],
       tools: [
         tool("Bash", { calls: 3 }),
@@ -996,7 +1002,45 @@ describe("usage service", () => {
     expect(askedDays).toHaveLength(1);
     const { per_day: perDay, ...rest } = bounded;
     expect(perDay).toEqual([{ date: "2026-10-01", calls: 1, failed: 1 }]);
-    expect(longer).toEqual(rest);
+    expect(longer).toEqual({ ...rest, refreshed_at: expect.any(String) });
+  });
+
+  test("tools and one tool's calls over a day at most answer by the hour too, a longer period does not", async () => {
+    const since = new Date("2026-10-01T09:00:00Z");
+    const period = (ms: number) => ({
+      since: since.toISOString(),
+      until: new Date(since.getTime() + ms).toISOString(),
+    });
+    const DAY = 86_400_000;
+    askedHours.length = 0;
+    const tools = (ms: number) =>
+      service().getUsageTools(
+        user("member"),
+        usageToolsQuerySchema.parse({ scope: "me", ...period(ms) }),
+      );
+    const calls = (ms: number) =>
+      service().getUsageToolCalls(user("member"), "Bash", {
+        ...callsQuery("me"),
+        since,
+        until: new Date(since.getTime() + ms),
+      });
+    expect(usageToolsResponseSchema.parse(await tools(DAY)).per_hour).toEqual([
+      { since: since.toISOString(), calls: 1, failed: 1 },
+    ]);
+    expect(
+      usageToolCallsResponseSchema.parse(await calls(DAY)).per_hour,
+    ).toEqual([{ since: since.toISOString(), calls: 1 }]);
+    const asked = {
+      filter: { kind: "user" as const, ownerId: WORKSPACE, userId: USER },
+      tools: { period: { since, until: new Date(since.getTime() + DAY) } },
+    };
+    expect(askedHours).toEqual([
+      asked,
+      { ...asked, tools: { ...asked.tools, name: "Bash" } },
+    ]);
+    expect(await tools(DAY + 1)).not.toHaveProperty("per_hour");
+    expect(await calls(DAY + 1)).not.toHaveProperty("per_hour");
+    expect(askedHours).toHaveLength(2);
   });
 
   test("tool calls read the caller's scope and show sessions as the caller sees them", async () => {

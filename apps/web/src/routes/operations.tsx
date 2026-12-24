@@ -921,6 +921,17 @@ export function OperationsToolsScreen() {
           : {})}
         days={filters.days}
         onDaysChange={filters.setDays}
+        periods={USAGE_TAB_PERIODS}
+        basis={
+          // An API from before the time answers without it.
+          tools.isError ||
+          (tools.data && !tools.data.refreshed_at) ? undefined : (
+            <UsageReadAt
+              refreshedAt={tools.data?.refreshed_at}
+              className="leading-4"
+            />
+          )
+        }
       />
       <div
         aria-busy={loading || undefined}
@@ -939,6 +950,7 @@ export function OperationsToolsScreen() {
         ) : (
           <UsageToolCallsCard
             perDay={loading ? undefined : tools.data?.per_day}
+            perHour={loading ? undefined : tools.data?.per_hour}
           />
         )}
         <ToolTable
@@ -1006,6 +1018,7 @@ export function OperationsToolsScreen() {
               loading={loading}
               note={describe(tool.name)}
               perDay={calls.data?.per_day}
+              perHour={calls.data?.per_hour}
               calls={calls.isPlaceholderData ? undefined : calls.data?.calls}
               callPick={callPick}
               onCallPickChange={setCallPick}

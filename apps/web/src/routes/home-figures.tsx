@@ -49,8 +49,28 @@ export function HomeNow({ now }: { readonly now: number }) {
 }
 
 /**
+ * The caller's session counts. `byAgent` reads them split by agent too, in one
+ * answer, so whoever shows both shows figures that add up.
+ */
+export function useNowCounts(byAgent: boolean) {
+  const { client } = useWerft();
+  return useQuery({
+    queryKey: scopedKey(client, "session-counts", { byAgent }),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions/counts", {
+          params: { query: byAgent ? { by: "agent" } : {} },
+        }),
+      ) as Promise<CountSessionsResponse>,
+    refetchInterval: readOnceMore(30_000),
+    retry: false,
+  });
+}
+
+/**
  * The sessions running, waiting and idle now, and the slots in use. With
- * `line`, the sessions in line for a slot are a figure of their own.
+ * `line`, the sessions in line for a slot are a figure of their own, and
+ * whoever does not run the installation is led to their own sessions.
  */
 export function NowFigures({
   now,
@@ -63,15 +83,8 @@ export function NowFigures({
   const { client } = useWerft();
   const operator = useHasPermission("usage.installation_read");
   const limits = useInstallationLimits(operator);
-  const counts = useQuery({
-    queryKey: scopedKey(client, "session-counts"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/sessions/counts"),
-      ) as Promise<CountSessionsResponse>,
-    refetchInterval: readOnceMore(30_000),
-    retry: false,
-  });
+  const counts = useNowCounts(apart && !operator);
+  const list = apart && !operator ? "/my-sessions" : "/sessions";
   const running = useQuery({
     queryKey: scopedKey(client, "home-running"),
     queryFn: () =>
@@ -135,7 +148,7 @@ export function NowFigures({
                   .join(" · ")
               : undefined
           }
-          link={<Link to="/sessions" search={{ status: "running" }} />}
+          link={<Link to={list} search={{ status: "running" }} />}
         />
         <Stat
           label={t("home.now.waiting")}
@@ -149,14 +162,14 @@ export function NowFigures({
               </span>
             ) : undefined
           }
-          link={<Link to="/sessions" search={{ status: "needs_input" }} />}
+          link={<Link to={list} search={{ status: "needs_input" }} />}
         />
         <Stat
           label={t("home.now.idle")}
           value={figure(figures?.idle)}
           note={t("home.now.idleNote")}
           wrap={true}
-          link={<Link to="/sessions" search={{ status: "idle" }} />}
+          link={<Link to={list} search={{ status: "idle" }} />}
         />
         {operator ? (
           <Stat

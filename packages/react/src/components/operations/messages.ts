@@ -38,7 +38,7 @@ export interface OperationsFormat {
   readonly percent: (a: number, b: number) => string;
   /** A `cost_usd` string as "$1,045.48". */
   readonly usd: (amount: string | number) => string;
-  /** A token count in the locale's large units: "3,816만", "38.2M". */
+  /** A token count, written the same in every language: "38.2M", "512K". */
   readonly tokens: (n: number) => string;
   /** "2 GB", "512 MB". */
   readonly bytes: (n: number) => string;
@@ -307,6 +307,15 @@ export interface ToolDetailMessages {
     readonly peakDay: string;
     readonly peak: string;
   }) => string;
+  readonly perHour: string;
+  readonly perHourNote: (hours: number) => string;
+  readonly perHourChart: (parts: {
+    readonly name: string;
+    readonly hours: number;
+    readonly total: string;
+    readonly peakHour: string;
+    readonly peak: string;
+  }) => string;
   readonly recent: string;
   readonly callSort: string;
   readonly callSortBy: Readonly<Record<ToolCallSort, string>>;
@@ -341,13 +350,8 @@ function format(
   hours: (h: number, m: number) => string,
   minutes: (m: number) => string,
   seconds: (s: string) => string,
-  units?: readonly [string, string],
 ): OperationsFormat {
   const nf = new Intl.NumberFormat(locale === "ko" ? "ko-KR" : locale);
-  const compact = new Intl.NumberFormat(locale, {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  });
   const duration = (s: number) => {
     const h = Math.floor(s / 3600);
     const m = Math.floor((s % 3600) / 60);
@@ -371,15 +375,11 @@ function format(
           ? "<$0.01"
           : `$${Number(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
     tokens: (n) =>
-      !units
-        ? n >= 1e4
-          ? compact.format(n)
-          : nf.format(n)
-        : n >= 1e8
-          ? `${(n / 1e8).toFixed(1)}${units[0]}`
-          : n >= 1e4
-            ? `${nf.format(Math.round(n / 1e4))}${units[1]}`
-            : nf.format(n),
+      n >= 999_500
+        ? `${(n / 1e6).toFixed(1)}M`
+        : n >= 1e3
+          ? `${Math.round(n / 1e3)}K`
+          : String(Math.round(n)),
     bytes: (n) =>
       n >= 1073741824
         ? `${(n / 1073741824).toFixed(1).replace(/\.0$/, "")} GB`
@@ -429,7 +429,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         (h, m) => `${h}시간 ${m}분`,
         (m) => `${m}분`,
         (s) => `${s}초`,
-        ["억", "만"],
       ),
       unknownPrice: {
         noAmount: "금액 미상",
@@ -516,6 +515,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         perDayNote: (days) => `최근 ${days}일`,
         perDayChart: ({ name, days, total, peakDay, peak }) =>
           `${name} 일자별 호출, 최근 ${days}일, 합계 ${total}번, 가장 많은 날 ${peakDay} ${peak}번`,
+        perHour: "시간별 호출",
+        perHourNote: (hours) => `최근 ${hours}시간, UTC`,
+        perHourChart: ({ name, hours, total, peakHour, peak }) =>
+          `${name} 시간별 호출, 최근 ${hours}시간, 합계 ${total}번, 가장 많은 시각 ${peakHour} ${peak}번`,
         recent: "최근 호출",
         callSort: "호출 정렬",
         callSortBy: { recent: "최근", slowest: "느린 순" },
@@ -586,7 +589,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tokensNote: "모든 호출의 토큰",
         perSession: "세션당 비용",
         perSessionNote: "세션 비용 ÷ 세션 수",
-        cacheHit: "캐시 적중률",
+        cacheHit: "캐시 사용 비율",
         cacheHitNote: "캐시에서 읽은 입력",
         runTimeNote: "답을 기다린 시간 포함",
         estimated: "추정",
@@ -619,7 +622,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         (h, m) => `${h}時間${m}分`,
         (m) => `${m}分`,
         (s) => `${s}秒`,
-        ["億", "万"],
       ),
       unknownPrice: {
         noAmount: "金額不明",
@@ -705,6 +707,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         perDayNote: (days) => `直近${days}日`,
         perDayChart: ({ name, days, total, peakDay, peak }) =>
           `${name} の日別の呼び出し、直近${days}日、合計${total}回、最も多い日 ${peakDay} ${peak}回`,
+        perHour: "時間別の呼び出し",
+        perHourNote: (hours) => `直近${hours}時間、UTC`,
+        perHourChart: ({ name, hours, total, peakHour, peak }) =>
+          `${name} の時間別の呼び出し、直近${hours}時間、合計${total}回、最も多い時刻 ${peakHour} ${peak}回`,
         recent: "最近の呼び出し",
         callSort: "呼び出しの並べ替え",
         callSortBy: { recent: "最近", slowest: "遅い順" },
@@ -776,7 +782,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tokensNote: "全呼び出しのトークン",
         perSession: "セッションあたりの費用",
         perSessionNote: "費用 ÷ セッション数",
-        cacheHit: "キャッシュヒット率",
+        cacheHit: "キャッシュ利用率",
         cacheHitNote: "キャッシュ済み入力",
         runTimeNote: "回答待ちの時間を含む",
         estimated: "推定",
@@ -897,6 +903,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         perDayNote: (days) => `Last ${days} days`,
         perDayChart: ({ name, days, total, peakDay, peak }) =>
           `${name} calls per day, last ${days} days, ${total} in all, most on ${peakDay} with ${peak}`,
+        perHour: "Calls per hour",
+        perHourNote: (hours) => `Last ${hours} hours, UTC`,
+        perHourChart: ({ name, hours, total, peakHour, peak }) =>
+          `${name} calls per hour, last ${hours} hours, ${total} in all, most at ${peakHour} with ${peak}`,
         recent: "Recent calls",
         callSort: "Sort calls",
         callSortBy: { recent: "Recent", slowest: "Slowest" },
@@ -968,7 +978,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tokensNote: "Tokens of every call",
         perSession: "Cost per session",
         perSessionNote: "Session cost ÷ sessions",
-        cacheHit: "Cache hit rate",
+        cacheHit: "Cache use",
         cacheHitNote: "Input read from cache",
         runTimeNote: "Incl. waiting time",
         estimated: "Est.",

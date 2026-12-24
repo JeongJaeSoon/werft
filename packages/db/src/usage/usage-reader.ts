@@ -55,6 +55,7 @@ import {
   sessionCleanedUp,
   toolCallDays,
   toolCallFindings,
+  toolCallHours,
   toolCallPage,
   toolCallTotals,
   toolDescriptionsOf,
@@ -1425,6 +1426,10 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           : { until: tools.period.until }),
         ...(tools.agentId === undefined ? {} : { agentId: tools.agentId }),
       });
+    },
+
+    usageToolHours(filter, { period, ...tools }) {
+      return toolCallHours(db, filter, { ...tools, ...period });
     },
   };
 }
