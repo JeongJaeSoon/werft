@@ -321,18 +321,18 @@ test.each([
 test.each([
   [
     "ko",
-    "게스트가 만든 루틴의 작업이에요",
-    "구성원으로 확인되지 않은 사람이 만든 루틴의 작업이에요",
+    "게스트가 마지막으로 저장한 루틴의 작업이에요",
+    "구성원으로 확인되지 않은 사람이 마지막으로 저장한 루틴의 작업이에요",
   ],
   [
     "en",
-    "Work of a routine a guest made",
-    "Work of a routine made by someone not confirmed to be a member",
+    "Work of a routine a guest last saved",
+    "Work of a routine last saved by someone not confirmed to be a member",
   ],
   [
     "ja",
-    "ゲストが作ったルーティンの作業です",
-    "メンバーと確認できていない人が作ったルーティンの作業です",
+    "ゲストが最後に保存したルーティンの作業です",
+    "メンバーと確認できていない人が最後に保存したルーティンの作業です",
   ],
 ] as const)(
   "a routine's cut-off run names the routine and whose it is above the button (%s)",
