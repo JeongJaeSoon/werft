@@ -18,6 +18,7 @@ import {
   GITLEAKS_MAX_CONCURRENT,
   gitleaksPushScanner,
   gitleaksScanner,
+  GITLEAKS_TEXT_PREFIX as PREFIX,
   GITLEAKS_TEXT_PREFIX_LINES as SHIFT,
 } from "./gitleaks.ts";
 
@@ -90,9 +91,7 @@ describe("gitleaksPushScanner", () => {
         { at: 1, rule: "r1", line: 1, lastLine: 3 },
       ],
     });
-    expect(readFileSync(`${seen}.0`)).toEqual(
-      Buffer.concat([Buffer.alloc(SHIFT, 0x0a), zipped]),
-    );
+    expect(readFileSync(`${seen}.0`)).toEqual(Buffer.concat([PREFIX, zipped]));
     const argv = readFileSync(`${seen}.argv`, "utf8").split("\n");
     expect(argv).toContain("--ignore-gitleaks-allow");
     expect(argv).toContain("--redact");
@@ -139,7 +138,10 @@ describe("gitleaksScanner", () => {
   // h2non/filetype reads up to byte 32773 (the ISO 9660 mark). Only the image
   // smoke runs the real executable, so the unit tests pin the length.
   test("the text prefix reaches past the deepest byte filetype reads", () => {
-    expect(SHIFT).toBeGreaterThan(32_773);
+    expect(PREFIX.byteLength).toBeGreaterThan(32_773);
+    expect(PREFIX.toString().trim()).toBe("");
+    expect(PREFIX.toString().split("\n")).toHaveLength(SHIFT + 1);
+    expect(PREFIX.at(-1)).toBe(0x0a);
   });
 
   test("scans our copy with our config, our ignore path and no environment", async () => {
@@ -204,7 +206,7 @@ describe("gitleaksScanner", () => {
     expect(readFileSync(`${seen}.files`, "utf8")).toBe("./0/f\n./1/f\n");
     // Text is read past filetype's sniff, so no leading magic can skip it.
     expect(readFileSync(`${seen}.copied`, "utf8")).toBe(
-      `${"\n".repeat(SHIFT)}echo run\n\nexport X=1\n`,
+      `${PREFIX}echo run\n\nexport X=1\n`,
     );
     const env = readFileSync(`${seen}.env`, "utf8");
     expect(env).not.toContain("WERFT_GITLEAKS_TEST_INHERITED");

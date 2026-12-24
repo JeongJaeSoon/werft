@@ -41,15 +41,16 @@ export const GITLEAKS_CONFIG = "[extend]\nuseDefault = true\n";
 /**
  * gitleaks skips a file whose first bytes h2non/filetype (v1.1.3 in 8.30.1)
  * types as application/*, and text can start that way: "%PDF-", "PK" + 3 + 4
- * and "MZ" are valid UTF-8. A text copy starts with newlines past the deepest
- * byte filetype reads (32773, the ISO 9660 mark), so every text file is read;
- * report lines are shifted back. This moves where gitleaks' first 100 kB read
- * ends that many bytes earlier (its cut is the next blank line, at most 25 kB
- * on); against an unprefixed run of the real binary, findings at byte 0 and
- * around the cuts were the same.
+ * and "MZ" are valid UTF-8. A text copy starts with a line of spaces past the
+ * deepest byte filetype reads (32773, the ISO 9660 mark), so every text file
+ * is read; report lines are shifted back. One line, not many: gitleaks counts
+ * each, and as many empty ones took ten times as long. This moves where
+ * gitleaks' first 100 kB read ends that many bytes earlier (its cut is the next
+ * blank line, at most 25 kB on); against an unprefixed run of the real binary,
+ * findings at byte 0 and around the cuts were the same.
  */
-const TEXT_PREFIX = Buffer.alloc(32_774, 0x0a);
-export const GITLEAKS_TEXT_PREFIX_LINES = TEXT_PREFIX.byteLength;
+export const GITLEAKS_TEXT_PREFIX = Buffer.from(`${" ".repeat(32_773)}\n`);
+export const GITLEAKS_TEXT_PREFIX_LINES = 1;
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
 
 /** The one line a scan with findings writes at --log-level warn. */
@@ -61,7 +62,7 @@ const LEAKS_FOUND = /^\S+ WRN leaks found: \d+$/;
  * so a skill could hide a value by naming its file. Each file is copied
  * under a name of ours instead, keeping only the endings that the five
  * path-scoped default rules look for. A file gitleaks types by content as an
- * application is skipped whatever its name (see TEXT_PREFIX).
+ * application is skipped whatever its name (see GITLEAKS_TEXT_PREFIX).
  */
 const RULE_ENDINGS = /(?:\.php|\.tf|\.hcl|\.ya?ml|\.p12|\.pfx|nuget\.config)$/i;
 
@@ -115,7 +116,7 @@ export function gitleaksScanner(
   };
 }
 
-/** One run over the 64 MiB a push's files are handed over in took 12 s at most. */
+/** A run over 62 MiB of text, near the most one is handed, took 2 s; a busy server has time to spare. */
 const PUSH_SCAN_TIMEOUT_MS = 60_000;
 /** Some 25,000 findings: a push that adds many is refused for them, not for the report. */
 const PUSH_REPORT_LIMIT_BYTES = 16 * 1024 * 1024;
@@ -186,7 +187,7 @@ async function scanOnce(
           const text = isText(bytes);
           await writeFile(
             to,
-            text ? Buffer.concat([TEXT_PREFIX, bytes]) : bytes,
+            text ? Buffer.concat([GITLEAKS_TEXT_PREFIX, bytes]) : bytes,
             { mode: 0o600, flag: "wx" },
           );
           return {
@@ -315,7 +316,7 @@ async function copyShifted(from: string, to: string) {
   const copy = await open(to, "wx", 0o600);
   let lines = 1;
   try {
-    await copy.writeFile(TEXT_PREFIX);
+    await copy.writeFile(GITLEAKS_TEXT_PREFIX);
     for await (const chunk of createReadStream(from)) {
       lines += newlines(chunk);
       await copy.writeFile(chunk);

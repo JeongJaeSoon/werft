@@ -92,6 +92,22 @@ for (const p of ["docs/iso.md", "docs/pdf.md", "docs/zip.md"]) {
   if (lines !== "2") throw new Error(`${p}: line ${lines}, not 2`);
 }
 console.log(`gitleaks scans: first ${firstMs} ms, second ${secondMs} ms; planted token found in ${paths.join(", ")}`);
+// The scan of a push reads the same files off the disk, and binary ones too.
+const { gitleaksPushScanner } = await import("/app/apps/control-host/src/wiring/gitleaks.ts");
+const { mkdtempSync, writeFileSync } = await import("node:fs");
+const dir = mkdtempSync("/tmp/push-");
+const binary = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4, 0, 0xff, 10]), enc(`TOKEN=${value}\n`)]);
+const pushed = [...planted, { path: "data.bin", bytes: binary }].map(({ path, bytes }, at) => {
+  writeFileSync(`${dir}/${at}`, bytes);
+  return { from: `${dir}/${at}`, path };
+});
+const push = await gitleaksPushScanner().scan(pushed, Date.now() + 60_000);
+if (JSON.stringify(push).includes(value)) throw new Error("the answer to a push carries the token");
+const holding = push.kind === "scanned" ? [...new Set(push.findings.map((f) => pushed[f.at].path))].sort() : [];
+if (JSON.stringify(holding) !== JSON.stringify([...paths, "data.bin"].sort())) {
+  throw new Error(`token in a push: ${push.kind} ${holding.join(", ")}`);
+}
+console.log(`the scan of a push finds it in ${holding.join(", ")}`);
 '
 
 # The skill gate in its child process (apps/control-host/src/wiring/skill-gate.ts)
