@@ -110,8 +110,13 @@ export function AgentSkills({ agentId }: { readonly agentId: string }) {
   });
   // The API has no revision for a row, so it is read again first: a switch
   // keeps the version someone else just picked, and never puts back a skill
-  // someone else just took off.
-  const change = useMutation<SkillAttachmentResponse | null, ApiError, Change>({
+  // someone else just took off. A skill that is off cannot follow, so
+  // following would turn it on: that one is told, not saved.
+  const change = useMutation<
+    SkillAttachmentResponse | "gone" | "off",
+    ApiError,
+    Change
+  >({
     mutationFn: async (next) => {
       const { items } = await cache.fetchQuery({
         ...agentSkillsQuery(client, agentId),
@@ -120,19 +125,19 @@ export function AgentSkills({ agentId }: { readonly agentId: string }) {
       const row = items.find(
         ({ scope, name }) => scope === "agent" && name === next.name,
       );
-      if (!row) return null;
-      if ("version" in next)
-        return put(
-          next.name,
-          next.version === FOLLOW
-            ? { follow: true, mode: "required" }
-            : { version_id: next.version, mode: row.mode },
-        );
+      if (!row) return "gone";
+      if ("version" in next) {
+        if (next.version !== FOLLOW)
+          return put(next.name, { version_id: next.version, mode: row.mode });
+        return row.mode === "required"
+          ? put(next.name, { follow: true, mode: row.mode })
+          : "off";
+      }
       const version =
         row.version?.id ??
         // It follows a skill with no current version; off takes any of them.
         library.find(({ name }) => name === next.name)?.versions.at(-1)?.id;
-      if (!version) return null;
+      if (!version) return "gone";
       return put(next.name, {
         version_id: version,
         mode: next.use ? "required" : "forbidden",
@@ -141,9 +146,11 @@ export function AgentSkills({ agentId }: { readonly agentId: string }) {
     onMutate: () => setOutcome(null),
     onSuccess: (answer, { name }) =>
       setOutcome(
-        answer
-          ? { kind: "notice", text: t("agentSkills.changed", { name }) }
-          : { kind: "error", text: t("agentSkills.gone", { name }) },
+        answer === "gone"
+          ? { kind: "error", text: t("agentSkills.gone", { name }) }
+          : answer === "off"
+            ? { kind: "error", text: t("agentSkills.followOff", { name }) }
+            : { kind: "notice", text: t("agentSkills.changed", { name }) },
       ),
     onError: (error) => setOutcome({ kind: "error", text: refusal(error) }),
     onSettled: reread,

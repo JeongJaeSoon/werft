@@ -323,6 +323,47 @@ describe("에이전트의 스킬", () => {
     );
   });
 
+  /** The screen shows `pdf` on, and someone else has just turned it off. */
+  const turnedOffSince = async () => {
+    const { held, routes } = pdfServer();
+    renderAt(ACCESS, routes);
+    const user = await setupUser();
+    const toggle = await switchOf("pdf");
+    const box = await within(await rowOf("pdf")).findByRole("combobox", {
+      name: "pdf 버전",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    held.row = { ...(held.row as AgentSkill), mode: "forbidden" };
+    return { held, user, toggle, box };
+  };
+
+  test("화면을 연 뒤 다른 사람이 끈 스킬은 버전을 골라도 꺼진 채다", async () => {
+    const { held, user, toggle, box } = await turnedOffSince();
+    await user.selectOptions(box, version("pdf", 2).id);
+    await waitFor(() =>
+      expect(held.puts).toEqual([
+        { version_id: version("pdf", 2).id, mode: "forbidden" },
+      ]),
+    );
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("false"),
+    );
+  });
+
+  test("화면을 연 뒤 다른 사람이 끈 스킬은 현재 버전을 따라가게 골라도 켜지지 않고 까닭을 말한다", async () => {
+    const { held, user, toggle, box } = await turnedOffSince();
+    await user.selectOptions(box, "follow");
+    expect(
+      (await within(await section()).findByRole("alert")).textContent,
+    ).toBe(
+      "pdf은(는) 꺼져 있어 바꾸지 않았습니다. 켠 뒤 현재 버전을 따라가게 하세요.",
+    );
+    expect(held.puts).toEqual([]);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("false"),
+    );
+  });
+
   test("서버가 거절하면 스위치는 저장된 값으로 남고 까닭이 보인다", async () => {
     const { held, routes } = pdfServer();
     held.refuse = true;

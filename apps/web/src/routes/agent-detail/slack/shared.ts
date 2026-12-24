@@ -5,22 +5,24 @@ import {
   type Translate,
 } from "../../../i18n/i18n.tsx";
 import { reasonCodeOf, storeOff } from "../../workspace-slack.tsx";
+import type { BindingEdit } from "./save-binding.ts";
 
 export type Binding =
   components["schemas"]["ListSlackBindingsResponse"]["items"][number];
-type BindingInput = components["schemas"]["PutSlackBindingRequest"];
-export type BindingChange = {
-  readonly body: BindingInput;
-  readonly kind:
-    | "reaction"
-    | "home"
-    | "connect"
-    | "report"
-    | "listen"
-    | "account";
-  /** On a change made in a row: the row and its name, to say which one was refused. */
-  readonly row?: { readonly id: string; readonly name: string };
-};
+export type BindingChange =
+  | {
+      /** The picker's: a channel taken into use, or made the home. */
+      readonly kind: "home" | "connect";
+      readonly channelId: string;
+      readonly row?: undefined;
+    }
+  | {
+      readonly kind: "reaction" | "report" | "listen" | "account";
+      /** Only what the control changed. */
+      readonly edit: BindingEdit;
+      /** On a change made in a row: the row and its name, to say which one was refused. */
+      readonly row?: { readonly id: string; readonly name: string };
+    };
 
 export const SECTION = {
   slack: "slack-overview",

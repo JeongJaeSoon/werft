@@ -177,6 +177,8 @@ const line = async () => {
   });
 };
 const sentence = (box: HTMLElement) => box.querySelector("p")?.textContent;
+const channelSaves = (api: { calls: { method: string; body: unknown }[] }) =>
+  api.calls.filter((call) => call.method === "PATCH").map((call) => call.body);
 const puts = (
   api: { calls: { method: string; path: string; body: unknown }[] },
   path: string,
@@ -850,7 +852,7 @@ describe("What a channel is listened to for", () => {
     ]);
   });
 
-  test("a pick saves at once with every other field as it is now, and the sentence above follows", async () => {
+  test("a pick saves at once and names nothing else, and the sentence above follows", async () => {
     let row = channel("C3", {
       listen: "mention",
       home: true,
@@ -862,7 +864,7 @@ describe("What a channel is listened to for", () => {
       routes({
         items: () => [row],
         extra: {
-          [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+          [`PATCH ${PATH}/slack-bindings`]: async (request: Request) => {
             row = { ...row, listen: (await request.json()).listen };
             return json(200, {
               slack_binding: row,
@@ -880,15 +882,7 @@ describe("What a channel is listened to for", () => {
     await user.selectOptions(pick, "free");
     await screen.findByText("듣기를 저장했습니다.");
     await waitFor(() => expect(pick.value).toBe("free"));
-    expect(puts(api, "/slack-bindings")).toEqual([
-      {
-        channel_id: "C3",
-        mode: "on",
-        listen: "free",
-        home: true,
-        ceiling: CEILING,
-      },
-    ]);
+    expect(channelSaves(api)).toEqual([{ channel_id: "C3", listen: "free" }]);
     expect(sentence(await line())).toBe(
       "이 에이전트는 연결된 모든 채널에서 먼저 제안합니다.",
     );
@@ -905,7 +899,7 @@ describe("What a channel is listened to for", () => {
       routes({
         items: () => rows,
         extra: {
-          [`PUT ${PATH}/slack-bindings`]: async () => {
+          [`PATCH ${PATH}/slack-bindings`]: async () => {
             await answer.promise;
             return json(200, {
               slack_binding: rows[0],
@@ -927,7 +921,7 @@ describe("What a channel is listened to for", () => {
     await user.selectOptions(off, "free");
     answer.resolve();
     await screen.findByText("듣기를 저장했습니다.");
-    expect(puts(api, "/slack-bindings")).toHaveLength(1);
+    expect(channelSaves(api)).toHaveLength(1);
   });
 
   test("a channel shared since it was read keeps its stored pick, says why, and holds every message from then on", async () => {
@@ -937,7 +931,7 @@ describe("What a channel is listened to for", () => {
       routes({
         items: () => [row, channel("C1", { listen: "mention" })],
         extra: {
-          [`PUT ${PATH}/slack-bindings`]: () => {
+          [`PATCH ${PATH}/slack-bindings`]: () => {
             row = { ...row, external_shared: true };
             return apiError(400, "BAD_REQUEST", "internal message", false, {
               reason_code: "external_shared_channel",
@@ -961,7 +955,7 @@ describe("What a channel is listened to for", () => {
     const other = await listenPick("C1");
     expect(other.options[0]?.disabled).toBe(false);
     expect(other.getAttribute("aria-invalid")).toBe("false");
-    expect(puts(api, "/slack-bindings")).toHaveLength(1);
+    expect(channelSaves(api)).toHaveLength(1);
   });
 });
 

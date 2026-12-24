@@ -36,6 +36,8 @@ export const agentSkillsKo = {
   "agentSkills.changed": "{name} 설정을 저장했습니다.",
   "agentSkills.gone":
     "{name}은(는) 그사이 이 에이전트에서 빠져 바꾸지 않았습니다. 쓰려면 다시 추가하세요.",
+  "agentSkills.followOff":
+    "{name}은(는) 꺼져 있어 바꾸지 않았습니다. 켠 뒤 현재 버전을 따라가게 하세요.",
   "agentSkills.hidden": "관리자가 숨김",
   "agentSkills.hiddenNote":
     "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
@@ -90,6 +92,8 @@ export const agentSkillsEn = {
   "agentSkills.changed": "Saved the settings of {name}.",
   "agentSkills.gone":
     "{name} was removed from this agent in the meantime, so nothing changed. Add it again to use it.",
+  "agentSkills.followOff":
+    "{name} is off, so nothing changed. Turn it on, then have it follow the current version.",
   "agentSkills.hidden": "Hidden by an admin",
   "agentSkills.hiddenNote":
     "This skill is off in the workspace settings. Sessions run without it from their next turn.",
@@ -145,6 +149,8 @@ export const agentSkillsJa = {
   "agentSkills.changed": "{name} の設定を保存しました。",
   "agentSkills.gone":
     "{name} はその間にこのエージェントから外されたため、変更していません。使うにはもう一度追加してください。",
+  "agentSkills.followOff":
+    "{name} はオフのため、変更していません。オンにしてから現在のバージョンに従わせてください。",
   "agentSkills.hidden": "管理者が非表示",
   "agentSkills.hiddenNote":
     "このスキルはワークスペースの設定でオフになっています。セッションは次のターンからこのスキルなしで動きます。",

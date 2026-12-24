@@ -87,6 +87,20 @@ describe("movedTab", () => {
     });
     expect(movedTab("settings", "set-skills")).toBeUndefined();
   });
+
+  test("the permissions sections that moved out name the connections tab, and the people's sections stay", () => {
+    expect(
+      ["acc-addr", "acc-secret", "acc-web"].map((section) =>
+        movedTab("permissions", section),
+      ),
+    ).toEqual([
+      { tab: "connect", section: "con-addr" },
+      { tab: "connect", section: "con-addr" },
+      { tab: "connect", section: "con-web" },
+    ]);
+    for (const section of ["", "acc-people", "acc-admins"])
+      expect(movedTab("permissions", section)).toBeUndefined();
+  });
 });
 
 describe("useAgentTabs", () => {

@@ -214,7 +214,7 @@ export const workspaceKo = {
   "workspace.webSearchOffNote":
     "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
   "workspace.webSearchSavedOn":
-    "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트 권한 탭에서 끈 에이전트는 쓰지 않습니다.",
+    "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트 연결 탭에서 끈 에이전트는 쓰지 않습니다.",
   "workspace.webSearchSavedOff":
     "이제부터 세션은 웹 검색을 쓰지 않습니다. 진행 중인 세션도 다음 모델 요청부터 막힙니다.",
   "workspace.webSearchDomains": "검색 도메인 목록",
@@ -454,7 +454,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearchOffNote":
     "Off in new workspaces. Turned on, every agent in this workspace can use it, and each agent can be turned off on its own.",
   "workspace.webSearchSavedOn":
-    "Sessions can use web search from now on, except agents turned off in their Permissions tab.",
+    "Sessions can use web search from now on, except agents turned off in their Connections tab.",
   "workspace.webSearchSavedOff":
     "Sessions no longer use web search. Running sessions are refused from their next model call.",
   "workspace.webSearchDomains": "Search domain list",
@@ -695,7 +695,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearchOffNote":
     "新しいワークスペースではオフです。オンにするとこのワークスペースのすべてのエージェントが使え、エージェントごとにオフにできます。",
   "workspace.webSearchSavedOn":
-    "これからセッションは Web 検索を使えます。権限タブでオフにしたエージェントを除きます。",
+    "これからセッションは Web 検索を使えます。エージェントの接続タブでオフにしたエージェントを除きます。",
   "workspace.webSearchSavedOff":
     "これからセッションは Web 検索を使いません。実行中のセッションも次のモデル呼び出しから拒否されます。",
   "workspace.webSearchDomains": "検索ドメインの一覧",

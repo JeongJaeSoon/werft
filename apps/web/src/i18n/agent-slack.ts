@@ -61,7 +61,7 @@ export const agentSlackEn: Record<keyof typeof agentSlackKo, string> = {
   "agentSlack.rejectChannel": "Reject channel: {channel}",
   "agentSlack.rejected":
     "Rejected the channel. The bot is still in it; remove it in Slack to make it leave.",
-  "agentSlack.left": "Removed from the channel",
+  "agentSlack.left": "Removed",
   "agentSlack.leftHint": "To use it again, invite it in Slack.",
   "agentSlack.goneHint": "This channel was deleted in Slack.",
   "agentSlack.appHint": "Tokens and approvals are managed in App integrations.",

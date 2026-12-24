@@ -91,10 +91,28 @@ import {
 // Lock order: the actor's membership, the agent, its identity, then the
 // binding rows, as the identity store takes the install before its rows.
 
+type SetInput = Parameters<SurfaceBindingStore["set"]>[0];
+/** A `set`, or a `change`, which leaves out what it keeps. */
+type SaveInput = Omit<SetInput, "mode" | "home" | "ceiling"> &
+  Partial<Pick<SetInput, "mode" | "home" | "ceiling">>;
+
+const NEVER_BOUND = { outcome: "not_found" } as const;
+
 async function set(
   db: Database,
-  input: Parameters<SurfaceBindingStore["set"]>[0],
+  input: SetInput,
 ): Promise<SetSurfaceBindingResult> {
+  const result = await save(db, input);
+  if (result.outcome === "not_found") {
+    throw new Error("a whole save makes the binding it does not find");
+  }
+  return result;
+}
+
+async function save(
+  db: Database,
+  input: SaveInput,
+): Promise<SetSurfaceBindingResult | typeof NEVER_BOUND> {
   const { workspaceId } = input;
   if (!UUID.test(input.agentId)) return { outcome: "agent_not_found" };
   const agentId = input.agentId.toLowerCase();
@@ -166,6 +184,18 @@ async function set(
       if (current && current.agentId !== agentId) {
         return { outcome: "conflict" };
       }
+      // What a change leaves out is kept from the row as it is locked now.
+      const mode = input.mode ?? current?.mode;
+      const home = input.home ?? current?.home;
+      const ceiling =
+        input.ceiling ??
+        (current && {
+          actions: current.ceilingActions,
+          disclosure: current.ceilingDisclosure,
+        });
+      if (mode === undefined || home === undefined || ceiling === undefined) {
+        return NEVER_BOUND;
+      }
       const account = agentAccountWrite(input.agentAccount, current);
       if (account === "external_shared") return { outcome: account };
       const isLeft = current?.status === "left";
@@ -182,7 +212,7 @@ async function set(
           current.status === "pending_approval" ||
           current.surfaceKind !== "private_channel");
       const startsWaiting = waits && current?.status !== "pending_approval";
-      if ((waits || isGone || (isLeft && !reopens)) && input.home) {
+      if ((waits || isGone || (isLeft && !reopens)) && home) {
         return { outcome: "pending_home" };
       }
       // Turned on again after an emergency stop: the stop ends here, and why
@@ -191,10 +221,10 @@ async function set(
       if (endsStop && input.reason === undefined) {
         return { outcome: "reason_required" };
       }
-      if (input.home) await clearOtherHomes(tx, agentId, current?.id);
+      if (home) await clearOtherHomes(tx, agentId, current?.id);
       const values = {
         surfaceKind: input.channelKind,
-        mode: input.mode,
+        mode,
         // Absent, an update keeps the channel's and an insert takes the default.
         ...(input.listen === undefined ? {} : { listen: input.listen }),
         ...webListenChange(current?.listen, input.listen, right.userId),
@@ -205,14 +235,14 @@ async function set(
           ? {}
           : { reportMode: input.reportMode }),
         ...account,
-        home: input.home,
-        ceilingActions: [...input.ceiling.actions],
-        ceilingDisclosure: input.ceiling.disclosure,
+        home,
+        ceilingActions: [...ceiling.actions],
+        ceilingDisclosure: ceiling.disclosure,
         ...(waits ? { status: "pending_approval" as const } : {}),
         ...(reopens ? { status: "ready" as const } : {}),
         // Saved off while its stop holds, a channel stays off when a member
         // ends the stop.
-        ...(stop !== undefined && !endsStop
+        ...(stop !== undefined && !endsStop && input.mode !== undefined
           ? { emergencyStopPriorMode: "off" }
           : {}),
         // A channel written while its stop holds (a new install's) starts
@@ -566,6 +596,7 @@ export function createPostgresSurfaceBindingStore(
 ): SurfaceBindingStore {
   return {
     set: (input) => set(db, input),
+    change: (input) => save(db, input),
     emergencyStop: (input) => emergencyStop(db, input),
     endEmergencyStop: (input) => endEmergencyStop(db, input),
     findBinding: (workspaceId, bindingId) =>
