@@ -1,11 +1,14 @@
+import { SURFACE_CARD_SETTLE_WINDOW_MS } from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { ms } from "./slack-shared.ts";
 
 /**
  * Owes a redraw to the cards of requests whose expiry a park moved. A card
- * not sent yet keeps the mark until it is: its blocks were written before.
+ * not sent yet keeps the mark through its send (the outbox's `settle`): its
+ * blocks were written before.
  */
 export async function redrawParkedCards(
   tx: Database,
@@ -14,7 +17,7 @@ export async function redrawParkedCards(
   if (input.requestIds.length === 0) return;
   const o = slackOutbox;
   // A draw under way may have read the old expiry: its edit is taken as
-  // uncertain, so finishing it leaves the card owed.
+  // uncertain, so finishing it leaves the card owed, a window later.
   const drawing = sql`${o.settleClaimToken} IS NOT NULL`;
   const rows = await tx
     .update(o)
@@ -26,6 +29,12 @@ export async function redrawParkedCards(
       settleUncertainLatestAt: sql`CASE WHEN ${drawing}
         THEN greatest(${o.settleUncertainLatestAt}, now())
         ELSE ${o.settleUncertainLatestAt} END`,
+      // Without it the card is claimed again at once, over and over, until
+      // the window has passed.
+      settleNextAt: sql`CASE WHEN ${drawing}
+        THEN greatest(${o.settleNextAt},
+          greatest(${o.settleUncertainLatestAt}, now()) + ${ms(SURFACE_CARD_SETTLE_WINDOW_MS)})
+        ELSE ${o.settleNextAt} END`,
     })
     .where(
       and(

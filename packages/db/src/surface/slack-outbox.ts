@@ -2641,8 +2641,8 @@ export function createPostgresSlackOutboxStore(
               status: "sent" as const,
               slackTs: outcome.slackTs,
               errorCode: null,
-              // A posted card shows its buttons until its request moves on.
-              settleRendered: sql`CASE WHEN ${t.kind} = 'input_notice' THEN 'open' ELSE ${t.settleRendered} END`,
+              // Its buttons show; one parked first is still due: old words.
+              settleRendered: sql`CASE WHEN ${t.kind} = 'input_notice' AND ${t.settleState} IS DISTINCT FROM 'due' THEN 'open' ELSE ${t.settleRendered} END`,
               // A push card is drawn once more at once: its requester may
               // have left the channel before it was posted.
               settleState: sql`CASE WHEN ${t.kind} = 'input_notice' AND ${t.dedupeKey} LIKE 'push:%' THEN 'due' ELSE ${t.settleState} END`,
