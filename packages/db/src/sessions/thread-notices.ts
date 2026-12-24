@@ -5,6 +5,7 @@ import {
   type StashLeftOut,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
+  stoppedForWorkerChange,
   type UserLocale,
   type WerftConfigFailureReason,
 } from "@werft-ai/contracts";
@@ -186,7 +187,7 @@ export type SessionThreadNotices = {
 
 /**
  * Has the thread told when a worker's new events say it stopped background
- * work to hand its slot to someone waiting.
+ * work to hand its slot to someone waiting, or the next turn to a new worker.
  */
 export async function tellSeatStop(
   tx: Database,
@@ -196,7 +197,9 @@ export async function tellSeatStop(
 ): Promise<void> {
   for (const { data } of events) {
     if (stoppedBackgroundCommands(data) === null) continue;
-    if (!stoppedForSeatHandover(data)) continue;
+    if (!stoppedForSeatHandover(data) && !stoppedForWorkerChange(data)) {
+      continue;
+    }
     await notices.enqueueSeatStopNotices(tx, {
       sessionId: at.sessionId,
       attemptId: at.attemptId,

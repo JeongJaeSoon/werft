@@ -100,6 +100,12 @@ export const ACCEPTED: readonly {
   },
   {
     problem:
+      "/next-input response: code-only check $.stop_background_for catch is new or changed; JSON Schema cannot show what it accepts",
+    why: "A baseline worker does not know the key and drops it: the response object is not strict. It stops its background work for `stop_background` as before, and says the reason it knows.",
+    proof: "packages/contracts/src/worker-protocol/next-input.test.ts",
+  },
+  {
+    problem:
       "/next-input response: code-only check $.input.refused_calls[].outcome catch is new or changed; JSON Schema cannot show what it accepts",
     why: "A baseline worker does not know the key and drops it: neither the input nor a refused call is a strict object. The catch runs only in a worker that has it, and there a value it does not know leaves the refusal standing.",
     proof: "packages/contracts/src/worker-protocol/next-input.test.ts",

@@ -181,22 +181,77 @@ const ROOTED = sql.join(
 );
 
 /**
- * The turns of a session `from` names, and those they count with, each with
- * the kind of person who asked for it. Read in one statement. Three count a
- * turn before them too: the agent's own counts
+ * Who asked for the turns an attempt has run: the running one's requester,
+ * and all of them together. The turns are read in one statement. What a turn started may
+ * outlive it, so a call is judged on every turn of its attempt. Three of them
+ * count a turn that may be of an earlier attempt too: the agent's own counts
  * the last input before it that was not the agent's (`causeOfTurn`), one
  * that goes on from another (`carried_from`) counts that turn with all it was
  * delivered with, and one delivered with a cut-off turn's input first
  * (`cutOffInput`) counts that turn, whose own input it was given and not what
  * was put before it.
  */
-async function countedTurns(db: Database, sessionId: string, from: SQL) {
+export async function attemptRequestersOf(
+  db: Database,
+  input: { sessionId: string; attemptId: string },
+): Promise<{
+  /** The running turn's public id; null between turns. */
+  turnId: string | null;
+  /** The running turn's own requester; null between turns. */
+  requesterSlackKind: TurnRequesterKind;
+  attemptRequesters: AttemptRequesters;
+}> {
+  const counted = await countedTurns(
+    db,
+    input.sessionId,
+    (turn) => sql`${turn}.attempt_id = ${input.attemptId}`,
+  );
+  const own = counted.filter((turn) => turn.attemptId === input.attemptId);
+  const running = own.find((turn) => turn.status === "running");
+  return {
+    turnId: running === undefined ? null : String(running.sequence),
+    requesterSlackKind: running?.kind ?? null,
+    attemptRequesters:
+      own.length === 0
+        ? "none"
+        : counted.some(({ kind }) => outside(kind))
+          ? "outside"
+          : "inside",
+  };
+}
+
+/**
+ * Whether a turn, run or not yet, is asked for by someone whose attempt is
+ * lent no credential: `attemptRequestersOf`'s "outside", said of it alone.
+ */
+export async function turnAskedFromOutside(
+  db: Database,
+  turn: { id: number; sessionId: string },
+): Promise<boolean> {
+  const counted = await countedTurns(
+    db,
+    turn.sessionId,
+    (named) => sql`${named}.id = ${turn.id}`,
+  );
+  return counted.some(({ kind }) => outside(kind));
+}
+
+/**
+ * The turns of a session that `which` picks, by the name it is given for the
+ * table, and every turn each of them counts, with who asked for each.
+ */
+async function countedTurns(
+  db: Database,
+  sessionId: string,
+  which: (turn: SQL) => SQL,
+) {
   // `delivered`: the turn counts with what it was delivered with, not for its
   // own input alone. Each step goes to a lower sequence, so it ends.
   const counted = sql`${turns.sequence} IN (
     WITH RECURSIVE counted (sequence, delivered) AS (
       SELECT own.sequence, true FROM turns own
-      WHERE own.session_id = ${sessionId} AND ${from}
+      WHERE own.session_id = ${sessionId}
+        AND ${which(sql`own`)}
       UNION
       SELECT before.sequence, before.delivered
       FROM counted
@@ -278,39 +333,6 @@ export const turnRequestersOf = (
   countedTurns(
     db,
     turn.sessionId,
-    sql`own.sequence IN (${turn.sequence}, ${turn.prepended ?? turn.sequence})`,
+    (own) =>
+      sql`${own}.sequence IN (${turn.sequence}, ${turn.prepended ?? turn.sequence})`,
   );
-
-/**
- * Who asked for the turns an attempt has run: the running one's requester,
- * and all of them together. What a turn started may outlive it, so a call is
- * judged on every turn of its attempt, and on those they count with.
- */
-export async function attemptRequestersOf(
-  db: Database,
-  input: { sessionId: string; attemptId: string },
-): Promise<{
-  /** The running turn's public id; null between turns. */
-  turnId: string | null;
-  /** The running turn's own requester; null between turns. */
-  requesterSlackKind: TurnRequesterKind;
-  attemptRequesters: AttemptRequesters;
-}> {
-  const all = await countedTurns(
-    db,
-    input.sessionId,
-    sql`own.attempt_id = ${input.attemptId}`,
-  );
-  const own = all.filter((turn) => turn.attemptId === input.attemptId);
-  const running = own.find((turn) => turn.status === "running");
-  return {
-    turnId: running === undefined ? null : String(running.sequence),
-    requesterSlackKind: running?.kind ?? null,
-    attemptRequesters:
-      own.length === 0
-        ? "none"
-        : all.some((turn) => outside(turn.kind))
-          ? "outside"
-          : "inside",
-  };
-}
