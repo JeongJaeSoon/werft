@@ -42,6 +42,7 @@ import {
   agentGitHubResponseSchema,
   agentIdentityParamsSchema,
   agentIdParamsSchema,
+  agentMcpConnectionResponseSchema,
   agentMemoryAccessResponseSchema,
   agentProactiveSchema,
   agentPublicWebReadSchema,
@@ -137,6 +138,8 @@ import {
   deleteTeamResponseSchema,
   deleteWorkspaceMcpServerResponseSchema,
   disableLoginProviderResponseSchema,
+  disconnectAgentMcpConnectionResponseSchema,
+  disconnectPersonalMcpConnectionResponseSchema,
   disconnectWorkspaceMcpServerResponseSchema,
   discoverConnectionModelsResponseSchema,
   discoverLoginProviderRequestSchema,
@@ -328,6 +331,8 @@ import {
   permissionPolicySnapshotSchema,
   permissionPreviewRequestSchema,
   permissionPreviewSchema,
+  personalMcpConnectionListSchema,
+  personalMcpConnectionSchema,
   personalMcpReviewRequestSchema,
   personalMcpReviewResponseSchema,
   pickAgentGitHubRepositoryRequestSchema,
@@ -1098,7 +1103,14 @@ const responseComponents = {
   DisconnectWorkspaceMcpServerResponse:
     disconnectWorkspaceMcpServerResponseSchema,
   DeleteWorkspaceMcpServerResponse: deleteWorkspaceMcpServerResponseSchema,
+  PersonalMcpConnection: personalMcpConnectionSchema,
+  PersonalMcpConnectionList: personalMcpConnectionListSchema,
+  DisconnectPersonalMcpConnectionResponse:
+    disconnectPersonalMcpConnectionResponseSchema,
   AgentWorkspaceMcpServerList: agentWorkspaceMcpServerListSchema,
+  AgentMcpConnectionResponse: agentMcpConnectionResponseSchema,
+  DisconnectAgentMcpConnectionResponse:
+    disconnectAgentMcpConnectionResponseSchema,
   EgressDestination: egressDestinationSchema,
   EgressDestinationList: egressDestinationListSchema,
   CreateEgressDestinationRequest: createEgressDestinationRequestSchema,
@@ -1555,6 +1567,21 @@ const EXAMPLE_ROUTINE = {
 const ROUTINE_WHO_SEES =
   "Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one.";
 const EXAMPLE_WORKSPACE_MCP_SERVER_ID = "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40";
+const EXAMPLE_PERSONAL_MCP_CONNECTION = {
+  server_id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
+  name: "tracker",
+  url: "https://mcp.example.com/v1/mcp",
+  accepted_auth_kinds: ["oauth", "bearer"],
+  connection: {
+    state: "active",
+    auth_kind: "oauth",
+    reauth_reason: null,
+    connected_at: "2026-11-15T01:00:00.000Z",
+    granted_scope: "read:issues",
+    access_expires_at: "2026-11-15T02:00:00.000Z",
+  },
+  bearer_last4: null,
+};
 const EXAMPLE_WORKSPACE_MCP_SERVER = {
   id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
   name: "tracker",
@@ -1625,9 +1652,26 @@ const EXAMPLE_AGENT_WORKSPACE_MCP_SERVER = {
       agent_blocked: false,
     },
   ],
+  agent_connection: {
+    allowed: true,
+    workspace_allowed: true,
+    accepted_auth_kinds: ["bearer", "oauth"],
+    auth_kind: null,
+    bearer_last4: null,
+    state: "none",
+    reauth_reason: null,
+    connected_by: null,
+    connected_at: null,
+  },
 };
+const AGENT_MCP_CONNECTION_MANAGERS =
+  "Agent managers signed in to the console as a person; never an API key.";
+const AGENT_MCP_CONNECTION_USE =
+  "The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, and, while everyone who had a say is on the agent's managing team, an admin of the agent or a workspace admin, in direct messages and in web sessions only its owner or the agent's managing team sees; elsewhere they use the workspace's.";
 const WORKSPACE_MCP_MANAGERS =
   "Admins signed in to the console as a person; never an API key.";
+const PERSONAL_MCP_CALLERS =
+  "Any member signed in to the console as a person, for their own connection only; never an API key.";
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
@@ -8607,6 +8651,122 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/linked-accounts/mcp-servers",
+    operationId: "listPersonalMcpConnections",
+    tag: "Linked accounts",
+    summary: "The workspace's MCP servers with the caller's own connection",
+    description: `${PERSONAL_MCP_CALLERS} Every server of the workspace that takes people's own connections, with the caller's connection to it: never another person's, nor the workspace's. \`accepted_auth_kinds\` names the ways in it takes (\`oauth\`, \`bearer\` or both) and \`connection.auth_kind\` the one the caller used. A server whose calls go without a credential, or whose \`connection_layers\` leave out \`user\`, is not listed. Nothing uses a person's connection yet.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "PersonalMcpConnectionList",
+      description: "The servers, each with the caller's connection.",
+      example: { items: [EXAMPLE_PERSONAL_MCP_CONNECTION] },
+    },
+    errors: [401, 403],
+  },
+  {
+    method: "put",
+    path: "/v1/linked-accounts/mcp-servers/{id}/token",
+    operationId: "putPersonalMcpBearerToken",
+    tag: "Linked accounts",
+    summary: "Put in the caller's own static token for a server",
+    description: `${PERSONAL_MCP_CALLERS} For a server whose \`accepted_auth_kinds\` names \`bearer\`; another answers 400 \`not_bearer\`, and one that takes no person's connection 400 \`layer_off\`. Replaces the caller's own token or sign-in, and no one else's; the server's tools are not read again. Writes a \`set_workspace_mcp_credential\` receipt with \`subject\` \`user:<id>\`, never the token.`,
+    auth: "session",
+    body: "PutWorkspaceMcpBearerTokenRequest",
+    requestExample: { token: "example-static-credential" },
+    success: {
+      status: 200,
+      schema: "PersonalMcpConnection",
+      description: "The server with the caller's connection.",
+      example: {
+        ...EXAMPLE_PERSONAL_MCP_CONNECTION,
+        connection: {
+          ...EXAMPLE_PERSONAL_MCP_CONNECTION.connection,
+          auth_kind: "bearer",
+          granted_scope: null,
+          access_expires_at: null,
+        },
+        bearer_last4: "tial",
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/linked-accounts/mcp-servers/{id}/oauth/start",
+    operationId: "startPersonalMcpOAuth",
+    tag: "Linked accounts",
+    summary: "Start connecting the caller's own account to a server",
+    description: `${PERSONAL_MCP_CALLERS} As the workspace's sign-in, with the same client and \`redirect_uri\`, but for the caller's own connection: the console's callback page finishes it with POST /v1/linked-accounts/mcp-servers/{id}/oauth/complete. Bound to the caller, it expires in 10 minutes. A server that takes no OAuth answers 400 \`not_oauth\`, one that takes no person's connection 400 \`layer_off\`. Needs \`CONSOLE_ORIGIN\`.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "StartWorkspaceMcpOAuthResponse",
+      description:
+        "Where to send the browser, and when the sign-in stops being accepted.",
+      example: {
+        authorization_url:
+          "https://auth.example.com/authorize?response_type=code&client_id=werft-example-client",
+        expires_at: "2026-11-15T01:10:00.000Z",
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/linked-accounts/mcp-servers/{id}/oauth/complete",
+    operationId: "completePersonalMcpOAuth",
+    tag: "Linked accounts",
+    summary: "Finish connecting the caller's own account to a server",
+    description: `${PERSONAL_MCP_CALLERS} Only the caller's own sign-in in progress is finished, before it expires and while they are still a member; another person's, or the workspace's, answers 400 \`oauth_state_invalid\`. The tokens are stored for the caller alone and a \`connect_workspace_mcp_server\` receipt with \`subject\` \`user:<id>\` written.`,
+    auth: "session",
+    body: "CompleteWorkspaceMcpOAuthRequest",
+    requestExample: { code: "example-code", state: "example-state" },
+    success: {
+      status: 200,
+      schema: "PersonalMcpConnection",
+      description: "The server with the caller's connection.",
+      example: EXAMPLE_PERSONAL_MCP_CONNECTION,
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/linked-accounts/mcp-servers/{id}/disconnect",
+    operationId: "disconnectPersonalMcpConnection",
+    tag: "Linked accounts",
+    summary: "Disconnect the caller's own account from a server",
+    description: `${PERSONAL_MCP_CALLERS} Deletes the caller's own stored tokens (a static token too) and asks the authorization server to revoke them (best effort; \`revoked\` null when there was nothing to revoke or no endpoint). No one else's connection is touched; an admin has no way to disconnect a member's, which goes when the member leaves the workspace. Writes a \`disconnect_workspace_mcp_server\` receipt with \`subject\` \`user:<id>\`.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "DisconnectPersonalMcpConnectionResponse",
+      description:
+        "The server with the caller's connection gone, and whether the revocation was accepted.",
+      example: {
+        connection: {
+          ...EXAMPLE_PERSONAL_MCP_CONNECTION,
+          connection: {
+            state: "none",
+            auth_kind: null,
+            reauth_reason: null,
+            connected_at: null,
+            granted_scope: null,
+            access_expires_at: null,
+          },
+        },
+        revoked: true,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
     method: "post",
     path: "/v1/workspace/mcp-servers/{id}/tools/refresh",
     operationId: "refreshWorkspaceMcpTools",
@@ -11467,7 +11627,9 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Which of the workspace's MCP servers the agent may call",
     description:
-      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an admin connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent); `tool_default` is what a tool no admin chose for gets. No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the live members of its managing team.",
+      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an admin connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent); `tool_default` is what a tool no admin chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an admin turned agents' own connections off for the server. " +
+      AGENT_MCP_CONNECTION_USE +
+      " No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the live members of its managing team.",
     auth: "session",
     success: {
       status: 200,
@@ -11523,6 +11685,87 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/token",
+    operationId: "putAgentMcpToken",
+    tag: "Agents",
+    summary: "Put in the agent's own static token for a workspace MCP server",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} For a server whose \`accepted_auth_kinds\` names \`bearer\` (else 400 \`not_bearer\`; a server that takes no credential is 400 \`no_credential\`, one whose \`connection_layers\` leave out \`agent\` 400 \`layer_off\`). Stores the token as the agent's connection to the server, apart from the workspace's, made by the caller. ${AGENT_MCP_CONNECTION_USE} Writes a \`set_workspace_mcp_credential\` receipt on the agent, never the token.`,
+    auth: "session",
+    body: "PutWorkspaceMcpBearerTokenRequest",
+    requestExample: { token: "example-agent-token" },
+    success: {
+      status: 200,
+      schema: "AgentMcpConnectionResponse",
+      description: "Saved; the servers as they are now.",
+      example: { servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER] } },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/start",
+    operationId: "startAgentMcpOAuth",
+    tag: "Agents",
+    summary: "Start signing in to a workspace MCP server for the agent",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} For a server whose \`accepted_auth_kinds\` names \`oauth\` (else 400 \`not_oauth\`, or 400 \`layer_off\` when its \`connection_layers\` leave out \`agent\`). Registers the server's client by DCR when it has none, as the workspace's sign-in does, then answers the authorization URL for the browser. The authorization server sends the browser back to the server's \`redirect_uri\`, the workspace's callback page, which finishes it with \`POST …/oauth/complete\` on the agent. The sign-in is bound to the caller and expires in 10 minutes. Needs \`CONSOLE_ORIGIN\`.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "StartWorkspaceMcpOAuthResponse",
+      description:
+        "Where to send the browser, and when the sign-in stops being accepted.",
+      example: {
+        authorization_url:
+          "https://auth.example.com/authorize?response_type=code&client_id=werft-example-client",
+        expires_at: "2026-11-15T01:10:00.000Z",
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete",
+    operationId: "completeAgentMcpOAuth",
+    tag: "Agents",
+    summary: "Finish signing in to a workspace MCP server for the agent",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the agent; \`iss\`, when sent, must be the pinned issuer. The tokens are stored as the agent's connection and a \`connect_workspace_mcp_server\` receipt is written on the agent. ${AGENT_MCP_CONNECTION_USE}`,
+    auth: "session",
+    body: "CompleteWorkspaceMcpOAuthRequest",
+    requestExample: { code: "example-code", state: "example-state" },
+    success: {
+      status: 200,
+      schema: "AgentMcpConnectionResponse",
+      description: "Connected; the servers as they are now.",
+      example: { servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER] } },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/disconnect",
+    operationId: "disconnectAgentMcp",
+    tag: "Agents",
+    summary: "Disconnect the agent's own connection to a workspace MCP server",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} Deletes the agent's stored tokens (a static token too) and asks the authorization server to revoke them (best effort; \`revoked\` null when there was nothing to revoke or no endpoint). The workspace's connection stays as it is. Disabling the member who connected it disconnects it too, without the revocation request. A server that takes no credential answers 400 \`no_credential\`, one of an \`auth_kind\` this release does not know 400 \`auth_kind_unsupported\`. Writes a \`disconnect_workspace_mcp_server\` receipt on the agent.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "DisconnectAgentMcpConnectionResponse",
+      description:
+        "Disconnected; the servers as they are now, and whether the authorization server accepted the revocation.",
+      example: {
+        servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER] },
+        revoked: true,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -14542,7 +14785,10 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return restoreSessionCleanupParamsSchema;
   if (path.startsWith("/v1/agents/{id}/admins/")) return agentAdminParamsSchema;
   if (path.includes("{binding_id}")) return slackBindingParamsSchema;
-  if (path.startsWith("/v1/workspace/mcp-servers/{id}"))
+  if (
+    path.startsWith("/v1/workspace/mcp-servers/{id}") ||
+    path.startsWith("/v1/linked-accounts/mcp-servers/{id}")
+  )
     return workspaceMcpServerParamsSchema;
   if (path.startsWith("/v1/workspace/egress-destinations/{id}"))
     return egressDestinationParamsSchema;
@@ -14557,7 +14803,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path.startsWith("/v1/workspace/skills/{name}"))
     return skillNameParamsSchema;
   if (path === "/v1/agents/{id}/skills/{name}") return agentSkillParamsSchema;
-  if (path === "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools")
+  if (path.startsWith("/v1/agents/{id}/mcp/workspace-servers/{server_id}/"))
     return agentWorkspaceMcpToolsParamsSchema;
   if (path === "/v1/agents/{id}/identities/{identity_id}")
     return agentIdentityParamsSchema;

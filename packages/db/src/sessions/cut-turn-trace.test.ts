@@ -152,6 +152,8 @@ async function workspaceCall(session: Running, turnId: string | null = "1") {
       server_id: "tracker",
       workspace_server_id: await connectedServer(session),
       connection_generation: 2,
+      connection_owner: "workspace",
+      connection_auth_kind: "bearer",
       tool: "create",
     },
   });

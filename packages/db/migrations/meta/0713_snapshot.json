@@ -1,6 +1,6 @@
 {
-  "id": "d5679ae1-944f-4ddc-82a3-82959691e474",
-  "prevId": "bfe34a19-3d2e-4941-bbe2-867a1c73da21",
+  "id": "410ae84c-67f2-4ebf-9db1-de791b4cd8e8",
+  "prevId": "d5679ae1-944f-4ddc-82a3-82959691e474",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6100,6 +6100,13 @@
         },
         "channel_search_off": {
           "name": "channel_search_off",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "agent_account_public_channels": {
+          "name": "agent_account_public_channels",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -33938,6 +33945,18 @@
         },
         "revoked_at": {
           "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_account": {
+          "name": "agent_account",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_account_guest_paused_at": {
+          "name": "agent_account_guest_paused_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

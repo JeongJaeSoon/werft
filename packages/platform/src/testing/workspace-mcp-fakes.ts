@@ -13,6 +13,7 @@ import {
   type WorkspaceMcpRevocation,
   type WorkspaceMcpServerRecord,
   type WorkspaceMcpStore,
+  type WorkspaceMcpSubject,
   workspaceMcpAcceptedAuthKinds,
 } from "../extensions/ports/workspace-mcp-store.ts";
 
@@ -273,6 +274,13 @@ export function memoryWorkspaceMcpStore(
     const stored = rows.get(serverId);
     return stored?.record.workspaceId === workspaceId ? stored : null;
   };
+  // Only the workspace's connection is kept here; the Postgres store's
+  // tests cover another subject's.
+  const workspaceOnly = (subject?: WorkspaceMcpSubject) => {
+    if (subject !== undefined && subject.kind !== "workspace") {
+      throw new Error("the memory store keeps the workspace's connection only");
+    }
+  };
   const revocationOf = (stored: Stored): WorkspaceMcpRevocation | null => {
     const oauth = stored.record.oauth;
     if (oauth === null || oauth.revocationEndpoint === null) return null;
@@ -313,12 +321,14 @@ export function memoryWorkspaceMcpStore(
       stored.record.network = "private";
       return { outcome: "carried" };
     },
-    async list(workspaceId) {
+    async list(workspaceId, subject) {
+      workspaceOnly(subject);
       return [...rows.values()]
         .filter((stored) => stored.record.workspaceId === workspaceId)
         .map(copy);
     },
-    async get(workspaceId, serverId) {
+    async get(workspaceId, serverId, subject) {
+      workspaceOnly(subject);
       const stored = held(workspaceId, serverId);
       return stored ? copy(stored) : null;
     },
@@ -394,6 +404,7 @@ export function memoryWorkspaceMcpStore(
       return { outcome: "deleted", revocation: revocationOf(stored) };
     },
     async setBearerToken(input) {
+      workspaceOnly(input.subject);
       if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
       const stored = held(input.workspaceId, input.serverId);
       if (!stored) return { outcome: "not_found" };
@@ -434,6 +445,7 @@ export function memoryWorkspaceMcpStore(
       return { outcome: "saved", record: copy(stored) };
     },
     async beginFlow(input) {
+      workspaceOnly(input.subject);
       if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
       const stored = held(input.workspaceId, input.serverId);
       const oauth = stored?.record.oauth;
@@ -464,10 +476,12 @@ export function memoryWorkspaceMcpStore(
       };
       return { outcome: "started" };
     },
-    async readFlow(workspaceId, serverId) {
+    async readFlow(workspaceId, serverId, subject) {
+      workspaceOnly(subject);
       return held(workspaceId, serverId)?.flow ?? null;
     },
     async completeFlow(input) {
+      workspaceOnly(input.subject);
       if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
       const stored = held(input.workspaceId, input.serverId);
       const flow = stored?.flow;
@@ -501,6 +515,7 @@ export function memoryWorkspaceMcpStore(
       return { outcome: "connected", record: copy(stored) };
     },
     async disconnect(input) {
+      workspaceOnly(input.subject);
       if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
       const stored = held(input.workspaceId, input.serverId);
       if (!stored) return { outcome: "not_found" };

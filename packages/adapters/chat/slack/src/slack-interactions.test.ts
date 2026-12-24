@@ -377,6 +377,8 @@ function deps(): SlackInteractionDeps {
           },
           home: false,
           memoryWritePolicy: "deny",
+          agentAccount: false,
+          agentAccountGuestPausedAt: null,
           status: "ready",
           approvedAt: null,
           membership: null,
