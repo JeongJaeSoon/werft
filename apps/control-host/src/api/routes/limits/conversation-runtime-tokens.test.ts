@@ -32,6 +32,7 @@ const TOKEN: ConversationRuntimeTokenView = {
   revoked_at: null,
   revoke_reason: null,
   held_turns: 1,
+  responding: true,
 };
 const RECEIPT = crypto.randomUUID();
 const one = `${LIST}/${TOKEN.id}`;

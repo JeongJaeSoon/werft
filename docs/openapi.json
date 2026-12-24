@@ -22432,6 +22432,8 @@
               "update_installation_config",
               "revoke_conversation_runtime_token",
               "delete_conversation_runtime_token",
+              "enroll_conversation_runtime_token",
+              "expire_conversation_runtime_token",
               "create_workspace_mcp_server",
               "delete_workspace_mcp_server",
               "set_workspace_mcp_credential",
@@ -30478,6 +30480,9 @@
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "responding": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -30493,7 +30498,8 @@
                 "reported_at",
                 "revoked_at",
                 "revoke_reason",
-                "held_turns"
+                "held_turns",
+                "responding"
               ],
               "additionalProperties": false
             }
@@ -30681,6 +30687,9 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "responding": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -30696,7 +30705,8 @@
               "reported_at",
               "revoked_at",
               "revoke_reason",
-              "held_turns"
+              "held_turns",
+              "responding"
             ],
             "additionalProperties": false
           },
@@ -94244,7 +94254,8 @@
                       "reported_at": "2026-12-16T09:04:40.000Z",
                       "revoked_at": null,
                       "revoke_reason": null,
-                      "held_turns": 1
+                      "held_turns": 1,
+                      "responding": true
                     }
                   ]
                 },
@@ -94430,7 +94441,8 @@
                     "reported_at": "2026-12-16T09:04:40.000Z",
                     "revoked_at": "2026-12-16T09:05:00.000Z",
                     "revoke_reason": "operator",
-                    "held_turns": 0
+                    "held_turns": 0,
+                    "responding": false
                   },
                   "ended_turn_ids": [
                     "5f0c3a52-0a43-4b62-9d0e-2c1b8a7e6f11"
