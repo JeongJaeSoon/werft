@@ -247,6 +247,43 @@ describe("a GitHub App connection", () => {
     ]);
   });
 
+  test("a named installation issues tokens for its own account's repositories only", async () => {
+    const fake = await startFakeGitHub({
+      appId: 101,
+      publicKey,
+      installedOn: ["acme/app", "acme/docs"],
+    });
+    try {
+      for (const [owner, name] of [
+        ["acme", "app"],
+        ["acme", "docs"],
+        ["elsewhere", "docs"],
+      ] as const) {
+        await fake.createRepository(owner, name, { "README.md": owner });
+      }
+      const { connection } = appConnection({ apiBase: fake.origin });
+      const elsewhere = { owner: "elsewhere", name: "docs" };
+      await expect(
+        connection.credential(elsewhere, READ, "session"),
+      ).rejects.toBeInstanceOf(ForgeCredentialError);
+      await expect(
+        connection.sessionCredential?.([repo, elsewhere], READ),
+      ).rejects.toBeInstanceOf(ForgeCredentialError);
+      expect(fake.tokenRequests).toEqual([]);
+
+      // GitHub's logins have no case.
+      await connection.sessionCredential?.(
+        [repo, { owner: "Acme", name: "docs" }],
+        READ,
+      );
+      expect(fake.tokenRequests).toMatchObject([
+        { installationId: 1, body: { repositories: ["app", "docs"] } },
+      ]);
+    } finally {
+      await fake.stop();
+    }
+  });
+
   test("concurrent asks for the same token issue it once", async () => {
     const { connection } = appConnection();
     const before = github.tokenRequests.length;
