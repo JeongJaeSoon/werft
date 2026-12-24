@@ -3806,8 +3806,15 @@
     {
       "idx": 718,
       "version": "7",
-      "when": 1798142191431,
-      "tag": "0718_workspace_mcp_unchecked",
+      "when": 1798145868774,
+      "tag": "0718_api_connection_refusals",
+      "breakpoints": true
+    },
+    {
+      "idx": 719,
+      "version": "7",
+      "when": 1798148624263,
+      "tag": "0719_workspace_mcp_unchecked",
       "breakpoints": true
     }
   ]

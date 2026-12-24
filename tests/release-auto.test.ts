@@ -2087,7 +2087,7 @@ jq -r "$q" "${directory}/$f"
     });
   });
 
-  // e2e, the two guides and workspace-quota run every night on main
+  // e2e, the guides and workspace-quota run every night on main
   // (daily-suites.yml) and hold every release to their pass on its commit.
   describe("suites", () => {
     const run = (id: number, event = "push", head = sha): Run => ({
@@ -2145,6 +2145,7 @@ jq -r "$q" "${directory}/$f"
       expect(want.e2e).toHaveLength(3);
       expect(quickstartGuides).toEqual([
         "docs/quickstart.md",
+        "getting-started/quickstart.mdx",
         "reference/api-guide.mdx",
       ]);
       const steps = (id: string) => ci.jobs[id]?.steps.map((s) => s.name) ?? [];

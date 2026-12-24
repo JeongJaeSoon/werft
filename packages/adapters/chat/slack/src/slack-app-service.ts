@@ -504,6 +504,7 @@ export function createSlackAppService(deps: {
       }
     }
     const manifestInput: AgentAppManifestInput = {
+      agentId: begun.agent.id,
       name: begun.agent.name,
       botName: begun.agent.slug,
       description: begun.agent.role,
@@ -609,6 +610,7 @@ export function createSlackAppService(deps: {
       if (record === null || agent === null) throw NOT_FOUND();
       const eventsUrl = await eventsUrlOf(agentId);
       return buildAgentAppManifest({
+        agentId: agent.id,
         name: agent.name,
         botName: agent.slug,
         description: agent.role,
@@ -1127,6 +1129,7 @@ export function createSlackAppService(deps: {
     const appId = record.appId;
     const manifest = buildAgentAppManifest({
       ...input,
+      agentId: record.agentId,
       redirectUrl: record.redirectUrl,
     });
     // A Request URL is verified once Slack reaches it with a signed request
