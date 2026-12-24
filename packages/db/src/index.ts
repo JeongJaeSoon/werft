@@ -208,6 +208,12 @@ export {
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
 export {
+  type EndedModelCall,
+  type ModelCallOwner,
+  recordModelCall,
+  recordUnreportedModelCalls,
+} from "./limits/model-calls.ts";
+export {
   type ExpiredProviderExchange,
   PROVIDER_EXCHANGE_KEEP_DAYS,
   PROVIDER_EXCHANGE_LEASE_MS,

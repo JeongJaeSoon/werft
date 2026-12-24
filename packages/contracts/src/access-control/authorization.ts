@@ -359,7 +359,6 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "agent.manage",
   // Stopping all of an agent's work at once, and turning it on again.
   "agent.emergency_stop",
-  "agent.restore",
   "agent.admin.manage",
   // The workspace's agents no one administers, and naming an admin of one:
   // the workspace's admins.
@@ -370,11 +369,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // workspace's managers and the agent's admins, set by the managers alone.
   "agent.budget_read",
   "agent.budget.manage",
-  "credential.bind",
-  // User variables: a workspace's own, and one agent's.
-  "variable.workspace.manage",
   "api_connection.manage",
-  "variable.agent.manage",
   "binding.manage",
   "binding.approve",
   // Turning an emergency-stopped private channel on again as one of its
@@ -494,17 +489,13 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.settings_read": new Set(["agent"]),
   "agent.manage": new Set(["workspace", "agent"]),
   "agent.emergency_stop": new Set(["agent"]),
-  "agent.restore": new Set(["agent"]),
   "agent.admin.manage": new Set(["agent"]),
   "agent.ownerless.manage": new Set(["workspace"]),
   "agent.usage.manage": new Set(["agent"]),
   "agent.budget_read": new Set(["agent", "workspace"]),
   // On the workspace: a budget given with a new agent.
   "agent.budget.manage": new Set(["workspace", "agent"]),
-  "credential.bind": new Set(["agent"]),
-  "variable.workspace.manage": new Set(["workspace"]),
   "api_connection.manage": new Set(["workspace"]),
-  "variable.agent.manage": new Set(["agent"]),
   "binding.manage": new Set(["workspace", "agent", "surface_binding"]),
   "binding.approve": new Set(["workspace", "agent", "surface_binding"]),
   "binding.reenable": new Set(["surface_binding"]),

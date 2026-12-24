@@ -258,7 +258,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 세션을 만들 때 `share_scope`(`private`·`workspace`)를 보내면 그 범위로 열리고, 생략하면 `workspace`다. 웹 로그인으로 보낸 값만 그 사람의 다음 기본값(`GET /v1/auth/me`의 `session_defaults.share_scope`)으로 기억된다. API 키로 보낸 값과 나중의 범위 변경은 기억을 바꾸지 않고, 서버가 기억한 값을 생략한 요청에 채우지도 않는다.
 
-지금 `private`인 세션은 넓히지 못한다. 다른 범위로 바꾸려 하면 누가 요청하든(만든 사람, 워크스페이스 admin, 에이전트 관리자) `409 REVISION_CONFLICT`(`reason_code: private_session`)로 거절된다. 나만 보는 세션은 만든 사람의 계정으로 읽은 내용을 담을 수 있기 때문이다. 팀이 보던 세션을 `private`로 좁히는 것은 되고, 좁힌 뒤에는 그대로 남는다. 이 규칙 전 판에서 이미 넓혀 둔 세션은 그 범위 그대로이며 팀 세션처럼 바꿀 수 있다.
+지금 `private`인 세션은 넓히지 못한다. 다른 범위로 바꾸려 하면 누가 요청하든(만든 사람, 워크스페이스 admin, 에이전트 관리자) `409 REVISION_CONFLICT`(`reason_code: private_session`)로 거절된다. 나만 보는 세션은 만든 사람의 계정으로 읽은 내용을 담을 수 있기 때문이다. 팀이 보던 세션을 `private`로 좁히는 것은 되고, 좁힌 뒤에는 그대로 남는다. 다만 에이전트 키나 루틴처럼 사람이 시작하지 않은 세션은 볼 사람이 없으므로 `private`로 만들거나(`400 BAD_REQUEST`) 좁힐 수 없다(`409 REVISION_CONFLICT`, 둘 다 `reason_code: session_without_starter`). 이 규칙 전 판에서 이미 넓혀 둔 세션은 그 범위 그대로이며 팀 세션처럼 바꿀 수 있다.
 
 웹 콘솔에서는 사람이 만든 세션의 주인에게만 세션 화면 **상세** 탭의 **공개 범위** 옆에 단추가 보인다.
 

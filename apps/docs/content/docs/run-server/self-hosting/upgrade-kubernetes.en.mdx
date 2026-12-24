@@ -224,6 +224,14 @@ The scheduler removes the workspace PVC of an open session whose worker ended mo
 
 For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
 
+### Release to check for "Only me" sessions no person started [#사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스]
+
+From the release after `v0.6.17`, only the person who started an "Only me" session answers its requests. Nobody can answer in a session an agent key or a routine started. For the SQL that finds these sessions and how to end them, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스).
+
+### Release that removes session takeover [#세션-인수가-없어지는-릴리스]
+
+From the release after `v0.6.17`, session takeover is gone and `GET /v1/takeovers` has a new name. For what changes, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#세션-인수가-없어지는-릴리스).
+
 ### Release that changes permission decisions [#권한-판정이-달라지는-릴리스]
 
 After `v0.6.16`, who sees usage and when a turn stops for someone who lost a right both change. The `v0.6.16` migrate Job adds the permission table, and a workspace with no saved assignments is judged by base roles. For the changed decisions, what to do before you upgrade, and how to check and undo, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#권한-판정이-달라지는-릴리스). For the upgrade commands, follow the [steps](#단계) above.

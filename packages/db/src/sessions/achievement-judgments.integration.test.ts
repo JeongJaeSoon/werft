@@ -149,7 +149,12 @@ integration("achievement judgments on PostgreSQL", () => {
       name: "Delivery",
     });
     if (created.outcome !== "created") throw new Error(created.outcome);
-    return { workspaceId, owner, categoryId: created.category.id };
+    return {
+      workspaceId,
+      owner,
+      viewer: { userId, apiKeyId: null },
+      categoryId: created.category.id,
+    };
   }
 
   async function typeId(workspaceId: string, typeKey: string) {
@@ -1332,7 +1337,7 @@ integration("achievement judgments on PostgreSQL", () => {
       reviewState: "needs_review",
     });
 
-    const listed = await judgments.list(ws.workspaceId, sessionId);
+    const listed = await judgments.list(ws.workspaceId, sessionId, ws.viewer);
     if (listed === null) throw new Error("not listed");
     expect(listSessionAchievementsResponseSchema.parse(listed)).toEqual(listed);
     expect(listed?.items).toHaveLength(3);
@@ -1342,7 +1347,9 @@ integration("achievement judgments on PostgreSQL", () => {
       status: "succeeded",
       error_code: null,
     });
-    expect(await judgments.list("another-owner", sessionId)).toBeNull();
+    expect(
+      await judgments.list("another-owner", sessionId, ws.viewer),
+    ).toBeNull();
   });
 
   test("duplicate triggers and a rule's next version never count a family's evidence twice", async () => {
@@ -1464,7 +1471,7 @@ integration("achievement judgments on PostgreSQL", () => {
       { status: "skipped", errorCode: "judge_unavailable" },
     ]);
     expect(await achievementsOf(sessionId)).toEqual([]);
-    const listed = await judgments.list(ws.workspaceId, sessionId);
+    const listed = await judgments.list(ws.workspaceId, sessionId, ws.viewer);
     expect(listed?.judgment).toMatchObject({
       status: "skipped",
       error_code: "judge_unavailable",
@@ -2446,7 +2453,7 @@ integration("achievement judgments on PostgreSQL", () => {
         connection_id: "conn-1",
         threshold: 0.75,
       });
-      const listed = await judgments.list(ws.workspaceId, sessionId);
+      const listed = await judgments.list(ws.workspaceId, sessionId, ws.viewer);
       expect(listed?.items.map((item) => item.threshold)).toEqual([0.9]);
       expect(listed).not.toHaveProperty("threshold");
 
@@ -2475,7 +2482,7 @@ integration("achievement judgments on PostgreSQL", () => {
       const replica = lunaReplica(() => yes);
       await quietPassed(sessionId);
       await replica.judge.runOnce();
-      const before = await judgments.list(ws.workspaceId, sessionId);
+      const before = await judgments.list(ws.workspaceId, sessionId, ws.viewer);
       expect(before?.items).toEqual([]);
       expect(before?.judgment?.evidence_change).toBeNull();
 
@@ -2485,7 +2492,7 @@ integration("achievement judgments on PostgreSQL", () => {
         .set({ state: "merged", mergedAt: sql`now()` })
         .where(eq(sessionOutcomes.id, pr.id));
       await judgedOnce(sessionId, replica);
-      const after = await judgments.list(ws.workspaceId, sessionId);
+      const after = await judgments.list(ws.workspaceId, sessionId, ws.viewer);
       expect(after?.judgment).toMatchObject({
         trigger: "evidence",
         evidence_change: "pr_merged",
@@ -2497,7 +2504,7 @@ integration("achievement judgments on PostgreSQL", () => {
       // A judgment with no merge since the one before it says nothing.
       await judgedOnce(sessionId, replica);
       expect(
-        (await judgments.list(ws.workspaceId, sessionId))?.judgment
+        (await judgments.list(ws.workspaceId, sessionId, ws.viewer))?.judgment
           ?.evidence_change,
       ).toBeNull();
     });
@@ -2517,7 +2524,7 @@ integration("achievement judgments on PostgreSQL", () => {
       const replica = lunaReplica(() => 0.95);
       await quietPassed(sessionId);
       await replica.judge.runOnce();
-      const listed = await judgments.list(ws.workspaceId, sessionId);
+      const listed = await judgments.list(ws.workspaceId, sessionId, ws.viewer);
       expect(listed?.items.map((item) => item.rejudged_after_merge)).toEqual([
         false,
       ]);
@@ -2561,7 +2568,7 @@ integration("achievement judgments on PostgreSQL", () => {
           })
           .where(eq(sessionOutcomes.id, pr.id));
       });
-      const listed = await judgments.list(ws.workspaceId, sessionId);
+      const listed = await judgments.list(ws.workspaceId, sessionId, ws.viewer);
       expect(listed?.judgment).toMatchObject({
         id: secondId,
         evidence_change: "pr_merged",
@@ -2882,7 +2889,7 @@ integration("achievement judgments on PostgreSQL", () => {
     await reportListed(sessionId);
     await quietPassed(sessionId);
     await replica().runOnce();
-    const listed = await judgments.list(ws.workspaceId, sessionId);
+    const listed = await judgments.list(ws.workspaceId, sessionId, ws.viewer);
     if (!listed) throw new Error("not listed");
     const pull = listed.items.find(
       (item) => item.evidence_kind === "github_pull_request",
@@ -2929,7 +2936,9 @@ integration("achievement judgments on PostgreSQL", () => {
       .set({ costUsd: 0.000_25, estimatedCalls: 1 })
       .where(eq(achievementJudgments.id, judgment?.id ?? ""));
     await queueAchievementJudgment(db, sessionId, { trigger: "manual" });
-    expect(await judgments.list(ws.workspaceId, sessionId)).toMatchObject({
+    expect(
+      await judgments.list(ws.workspaceId, sessionId, ws.viewer),
+    ).toMatchObject({
       judgment: { status: "queued", trigger: "manual" },
       judgment_count: 1,
       judge_cost_usd: 0.000_25,
@@ -3017,7 +3026,7 @@ integration("achievement judgments on PostgreSQL", () => {
       "succeeded",
       "succeeded",
     ]);
-    const after = await judgments.list(ws.workspaceId, sessionId);
+    const after = await judgments.list(ws.workspaceId, sessionId, ws.viewer);
     expect(
       after?.items.map((item) => [item.id, item.review_state]).sort(),
     ).toEqual(

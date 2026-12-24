@@ -55,6 +55,9 @@ export async function tracked(
   });
 }
 
+/** How reading a body ended: `cut` is by its exchange's end or its reader. */
+export type BodyEnd = "whole" | "failed" | "cut";
+
 /**
  * A body read through `meter`, which is settled once however the exchange ends:
  * the body in full, broken or cancelled, or the exchange cut, which is all a
@@ -65,39 +68,40 @@ export function metered(
   body: ReadableStream<Uint8Array> | null,
   meter: UsageMeter,
   ended: AbortSignal,
-  settle: () => void,
+  settle: (read: BodyEnd) => void,
 ): ReadableStream<Uint8Array> | null {
   let settled = false;
-  const done = () => {
+  const done = (read: BodyEnd) => {
     if (settled) return;
     settled = true;
-    ended.removeEventListener("abort", done);
-    settle();
+    ended.removeEventListener("abort", cut);
+    settle(read);
   };
+  const cut = () => done("cut");
   if (body === null || ended.aborted) {
-    done();
+    done(ended.aborted ? "cut" : "whole");
     if (body === null) return null;
   }
-  ended.addEventListener("abort", done);
+  ended.addEventListener("abort", cut);
   const reader = body.getReader();
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const next = await reader.read();
         if (next.done) {
-          done();
+          done("whole");
           controller.close();
           return;
         }
         meter.observe(next.value);
         controller.enqueue(next.value);
       } catch (error) {
-        done();
+        done("failed");
         controller.error(error);
       }
     },
     cancel(reason) {
-      done();
+      cut();
       return reader.cancel(reason);
     },
   });
