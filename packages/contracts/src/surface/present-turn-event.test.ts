@@ -869,9 +869,12 @@ describe("presentTurnEvent", () => {
       from: "sha256:earlier",
       to: "sha256:active",
     };
-    expect(presentTurnEvent({ event: "system", data: moved }).summary).toEqual([
-      { key: "session.event.agentReleaseChanged" },
-    ]);
+    for (const ids of [{}, { from: null, to: null }]) {
+      const data = { ...moved, ...ids };
+      expect(presentTurnEvent({ event: "system", data }).summary).toEqual([
+        { key: "session.event.agentReleaseChanged" },
+      ]);
+    }
     expect(
       presentTurnEvent({ event: "system", data: { ...moved, only: "mcp" } })
         .summary,

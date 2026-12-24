@@ -25,6 +25,7 @@ import type {
   ToolSummaryContext,
 } from "../sessions/ports/pending-requests.ts";
 import type { SurfaceRoutineProposalCard } from "../surface/ports/routine-proposal-card.ts";
+import type { SurfaceToldPlace } from "../surface/ports/told-place.ts";
 
 /**
  * `reply`: a turn's answer in its thread. `failure_notice`: a server line in
@@ -521,6 +522,8 @@ export type SurfaceConversationScope = {
 
 export type SurfaceOutboxClaim = SurfaceOutboxEntry &
   SurfaceOutboxFence & {
+    /** Null or absent for a session told of its own channel alone. */
+    told?: SurfaceToldPlace | null;
     /**
      * Attempts so far, this one included. A claim whose lease lapses before
      * beginSend or settle does not count.
@@ -1124,6 +1127,8 @@ export type SurfaceCardClaim = SurfaceCardFence & {
    * says so and neither what was asked nor the answer.
    */
   detached?: boolean;
+  /** As on `SurfaceOutboxClaim`: held, the card is drawn as a detached one's. */
+  told?: SurfaceToldPlace | null;
 };
 
 /** A card still waiting on its request. */

@@ -277,6 +277,8 @@ export async function cancelQueuedInput(
     inputOnly?: boolean;
     /** Only the turns this user asked for. */
     requestedBy?: string;
+    /** With `requestedBy`: leaves a turn that took another's post in too. */
+    alone?: true;
   },
 ) {
   const cancelled = await tx
@@ -298,6 +300,10 @@ export async function cancelQueuedInput(
           : and(
               eq(turns.requesterKind, "user"),
               eq(turns.requesterId, input.requestedBy),
+              input.alone &&
+                sql`NOT EXISTS (SELECT 1 FROM conversation_inputs i
+                  WHERE i.turn_id = ${turns.id} AND NOT
+                    (i.requester_kind = 'user' AND i.requester_id = ${input.requestedBy}))`,
             ),
       ),
     )
@@ -397,6 +403,7 @@ export function decideRecoveryAtomic(
     const write = {
       principal: input.principal,
       action: input.asWriter ? "session.submit" : "session.recover",
+      act: "control",
       justified: input.justified === true,
     } as const;
     const opened = await openControl(tx, attempt, scope, write, {

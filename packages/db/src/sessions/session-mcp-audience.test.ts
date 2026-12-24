@@ -401,7 +401,12 @@ describe("a session's channels", () => {
       .set({ parentConversationId: scope.conversation_id })
       .where(eq(sessions.id, sessionId));
     await leaveSlack();
+    // Whoever may use the agent still reads it, being a public channel's; of
+    // any other kind, they do not.
+    expect((await state()).audience).toEqual({ kind: "wide_web" });
+    await setChannel({ surfaceKind: "private_channel" });
     expect((await state()).audience).toEqual({ kind: "team_web" });
+    await setChannel({ surfaceKind: "public_channel" });
     await db.delete(sessionLinks).where(eq(sessionLinks.sessionId, sessionId));
     expect(await switchOf()).toEqual(["on"]);
     await share("private");

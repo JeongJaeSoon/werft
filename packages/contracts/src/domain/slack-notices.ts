@@ -166,6 +166,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // neither why nor who.
   threadEndedHere:
     "이 대화는 여기서 끝났어요. 다시 부르면 새 세션으로 시작해요.",
+  // A thread that does not show all its work says. Said to all, as above.
+  continuesOnWeb: "이 작업은 웹에서 이어서 볼 수 있어요.",
   // An allow-with-instruction button on a card posted before it was retired.
   noteRetired:
     "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거부를 눌러 주세요",
@@ -470,7 +472,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mcpAskChanged: "이 버튼은 처리할 수 없어요. 다시 요청해 주세요",
   // A channel that turned public, its `{count}` sessions now seen more widely.
   channelNowPublic:
-    "이 채널이 공개로 바뀌어, 이 채널의 세션 {count}개를 이제 이 에이전트의 담당 팀과 관리자가 웹 콘솔에서 볼 수 있습니다.",
+    "이 채널이 공개로 바뀌어, 이 채널의 세션 {count}개를 이제 이 에이전트를 쓸 수 있는 사람이 웹 콘솔에서 볼 수 있습니다.",
   // A proposal's second button, the line it leaves in the thread (its {person}
   // the one who pressed, its {bot} the bot to mention), the line added when
   // that is undone, and what the presser alone is told when nothing changed.
@@ -624,6 +626,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     threadMovedOnAlone: "この会話は新しいセッションで続けます。",
     threadEndedHere:
       "この会話はここで終わりました。もう一度呼びかけると、新しいセッションで始めます。",
+    continuesOnWeb: "この作業の続きはWebで見られます。",
     noteRetired:
       "「指示を付けて許可」は提供を終了しました。カードの「許可」か「拒否」を押してください",
     budgetAccountUser:
@@ -840,7 +843,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskNotYours: "この質問には依頼した人だけが答えられます",
     mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
     channelNowPublic:
-      "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントの担当チームと管理者が Web コンソールで見られるようになりました。",
+      "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントを使える人が Web コンソールで見られるようになりました。",
     listenMentionOnly: "このチャンネルでは呼ばれた時だけ答える",
     listenUndo: "元に戻す",
     listenChanged:
@@ -980,6 +983,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     threadMovedOnAlone: "This conversation continues in a new session.",
     threadEndedHere:
       "This conversation ended here. Mention me again to start a new session.",
+    continuesOnWeb: "You can keep following this work on the web.",
     noteRetired:
       "Allow with instruction is no longer offered. Press Allow or Deny on the card",
     budgetAccountUser:
@@ -1199,7 +1203,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskNotYours: "Only the person who asked can answer this question",
     mcpAskChanged: "This button can't be handled. Please ask again",
     channelNowPublic:
-      "This channel is now public, so this agent's responsible team and admins can now see its {count} sessions from this channel in the web console.",
+      "This channel is now public, so everyone who can use this agent can now see its {count} sessions from this channel in the web console.",
     listenMentionOnly: "Only answer when mentioned here",
     listenUndo: "Undo",
     listenChanged:
