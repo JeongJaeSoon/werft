@@ -307,7 +307,8 @@ bun run check:fast
 - `contracts`나 `db`처럼 많은 패키지가 의존하는 곳이나 루트 설정을 바꾸면 거의 모든 패키지의 타입을 검사해 몇 분이 걸린다. 명령에 시간 제한을 두는 도구에서는 넉넉히 준다.
 - 급하면 git의 보통 방법인 `git commit --no-verify`, `git push --no-verify`로 건너뛴다. CI는 그대로 검사한다.
 - 여럿이 한 컴퓨터를 쓰면 검사 앞에 차례를 기다리는 명령을 둘 수 있다. `git config hooks.beforeHeavyChecks '<명령>'`으로 정하면 push에서 검사를 돌리기 직전에 한 번 실행하고, 그 명령이 실패하면 push를 멈춘다. 검사할 것이 없으면 실행하지 않는다.
-- 설정은 `core.hooksPath` 하나이고 그 clone의 worktree가 함께 쓴다. 경로가 상대 경로라 worktree마다 자기 브랜치의 hook이 돌고, `scripts/git-hooks`가 없는 옛 브랜치에서는 아무것도 돌지 않는다. `bun install`을 하지 않은 worktree에서는 검사하지 않았다고 알리고 지나간다.
+- 설정은 `core.hooksPath` 하나이고 그 clone의 worktree가 함께 쓴다. 값은 공용 git 폴더 아래의 `werft-git-hooks`이고, 거기에는 commit이나 push를 하는 worktree의 같은 이름 파일을 부르는 `pre-commit`과 `pre-push`만 있다. 그래서 브랜치가 다른 hook을 더해도 checkout, `git worktree add`, merge, fetch로는 돌지 않는다. `scripts/git-hooks`로 바꾸지 않는다.
+- `scripts/git-hooks`가 없는 옛 브랜치에서는 아무것도 돌지 않는다. `bun install`을 하지 않은 worktree에서는 검사하지 않았다고 알리고 지나간다.
 - `core.hooksPath`나 `.git/hooks`에 이미 정해 둔 hook이 있으면 덮어쓰지 않고 알린다. CI, 이미지 빌드, git 저장소가 아닌 폴더에서는 켜지 않는다.
 
 ### main을 받을 때 생성 파일의 충돌

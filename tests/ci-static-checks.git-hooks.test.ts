@@ -73,16 +73,18 @@ function repository() {
   return { dir, git, commit };
 }
 
+const { prepare } = JSON.parse(
+  readFileSync(join(root, "package.json"), "utf8"),
+).scripts;
+
+function install(dir: string, extra?: Record<string, string>) {
+  cpSync(join(root, "scripts/git-hooks"), join(dir, "scripts/git-hooks"), {
+    recursive: true,
+  });
+  return run(dir, ["sh", "-c", prepare], extra);
+}
+
 describe("what `bun install` does with the git hooks", () => {
-  const { prepare } = JSON.parse(
-    readFileSync(join(root, "package.json"), "utf8"),
-  ).scripts;
-  const install = (dir: string, extra?: Record<string, string>) => {
-    cpSync(join(root, "scripts/git-hooks"), join(dir, "scripts/git-hooks"), {
-      recursive: true,
-    });
-    return run(dir, ["sh", "-c", prepare], extra);
-  };
   const setting = (dir: string) =>
     run(dir, ["git", "config", "core.hooksPath"]).stdout.trim();
 
@@ -90,8 +92,87 @@ describe("what `bun install` does with the git hooks", () => {
     const { dir } = repository();
     for (let time = 0; time < 2; time++) {
       expect(install(dir)).toEqual({ exitCode: 0, stdout: "", stderr: "" });
-      expect(setting(dir)).toBe("scripts/git-hooks");
+      expect(setting(dir)).toBe(join(dir, ".git/werft-git-hooks"));
     }
+  });
+
+  test("replaces the value of an earlier version or of a clone that moved", () => {
+    const { dir, git } = repository();
+    for (const old of ["scripts/git-hooks", "/gone/.git/werft-git-hooks"]) {
+      git("config", "core.hooksPath", old);
+      expect(install(dir)).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+      expect(setting(dir)).toBe(join(dir, ".git/werft-git-hooks"));
+    }
+  });
+
+  test("a worktree sets the same path as the main checkout", () => {
+    const { dir, git, commit } = repository();
+    commit({ "a.txt": "a\n" });
+    const linked = join(temp(), "linked");
+    git("worktree", "add", "-q", "--detach", linked);
+    expect(install(linked).exitCode).toBe(0);
+    expect(setting(dir)).toBe(join(dir, ".git/werft-git-hooks"));
+  });
+
+  test("a branch's own hooks run only for its commits and pushes", () => {
+    const { dir, git, commit } = repository();
+    const ran = join(temp(), "ran");
+    const hooks = () => run(dir, ["cat", ran]).stdout;
+    commit({ "a.txt": "a\n" });
+    git("switch", "-qc", "outside");
+    for (const name of [
+      "post-checkout",
+      "post-merge",
+      "post-commit",
+      "post-index-change",
+      "post-rewrite",
+      "pre-merge-commit",
+      "prepare-commit-msg",
+      "commit-msg",
+      "reference-transaction",
+      "pre-commit",
+      "pre-push",
+    ]) {
+      const path = `scripts/git-hooks/${name}`;
+      write(dir, { [path]: `#!/bin/sh\necho ${name} >>'${ran}'\n` });
+      chmodSync(join(dir, path), 0o755);
+    }
+    git("add", ".");
+    git("commit", "-qm", "hooks");
+    git("switch", "-q", "main");
+    const remote = temp();
+    git("clone", "-q", "--bare", dir, remote);
+    git("remote", "add", "origin", remote);
+    expect(install(dir).stderr).toBe("");
+    git("add", ".");
+    git("commit", "-qm", "install", "--no-verify");
+
+    git("checkout", "-q", "--detach", "outside");
+    git("fetch", "-q", "origin");
+    git("worktree", "add", "-q", join(temp(), "linked"), "outside");
+    git("switch", "-qc", "merged", "main~1");
+    git("merge", "-q", "outside");
+    git("switch", "-qc", "merged-too", "main~1");
+    git("commit", "-qm", "other", "--allow-empty", "--no-verify");
+    git("merge", "-q", "--no-edit", "outside");
+    expect(hooks()).toBe("");
+
+    git("commit", "-qm", "empty", "--allow-empty");
+    git("push", "-q", "origin", "merged-too");
+    expect(hooks()).toBe("pre-commit\npre-push\n");
+  });
+
+  test("a branch without the hooks commits and pushes as before", () => {
+    const { dir, git, commit } = repository();
+    commit({ "a.txt": "a\n" });
+    git("branch", "old");
+    install(dir);
+    commit({});
+    git("switch", "-q", "old");
+    commit({ "a.txt": "b\n" });
+    const remote = temp();
+    run(remote, ["git", "init", "-q", "--bare"]);
+    git("push", "-q", remote, "old");
   });
 
   test("passes where there is no checkout to turn them on in", () => {
@@ -257,7 +338,7 @@ describe("the pre-push hook", () => {
     run(remote, ["git", "init", "-q", "--bare"]);
     made.git("remote", "add", "origin", remote);
     made.git("push", "-q", "origin", "main");
-    made.git("config", "core.hooksPath", "scripts/git-hooks");
+    run(made.dir, ["sh", "-c", prepare]);
     made.git("switch", "-qc", "topic");
     const push = () => {
       const { exitCode, stdout, stderr } = run(made.dir, [
