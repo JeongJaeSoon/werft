@@ -94,6 +94,7 @@ import {
   type McpCall,
   mcpCallOf,
   REDIRECT_STATUSES,
+  repositoryQuestion,
   routeOf,
 } from "./credential-route.ts";
 import type { EgressDenial, McpServerRefusal } from "./denial-report.ts";
@@ -1376,12 +1377,7 @@ export function startCredentialProxy(
             }
           : route.purpose === "packages"
             ? { registry: route.registry, path: `${route.path}${route.search}` }
-            : {
-                ...(route.repository === undefined
-                  ? {}
-                  : { repository_id: route.repository }),
-                ...(route.push === undefined ? {} : { push: true }),
-              };
+            : repositoryQuestion(route);
       // Decided before anything is awaited: Bun takes the body off the
       // socket meanwhile, and only a request answered now is never held.
       const reservation = bodyReservation(request.headers, route.purpose);

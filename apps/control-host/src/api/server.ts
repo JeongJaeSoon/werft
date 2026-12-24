@@ -45,7 +45,6 @@ import {
   createPostgresMemberStore,
   createPostgresMemoryStore,
   createPostgresProfileStore,
-  createPostgresPullRequestDrain,
   createPostgresPullRequests,
   createPostgresPushIntents,
   createPostgresPushRequests,
@@ -90,11 +89,9 @@ import {
   readSettingsGeneration,
   recordEgressAccess,
   recordPackageHold,
-  recordSessionPush,
   reportComponentAddresses,
   reportedComponentAddresses,
   sessionPackagesSwitch,
-  sessionPushLendRefusal,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
@@ -142,18 +139,13 @@ import {
   createMemberService,
   createMemoryService,
   createOutcomeRefresher,
-  createPullRequestDrain,
   createPullRequestService,
-  createPushExecutor,
-  createPushIntentRunner,
   createPushRequestService,
-  createPushSender,
   createRepositoryAttachmentService,
   createSessionAchievementService,
   createSessionAttributionService,
   createSessionOutcomeService,
   createSessionOutputService,
-  createSessionPush,
   createSessionService,
   createSessionShareService,
   createSessionTitler,
@@ -206,11 +198,11 @@ import {
   wireGitHubManifestConverter,
   wireGitHubRegistry,
   wireGitHubSkillReader,
-  wireGitPusher,
 } from "../wiring/github-api.ts";
 import { createInstallationConfigSource } from "../wiring/installation-config.ts";
 import { wireM1JudgmentRunner } from "../wiring/m1-judgments.ts";
 import { wireOutbound } from "../wiring/outbound.ts";
+import { wirePushes } from "../wiring/pushes.ts";
 import {
   wireBranchHeads,
   wireReleaseInstructions,
@@ -299,7 +291,6 @@ import {
 } from "./egress/egress-authorizer.ts";
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
-import { gitPushGrantKeyOf, routeGitPush } from "./egress/git-push.ts";
 import {
   createPackageHoldHandler,
   routePackageHolds,
@@ -1594,47 +1585,25 @@ const githubMcp = createGitHubMcpServer({
     attachments: repositoryAttachments,
   }),
 });
-const gitPusher = wireGitPusher({
-  maxGitMemoryBytes: checkpointGitMemoryBytes,
-  internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
-});
-const pushExecutor = createPushExecutor({
-  store: pushStore,
+const pushes = wirePushes({
+  db,
+  logger,
+  secretKey,
   catalog,
   gate: github,
+  store: pushStore,
+  intents: pushIntentStore,
+  sessions: githubMcpStore,
   bundles: checkpoints.pushSource,
-  pusher: gitPusher,
   attributions: commitAttributions,
-  logger,
-}).start();
-const sessionGitPush = createSessionPush({
-  store: githubMcpStore,
-  lendRefusal: (attempt) => sessionPushLendRefusal(db, attempt),
-  pushRequests: pushRequestsFor,
-  record: (push) => recordSessionPush(db, push),
-  sender: createPushSender({
-    gate: github,
-    pusher: gitPusher,
-    attributions: commitAttributions,
-    logger,
-  }),
-  receiver: gitPusher,
-  logger,
-});
-// The control-host action-broker's intent runner. It makes push requests as
-// the stored actor and approves nothing.
-const pushIntentRunner = createPushIntentRunner({
-  store: pushIntentStore,
   createFromIntent: (job) => pushRequests.createFromIntent(job),
-  logger,
-}).start();
-// The pull request drain of the control-host's action-broker: a stage left
-// from before a restart is still finished.
-const pullRequestDrain = createPullRequestDrain({
-  store: createPostgresPullRequestDrain(db),
+  pushRequests: pushRequestsFor,
   opener: pullRequests,
-  logger,
-}).start();
+  git: {
+    maxGitMemoryBytes: checkpointGitMemoryBytes,
+    internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
+  },
+});
 // Each replica reads the state of the pull requests sessions opened; the
 // rate-limit budget is shared through the database (§10).
 const sessionOutcomes = createPostgresSessionOutcomes(db);
@@ -1953,7 +1922,7 @@ const workers = createWorkerGateway({
   ...(githubMcpGrantKey === null
     ? {}
     : { githubMcp: { store: githubMcpStore, grantKey: githubMcpGrantKey } }),
-  gitPushGrantKey: gitPushGrantKeyOf(secretKey),
+  gitPushGrantKey: pushes.grantKey,
   ...(werftMcpGrantKey === null
     ? {}
     : {
@@ -2022,12 +1991,7 @@ const authorizerListener =
         port: egressAuthorizer.port,
         fetch: countingFront(ambiguousPaths, counters.authorizerRefusals)(
           "egress-authorizer",
-          routeGitPush(
-            {
-              push: sessionGitPush,
-              grantKey: gitPushGrantKeyOf(secretKey),
-              logger,
-            },
+          pushes.route(
             routePackageHolds(
               createPackageHoldHandler({
                 record: (report) => recordPackageHold(db, report),
@@ -2480,9 +2444,7 @@ onStopSignals(
         ...(metricsServer === undefined ? [] : [metricsServer]),
       ],
       [
-        { name: "push-executor", close: () => pushExecutor.stop() },
-        { name: "push-intent-runner", close: () => pushIntentRunner.stop() },
-        { name: "pull-request-drain", close: () => pullRequestDrain.stop() },
+        ...pushes.loops,
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         { name: "wait-reads", close: () => waitReads.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },

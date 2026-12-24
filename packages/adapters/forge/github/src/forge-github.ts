@@ -41,6 +41,7 @@ import {
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { branchReadsOf } from "./branch-reads.ts";
 import { ciReadsOf } from "./ci-reads.ts";
 import { createInstallationCredentials } from "./installation-credentials.ts";
 import { onceFailure, statusOf } from "./once-failure.ts";
@@ -324,42 +325,7 @@ export function createGitHubConnection(
           private: data.private,
         };
       },
-      async getBranchHead(branch) {
-        const { data } = await quiet("branch read", () =>
-          client.request("GET /repos/{owner}/{repo}/branches/{branch}", {
-            ...target,
-            branch,
-            headers,
-          }),
-        );
-        const treeSha = data.commit.commit.tree.sha;
-        if (
-          typeof data.commit.sha !== "string" ||
-          typeof treeSha !== "string"
-        ) {
-          throw new GitHubCallError("branch read", null, null);
-        }
-        return { commitSha: data.commit.sha, treeSha };
-      },
-      async hasBranch(branch) {
-        try {
-          const { data } = await quiet("branch read", () =>
-            client.request("GET /repos/{owner}/{repo}/branches/{branch}", {
-              ...target,
-              branch,
-              headers,
-            }),
-          );
-          // GitHub answers a renamed branch under its new name, and a name
-          // like `..` with whatever that path is.
-          return data.name === branch;
-        } catch (error) {
-          if (error instanceof GitHubCallError && error.status === 404) {
-            return false;
-          }
-          throw error;
-        }
-      },
+      ...branchReadsOf(client, target, headers, quiet),
       async readTree(treeSha) {
         const { data } = await quiet("tree read", () =>
           client.request("GET /repos/{owner}/{repo}/git/trees/{tree_sha}", {

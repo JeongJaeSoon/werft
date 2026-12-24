@@ -81,7 +81,6 @@ import {
   type JudgeConnections,
   type JudgmentEgressStore,
 } from "../achievements/index.ts";
-import { signBuiltinMcpGrant } from "../action/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
 import type {
@@ -276,6 +275,9 @@ import {
   type EgressAccessWriter,
   type EgressGrant,
   egressAccessRecorder,
+  type JudgmentEgressGrant,
+  type MeteredCallEgressGrant,
+  pushUpstream,
   webToolsConfigOf,
   withWebSearch,
 } from "./worker-gateway-egress-record.ts";
@@ -434,32 +436,6 @@ export function generateLaunchNonce(): string {
 function generateSessionToken(): string {
   return `wsc_${randomBytes(32).toString("base64url")}`;
 }
-
-/**
- * The judgment route's grant: no session or attempt, so a proxy from before
- * judgment grants, which requires both, refuses it rather than charging a
- * session.
- */
-export type JudgmentEgressGrant = {
-  judgment_id: string;
-  upstream: EgressUpstream;
-};
-
-/**
- * A metered call's grant: no session or attempt either, so a proxy from
- * before it refuses it. Its one request's limits, the request's bytes among
- * them, are what the call's reservation was priced at.
- */
-export type MeteredCallEgressGrant = {
-  call_id: string;
-  upstream: EgressUpstream;
-  request_limits: {
-    path: string;
-    model: string;
-    max_tokens: number;
-    max_request_bytes: number;
-  };
-};
 
 /**
  * The checkpoint service answers a bad checkpoint with a verdict and throws
@@ -2396,17 +2372,15 @@ export function createWorkerGateway(
         if (deps.gitPushGrantKey === undefined || pushed == null) {
           moved("session's repository");
         }
-        // No credential of the repository's goes to the proxy for a push:
-        // the API judges the session and sends the commits on itself.
-        const bearer = signBuiltinMcpGrant(
-          deps.gitPushGrantKey,
-          { sessionId: result.sessionId, attemptId: result.attemptId },
-          now().getTime(),
+        const { sessionId, attemptId } = result;
+        return grant(
+          pushUpstream(
+            deps.gitPushGrantKey,
+            { sessionId, attemptId },
+            pushed,
+            now(),
+          ),
         );
-        return grant({
-          url: `/git-push/${pushed}`,
-          headers: [["authorization", `Bearer ${bearer}`]],
-        });
       }
       // A session started without a repository reaches only the ones it
       // attached.

@@ -189,6 +189,14 @@ export function routeOf(
   return null;
 }
 
+/** What the authorizer is told of a repository route beside its token. */
+export function repositoryQuestion({ repository, push }: CredentialRoute) {
+  return {
+    ...(repository === undefined ? {} : { repository_id: repository }),
+    ...(push === undefined ? {} : { push }),
+  };
+}
+
 const PUSH_TOO_LARGE = `unpack more than ${MAX_REQUEST_BODY_BYTES / 1024 / 1024} MiB of new objects, too large for git push here; push it with the platform's tool mcp__github__request_push\n`;
 
 /**
