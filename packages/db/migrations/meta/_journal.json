@@ -3813,8 +3813,15 @@
     {
       "idx": 719,
       "version": "7",
-      "when": 1798148438140,
-      "tag": "0719_slack_app_approvals",
+      "when": 1798148242227,
+      "tag": "0719_model_call_days",
+      "breakpoints": true
+    },
+    {
+      "idx": 720,
+      "version": "7",
+      "when": 1798151524422,
+      "tag": "0720_slack_app_approvals",
       "breakpoints": true
     }
   ]

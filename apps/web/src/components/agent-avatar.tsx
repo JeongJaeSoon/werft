@@ -1,4 +1,6 @@
+import type { SessionSummary } from "@werft-ai/contracts";
 import { Avatar, avatarInitials, avatarTone } from "@werft-ai/ui";
+import { EyeOff } from "lucide-react";
 import { useMe } from "../auth/guard.tsx";
 
 /**
@@ -53,6 +55,32 @@ export function AgentTile({ name }: { readonly name: string }) {
       className="rounded-[var(--werft-radius-sm)]"
     />
   );
+}
+
+/**
+ * The same tile where the server says there is an agent and not which: a grey
+ * mark with no letters, so nothing hints at its name.
+ */
+export function HiddenAgentTile() {
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="hidden-agent"
+      className="inline-grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-active text-muted-foreground"
+    >
+      <EyeOff className="size-3.5" strokeWidth={1.5} />
+    </span>
+  );
+}
+
+/** A session's agent as its small tile; nothing where it has none. */
+export function SessionAgentTile({
+  session,
+}: {
+  readonly session: Pick<SessionSummary, "agent" | "agent_hidden">;
+}) {
+  if (session.agent) return <AgentTile name={session.agent.name} />;
+  return session.agent_hidden ? <HiddenAgentTile /> : null;
 }
 
 /** A square initials mark, one colour per name. */
