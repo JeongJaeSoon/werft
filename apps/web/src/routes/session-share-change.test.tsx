@@ -318,7 +318,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
   const slackSession = { ...detail, channel: "slack" } as SessionDetail;
 
   test.each([
-    ["ko", "누가 보나 바꾸기"],
+    ["ko", "누가 보나 변경"],
     ["en", "Change who can see it"],
     ["ja", "表示できる人を変更"],
   ] as const)(
