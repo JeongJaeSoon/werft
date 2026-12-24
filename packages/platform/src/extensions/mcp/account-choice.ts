@@ -10,9 +10,11 @@ export type McpChannelGuests = "absent" | "present" | "unknown";
  *   routine is no person, so it never takes a person's account.
  * - `external`: a channel shared with another organization, or a turn a
  *   Slack guest or a person of another organization asked for.
- * - `team_web`: a web session only the agent's managing team sees.
+ * - `team_web`: a web session only the agent's managing team sees, everyone
+ *   whose words its turns act on being inside the agent.
  * - `wide_web`: a web session seen past that team (named people or teams,
- *   or the workspace of an agent that had no managing team).
+ *   or the workspace of an agent that had no managing team), or one whose
+ *   turns act on the words of anyone not known to be inside the agent.
  * - `personal`: a Slack DM, a web DM, or a web session only its owner sees.
  *   Every turn in it, the agent's own follow-ups included. Never an API
  *   key's turn: that one takes its session's shared place.
@@ -56,9 +58,9 @@ export type McpAccountChoice =
  * a person chose to run on their own account, goes person, agent,
  * workspace. A switched-on channel with no guest and a team-only web
  * session go agent, workspace. Anywhere else only the workspace's. The
- * tool's kind and who asked do not matter, so a session keeps its account
- * from turn to turn. A routine's turn is the exception: it goes as its
- * channel does, and never on a person's account.
+ * tool's kind does not matter, and who asked only as far as `place` says.
+ * A routine's turn is the exception: it goes as its channel does, and never
+ * on a person's account.
  */
 export function chooseMcpAccount(input: {
   place: McpAccountPlace;

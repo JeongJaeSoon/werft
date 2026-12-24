@@ -45,7 +45,11 @@ import {
   workspaceMcpServers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { attemptRequestersOf } from "./attempt-requesters.ts";
+import {
+  attemptAskedInside,
+  attemptRequestersOf,
+  attemptTurnsOf,
+} from "./attempt-requesters.ts";
 import { holdAttemptFence } from "./fence.ts";
 import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
@@ -216,17 +220,24 @@ export type SessionPlaceChannel = {
 
 /**
  * Where a session's answers land, read by the Slack side: the threads it is
- * linked to and the channel of its parent conversation. `companyOnly` says
- * whether all who read there are known, now, to be of the company.
+ * linked to and the channel of its parent conversation. `channelsEverIn` are
+ * those of every thread it was in, left since or not, whose words it holds;
+ * `channelsAnsweredNow` only those its answers still go to. `companyOnly`
+ * says whether all who read in the former are known, now, to be of the
+ * company.
  */
 export type SessionPlaceParticipation = {
   place: (
     db: Database,
     input: SessionPlaceInput,
   ) => Promise<WorkspaceMcpSessionState["place"]>;
-  channels: (
+  channelsEverIn: (
     db: Database,
     input: SessionPlaceChannelsInput,
+  ) => Promise<SessionPlaceChannel[]>;
+  channelsAnsweredNow: (
+    db: Database,
+    input: SessionPlaceInput,
   ) => Promise<SessionPlaceChannel[]>;
   companyOnly: (
     db: Database,
@@ -240,11 +251,11 @@ export type SessionPlaceParticipation = {
  */
 export async function sessionPlaceChannelsOf(
   db: Database,
-  participation: Pick<SessionPlaceParticipation, "channels">,
+  participation: Pick<SessionPlaceParticipation, "channelsEverIn">,
   of: { sessionId: string } | { agentId: string; parentConversationId: string },
 ): Promise<SessionPlaceChannel[]> {
   if (!("sessionId" in of)) {
-    return participation.channels(db, { sessionId: null, ...of });
+    return participation.channelsEverIn(db, { sessionId: null, ...of });
   }
   const { sessionId } = of;
   const [session] = await db
@@ -258,7 +269,7 @@ export async function sessionPlaceChannelsOf(
   if (session === undefined || session.releaseId === null) return [];
   const release = await releaseDenyOf(db, session.releaseId);
   if (release === null) return [];
-  return participation.channels(db, {
+  return participation.channelsEverIn(db, {
     sessionId,
     agentId: release.agentId,
     parentConversationId: session.parentConversationId,
@@ -324,6 +335,7 @@ export function createPostgresWorkspaceMcpEgressStore(
       ) {
         return null;
       }
+      const { workspaceId } = session;
       const started = snapshotOf(session.workspaceMcpStart).find(
         (server) => server.name === input.server,
       );
@@ -371,8 +383,9 @@ export function createPostgresWorkspaceMcpEgressStore(
       const kept = started.tools.filter((tool) => stored.has(tool));
       // The running turn is read once: the actor and the routine are those of
       // the turn the record names.
+      const ran = await attemptTurnsOf(db, input);
       const { turnId, requesterSlackKind, attemptRequesters } =
-        await attemptRequestersOf(db, input);
+        await attemptRequestersOf(db, input, ran);
       const cause =
         turnId === null
           ? null
@@ -461,6 +474,13 @@ export function createPostgresWorkspaceMcpEgressStore(
             : await sessionMcpAudience(db, participation, {
                 ...where,
                 routine: cause?.kind === "routine",
+                askedInside: () =>
+                  attemptAskedInside(
+                    db,
+                    { workspaceId, agentId: release.agentId },
+                    input.sessionId,
+                    ran,
+                  ),
               }),
         tools,
         toolBlocks: Object.fromEntries(blocked),

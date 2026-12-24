@@ -302,6 +302,8 @@ The agent's account is used in the places below. Other places, and servers the a
 | Slack DM, web session only you can see, web session only the managing team's side can see | The agent's account |
 | Channel without it turned on, web session the whole workspace can see | The workspace's connection |
 
+A web session uses the agent's account only while everyone who had a say in the turn is on the agent's side now: its managing team, its admins or a workspace admin. Whoever asked and whoever answered both count, and a turn the agent went on with by itself also counts the people of the turns before it. If even one of them cannot be confirmed, the workspace's connection is used. An API key counts as the person who made it, and a turn a routine started is the agent's own work. This is checked again at every call. A channel the session has left does not count in choosing the account.
+
 - **Channel by channel**: turn it on or off in the channel list of the agent's **Slack** tab. A new channel starts with it off.
 - **All public channels**: turn it on under **Channels that use the agent's account** in the agent's **Settings** tab. It applies to public channels nobody set separately, including ones joined later. You can turn it off for single channels.
 - **Channels it can't be turned on in**: a channel shared with another organization, a channel with a guest or someone from another organization in it, and a channel where Slack could not say either. Turning on all public channels does not use it there.

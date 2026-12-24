@@ -26,6 +26,7 @@ import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import type { PersonKind } from "../schema-shared.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { nextTurnOf } from "./next-turn.ts";
 import { beforePostAuthors } from "./post-authors-since.ts";
 
 type TurnRequesterKind = SlackUserKind | "unknown" | null;
@@ -348,17 +349,26 @@ async function authorsOf(
  * member they were when the turn took their post; a bot, or one nobody knows,
  * is never inside. Of a turn an older release gave posts to, their writers
  * are looked for among the inputs of the session's own turns. False when
- * nobody is known to have asked.
+ * nobody is known to have asked. With `routinesAsAgent` a routine's run is
+ * asked by the agent, which is inside itself, and not by the routine's maker.
  */
 export async function askedInsideAgent(
   db: Database,
   agent: { workspaceId: string; agentId: string },
   asked: readonly (AskedTurn & { id?: number })[],
+  { routinesAsAgent = false } = {},
 ): Promise<boolean> {
   const named: Who[] = [];
   const unrecorded: number[] = [];
+  let byRoutine = false;
   for (const voice of await voicesOf(db, asked)) {
-    if (voice.by === "asker") {
+    if (
+      routinesAsAgent &&
+      voice.by === "asker" &&
+      askerOf(voice.turn).kind === "routine"
+    ) {
+      byRoutine = true;
+    } else if (voice.by === "asker") {
       const { requesterKind, requesterAuth } = voice.turn;
       if (
         requesterKind !== "agent" ||
@@ -386,7 +396,7 @@ export async function askedInsideAgent(
     ...named,
     ...(await authorsOf(db, agent.workspaceId, await postsOf(db, unrecorded))),
   ]);
-  if (who.length === 0) return false;
+  if (who.length === 0) return byRoutine;
   if (who.some(({ kind, id }) => kind === null || id === null)) return false;
   for (const some of inParts(who)) {
     if (!(await allInsideAgent(db, agent, some))) return false;
@@ -493,6 +503,17 @@ const sessionWorkspaceId = sql<
   string | null
 >`coalesce(${agents.workspaceId}, ${sessions.workspaceId})`;
 
+/** The turns the session ran, before `sequence` when it is given. */
+const ranBefore = (db: Database, sessionId: string, sequence: number | null) =>
+  askedTurns(
+    db,
+    sessionId,
+    and(
+      isNotNull(turns.attemptId),
+      sequence === null ? undefined : lt(turns.sequence, sequence),
+    ),
+  );
+
 /**
  * Whether anyone whose words a turn the session ran before `sequence` took in
  * is outside (`anyOutside`).
@@ -501,18 +522,7 @@ const outsiderBefore = async (
   db: Database,
   sessionId: string,
   sequence: number | null,
-): Promise<boolean> =>
-  anyOutside(
-    db,
-    await askedTurns(
-      db,
-      sessionId,
-      and(
-        isNotNull(turns.attemptId),
-        sequence === null ? undefined : lt(turns.sequence, sequence),
-      ),
-    ),
-  );
+): Promise<boolean> => anyOutside(db, await ranBefore(db, sessionId, sequence));
 
 /**
  * Whether the agent may not carry on by itself for `root`: they, or anyone
@@ -669,6 +679,7 @@ export async function requestAskedOnlyBy(
 export async function attemptRequestersOf(
   db: Database,
   input: { sessionId: string; attemptId: string },
+  read?: AttemptTurns,
 ): Promise<{
   /** The running turn's public id; null between turns. */
   turnId: string | null;
@@ -676,12 +687,7 @@ export async function attemptRequestersOf(
   requesterSlackKind: TurnRequesterKind;
   attemptRequesters: AttemptRequesters;
 }> {
-  const counted = await countedTurns(
-    db,
-    input.sessionId,
-    sql`own.attempt_id = ${input.attemptId}`,
-  );
-  const own = counted.filter((turn) => turn.attemptId === input.attemptId);
+  const { own, counted } = read ?? (await attemptTurnsOf(db, input));
   const running = own.find((turn) => turn.status === "running");
   return {
     turnId: running === undefined ? null : String(running.sequence),
@@ -691,6 +697,65 @@ export async function attemptRequestersOf(
 }
 
 type CountedTurn = Awaited<ReturnType<typeof countedTurns>>[number];
+
+type AttemptTurns = {
+  own: readonly CountedTurn[];
+  counted: readonly CountedTurn[];
+};
+
+/** The turns an attempt has run, in order, and all `attemptRequestersOf` counts. */
+export async function attemptTurnsOf(
+  db: Database,
+  input: { sessionId: string; attemptId: string },
+): Promise<AttemptTurns> {
+  const counted = await countedTurns(
+    db,
+    input.sessionId,
+    sql`own.attempt_id = ${input.attemptId}`,
+  );
+  return {
+    own: counted.filter((turn) => turn.attemptId === input.attemptId),
+    counted,
+  };
+}
+
+/**
+ * Whether everyone whose words an attempt's calls act on is inside the agent
+ * now (`askedInsideAgent`): of the turns `attemptRequestersOf` counts, the
+ * session's earlier ones too while the attempt is on a turn that came to it by
+ * itself. Before its first turn, of the one it takes next. A routine's run is
+ * the agent's own. False when that cannot be told.
+ */
+export async function attemptAskedInside(
+  db: Database,
+  agent: { workspaceId: string; agentId: string },
+  sessionId: string,
+  { own, counted }: AttemptTurns,
+): Promise<boolean> {
+  const latest = own.at(-1);
+  if (latest === undefined) {
+    const next = await nextTurnOf(db, sessionId);
+    if (next === null) return false;
+    const { sequence } = next.turn;
+    const { prepended } = next;
+    const asked = await turnRequestersOf(db, {
+      sessionId,
+      sequence,
+      prepended,
+    });
+    const first = asked.filter((turn) => turn.sequence === sequence);
+    return (
+      first.length > 0 &&
+      attemptAskedInside(db, agent, sessionId, { own: first, counted: asked })
+    );
+  }
+  const earlier = wentOnByItself(latest, own)
+    ? await ranBefore(db, sessionId, latest.sequence)
+    : [];
+  return askedInsideAgent(db, agent, [...counted, ...earlier], {
+    routinesAsAgent: true,
+  });
+}
 
 /** Who asked for `own`, an attempt's turns in order, and what they carry. */
 async function requestersOf(
