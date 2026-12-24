@@ -30,7 +30,7 @@ export const agentOverviewKo = {
   "agent.newSession.share.private": "나만 보기",
   "agent.newSession.share.workspace": "팀이 보기",
   "agent.newSession.share.privateHint":
-    "나만 봅니다.나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
+    "나만 봅니다. 나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
   "agent.newSession.share.teamHint":
     "이 에이전트의 팀 사람이 봅니다. 말을 보탠 사람이 모두 팀 사람이나 관리자이면 MCP 서버를 에이전트 계정으로 부릅니다.",
   "agent.newSession.share.workspaceHint":
@@ -109,7 +109,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.share.private": "Only me",
   "agent.newSession.share.workspace": "Team",
   "agent.newSession.share.privateHint":
-    "Only you can see it.To carry on with your team later, open a new team session.",
+    "Only you can see it. To carry on with your team later, open a new team session.",
   "agent.newSession.share.teamHint":
     "People on this agent's team can see it. MCP servers are called with the agent's account while everyone who had a say is on the team or an admin.",
   "agent.newSession.share.workspaceHint":
