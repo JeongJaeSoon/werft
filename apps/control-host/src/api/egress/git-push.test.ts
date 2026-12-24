@@ -565,7 +565,8 @@ describe("[보안] a session's own git push", () => {
         await refused("main", "refs/heads/topic");
         expect(await own.remote()).toEqual(before);
         expect(own.sentTo()).toHaveLength(branches.length);
-      });
+        // Seven pushes, each of several git processes.
+      }, 30_000);
     }
   });
 
