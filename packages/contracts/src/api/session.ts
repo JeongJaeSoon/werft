@@ -884,7 +884,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     }),
   audience_count: z.number().int().nonnegative().nullable().optional().meta({
     description:
-      "How many live members of the workspace read the session by its share: its creator, the people or teams it is shared with, and for `workspace` every member, or only those inside an agent whose managing team limits its audience. Each person once. Null for a session behind a private Slack channel, whose members decide who reads it, and for one in no workspace; the members of a public Slack channel it came from are not counted. Absent from a server older than the field.",
+      "How many live members of the workspace read the session by its share: its creator, the people or teams it is shared with, and for `workspace` every member, or only those inside an agent whose managing team limits its audience (for a public channel's session, whoever may use the agent). Each person once. Null for a session behind a private Slack channel, whose members decide who reads it, and for one in no workspace; the members of a public Slack channel it came from are not counted. Absent from a server older than the field.",
   }),
   wait_position: sessionWaitPositionSchema.nullable().optional().meta({
     description:
