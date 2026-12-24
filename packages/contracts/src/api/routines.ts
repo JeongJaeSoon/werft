@@ -262,6 +262,10 @@ export const routineRunSchema = z
     missed_count: z.int().min(0),
     session_id: sessionIdSchema.nullable(),
     tokens_used: z.int().min(0).nullable(),
+    cost_usd: costUsdSchema.nullable().optional().meta({
+      description:
+        "What the run's own session cost so far, as `this_month.cost_usd` counts it. Null for a session the caller may not see or whose own `cost_usd` they are not told, for a run with no session, and for one that shares its session with other work (a routine that answers in a thread). Absent from a server older than the field.",
+    }),
     paused_for_tokens: z.boolean().optional().meta({
       description:
         "True while the run is open and its session is `pausing` or `paused` with `pause_reason` `heavy_token_use`: the run used the tokens its routine allows one run (`run_token_max`), or its session reached the heavy token use pause. A person's line in its thread carries it on. Absent from a server older than the field.",

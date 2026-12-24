@@ -13,6 +13,8 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  Alert,
+  AlertDescription,
   Badge,
   Combobox,
   ConfirmDialog,
@@ -21,7 +23,14 @@ import {
   RowList,
   RowListItem,
   Section,
-  SettingRow,
+  SettingsSection,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -72,14 +81,12 @@ interface AdminListProps {
 export function AgentAdmins(props: AdminListProps) {
   const { t } = useI18n();
   return (
-    <Section
+    <SettingsSection
       title={t("agentAdmins.title")}
       description={t("agentAdmins.intro")}
     >
-      <div className={SECTION_BODY}>
-        <AdminList {...props} />
-      </div>
-    </Section>
+      <AdminList {...props} />
+    </SettingsSection>
   );
 }
 
@@ -320,17 +327,6 @@ function AdminList({
     addReason ??
     partial ??
     (listsMembers ? undefined : t("agentAdmins.pickMyTeams"));
-  // Month/day in the reader's zone, the way the console shows a short date.
-  const since = (at: string) => {
-    const parts = new Map(
-      new Intl.DateTimeFormat("en-US", { month: "2-digit", day: "2-digit" })
-        .formatToParts(new Date(at))
-        .map((p) => [p.type, p.value] as const),
-    );
-    return t("agentAdmins.since", {
-      date: `${parts.get("month")}/${parts.get("day")}`,
-    });
-  };
   // A quiet action like the repository and channel lists use; the confirm
   // dialog still stands between it and the change.
   const removeButton = (kind: AgentAdminKind, id: string, name: string) =>
@@ -344,47 +340,95 @@ function AdminList({
       </RowAction>
     ) : undefined;
 
+  // Everyone who manages the agent, one a row, and how each came to.
+  const rows = [
+    ...(admins.data.managing_team?.member_names ?? []).map((name, at) => ({
+      key: `m:${at}`,
+      name: name ?? t("agentAdmins.unnamed"),
+      detail: null,
+      how: t("agentAdmins.viaTeam"),
+      remove: undefined,
+    })),
+    ...admins.data.users.map((user) => {
+      const name = user.display_name ?? user.email;
+      return {
+        key: `u:${user.user_id}`,
+        name,
+        detail: user.display_name === null ? null : user.email,
+        how: t("agentAdmins.direct"),
+        remove: removeButton("users", user.user_id, name),
+      };
+    }),
+    ...admins.data.teams.map((row) => ({
+      key: `t:${row.team_id}`,
+      name: row.name,
+      detail: (
+        <>
+          <Badge>{t("agentAdmins.team")}</Badge>
+          {row.team_id === managingTeamId ? (
+            <Badge variant="blue">{t("agentAdmins.alsoManaging")}</Badge>
+          ) : null}
+        </>
+      ),
+      // An API from before the names says nothing about them.
+      how: row.member_names
+        ? t("agentAdmins.directTeam", { count: row.member_names.length })
+        : t("agentAdmins.direct"),
+      remove: removeButton("teams", row.team_id, row.name),
+    })),
+  ];
+
   return (
     <>
-      {admins.data.users.length + admins.data.teams.length === 0 ? (
-        <EmptyState title={t("agentAdmins.empty")} />
+      {admins.data.teams
+        .filter((row) => row.member_names?.length === 0)
+        .map((row) => (
+          <Alert key={row.team_id} variant="amber">
+            <AlertDescription>
+              {t("agentAdmins.noActive", { team: row.name })}
+            </AlertDescription>
+          </Alert>
+        ))}
+      {rows.length === 0 ? (
+        <EmptyState framed size="sm" title={t("agentAdmins.empty")} />
       ) : (
-        <RowList variant="joined" aria-label={t("agentAdmins.title")}>
-          {admins.data.users.map((user) => {
-            const name = user.display_name ?? user.email;
-            return (
-              <SettingRow
-                key={`u:${user.user_id}`}
-                title={name}
-                badge={<Badge>{t("agentAdmins.person")}</Badge>}
-                description={`${user.email} · ${since(user.created_at)}`}
-                actions={removeButton("users", user.user_id, name)}
-              />
-            );
-          })}
-          {admins.data.teams.map((row) => (
-            <SettingRow
-              key={`t:${row.team_id}`}
-              title={row.name}
-              badge={
-                <>
-                  <Badge>{t("agentAdmins.team")}</Badge>
-                  {row.team_id === managingTeamId ? (
-                    <Badge variant="blue">
-                      {t("agentAdmins.alsoManaging")}
-                    </Badge>
+        <TableContainer label={t("agentAdmins.title")} framed>
+          <Table stackOnPhone={true} aria-label={t("agentAdmins.title")}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">{t("agentAdmins.name")}</TableHead>
+                <TableHead scope="col" ratio={2}>
+                  {t("agentAdmins.how")}
+                </TableHead>
+                {manages ? (
+                  <TableHead scope="col" variant="actions">
+                    <span className="sr-only">{t("agentAdmins.remove")}</span>
+                  </TableHead>
+                ) : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map(({ key, name, detail, how, remove }) => (
+                <TableRow key={key}>
+                  <TableCell summary={how}>
+                    {name}
+                    {detail ? (
+                      <Text as="span" variant="meta" className="ml-2">
+                        {detail}
+                      </Text>
+                    ) : null}
+                  </TableCell>
+                  <TableCell>{how}</TableCell>
+                  {manages ? (
+                    <TableCell variant="actions" keepOnPhone={true}>
+                      {remove}
+                    </TableCell>
                   ) : null}
-                </>
-              }
-              description={
-                row.team_id === managingTeamId
-                  ? `${t("agentAdmins.alsoManagingNote")} · ${since(row.created_at)}`
-                  : since(row.created_at)
-              }
-              actions={removeButton("teams", row.team_id, row.name)}
-            />
-          ))}
-        </RowList>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
       )}
       {manages ? (
         // A form so the pointer and focus listeners sit on an element that may

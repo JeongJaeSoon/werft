@@ -801,6 +801,7 @@ export function createRoutineService(deps: {
             endTokens: run.sessionTokensAtEnd,
             nowTokens: run.sessionTokensNow,
           }),
+          cost_usd: run.costUsd,
           paused_for_tokens: run.pausedForTokens,
           paused_for_input: run.pausedForInput,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),

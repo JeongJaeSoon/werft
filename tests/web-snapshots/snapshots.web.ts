@@ -255,7 +255,7 @@ function withSlack(home: boolean): DemoFixtures {
 test(
   "an agent with no Slack home channel shows neither the channel table nor an emergency stop",
   async () => {
-    const counts: Record<string, { tables: number; stops: number }> = {};
+    const counts: Record<string, { tables: number; menus: number }> = {};
     for (const home of [true, false]) {
       const own = await startConsole({
         fixtures: withSlack(home),
@@ -267,21 +267,26 @@ test(
         // The section the tab opens on either way, past its loading.
         await page
           .getByRole("heading", {
-            name: home ? en["slack.connectedChannels"] : en["slack.homeStep"],
+            name: home ? en["slack.channels"] : en["slack.homeStep"],
+            exact: true,
           })
           .waitFor();
         if (home) {
           await page
-            .getByRole("table", { name: en["slack.connectedChannels"] })
+            .getByRole("table", { name: en["slack.channels"], exact: true })
             .waitFor();
         }
         counts[home ? "home" : "no home"] = {
           tables: await page
-            .getByRole("table", { name: en["slack.connectedChannels"] })
+            .getByRole("table", { name: en["slack.channels"], exact: true })
             .count(),
-          stops: await page
+          // Each row's menu holds its emergency stop.
+          menus: await page
             .getByRole("button", {
-              name: new RegExp(`^${en["slack.emergencyStop.action"]}`),
+              name: new RegExp(
+                // Named by the channel, or by its ID until the name is read.
+                `^(#|${en["slack.channelId"].replace("{id}", "")}).*${en["slack.channelMenu"].replace("{channel}", "")}$`,
+              ),
             })
             .count(),
         };
@@ -293,8 +298,8 @@ test(
     // With a home the same screen has both, so their absence below is the
     // missing home's doing and not a selector that finds nothing.
     expect(counts).toEqual({
-      home: { tables: 1, stops: 1 },
-      "no home": { tables: 0, stops: 0 },
+      home: { tables: 1, menus: 1 },
+      "no home": { tables: 0, menus: 0 },
     });
   },
   TIMEOUT,

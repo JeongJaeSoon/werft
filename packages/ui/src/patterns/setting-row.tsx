@@ -25,6 +25,11 @@ export type SettingRowProps = Omit<ComponentProps<"li">, "title"> & {
   readonly control?: ReactNode | undefined;
   /** Buttons. They keep their own names. */
   readonly actions?: ReactNode | undefined;
+  /**
+   * Below 640px, puts the right column under the text. For a control as wide
+   * as a SegmentedControl, which leaves the text a few words per line.
+   */
+  readonly stackOnPhone?: boolean | undefined;
 };
 
 const TITLE = "m-0 font-medium text-control leading-5";
@@ -42,8 +47,8 @@ function ownId(control: ReactNode): string | undefined {
  * DangerZone: title and description on the left, the control or buttons on
  * the right. At every width the text keeps to its column and the right
  * column is centred on the whole row; nothing drops under the text on a
- * phone. The status words drop out below 640px, since the control's own
- * state says the same.
+ * phone unless the row sets `stackOnPhone`. The status words drop out below
+ * 640px, since the control's own state says the same.
  */
 export function SettingRow({
   title,
@@ -53,6 +58,7 @@ export function SettingRow({
   status,
   control,
   actions,
+  stackOnPhone = false,
   className,
   ...props
 }: SettingRowProps): JSX.Element {
@@ -92,6 +98,8 @@ export function SettingRow({
           className={cn(
             "col-start-2 row-start-1 flex flex-wrap items-center justify-end gap-2 self-center",
             below && "row-span-2",
+            stackOnPhone &&
+              "max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-3 max-sm:mt-1 max-sm:justify-start",
           )}
         >
           {status ? <span className="hidden sm:contents">{status}</span> : null}

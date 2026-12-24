@@ -28,8 +28,6 @@ export const agentBudgetKo = {
     "지금 열린 세션 {count}개도 다음 모델 호출부터 멈춥니다.",
   "agentBudget.toZero.back": "예산을 올리면 다시 움직입니다.",
   "agentBudget.toZero.confirm": "$0으로 바꾸기",
-  "agentBudget.pending": "저장하지 않은 변경이 있습니다.",
-  "agentBudget.clean": "저장하지 않은 변경이 없습니다.",
   "agentBudget.saved":
     "월 예산을 저장했습니다. 변경 기록(영수증)을 남겼습니다.",
   "agentBudget.unchanged": "예산이 이미 같은 값이라 바꾸지 않았습니다.",
@@ -64,8 +62,6 @@ export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
     "Open sessions ({count}) also stop at their next model call.",
   "agentBudget.toZero.back": "It runs again once the budget is raised.",
   "agentBudget.toZero.confirm": "Set to $0",
-  "agentBudget.pending": "You have unsaved changes.",
-  "agentBudget.clean": "No unsaved changes.",
   "agentBudget.saved":
     "Saved the monthly budget. The change is on record in a receipt.",
   "agentBudget.unchanged":
@@ -103,8 +99,6 @@ export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
     "開いているセッション{count}件も、次のモデル呼び出しから止まります。",
   "agentBudget.toZero.back": "予算を上げると再び動きます。",
   "agentBudget.toZero.confirm": "$0にする",
-  "agentBudget.pending": "保存していない変更があります。",
-  "agentBudget.clean": "保存していない変更はありません。",
   "agentBudget.saved":
     "月間予算を保存しました。変更は記録(レシート)に残りました。",
   "agentBudget.unchanged": "予算はすでに同じ値のため、変更していません。",

@@ -275,6 +275,11 @@ export const addAgentAdminRequestSchema = z
     },
   );
 
+const teamAdminNamesSchema = z.array(z.string().nullable()).meta({
+  description:
+    "The display names of the team's active members who administer the agent through it; null for one who set no name. Names only, and a disabled member is left out.",
+});
+
 export const agentAdminsViewSchema = z
   .object({
     users: z.array(
@@ -293,11 +298,24 @@ export const agentAdminsViewSchema = z
         .object({
           team_id: teamIdSchema,
           name: teamNameSchema,
+          member_names: teamAdminNamesSchema.optional(),
           created_by: userIdSchema.nullable(),
           created_at: timestampSchema,
         })
         .strict(),
     ),
+    managing_team: z
+      .object({
+        team_id: teamIdSchema,
+        name: teamNameSchema,
+        member_names: teamAdminNamesSchema,
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "The agent's managing team and who administers the agent through it. In the holding team for agents that had none, only its leads do. Absent from a server older than the field.",
+      }),
   })
   .strict();
 

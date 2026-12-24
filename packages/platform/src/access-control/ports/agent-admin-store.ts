@@ -18,9 +18,17 @@ export type AgentAdmins = {
   teams: {
     teamId: string;
     name: string;
+    /** Its active members' display names, never anything else of them. */
+    memberNames: (string | null)[];
     createdBy: string | null;
     createdAt: Date;
   }[];
+  /** The managing team, with the names of those it makes admins. */
+  managingTeam: {
+    teamId: string;
+    name: string;
+    memberNames: (string | null)[];
+  };
 };
 
 /**
