@@ -597,9 +597,8 @@ test(
       }),
     );
     // Two of one name are told apart by the end of their id.
-    const [one, two] = [writers, others].map(
-      ({ id }) => `Writers · ${id.slice(-8)}`,
-    );
+    const one = `Writers · ${writers.id.slice(-8)}`;
+    const two = `Writers · ${others.id.slice(-8)}`;
     const rules = "거부: 세션에 글 보내기 · 허용: 에이전트 만들기";
     await tab("역할과 그룹");
     await screen.findByRole("table");
@@ -645,7 +644,7 @@ test(
       [one, "허용: 에이전트 만들기", "1"],
       [two, "—", "0"],
     ]);
-    await press(two as string);
+    await press(two);
     await press("삭제");
     await press("변경 검토");
     within(await screen.findByRole("table", { name: "Quiet, 수정" })).getByRole(

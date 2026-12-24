@@ -64,7 +64,6 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
-import { losingText } from "../components/using-agents.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
 import { formatBytes } from "./session-outputs.tsx";
@@ -98,9 +97,9 @@ import {
   updateHeld,
 } from "./skill-repositories-data.ts";
 import { RepositoryInstallHelp } from "./skill-repository-install-help.tsx";
+import { RemovalConsequence } from "./skill-repository-removal.tsx";
 import { RepositorySkillsTable } from "./skill-repository-skills-table.tsx";
 import {
-  agentsOfRepository,
   digestShort,
   skillRepositoriesKey,
   skillRepositoriesQuery,
@@ -2463,10 +2462,6 @@ function RemoveRepository({
   const { client } = useWerft();
   const [confirming, setConfirming] = useState(false);
   const id: SkillRepositoryId = repository.id;
-  const library = useQuery(skillsQuery(client));
-  const losing = libraryUnread(library)
-    ? undefined
-    : agentsOfRepository(library.data?.items ?? [], id);
   const remove = useRepositoryWrite(
     (_: {
       readonly generation: number | undefined;
@@ -2520,22 +2515,14 @@ function RemoveRepository({
         onOpenChange={setConfirming}
         title={t("skills.repos.remove.row")}
         consequence={
-          <>
-            {t("skills.repos.remove.consequence", { count: enabled })}
-            <span className="mt-2 block">
-              {usageText(t, usage, usage.data, (use) =>
-                t("skills.repos.usage.remove", {
-                  agents: use.agents,
-                  sessions: use.sessions,
-                }),
-              )}
-            </span>
-            {losing ? (
-              <span className="mt-2 block wrap-anywhere">
-                {losingText(t, losing)}
-              </span>
-            ) : null}
-          </>
+          <RemovalConsequence repositoryId={id} enabled={enabled}>
+            {usageText(t, usage, usage.data, (use) =>
+              t("skills.repos.usage.remove", {
+                agents: use.agents,
+                sessions: use.sessions,
+              }),
+            )}
+          </RemovalConsequence>
         }
         target={repository.repository}
         confirmLabel={t("skills.repos.remove.action")}

@@ -18,7 +18,6 @@ import {
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
   createPostgresAgentWorkspaceMcpStore,
-  createPostgresAuditLogReader,
   createPostgresAuditRetention,
   createPostgresAuthAttemptStore,
   createPostgresCallerLimitGate,
@@ -128,7 +127,6 @@ import {
   createAgentUsageService,
   createAgentWorkspaceMcpService,
   createApiKeyService,
-  createAuditLogService,
   createCatalogRegistry,
   createConversationCalls,
   createConversationRuntimeTurns,
@@ -183,7 +181,6 @@ import {
   SKILL_DAILY_CHECK_PASS_MS,
   settingsJudgeConnections,
   turnNoApprover,
-  viewerFor,
   werftMcpToolNames,
   werftVersionOf,
   withConsoleRepositories,
@@ -260,6 +257,7 @@ import {
   createInternalApiApp,
   isStorageUnavailable,
 } from "./app.ts";
+import { registerAuditLogRoutesOn } from "./audit-log-wiring.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedAgentDeps,
@@ -384,7 +382,6 @@ import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-c
 import { registerAgentIdentityRoutes } from "./routes/access-control/agent-identities.ts";
 import { registerAgentUsageRoutes } from "./routes/access-control/agent-usage.ts";
 import { registerApiKeyRoutes } from "./routes/access-control/api-keys.ts";
-import { registerAuditLogRoutes } from "./routes/access-control/audit-log.ts";
 import {
   registerAuthRoutes,
   registerPublicAuthRoutes,
@@ -2225,14 +2222,7 @@ const app = createApiApp({
       slackGuests,
       webFetchPreflight: createPostgresWebFetchPreflightSetting(db),
     });
-    registerAuditLogRoutes(
-      router,
-      createAuditLogService({
-        authorization,
-        reader: createPostgresAuditLogReader(db),
-        viewerFor,
-      }),
-    );
+    registerAuditLogRoutesOn(db, router, authorization);
     registerSlackSecretRoutes(router, slackSecrets);
     registerGitHubAppRoutes(router, githubApps, logger);
     registerGitHubRepositoryRoutes(router, githubRepositories);

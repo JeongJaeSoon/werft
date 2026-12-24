@@ -262,8 +262,8 @@ describe("a member's personal API keys", () => {
         ),
       [LIST]: () => json(200, listed([])),
     });
-    await user.click(await screen.findByRole("button", { name: "Mate 메뉴" }));
-    const menu = await screen.findByRole("menu", { name: "Mate 메뉴" });
+    await user.click(await screen.findByRole("button", { name: "Mate 관리" }));
+    const menu = await screen.findByRole("menu", { name: "Mate 관리" });
     const refused = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.getAttribute("aria-disabled") === "true");

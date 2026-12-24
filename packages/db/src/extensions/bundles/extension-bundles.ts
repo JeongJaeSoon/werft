@@ -37,17 +37,11 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { lockedRole } from "../../access-control/index.ts";
-import {
-  agentsByUse,
-  agentsNamedTo,
-  lockAgentToChange,
-  usingAgent,
-} from "../../agents/index.ts";
+import { lockAgentToChange } from "../../agents/index.ts";
 import { UUID } from "../../control-shared.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
-  agents,
   extensionAttachments,
   extensionBundles,
   skillGitSources,
@@ -56,6 +50,7 @@ import {
 } from "../../schema.ts";
 import { liveSessionsPinning } from "../../sessions/index.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { agentsUsingSkills } from "../skills/skill-agents.ts";
 import {
   engineTwinOf,
   gitVersionJson,
@@ -1564,24 +1559,7 @@ export function createPostgresExtensionBundleStore(
       });
     },
 
-    repositorySkills(workspaceId) {
-      return repositorySkills(db, workspaceId);
-    },
-
-    async agentsUsing(workspaceId, userId) {
-      return agentsByUse(
-        await db
-          .select({ use: extensionAttachments.name, agent: usingAgent })
-          .from(extensionAttachments)
-          .innerJoin(agents, eq(agents.id, extensionAttachments.agentId))
-          .where(
-            and(
-              eq(extensionAttachments.mode, "required"),
-              agentsNamedTo(db, workspaceId, userId),
-            ),
-          )
-          .orderBy(asc(agents.name), asc(agents.id)),
-      );
-    },
+    repositorySkills: (workspaceId) => repositorySkills(db, workspaceId),
+    agentsUsing: (...person) => agentsUsingSkills(db, ...person),
   };
 }
