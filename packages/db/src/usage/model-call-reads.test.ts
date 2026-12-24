@@ -380,7 +380,7 @@ test("a filter narrows the figures and the list, and its own choices keep the co
   const busy = [{ endedAs: "busy", httpStatus: null, calls: 1 }] as const;
   expect(read.buckets.flatMap(({ ends }) => ends)).toEqual([...busy]);
   // To ten milliseconds.
-  expect(read.firstResponse.p50Ms).toBe(20);
+  expect(read.firstResponse).toEqual({ p50Ms: 20, p95Ms: 20 });
   const byKey = (choices: { key: string | null; ends: unknown[] }[]) =>
     Object.fromEntries(choices.map(({ key, ends }) => [key, ends]));
   const { counts } = read;
@@ -528,12 +528,17 @@ test("an hour is busy from two calls turned away and over one in five, and a con
     endedAt: after(2 * HOUR + 2),
   });
   await many(1, { connectionId: null, endedAt: after(HOUR) });
-  await many(1, {
-    connectionId: "conn-b",
-    endedAs: "error",
-    httpStatus: 401,
-    endedAt: after(HOUR),
-  });
+  for (const [endedAs, httpStatus] of [
+    ["error", 401],
+    ["broken", 200],
+  ] as const) {
+    await many(1, {
+      connectionId: "conn-b",
+      endedAs,
+      httpStatus,
+      endedAt: after(HOUR),
+    });
+  }
   await many(1, { connectionId: "conn-b", endedAt: after(0) });
   await many(1, { connectionId: "conn-b", endedAt: after(2 * HOUR) });
   const picked = { since: after(HOUR), until: after(2 * HOUR) };
@@ -564,10 +569,10 @@ test("an hour is busy from two calls turned away and over one in five, and a con
     },
     {
       connectionId: "conn-b",
-      every: 1,
-      calls: 1,
+      every: 2,
+      calls: 2,
       busy: 0,
-      failed: 1,
+      failed: 2,
       p50Ms: null,
     },
   ]);
@@ -598,9 +603,9 @@ test("an hour is busy from two calls turned away and over one in five, and a con
     {
       connectionId: "conn-b",
       model: "model-a",
-      calls: 1,
+      calls: 2,
       busy: 0,
-      failed: 1,
+      failed: 2,
       lastFailedAt: after(HOUR),
       succeededSince: 1,
     },

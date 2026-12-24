@@ -169,7 +169,7 @@ const filters = (filter: ModelCallFilter, slow = SLOW) => {
   return {
     ends:
       filter.results &&
-      sql`CASE WHEN c.ended_as = 'error' AND ${refused}
+      sql`CASE WHEN ${refused}
         THEN ${filter.results.includes("refused")}::boolean
         ELSE ${endedWith(filter.results)} END`,
     models: oneOf(sql`c.model`, filter.models),
