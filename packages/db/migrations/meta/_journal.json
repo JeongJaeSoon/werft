@@ -3799,8 +3799,22 @@
     {
       "idx": 717,
       "version": "7",
-      "when": 1798141564243,
-      "tag": "0717_session_endings",
+      "when": 1798139603060,
+      "tag": "0717_github_webhook_deliveries",
+      "breakpoints": true
+    },
+    {
+      "idx": 718,
+      "version": "7",
+      "when": 1798145868774,
+      "tag": "0718_api_connection_refusals",
+      "breakpoints": true
+    },
+    {
+      "idx": 719,
+      "version": "7",
+      "when": 1798149251740,
+      "tag": "0719_session_endings",
       "breakpoints": true
     }
   ]

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type GitHubWebhookDeliveryStatus,
   type GitHubWebhookUpdateFailure,
   type Principal,
   scopesForRole,
@@ -30,6 +31,17 @@ const USERS = {
 } as const;
 const BASE = "https://hooks.example.test/in";
 const URL = `${BASE}/v1/github/webhook`;
+const FAILING: GitHubWebhookDeliveryStatus = {
+  state: "failing",
+  last: null,
+  failed_24h: 0,
+  mismatched: {
+    last_at: "2026-01-01T00:00:00.000Z",
+    count_24h: 2,
+    at_least: false,
+  },
+};
+const noDeliveries = { statuses: async () => new Map() };
 
 function caller(who: keyof typeof USERS): Caller {
   return callerFor(
@@ -104,6 +116,10 @@ function admin(
         decisions: { record: async () => {} },
       }),
       store: memory.store,
+      deliveries: {
+        statuses: async (workspaceId) =>
+          new Map(workspaceId === WORKSPACE ? [[8, FAILING]] : []),
+      },
       apps: async () => apps,
       setHook: async (target, url) => {
         sent.push({ appId: target.appId, privateKey: target.privateKey, url });
@@ -145,7 +161,12 @@ describe("the GitHub webhook settings service", () => {
       webhook_url: URL,
       apps: [
         { app_id: 7, name: "werft-7", other_workspaces: 0 },
-        { app_id: 8, name: "werft-8", other_workspaces: 1 },
+        {
+          app_id: 8,
+          name: "werft-8",
+          other_workspaces: 1,
+          deliveries: FAILING,
+        },
         { app_id: 9, name: "werft-9", other_workspaces: 1 },
       ],
     });
@@ -217,6 +238,7 @@ describe("the GitHub webhook settings service", () => {
         decisions: { record: async () => {} },
       }),
       store: memory.store,
+      deliveries: noDeliveries,
       apps: async () => [app(7, [WORKSPACE])],
       setHook: async (_target, url) => {
         if (sent.length === 0) {
@@ -263,6 +285,7 @@ describe("the GitHub webhook settings service", () => {
         decisions: { record: async () => {} },
       }),
       store: memory.store,
+      deliveries: noDeliveries,
       apps: async () => [app(7, [WORKSPACE])],
       setHook: async (_target, url) => {
         sent.push(url);
@@ -330,6 +353,7 @@ describe("the GitHub webhook settings service", () => {
           decisions: { record: async () => {} },
         }),
         store: memory.store,
+        deliveries: noDeliveries,
         apps: async () => [app(7, [WORKSPACE])],
         setHook: async (_target, url) => {
           sent.push(url);

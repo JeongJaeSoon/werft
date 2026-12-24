@@ -23,7 +23,7 @@ Diagnose stalled sessions (restore failures, startup failures, or unknown turn o
 
 #### Run a one-shot reconciler inspection [#reconciler-1회-진단과-실행]
 
-To inspect reconciler candidates first, explicitly run one pass with `--dry-run`. To hold the recurring reconciler too, turn on "Reconciler dry run" in the console's session rules. With "Reconciler dry run" off, the second command changes the database: run it only after reviewing the first command's results.
+To inspect reconciler candidates first, explicitly run one pass with `--dry-run`. To hold the recurring reconciler too, turn on "State repair: log without fixing" in the console's session rules. With "State repair: log without fixing" off, the second command changes the database: run it only after reviewing the first command's results.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
@@ -220,7 +220,7 @@ stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `alre
   2. Every row is now under the old key, so start the api and slack with the old key.
   3. Fix the broken row in the console or through the API.
      - For a stored integration secret, enter it again or delete it.
-     - For a CA key, issue a new CA with **Switch now** under **HTTPS inspection** in the console ([Allowed addresses](/agents/network-access)). If the broken row is the `next` CA, that rotation only promotes it to `current`, so the broken key becomes `current`. Click **Switch now** once more to delete that key. If the broken row is the `current` CA, one rotation deletes it.
+     - For a CA key, issue a new CA with **Replace now** under **Certificate for inspecting HTTPS** in the console ([Allowed addresses](/agents/network-access)). If the broken row is the `next` CA, that rotation only promotes it to `current`, so the broken key becomes `current`. Click **Replace now** once more to delete that key. If the broken row is the `current` CA, one rotation deletes it.
      - A Slack app's secrets cannot be entered with the [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli) (`slack-app.ts`). It has no command that takes a secret, and `create` writes nothing when the app already exists. Fix them by the kind of app:
        - An app made by hand (`manual`): the screen for entering the secret again is not ready yet. Until then, as an exception, call `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` from an admin sign-in session.
        - An app the platform created: the API refuses to write its secrets with `403 server_managed_secret`. If the bot token is broken, install the app again from the agent's Slack page (the install writes a new bot token). If the signing secret or client secret is broken, delete the app in the console, create it again there, and install it again.

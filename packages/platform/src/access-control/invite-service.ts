@@ -199,6 +199,7 @@ export function createInviteService(deps: {
           ...photoUrlOf(row.userId, row.photoVersion),
           actions: memberActions(viewer, row),
           administered_agents: row.administeredAgents,
+          teams: row.teams,
           last_active_at: row.lastActiveAt?.toISOString() ?? null,
         })),
         assignable_roles: assignableRoles(),

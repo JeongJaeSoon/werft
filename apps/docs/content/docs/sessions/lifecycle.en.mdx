@@ -3,11 +3,11 @@ title: "Session status and lifecycle"
 description: Understand session status, admission_state, wait_reason, turn states, interrupt, attention, usage APIs, and blocked destinations.
 ---
 
-This page explains how SDK and HTTP API developers read and control session `status`, `admission_state`, turn lifecycles, `interrupt`, `attention`, usage summaries, the home timeline, and blocked egress destinations.
+This page explains how HTTP API developers read and control session `status`, `admission_state`, turn lifecycles, `interrupt`, `attention`, usage summaries, the home timeline, and blocked egress destinations.
 
 ## Reading session state
 
-Session detail (`GET /v1/sessions/{id}`) reports two states: `status` (current execution) and `admission_state` (whether new input is accepted). `revision` increments only on control changes such as `pause`, `resume`, or `close` (not on turn completion); pass it as `expected_revision` on control requests. The example below inspects the session from [Start a session](/sessions/start) (`sessionId` / `SID`).
+Session detail (`GET /v1/sessions/{id}`) reports two states: `status` (current execution) and `admission_state` (whether new input is accepted). `revision` increments only on control changes such as `pause`, `resume`, or `close` (not on turn completion); pass it as `expected_revision` on control requests. The example below inspects the session from [Start a session](/sessions/start) (`SID`).
 
 The list and count endpoints accept the same state filters. For example, `GET /v1/sessions?status=idle,stopped,failed&admission_state=closed,stopped` returns sessions that match at least one value from each filter. `agent_id` works the same way on both endpoints. Keep the filters and pass `next_cursor` as `cursor` for the next page. Use the same filters with `GET /v1/sessions/counts` to count sessions across all pages.
 
@@ -15,21 +15,6 @@ The session summary's `routine_source` field contains the starting routine's `id
 If the starting routine was deleted, the field also contains `{ "withheld": true }`.
 
 The session detail's `audience_count` is how many workspace members read the session by its share: its creator, the people and teams it is shared with, and for `workspace` every member (or, for an agent whose managing team limits who sees it, the people inside that agent), each person once. It is `null` for a session behind a private Slack channel and for one in no workspace. `agent_emergency_stop` is the emergency stop of the session's agent that paused it, with `stopped_at`, `stopped_by` and `reason`; it stays after the agent is turned on again, until the session is resumed. Who and why (`stopped_by`, `reason`) go only to those who may read the agent (workspace admins and members inside the agent); any other reader of the session, and an API key, gets `stopped_at` alone, with the other two `null`. It is `null` for a session paused by a Slack channel's or the workspace's emergency stop. In the outputs list (`GET /v1/sessions/{id}/outputs`), `lines` is a text file's line count, `null` from a worker that does not record it. Older servers may omit all three fields.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForTurn } from "@werft-ai/sdk";
-
-await waitForTurn(werft, sessionId, created.turn_id);
-const { status, admission_state, current_turn_id, revision, attention } =
-  await werft.sessions.get(sessionId);
-console.log({ status, admission_state, current_turn_id, revision, attention });
-```
-
-</Tab>
-<Tab>
 
 ```bash
 until [ "$(curl -sS "$API/v1/sessions/$SID/turns/1" -H "Authorization: Bearer $KEY" | jq -r .status)" = completed ]; do
@@ -40,9 +25,6 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
 ```
 
 Reference: [`GET /v1/sessions/{id}`](/reference/http-api/sessions/getSession)
-
-</Tab>
-</Tabs>
 
 ### `status`
 
@@ -82,26 +64,11 @@ In session detail (not list), `wait_position` gives the queue rank (`place: 1` r
 
 ## Turn states and interruptions
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-for await (const turn of werft.sessions.turns.list(sessionId)) {
-  console.log(turn.turn_id, turn.status);
-}
-```
-
-</Tab>
-<Tab>
-
 ```bash
 curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '.items[] | {turn_id, status}'
 ```
 
 Reference: [`GET /v1/sessions/{id}/turns`](/reference/http-api/messages-and-turns/listSessionTurns)
-
-</Tab>
-</Tabs>
 
 Unfinished states are `queued`, `running`, and `needs_input`; terminal states are `completed`, `failed`, `interrupted`, `cancelled`, and `outcome_unknown`. `completed` only means the engine exited cleanly—judge task completion from `assistant` and `tool_result` events, not from the `result` event.
 
@@ -115,33 +82,11 @@ Unfinished states are `queued`, `running`, and `needs_input`; terminal states ar
 - **Slack channel emergency stop**: Clicking **Emergency stop** with a reason (`POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop`) halts that channel across all installations of the agent in the same Slack team. Active turns end `failed` (`terminal_reason: emergency_stopped`), queued input is cancelled, and checkpointed sessions pause with `pause_reason: emergency_stopped`; messages and resume return `403 FORBIDDEN`. Re-enable with a reason via `POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable` (`emergency_stop_binding_id`; for private channels, current channel members verified against a cache at most 5 min old can also re-enable; API keys cannot). Resume manually afterward; the next message skips prepending (`prepend_skip_reason: emergency_stopped`).
 - **Agent emergency stop**: Stops every session of the agent the same way, not just one channel. Pending approvals and questions are cancelled too. The session screen shows that the agent was emergency-stopped and why. After an admin turns the agent on again, press **Resume** to go on ([Emergency-stop an agent](/agents/create#emergency-stop)).
 - **Admin stop**: A session an admin stopped with a reason through the icon button in the session list (named by its `aria-label`, `Admin stop: <session title>`) is closed and cannot go on. Resume and the `start_fresh` recovery decision return `409 SESSION_CLOSED`. The session screen turns off the message box and shows "An admin stopped this session. Reason: …", an `Admin stop · <time>` line, and the **New session with this agent** button. A note in the message box's place says the session cannot be resumed. To carry on, open a new session.
-- **Workspace emergency stop**: The screen for stopping and turning back on is not ready yet. Until then, as an exception, a signed-in workspace admin calls `POST /v1/workspaces/{id}/emergency-stop` with a reason. Every open session of the workspace, whatever its agent, stops the way an agent emergency stop stops it (`terminal_reason: emergency_stopped`, `pause_reason: emergency_stopped`). Approvals and questions that were waiting close with `closed_reason: workspace_emergency_stopped` (an agent stop keeps `agent_emergency_stopped`), and conversation turns and unsent Slack posts end too. While it holds, a new session answers `409 AGENT_NOT_RUNNABLE`; session messages, resume, recovery decisions and egress calls answer `403 FORBIDDEN`; each refusal carries `reason_code: workspace_stopped`, and a call already streaming is cut within 30 seconds. Turn it back on with a reason via `POST /v1/workspaces/{id}/reenable` (API keys are refused on both calls). Nothing goes on by itself afterward: a person resumes a paused session, and a cut-off turn continues only from **Continue**. The current value is `workspace.settings.kill_switch` in `GET /v1/auth/me`.
+- **Workspace emergency stop**: A workspace admin clicks **Emergency-stop every agent** under **Settings > Organization > General** (`POST /v1/workspaces/{id}/emergency-stop`) and gives a reason. Every open session of the workspace, whatever its agent, stops the way an agent emergency stop stops it (`terminal_reason: emergency_stopped`, `pause_reason: emergency_stopped`). Approvals and questions that were waiting close with `closed_reason: workspace_emergency_stopped` (an agent stop keeps `agent_emergency_stopped`), and conversation turns and unsent Slack posts end too. While it holds, a new session answers `409 AGENT_NOT_RUNNABLE`; session messages, resume, recovery decisions and egress calls answer `403 FORBIDDEN`; each refusal carries `reason_code: workspace_stopped`, and a call already streaming is cut within 30 seconds. To undo it, click **Turn on** in the same place and give a reason (`POST /v1/workspaces/{id}/reenable`). API keys are refused on both calls. Nothing goes on by itself afterward: a person resumes a paused session, and a cut-off turn continues only from **Continue**. The current value is `workspace.settings.kill_switch` in `GET /v1/auth/me`.
 
 ## Interrupting a running turn (`interrupt`)
 
 `interrupt` (scope `sessions:control`) stops one active turn while keeping the worker alive. Once accepted, the server refuses remaining model and external calls (package installs, git fetch, MCP) for that turn; the next message runs normally. The example below uses the dev server's fake model delay (`finalDelayMs`) to keep the turn `running`.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const sent = await werft.sessions.messages.send(sessionId, {
-  message:
-    'GATE-SPEC {"id":"slow","steps":[],"final":"too late","finalDelayMs":300000}',
-});
-while ((await werft.sessions.turns.get(sessionId, sent.turn_id)).status !== "running") {
-  await new Promise((resolve) => setTimeout(resolve, 1000));
-}
-const accepted = await werft.sessions.interrupt(sessionId, {
-  target_turn_id: sent.turn_id,
-});
-console.log(accepted.receipt_status);
-const turn = await waitForTurn(werft, sessionId, sent.turn_id);
-console.log(`turn ${turn.turn_id}: ${turn.status}`);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 turn=$(curl -sS "$API/v1/sessions/$SID/messages" \
@@ -166,9 +111,6 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 
 Reference: [`POST /v1/sessions/{id}/interrupt`](/reference/http-api/session-control/interruptSession)
 
-</Tab>
-</Tabs>
-
 Targeting a queued turn returns `409 TURN_NOT_STARTED`; targeting an already finished turn succeeds with `no_op: true`.
 
 ## `attention` codes
@@ -189,26 +131,12 @@ When human action is needed, session detail includes `attention` with a `code` a
 
 Session cost is a price-table estimate, not a billing invoice. `complete: false` means open turns (`open_turn_count`) or unreported turns (`unreported_turn_count`) keep the total incomplete.
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const usage = await werft.sessions.usage(sessionId);
-console.log(usage.cost.amount_usd, usage.cost.complete, usage.budget_exceeded);
-```
-
-</Tab>
-<Tab>
-
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" -H "Authorization: Bearer $KEY" \
   | jq '{cost: .cost.amount_usd, complete: .cost.complete, budget_exceeded}'
 ```
 
 Reference: [`GET /v1/sessions/{id}/usage`](/reference/http-api/sessions/getSessionUsage)
-
-</Tab>
-</Tabs>
 
 Period summaries (`GET /v1/usage/summary`) and personal session budgets (`GET /v1/limits?scope=me`) are HTTP-only, called from a signed-in web session's cookie (`$WERFT_COOKIE`; see "Before you start" in the [API guide](/reference/api-guide#before-you-start) for how to get one); API keys are refused with `403` `web_session_required`. Pass `since` as `YYYY-MM-DD` (00:00 UTC) or a timestamp with offset; omit `until` for now. Add `group_by=agent` or `group_by=user` for `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` (no email; non-caller `name` is `null` under `scope=me`; agentless/userless sessions use `id: null`).
 

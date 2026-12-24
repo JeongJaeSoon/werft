@@ -31,8 +31,8 @@ describe("the API error code table", () => {
     );
   });
 
-  // The SDK never retries a 409 or a 500 whatever the body says, so the
-  // table may not tell another client to.
+  // Sending a 409 or a 500 again unchanged is never the answer, so the table
+  // may not tell a client to.
   test("a code answered 409 or 500 is not retryable by default", () => {
     expect(
       rows

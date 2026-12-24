@@ -1,9 +1,11 @@
 /**
  * A request's path and query as the request record keeps them: the path as
- * sent, every query value `***`. Done here, so no query value leaves this
- * process. A few services put their secret in the path itself, and those
- * paths are masked too.
+ * sent, the query masked down to its names. Done here, so no query value
+ * leaves this process. A few services put their secret in the path itself,
+ * and those paths are masked too.
  */
+
+import { maskedQuery } from "@werft-ai/system/redaction";
 
 /** What of each such host's path is kept; any other path keeps its first segment. */
 const SECRET_PATHS: ReadonlyArray<{
@@ -37,22 +39,6 @@ function maskedPath(host: string, path: string): string {
   }
   if (rule.whole) return "/***";
   return path.replace(/^(\/[^/]*)\/.+$/, "$1/***");
-}
-
-/** `query` without its `?`: names and order stay; unreadable, all of it goes. */
-function maskedQuery(query: string): string {
-  try {
-    decodeURIComponent(query);
-  } catch {
-    return "***";
-  }
-  return query
-    .split("&")
-    .map((pair) => {
-      const at = pair.indexOf("=");
-      return at < 0 ? pair : `${pair.slice(0, at)}=***`;
-    })
-    .join("&");
 }
 
 /** `path` as written, without its query; `sent` is the request line's target. */

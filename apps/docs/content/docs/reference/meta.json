@@ -3,7 +3,6 @@
   "pages": [
     "index",
     "api-guide",
-    "examples",
     "http-api",
     "external:[HTTP API (Scalar)](/api/)"
   ]

@@ -19,7 +19,7 @@ export function HomeHero({ lang }: { lang: Locale }) {
           </Link>
         </Button>
         <Button asChild variant="outline">
-          <Link href={localizeHref("/sdk", lang)}>TypeScript SDK</Link>
+          <Link href={localizeHref("/reference", lang)}>HTTP API</Link>
         </Button>
       </div>
     </div>

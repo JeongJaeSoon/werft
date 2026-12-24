@@ -4,6 +4,7 @@ import {
   createGitHubWebhookDeliveries,
   type GitHubInstallationChange,
   type GitHubPush,
+  type GitHubWebhookLog,
 } from "./webhook-delivery.ts";
 
 const SECRET = "s".repeat(32);
@@ -38,6 +39,8 @@ function setup() {
       lookup: () => ({ ok: true }),
       admit: async () => ({ ok: true }),
     },
+    log: { received: async () => {}, mismatched: async () => {} },
+    logFailed: () => {},
   });
   const deliver = (
     body: string,
@@ -174,8 +177,21 @@ describe("a push delivery", () => {
 });
 
 describe("the counters a delivery meets", () => {
-  function counted(options: { lookupOk?: boolean; admitOk?: boolean } = {}) {
+  type Logged = Parameters<GitHubWebhookLog["received"]>[0];
+  function counted(
+    options: {
+      lookupOk?: boolean;
+      admitOk?: boolean;
+      pushFails?: Error;
+      logFails?: Error;
+    } = {},
+  ) {
     const secret = randomBytes(24).toString("hex");
+    /** The same App, connected in another workspace. */
+    const otherSecret = randomBytes(24).toString("hex");
+    const logged: Logged[] = [];
+    const mismatched: string[][] = [];
+    const logErrors: unknown[] = [];
     const calls: string[] = [];
     const pushed: GitHubPush[] = [];
     const installations: GitHubInstallationChange[] = [];
@@ -183,15 +199,30 @@ describe("the counters a delivery meets", () => {
       webhookSecrets: async (appId) => {
         calls.push(`read:${appId}`);
         return appId === 1234
-          ? [{ workspaceId: "w-1", connectionId: "c-1", secret }]
+          ? [
+              { workspaceId: "w-1", connectionId: "c-1", secret },
+              { workspaceId: "w-2", connectionId: "c-2", secret: otherSecret },
+            ]
           : [];
       },
       pushed: async (push) => {
+        if (options.pushFails) throw options.pushFails;
         pushed.push(push);
       },
       installationChanged: (change) => {
         installations.push(change);
       },
+      log: {
+        received: async (delivery) => {
+          if (options.logFails) throw options.logFails;
+          logged.push(delivery);
+        },
+        mismatched: async (connectionIds) => {
+          if (options.logFails) throw options.logFails;
+          mismatched.push(connectionIds);
+        },
+      },
+      logFailed: (error) => logErrors.push(error),
       gate: {
         lookup: () => {
           calls.push("lookup");
@@ -220,8 +251,100 @@ describe("the counters a delivery meets", () => {
         signature: sign(body, signer),
         body: new TextEncoder().encode(body),
       });
-    return { calls, pushed, installations, deliver };
+    return {
+      calls,
+      pushed,
+      installations,
+      logged,
+      mismatched,
+      logErrors,
+      otherSecret,
+      deliver,
+    };
   }
+
+  const FROM = [{ workspaceId: "w-1", connectionId: "c-1" }];
+
+  test("a delivery is logged for the connection whose secret signed it alone", async () => {
+    for (const options of [{}, { admitOk: false }]) {
+      const { logged, otherSecret, deliver } = counted(options);
+      await deliver("1234");
+      await deliver("1234", otherSecret);
+      expect(logged.map((one) => one.connections)).toEqual([
+        FROM,
+        [{ workspaceId: "w-2", connectionId: "c-2" }],
+      ]);
+    }
+  });
+
+  test("a verified delivery is logged with its event, repository and what came of it, and nothing else", async () => {
+    const { logged, deliver } = counted();
+    await deliver("1234");
+    await deliver("1234", undefined, "ping", '{"zen":"x"}');
+    await deliver("1234", undefined, "push", "payload=%7B%7D");
+    // Neither goes on a screen as sent.
+    await deliver(
+      "1234",
+      undefined,
+      "<b>push</b>",
+      '{"repository":{"full_name":"acme/<b>"}}',
+    );
+    expect(logged).toEqual([
+      {
+        connections: FROM,
+        event: "push",
+        repository: "acme/skills",
+        failure: null,
+      },
+      { connections: FROM, event: "ping", repository: null, failure: null },
+      {
+        connections: FROM,
+        event: "push",
+        repository: null,
+        failure: "body_unreadable",
+      },
+      { connections: FROM, event: null, repository: null, failure: null },
+    ]);
+  });
+
+  test("a delivery past the App's rate, or one this server fails on, is logged as failed", async () => {
+    const limited = counted({ admitOk: false });
+    await limited.deliver("1234");
+    expect(limited.logged.map((one) => one.failure)).toEqual(["rate_limited"]);
+    const pushFails = new Error("database down");
+    const failing = counted({ pushFails });
+    expect(await failing.deliver("1234").catch((error) => error)).toBe(
+      pushFails,
+    );
+    expect(failing.logged).toEqual([
+      {
+        connections: FROM,
+        event: "push",
+        repository: "acme/skills",
+        failure: "processing_failed",
+      },
+    ]);
+  });
+
+  test("a wrong signature is noted on the App's connections only, and never as a delivery", async () => {
+    const { logged, mismatched, deliver } = counted();
+    await deliver("1234", randomBytes(24).toString("hex"));
+    await deliver("999");
+    expect(mismatched).toEqual([["c-1", "c-2"]]);
+    expect(logged).toEqual([]);
+  });
+
+  test("a log that cannot be written changes no answer", async () => {
+    const logFails = new Error("database down");
+    const { pushed, logErrors, deliver } = counted({ logFails });
+    expect(await deliver("1234")).toBe("accepted");
+    expect(await deliver("1234", randomBytes(24).toString("hex"))).toBe(
+      "unauthorized",
+    );
+    await Bun.sleep(0);
+    expect(pushed).toHaveLength(1);
+    expect(logErrors).toEqual([logFails, logFails]);
+  });
 
   test("a forged delivery is counted nowhere, and an unknown App's read is counted once before it", async () => {
     const { calls, deliver } = counted();

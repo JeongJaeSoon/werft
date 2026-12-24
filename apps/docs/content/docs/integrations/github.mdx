@@ -15,6 +15,8 @@ Werft는 저장소 자격 증명을 worker에 넘기지 않는다. clone은 work
 2. **조직·계정 설치**: **조직 추가**로 대상 조직이나 개인 계정에 App을 설치한다. 이미 있는 App을 연결했다면 GitHub App 설정의 **Setup URL**을 `<CONSOLE_ORIGIN>/settings/workspace/integrations/github`로 맞춘다.
 3. **기능 상한 설정**: **에이전트가 쓸 수 있는 기능** 스위치를 켜고 끈다. 스위치는 바꾸는 즉시 저장되며, App 권한이 부족하면 해당 행에 **GitHub에서 권한 추가**가 표시된다.
 
+**에이전트가 쓰는 저장소** 표에는 저장소마다 쓰는 에이전트와 마지막 사용 시각이 나온다. 에이전트는 볼 수 있는 것만 이름과 수에 들어간다. 저장소의 기본 브랜치나 담당 App은 **저장소 관리**에서 바꾼다.
+
 새 App을 콘솔에서 만들려면 서버에 `CONSOLE_ORIGIN`(예: `https://werft.internal.example`)이 설정되어 있어야 한다([단일 서버 설치](/run-server/self-hosting/single-server)). GitHub가 passkey 확인(sudo mode)을 요구해 빈 폼으로 넘어가면 확인을 마친 뒤 콘솔로 돌아가 **GitHub에서 만들기**를 다시 누른다.
 
 | 스위치 | 기본값 | 필요한 App 권한 |
@@ -83,20 +85,6 @@ API와 egress proxy에서 `<ghes-host>:443`으로 나가는 경로를 열어 둔
 2. 작업 결과를 [push 요청](/approvals/request)한다. 정책이 `allow`이면 즉시 승인되어 `agent/<session-id>` 브랜치로 push된다.
 3. 요청이 `pushed`가 되면 PR을 연다(`sessions:approve` 또는 `sessions:write` 필요).
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const opened = await werft.sessions.pushRequests.openPullRequest(sessionId, push.id, {
-  title: "Add release notes",
-  body: "Written by the agent, approved by me.",
-});
-console.log(opened.pull_request.number, opened.pull_request.url, opened.created);
-```
-
-</Tab>
-<Tab>
-
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
   -H "Authorization: Bearer $KEY" \
@@ -107,24 +95,9 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request" \
 
 레퍼런스: [`POST …/push-requests/{push_request_id}/pull-request`](/reference/http-api/push-requests/openPullRequest)
 
-</Tab>
-</Tabs>
-
-이 호출은 `Idempotency-Key`를 쓰지 않으므로 SDK가 자동 재전송하지 않는다([재시도와 Idempotency-Key](/sdk#retries-and-idempotency-key)). 같은 브랜치에 열린 PR이 이미 있으면 새로 열지 않고 기존 PR을 반환한다(`created: false`).
+이 호출은 `Idempotency-Key`를 쓰지 않는다. 같은 브랜치에 열린 PR이 이미 있으면 새로 열지 않고 기존 PR을 반환한다(`created: false`).
 
 4. 필요하면 PR에 코멘트를 단다. 같은 `marker`(기본 `status`) 코멘트가 있으면 새 댓글 대신 기존 댓글을 수정한다.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-await werft.sessions.pushRequests.commentPullRequest(sessionId, push.id, {
-  body: "Tests pass on the agent branch.",
-});
-```
-
-</Tab>
-<Tab>
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
@@ -134,9 +107,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 ```
 
 레퍼런스: [`POST …/pull-request/comments`](/reference/http-api/push-requests/commentPullRequest)
-
-</Tab>
-</Tabs>
 
 제목·본문·코멘트에서는 비밀값 형태의 줄을 가리고 `@멘션`과 `Closes #N` 같은 자동 닫기 키워드를 무력화한다. PR 본문 끝에는 세션 id·commit·에이전트·요청자(`Requested by`) 꼬리가 자동으로 붙는다.
 
@@ -243,42 +213,29 @@ GitHub 계정 하나는 구성원 한 명에게만 연결된다. 모든 commit�
 
 App 설치로 읽는 스킬 저장소의 변경을 몇 초 안에 감지하려면 webhook을 설정한다.
 
-1. admin이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 **웹훅 입구 주소**에 GitHub가 닿는 API `https` 주소를 저장한다. webhook URL은 `<저장한 주소>/v1/github/webhook`이며 설치 전체에 하나다.
+1. admin이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 **GitHub 알림을 받는 주소**에 GitHub가 닿는 API `https` 주소를 저장한다. webhook URL은 `<저장한 주소>/v1/github/webhook`이며 설치 전체에 하나다.
 2. 주소를 저장하면 webhook secret이 있는 작성용 App의 GitHub webhook URL이 자동으로 갱신된다. 갱신에 실패한 App은 **다시 시도**로 재전송한다.
 3. 키로만 등록한 기존 App은 GitHub 설정(General → Webhook)에서 Active·Webhook URL·Secret과 Push 이벤트를 켠 뒤 같은 secret을 admin이 등록한다. 이 등록 화면은 준비 중이며, 그때까지는 예외로 admin 로그인 세션으로 `PUT /v1/workspaces/{id}/github-apps/{role}/webhook-secret`을 부른다.
 
 `POST /v1/github/webhook`은 `X-Hub-Signature-256` 서명을 검증해 `202`로 받는다(서명 오류 `401`, 본문 64 KiB 초과 `413`, App 분당 한도 초과 `429`).
 
+#### 알림이 오는지 확인하기 [#webhook-deliveries]
+
+**GitHub 알림을 받는 주소** 아래에는 App마다 알림이 잘 오는지가 나온다.
+
+| 상태 | 뜻 |
+| --- | --- |
+| **받은 알림 없음** | 최근 7일 동안 온 알림이 없다. App의 Webhook이 켜져 있고 주소가 맞는지 GitHub에서 확인한다 |
+| **정상** | 마지막 알림을 처리했다 |
+| **실패** | 마지막 알림을 처리하지 못했거나, 그 뒤에 서명이 맞지 않는 요청이 왔다. 화면에 나온 까닭을 고친 뒤 GitHub App 설정의 Advanced에서 다시 보낸다 |
+
+서명이 맞지 않는 요청은 최근 24시간의 수와 마지막 시각만 보여 준다. 수가 계속 늘면 App의 webhook secret이 Werft에 저장한 값과 같은지 확인한다.
+
+Werft는 알림의 시각, 이벤트 이름, 저장소, 결과만 7일 동안 남긴다. 워크스페이스마다 최근 1,000건까지 남기고, 넘치면 성공한 기록부터 지운다. 본문, 서명, 보낸 쪽 IP는 남기지 않는다. 64 KiB를 넘거나 서명 머리글이 없는 요청은 기록하지 않는다.
+
 ## 로컬 스택에서
 
 로컬 스택의 `sample-app`은 내부 Git 서버에 GitHub App으로 연결돼 있어 push와 PR 열기를 바로 시험할 수 있다. 아직 `pushed`가 아닌 요청에 PR을 열면 `409 PUSH_NOT_PUSHED`가 돌아온다.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { isApiError } from "@werft-ai/sdk";
-
-const requests = await werft.sessions.pushRequests.list(sessionId);
-const unpushed = requests.find((request) => request.state !== "pushed");
-if (unpushed) {
-  try {
-    await werft.sessions.pushRequests.openPullRequest(sessionId, unpushed.id, {
-      title: "Add release notes",
-    });
-  } catch (error) {
-    if (!isApiError(error)) throw error;
-    console.log(error.status, error.code);
-  }
-}
-```
-
-```text
-409 PUSH_NOT_PUSHED
-```
-
-</Tab>
-<Tab>
 
 ```bash
 UNPUSHED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
@@ -296,9 +253,6 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
 ```
 
 레퍼런스: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requests/listPushRequests), [`POST …/pull-request`](/reference/http-api/push-requests/openPullRequest)
-
-</Tab>
-</Tabs>
 
 | 응답 | 뜻 |
 | --- | --- |

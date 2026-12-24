@@ -249,6 +249,8 @@ import {
   listEgressAllowRequestsResponseSchema,
   listEgressDenialSummariesQuerySchema,
   listEgressDenialSummariesResponseSchema,
+  listEgressRequestsQuerySchema,
+  listEgressRequestsResponseSchema,
   listFrozenSessionsResponseSchema,
   listGitHubAppsResponseSchema,
   listGitHubRepositoriesResponseSchema,
@@ -429,6 +431,8 @@ import {
   registerSkillResponseSchema,
   rejudgeSessionResponseSchema,
   removeSkillRepositoryResponseSchema,
+  renameWorkspaceRequestSchema,
+  renameWorkspaceResponseSchema,
   requestBodyInvalidDetailsSchema,
   rerunWorkflowRequestSchema,
   rerunWorkflowResponseSchema,
@@ -485,6 +489,7 @@ import {
   setConnectionModelBillingRequestSchema,
   setConnectionModelsRequestSchema,
   setConversationRolloutRequestSchema,
+  setLoginJoinRequestSchema,
   setLoginProviderSecretRequestSchema,
   setRoutineChannelsRequestSchema,
   setRoutineChannelsResponseSchema,
@@ -671,6 +676,7 @@ const requestComponents = {
   ListWatchesQuery: listWatchesQuerySchema,
   ListTaskProposalsQuery: listTaskProposalsQuerySchema,
   ListEgressAccessesQuery: listEgressAccessesQuerySchema,
+  ListEgressRequestsQuery: listEgressRequestsQuerySchema,
   ListLaunchRecordsQuery: listLaunchRecordsQuerySchema,
   ListLaunchRecordsResponse: listLaunchRecordsResponseSchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
@@ -745,6 +751,7 @@ const requestComponents = {
   ProviderLoginCallbackRequest: providerLoginCallbackRequestSchema,
   DiscoverLoginProviderRequest: discoverLoginProviderRequestSchema,
   CreateLoginProviderRequest: createLoginProviderRequestSchema,
+  SetLoginJoinRequest: setLoginJoinRequestSchema,
   UpdateLoginProviderRequest: updateLoginProviderRequestSchema,
   UpdateLoginSettingsRequest: updateLoginSettingsRequestSchema,
   UpdateCredentialLifetimesRequest: updateCredentialLifetimesRequestSchema,
@@ -771,6 +778,7 @@ const requestComponents = {
   AgentChannelSearchRequest: agentChannelSearchRequestSchema,
   WorkspaceEmergencyStopRequest: workspaceEmergencyStopRequestSchema,
   PersonalMcpReviewRequest: personalMcpReviewRequestSchema,
+  RenameWorkspaceRequest: renameWorkspaceRequestSchema,
   CreateAchievementCategoryRequest: createAchievementCategoryRequestSchema,
   UpdateAchievementCategoryRequest: updateAchievementCategoryRequestSchema,
   CreateAchievementTypeRequest: createAchievementTypeRequestSchema,
@@ -896,6 +904,7 @@ const responseComponents = {
   ListSessionGitHubRefusalsResponse: listSessionGitHubRefusalsResponseSchema,
   ListSessionEgressAccessesResponse: listSessionEgressAccessesResponseSchema,
   ListEgressAccessSummariesResponse: listEgressAccessSummariesResponseSchema,
+  ListEgressRequestsResponse: listEgressRequestsResponseSchema,
   ListSessionEgressDenialsResponse: listSessionEgressDenialsResponseSchema,
   ListEgressDenialSummariesResponse: listEgressDenialSummariesResponseSchema,
   ListSessionOutcomesResponse: listSessionOutcomesResponseSchema,
@@ -950,6 +959,7 @@ const responseComponents = {
   WorkspaceEmergencyStopResponse: workspaceEmergencyStopResponseSchema,
   ReenableWorkspaceResponse: reenableWorkspaceResponseSchema,
   PersonalMcpReviewResponse: personalMcpReviewResponseSchema,
+  RenameWorkspaceResponse: renameWorkspaceResponseSchema,
   SlackSecretSummary: slackSecretSummarySchema,
   PutSlackSecretResponse: putSlackSecretResponseSchema,
   DeleteSlackSecretResponse: deleteSlackSecretResponseSchema,
@@ -1677,7 +1687,7 @@ const PERSONAL_MCP_CALLERS =
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
-  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`), or a model call that carried the web search tool while web search is off for the agent (`web_search_off`, on the model connection's host). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
+  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`), or a model call that carried the web search tool while web search is off for the agent (`web_search_off`, on the model connection's host). Of a request to an API connection's address: `not_connected` (no connection is on for it), `foreign_key` (a key slot held another value), `keyless` (it opens only to the given key), `look_around`, `two_connections`, `place` (guests or other organizations may take part), `no_key` and `key_unusable`; `method`, `path`, `traversal` and `blocked` are used there too. A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
 const EGRESS_ACCESS_ROUTES_NOTE =
   "`route` is how it went out: `forward` for an address an admin allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400.";
 const EXAMPLE_EGRESS_ACCESS_LINE = {
@@ -1696,6 +1706,29 @@ const EXAMPLE_EGRESS_ACCESS_SUMMARY = {
   ...EXAMPLE_EGRESS_ACCESS_LINE,
   agent_id: EXAMPLE_AGENT_ID,
   turns: 3,
+};
+const EXAMPLE_EGRESS_REQUEST = {
+  id: "0b8a2f4e-6c1d-4f9a-9d3b-5e7a1c2b4d6f",
+  agent_id: EXAMPLE_AGENT_ID,
+  session_id: "6f1d9c3a-2b7e-4a85-8c40-1e9d5f7a3b21",
+  turn_id: "3",
+  requester_kind: "user",
+  requester_id: "9a4c7e21-5b3d-4f68-a1c9-2d8e6f0b7a53",
+  connection_id: "c2e5a8b1-7d4f-4c36-9a20-8f1b3d6e9c47",
+  connection_name: "Metrics",
+  key_level: "workspace",
+  key_version: 1,
+  method: "GET",
+  host: "metrics.example.com",
+  port: 443,
+  path: "/v1/query?range=***",
+  path_truncated: false,
+  allowed_at: "2026-12-11T02:40:05.000Z",
+  ended_at: "2026-12-11T02:40:05.400Z",
+  status: 200,
+  bytes_sent: 420,
+  bytes_received: 1830,
+  end_reason: "done",
 };
 const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
   agent_id: EXAMPLE_AGENT_ID,
@@ -2797,6 +2830,27 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "patch",
+    path: "/v1/workspaces/{id}",
+    operationId: "renameWorkspace",
+    tag: "Workspace settings",
+    summary: "Rename the workspace (admin)",
+    description:
+      "Changes the name people see in the console. The workspace's id and slug stay as they are, and so do the names of Slack apps already created. Send the name you last read as `expected_name`: if someone else renamed the workspace since, the call answers 412 `VERSION_MISMATCH` and changes nothing. A change writes a `rename_workspace` receipt with `name_before` and `name_after` in its result. The name it already has answers 200 with `receipt_id: null` and writes nothing. The current name is `workspace.name` in GET /v1/auth/me. Admins, signed in; API keys are refused, and the caller is refused before the body is read.",
+    auth: "session",
+    body: "RenameWorkspaceRequest",
+    requestExample: { name: "Acme Robotics", expected_name: "Acme" },
+    success: {
+      status: 200,
+      schema: "RenameWorkspaceResponse",
+      description: "The name as it is now and the change's receipt.",
+      example: { name: "Acme Robotics", receipt_id: EXAMPLE_RECEIPT_ID },
+    },
+    errors: [400, 401, 403, 404, 412, 413, 503],
+    errorCodes: { 412: ["VERSION_MISMATCH"] },
+    idempotent: false,
+  },
+  {
     method: "post",
     path: "/v1/workspaces/{id}/audit-retention",
     operationId: "setAuditRetention",
@@ -2842,7 +2896,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Audit log",
     summary: "List or export the workspace's audit log",
     description:
-      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`) and, for an admin\'s revoke of a member\'s personal key, the key\'s name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nRequires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.',
+      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`), the names before and after a workspace\'s rename (`renamed`) and, for an admin\'s revoke of a member\'s personal key, the key\'s name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nRequires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.',
     scope: "read",
     auth: "session",
     query: "ListAuditEventsQuery",
@@ -2869,6 +2923,7 @@ export const API_ROUTE_DECLARATIONS = [
             target: {
               kind: "workspace",
               id: "019a0000-0000-7000-8000-0000000000a1",
+              name: "Acme",
             },
             outcome: "deny",
             reason_code: "last_admin",
@@ -3045,7 +3100,6 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/workspaces/{id}/emergency-stop",
     operationId: "emergencyStopWorkspace",
-    screenPending: true,
     tag: "Workspace settings",
     summary: "Stop all of the workspace's work at once (admin)",
     description:
@@ -3071,7 +3125,6 @@ export const API_ROUTE_DECLARATIONS = [
     method: "post",
     path: "/v1/workspaces/{id}/reenable",
     operationId: "reenableWorkspace",
-    screenPending: true,
     tag: "Workspace settings",
     summary: "Turn an emergency-stopped workspace on again (admin)",
     description:
@@ -3643,7 +3696,7 @@ export const API_ROUTE_DECLARATIONS = [
             default_branch: "main",
             private: true,
             catalog_id: "app",
-            agent_count: 2,
+            agent_count: 1,
           },
         ],
         unavailable: null,
@@ -3658,7 +3711,9 @@ export const API_ROUTE_DECLARATIONS = [
             version: 1,
             installed: true,
             updated_at: "2026-11-01T09:00:00Z",
-            agent_count: 2,
+            agent_count: 1,
+            agents: [{ id: EXAMPLE_AGENT_ID, name: "Release helper" }],
+            last_used_at: "2026-12-20T04:12:00Z",
           },
         ],
       },
@@ -4305,6 +4360,41 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "put",
+    path: "/v1/login-providers/join",
+    operationId: "setLoginJoin",
+    tag: "Auth",
+    summary: "Say who may join through the sign-in providers",
+    description: `${LOGIN_PROVIDER_MANAGERS} Changes every provider in one transaction. \`invited\` sets \`jit_role\` to null on all of them, so only an address with an invite comes in for the first time. \`open\` sets it to \`member\` on each provider that has \`allowed_domains\`, so anyone in those domains joins as a member; a provider without domains is left as it is. Send every provider with the \`revision\` you read: if one was added, removed or changed since, nothing is written. People who already have an account keep signing in either way. Each provider that changes writes an \`update_login_provider\` receipt.`,
+    auth: "session",
+    body: "SetLoginJoinRequest",
+    requestExample: {
+      join: "invited",
+      providers: [
+        {
+          id: LOGIN_PROVIDER_EXAMPLE.id,
+          revision: LOGIN_PROVIDER_EXAMPLE.revision,
+        },
+      ],
+    },
+    success: {
+      status: 200,
+      schema: "ListLoginProvidersResponse",
+      description: "Every provider after the change.",
+      example: {
+        providers: [LOGIN_PROVIDER_EXAMPLE],
+        console_origin_configured: true,
+      },
+    },
+    errors: [400, 401, 403, 412, 503],
+    errorCodes: { 412: ["VERSION_MISMATCH"] },
+    errorNotes: {
+      VERSION_MISMATCH:
+        "`providers` is not every provider at its current `revision`. Read `GET /v1/login-providers` again.",
+    },
+    idempotent: false,
+  },
+  {
     method: "patch",
     path: "/v1/login-providers/{id}",
     operationId: "updateLoginProvider",
@@ -4734,7 +4824,22 @@ export const API_ROUTE_DECLARATIONS = [
         webhook_public_url: "https://hooks.example.com",
         webhook_url: "https://hooks.example.com/v1/github/webhook",
         apps: [
-          { app_id: 123456, name: "werft-agent-1a2b", other_workspaces: 0 },
+          {
+            app_id: 123456,
+            name: "werft-agent-1a2b",
+            other_workspaces: 0,
+            deliveries: {
+              state: "ok",
+              last: {
+                received_at: "2026-01-01T00:00:00.000Z",
+                event: "push",
+                repository: "acme/skills",
+                failure: null,
+              },
+              failed_24h: 0,
+              mismatched: null,
+            },
+          },
         ],
       },
     },
@@ -7375,7 +7480,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Members of the workspace, oldest first",
     description:
-      "Lists the workspace's members, disabled ones included, oldest membership first, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `q` keeps the members whose display name or email contains it, ignoring case. `user_ids` (comma-separated, at most 100) keeps the members among those users, as one page of a screen that already holds the ids and needs their names or roles. Each row's `actions` says, for the caller as the list was read, whether each role change, disable and enable would be accepted, and if not, why: the reason is the lower-cased error code the write answers with, or `unchanged` when it would answer 200 and change nothing. The write checks again when it runs. A client that validates responses strictly needs this version's schema to read the field.",
+      "Lists the workspace's members, disabled ones included, oldest membership first, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `q` keeps the members whose display name or email contains it, ignoring case. `user_ids` (comma-separated, at most 100) keeps the members among those users, as one page of a screen that already holds the ids and needs their names or roles. Each row names the member's teams in `teams`, so a list needs no read per team. Each row's `actions` says, for the caller as the list was read, whether each role change, disable and enable would be accepted, and if not, why: the reason is the lower-cased error code the write answers with, or `unchanged` when it would answer 200 and change nothing. The write checks again when it runs. A client that validates responses strictly needs this version's schema to read the field.",
     auth: "session",
     query: "ListMembersQuery",
     success: { status: 200, schema: "ListMembersResponse" },
@@ -7892,7 +7997,14 @@ export const API_ROUTE_DECLARATIONS = [
       status: 200,
       schema: "WorkspaceMcpServerList",
       description: "The servers, by name.",
-      example: { items: [EXAMPLE_WORKSPACE_MCP_SERVER] },
+      example: {
+        items: [
+          {
+            ...EXAMPLE_WORKSPACE_MCP_SERVER,
+            agents: [{ id: EXAMPLE_AGENT_ID, name: "Release helper" }],
+          },
+        ],
+      },
     },
     errors: [401, 403, 503],
   },
@@ -8258,6 +8370,41 @@ export const API_ROUTE_DECLARATIONS = [
       schema: "ListEgressAccessSummariesResponse",
       description: "A page of the addresses the agent's sessions reached.",
       example: { items: [EXAMPLE_EGRESS_ACCESS_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-requests",
+    operationId: "listWorkspaceEgressRequests",
+    tag: "Workspace settings",
+    summary: "Network access: the requests sent to API connections' addresses",
+    description: `One line per request the egress proxy sent to an API connection's address, the latest first: who asked for the turn, whose key went out (\`key_level\`), the method, host and path (every query value masked), and, once the proxy tells it, the status, byte counts and \`end_reason\`. No line holds a key, a header or a body. A line is listed only to someone who may view its session; the requests of the other sessions are told on the first page as \`unseen\`, one total per connection and address (\`requests\`, \`failed\`, and \`last_used_on\`, a UTC date). Filter by \`connection_id\`, \`key_level\` or \`requester_id\`; with \`requester_id\` there is no \`unseen\`. Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressRequestsQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressRequestsResponse",
+      description: "A page of the workspace's requests.",
+      example: { items: [EXAMPLE_EGRESS_REQUEST], next_cursor: null },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-requests",
+    operationId: "listAgentEgressRequests",
+    tag: "Agents",
+    summary:
+      "Network access: the agent's requests to API connections' addresses",
+    description: `The agent's requests, as GET /v1/workspace/egress-requests lists them. Owners, admins and the agent's admins (\`egress_access.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressRequestsQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressRequestsResponse",
+      description: "A page of the agent's requests.",
+      example: { items: [EXAMPLE_EGRESS_REQUEST], next_cursor: null },
     },
     errors: [400, 401, 403, 404, 503],
   },
@@ -8907,12 +9054,9 @@ export const API_ROUTE_DECLARATIONS = [
             pending_count: 0,
             versions: [EXAMPLE_SKILL_VERSION],
             attachable_version_ids: [EXAMPLE_SKILL_VERSION_ID],
-            workspace_attachment: {
-              version_id: EXAMPLE_SKILL_VERSION_ID,
-              follows: true,
-              mode: "required",
-            },
+            workspace_attachment: null,
             default_install: false,
+            agents: [{ id: EXAMPLE_AGENT_ID, name: "Release helper" }],
           },
         ],
       },
@@ -12219,7 +12363,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Read roles, groups, assignments and the permission matrix",
     description:
-      "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.",
+      "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. `inactive_targets` names the deactivated members and archived teams that still have an assignment. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.",
     auth: "session",
     success: {
       status: 200,
@@ -12230,7 +12374,15 @@ export const API_ROUTE_DECLARATIONS = [
         revision: 1,
         policy: EXAMPLE_POLICY,
         teams: [],
-        users: [{ id: EXAMPLE_USER_ID, name: "Ada", role: "member" }],
+        users: [
+          {
+            id: EXAMPLE_USER_ID,
+            name: "Ada",
+            email: "ada@example.com",
+            role: "member",
+          },
+        ],
+        inactive_targets: [],
         matrix: [
           {
             action: "agent.create",
@@ -12326,7 +12478,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Explain a member’s saved permissions",
     description:
-      "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.",
+      "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority, except for the primary owner: their denials are listed in `not_applied` and change nothing. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.",
     auth: "session",
     success: {
       status: 200,
