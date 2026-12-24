@@ -174,6 +174,7 @@ async function conversationCall(
 ) {
   const id = randomUUID() as ConversationCallId;
   const conversationId = randomUUID() as ConversationId;
+  const requesterUserId = randomUUID();
   const exchangeId = randomUUID();
   const { state = "in_flight", startedAgoMs = 1_000 } = options;
   const timedOut = state === "timed_out";
@@ -195,6 +196,7 @@ async function conversationCall(
     endedAt: timedOut ? new Date() : null,
     unknownAt: timedOut ? new Date() : null,
     conversationId,
+    requesterUserId,
     callClass,
     callKey: `in-${id}:${callClass}` as ConversationCallKey,
     attempt: 1,
@@ -209,7 +211,12 @@ async function conversationCall(
     state: "reserved",
     unknownAt: timedOut ? new Date() : null,
   });
-  return { exchangeId, owner: { conversationCallId: id }, conversationId };
+  return {
+    exchangeId,
+    owner: { conversationCallId: id },
+    conversationId,
+    requesterUserId,
+  };
 }
 
 const ended = (
@@ -259,11 +266,13 @@ describe("a call's record", () => {
         { ...own, kind: "session_title", sessionId: title.owner.sessionId },
         { ...own, kind: "achievement_judgment", sessionId: judged.sessionId },
       );
-      for (const of of expected.slice(-3)) of.conversationId = null;
+      for (const of of expected.slice(-3)) {
+        Object.assign(of, { conversationId: null, requesterUserId: null });
+      }
       for (const kind of ["m1", "m2", "summary"] as const) {
-        const { conversationId, ...call } = await conversationCall(it, kind);
-        await record(call);
-        expected.push({ ...own, kind, sessionId: null, conversationId });
+        const { exchangeId, owner, ...of } = await conversationCall(it, kind);
+        await record({ exchangeId, owner });
+        expected.push({ ...own, kind, sessionId: null, ...of });
       }
     }
     const kept = (await rows()).map(
@@ -274,6 +283,7 @@ describe("a call's record", () => {
         connectionId,
         sessionId,
         conversationId,
+        requesterUserId,
       }) => ({
         workspaceId,
         agentId,
@@ -281,6 +291,7 @@ describe("a call's record", () => {
         kind,
         sessionId,
         conversationId,
+        requesterUserId,
       }),
     );
     expect(kept).toHaveLength(12);
@@ -496,10 +507,13 @@ describe("calls nothing said the end of", () => {
     const it = await world();
     const session = await sessionCall(it, { leaseMs: -LAPSED_AGO });
     await turn(session.owner, 1, "running", LEASE_PAST + 60_000);
+    const turnCall = await conversationCall(it, "m2", {
+      startedAgoMs: LEASE_PAST,
+    });
     const lapsed = [
       session,
       await judgmentCall(it, { leaseMs: -LAPSED_AGO }),
-      await conversationCall(it, "m2", { startedAgoMs: LEASE_PAST }),
+      turnCall,
       await conversationCall(it, "summary", {
         startedAgoMs: LEASE_PAST,
         state: "timed_out",
@@ -519,6 +533,10 @@ describe("calls nothing said the end of", () => {
       "session",
       "summary",
     ]);
+    expect(kept.find((row) => row.kind === "m2")).toMatchObject({
+      conversationId: turnCall.conversationId,
+      requesterUserId: turnCall.requesterUserId,
+    });
     for (const row of kept) {
       expect(row).toMatchObject({
         workspaceId: it.workspaceId,

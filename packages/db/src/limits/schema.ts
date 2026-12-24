@@ -206,6 +206,9 @@ export const modelCalls = pgTable(
     // on a conversation's call an image from before that column issued.
     sessionId: uuid("session_id"),
     conversationId: uuid("conversation_id").$type<ConversationId>(),
+    // The person a conversation's call was made for, null when none was
+    // named; a session's is on the session.
+    requesterUserId: uuid("requester_user_id"),
     // A session's call alone: its attempt, which outlives here the released
     // provider_exchanges row, and the number of the turn it went in
     // (turns.sequence), null before a first turn and when `unreported`.
@@ -278,12 +281,16 @@ export const modelCalls = pgTable(
         table.cacheReadInputTokens,
         table.kind,
         table.durationMs,
+        table.requesterUserId,
       )
       .where(sql`${table.workspaceId} IS NOT NULL`),
     // One session's calls, and through it an attempt's or a turn's.
     index("model_calls_session_idx")
       .on(table.sessionId, table.endedAt)
       .where(sql`${table.sessionId} IS NOT NULL`),
+    index("model_calls_conversation_idx")
+      .on(table.conversationId, table.endedAt)
+      .where(sql`${table.conversationId} IS NOT NULL`),
     index("model_calls_provider_request_idx")
       .on(table.providerRequestId)
       .where(sql`${table.providerRequestId} IS NOT NULL`),

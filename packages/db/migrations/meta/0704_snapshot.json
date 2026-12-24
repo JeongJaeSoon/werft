@@ -1,5 +1,5 @@
 {
-  "id": "029ba253-f683-411d-b10d-b3d7dd9f7ea5",
+  "id": "e1d4c982-7b8e-44be-8ac9-046776759db7",
   "prevId": "bdfa62f5-4cb2-4f7f-abb1-db5efe506ecd",
   "version": "7",
   "dialect": "postgresql",
@@ -16905,6 +16905,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "requester_user_id": {
+          "name": "requester_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "attempt_id": {
           "name": "attempt_id",
           "type": "text",
@@ -17095,6 +17101,12 @@
               "isExpression": false,
               "asc": true,
               "nulls": "last"
+            },
+            {
+              "expression": "requester_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
             }
           ],
           "isUnique": false,
@@ -17121,6 +17133,28 @@
           ],
           "isUnique": false,
           "where": "\"model_calls\".\"session_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "model_calls_conversation_idx": {
+          "name": "model_calls_conversation_idx",
+          "columns": [
+            {
+              "expression": "conversation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ended_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"model_calls\".\"conversation_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

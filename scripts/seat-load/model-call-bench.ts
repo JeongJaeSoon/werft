@@ -32,6 +32,7 @@ import {
   modelCallPage,
   modelCallSummary,
   modelCallsNumbered,
+  modelCallTook,
   modelCallUsual,
 } from "../../packages/db/src/usage/model-call-reads.ts";
 import { type SeededCalls, seedModelCalls } from "./model-call-seed.ts";
@@ -151,6 +152,7 @@ try {
   const drops = [
     "model_calls_workspace_idx",
     "model_calls_session_idx",
+    "model_calls_conversation_idx",
     "model_calls_provider_request_idx",
   ];
   const indexes = (
@@ -252,7 +254,9 @@ try {
       string,
       ModelCallReader,
     ][];
-    const failed: ModelCallFilter = { outcomes: ["failed", "interrupted"] };
+    const failed: ModelCallFilter = {
+      results: ["busy", "refused", "model_error", "interrupted"],
+    };
     say(
       "### 읽기",
       "",
@@ -309,6 +313,9 @@ try {
         );
         await compare("연결 상태, 붐빈 시간", name, who, (side) =>
           modelCallHealth(side.db, reader, period),
+        );
+        await compare("걸린 시간의 중앙값", name, who, (side) =>
+          modelCallTook(side.db, reader, period, {}),
         );
         if (name === "7일") {
           await compare("평소", name, who, (side) =>

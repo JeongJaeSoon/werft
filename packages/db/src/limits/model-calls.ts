@@ -58,8 +58,9 @@ type OwnedCall = {
   agentId: string | null;
   connectionId: string | null;
   sessionId: string | null;
-  /** A conversation's call alone. */
+  /** A conversation's call alone has these two. */
   conversationId?: ConversationId | null;
+  requesterUserId?: string | null;
   /** A session's own call alone has these two. */
   attemptId?: string;
   turnSequence?: number | null;
@@ -159,6 +160,7 @@ async function ownedCall(
       agentId: conversationCalls.agentId,
       connectionId: conversationCalls.connectionId,
       conversationId: conversationCalls.conversationId,
+      requesterUserId: conversationCalls.requesterUserId,
       stopped: workspaceStoppedOf(
         sql`${conversationCalls.workspaceId}`,
         sql`${conversationCalls.agentId}`,
@@ -228,6 +230,7 @@ export async function recordUnreportedModelCalls(
       ${conversationCalls.connectionId} AS connection_id,
       NULL::uuid AS session_id,
       ${conversationCalls.conversationId} AS conversation_id,
+      ${conversationCalls.requesterUserId} AS requester_user_id,
       NULL::text AS attempt_id, ${conversationCalls.model} AS model,
       ${conversationCalls.startedAt} + ${PROVIDER_EXCHANGE_LEASE_MS}::integer
         * interval '1 millisecond' AS ended_at`;
@@ -240,7 +243,7 @@ export async function recordUnreportedModelCalls(
         ${sessionAgent} AS agent_id,
         ${sessionConnection} AS connection_id,
         ${sessions.id} AS session_id, NULL::uuid AS conversation_id,
-        ${providerExchanges.attemptId} AS attempt_id,
+        NULL::uuid AS requester_user_id, ${providerExchanges.attemptId} AS attempt_id,
         ${providerExchanges.reserve} ->> 'model' AS model,
         ${providerExchanges.leaseExpiresAt} AS ended_at
       FROM ${providerExchanges}
@@ -256,7 +259,8 @@ export async function recordUnreportedModelCalls(
         ${sessionAgent} AS agent_id,
         ${achievementJudgmentExchanges.connectionId} AS connection_id,
         ${achievementJudgments.sessionId} AS session_id,
-        NULL::uuid AS conversation_id, NULL::text AS attempt_id,
+        NULL::uuid AS conversation_id, NULL::uuid AS requester_user_id,
+        NULL::text AS attempt_id,
         ${achievementJudgmentExchanges.reserve} ->> 'model' AS model,
         ${achievementJudgmentExchanges.leaseExpiresAt} AS ended_at
       FROM ${achievementJudgmentExchanges}
@@ -285,8 +289,8 @@ export async function recordUnreportedModelCalls(
           ? lapsed
           : sql`INSERT INTO ${modelCalls}
               (exchange_id, kind, workspace_id, agent_id, connection_id,
-               session_id, conversation_id, attempt_id, model, ended_at,
-               ended_as)
+               session_id, conversation_id, requester_user_id, attempt_id,
+               model, ended_at, ended_as)
             SELECT lapsed.*, 'unreported' FROM (${lapsed}) lapsed
             ON CONFLICT (exchange_id) DO NOTHING
             RETURNING exchange_id`,

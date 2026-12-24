@@ -63,10 +63,25 @@ export type ModelCallFailureReason =
   | "model_error"
   | "interrupted";
 
+/** A result as a person filters by it: the reason of a failure, or else the outcome. */
+export const MODEL_CALL_RESULT_VALUES = [
+  "succeeded",
+  "busy",
+  "refused",
+  "model_error",
+  "interrupted",
+  "stopped",
+  "unknown",
+] as const satisfies readonly (ModelCallOutcome | ModelCallFailureReason)[];
+export type ModelCallResult = (typeof MODEL_CALL_RESULT_VALUES)[number];
+
+/** What an `error` answers when it is the connection's key or its permissions. */
+export const MODEL_CALL_REFUSED_STATUSES: readonly number[] = [401, 403];
+
 /**
  * The result a person is shown for a stored call, and why when the model or
  * its connection is at fault. Only `failed` and `interrupted` count as the
- * model's failures. A 401 or 403 is the connection's key or its permissions.
+ * model's failures.
  */
 export function modelCallResultOf(call: {
   end: ModelCallEnd;
@@ -82,7 +97,8 @@ export function modelCallResultOf(call: {
       return {
         outcome: "failed",
         reason:
-          call.httpStatus === 401 || call.httpStatus === 403
+          call.httpStatus !== null &&
+          MODEL_CALL_REFUSED_STATUSES.includes(call.httpStatus)
             ? "refused"
             : "model_error",
       };

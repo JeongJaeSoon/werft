@@ -148,7 +148,9 @@ export async function seedModelCalls(
     `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repo_url, branch,
        created_by_user_id, created_at)
      SELECT id, workspace_id::text, workspace_id, release, 'https://github.com/acme/app.git', 'main',
-       gen_random_uuid(), began FROM seed_sessions`,
+       CASE WHEN n % ${perDay} = 1 THEN $1::uuid ELSE gen_random_uuid() END, began
+     FROM seed_sessions`,
+    [member],
   );
   await query(
     `INSERT INTO session_shares (session_id, owner_id, workspace_id, scope)
@@ -170,7 +172,7 @@ export async function seedModelCalls(
     WHEN r < 0.99 THEN 'stopped' WHEN r < 0.995 THEN 'cut' ELSE 'unreported' END)`;
   await query(
     `INSERT INTO model_calls (exchange_id, kind, workspace_id, agent_id, connection_id,
-       session_id, conversation_id, attempt_id, turn_sequence, model, ended_as, http_status,
+       session_id, conversation_id, requester_user_id, attempt_id, turn_sequence, model, ended_as, http_status,
        provider_request_id, provider_message_id, input_tokens, output_tokens,
        cache_creation_input_tokens, cache_read_input_tokens,
        first_header_ms, duration_ms, ended_at)
@@ -178,6 +180,7 @@ export async function seedModelCalls(
        m.workspace_id, CASE WHEN talk THEN c.agent_id ELSE m.agent_id END,
        'connection-' || m.agent_n % 5,
        CASE WHEN NOT talk THEN m.id END, CASE WHEN talk THEN c.id END,
+       CASE WHEN NOT talk THEN NULL WHEN m.n % ${perDay} = 3 THEN $2::uuid ELSE gen_random_uuid() END,
        CASE WHEN NOT talk THEN m.attempt_id END,
        CASE WHEN NOT talk THEN 1 + call / 10 END,
        -- One call in ten is a smaller model's, as a subagent's is.
@@ -206,7 +209,7 @@ export async function seedModelCalls(
        SELECT ended_as IN ('succeeded', 'broken', 'stopped', 'cut') AS answered) a
      LEFT JOIN seed_conversations c ON talk AND c.n = 1 + (m.n * 7 + call) % ${CHANNELS * 2}
      ORDER BY ended_at`,
-    [workspace],
+    [workspace, member],
   );
   await query(
     `INSERT INTO provider_usage (exchange_id, session_id, attempt_id, model, input_tokens,
@@ -243,6 +246,8 @@ export async function seedModelCalls(
     readers: {
       어드민: reader(admin, usable, null),
       "한 에이전트를 맡은 구성원": reader(member, [own.id], [own.id]),
+      // A session a day, and what conversations asked for them.
+      "자기 것만 보는 구성원": { ...reader(member, usable, []), own: true },
       // More than any screen asks: every call read, and every one hidden.
       "모두 가려지는 사람": reader(stranger, [], null),
     },

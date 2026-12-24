@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConversationId } from "@werft-ai/contracts";
+import type {
+  ConversationId,
+  ModelCallEnd,
+  ModelCallResult,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -22,6 +27,7 @@ import {
   modelCallPage,
   modelCallSummary,
   modelCallsNumbered,
+  modelCallTook,
   modelCallUsual,
 } from "./model-call-reads.ts";
 
@@ -86,6 +92,7 @@ async function world() {
     workspaceId,
     agentId,
     reader,
+    session,
     open: await session(false),
     hidden: await session(true),
     ownDm: await dmOf(userId),
@@ -164,6 +171,7 @@ test("a call in a session or a conversation the reader may not see is in no figu
   const answers = async () => ({
     summary: await summary(it.reader),
     health: await modelCallHealth(db, it.reader, PERIOD),
+    took: await modelCallTook(db, it.reader, PERIOD, {}),
     usual: await Promise.all(
       ["model-a", "model-b"].map((model) =>
         modelCallUsual(
@@ -348,44 +356,147 @@ test("a filter narrows the figures and the list, and its own choices keep the co
   const it = await world();
   const sessionId = it.open;
   const otherAgent = randomUUID();
-  const kept = await it.call({ sessionId, endedAs: "busy", firstHeaderMs: 15 });
-  await it.call({ sessionId, firstHeaderMs: 5 });
-  await it.call({ sessionId, endedAs: "busy", model: "model-b" });
-  await it.call({ sessionId, endedAs: "busy", connectionId: "conn-b" });
-  await it.call({ sessionId, endedAs: "busy", agentId: otherAgent });
-  await it.call({ conversationId: it.ownDm, endedAs: "busy" });
+  const slow = { endedAs: "busy", durationMs: 10_000 } as const;
+  const kept = await it.call({ sessionId, ...slow, firstHeaderMs: 15 });
+  await it.call({ sessionId, ...slow, endedAs: "succeeded", firstHeaderMs: 5 });
+  await it.call({ sessionId, ...slow, model: "model-b" });
+  await it.call({ sessionId, ...slow, connectionId: "conn-b" });
+  await it.call({ sessionId, ...slow, agentId: otherAgent });
+  await it.call({ sessionId, ...slow, kind: "session_title" });
+  await it.call({ sessionId, ...slow, durationMs: 9_999, firstHeaderMs: 90 });
+  await it.call({ sessionId, ...slow, durationMs: null });
+  await it.call({ sessionId, model: "model-c", durationMs: 1 });
+  await it.call({ conversationId: it.ownDm, ...slow });
   const filter: ModelCallFilter = {
-    outcomes: ["failed"],
+    results: ["busy"],
     models: ["model-a"],
     agentIds: [it.agentId],
     connectionIds: ["conn-a"],
+    kinds: ["session"],
+    slow: true,
     sessionId,
   };
   const read = await summary(it.reader, filter);
-  expect(read.buckets.flatMap(({ ends }) => ends)).toEqual([
-    { endedAs: "busy", httpStatus: null, calls: 1 },
-  ]);
+  const busy = [{ endedAs: "busy", httpStatus: null, calls: 1 }] as const;
+  expect(read.buckets.flatMap(({ ends }) => ends)).toEqual([...busy]);
   // To ten milliseconds.
   expect(read.firstResponse.p50Ms).toBe(20);
-  const byKey = (choices: { key: string | null; calls: number }[]) =>
-    Object.fromEntries(choices.map(({ key, calls }) => [key, calls]));
+  const byKey = (choices: { key: string | null; ends: unknown[] }[]) =>
+    Object.fromEntries(choices.map(({ key, ends }) => [key, ends]));
+  const { counts } = read;
+  expect(counts).toMatchObject({ all: 9, slow: 1 });
   expect(
-    Object.fromEntries(read.counts.ends.map((end) => [end.endedAs, end.calls])),
+    Object.fromEntries(counts.ends.map((end) => [end.endedAs, end.calls])),
   ).toEqual({ busy: 1, succeeded: 1 });
-  expect(byKey(read.counts.models)).toEqual({ "model-a": 1, "model-b": 1 });
-  expect(byKey(read.counts.agents)).toEqual({
-    [it.agentId]: 1,
-    [otherAgent]: 1,
+  expect(byKey(counts.models)).toEqual({
+    "model-a": busy,
+    "model-b": busy,
+    // In the period, and none of it left by the other filters.
+    "model-c": [],
   });
-  expect(byKey(read.counts.connections)).toEqual({ "conn-a": 1, "conn-b": 1 });
+  expect(byKey(counts.agents)).toEqual({
+    [it.agentId]: busy,
+    [otherAgent]: busy,
+  });
+  expect(byKey(counts.connections)).toEqual({ "conn-a": busy, "conn-b": busy });
+  expect(byKey(counts.kinds)).toEqual({ session: busy, session_title: busy });
   const page = await modelCallPage(db, it.reader, PERIOD, filter, {
     sort: "recent",
     limit: 10,
   });
   expect(page.map((row) => row.exchangeId)).toEqual([kept]);
+  const talk = await summary(it.reader, { conversationId: it.ownDm });
+  expect(talk.counts.all).toBe(1);
   // An agent whose usage the reader may not read is no choice of a filter.
   const narrow = await summary({ ...it.reader, agentIds: [otherAgent] });
-  expect(byKey(narrow.counts.agents)).toEqual({ [otherAgent]: 1 });
+  expect(narrow.counts.agents.map(({ key }) => key)).toEqual([otherAgent]);
+});
+
+test("a result filter tells a refused key from the model's own error, and holds every failure", async () => {
+  const it = await world();
+  const sessionId = it.open;
+  const ended = async (endedAs: ModelCallEnd, httpStatus: number | null) =>
+    it.call({ sessionId, endedAs, httpStatus });
+  const refused = [await ended("error", 401), await ended("error", 403)];
+  const failed = [await ended("error", 500), await ended("unreached", null)];
+  const unknown = [await ended("cut", 200), await ended("unreported", null)];
+  const stopped = [await ended("stopped", 200)];
+  const kept = async (...results: ModelCallResult[]) => {
+    const page = await modelCallPage(
+      db,
+      it.reader,
+      PERIOD,
+      { results },
+      { sort: "recent", limit: 10 },
+    );
+    const { buckets } = await summary(it.reader, { results });
+    expect(total(buckets.flatMap(({ ends }) => ends))).toBe(page.length);
+    return new Set(page.map((row) => row.exchangeId));
+  };
+  expect(await kept("refused")).toEqual(new Set(refused));
+  expect(await kept("model_error")).toEqual(new Set(failed));
+  expect(await kept("refused", "model_error")).toEqual(
+    new Set([...refused, ...failed]),
+  );
+  expect(await kept("unknown")).toEqual(new Set(unknown));
+  expect(await kept("stopped")).toEqual(new Set(stopped));
+});
+
+test("a reader's own calls are of the sessions they started and the conversations' made for them, beside those of the agents they read", async () => {
+  const it = await world();
+  const { userId } = it.reader.viewer;
+  const managed = randomUUID();
+  await db
+    .update(sessions)
+    .set({ createdByUserId: userId })
+    .where(eq(sessions.id, it.open));
+  const others = await it.session(false);
+  const own = [
+    await it.call({ sessionId: it.open }),
+    await it.call({ conversationId: it.ownDm, requesterUserId: userId }),
+  ];
+  const ofManaged = await it.call({ sessionId: others, agentId: managed });
+  await it.call({ sessionId: others });
+  await it.call({ conversationId: it.ownDm, requesterUserId: randomUUID() });
+  // Made for them where they may no longer look.
+  await it.call({ conversationId: it.othersDm, requesterUserId: userId });
+  const read = async (reach: Pick<ModelCallReader, "agentIds" | "own">) => {
+    const page = await modelCallPage(
+      db,
+      { ...it.reader, ...reach },
+      PERIOD,
+      {},
+      { sort: "recent", limit: 10 },
+    );
+    return new Set(page.map((row) => row.exchangeId));
+  };
+  expect(await read({ agentIds: [], own: true })).toEqual(new Set(own));
+  expect(await read({ agentIds: [managed], own: true })).toEqual(
+    new Set([...own, ofManaged]),
+  );
+  expect(await read({ agentIds: [managed] })).toEqual(new Set([ofManaged]));
+  expect(await read({ agentIds: [] })).toEqual(new Set());
+});
+
+test("the median time taken is of the calls the filters keep, to a tenth of a second", async () => {
+  const it = await world();
+  const took = (filter: ModelCallFilter = {}) =>
+    modelCallTook(db, it.reader, PERIOD, filter);
+  expect(await took()).toBeNull();
+  for (const durationMs of [1_000, 2_049, 2_050, 60_000]) {
+    await it.call({ sessionId: it.open, durationMs });
+  }
+  await it.call({ sessionId: it.open, model: "model-b", durationMs: 90_000 });
+  await it.call({ sessionId: it.hidden, durationMs: 90_000 });
+  await it.call({ sessionId: it.open, endedAs: "unreported" });
+  await it.call({
+    sessionId: it.open,
+    durationMs: 90_000,
+    endedAt: PERIOD.until,
+  });
+  await it.call({ conversationId: it.ownDm, durationMs: 90_000 });
+  expect(await took({ models: ["model-a"], sessionId: it.open })).toBe(2_000);
+  expect(await took({ sessionId: it.open })).toBe(2_100);
 });
 
 test("an hour is busy from two calls turned away and over one in five, and a connection's counts are of the picked time", async () => {
@@ -404,6 +515,10 @@ test("an hour is busy from two calls turned away and over one in five, and a con
   await many(3, { endedAt: after(HOUR + 1), firstHeaderMs: 100 });
   await many(2, { endedAt: after(HOUR + 1), firstHeaderMs: 900 });
   await many(1, { endedAt: after(HOUR + 3), firstHeaderMs: 900 });
+  // Counted in, they would make the hour's two busy no more than one in five.
+  for (const endedAs of ["stopped", "cut", "unreported"] as const) {
+    await many(1, { endedAs, endedAt: after(HOUR + 3) });
+  }
   await many(1, { model: "model-b", endedAt: after(HOUR + 4) });
   await many(1, { ...busy, model: "model-b", endedAt: after(2 * HOUR) });
   await many(3, { model: "model-b", endedAt: after(2 * HOUR + 1) });
@@ -439,8 +554,22 @@ test("an hour is busy from two calls turned away and over one in five, and a con
     },
   ]);
   expect(health.connections).toEqual([
-    { connectionId: "conn-a", calls: 10, busy: 2, failed: 2, p50Ms: 100 },
-    { connectionId: "conn-b", calls: 1, busy: 0, failed: 1, p50Ms: null },
+    {
+      connectionId: "conn-a",
+      every: 13,
+      calls: 10,
+      busy: 2,
+      failed: 2,
+      p50Ms: 100,
+    },
+    {
+      connectionId: "conn-b",
+      every: 1,
+      calls: 1,
+      busy: 0,
+      failed: 1,
+      p50Ms: null,
+    },
   ]);
   expect(
     health.models.map(({ lastFailedAt, ...of }) => ({
