@@ -71,9 +71,8 @@ function looksSecret(name: string, value: string): boolean {
   );
 }
 
-// A repository file is untrusted, so it gets fewer names than a person who
-// registers one. These make a tool run code or read its settings from the
-// workspace.
+// These make a tool run code or read its settings from the workspace. Neither a
+// repository file nor a secret value of an API connection may use them.
 const BLOCKED_PREFIXES = [
   "XDG_",
   "NPM_CONFIG_",

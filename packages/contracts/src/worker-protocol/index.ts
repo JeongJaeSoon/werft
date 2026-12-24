@@ -50,6 +50,7 @@ import {
   executionIdSchema,
   INT4_MAX,
   opaqueCursorSchema,
+  repositoryPinCommitSchema,
   requestIdSchema,
   requiredUnknownSchema,
   revisionSchema,
@@ -70,6 +71,7 @@ import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
+import { nextInputStops } from "./next-input-stops.ts";
 import {
   replacedBaseSchema,
   stashLeftOutSchema,
@@ -83,6 +85,7 @@ import {
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "./turn-reasons.ts";
 import { workerScopeSchema } from "./worker-scope.ts";
+import { workspaceReuseSchema } from "./workspace-stamp.ts";
 
 export * from "./answered-calls.ts";
 export * from "./capabilities.ts";
@@ -96,6 +99,7 @@ export * from "./startup-report.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
+export * from "./workspace-stamp.ts";
 
 // An object store version id (S3 VersionId): opaque UTF-8, at most 1024
 // bytes. "null" is S3's name for the replaceable unversioned slot, so it
@@ -173,13 +177,6 @@ export const workspaceRepositorySchema = z
     access: egressTokenAuthSchema.optional(),
   })
   .strict();
-// The commit a session fetched an attached repository at first, which every
-// later fetch of it in that session takes again, whatever the branch did
-// since. SHA-1 or SHA-256 object names, as git reports them.
-export const repositoryPinCommitSchema = z
-  .string()
-  .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
-
 // Another catalog repository the session's release lets it work on: a git remote named `id` in the
 // workspace, its `branch` fetched through the egress route for `id`, at
 // `commit` when the session has pinned one (sent only to a worker that
@@ -644,6 +641,8 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   restore: checkpointRefSchema.nullable(),
   // With `restore` null: the checkpoint of the `workspace_restore` capability.
   workspace_restore: checkpointRefSchema.optional(),
+  // Of the `workspace_reuse` capability, handed to one claim only.
+  workspace_reuse: workspaceReuseSchema.optional(),
   // Present when the session's checkpoints up to `restore` were committed
   // under other configs than the one it runs now (its model was moved):
   // the checkpoint restored, the pointer's or a fallback's, may be checked
@@ -771,17 +770,13 @@ export const nextInputResponseSchema = z.object({
         .max(MAX_TURN_SECONDS_MAX)
         .optional(),
       preface: turnPrefaceSchema,
-      // On a turn that carries a parked one on: calls that stay refused in
-      // it. A worker older than the field drops it, and auto mode judges them.
+      // Calls that stay refused in this turn; none ends every refusal before
+      // it. A worker older than the field drops it: auto mode judges them.
       refused_calls: z.array(refusedCallSchema).min(1).optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,
-  // Nothing more comes to this attempt: release and exit. `reason` says why
-  // when it is not its own drain. Optional so older workers still parse it.
-  draining: z.boolean().optional(),
-  reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
-  stop_background: z.literal(true).optional(), // a turn waits for the slot
+  ...nextInputStops,
   start_commands: z.array(z.string()).optional(), // `start` lines a resume runs
 });
 

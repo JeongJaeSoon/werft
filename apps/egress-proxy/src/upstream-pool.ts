@@ -9,7 +9,8 @@ import type { Socket } from "bun";
 export const UPSTREAM_IDLE_MS = 4_000;
 
 export type UpstreamHandlers = {
-  close(socket: Socket<undefined>): void;
+  /** `error` when the connection broke rather than being closed. */
+  close(socket: Socket<undefined>, error?: Error): void;
   data(socket: Socket<undefined>, chunk: Uint8Array): void;
   drain(socket: Socket<undefined>): void;
   error(socket: Socket<undefined>, error: Error): void;
@@ -60,7 +61,7 @@ export function createUpstreamPool(
       let route = first;
       return {
         handlers: {
-          close: (socket) => route.close(socket),
+          close: (socket, error) => route.close(socket, error),
           data: (socket, chunk) => route.data(socket, chunk),
           drain: (socket) => route.drain(socket),
           error: (socket, error) => route.error(socket, error),

@@ -14,6 +14,7 @@ import {
   stashLeftOutOf,
   stoppedBackgroundCommands,
   stoppedForSeatHandover,
+  stoppedForWorkerChange,
   unrestoredPathsOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
@@ -95,6 +96,7 @@ export type TurnEventMessageKey =
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
   | "session.event.backgroundTasksStopped.seatHandover"
+  | "session.event.backgroundTasksStopped.workerChange"
   | "session.event.catalogMcpSkipped"
   | "session.event.lookAroundInterjected"
   | "session.event.noApprover"
@@ -236,7 +238,11 @@ export function backgroundTasksStoppedKey(
   data: unknown,
 ):
   | "session.event.backgroundTasksStopped"
-  | "session.event.backgroundTasksStopped.seatHandover" {
+  | "session.event.backgroundTasksStopped.seatHandover"
+  | "session.event.backgroundTasksStopped.workerChange" {
+  if (stoppedForWorkerChange(data)) {
+    return "session.event.backgroundTasksStopped.workerChange";
+  }
   return stoppedForSeatHandover(data)
     ? "session.event.backgroundTasksStopped.seatHandover"
     : "session.event.backgroundTasksStopped";

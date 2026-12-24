@@ -128,24 +128,37 @@ describe("a press of a routine draft's [Start]", () => {
   });
 
   test.each([
-    ["no such proposal", { proposal: null }, PRESS],
+    // Told as closed: pressing again would not change it.
+    ["one that is gone", { proposal: null }, PRESS, "expired"],
     [
       "another agent's",
       { proposal: { ...PROPOSAL, agentId: crypto.randomUUID() } },
       PRESS,
+      "unavailable",
     ],
-    ["from another channel", {}, { ...PRESS, channelId: "C0OTHER" }],
-    ["from another thread", {}, { ...PRESS, threadTs: "1765900000.000999" }],
+    [
+      "from another channel",
+      {},
+      { ...PRESS, channelId: "C0OTHER" },
+      "unavailable",
+    ],
+    [
+      "from another thread",
+      {},
+      { ...PRESS, threadTs: "1765900000.000999" },
+      "unavailable",
+    ],
     [
       "before its card went out",
       { proposal: { ...PROPOSAL, cardThreadTs: null } },
       PRESS,
+      "unavailable",
     ],
   ] as const)(
     "%s turns nothing on, and judges no one",
-    async (_, input, press) => {
+    async (_, input, press, result) => {
       const w = world(input);
-      expect(await w.press(press)).toBe("unavailable");
+      expect(await w.press(press)).toBe(result);
       expect(w.judged).toEqual([]);
       expect(w.starts).toEqual([]);
     },

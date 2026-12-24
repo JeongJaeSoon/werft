@@ -8,7 +8,6 @@ import {
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
   memoryAccessSchema,
-  RESPONSE_LANGUAGE_VALUES,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_WORKER_DRAINED_REASON,
@@ -19,7 +18,6 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   budgetExceeded,
   type CheckpointChanges,
-  type CheckpointPointer,
   type CheckpointStateInput,
   type CheckpointStateResult,
   type ClaimCatalog,
@@ -68,6 +66,7 @@ import {
   reservationTokens,
   runnableOfEngine,
   runtimeShipped,
+  type SecretKey,
   type SessionBudget,
   type SessionPlacement,
   sameCombination,
@@ -164,6 +163,7 @@ import {
   insertCheckpointFileChanges,
   parentRevisionOf,
 } from "./checkpoint-changes.ts";
+import { readCheckpointPointer } from "./checkpoint-pointer.ts";
 import {
   contextCoverage,
   contextGap,
@@ -174,6 +174,7 @@ import {
   applyContextRestart,
   holdsWorkspaceRestore,
   restoreUnmet,
+  reusableStamp,
   workspaceRestoreOf,
 } from "./context-restart.ts";
 import {
@@ -247,9 +248,10 @@ import {
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkAndRedraw } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
-import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
+import { followActiveRelease } from "./release-follow.ts";
 import * as repo from "./repository-commands.ts";
 import { finishTurnRepositoryCommands } from "./repository-commands.ts";
+import { responseLanguageOf } from "./response-language.ts";
 import {
   boundedReason,
   noticeIfRefused,
@@ -269,6 +271,7 @@ import {
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
+import { standingRefusals } from "./standing-refusals.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { type SessionThreadNotices, tellSeatStop } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
@@ -279,12 +282,9 @@ import {
   settleTurnInterrupts,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
-import {
-  carriedRefusals,
-  grantMissedBy,
-  unspentGrants,
-} from "./unspent-grants.ts";
+import { grantMissedBy, unspentGrants } from "./unspent-grants.ts";
 import { builtinToolsOf } from "./web-search.ts";
+import { leavesAtBoundary } from "./worker-change.ts";
 import {
   sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
@@ -706,6 +706,7 @@ export async function advanceCheckpointPointer(
         checkpointFallbackRevision: null,
         checkpointRestoreAttemptId: null,
         workspaceRestoreRevision: null,
+        workspaceStamp: null,
         updatedAt: input.now,
         ...sessionRuntimeOnce(input.runtime),
         ...(resolvesPending
@@ -1005,57 +1006,6 @@ function storedPendingReason(
   value: string | null,
 ): CheckpointBlockReason | null {
   return value === null ? null : checkpointBlockReasonSchema.parse(value);
-}
-
-/**
- * The pointer as the session row states it, read inside the caller's
- * transaction so it belongs to the same snapshot as the fence. A row that
- * points at a revision with no checkpoint row is corruption, not a state, and
- * is reported rather than read around as "no checkpoint".
- */
-export async function readCheckpointPointer(
-  tx: Database,
-  session: Pick<
-    SessionRow,
-    "id" | "checkpointRevision" | "checkpointCommittedAt"
-  >,
-): Promise<CheckpointPointer | null> {
-  if (session.checkpointRevision === null) return null;
-  const [checkpoint] = await tx
-    .select({
-      manifestRef: checkpoints.manifestRef,
-      manifestSha256: checkpoints.manifestSha256,
-      manifestVersion: checkpoints.manifestVersion,
-      versionsHeld: checkpoints.versionsHeld,
-      parentRevision: checkpoints.parentRevision,
-      committedAt: checkpoints.committedAt,
-      turnSequence: turns.sequence,
-    })
-    .from(checkpoints)
-    .leftJoin(turns, eq(turns.id, checkpoints.turnId))
-    .where(
-      and(
-        eq(checkpoints.sessionId, session.id),
-        eq(checkpoints.revision, session.checkpointRevision),
-      ),
-    )
-    .limit(1);
-  if (!checkpoint) {
-    throw new Error(
-      `Session ${session.id} points at checkpoint revision ${session.checkpointRevision}, which has no row`,
-    );
-  }
-  return {
-    committedAt: session.checkpointCommittedAt ?? checkpoint.committedAt,
-    manifestRef: checkpoint.manifestRef,
-    manifestSha256: checkpoint.manifestSha256,
-    manifestVersion: checkpoint.manifestVersion,
-    parentRevision: checkpoint.parentRevision,
-    revision: session.checkpointRevision,
-    versionsHeld: checkpoint.versionsHeld,
-    turnId:
-      checkpoint.turnSequence === null ? null : String(checkpoint.turnSequence),
-  };
 }
 
 type RunnableFields = Pick<
@@ -1557,15 +1507,6 @@ async function releaseRunOf(
   };
 }
 
-// `follow-user`, a value this image does not know and a release made before
-// the field all ask for nothing, so no session is refused over a language.
-export function responseLanguageOf(
-  snapshot: unknown,
-): (typeof RESPONSE_LANGUAGE_VALUES)[number] | null {
-  const language = (snapshot as { language?: unknown } | undefined)?.language;
-  return RESPONSE_LANGUAGE_VALUES.find((value) => value === language) ?? null;
-}
-
 // The configs the session ran before its model moved, for a restore that
 // lands on a checkpoint made on one of them. Nothing without a restore.
 function withRestoreConfigs(
@@ -1685,6 +1626,8 @@ export function createPostgresWorkerUnitOfWork(
   options: Parameters<typeof heartbeatLane>[1] & {
     // A lane made outside, so its caller can read how many beats wait.
     beats?: BeatBatcher;
+    /** Makes a claim's API connection stand-ins; none without it. */
+    secretKey?: SecretKey | null;
   } = {},
 ): WorkerUnitOfWork {
   const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
@@ -1851,6 +1794,7 @@ export function createPostgresWorkerUnitOfWork(
                 tx,
                 input,
                 await bindingOf(tx, session, attempt, at, undefined),
+                options.secretKey ?? null,
               ),
               launch,
             ),
@@ -1977,6 +1921,8 @@ export function createPostgresWorkerUnitOfWork(
             executionId: launch.executionId,
             podId: launch.executionId,
             restoreAttemptId: input.attemptId,
+            // Good for one claim: this worker writes to the volume from here.
+            workspaceStamp: null,
             updatedAt: input.now,
           })
           .where(and(eq(sessions.id, candidate.sessionId), launchable("bind")))
@@ -2037,6 +1983,13 @@ export function createPostgresWorkerUnitOfWork(
           .delete(unassignedSessions)
           .where(eq(unassignedSessions.sessionId, session.id));
         const binding = await bindingOf(tx, session, attempt, at, restore);
+        // Read before the clear above: `session` no longer holds it.
+        const workspaceReuse = await reusableStamp(tx, locked, {
+          restore,
+          image: launch.image,
+          asked: input.workspaceReuse === true,
+          attemptId: attempt.id,
+        });
         await noteRetiredCatalogMcp(tx, {
           sessionId: session.id,
           attemptId: attempt.id,
@@ -2048,10 +2001,16 @@ export function createPostgresWorkerUnitOfWork(
         return {
           outcome: "claimed",
           binding: withLaunchRuntime(
-            await repo.withSessionEnvironment(tx, input, {
-              ...binding,
-              claimedAt,
-            }),
+            await repo.withSessionEnvironment(
+              tx,
+              input,
+              {
+                ...binding,
+                claimedAt,
+                ...(workspaceReuse === undefined ? {} : { workspaceReuse }),
+              },
+              options.secretKey ?? null,
+            ),
             launch,
           ),
         };
@@ -2274,15 +2233,10 @@ export function createPostgresWorkerUnitOfWork(
         if (!redelivery && (await handsSlotBack(tx, seat))) {
           return { ...none, draining: true as const };
         }
-        // A turn boundary: the turn about to be handed over runs the agent's
-        // settings as they are now, on the worker the next claim binds. So
-        // does one after a restart: this engine holds the context given up.
-        if (
-          !redelivery &&
-          (session.contextRestartRequestedAt !== null ||
-            (await leavesForRelease(tx, notices, session, attempt, input, now)))
-        ) {
-          return { ...none, draining: true as const };
+        if (!redelivery) {
+          const boundary = { session, attempt, turn, host: input, now };
+          const leaves = await leavesAtBoundary(tx, notices, boundary);
+          if (leaves !== null) return { ...none, ...leaves };
         }
         const handoff = await prepareTurnHandoff(tx, sources, {
           session,
@@ -2343,7 +2297,7 @@ export function createPostgresWorkerUnitOfWork(
             turnRowId: turn.id,
             now,
           });
-          await recordTurnStart(tx, fence.sessionId, turn, now);
+          await recordTurnStart(tx, fence, turn, now);
           expectFenced(
             await tx
               .update(attempts)
@@ -2376,7 +2330,7 @@ export function createPostgresWorkerUnitOfWork(
               memoryAccessSchema.nullable().parse(turn.memoryAccess) ??
               "off",
             ...(preface === undefined ? {} : { preface }),
-            refusedCalls: await carriedRefusals(tx, turn),
+            refusedCalls: await standingRefusals(tx, turn),
           },
         };
       });

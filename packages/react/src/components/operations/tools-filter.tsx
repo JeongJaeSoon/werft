@@ -1,8 +1,4 @@
-import {
-  SearchInput,
-  SegmentedControl,
-  SegmentedControlItem,
-} from "@werft-ai/ui";
+import { NativeSelect, NativeSelectOption, SearchInput } from "@werft-ai/ui";
 import { type JSX, useEffect, useRef, useState } from "react";
 
 import type { ToolSort, ToolsFilterMessages } from "./messages.ts";
@@ -10,14 +6,13 @@ import type { UsageTool } from "./tools.ts";
 import { type UsageFilterPick, UsagePick } from "./usage-filters.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
-const SORTS: readonly ToolSort[] = ["calls", "time", "slow", "failed"];
-const SORT_KEY: Readonly<
-  Record<ToolSort, Exclude<keyof UsageTool, "name" | "description">>
-> = {
-  calls: "calls",
-  time: "total_ms",
-  slow: "median_ms",
-  failed: "failed",
+const SORTS: readonly ToolSort[] = ["calls", "failed", "time", "slow"];
+const SORT_VALUE: Readonly<Record<ToolSort, (tool: UsageTool) => number>> = {
+  calls: (tool) => tool.calls,
+  // Every listed tool was called, so there is no 0 to divide by.
+  failed: (tool) => tool.failed / tool.calls,
+  time: (tool) => tool.total_ms,
+  slow: (tool) => tool.median_ms,
 };
 
 export const TOOL_SEARCH_DEBOUNCE_MS = 200;
@@ -27,8 +22,8 @@ export function sortTools(
   tools: readonly UsageTool[],
   sort: ToolSort,
 ): readonly UsageTool[] {
-  const key = SORT_KEY[sort];
-  return [...tools].sort((a, b) => b[key] - a[key]);
+  const value = SORT_VALUE[sort];
+  return [...tools].sort((a, b) => value(b) - value(a));
 }
 
 /** Tools whose name holds `query`, case aside. */
@@ -73,41 +68,43 @@ export function ToolsFilter({
     return () => clearTimeout(timer);
   }, [text]);
   return (
-    <div
-      data-slot="tools-filter"
-      className="mb-3 flex flex-wrap items-center justify-between gap-3"
-    >
-      <SegmentedControl
-        aria-label={messages.sort}
-        value={sort}
-        onValueChange={(value) => onSortChange(value as ToolSort)}
-      >
-        {SORTS.map((id) => (
-          <SegmentedControlItem key={id} value={id}>
-            {messages.by[id]}
-          </SegmentedControlItem>
-        ))}
-      </SegmentedControl>
+    <div data-slot="tools-filter" className="flex flex-wrap items-center gap-2">
+      <SearchInput
+        aria-label={messages.search}
+        type="search"
+        placeholder={messages.search}
+        value={text}
+        onChange={(event) => {
+          typed.current = true;
+          setText(event.currentTarget.value);
+        }}
+        wrapperClassName="max-w-none flex-[1_1_100%] sm:w-60 sm:flex-none"
+      />
       {agent === undefined ? null : (
         <UsagePick
           label={messages.agent}
           all={messages.allAgents}
           unlisted={messages.unlistedAgent}
           {...agent}
-          className="flex-[1_1_100%] sm:ml-auto sm:w-48 sm:flex-none"
+          className="flex-1 sm:w-48 sm:flex-none"
         />
       )}
-      <SearchInput
-        aria-label={messages.search}
-        type="search"
-        placeholder={messages.placeholder}
-        value={text}
-        onChange={(event) => {
-          typed.current = true;
-          setText(event.currentTarget.value);
-        }}
-        wrapperClassName={`max-w-none flex-[1_1_100%] sm:w-60 sm:flex-none ${agent === undefined ? "sm:ml-auto" : ""}`}
-      />
+      <div className="min-w-0 flex-1 sm:w-48 sm:flex-none [&>[data-slot=native-select-wrapper]]:w-full">
+        <NativeSelect
+          aria-label={messages.sort}
+          value={sort}
+          onChange={(event) =>
+            onSortChange(event.currentTarget.value as ToolSort)
+          }
+          className="truncate"
+        >
+          {SORTS.map((id) => (
+            <NativeSelectOption key={id} value={id}>
+              {messages.by[id]}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </div>
     </div>
   );
 }

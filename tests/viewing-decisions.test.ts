@@ -5,7 +5,9 @@ import spec from "../docs/openapi.json" with { type: "json" };
 
 // Every GET whose answer names a session or a conversation says here which
 // shared decision leaves out what the reader may not see, and where it is
-// called; or, in words, why it calls none. A new read fails until it does.
+// called; or, in words, why it calls none. A read is known by the property
+// names in NAMES: a new one that uses any fails until it is here, and one that
+// names a session only by other words is not found.
 // /v1/sessions/{id}/** is not listed: each asks for `session.read` first.
 
 const DB = "packages/db/src";
@@ -14,6 +16,10 @@ const PLATFORM = "packages/platform/src";
 type Call = readonly [file: string, call: string];
 
 const READS: Record<string, readonly Call[] | string> = {
+  "/v1/sessions": [
+    [`${DB}/sessions/postgres-unit-of-work.ts`, "sessionFilter("],
+    [`${DB}/sessions/session-fleet.ts`, "sessionVisibleTo("],
+  ],
   "/v1/timeline": [
     [`${DB}/sessions/timeline-events.ts`, "sessionVisibleTo("],
     [`${DB}/conversations/timeline-replies.ts`, "conversationSeenBy("],
@@ -70,11 +76,18 @@ const READS: Record<string, readonly Call[] | string> = {
   "/v1/agents/{id}/github/activity": [
     [`${DB}/github/agent-github.ts`, "sessionVisibleTo("],
   ],
+  "/v1/execution-queue": [
+    [`${DB}/sessions/execution-queue.ts`, "sessionVisibleTo("],
+  ],
   "/v1/usage/achievements": [
     [`${DB}/usage/usage-reader.ts`, "sessionVisibleTo("],
   ],
   "/v1/usage/tools/{name}/calls": [
     [`${DB}/sessions/tool-call-pages.ts`, "sessionVisibleTo("],
+  ],
+  "/v1/usage/sessions": [
+    [`${DB}/usage/costliest-sessions.ts`, "sessionVisibleTo("],
+    [`${DB}/usage/costliest-sessions.ts`, "sessionCostSeenBy("],
   ],
   "/v1/receipts/{id}": [
     [`${PLATFORM}/sessions/session-reads.ts`, '"session.read"'],
@@ -94,11 +107,13 @@ const READS: Record<string, readonly Call[] | string> = {
   ],
   "/v1/agents/{id}/routines":
     "agent.read: where a routine posts is the agent's setting",
+  "/v1/achievement-rules": "the title is the achievement's: no session named",
 };
 
 const NAMES = new Set([
   "session_id",
   "session_title",
+  "title",
   "turn_id",
   "slack_thread",
   "thread_ts",

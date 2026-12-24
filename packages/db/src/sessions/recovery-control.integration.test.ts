@@ -1567,6 +1567,15 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
           and(eq(turns.sessionId, session.session_id), eq(turns.sequence, 2)),
         );
       expect(rerun?.message).toBe("first input");
+      const [old] = await db
+        .select({ resultJson: turns.resultJson })
+        .from(turns)
+        .where(
+          and(eq(turns.sessionId, session.session_id), eq(turns.sequence, 1)),
+        );
+      expect(old?.resultJson).toMatchObject({
+        operator_decision: { decision: "start_fresh", rerun_turn: 2 },
+      });
       const input1 = await db
         .select({ status: receipts.status, error: receipts.error })
         .from(receipts)

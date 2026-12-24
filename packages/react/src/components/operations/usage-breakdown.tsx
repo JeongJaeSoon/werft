@@ -58,7 +58,7 @@ export function foldBreakdown(
       count: total - USAGE_BREAKDOWN_TOP,
       sessionCount: sum((part) => part.session_count),
       tokenCount: sum((part) => part.token_count),
-      costUsd: sum((part) => Number(part.cost_usd ?? 0)),
+      costUsd: sum((part) => Number(part.cost_usd ?? 0) + talk(part)),
       conversationUsd: sum(talk),
       totalUsd: Number(answer.totals.cost_usd) + talk(answer.totals),
     },

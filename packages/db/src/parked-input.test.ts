@@ -746,15 +746,21 @@ describe("what the turn that carries a park on is told stays refused", () => {
     });
   }
 
-  test("a call auto mode refused that a person then denied, in that turn and not in the next", async () => {
+  test("a call auto mode refused that a person then denied, in that turn and in those after it, until a person's own message starts one", async () => {
     const turn = await parked({ classifier });
-    await send(turn.sessionId, "and one more thing");
+    await send(turn.sessionId, "a script's");
+    await sendAs(await person(), turn.sessionId, "and one more thing");
     await answerCode(turn.sessionId, turn.requestId, "deny");
     const worker = await resumedWorker(turn.sessionId);
 
-    const carrying = await nextOf(worker);
-    expect(carrying.refused_calls).toEqual([{ input_hash: HASH_A }]);
-    await finish(worker, carrying.turn_id);
+    for (const message of ["carries it on", "a script's"]) {
+      const next = await nextOf(worker);
+      expect([message, next.refused_calls]).toEqual([
+        message,
+        [{ input_hash: HASH_A, outcome: "denied" }],
+      ]);
+      await finish(worker, next.turn_id);
+    }
     expect((await nextOf(worker)).refused_calls).toBeUndefined();
   });
 
@@ -765,7 +771,7 @@ describe("what the turn that carries a park on is told stays refused", () => {
     await sendAs(await person(), turn.sessionId, "go on");
     const worker = await resumedWorker(turn.sessionId);
     expect((await nextOf(worker)).refused_calls).toEqual([
-      { input_hash: HASH_A },
+      { input_hash: HASH_A, outcome: "expired" },
     ]);
   });
 
@@ -802,7 +808,10 @@ describe("what the turn that carries a park on is told stays refused", () => {
 
     expect(
       (await nextOf(await resumedWorker(turn.sessionId))).refused_calls,
-    ).toEqual([{ input_hash: HASH_A }, { input_hash: HASH_B }]);
+    ).toEqual([
+      { input_hash: HASH_A, outcome: "denied" },
+      { input_hash: HASH_B, outcome: "denied" },
+    ]);
   });
 });
 

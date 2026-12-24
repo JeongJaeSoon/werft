@@ -269,6 +269,38 @@ describe("private-channel-sessions with an agent that has no install", () => {
     expect(line.no_install.channel_count).toBe(3);
   });
 
+  test("a plan counts as losing a session only members who may use the agent now", async () => {
+    const turnedPrivate: PrivateChannelSlack = {
+      ...notInstalled,
+      kindOf: async (place) =>
+        place.channelId === "P1"
+          ? { kind: "private_channel" }
+          : { unconfirmed: "SLACK_NOT_INSTALLED" },
+    };
+    const losing = async () => {
+      const { line } = await run(["plan", "--agent", agentId], turnedPrivate);
+      return (
+        line.sessions as { session_id: string; people_losing: number }[]
+      ).find((row) => row.session_id === ids.p1)?.people_losing;
+    };
+    expect(await losing()).toBe(2);
+    await client.query(
+      "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
+      [workspaceId, agentId, named],
+    );
+    await client.query(
+      `INSERT INTO agent_usage (workspace_id, agent_id, scope) VALUES ($1, $2, 'private')
+       ON CONFLICT (agent_id) DO UPDATE SET scope = 'private'`,
+      [workspaceId, agentId],
+    );
+    try {
+      expect(await losing()).toBe(1);
+    } finally {
+      await client.query("DELETE FROM agent_admins");
+      await client.query("UPDATE agent_usage SET scope = 'workspace'");
+    }
+  });
+
   test("the move reads a binding's kind inside, under its lock", async () => {
     const store = createPostgresSurfaceBindingStore(db);
     const read: Record<string, unknown> = {};

@@ -144,6 +144,14 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // by an earlier version, or its post never came back.
   pressEarlierCard:
     "이 카드는 이전 판에서 올라와 처리할 수 없어요. 웹 콘솔에서 답하거나 새 요청을 기다려 주세요",
+  // A question pressed in a DM, of a session more than its person sees.
+  sharedAnswerOnWeb:
+    "이 세션은 다른 사람도 볼 수 있어 DM에서는 답을 받지 않아요. 웹에서 답해 주세요",
+  // A DM thread whose next message opens another session: with the session
+  // before it, for who may read that one, and without.
+  threadMovedOn:
+    "이 대화는 새 세션에서 이어 가요. 앞 대화는 웹의 이전 세션에 있어요.",
+  threadMovedOnAlone: "이 대화는 새 세션에서 이어 가요.",
   // An allow-with-instruction button on a card posted before it was retired.
   noteRetired:
     "지시와 함께 허용은 더 이상 제공하지 않아요. 카드의 허용이나 거부를 눌러 주세요",
@@ -273,7 +281,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 연결된 도구를 잠시 쓸 수 없어요. 잠시 뒤 다시 부르거나 새 작업으로 시작하세요",
   // A GitHub tool refused for the same people; never says who.
   githubRefused:
-    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 새 작업으로 요청하면 쓸 수 있어요",
+    "이 작업에 게스트이거나 확인되지 않은 사람이 참여해 GitHub 도구(PR, 이슈, 리뷰, CI, push, workflow)를 쓰지 않았어요. 워크스페이스 구성원이 이어서 요청하면 쓸 수 있어요",
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
   egressDenied:
@@ -563,6 +571,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
       "このカードは以前のバージョンで投稿されたため処理できません。Webコンソールで回答するか、新しいリクエストをお待ちください",
+    sharedAnswerOnWeb:
+      "このセッションは他の人も見られるため、DMでは回答を受け付けません。Webで回答してください。",
+    threadMovedOn:
+      "この会話は新しいセッションで続けます。これまでの会話はWebの前のセッションにあります。",
+    threadMovedOnAlone: "この会話は新しいセッションで続けます。",
     noteRetired:
       "「指示を付けて許可」は提供を終了しました。カードの「許可」か「拒否」を押してください",
     budgetAccountUser:
@@ -647,7 +660,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceToolsEarlierRequester:
       "この作業にゲストまたは確認できない人が参加したため、接続されたツールを一時的に使えません。しばらくしてからもう一度呼び出すか、新しい作業として始めてください",
     githubRefused:
-      "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが新しい作業として依頼すれば使えます",
+      "この作業にゲストまたは確認できない人が参加したため、GitHub のツール (PR、イシュー、レビュー、CI、push、workflow) は使いませんでした。ワークスペースのメンバーが続けて依頼すれば使えます",
     egressDenied:
       "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
@@ -888,6 +901,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
       "This card was posted by an earlier version and can't be handled. Answer in the web console or wait for a new request",
+    sharedAnswerOnWeb:
+      "Others can see this session, so it can't take answers from a DM. Please answer on the web.",
+    threadMovedOn:
+      "This conversation continues in a new session. The earlier conversation is in the previous session on the web.",
+    threadMovedOnAlone: "This conversation continues in a new session.",
     noteRetired:
       "Allow with instruction is no longer offered. Press Allow or Deny on the card",
     budgetAccountUser:
@@ -971,7 +989,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceToolsEarlierRequester:
       "A guest or someone who could not be confirmed took part in this work, so connected tools cannot be used for now. Ask again later, or start this as new work",
     githubRefused:
-      "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. A workspace member can ask for them as new work",
+      "A guest or someone who could not be confirmed took part in this work, so the GitHub tools (pull requests, issues, reviews, CI, pushes, workflows) were not used. They work when a workspace member asks next",
     egressDenied:
       "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",

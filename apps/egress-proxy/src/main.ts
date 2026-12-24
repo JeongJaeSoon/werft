@@ -4,6 +4,7 @@ import { startAccessReports } from "./access-report.ts";
 import { startAddressReports } from "./address-report.ts";
 import { createWaitRoom } from "./admission.ts";
 import { type EgressProxyConfig, egressProxyConfigFromEnv } from "./config.ts";
+import { createConnectionRequests } from "./connection-request.ts";
 import {
   addressKeys,
   addressMemory,
@@ -307,6 +308,15 @@ export function listenerOptions(
       ? {}
       : { forwardAllow: parts.forwardAllow }),
     ...(parts.who === undefined ? {} : { who: parts.who }),
+    ...(config.credential === null
+      ? {}
+      : {
+          connectionRequests: createConnectionRequests({
+            authorizerUrl: config.credential.authorizerUrl,
+            token: config.credential.authorizerToken,
+            logger,
+          }),
+        }),
     sourceDigest: sourceDigest(import.meta.dir),
   };
   const routes = config.credential;

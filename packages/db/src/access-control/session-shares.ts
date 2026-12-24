@@ -128,18 +128,18 @@ function sharedWith(viewer: SessionViewerIdentity): SQL[] {
 
 // Turn 1's actor, which a takeover leaves alone; created_by_user_id where turn
 // 1 names no one (older rows). Qualified by hand: turns has an id of its own.
-const starter = sql`coalesce((SELECT t.actor_id FROM ${turns} t WHERE t.session_id = ${sessions}.id AND t.sequence = 1), ${sessions}.created_by_user_id)`;
+export const sessionStarter = sql`coalesce((SELECT t.actor_id FROM ${turns} t WHERE t.session_id = ${sessions}.id AND t.sequence = 1), ${sessions}.created_by_user_id)`;
 
 // relation=started: the caller started the session, whoever holds it now.
 function startedBy(viewer: SessionViewerIdentity): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const apiKeyId = uuidOrNull(viewer.apiKeyId);
   return [
-    ...(userId === null ? [] : [sql`${starter} = ${userId}`]),
+    ...(userId === null ? [] : [sql`${sessionStarter} = ${userId}`]),
     ...(apiKeyId === null
       ? []
       : [
-          sql`(${starter} IS NULL AND ${sessions}.created_by_api_key_id = ${apiKeyId})`,
+          sql`(${sessionStarter} IS NULL AND ${sessions}.created_by_api_key_id = ${apiKeyId})`,
         ]),
   ];
 }

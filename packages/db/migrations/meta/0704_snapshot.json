@@ -1,6 +1,6 @@
 {
-  "id": "61aff45b-25a9-4614-a631-a682f4a1bc31",
-  "prevId": "beee5413-7ec2-48b3-a717-90e2b8804d9f",
+  "id": "98413cd5-b04c-4f3f-861a-996b3cfd2ab9",
+  "prevId": "bdfa62f5-4cb2-4f7f-abb1-db5efe506ecd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11370,6 +11370,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "env_name": {
           "name": "env_name",
           "type": "text",
@@ -11402,7 +11408,58 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "api_connection_fields_workspace_env_name_idx": {
+          "name": "api_connection_fields_workspace_env_name_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "env_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"api_connection_fields\".\"agent_id\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "api_connection_fields_agent_env_name_idx": {
+          "name": "api_connection_fields_agent_env_name_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "env_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"api_connection_fields\".\"agent_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "api_connection_fields_connection_fk": {
           "name": "api_connection_fields_connection_fk",
@@ -11429,16 +11486,7 @@
           ]
         }
       },
-      "uniqueConstraints": {
-        "api_connection_fields_env_name_key": {
-          "name": "api_connection_fields_env_name_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "workspace_id",
-            "env_name"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
         "api_connection_fields_value_check": {
@@ -11661,6 +11709,19 @@
           "primaryKey": false,
           "notNull": true
         },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "opens_hosts": {
+          "name": "opens_hosts",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
         "subject_kinds": {
           "name": "subject_kinds",
           "type": "text[]",
@@ -11695,7 +11756,58 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "api_connections_workspace_name_idx": {
+          "name": "api_connections_workspace_name_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"api_connections\".\"agent_id\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "api_connections_agent_name_idx": {
+          "name": "api_connections_agent_name_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"api_connections\".\"agent_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "api_connections_workspace_id_workspaces_id_fk": {
           "name": "api_connections_workspace_id_workspaces_id_fk",
@@ -11705,6 +11817,21 @@
             "workspace_id"
           ],
           "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "api_connections_agent_fk": {
+          "name": "api_connections_agent_fk",
+          "tableFrom": "api_connections",
+          "tableTo": "agents",
+          "columnsFrom": [
+            "workspace_id",
+            "agent_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
             "id"
           ],
           "onDelete": "cascade",
@@ -11720,21 +11847,280 @@
             "workspace_id",
             "id"
           ]
-        },
-        "api_connections_name_key": {
-          "name": "api_connections_name_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "workspace_id",
-            "name"
-          ]
         }
       },
       "policies": {},
       "checkConstraints": {
+        "api_connections_opens_hosts_check": {
+          "name": "api_connections_opens_hosts_check",
+          "value": "\"api_connections\".\"opens_hosts\" OR \"api_connections\".\"agent_id\" IS NOT NULL"
+        },
         "api_connections_value_check": {
           "name": "api_connections_value_check",
           "value": "\"api_connections\".\"name\" = btrim(\"api_connections\".\"name\") AND char_length(\"api_connections\".\"name\") BETWEEN 1 AND 64 AND \"api_connections\".\"subject_kinds\" <@ ARRAY['workspace', 'agent']::text[] AND (\"api_connections\".\"methods\" IS NULL OR (cardinality(\"api_connections\".\"methods\") > 0 AND \"api_connections\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"api_connections\".\"path_patterns\") = 0 OR '' <> ALL(\"api_connections\".\"path_patterns\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.egress_requests": {
+      "name": "egress_requests",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt_id": {
+          "name": "attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requester_kind": {
+          "name": "requester_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requester_id": {
+          "name": "requester_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_subject": {
+          "name": "key_subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key_version": {
+          "name": "key_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "host": {
+          "name": "host",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "port": {
+          "name": "port",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path_truncated": {
+          "name": "path_truncated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "allowed_at": {
+          "name": "allowed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bytes_sent": {
+          "name": "bytes_sent",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "bytes_received": {
+          "name": "bytes_received",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "end_reason": {
+          "name": "end_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "egress_requests_agent_idx": {
+          "name": "egress_requests_agent_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "allowed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "egress_requests_session_idx": {
+          "name": "egress_requests_session_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "allowed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "egress_requests_connection_idx": {
+          "name": "egress_requests_connection_idx",
+          "columns": [
+            {
+              "expression": "connection_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "allowed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"egress_requests\".\"key_subject\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "egress_requests_session_id_sessions_id_fk": {
+          "name": "egress_requests_session_id_sessions_id_fk",
+          "tableFrom": "egress_requests",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "egress_requests_attempt_id_attempts_id_fk": {
+          "name": "egress_requests_attempt_id_attempts_id_fk",
+          "tableFrom": "egress_requests",
+          "tableTo": "attempts",
+          "columnsFrom": [
+            "attempt_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "egress_requests_turn_id_turns_id_fk": {
+          "name": "egress_requests_turn_id_turns_id_fk",
+          "tableFrom": "egress_requests",
+          "tableTo": "turns",
+          "columnsFrom": [
+            "turn_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "egress_requests_value_check": {
+          "name": "egress_requests_value_check",
+          "value": "(\"egress_requests\".\"key_subject\" IS NULL) = (\"egress_requests\".\"key_version\" IS NULL) AND \"egress_requests\".\"port\" BETWEEN 1 AND 65535 AND char_length(\"egress_requests\".\"host\") <= 253 AND octet_length(\"egress_requests\".\"path\") <= 2048"
         }
       },
       "isRLSEnabled": false
@@ -21849,6 +22235,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "workspace_stamp": {
+          "name": "workspace_stamp",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -25523,6 +25915,12 @@
         "forward_allowed_at": {
           "name": "forward_allowed_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stop_asked_turn_id": {
+          "name": "stop_asked_turn_id",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         }

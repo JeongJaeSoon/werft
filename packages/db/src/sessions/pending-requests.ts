@@ -98,6 +98,7 @@ import {
   inputWaitBefore,
   recordInputWaitStage,
 } from "./session-events.ts";
+import { sessionIsPrivate } from "./session-projections.ts";
 import {
   refuseWithoutSources,
   type SessionSourceParticipation,
@@ -1184,6 +1185,21 @@ export function createPostgresPendingRequests(
           (await lockApprover(tx, input.principal, requester, asked)) !== "ok"
         ) {
           return { outcome: "role" };
+        }
+        // An answer to a question is a message, held to the same rule. The
+        // surface of a decision made in a DM names no channel, so the pressed
+        // one is read, and an unknown one counts as a DM.
+        if (
+          input.answer.kind === "question" &&
+          input.approval.surface === "slack" &&
+          input.channelId?.startsWith("D") !== false &&
+          !(await sessionIsPrivate(tx, sessionId))
+        ) {
+          return {
+            outcome: "invalid",
+            reason: "Others see this session; answer it on the web",
+            reasonCode: "session_shared",
+          };
         }
         const [pending] = await tx
           .select()
