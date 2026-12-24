@@ -14,6 +14,7 @@ import {
   SLACK_QUESTION_VIEW_CALLBACK,
   scopesForRole,
   type TaskProposalStartResult,
+  type WaitTurnOffResult,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -100,6 +101,7 @@ let routineProposalStart: RoutineProposalStartResult | Error;
 let routinePause: RoutinePauseResult | Error;
 let dockerBlock: Awaited<ReturnType<DockerBlocker["block"]>> | Error;
 let routineResume: RoutineResumeResult | Error;
+let waitTurnOff: WaitTurnOffResult | Error;
 let presserLocale: "ko" | "ja" | "en";
 let progressLinks: Record<string, SurfaceProgressLink>;
 // The cards the outbox posted: a row with no `card` stands for any request.
@@ -145,6 +147,7 @@ beforeEach(() => {
   routinePause = "paused";
   dockerBlock = { result: "blocked", name: "Mina" };
   routineResume = "resumed";
+  waitTurnOff = "turned_off";
   presserLocale = "en";
   recorded = [];
   postedCards = [
@@ -465,6 +468,13 @@ function deps(): SlackInteractionDeps {
         calls.push({ method: "routine_resume", args: [input] });
         if (routineResume instanceof Error) throw routineResume;
         return routineResume;
+      },
+    },
+    waits: {
+      turnOff: async (input) => {
+        calls.push({ method: "wait_turn_off", args: [input] });
+        if (waitTurnOff instanceof Error) throw waitTurnOff;
+        return waitTurnOff;
       },
     },
     docker: {
@@ -994,6 +1004,33 @@ describe("Slack interactions", () => {
     expect(result).toMatchObject({ result: "refused" });
     expect(called("update")).toEqual([]);
     expect(called("ephemeral")).toHaveLength(1);
+  });
+
+  test("a press refused for whose approval it is says so to the presser alone, and leaves the card", async () => {
+    for (const [reason, words] of [
+      ["member_approval_only", SLACK_NOTICE_MESSAGES.en.memberApprovalOnly],
+      ["role", SLACK_NOTICE_MESSAGES.en.noApproveRight],
+    ] as const) {
+      calls.length = 0;
+      answerError = new SessionServiceError("FORBIDDEN", "no", undefined, {
+        reason_code: reason,
+      });
+      expect(
+        await send(
+          press(SLACK_INTERACTION_ACTIONS.permissionAllow, {
+            s: SESSION,
+            r: "toolu_1",
+          }),
+        ),
+      ).toMatchObject({ result: "refused" });
+      expect(called("update")).toEqual([]);
+      const sent = called("ephemeral");
+      expect(sent).toHaveLength(1);
+      expect(JSON.stringify(sent[0]?.args)).toContain(words);
+    }
+    expect(SLACK_NOTICE_MESSAGES.ko.memberApprovalOnly).toBe(
+      "이 승인은 구성원만 할 수 있어요. 구성원에게 부탁해 주세요.",
+    );
   });
 
   test("an option button answers a single question with that option", async () => {
@@ -1599,6 +1636,30 @@ describe("the continue button on the notice of a turn its worker's lost lease en
     expect(called("update")).toEqual([]);
     expect(called("ephemeral")).toHaveLength(1);
   });
+
+  test("a turn whose message changed since leaves the notice as it is and tells the presser which", async () => {
+    for (const [error, result, text] of [
+      [
+        new SessionServiceError("REQUEST_STALE", "edited", undefined, {
+          reason_code: "source_edited",
+        }),
+        "refused:continueEdited",
+        "The original message was edited",
+      ],
+      [
+        new SessionServiceError("SOURCE_DELETED", "deleted"),
+        "refused:continueDeleted",
+        "The original message was deleted",
+      ],
+    ] as const) {
+      continueError = error;
+      const outcome = await send(pressContinue("3"));
+      expect((outcome as { result: string }).result).toBe(result);
+      expect(JSON.stringify(called("ephemeral").at(-1))).toContain(text);
+    }
+    expect(called("ephemeral")).toHaveLength(2);
+    expect(called("update")).toEqual([]);
+  });
 });
 
 describe("the start-fresh button on the notice of a turn of unknown outcome with no save point", () => {
@@ -1854,6 +1915,71 @@ describe("the [Start] button on a task the agent proposed", () => {
       SLACK_NOTICE_MESSAGES.en.proposalUnavailable,
     );
   });
+});
+
+describe("the [Turn off] button on a wait's line", () => {
+  test("a press names the wait, the presser and the channel it came from, once", async () => {
+    const waitId = crypto.randomUUID();
+    const outcome = await send(press("wait.turn_off", { w: waitId }));
+    expect((outcome as { result: string }).result).toBe("wait:turned_off");
+    expect(called("wait_turn_off").map((c) => c.args[0])).toEqual([
+      {
+        agentId: AGENT,
+        workspaceId: WORKSPACE,
+        slackAppId: SLACK_APP,
+        appId: APP,
+        teamId: TEAM,
+        slackUserId: LINKED,
+        channelId: CHANNEL,
+        messageTs: CARD_TS,
+        waitId,
+      },
+    ]);
+  });
+
+  test.each([
+    ["no wait", { t: crypto.randomUUID() }],
+    ["a wait that is no uuid", { w: "the-wait" }],
+    ["a session beside the wait", { w: crypto.randomUUID(), s: SESSION }],
+  ])("a value with %s is ignored", async (_name, value) => {
+    const outcome = await send(press("wait.turn_off", value));
+    expect((outcome as { result: string }).result).toBe("ignored");
+    expect(called("wait_turn_off")).toEqual([]);
+  });
+
+  test.each([
+    ["turned_off", "Turned off. The agent no longer waits for this", null],
+    ["already_ended", "This wait has already ended", null],
+    [
+      "unlinked",
+      "Only people with a linked Slack account can turn this off",
+      "https://app.example/settings/linked-accounts",
+    ],
+    [
+      "refused",
+      "Only the person who asked can turn this off here",
+      `https://app.example/agents/${AGENT}?tab=conversations#watch`,
+    ],
+    ["unavailable", "This could not be turned off right now", null],
+    [
+      new Error("the database is gone"),
+      "could not be turned off right now",
+      null,
+    ],
+  ] as const)(
+    "%s is told to the presser alone, with the page to go on from",
+    async (result, text, link) => {
+      waitTurnOff = result;
+      await send(press("wait.turn_off", { w: crypto.randomUUID() }));
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      const sent = JSON.stringify(told[0]?.args);
+      expect(sent).toContain(text);
+      expect(sent).toContain(LINKED);
+      if (link === null) expect(sent).not.toContain("https://app.example");
+      else expect(sent).toContain(link);
+    },
+  );
 });
 
 describe("the [Block] button on a docker notice", () => {

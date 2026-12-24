@@ -107,8 +107,9 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `agents` | Kollegium | contracts · platform · db · route |  |
 | `conversations` | Wache | contracts · platform · db | 결정·문맥은 대화 기능, 턴 큐·permit·호출 정산은 실행 책임(Kiel) |
 | `surface` | Wache | contracts · platform · db · route | 채널 연결 설정(binding, Slack 앱)은 Kollegium과 맞닿음. Slack 바깥 계약은 contracts의 `surface/slack/`(Kiel도 읽는 `slack-notices.ts`는 `domain/`) |
+| `inbound` | Wache | platform · db | 이벤트 박스의 공용 칸. 바깥에서 에이전트로 온 일과 그 결말을 남기는 표와 store. 낱말은 `waits`의 것을 쓴다 |
 | `routines` | Wache | contracts · platform · db | 정해진 시간에 실행할 루틴과 회차의 용어·표·store, 시간대와 서머타임을 반영한 일정 계산, 둘러보기 대상 확인 |
-| `waits` | Wache | contracts · platform · db | 기다리기(에이전트가 "이 일이 생기면 이어서 할게요"를 거는 것). 낱말과 순수 규칙(같은 꼴 세 번, 예산 멈춤, 끝나는 날, 이어 갈 세션 고르기), 기다리기 표와 store(걸기, 거두기, 읽기, 상태 바꾸기). 이벤트 박스(바깥 일이 턴이 되기까지 남는 줄)의 낱말과 같은 것을 가르는 열쇠도 여기 둔다 |
+| `waits` | Wache | contracts · platform · db | 기다리기(에이전트가 "이 일이 생기면 이어서 할게요"를 거는 것). 낱말과 순수 규칙(같은 꼴 세 번, 예산 멈춤, 끝나는 날, 이어 갈 세션 고르기), 기다리기 표와 store(걸기, 거두기, 읽기, 상태 바꾸기). GitHub를 읽어 일이 생겼는지 보는 돌기(API 복제본)와, 생긴 일을 판정해 세션에 turn을 세우는 돌기(reconciler). 이벤트 박스(바깥 일이 턴이 되기까지 남는 줄)의 낱말과 같은 것을 가르는 열쇠도 여기 둔다 |
 | `extensions` | Takelage | platform · db · route | `skills` `bundles` `mcp` `builtin` `api-connections`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |
 | `memory` | Logbuch | platform · db · route | 에이전트 기억 폴더의 검사·상태 기계·store와, 에이전트 관리자가 받지 않은 기록을 읽는 콘솔 route(`GET /v1/agents/{id}/memory/refusals`). worker가 폴더를 받는 `/memory-files`와 turn이 바꾼 파일을 넘기는 `/memory-harvest`는 `workers`의 worker protocol에 있음 |
 | `achievements` | 걸침 | platform | 성과 규칙은 workspace 설정, 판정은 세션 결과. db·route 몫은 아직 `sessions`에 있음 |

@@ -64,6 +64,7 @@ export {
   deleteRuntimeTurns,
   lockedTurnReadDeleted,
   markTurnGaveUp,
+  markTurnProviderRefused,
   proposalEffectWriter,
   recordRouteEffect,
   recordTaskEffect,
@@ -73,6 +74,7 @@ export {
 export {
   channelMarksSettledAt,
   directSourceDeletedAt,
+  directSourceEditedSince,
   firstTurnDeletedAt,
   lockedDeletedSource,
   lockedReadChanges,
@@ -119,6 +121,7 @@ export {
   sessionWorkClosed,
   threadWorkAdmission,
   threadWorkSession,
+  workAdmission,
 } from "./session-work.ts";
 export {
   takeMentionCarried,

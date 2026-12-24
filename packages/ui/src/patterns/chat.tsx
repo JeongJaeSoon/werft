@@ -7,7 +7,7 @@ export type ChatSide = "self" | "other";
 
 export interface ChatMessageProps
   extends Omit<ComponentProps<"article">, "children"> {
-  /** `self`: the reader's side, right and filled. `other`: left, muted. */
+  /** `self`: who asked, right and filled. `other`: who answers, left, muted. */
   readonly side: ChatSide;
   /** Who said it, bold over the bubble. */
   readonly author: ReactNode;
@@ -24,9 +24,9 @@ export interface ChatMessageProps
 }
 
 /**
- * One chat message in a bubble of one size for both sides: the reader's own
- * on the right in the primary fill, the other side's on the left in muted
- * grey, without an avatar. Each message names its author and time again,
+ * One chat message in a bubble of one size for both sides: whoever asked on
+ * the right in the primary fill, whoever answers on the left in muted grey,
+ * without an avatar. Each message names its author and time again,
  * even after one from the same person.
  */
 export function ChatMessage({

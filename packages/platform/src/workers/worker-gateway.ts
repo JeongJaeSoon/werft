@@ -147,7 +147,7 @@ import {
   type SessionBudget,
   type Setting,
 } from "../limits/index.ts";
-import type { MemoryService } from "../memory/index.ts";
+import type { WorkerMemory } from "../memory/index.ts";
 import {
   appBotAuthor,
   claimGitOf,
@@ -219,7 +219,6 @@ import {
 } from "./mcp-egress/mcp-egress.ts";
 import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
 import { createWorkspaceMcpEgress } from "./mcp-egress/workspace-mcp-egress.ts";
-import { stopsOnWire } from "./next-input-wire.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -268,6 +267,7 @@ import {
   withRestoreSettingsNamedFor,
   withSettingsNamedFor,
 } from "./settings-named-for.ts";
+import { slotOnWire, type WorkerHold } from "./slot-wire.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import { type VerdictFields, verdictFields } from "./verdict-fields.ts";
 import {
@@ -504,13 +504,13 @@ export function createWorkerGateway(
     checkpoints: CheckpointVerifier;
     // Absent when no object store is configured; see CheckpointProtocol.
     checkpointProtocol?: CheckpointProtocol;
-    // Ends a nextInput's wait when its session is notified (a turn queued, a
-    // drain asked for or begun). Absent, or while it is not listening, the
-    // poll asks again as often as it always did.
+    // Ends a nextInput's wait when its session is notified (a turn, a drain).
+    // Absent, or while it is not listening, the poll asks again as before.
     wakeup?: {
       readonly listening: boolean;
       wait(sessionId: string, signal: AbortSignal): Promise<void>;
     };
+    holdUntil?: WorkerHold | undefined; // absent, no idle worker stays
     // Absent, the pending routes answer 404 and the worker denies what it
     // cannot put to anyone; heartbeat then never reports an answer waiting.
     pending?: WorkerPendingStore;
@@ -581,14 +581,7 @@ export function createWorkerGateway(
     imagePackages?: ImagePackagesDeps;
     // Absent, no claim names a memory folder and `/memory-files` hands none:
     // every engine's own memory stays off.
-    memory?: Pick<
-      MemoryService,
-      | "sessionMounts"
-      | "mountFolder"
-      | "harvestTurn"
-      | "handDropped"
-      | "recordDropped"
-    >;
+    memory?: WorkerMemory;
     // Days a public registry's release is held back, asked at each grant (a
     // throw refuses it); absent or 0, the registries relay as they answer.
     packagesMinReleaseAgeDays?: () => Promise<number>;
@@ -1672,11 +1665,11 @@ export function createWorkerGateway(
     if (before.grant === null || deps.authorization === undefined) {
       return { allowed: false };
     }
-    const { ownerScope, subject } = before.grant;
     const judged = await judgeHeldAllow(deps.authorization, {
       sessionId: fence.sessionId,
-      ownerScope,
-      allow: { requestId: request.request_id, subject },
+      ownerScope: before.grant.ownerScope,
+      allow: { requestId: request.request_id, subject: before.grant.subject },
+      lasting: request.allow === "session",
       requestId: request.tool_call_id,
     });
     // The lease or the session may have moved while the policy was asked,
@@ -2665,6 +2658,10 @@ export function createWorkerGateway(
             // Read first: a failure leaves the input where it was.
             const stallAfterSec = await turnSettings.stallAfterSec();
             const seats = await turnSettings.seats();
+            // A quiet poll hands nothing out: Slack is asked for a turn only.
+            if (deps.memory !== undefined && (await ask(budget))) {
+              await deps.memory.settleReaders(fence.sessionId as SessionId);
+            }
             if (gone?.aborted === true) throw gone.reason;
             const result = await work.nextInputAtomic({
               fence,
@@ -2721,7 +2718,7 @@ export function createWorkerGateway(
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),
-                ...stopsOnWire(result),
+                ...(await slotOnWire(result, fence.sessionId, deps.holdUntil)),
               };
             }
           }

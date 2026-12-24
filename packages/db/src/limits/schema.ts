@@ -21,6 +21,12 @@ import {
   type ConversationId,
   type ConversationTopicId,
   type ConversationTurnId,
+  MODEL_CALL_END_VALUES,
+  MODEL_CALL_KIND_VALUES,
+  MODEL_CALL_STREAM_ERROR_VALUES,
+  type ModelCallEnd,
+  type ModelCallKind,
+  type ModelCallStreamError,
 } from "@werft-ai/contracts";
 import type {
   PricedBy,
@@ -175,6 +181,164 @@ export const providerRefusals = pgTable(
       "provider_refusals_status_check",
       sql`(${table.status} = 401 AND ${table.model} = '') OR (${table.status} = 403 AND ${table.model} <> '')`,
     ),
+  ],
+);
+
+// How each model call that went to its provider ended, one row a try, as the
+// egress proxy saw it; `unreported` when nothing said so in its lease. Beside
+// the money, never part of it: no budget, cost or usage total reads this
+// table, and a call's report settles whether or not its row is here. Calls
+// from before the table, and an older proxy's, have no row. It holds nothing
+// of the request, the answer or the provider's words. No foreign keys, as on
+// provider_exchanges: a write must not wait on a session or a turn.
+export const modelCalls = pgTable(
+  "model_calls",
+  {
+    // The id the money's rows hold the same call by.
+    exchangeId: text("exchange_id").primaryKey(),
+    kind: text().$type<ModelCallKind>().notNull(),
+    // Null for a session of no workspace, no agent, or no connection named.
+    workspaceId: uuid("workspace_id"),
+    agentId: uuid("agent_id"),
+    connectionId: text("connection_id"),
+    // Where it was asked for, which says who may see it: a session, for its
+    // own call or its achievement judgment's, or else a conversation. Neither
+    // on a conversation's call an image from before that column issued.
+    sessionId: uuid("session_id"),
+    conversationId: uuid("conversation_id").$type<ConversationId>(),
+    // The person a conversation's call was made for, null when none was
+    // named; a session's is on the session.
+    requesterUserId: uuid("requester_user_id"),
+    // A session's call alone: its attempt, which outlives here the released
+    // provider_exchanges row, and the number of the turn it went in
+    // (turns.sequence), null before a first turn and when `unreported`.
+    attemptId: text("attempt_id"),
+    turnSequence: integer("turn_sequence"),
+    model: text().notNull(),
+    endedAs: text("ended_as").$type<ModelCallEnd>().notNull(),
+    // What the provider answered; null when no answer came or nothing said.
+    httpStatus: integer("http_status"),
+    streamError: text("stream_error").$type<ModelCallStreamError>(),
+    // The provider's own number for the request, to ask it about one; null
+    // when it gave none or one of another shape.
+    providerRequestId: text("provider_request_id"),
+    // The provider's own number for the message it answered with, the
+    // `message.id` of the session's events (events.payload): it joins a call
+    // to the tools it asked for. Null when no message came, or as above.
+    providerMessageId: text("provider_message_id"),
+    // The money's own numbers for the call, written again here for a month of
+    // them to be added up without joining its three tables. No amount is
+    // worked out from these. Null unless a successful answer began.
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    cacheCreationInputTokens: integer("cache_creation_input_tokens"),
+    cacheReadInputTokens: integer("cache_read_input_tokens"),
+    // The answer's head, not its first word, in ms from the request's going:
+    // provider_usage's first_header_ms. Null when no head came.
+    firstHeaderMs: integer("first_header_ms"),
+    // From the same instant to the answer's end, or to where it was cut off;
+    // an error answer's is to its head. Null when nothing said.
+    durationMs: integer("duration_ms"),
+    // On the database's clock; its lease's end when nothing said. A call is
+    // counted by it, and the request went duration_ms before.
+    endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
+    // When this was written, or a late report wrote over `unreported`: tells
+    // a call that came after its day was added up. Not the transaction's
+    // start, which may be long before.
+    recordedAt: timestamp("recorded_at", { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (table) => [
+    check(
+      "model_calls_kind_check",
+      sql`${table.kind} IN (${sql.raw(sqlList(MODEL_CALL_KIND_VALUES))})`,
+    ),
+    check(
+      "model_calls_ended_as_check",
+      sql`${table.endedAs} IN (${sql.raw(sqlList(MODEL_CALL_END_VALUES))})`,
+    ),
+    check(
+      "model_calls_stream_error_check",
+      sql`${table.streamError} IS NULL OR (${table.endedAs} = 'broken' AND ${table.streamError} IN (${sql.raw(sqlList(MODEL_CALL_STREAM_ERROR_VALUES))}))`,
+    ),
+    check(
+      "model_calls_times_check",
+      sql`${table.firstHeaderMs} >= 0 AND ${table.durationMs} >= 0`,
+    ),
+    // A workspace's calls of a period, and a page of them, newest first. What
+    // follows the time orders nothing: a month is counted from the index
+    // alone, without its rows.
+    index("model_calls_workspace_idx")
+      .on(
+        table.workspaceId,
+        table.endedAt,
+        table.sessionId,
+        table.conversationId,
+        table.agentId,
+        table.connectionId,
+        table.model,
+        table.endedAs,
+        table.httpStatus,
+        table.firstHeaderMs,
+        table.inputTokens,
+        table.outputTokens,
+        table.cacheCreationInputTokens,
+        table.cacheReadInputTokens,
+        table.kind,
+        table.durationMs,
+        table.requesterUserId,
+      )
+      .where(sql`${table.workspaceId} IS NOT NULL`),
+    // One session's calls, and through it an attempt's or a turn's. As above,
+    // the calls of many sessions are counted from the index alone.
+    index("model_calls_session_idx")
+      .on(
+        table.sessionId,
+        table.endedAt,
+        table.workspaceId,
+        table.agentId,
+        table.connectionId,
+        table.model,
+        table.kind,
+        table.endedAs,
+        table.httpStatus,
+        table.firstHeaderMs,
+        table.durationMs,
+        table.inputTokens,
+        table.outputTokens,
+        table.cacheCreationInputTokens,
+        table.cacheReadInputTokens,
+        table.recordedAt,
+      )
+      .where(sql`${table.sessionId} IS NOT NULL`),
+    index("model_calls_conversation_idx")
+      .on(
+        table.conversationId,
+        table.endedAt,
+        table.workspaceId,
+        table.agentId,
+        table.connectionId,
+        table.model,
+        table.kind,
+        table.endedAs,
+        table.httpStatus,
+        table.firstHeaderMs,
+        table.durationMs,
+        table.inputTokens,
+        table.outputTokens,
+        table.cacheCreationInputTokens,
+        table.cacheReadInputTokens,
+        table.recordedAt,
+      )
+      .where(sql`${table.conversationId} IS NOT NULL`),
+    // A person's own, of conversations; a session's are found through it.
+    index("model_calls_requester_idx")
+      .on(table.requesterUserId, table.endedAt)
+      .where(sql`${table.requesterUserId} IS NOT NULL`),
+    index("model_calls_provider_request_idx")
+      .on(table.providerRequestId)
+      .where(sql`${table.providerRequestId} IS NOT NULL`),
   ],
 );
 

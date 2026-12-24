@@ -12,6 +12,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { encodeNameCursor } from "../cursors.ts";
+import { createPostgresAgentBudgetStore } from "../index.ts";
 import { markBudgetUnknownIn } from "../limits/budget-accounts.ts";
 import { resolveUnknownBudget } from "../limits/budget-unknown.ts";
 import type { Database } from "../queries.ts";
@@ -27,7 +28,6 @@ import {
 import { createBudgetLedger } from "../testing/budget-ledger.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { idOf, person } from "../testing/people.ts";
-import { createPostgresAgentBudgetStore } from "./agent-budget.ts";
 
 let client: PGlite;
 let db: Database;

@@ -13,6 +13,7 @@ import type {
   RoutineSchedule,
   RoutineScheduleInput,
   RoutineTimeZone,
+  SaveRoutineInstructionsRequest,
 } from "@werft-ai/contracts";
 import {
   normalizeSessionTitle,
@@ -248,15 +249,26 @@ export function createRoutineService(deps: {
         })) !== "not_member"
       );
     };
+    const reader = await wouldAllow(authorization, caller, "agent.read", {
+      kind: "agent",
+      id: agentId,
+    });
     return async (routine: RoutineRecord): Promise<RoutineAllowed> => {
       const owner = manager || madeBy(caller, routine);
       if (routine.state === "ended") {
-        return { pause: false, resume: false, delete: owner };
+        return {
+          pause: false,
+          resume: false,
+          delete: owner,
+          save_instructions: false,
+        };
       }
+      const resume = resumer || (await makerMayResume(routine));
       return {
         pause: owner || (await startableIn(routine)) !== null,
-        resume: resumer || (await makerMayResume(routine)),
+        resume,
         delete: owner,
+        save_instructions: reader && resume,
       };
     };
   };
@@ -558,6 +570,10 @@ export function createRoutineService(deps: {
     };
   };
 
+  // An ended routine runs no more, whoever saves it.
+  const heldReason = async (routine: RoutineRecord) =>
+    routine.state === "ended" ? null : store.holdOf(routine.id);
+
   const audit = (caller: Caller) => ({
     principal: caller,
     receiptId: crypto.randomUUID(),
@@ -580,6 +596,7 @@ export function createRoutineService(deps: {
         items: await Promise.all(
           routines.map(async (routine) => ({
             ...view(routine),
+            held_reason: await heldReason(routine),
             allowed: await allowed(routine),
           })),
         ),
@@ -707,7 +724,11 @@ export function createRoutineService(deps: {
       const allowed = await allowedFor(caller, routine.agentId);
       const lookAround = routine.kind === "look_around";
       return {
-        routine: { ...view(routine), allowed: await allowed(routine) },
+        routine: {
+          ...view(routine),
+          held_reason: await heldReason(routine),
+          allowed: await allowed(routine),
+        },
         runs: page.runs.map((run) => ({
           id: run.id,
           scheduled_at: iso(run.scheduledAt),
@@ -777,6 +798,41 @@ export function createRoutineService(deps: {
         nextRunAt: next,
         makerChecked,
       });
+    },
+
+    /**
+     * Keeps its instructions as the caller's word, changed or not: for whoever
+     * reads them and may turn it on again, which is what this can do.
+     */
+    async saveInstructions(
+      caller: Caller,
+      routineId: string,
+      body: SaveRoutineInstructionsRequest,
+    ): Promise<RoutineReceiptResponse> {
+      const routine = await liveRoutine(caller, routineId);
+      await requirePermitted(authorization, caller, "agent.read", {
+        kind: "agent",
+        id: routine.agentId,
+      });
+      await requireToResume(caller, routine);
+      if (routine.state === "ended") {
+        throw badRequest("no_run_left", "The schedule's one run is past");
+      }
+      const saved = await store.saveInstructionsAudited(
+        caller.ownerId,
+        routine.id,
+        body.instructions,
+        audit(caller),
+      );
+      if (saved === null) throw NOT_FOUND();
+      const view = await viewFor(caller, routine.agentId);
+      return {
+        routine: {
+          ...view(saved.routine),
+          held_reason: await heldReason(saved.routine),
+        },
+        receipt_id: saved.receiptId,
+      };
     },
 
     async remove(

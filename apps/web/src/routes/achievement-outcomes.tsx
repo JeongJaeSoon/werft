@@ -1,0 +1,50 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { unwrap } from "@werft-ai/client";
+import type { UsageOutcomesResponse } from "@werft-ai/contracts";
+import { scopedKey } from "@werft-ai/core";
+import { useWerft } from "@werft-ai/react";
+import { UsageOutcomes } from "@werft-ai/react/components";
+import { LoadFailure } from "../components/load-failure.tsx";
+
+/** The period's cost against the pull requests its sessions merged. */
+export function OutcomeCosts({
+  scope,
+  since,
+  until,
+  agentId,
+}: {
+  readonly scope: "me" | "installation";
+  readonly since: string;
+  readonly until: string;
+  readonly agentId?: string | undefined;
+}) {
+  const { client } = useWerft();
+  const query = {
+    scope,
+    since,
+    until,
+    ...(agentId === undefined ? {} : { agent_id: agentId }),
+  } as const;
+  const outcomes = useQuery({
+    queryKey: scopedKey(client, "usage-outcomes", query),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/usage/outcomes", { params: { query } }),
+      ) as Promise<UsageOutcomesResponse>,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  return (
+    <UsageOutcomes
+      data={outcomes.isError ? undefined : outcomes.data}
+      error={
+        outcomes.isError ? (
+          <LoadFailure
+            error={outcomes.error}
+            onRetry={() => void outcomes.refetch()}
+          />
+        ) : undefined
+      }
+    />
+  );
+}

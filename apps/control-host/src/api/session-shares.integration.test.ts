@@ -67,7 +67,6 @@ import {
   sessionReleases,
 } from "../testing/releases.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
-import type { createApiApp } from "./app.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
@@ -93,7 +92,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
-  let app: ReturnType<typeof createApiApp>;
   let send: TestApiSend;
   let notifier: PostgresSessionNotifier;
   const sink = new MemoryLogSink();
@@ -102,7 +100,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "session_shares_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    ({ app, send } = testApiApp(
+    ({ send } = testApiApp(
       db,
       ({ db, logger }) => {
         const authorization = createAuthorizationPolicy({
@@ -137,7 +135,6 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
               createMemberService({
                 authorization,
                 store: createPostgresMemberStore(db),
-                sessions: createPostgresSessionShareStore(db),
               }),
               createInviteService({
                 authorization,
@@ -1184,63 +1181,5 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
         ["allow", "ok", "runaway cost"],
       ]),
     );
-  });
-
-  test("taking over a departed member's private session needs a reason, kept on the receipt", async () => {
-    const created = await send(
-      "POST",
-      "/v1/sessions",
-      { ...asCookie(cookies.creator), "Idempotency-Key": crypto.randomUUID() },
-      {
-        agent_release_id: releaseId,
-        repository_id: "sample-app",
-        message: "Draft the follow-up.",
-      },
-    );
-    expect(created.status).toBe(201);
-    const orphan = createSessionResponseSchema.parse(
-      await created.json(),
-    ).session_id;
-    expect(
-      (await shareOver("creator", { scope: "private" }, orphan)).status,
-    ).toBe(200);
-    const disabled = await send(
-      "POST",
-      `/v1/members/${ids.creator}/disable`,
-      asCookie(cookies.owner),
-      {},
-    );
-    expect(disabled.status).toBe(200);
-    const path = `/v1/sessions/${orphan}/takeover`;
-    const unreasoned = await app.request(path, {
-      method: "POST",
-      headers: asCookie(cookies.owner),
-    });
-    expect(unreasoned.status).toBe(403);
-    expect((await codeOf(unreasoned)).details).toEqual({
-      reason_code: "justification_required",
-    });
-    const taken = await send("POST", path, asCookie(cookies.owner), {
-      justification: "creator left; customer waiting",
-    });
-    expect(taken.status).toBe(200);
-    const { receipt_id } = (await taken.json()) as { receipt_id: string };
-    const [receipt] = await db
-      .select({ result: receipts.result })
-      .from(receipts)
-      .where(eq(receipts.id, receipt_id));
-    expect(receipt?.result).toEqual({
-      justification: "creator left; customer waiting",
-    });
-    // The taker stands where the creator stood, the share included.
-    expect(await listed("owner")).toContain(orphan);
-    expect(await listed("admin")).not.toContain(orphan);
-    // Private, it stays so for the taker too: refused as the session's
-    // owner is (private_session), not as someone else (403).
-    const widen = await shareOver("owner", { scope: "workspace" }, orphan);
-    expect(widen.status).toBe(409);
-    expect((await codeOf(widen)).details).toEqual({
-      reason_code: "private_session",
-    });
   });
 });

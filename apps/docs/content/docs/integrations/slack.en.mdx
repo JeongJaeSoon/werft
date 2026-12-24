@@ -62,8 +62,6 @@ In Slack, on the console and over the API, personal keys included, a guest canno
 - Someone confirmed as a guest, or as belonging to another company, stays so after disconnecting Slack. Linking again in the same Slack workspace and being confirmed as a member there clears it. Linking in another Slack workspace does not.
 - A console user who has never linked a Slack account is treated as a member.
 
-In work a guest asked for, the agent can fetch an allowed repository, read its code and try changes in its own copy. It does not use the GitHub tools (reading pull requests and CI results, push requests, opening or merging pull requests, reviews, workflow runs) or workspace MCP servers. When the work needs those, a workspace member asks for it.
-
 ## Channel settings and permission boundaries
 
 Agent admins manage Slack apps and channel bindings on the agent detail's Slack tab in the console. These screens are not for API keys or scripts.
@@ -82,7 +80,7 @@ Agent admins manage Slack apps and channel bindings on the agent detail's Slack 
 
 ## Approvals and answers
 
-When a session started from a Slack thread waits on tool permission or a question, Werft posts a card in that thread mentioning the requester with a web link and expiry time.
+When a session started from a Slack thread waits on tool permission or a question, Werft posts a card in that thread mentioning the requester with a web link and expiry time. If the session pauses while it waits and the deadline moves later, the card's expiry time changes to the new one.
 
 | Request type | Actions on the card |
 | --- | --- |
@@ -134,8 +132,9 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
   - A refusal only its requester sees (pressing an approval button without the right to answer, a budget or call limit) still shows in a muted thread.
   - Not posted: answers and progress lines (waiting its turn, running late, picked up, trying again). Progress lines already posted are edited when the thread is muted to "Progress updates are off because this thread is muted. Use !status to see where things stand.", and so is a task thread's progress message. Unmuting before that edit goes out leaves them as they were. See the hidden state with `!status` or on the agent's **Conversations** screen in the console. A stop made by a person in the thread gets no extra line.
 - **Work stopped or ended away from the thread**: Pausing, ending or closing a task, or stopping its current turn, from the console or the API is told once in the task's thread, muted or not. A pause says it goes on only once resumed in the session on the web. A stopped turn says to write here to go on, unless a waiting message starts right away. Nothing is told when no turn was running, or when a task already told as ended is closed without having worked again. The person's name is shown only where the thread is known to be read by company members alone, and left out in a channel shared with another organization, one with guests, or one that cannot be told. Work stopped because a member was disabled is told without a reason or a name. A channel's emergency stop posts only its own line.
+- **Work shown to fewer people**: When a channel thread's task is changed on the web to anything narrower than the team, the thread gets one line that the conversation ended, and the task goes on only on the web. Mentioning the agent there again opens a new session ([details](/sessions/start)).
 - **Unknown command**: A single unrecognized `!` word (such as `!stauts`) starts no work and shows only to you: ``Unknown command. Run `!help` to see available commands.``
-- **Continue with a bare mention**: In a task's thread whose turn was cut off, mentioning the agent with nothing else is the same as pressing **Continue** on the cut-off notice. The turn's input runs again from the last save point, and the notice changes to `Continuing from the last save point`. Only one turn is made, whichever of the button, a mention or the web comes first. With no cut-off turn, or in a stopped or paused session, nothing happens, as before. Example: `@agent`
+- **Continue with a bare mention**: In a task's thread whose turn was cut off, mentioning the agent with nothing else is the same as pressing **Continue** on the cut-off notice. The turn's input runs again from the last save point, and the notice changes to `Continuing from the last save point`. Only one turn is made, whichever of the button, a mention or the web comes first. With no cut-off turn, or in a stopped or paused session, nothing happens, as before. If the cut-off turn's message was changed or deleted, it does not go on, and whoever asked is told. Changes and deletions that Werft has seen are taken into account. A change made while Werft was off may not be. Example: `@agent`
 
 ## Judgment records and mentions from other bots
 

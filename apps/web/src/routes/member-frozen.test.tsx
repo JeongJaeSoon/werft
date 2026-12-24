@@ -1,0 +1,255 @@
+import { describe, expect, test } from "bun:test";
+import {
+  ENDED_ADMISSION_STATES,
+  type ListFrozenSessionsResponse,
+} from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { apiError, json, me, memberPage } from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const MATE_ID = crypto.randomUUID();
+const SESSION = crypto.randomUUID();
+const ENDED_SESSION = crypto.randomUUID();
+const PAGE = `/members/${MATE_ID}/frozen`;
+const LIST = "GET /v1/admin/frozen-sessions";
+const END = `POST /v1/admin/sessions/${SESSION}/terminate`;
+const CLOSE = `POST /v1/admin/sessions/${SESSION}/pull-requests/close`;
+const PULL = { number: 7, url: "https://github.com/acme/app/pull/7" };
+
+const row = (
+  session_id: string,
+  extra: Partial<ListFrozenSessionsResponse["items"][number]> = {},
+): ListFrozenSessionsResponse["items"][number] => ({
+  session_id,
+  agent_id: null,
+  departed_user_id: MATE_ID,
+  status: "idle",
+  admission_state: "active",
+  revision: 4,
+  created_at: "2026-10-02T00:00:00.000Z",
+  frozen_at: "2026-10-03T00:00:00.000Z",
+  open_pull_requests: [PULL],
+  ...extra,
+});
+
+const listed = (items: ListFrozenSessionsResponse["items"]) => () =>
+  json(200, { items, total: items.length });
+
+const routes = (extra: Record<string, () => Response> = {}, who = me()) => ({
+  "GET /v1/auth/me": () => json(200, who),
+  "GET /v1/members": () =>
+    json(200, memberPage({ items: [], next_cursor: null })),
+  "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+  [LIST]: listed([
+    row(SESSION),
+    row(ENDED_SESSION, {
+      admission_state: "stopped",
+      open_pull_requests: [],
+    }),
+    row(crypto.randomUUID(), { departed_user_id: crypto.randomUUID() }),
+  ]),
+  ...extra,
+});
+
+async function giveReason(
+  user: Awaited<ReturnType<typeof setupUser>>,
+  confirm: string,
+) {
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog.textContent).toContain(
+    "내용은 열리지 않습니다. 감사 기록에 남습니다.",
+  );
+  await user.click(within(dialog).getByRole("button", { name: confirm }));
+  expect(within(dialog).getByText("사유를 적어 주세요.")).toBeDefined();
+  await user.type(
+    within(dialog).getByRole("textbox", { name: "사유" }),
+    "퇴사",
+  );
+  await user.click(within(dialog).getByRole("button", { name: confirm }));
+  return dialog;
+}
+
+describe("a disabled member's frozen sessions", () => {
+  test("frozen sessions: metadata only", async () => {
+    renderAt(PAGE, routes());
+    const table = await screen.findByRole("table", { name: "얼린 세션" });
+    // Another member's row is not listed; an ended one offers no ending.
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(table.textContent).toContain(SESSION);
+    expect(table.textContent).toContain("얼림");
+    expect(
+      within(table).getByRole("link", { name: /^acme\/app #7.*새 탭/ }),
+    ).toBeDefined();
+    expect(
+      within(table).queryByRole("button", {
+        name: `${ENDED_SESSION} 세션 끝내기`,
+      }),
+    ).toBeNull();
+  });
+
+  // The admin's end leaves a session stopped; only a recovery closes it.
+  test.each(ENDED_ADMISSION_STATES)(
+    "a %s session offers the pull request close alone",
+    async (admission_state) => {
+      renderAt(
+        PAGE,
+        routes({
+          [LIST]: listed([row(ENDED_SESSION, { admission_state })]),
+        }),
+      );
+      const table = await screen.findByRole("table", { name: "얼린 세션" });
+      expect(table.textContent).toContain("끝남");
+      expect(table.textContent).not.toContain("얼림");
+      expect(
+        within(table)
+          .getAllByRole("button")
+          .map((button) => button.getAttribute("aria-label")),
+      ).toEqual([`${ENDED_SESSION}의 PR 닫기`]);
+    },
+  );
+
+  test("says rows were cut when the list is full, whatever it counts", async () => {
+    const full = Array.from({ length: 200 }, () =>
+      row(crypto.randomUUID(), { departed_user_id: crypto.randomUUID() }),
+    );
+    renderAt(
+      PAGE,
+      routes({ [LIST]: () => json(200, { items: full, total: 0 }) }),
+    );
+    expect(await screen.findByText(/200개 안에서만/)).toBeDefined();
+  });
+
+  test("ending asks for a reason and sends the session's revision", async () => {
+    const { api } = renderAt(
+      PAGE,
+      routes({ [END]: () => json(202, {}) }),
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: `${SESSION} 세션 끝내기` }),
+    );
+    await giveReason(user, "세션 끝내기");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(
+      api.calls.find((call) => call.path.endsWith("/terminate"))?.body,
+    ).toEqual({ expected_revision: 4, justification: "퇴사" });
+  });
+
+  test("the try after a conflict sends the revision read since", async () => {
+    let revision = 4;
+    const { api } = renderAt(
+      PAGE,
+      routes({
+        [LIST]: () => listed([row(SESSION, { revision })])(),
+        [END]: () => {
+          revision = 5;
+          return apiError(409, "REVISION_CONFLICT", "moved on");
+        },
+      }),
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: `${SESSION} 세션 끝내기` }),
+    );
+    const dialog = await giveReason(user, "세션 끝내기");
+    const sent = () =>
+      api.calls.filter((call) => call.path.endsWith("/terminate"));
+    await waitFor(() =>
+      expect(
+        api.calls.filter((call) => call.path.endsWith("/frozen-sessions")),
+      ).toHaveLength(2),
+    );
+    await waitFor(async () => {
+      await user.click(
+        within(dialog).getByRole("button", { name: "세션 끝내기" }),
+      );
+      expect(sent().at(-1)?.body).toMatchObject({ expected_revision: 5 });
+    });
+  });
+
+  test("a close that found nothing says so", async () => {
+    renderAt(PAGE, routes({ [CLOSE]: () => json(200, { pull_requests: [] }) }));
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: `${SESSION}의 PR 닫기` }),
+    );
+    const dialog = await giveReason(user, "PR 닫기");
+    expect(
+      await within(dialog).findByText("닫을 pull request가 없습니다."),
+    ).toBeDefined();
+  });
+
+  test("a pull request that stayed open is retried alone", async () => {
+    let asked = 0;
+    const { api } = renderAt(
+      PAGE,
+      routes({
+        [CLOSE]: () => {
+          asked += 1;
+          return json(200, {
+            pull_requests: [
+              { number: 7, state: asked === 1 ? "open" : "closed" },
+              { number: 8, state: "merged" },
+            ],
+          });
+        },
+      }),
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: `${SESSION}의 PR 닫기` }),
+    );
+    const dialog = await giveReason(user, "PR 닫기");
+    expect(await within(dialog).findByText("#7 닫지 못함")).toBeDefined();
+    expect(within(dialog).getByText("#8 이미 병합됨")).toBeDefined();
+    await user.click(
+      within(dialog).getByRole("button", { name: "실패한 것 다시 시도" }),
+    );
+    expect(await within(dialog).findByText("#7 닫힘")).toBeDefined();
+    await user.click(within(dialog).getByRole("button", { name: "닫기" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(
+      api.calls.filter((call) => call.path.endsWith("/close")),
+    ).toHaveLength(2);
+  });
+
+  test("an empty list says so", async () => {
+    renderAt(PAGE, routes({ [LIST]: listed([]) }));
+    expect(await screen.findByText("얼린 세션이 없습니다.")).toBeDefined();
+  });
+
+  test("only the primary owner is offered the audit view", async () => {
+    renderAt(PAGE, routes());
+    await screen.findByRole("table", { name: "얼린 세션" });
+    expect(screen.queryByRole("link", { name: "감사 보기로 읽기" })).toBeNull();
+  });
+
+  test("the primary owner is offered the audit view", async () => {
+    const who = me();
+    renderAt(
+      PAGE,
+      routes({}, {
+        ...who,
+        user: { ...who.user, primary_owner: true },
+      } as never),
+      "ko",
+      "warn",
+    );
+    expect(
+      await screen.findByRole("link", { name: "감사 보기로 읽기" }),
+    ).toBeDefined();
+  });
+
+  test("a failed list offers another read", async () => {
+    renderAt(PAGE, routes({ [LIST]: () => apiError(500, "INTERNAL", "boom") }));
+    expect(
+      await screen.findByRole("button", { name: "다시 시도" }),
+    ).toBeDefined();
+  });
+});

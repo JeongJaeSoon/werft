@@ -51,16 +51,12 @@ describe("the tables read off the action rules", () => {
       ["agent.create", ["admin", "member"]],
       ["agent.manage", ["admin"]],
       ["agent.emergency_stop", ["admin"]],
-      ["agent.restore", ["admin"]],
       ["agent.admin.manage", ["admin"]],
       ["agent.ownerless.manage", ["admin"]],
       ["agent.usage.manage", ["admin"]],
       ["agent.budget_read", ["admin"]],
       ["agent.budget.manage", ["admin"]],
-      ["credential.bind", ["admin"]],
-      ["variable.workspace.manage", ["admin"]],
       ["api_connection.manage", ["admin"]],
-      ["variable.agent.manage", ["admin"]],
       ["binding.manage", ["admin"]],
       ["binding.approve", []],
       ["routine.manage", ["admin"]],
@@ -71,6 +67,7 @@ describe("the tables read off the action rules", () => {
       ["audit_slack_text.manage", ["admin"]],
       ["session.cleanup_restore", ["admin"]],
       ["session.execution_revoke", ["admin"]],
+      ["session.admin_close_pull_requests", ["admin"]],
       ["usage.installation_read", ["admin"]],
       ["usage.agent_read", ["admin"]],
       ["usage.people_read", ["admin"]],
@@ -92,7 +89,7 @@ describe("the tables read off the action rules", () => {
 
   test("OUT_OF_SHARE_ACTIONS", () => {
     expect(sorted(OUT_OF_SHARE_ACTIONS)).toEqual([
-      "member.manage",
+      "session.admin_close_pull_requests",
       "session.audit_read",
       "session.control",
       "session.recover",
@@ -110,7 +107,6 @@ describe("the tables read off the action rules", () => {
       "api_key.manage",
       "binding.approve",
       "binding.manage",
-      "credential.bind",
       "egress_access.read",
       "egress_denial.read",
       "egress_destination.read",
@@ -119,7 +115,6 @@ describe("the tables read off the action rules", () => {
       "launch_record.read",
       "routine.manage",
       "routine.resume",
-      "variable.agent.manage",
     ]);
   });
 
@@ -150,7 +145,6 @@ describe("the tables read off the action rules", () => {
       "agent.emergency_stop",
       "agent.manage",
       "agent.ownerless.manage",
-      "agent.restore",
       "agent.usage.manage",
       "api_connection.manage",
       "api_key.manage",
@@ -165,7 +159,6 @@ describe("the tables read off the action rules", () => {
       "conversation.post",
       "conversation.view",
       "conversation_turn.read",
-      "credential.bind",
       "egress_access.read",
       "egress_denial.read",
       "egress_destination.read",
@@ -178,6 +171,7 @@ describe("the tables read off the action rules", () => {
       "primary_owner.transfer",
       "routine.manage",
       "routine.resume",
+      "session.admin_close_pull_requests",
       "session.admin_list",
       "session.approve",
       "session.audit_read",
@@ -190,8 +184,6 @@ describe("the tables read off the action rules", () => {
       "usage.agent_read",
       "usage.installation_read",
       "usage.people_read",
-      "variable.agent.manage",
-      "variable.workspace.manage",
       "workspace.emergency_stop",
       "workspace.manage",
     ]);

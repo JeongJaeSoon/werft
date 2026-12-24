@@ -32,7 +32,11 @@ import {
 import { delay } from "../../polling.ts";
 import { pullRequestReadOf } from "../change-request/pull-request-read.ts";
 import { cleanBody } from "../change-request/pull-request-text.ts";
-import { type PushActor, receiptBy } from "../change-request/push-decision.ts";
+import {
+  type PushActor,
+  receiptBy,
+  requireGitHubWrite,
+} from "../change-request/push-decision.ts";
 import type {
   PullRequestReadable,
   Reviewable,
@@ -166,14 +170,18 @@ export function createGitHubWorkService(deps: {
   async function granted(
     actor: PushActor,
     rawSessionId: string,
-    action: "session.read" | "session.submit",
+    asks: "read" | "write",
     work: Omit<GitHubWork, "sessionId" | "actor">,
   ): Promise<WorkGrant> {
     const sessionId = rawSessionId.toLowerCase();
-    await requirePermitted(authorization, actor.caller, action, {
-      kind: "session",
-      id: sessionId,
-    });
+    if (asks === "write") {
+      await requireGitHubWrite(authorization, actor, sessionId);
+    } else {
+      await requirePermitted(authorization, actor.caller, "session.read", {
+        kind: "session",
+        id: sessionId,
+      });
+    }
     let grant: GitHubGrant | null;
     try {
       grant = await gate.grant({
@@ -244,7 +252,7 @@ export function createGitHubWorkService(deps: {
       sessionId: string,
       body: DispatchWorkflowRequest,
     ): Promise<DispatchWorkflowResponse> {
-      const grant = await granted(actor, sessionId, "session.submit", {
+      const grant = await granted(actor, sessionId, "write", {
         purpose: "dispatch",
         workflow: { file: body.workflow, ref: body.ref },
       });
@@ -299,7 +307,7 @@ export function createGitHubWorkService(deps: {
       return await readUntil(
         options.waitMs,
         () =>
-          granted(actor, sessionId, "session.read", {
+          granted(actor, sessionId, "read", {
             purpose: "actions_read",
             ...named(options.repository),
           }),
@@ -326,13 +334,13 @@ export function createGitHubWorkService(deps: {
         options.waitMs,
         async () => {
           // CI's own switch is judged before the pull request is read.
-          const grant = await granted(actor, sessionId, "session.read", {
+          const grant = await granted(actor, sessionId, "read", {
             purpose: "actions_read",
             ...named(options.repository),
           });
           if ("commitSha" in target) return { grant, sha: target.commitSha };
           // The repository the CI grant resolved, so both reads are of one.
-          const pullRequests = await granted(actor, sessionId, "session.read", {
+          const pullRequests = await granted(actor, sessionId, "read", {
             purpose: "pull_request_read",
             ...(grant.context.repositoryId === null
               ? {}
@@ -373,7 +381,7 @@ export function createGitHubWorkService(deps: {
     ): Promise<PullRequestRead> {
       let grant: WorkGrant;
       try {
-        grant = await granted(actor, sessionId, "session.read", {
+        grant = await granted(actor, sessionId, "read", {
           purpose: "pull_request_read",
           ...(repositoryId === undefined ? {} : { repositoryId }),
         });
@@ -392,7 +400,7 @@ export function createGitHubWorkService(deps: {
       runId: number,
       body: RerunWorkflowRequest,
     ): Promise<RerunWorkflowResponse> {
-      const grant = await granted(actor, sessionId, "session.submit", {
+      const grant = await granted(actor, sessionId, "write", {
         purpose: "rerun",
         runId,
       });
@@ -433,7 +441,7 @@ export function createGitHubWorkService(deps: {
       number: number,
       body: SubmitPullRequestReviewRequest,
     ): Promise<SubmitPullRequestReviewResponse> {
-      const grant = await granted(actor, sessionId, "session.submit", {
+      const grant = await granted(actor, sessionId, "write", {
         purpose: "review",
         review: { number, commitId: body.commit_id, event: body.event },
       });
@@ -566,7 +574,9 @@ async function readGitHub<T>(
  * Some run is reported, every one is completed, and none is left out: a
  * truncated list may hide one still running.
  */
-export function ciStatusFinal(view: GitHubCiStatusView): boolean {
+export function ciStatusFinal(
+  view: Pick<GitHubCiStatusView, "check_runs" | "workflow_runs" | "truncated">,
+): boolean {
   const runs = [...view.check_runs, ...view.workflow_runs];
   return (
     !view.truncated &&

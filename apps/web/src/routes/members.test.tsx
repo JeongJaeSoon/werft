@@ -344,7 +344,11 @@ describe("구성원 화면", () => {
     await user.click(within(goneRow).getByText("gone@example.com"));
     expect(screen.queryByRole("dialog")).toBeNull();
     // Editing is refused with why; re-enabling is what is left.
-    expect(await itemsOf(user, "Gone")).toEqual(["구성원 편집", "다시 활성화"]);
+    expect(await itemsOf(user, "Gone")).toEqual([
+      "구성원 편집",
+      "얼린 세션",
+      "다시 활성화",
+    ]);
     expect(await itemRule(user, "Gone", "구성원 편집")).toEqual({
       refused: true,
       reason: "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
@@ -496,9 +500,15 @@ describe("구성원 화면", () => {
     const user = await setupUser();
     await choose(user, "Mate", "비활성화");
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain(
-      "웹 로그인과 개인 API 키가 바로 끊기고",
-    );
+    for (const line of [
+      "웹 로그인과 개인 API 키가 바로 끊기고, 돌던 턴이 멈춥니다.",
+      '"나만 보기" 세션은 얼어서 더 실행되지 않습니다.',
+      "공유한 세션은 다른 구성원이 이어 씁니다.",
+      "다시 활성화하면 얼린 세션이 풀립니다.",
+    ]) {
+      expect(dialog.textContent).toContain(line);
+    }
+    expect(dialog.textContent).not.toMatch(/인수|넘겨받/);
     await user.click(within(dialog).getByRole("button", { name: "비활성화" }));
     expect(
       await screen.findByText("Mate 계정을 비활성화했습니다."),
@@ -508,7 +518,11 @@ describe("구성원 화면", () => {
         rowOf("Mate").querySelector("[data-slot=status-text]")?.textContent,
       ).toBe("정지됨"),
     );
-    expect(await itemsOf(user, "Mate")).toEqual(["구성원 편집", "다시 활성화"]);
+    expect(await itemsOf(user, "Mate")).toEqual([
+      "구성원 편집",
+      "얼린 세션",
+      "다시 활성화",
+    ]);
     expect(api.calls.find((c) => c.path.endsWith("/disable"))?.body).toEqual(
       {},
     );
@@ -1512,7 +1526,11 @@ describe("구성원 페이지와 서버 검색", () => {
           screen.getByRole("button", { name: "Mate 메뉴" }),
       ).toBe(true),
     );
-    expect(await itemsOf(user, "Mate")).toEqual(["구성원 편집", "다시 활성화"]);
+    expect(await itemsOf(user, "Mate")).toEqual([
+      "구성원 편집",
+      "얼린 세션",
+      "다시 활성화",
+    ]);
   });
 
   test("편집을 연 채 계정이 정지되면 닫을 때 포커스가 ⋯ 버튼으로 가고, 메뉴는 다시 활성화를 이유와 함께 막는다", async () => {

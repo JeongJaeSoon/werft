@@ -62,6 +62,7 @@ const TOOLS_SKIPPED = {
   requester: "session.record.toolsSkipped.requester",
   unconfirmed: "session.record.toolsSkipped.unconfirmed",
   earlier_requester: "session.record.toolsSkipped.earlierRequester",
+  agent_turn: "session.record.toolsSkipped.agentTurn",
 } as const satisfies Record<
   NonNullable<TurnSummary["workspace_tools_skipped"]>,
   string
@@ -155,7 +156,7 @@ export function SessionRecord({
             // A routine the reader may not read is named nothing, deleted or not.
             what:
               routine && "name" in routine
-                ? routine.name
+                ? t("session.record.routineName", { name: routine.name })
                 : routine && "deleted" in routine
                   ? t("session.head.routineDeleted")
                   : undefined,

@@ -15,6 +15,7 @@ import { workspaces } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockedRole, lockPrimaryOwner } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 // Holds the actor's membership under a share lock: the same lock offboarding
 // takes, so a manager disabled mid-request cannot still write a setting.
@@ -49,6 +50,9 @@ export async function setJudgeIfUnset(
   return rowsOf<{ judge: unknown }>(result)[0];
 }
 
+/** Whether the guest setting of `w`, an alias of workspaces, was ever written. */
+export const guestsWereOn = sql`w.settings ? 'slack_guest_enabled'`;
+
 export function createPostgresSlackGuestSetting(
   db: Database,
 ): SlackGuestSetting & SlackGuestSettingStore {
@@ -76,6 +80,7 @@ export function createPostgresSlackGuestSetting(
           })
           .where(eq(workspaces.id, workspaceId))
           .returning({ id: workspaces.id });
+        if (rows.length > 0) await notifyPermissionChange(tx, workspaceId);
         return rows.length > 0;
       });
     },

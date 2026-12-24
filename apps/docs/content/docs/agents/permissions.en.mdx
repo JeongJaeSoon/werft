@@ -142,13 +142,16 @@ Only a signed-in person answers permission requests and questions: a web console
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |
 | Regular session | Turn requester (session creator for PRs), agent administrators, workspace admins |
-| Private Slack channel session | Members of the above who are currently in that channel |
+| "Only me" session (wherever it came up) | Only the person who started the session |
+| Private Slack channel session | Those listed for a regular session who are currently in that channel |
 | Slack DM session | Requester only |
 | Scheduled run | That agent's administrators only (not workspace admins alone) |
 
 The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a scheduled run's (routine's) turn, in a session the routine opened or in a thread a person opened, it follows the scheduled-run row too. The card and the notification go to that agent's administrators, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. After a person's word it is that person's work: the person answers the card, and the agent's administrators answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started. Even in a session a person started, GitHub writes from another person's word, and from the agent's own turns that follow it, go out through the App, and that person's name (not the starter's) is kept on the receipts, the push request and the audit log. The permission stays the session's.
 
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
+
+A guest can't answer an approval request ([Guest use](/integrations/slack#guest-use)). Someone who can't be confirmed as a member can't approve a member's work, even with the right to approve. A session counts as a member's work when a member asked for any of its turns, or when it isn't known who asked for one. The refusal is `403 FORBIDDEN` (`reason_code: member_approval_only`), and the card stays for a member to answer. Answering questions and stopping work are not limited this way.
 
 When a person allows a tool call, the server checks that person's rights again as it passes the answer to the running session. If they can no longer approve, or their rights cannot be confirmed, the call does not run and the agent is told it needs a new approval. A call that already ran is not undone. A GitHub tool call is checked once more when the server receives it, just before it runs. If they can no longer approve, the call is refused and needs a new approval ([Tool calls a person approved](/integrations/github#approved-tool-calls)).
 
@@ -214,7 +217,7 @@ An active ownerless agent continues starting and running sessions across web, AP
 
 1. Open **Agents › Needs an admin** (earliest `ownerless_since` first, up to 100 items plus the total, web admin only).
 2. Click **Name admin** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
-3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning, then run **Take over session** (unshared sessions require a reason).
+3. Naming an admin does not release sessions frozen because their requester was disabled, and nobody else can continue them. If needed, end the [frozen sessions](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션) or close their open pull requests.
 
 | Status / code (naming an admin) | Cause |
 | --- | --- |
@@ -267,7 +270,8 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 | --- | --- |
 | Slack channel shared with another organization or with a pending invitation to one, or turn requested by a Slack guest | `mcp_place_external` |
 | Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
-| Work a guest or an unconfirmed person took part in, until the run doing that work ends | `attempt_outside_requester` |
+| Work that includes a turn requested by a guest or an unconfirmed person, until the run doing that work ends | `attempt_outside_requester` |
+| Turn the agent carried on by itself, with no member writing, in work a guest or an unconfirmed person took part in | `session_outside_requester` |
 | Tool call before the first turn starts (connecting and listing tools still work) | `attempt_no_turn` |
 
 The tools of the built-in `github` server are refused for the same reasons (`forbidden`, `details.reason_code`). `list_repositories` and `attach_repository`, which list and attach an allowed repository, and clone, fetch and LFS work as usual.
@@ -319,7 +323,7 @@ It is a console screen only and cannot be changed with API keys or scripts. Ever
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
 
-Every tool of this server only reads, with one exception: `propose_task`. It appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
+Every tool of this server only reads, except `wait_for` and `propose_task`. `wait_for` writes or removes one record inside Werft, a wait for a pull request's CI, review or merge ([Wait for a pull request and carry on](/sessions/waiting-and-resume#waits)). It writes nothing to GitHub. `propose_task` appears only in a session that a look-around routine's run opened (`readOnlyHint: false`) and, for that run's agent and workspace, writes one task proposal row for one target each time it is called. On every call the server checks again that the turn is the run's, so it refuses a turn a person sent in the same session, and another session that calls it by name.
 
 ## Blocking a tool in a hurry
 

@@ -34,7 +34,7 @@ async function limitsOutlastedBy(
   const { attemptRequesters } = await attemptRequestersOf(tx, at);
   if (attemptRequesters === "none") return false;
   if (
-    attemptRequesters === "outside" &&
+    attemptRequesters !== "inside" &&
     !(await turnAskedFromOutside(tx, turn))
   ) {
     return true;

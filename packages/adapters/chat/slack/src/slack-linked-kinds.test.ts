@@ -56,7 +56,8 @@ function world(
       error instanceof Error && error.message === "store down",
     now: () => clock.now,
   });
-  return { kinds, clock, asked, kept };
+  const kind = async () => (await kinds.kindOf(WHO)).kind;
+  return { kinds, kind, clock, asked, kept };
 }
 
 describe("what a person's linked Slack accounts are", () => {
@@ -70,7 +71,7 @@ describe("what a person's linked Slack accounts are", () => {
         const w = world([account({ kind, installs, ask: false })], () =>
           refusedWith("fatal_error"),
         );
-        expect(await w.kinds.kindOf(WHO)).toBe(expected);
+        expect(await w.kind()).toBe(expected);
         expect(w.asked).toEqual([]);
       }
     }
@@ -79,7 +80,7 @@ describe("what a person's linked Slack accounts are", () => {
   test("no link, or nothing known and no install left, is a member", async () => {
     for (const accounts of [[], [account({ installs: [], ask: false })]]) {
       const w = world(accounts, () => "guest");
-      expect(await w.kinds.kindOf(WHO)).toBe("member");
+      expect(await w.kind()).toBe("member");
       expect(w.asked).toEqual([]);
     }
   });
@@ -87,7 +88,7 @@ describe("what a person's linked Slack accounts are", () => {
   test("one nothing is known of is asked about, and the answer kept as of the ask", async () => {
     for (const kind of ["member", "guest"] as const) {
       const w = world([account()], () => kind);
-      expect(await w.kinds.kindOf(WHO)).toBe(kind);
+      expect(await w.kind()).toBe(kind);
       expect(w.kept).toEqual([
         {
           installationId: "i1",
@@ -104,9 +105,24 @@ describe("what a person's linked Slack accounts are", () => {
       account({ kind: "member", ask: false }),
       account({ teamId: "T0B", kind: "guest", ask: false }),
     ];
-    expect(await world(accounts, () => "member").kinds.kindOf(WHO)).toBe(
-      "guest",
-    );
+    expect(await world(accounts, () => "member").kind()).toBe("guest");
+  });
+
+  test("another organization's account of theirs is said beside the kind", async () => {
+    for (const [others, expected] of [
+      [[], { kind: "external", external: true }],
+      [["member"], { kind: "external", external: true }],
+      [["guest"], { kind: "guest", external: true }],
+    ] as const) {
+      const accounts = [
+        ...others.map((kind) => account({ teamId: "T0B", kind, ask: false })),
+        account(),
+      ];
+      const w = world(accounts, () => "external");
+      expect(await w.kinds.kindOf(WHO)).toEqual(expected);
+    }
+    const none = world([account()], () => "member");
+    expect((await none.kinds.kindOf(WHO)).external).toBe(false);
   });
 
   test("a guest of one team is a guest while Slack cannot tell of another", async () => {
@@ -116,7 +132,7 @@ describe("what a person's linked Slack accounts are", () => {
         account({ teamId: "T0B", kind: "guest", ask: false }),
       ];
       const w = world(accounts, () => refusedWith(code));
-      expect(await w.kinds.kindOf(WHO)).toBe("guest");
+      expect(await w.kind()).toBe("guest");
       expect(w.asked).toEqual(["a1"]);
     }
   });
@@ -125,13 +141,13 @@ describe("what a person's linked Slack accounts are", () => {
     const w = world([account({ kind: "guest" })], () =>
       refusedWith("fatal_error"),
     );
-    expect(await w.kinds.kindOf(WHO)).toBe("guest");
+    expect(await w.kind()).toBe("guest");
     expect(w.asked).toEqual(["a1"]);
   });
 
   test("a kind told before the app was installed again gives way to what Slack says now", async () => {
     const w = world([account({ kind: "guest" })], () => "member");
-    expect(await w.kinds.kindOf(WHO)).toBe("member");
+    expect(await w.kind()).toBe("member");
   });
 });
 
@@ -146,13 +162,13 @@ describe("when Slack cannot tell", () => {
   test("a failure for now is unconfirmed, and is not asked again until the hold is over", async () => {
     let said: SlackUserKind | Error = refusedWith("fatal_error");
     const w = world([account()], () => said);
-    expect(await w.kinds.kindOf(WHO)).toBe("unconfirmed");
+    expect(await w.kind()).toBe("unconfirmed");
     said = "member";
     w.clock.now += 29_999;
-    expect(await w.kinds.kindOf(WHO)).toBe("unconfirmed");
+    expect(await w.kind()).toBe("unconfirmed");
     expect(w.asked).toHaveLength(1);
     w.clock.now += 1;
-    expect(await w.kinds.kindOf(WHO)).toBe("member");
+    expect(await w.kind()).toBe("member");
   });
 
   test("a rate limit is held as long as Slack says", async () => {
@@ -160,7 +176,7 @@ describe("when Slack cannot tell", () => {
       [account()],
       () => new SlackRateLimitedError("users.info", 90),
     );
-    expect(await w.kinds.kindOf(WHO)).toBe("unconfirmed");
+    expect(await w.kind()).toBe("unconfirmed");
     w.clock.now += 89_999;
     await w.kinds.kindOf(WHO);
     expect(w.asked).toHaveLength(1);
@@ -173,10 +189,10 @@ describe("when Slack cannot tell", () => {
     const one = world([two], (agentId) =>
       agentId === "a1" ? refusedWith("invalid_auth") : "guest",
     );
-    expect(await one.kinds.kindOf(WHO)).toBe("guest");
+    expect(await one.kind()).toBe("guest");
     for (const code of ["token_revoked", "missing_scope"]) {
       const none = world([two], () => refusedWith(code));
-      expect(await none.kinds.kindOf(WHO)).toBe("unreadable");
+      expect(await none.kind()).toBe("unreadable");
       expect(none.asked).toEqual(["a1", "a2"]);
     }
     const noToken = world(
@@ -184,7 +200,7 @@ describe("when Slack cannot tell", () => {
       () => "member",
       () => null,
     );
-    expect(await noToken.kinds.kindOf(WHO)).toBe("unreadable");
+    expect(await noToken.kind()).toBe("unreadable");
   });
 
   test("questions at once share one ask", async () => {

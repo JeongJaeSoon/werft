@@ -65,7 +65,9 @@ import {
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
+  approvalRefusedFor,
   authorizeSlackInput,
+  continueRefusedFor,
   reasonCodeOf,
   type SlackDecision,
   slackCallerOf,
@@ -111,6 +113,7 @@ import {
   type RoutinePress,
 } from "./slack-routine-notice.ts";
 import type { SlackPromptResult } from "./slack-settled-result.ts";
+import { createWaitPress, type WaitTurner } from "./slack-wait-notice.ts";
 
 /** Redraws the card; `via` is "slack" when this press settled it. */
 type SettleCard = () => Promise<void>;
@@ -147,6 +150,8 @@ export type SlackInteractionDeps = {
   routines?: RoutinePauser;
   docker?: DockerBlocker;
   routineProposals?: TaskProposalStarter<RoutineProposalStartResult>;
+  /** Ends a wait for whoever pressed [Turn off] on its line. */
+  waits?: WaitTurner;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
   /** The MCP account questions a turn's requester alone is asked. */
@@ -286,6 +291,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     ...pressHost,
     blocker: deps.docker,
   });
+  const pressWait = createWaitPress(pressHost, deps);
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -582,7 +588,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     } catch (error) {
       if (!(error instanceof SessionServiceError)) throw error;
       if (error.code === "FORBIDDEN") {
-        await notice(pressed, "noApproveRight");
+        await notice(pressed, approvalRefusedFor(error));
         return "refused";
       }
       if (reasonCodeOf(error.details) === "session_shared") {
@@ -702,6 +708,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.routineResume) {
       return pressRoutine(agentId, app, payload, action.value, "resume");
+    }
+    if (action?.action_id === SLACK_INTERACTION_ACTIONS.waitTurnOff) {
+      return pressWait(agentId, app, payload, action.value);
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.dockerBlock) {
       return pressDockerBlock(agentId, app, payload, action.value);
@@ -1152,20 +1161,20 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     );
     if ("refused" in admitted) return `refused:${admitted.refused}`;
     // A later turn already went on from it: no turn, and the button goes.
-    const superseded = await deps.sessions
+    const went = await deps.sessions
       .continueTurn(admitted.caller, value.s, { turnId })
       .then(
-        () => false,
+        () => "continued" as const,
         (error: unknown) => {
-          if (
-            error instanceof SessionServiceError &&
-            error.code === "CONTROL_SUPERSEDED"
-          ) {
-            return true;
-          }
-          throw error;
+          const why = continueRefusedFor(error);
+          if (why === null) throw error;
+          return why;
         },
       );
+    if (went === "continueEdited" || went === "continueDeleted") {
+      await notice(pressed, went);
+      return `refused:${went}`;
+    }
     try {
       // The console is where a person links their Slack account, too.
       const linkUrl = sessionUrl(new URL(deps.connectUrl).origin, value.s);
@@ -1195,7 +1204,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         error: messageOf(error),
       });
     }
-    return superseded ? "superseded" : "continued";
+    return went;
   }
 
   /**

@@ -53,14 +53,23 @@ export const heldKindOf = (
     ? null
     : kind;
 
+/** Someone who is no member, by what is told of them; empty for anyone else. */
+export type OutsiderStanding = {
+  /** Set while the guest setting holds them. */
+  guest?: GuestStanding;
+  /** The user of another organization's person who is no guest. */
+  externalUserId?: string;
+};
+
 /**
- * Whether the guest setting holds the person behind a caller, themselves or
- * a personal key's creator: one judgement for the console, the API and Slack.
- * Slack's own events say what the person is; elsewhere their linked accounts
- * do. Null for a member, for anyone with no linked account, and for a caller
- * no person stands behind.
+ * What the person behind a caller is told to be, themselves or a personal
+ * key's creator: one judgement for the console, the API and Slack. A Slack
+ * event of now, in a channel or a direct message, alone says what the person
+ * is; elsewhere their linked accounts do, and for a Slack press judged again
+ * later (`judged_again`) both. Empty for a member, for anyone
+ * with no linked account, and for a caller no person stands behind.
  */
-export function createGuestStanding(deps: {
+export function createOutsiderStanding(deps: {
   setting: SlackGuestSetting;
   /** Without it no one off Slack is known as a guest. */
   linked: LinkedSurfaceKindCheckable | undefined;
@@ -68,28 +77,40 @@ export function createGuestStanding(deps: {
   return async (
     reading: Extract<IdentityReading, { status: "ok" }>,
     surface: AuthorizationSurface,
-  ): Promise<GuestStanding | null> => {
+  ): Promise<OutsiderStanding> => {
     const { principal } = reading;
     const person =
       principal.kind === "user"
         ? { userId: principal.id, role: principal.role }
         : reading.keyCreator;
     const workspaceId = principal.workspace_id;
-    if (person === undefined || workspaceId === null) return null;
+    if (person === undefined || workspaceId === null) return {};
     const { userId, role } = person;
-    const kind = heldKindOf(
-      surface.kind === "slack"
-        ? surface.slack_user_kind === "guest"
-          ? "guest"
-          : "member"
-        : ((await deps.linked?.kindOf({ workspaceId, userId })) ?? "member"),
-      role,
-    );
-    if (kind === null) return null;
+    const slack = surface.kind === "slack";
+    const event: LinkedSurfaceKind =
+      slack && surface.slack_user_kind === "guest" ? "guest" : "member";
+    const linked =
+      slack && surface.judged_again !== true
+        ? undefined
+        : await deps.linked?.kindOf({ workspaceId, userId });
+    const told =
+      linked === undefined || (slack && linked.kind !== "guest")
+        ? event
+        : linked.kind;
+    const kind = heldKindOf(told, role);
     return {
-      userId,
-      admitted: await deps.setting.enabled(workspaceId),
-      reason: REASONS[kind],
+      ...(kind === null
+        ? {}
+        : {
+            guest: {
+              userId,
+              admitted: await deps.setting.enabled(workspaceId),
+              reason: REASONS[kind],
+            },
+          }),
+      ...(linked?.external === true && told !== "guest"
+        ? { externalUserId: userId }
+        : {}),
     };
   };
 }

@@ -3711,6 +3711,48 @@
       "when": 1798082244949,
       "tag": "0704_attempt_stop_asked_turn",
       "breakpoints": true
+    },
+    {
+      "idx": 705,
+      "version": "7",
+      "when": 1798084666292,
+      "tag": "0705_routine_instructions_writer",
+      "breakpoints": true
+    },
+    {
+      "idx": 706,
+      "version": "7",
+      "when": 1798084666293,
+      "tag": "0706_edited_source_skip",
+      "breakpoints": true
+    },
+    {
+      "idx": 707,
+      "version": "7",
+      "when": 1798084666294,
+      "tag": "0707_pending_answerer_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 708,
+      "version": "7",
+      "when": 1798096580629,
+      "tag": "0708_model_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 709,
+      "version": "7",
+      "when": 1798107292296,
+      "tag": "0709_inbound_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 710,
+      "version": "7",
+      "when": 1798111422842,
+      "tag": "0710_session_closed_unfinished",
+      "breakpoints": true
     }
   ]
 }

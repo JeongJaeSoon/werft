@@ -93,6 +93,16 @@ export const privateSession = (session: SessionAlias) =>
   condition(sql`EXISTS (SELECT 1 FROM session_shares psh
     WHERE psh.session_id = ${session}.id AND psh.scope = 'private')`);
 
+/**
+ * Whether the session link `l` names is shown to fewer people than a channel
+ * it was asked in: any scope but the workspace's and the channel's own.
+ */
+export const linkedSessionNarrowed = condition(
+  sql`EXISTS (SELECT 1 FROM session_shares nsh
+    WHERE nsh.session_id = l.session_id
+      AND nsh.scope NOT IN ('workspace', 'private_channel'))`,
+);
+
 /** `privateSession` of one session; under its row's lock no share changes. */
 export async function sessionIsPrivate(
   tx: Database,

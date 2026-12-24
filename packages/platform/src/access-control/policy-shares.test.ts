@@ -315,11 +315,10 @@ describe("a private session", () => {
 });
 
 describe("a manager outside the share", () => {
-  test("ends, recovers or takes it over only with a reason", async () => {
+  test("ends or recovers it only with a reason", async () => {
     for (const [action, who, without] of [
       ["session.control", "admin", "not_found"],
       ["session.recover", "other_admin", "not_found"],
-      ["member.manage", "admin", "justification_required"],
     ] as const) {
       expect(await reason(who, action, on(PERSONS))).toBe(without);
       expect(
@@ -334,7 +333,11 @@ describe("a manager outside the share", () => {
   });
 
   test("still cannot read or write it with a reason", async () => {
-    for (const action of ["session.read", "session.submit"] as const) {
+    for (const action of [
+      "session.read",
+      "session.submit",
+      "member.manage",
+    ] as const) {
       expect(
         await reason("other_admin", action, on(PERSONS), {
           justification: "x",

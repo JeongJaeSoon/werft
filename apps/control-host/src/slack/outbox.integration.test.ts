@@ -86,6 +86,7 @@ import {
   workspaces,
 } from "@werft-ai/db";
 import { launchSession } from "@werft-ai/db/testing/launches";
+import { redrawParkedCards } from "@werft-ai/db/testing/session-thread";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
   type Caller,
@@ -5316,6 +5317,78 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       })
       .where(eq(pendingRequests.requestId, "toolu:1"));
 
+  const PARKED_UNTIL = new Date(Date.now() + 7 * 86_400_000);
+  const NEW_TIME = `<!date^${Math.floor(PARKED_UNTIL.getTime() / 1000)}^`;
+  /** What a park writes about the card's request. */
+  const park = async () => {
+    const [request] = await db.select().from(pendingRequests);
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt: PARKED_UNTIL, parkedAt: new Date() });
+    await db.transaction((tx) =>
+      redrawParkedCards(tx, {
+        sessionId: request?.sessionId ?? "",
+        requestIds: ["toolu:1"],
+      }),
+    );
+  };
+
+  test("a card parked before it is posted ends with the new expiry", async () => {
+    slack.rateLimit("chat.postMessage", 1);
+    await expect(cardThread()).rejects.toThrow("no card posted");
+    await park();
+    await db.execute(
+      sql`UPDATE slack_outbox SET next_attempt_at = now() - interval '1 second'`,
+    );
+    slack.failures.clear();
+    await Bun.sleep(1200);
+    for (let n = 0; n < 4; n++) await outboxPass();
+    expect(updated()).toHaveLength(1);
+    expect(JSON.stringify(updated()[0]?.blocks)).toContain(NEW_TIME);
+  });
+
+  test("a card parked while it is drawn is edited once, then once more a window later", async () => {
+    await cardThread();
+    await park();
+    let edits = 0;
+    await settler({
+      deadline: Date.now() + 3000,
+      slack: {
+        updateMessage: async () => {
+          edits += 1;
+          if (edits === 1) await park();
+        },
+      },
+    });
+    expect(edits).toBe(1);
+
+    await elapse(W);
+    await settler();
+    await settler();
+    expect(updated()).toHaveLength(1);
+    expect(JSON.stringify(updated()[0]?.blocks)).toContain(NEW_TIME);
+    expect(await cardRow()).toMatchObject({
+      settleState: null,
+      settleUncertainLatestAt: null,
+    });
+  });
+
+  test("a park mark does not bring an ended request's card back", async () => {
+    const { actorId } = await cardThread();
+    await answerOn("web", actorId, { decision: "allow" });
+    await outboxPass();
+    await park();
+    await outboxPass();
+    await outboxPass();
+    expect(JSON.stringify(updated().at(-1)?.blocks)).not.toContain(
+      "permission.allow",
+    );
+    expect(await cardRow()).toMatchObject({
+      settleRendered: "allowed",
+      settleState: "settled",
+    });
+  });
+
   test("a permission allowed on the web: the next pass turns its Slack card into one line, once", async () => {
     const { card, actorId } = await cardThread();
     // An open card is no target, however many passes run.
@@ -5746,6 +5819,72 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       (row.settleUncertainLatestAt?.getTime() ?? 0);
     expect(waitMs).toBeGreaterThanOrEqual(W - 1000);
     expect(await settler()).toMatchObject({ claimed: 0 });
+  });
+
+  test("once its session left the thread, a card is answered on the web and ends with no word of it, and nothing else follows", async () => {
+    const { fixture, sessionId, card, actorId } = await cardThread();
+    const before = posted().length;
+    expect(
+      await createPostgresSessionShareStore(db).set({
+        principal: fixture.owner,
+        ownerId: fixture.workspaceId,
+        workspaceId: fixture.workspaceId,
+        sessionId,
+        scope: "private",
+        userIds: [],
+        teamIds: [],
+        updatedBy: actorId,
+        receiptId: randomUUID(),
+      }),
+    ).toMatchObject({ outcome: "changed" });
+    await db.execute(
+      sql`UPDATE slack_thread_status SET next_at = NULL, sent_at = sent_at - interval '1 hour'`,
+    );
+    await outboxPass();
+    // Still answerable, so the card stands as it was posted.
+    expect(updated()).toEqual([]);
+    expect(slack.statuses.at(-1)?.status).toBe("active");
+    const statuses = slack.statuses.length;
+
+    expect(
+      await createPendingRequestService({
+        authorization: createAuthorizationPolicy({
+          identity: createDatabaseIdentityReader(db),
+          sessions: createPostgresSessionShareStore(db),
+        }),
+        store: createPostgresPendingRequests(db),
+      }).answer(fixture.owner, sessionId, {
+        idempotencyKey: randomUUID(),
+        body: {
+          request_id: "toolu:1",
+          kind: "permission",
+          decision: "allow",
+        },
+      }),
+    ).toMatchObject({ receipt_status: "accepted" });
+    // The turn that ran as the session left, and one asked on the web since.
+    await endTurn(sessionId, 1, "completed", [[text("the tests passed")]]);
+    await askFrom(sessionId, 2, "web", "and the numbers?", true);
+    await outboxPass();
+    await endTurn(sessionId, 2, "failed");
+    await outboxPass();
+    await outboxPass();
+
+    expect(updated().map(({ ts, blocks }) => [ts, lines(blocks)])).toEqual([
+      [
+        String(card.ts),
+        [
+          `:white_circle: *처리됐어요* | <${CONSOLE}/sessions/${sessionId}|웹에서 열기>`,
+        ],
+      ],
+    ]);
+    expect(JSON.stringify(slack.updates)).not.toContain("npm test");
+    expect(
+      posted()
+        .slice(before)
+        .map((message) => message.text),
+    ).toEqual([SLACK_NOTICE_MESSAGES.ko.threadEndedHere]);
+    expect(slack.statuses).toHaveLength(statuses);
   });
 });
 

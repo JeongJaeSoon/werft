@@ -9,6 +9,7 @@ import {
   NOT_FOUND,
   requirePermitted,
   SessionServiceError,
+  wouldAllow,
 } from "../access-control/index.ts";
 import type { LinkedAccountStore } from "../access-control/ports/linked-account-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
@@ -38,6 +39,22 @@ export function createConsoleTaskProposalStart(deps: {
     press: TaskProposalPress & { installationId: string },
   ): Promise<TaskProposalStartResult>;
 }) {
+  /** The session the proposal opened, for a caller who may read it. */
+  async function openedSession(
+    caller: Caller,
+    key: { proposalId: TaskProposalId; agentId: string },
+  ): Promise<string | null> {
+    const id = (await deps.proposals.startable(key))?.startedSessionId ?? null;
+    if (id === null) return null;
+    const readable = await wouldAllow(
+      deps.authorization,
+      caller,
+      "session.read",
+      { kind: "session", id },
+    );
+    return readable ? id : null;
+  }
+
   return {
     async startTaskProposal(
       caller: Caller,
@@ -92,7 +109,18 @@ export function createConsoleTaskProposalStart(deps: {
         channelId: thread.channelId,
         threadTs: thread.threadTs,
       });
-      return { result, reason: null };
+      if (result !== "started" && result !== "already_started") {
+        return { result, reason: null };
+      }
+      // The press stands whether or not its session can be named now.
+      const opened = await openedSession(caller, { proposalId, agentId }).catch(
+        () => null,
+      );
+      return {
+        result,
+        reason: null,
+        ...(opened === null ? {} : { session_id: opened }),
+      };
     },
   };
 }

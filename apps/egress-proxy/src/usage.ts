@@ -48,6 +48,9 @@ const MAX_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_EVENT_LINE_BYTES = 256 * 1024;
 /** What a request that names no model is reported as: nothing prices it. */
 const UNKNOWN_MODEL = "unknown";
+/** A type's name; anything else could be the provider's words. */
+const ERROR_TYPE = /^[a-z][a-z_]{0,63}$/;
+const MESSAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** The longest model name the API's report schema accepts. */
 const MAX_MODEL_LENGTH = 256;
 
@@ -73,6 +76,11 @@ function modelOf(value: unknown): string | undefined {
     ? value
     : undefined;
 }
+
+function messageIdOf(value: unknown): string | null {
+  return typeof value === "string" && MESSAGE_ID.test(value) ? value : null;
+}
+
 /** Longer than any speed's or geo's name; what the API's report schema accepts. */
 const MAX_NAME_LENGTH = 64;
 
@@ -297,6 +305,17 @@ export type UsageMeter = {
   observe(chunk: Uint8Array): void;
   /** What the answer said it used, estimated where it said too little. */
   result(request: Uint8Array | null): MessagesUsage;
+  /**
+   * Whether a stream said its last event, null for an answer that is none,
+   * the type of the error the provider named inside it, never its words, and
+   * the provider's number for the message. Asked after `result`, which reads
+   * an answer that is no stream.
+   */
+  end(): {
+    complete: boolean | null;
+    streamError: string | null;
+    messageId: string | null;
+  };
 };
 
 /**
@@ -313,6 +332,8 @@ export function usageMeter(
     let model: string | undefined;
     let counts: Counts = {};
     let stopped = false;
+    let streamError: string | null = null;
+    let messageId: string | null = null;
     let delivered = 0;
     let searched = 0;
     let line = "";
@@ -328,12 +349,19 @@ export function usageMeter(
       const { type, message, usage, delta } = parsed as Record<string, unknown>;
       if (type === "message_start" && typeof message === "object") {
         const started = message as Record<string, unknown> | null;
+        messageId = messageIdOf(started?.id);
         model = modelOf(started?.model) ?? model;
         counts = { ...counts, ...countsOf(started?.usage) };
       } else if (type === "message_delta") {
         counts = { ...counts, ...countsOf(usage) };
       } else if (type === "message_stop") {
         stopped = true;
+      } else if (type === "error") {
+        const { error } = parsed as { error?: { type?: unknown } | null };
+        streamError =
+          typeof error?.type === "string" && ERROR_TYPE.test(error.type)
+            ? error.type
+            : "other";
       } else if (type === "content_block_start") {
         // A failed search is not billed, and its content is an error object.
         const block = (parsed as Record<string, unknown>).content_block as
@@ -367,6 +395,7 @@ export function usageMeter(
       }
     };
     return {
+      end: () => ({ complete: stopped, streamError, messageId }),
       observe(chunk) {
         const lines = decoder.decode(chunk, { stream: true }).split("\n");
         const last = lines.pop() ?? "";
@@ -429,7 +458,9 @@ export function usageMeter(
 
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let messageId: string | null = null;
   return {
+    end: () => ({ complete: null, streamError: null, messageId }),
     observe(chunk) {
       total += chunk.byteLength;
       if (total <= MAX_JSON_BYTES) chunks.push(chunk);
@@ -438,6 +469,7 @@ export function usageMeter(
       if (total <= MAX_JSON_BYTES) {
         try {
           const body = JSON.parse(decoder.decode(Buffer.concat(chunks)));
+          messageId = messageIdOf(body?.id);
           const model = options.requestModel
             ? requested(request).model
             : modelOf(body?.model);

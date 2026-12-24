@@ -381,6 +381,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
+      # tests/package-routes.test.ts installs with Bundler, which the runner
+      # image ships off PATH.
+      - run: ls -d "$RUNNER_TOOL_CACHE"/Ruby/3.3.*/x64/bin >>"$GITHUB_PATH"
       # An assignment, so a planner failure fails the step instead of handing
       # `bun test` an empty list, which it would read as the whole suite.
       - name: Repository policy and documentation tests
@@ -422,6 +425,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
       - run: scripts/bun-install.sh --frozen-lockfile
+      # tests/package-routes.test.ts installs with Bundler, which the runner
+      # image ships off PATH.
+      - if: matrix.unit == 'tests'
+        run: ls -d "$RUNNER_TOOL_CACHE"/Ruby/3.3.*/x64/bin >>"$GITHUB_PATH"
       - name: Tests of this part
         env:
           UNIT: ${{ matrix.unit }}
