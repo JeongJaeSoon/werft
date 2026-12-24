@@ -631,6 +631,108 @@ describe("a tunnel to an API connection's address", () => {
     }
   });
 
+  test("[보안] a request cut off on either side is still told how it ended", async () => {
+    let row = 0;
+    let held: Promise<void> | null = null;
+    const answered = () => ({
+      status: 200,
+      body: {
+        decision: "allow",
+        request_id: `row-${++row}`,
+        headers: { authorization: `Bearer ${realKey}` },
+      },
+    });
+    authority.swap = answered;
+    const ends = startRequestEnds({
+      authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+      token: crypto.randomUUID(),
+      logger: silent,
+      intervalMs: 20,
+    });
+    const answering = (reply: string) =>
+      Bun.listen({
+        hostname: "127.0.0.1",
+        port: 0,
+        tls: { key: site.key, cert: site.cert },
+        socket: {
+          data(socket) {
+            socket.end(reply);
+          },
+        },
+      });
+    const headless = answering("");
+    const closeEnded = answering("HTTP/1.1 200 OK\r\n\r\nwhole");
+    const to = (port: number): Partial<EgressProxyOptions> => ({
+      ends,
+      connect: (options) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port,
+          socket: options.socket,
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+    });
+    let own: string[] = [];
+    const cut = await startProxy(to(headless.port));
+    const closed = await startProxy(to(closeEnded.port));
+    const turned = await startProxy({ ends, selfAddresses: () => own });
+    const sent = async (proxied: EgressProxyServer) => {
+      const { raw } = await tunnel("api.example.com:443", proxied);
+      const socket = await secured(raw, "api.example.com");
+      return { socket, answer: exchange(socket, withStandIn("/v1/items")) };
+    };
+    try {
+      for (const proxied of [cut, closed]) {
+        const before = authority.ends.length;
+        const { socket, answer } = await sent(proxied);
+        await answer;
+        await until(() => authority.ends.length > before);
+        socket.destroy();
+      }
+
+      // The client leaves while the key is still being asked for.
+      const told = Promise.withResolvers<void>();
+      held = told.promise;
+      authority.swap = async () => {
+        const served = answered();
+        await held;
+        return served;
+      };
+      const left = await sent(closed);
+      await until(() => row === 3);
+      left.socket.destroy();
+      await Bun.sleep(50);
+      told.resolve();
+      await until(() => authority.ends.length === 3);
+
+      // The address becomes the proxy's own between the answer and the dial.
+      authority.swap = () => {
+        own = ["93.184.216.34"];
+        return answered();
+      };
+      const refused = await sent(turned);
+      expect(await refused.answer).toStartWith("HTTP/1.1 403 ");
+      await until(() => authority.ends.length === 4);
+      refused.socket.destroy();
+
+      expect(authority.ends).toMatchObject([
+        { request_id: "row-1", status: null, end_reason: "upstream_failed" },
+        { request_id: "row-2", status: 200, end_reason: "done" },
+        { request_id: "row-3", status: null, end_reason: "client_closed" },
+        { request_id: "row-4", status: null, end_reason: "upstream_failed" },
+      ]);
+    } finally {
+      cut.stop();
+      closed.stop();
+      turned.stop();
+      headless.stop(true);
+      closeEnded.stop(true);
+      await ends.stop();
+    }
+  });
+
   test("[보안] a key the upstream sends back never reaches the client", async () => {
     const inHeader = await ask(withStandIn("/echo-header"));
     expect(inHeader).toStartWith("HTTP/1.1 200 OK\r\n");
