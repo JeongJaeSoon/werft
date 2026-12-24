@@ -12,6 +12,7 @@ import {
   type SlackNotice,
   type SlackNoticeMessage,
   TASK_CLOSING_DEFAULT,
+  TASK_INTERPRETATION_TEXT_MAX,
   TASK_LIMITS_DEFAULT,
 } from "@werft-ai/contracts";
 import {
@@ -30,6 +31,7 @@ import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
+import type { ChannelReadGate } from "./channel-read-gate.ts";
 import { dataBlock } from "./data-block.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
@@ -210,6 +212,8 @@ export async function spawnConversationTask(
     threads: Pick<ThreadSessionRouter, "reserveLink" | "open" | "attach">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
     repositoriesOf: AgentRepositoriesOf;
+    /** What the turn read of other channels, as its task is opened. */
+    channelReads: Pick<ChannelReadGate, "standing">;
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
       task: PendingConversationTask,
@@ -373,6 +377,15 @@ async function openPendingTask(
   if (requestText === null) {
     return told("failed", "taskFailed", "request_gone");
   }
+  // Its thread is told what it was asked. Where what the turn read may not be
+  // told now, or that is not known, that is the person's own words alone.
+  const reads = await deps.channelReads.standing(turnId);
+  if (!reads.open && requestText.trim() === "") {
+    return told("failed", "taskFailed", "nothing_to_ask");
+  }
+  const draft: ConversationTaskDraft = reads.open
+    ? task.draft
+    : { ...task.draft, goal: requestText, doneWhen: REQUEST_DONE_WHEN };
 
   link ??= await deps.threads.reserveLink({
     workspaceId: task.workspaceId,
@@ -392,9 +405,14 @@ async function openPendingTask(
 
   const caller = callerOf(subject.subject, task, requestId);
   const opened = await openThreadTask(deps, caller, link, {
-    message: withReading(requestText, task.draft, () =>
-      deps.logger.info("Conversation task's reading left out: too long", ids),
-    ),
+    message: reads.open
+      ? withReading(requestText, draft, () =>
+          deps.logger.info(
+            "Conversation task's reading left out: too long",
+            ids,
+          ),
+        )
+      : requestText,
     titleFrom: requestText,
     ...(task.draft.repository === null
       ? {}
@@ -406,6 +424,7 @@ async function openPendingTask(
           ),
         }),
     shareScope: task.shareScope ?? undefined,
+    ...(reads.elsewhere && { closedToGuests: true }),
     parent: { conversationId: task.conversationId },
     origin: messageOrigin(
       {
@@ -421,7 +440,7 @@ async function openPendingTask(
         sources: task.sources,
       },
     ),
-    task: taskTerms(requestText, task.draft),
+    task: taskTerms(requestText, draft),
     ...(task.traceContext === null ? {} : { traceContext: task.traceContext }),
   });
   if (!("sessionId" in opened)) {
@@ -505,7 +524,14 @@ function withReading(
   return requestText;
 }
 
-/** A task session's terms: its request, the draft read of it, the defaults. */
+/** When a task given its request alone is done. */
+export const REQUEST_DONE_WHEN =
+  "What the request asks is done, and its result is told in the thread.";
+
+/**
+ * A task session's terms: its request, the draft read of it, the defaults. A
+ * goal that is a person's words or a card's may be longer than a draft's.
+ */
 export function taskTerms(
   requestText: string,
   draft: ConversationTaskDraft,
@@ -513,7 +539,11 @@ export function taskTerms(
   return {
     requestText,
     interpretation: {
-      goal: draft.goal,
+      goal: draft.goal
+        .trim()
+        .slice(0, TASK_INTERPRETATION_TEXT_MAX)
+        // Never half of a surrogate pair.
+        .replace(/[\uD800-\uDBFF]$/, ""),
       doneWhen: draft.doneWhen,
       limits: { ...TASK_LIMITS_DEFAULT },
     },

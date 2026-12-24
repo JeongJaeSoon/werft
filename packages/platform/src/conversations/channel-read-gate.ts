@@ -49,6 +49,14 @@ export interface ChannelReadAudience {
   }): Promise<{ sharing: SlackChannelSharing } | null>;
 }
 
+/**
+ * How a turn's reads stand now: whether any was of a channel other than its
+ * own, and whether all it read may go where it answers.
+ */
+export type ChannelReadStanding = { elsewhere: boolean; open: boolean };
+
+const CLOSED: ChannelReadStanding = { elsewhere: true, open: false };
+
 /** Why a read is not made; `withheld` is of one that was. */
 export type ChannelReadGateRefusal = Exclude<ChannelReadRefusal, "withheld">;
 
@@ -260,10 +268,47 @@ export function createChannelReadGate(deps: {
     return now.sharing === "internal" ? null : "external_shared";
   }
 
+  /** Judges again all the turn read, of its own channel and of others. */
+  async function judgeAgain(
+    turnId: ConversationTurnId,
+  ): Promise<ChannelReadStanding> {
+    const read = await deps.store.channelsRead(turnId);
+    if (read === "withheld") return CLOSED;
+    if (read.length === 0) return { elsewhere: false, open: true };
+    const turn = await deps.store.turnOf(turnId);
+    if (turn === null) return CLOSED;
+    const { place } = turn;
+    const stands = await Promise.all([
+      read.some(({ method }) => method === "search")
+        ? searchRefusal(turn).then((refusal) => refusal === null)
+        : true,
+      ...read.map(async ({ channelId, method }) =>
+        method === "search"
+          ? (await foundRefusal(turn, channelId)) === null
+          : (await judge(turn, channelId)).outcome === "open",
+      ),
+    ]);
+    return {
+      elsewhere: read.some(
+        ({ channelId }) =>
+          place.kind !== "channel" || place.channelId !== channelId,
+      ),
+      open: stands.every(Boolean),
+    };
+  }
+
   return {
     judge,
     searchRefusal,
     foundRefusal,
+    /**
+     * Whether what the turn left may be handed to a task opened now. It keeps
+     * nothing: the turn's words stand as they are. What cannot be told is
+     * `CLOSED`, as is a turn whose reads cannot be read.
+     */
+    standing(turnId: ConversationTurnId): Promise<ChannelReadStanding> {
+      return judgeAgain(turnId).catch(() => CLOSED);
+    },
     /**
      * Judges again all the turn read of other channels. Null while it may go
      * where the turn answers; else it is withheld, and this is what is said
@@ -272,24 +317,7 @@ export function createChannelReadGate(deps: {
     async recheck(
       turnId: ConversationTurnId,
     ): Promise<{ text: string; locale: UserLocale } | null> {
-      const read = await deps.store.channelsRead(turnId);
-      if (read !== "withheld") {
-        if (read.length === 0) return null;
-        const turn = await deps.store.turnOf(turnId);
-        const stands =
-          turn !== null &&
-          (await Promise.all([
-            read.some(({ method }) => method === "search")
-              ? searchRefusal(turn).then((refusal) => refusal === null)
-              : true,
-            ...read.map(async ({ channelId, method }) =>
-              method === "search"
-                ? (await foundRefusal(turn, channelId)) === null
-                : (await judge(turn, channelId)).outcome === "open",
-            ),
-          ]));
-        if (stands !== false && stands.every(Boolean)) return null;
-      }
+      if ((await judgeAgain(turnId)).open) return null;
       const locale = await deps.store.localeOf(turnId);
       const text = CHANNEL_READ_WITHHELD[locale];
       await deps.store.withhold(turnId, text);

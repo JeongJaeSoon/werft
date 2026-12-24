@@ -469,7 +469,8 @@ export function createPostgresTaskProposalStore(
       const rows = rowsOf<ProposalRow>(
         await db.execute(sql`
           UPDATE task_proposals SET state = 'withdrawn', ended_at = now(),
-            withdrawn_reason = 'source_deleted'
+            withdrawn_reason = CASE source_kind
+              WHEN 'look_around' THEN 'target_gone' ELSE 'source_deleted' END
           WHERE state = 'open' AND id IN (
             SELECT proposal_id FROM task_proposal_sources
             WHERE (workspace_id, team_id, channel_id, ts) =

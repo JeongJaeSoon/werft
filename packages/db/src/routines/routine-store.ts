@@ -65,7 +65,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { emptiedFindings } from "./look-around-channels.ts";
+import { emptyFindings } from "./look-around-channels.ts";
 
 // The states each move may start from; any other move is refused.
 const ROUTINE_MOVES = {
@@ -558,23 +558,24 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
 
     remove: (routineId) => moveRoutine(db, routineId, "deleted", deletedSet),
 
-    async attachRunSession(runId, session) {
-      const [row] = rowsOf<RunRow>(
-        await db.execute(sql`
-          ${emptiedFindings(runId)}
-          UPDATE routine_runs
-          SET session_id = ${session.sessionId}::uuid,
-            session_tokens_at_start = ${session.sessionTokensAtStart}::bigint,
-            turn_sequence = ${session.turnSequence}::integer,
-            notice_ts = ${session.noticeTs}
-          WHERE id = ${runId}::uuid AND state = 'open'
-          RETURNING *`),
-      );
-      if (row === undefined) {
-        throw new RoutineTransitionRefusedError("run", runId, "open");
-      }
-      return runOf(row);
-    },
+    attachRunSession: (runId, session) =>
+      db.transaction(async (tx) => {
+        const [row] = rowsOf<RunRow>(
+          await tx.execute(sql`
+            UPDATE routine_runs
+            SET session_id = ${session.sessionId}::uuid,
+              session_tokens_at_start = ${session.sessionTokensAtStart}::bigint,
+              turn_sequence = ${session.turnSequence}::integer,
+              notice_ts = ${session.noticeTs}
+            WHERE id = ${runId}::uuid AND state = 'open'
+            RETURNING *`),
+        );
+        if (row === undefined) {
+          throw new RoutineTransitionRefusedError("run", runId, "open");
+        }
+        await emptyFindings(tx, runId);
+        return runOf(row);
+      }),
 
     finishRun: (
       runId: string,
@@ -584,7 +585,6 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       db.transaction(async (tx) => {
         const [row] = rowsOf<RunRow>(
           await tx.execute(sql`
-            ${emptiedFindings(runId)}
             UPDATE routine_runs SET state = ${state}, ended_at = now(),
               reason = ${state === "failed" ? reason : null},
               session_tokens_at_end = ${sessionProviderTokens(sql`routine_runs.session_id`)}
@@ -595,6 +595,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (row === undefined) {
           throw new RoutineTransitionRefusedError("run", runId, state);
         }
+        await emptyFindings(tx, runId);
         const { routine, stopped } = await recordResult(
           tx,
           row.routine_id,
@@ -637,6 +638,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         if (row === undefined) {
           throw new RoutineTransitionRefusedError("run", runId, "skipped");
         }
+        await emptyFindings(tx, runId);
         // Not a miss (`countsTowardStop`), but it ends a one-time routine.
         await recordResult(tx, row.routine_id, reason);
         return runOf(row);

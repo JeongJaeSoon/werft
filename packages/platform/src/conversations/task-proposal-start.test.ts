@@ -14,6 +14,7 @@ import {
   type SlackUserKind,
   type TaskProposalId,
   type TaskProposalState,
+  taskInterpretationSchema,
   type UserId,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
@@ -24,6 +25,7 @@ import type {
   SessionLinkRecord,
   SessionLinkReservation,
 } from "../surface/ports/session-link-store.ts";
+import type { ChannelReadStanding } from "./channel-read-gate.ts";
 import type { StartableTaskProposal } from "./ports/task-proposal-store.ts";
 import { SOURCE_SET_LIMIT } from "./source-sets.ts";
 import {
@@ -105,6 +107,9 @@ let withdrawals: string[];
 /** Who is in the channel, and how often that was asked. */
 let outsiders: "absent" | "present" | "unknown";
 let outsidersAsked: number;
+/** How what the proposal's turn read stands, and the turns that was asked of. */
+let reads: ChannelReadStanding;
+let readsAsked: string[];
 /** The proposals whose press was noted. */
 let noted: string[];
 /** Who wins when the press withdraws: a start in between takes it. */
@@ -328,6 +333,12 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           if (closeError !== null) throw closeError;
         },
       },
+      channelReads: {
+        async standing(turnId) {
+          readsAsked.push(turnId);
+          return reads;
+        },
+      },
       async outsidersIn(channel) {
         expect(channel).toEqual({
           workspaceId: WORKSPACE,
@@ -358,6 +369,8 @@ beforeEach(() => {
   PRESSER = presser();
   outsiders = "absent";
   outsidersAsked = 0;
+  reads = { elsewhere: false, open: true };
+  readsAsked = [];
   proposal = {
     proposalId: crypto.randomUUID() as TaskProposalId,
     workspaceId: WORKSPACE,
@@ -540,6 +553,86 @@ describe("a press of a proposal's [Start]", () => {
       expect(proposal.state).toBe("open");
     },
   );
+
+  const asMember = (kind: SlackUserKind | undefined = "member") => {
+    const subject = subjectOf(PRESSER);
+    judgment = {
+      status: "allowed",
+      subject: {
+        ...subject,
+        surface: { ...subject.surface, slack_user_kind: kind } as never,
+      },
+    };
+  };
+
+  for (const how of ["a press", "a reply"] as const) {
+    test.each([
+      ["no other channel", { elsewhere: false, open: true }, false, undefined],
+      ["others, open", { elsewhere: true, open: true }, false, true],
+      ["others, not open", { elsewhere: true, open: false }, true, true],
+      ["its own, not open", { elsewhere: false, open: false }, true, undefined],
+    ] as const)(
+      `[보안] ${how} of one whose turn read %s asks its task as that stands`,
+      async (_name, standing, cardAlone, closedToGuests) => {
+        asMember();
+        reads = standing;
+        const words =
+          how === "a reply"
+            ? { text: "go ahead", ts: "1761300000.000900" }
+            : undefined;
+        expect(await run(press(), words)).toBe("started");
+        const opening = opened[0]?.opening;
+        const handed = JSON.stringify([
+          opening?.message,
+          opening?.titleFrom,
+          opening?.task,
+        ]);
+        const { goal, doneWhen } = proposal.draft;
+        expect([handed.includes(goal), handed.includes(doneWhen)]).toEqual([
+          !cardAlone,
+          !cardAlone,
+        ]);
+        expect(handed).toContain(proposal.offered);
+        expect(opening?.closedToGuests).toBe(closedToGuests);
+        expect(readsAsked).toEqual([proposal.turnId as string]);
+      },
+    );
+  }
+
+  test("[보안] one whose turn read other channels is a member's alone to start", async () => {
+    reads = { elsewhere: true, open: true };
+    for (const kind of ["guest", "external"] as const) {
+      asMember(kind);
+      expect(await run()).toBe("refused");
+    }
+    expect(told).toEqual([
+      { message: "proposalMembersOnly" },
+      { message: "proposalMembersOnly" },
+    ]);
+    expect([starts, opened]).toEqual([[], []]);
+  });
+
+  test("[보안] with nothing on its card to ask, one whose reads are not open starts nothing", async () => {
+    asMember();
+    proposal.offered = " ";
+    reads = { elsewhere: true, open: false };
+    expect(await run()).toBe("refused");
+    expect(told).toEqual([{ message: "proposalNotStarted" }]);
+    expect([starts, opened, proposal.state]).toEqual([[], [], "open"]);
+  });
+
+  test("a card longer than a draft's goal still opens a task whose terms can be read", async () => {
+    asMember();
+    proposal.offered = `${"가".repeat(3_999)}😀 more`;
+    reads = { elsewhere: true, open: false };
+    expect(await run()).toBe("started");
+    const { message, task } = opened[0]?.opening ?? {};
+    expect(message).toContain(proposal.offered);
+    expect(taskInterpretationSchema.safeParse(task?.interpretation).error).toBe(
+      undefined,
+    );
+    expect(task?.interpretation.goal).toBe("가".repeat(3_999));
+  });
 
   test("a presser without task.spawn starts nothing and is told so, the proposal left open", async () => {
     spawn = deny("role");

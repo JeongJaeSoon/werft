@@ -32,9 +32,10 @@ import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
 import {
   ANSWER_DELETED,
+  answersForLaterTurns,
   inputTexts,
+  leftForLaterTurns,
   POSTS_OF_TURN,
-  turnAnswerTexts,
 } from "./input-texts.ts";
 
 /** The conversation columns a fragment's scope is read off. */
@@ -330,7 +331,7 @@ export function createPostgresContextFragmentSource(
                 AND NOT ${ANSWER_DELETED}
               ORDER BY ct.ended_at, ct.id`),
           );
-          const answers = await turnAnswerTexts(
+          const answers = await answersForLaterTurns(
             tx,
             turns.map((row) => row.turn_id),
           );
@@ -362,7 +363,8 @@ export function createPostgresContextFragmentSource(
           >(
             await tx.execute(sql`
               SELECT p.id AS proposal_id,
-                CASE WHEN NOT ${ANSWER_DELETED} THEN p.draft END AS draft,
+                CASE WHEN NOT ${ANSWER_DELETED}
+                  THEN ${leftForLaterTurns(sql`p.draft`)} END AS draft,
                 p.opened_at, p.source_ts,
                 ${conversationColumns("c")}
               FROM task_proposals p

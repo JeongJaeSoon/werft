@@ -4,13 +4,18 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
-import { createPostgresLookAroundChannels } from "../routines/look-around-channels.ts";
+import {
+  createPostgresLookAroundChannels,
+  emptyFindings,
+  recordChannelFindings,
+} from "../routines/look-around-channels.ts";
 import * as schema from "../schema.ts";
 import { createPostgresLookAroundPosts } from "../surface/look-around-posts.ts";
 import { readByMembersOnly } from "../surface/session-slack-place.ts";
 import { type RoutineWorld, routineWorld } from "../testing/routines.ts";
 import { createPostgresContextFragmentSource } from "./context-fragments.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
+import { answersForLaterTurns, leftForLaterTurns } from "./input-texts.ts";
 import {
   answerChannelsRead,
   createPostgresChannelReadStore,
@@ -222,6 +227,16 @@ for (const analyzed of [false, true]) {
         }),
       "what a topic's turn is given": () =>
         createPostgresContextFragmentSource(db).read(key, { topicId }),
+      "the answers a later turn is given": () =>
+        answersForLaterTurns(db, turns),
+      "why each was decided, as a later turn is told": () =>
+        db.execute(sql`
+          SELECT ${leftForLaterTurns(sql`ct.decision_reason`)} AS reason
+          FROM conversation_turns ct
+          WHERE ct.id = ANY(${`{${turns.join(",")}}`}::uuid[])`),
+      "a channel's report": () =>
+        db.transaction((tx) => recordChannelFindings(tx, turnId, [])),
+      "what a run's end lets go of": () => emptyFindings(db, runId),
       "a run's channels": () =>
         lookAround.channels({ id: runId, workspaceId, teamId: TEAM }, [
           { id: sourceId, kind: "channel", channelId: "C0N1" },

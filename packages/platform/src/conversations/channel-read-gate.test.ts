@@ -61,6 +61,7 @@ function setup() {
     unjoined: null as { sharing: SlackChannelSharing } | null,
     team: "T1" as string | null,
     read: [] as string[] | "withheld",
+    readable: true,
     // Channels a search found posts of.
     found: [] as string[],
   };
@@ -72,8 +73,9 @@ function setup() {
     store: {
       agentChannel: async () => state.channel,
       teamOf: async () => state.team,
-      channelsRead: async () =>
-        state.read === "withheld"
+      channelsRead: async () => {
+        if (!state.readable) throw new Error("the reads cannot be read");
+        return state.read === "withheld"
           ? "withheld"
           : [
               ...state.read.map((channelId) => ({
@@ -84,7 +86,8 @@ function setup() {
                 channelId,
                 method: "search" as const,
               })),
-            ],
+            ];
+      },
       turnOf: async () => state.turn,
       localeOf: async () => "ko",
       async withhold(_turnId, said) {
@@ -429,5 +432,56 @@ describe("what a turn read, judged again before it goes out", () => {
     s.state.read = ["C2"];
     s.state.turn = null;
     expect(await s.gate.recheck(s.turn.turnId)).not.toBeNull();
+  });
+});
+
+describe("[보안] how what a turn read stands for what it left", () => {
+  const none = { elsewhere: false, open: true };
+  const open = { elsewhere: true, open: true };
+  const closed = { elsewhere: true, open: false };
+
+  test("is said without letting go of the turn's words", async () => {
+    const s = setup();
+    const standing = () => s.gate.standing(s.turn.turnId);
+    expect(await standing()).toEqual(none);
+    s.state.read = ["C1"];
+    expect(await standing()).toEqual(none);
+    s.state.read = ["C1", "C2"];
+    expect(await standing()).toEqual(open);
+    for (const outsiders of ["present", "unknown"] as const) {
+      s.state.outsiders = outsiders;
+      expect(await standing()).toEqual(closed);
+    }
+    expect(s.seen.withheld).toEqual([]);
+  });
+
+  test("a channel shared since, or not known to be shared, closes it, on either side", async () => {
+    const s = setup();
+    s.state.read = ["C2"];
+    for (const shared of ["external", null] as const) {
+      s.state.there = shared;
+      expect(await s.gate.standing(s.turn.turnId)).toEqual(closed);
+      s.state.there = "internal";
+      s.state.here = shared;
+      expect(await s.gate.standing(s.turn.turnId)).toEqual(closed);
+      s.state.here = "internal";
+    }
+  });
+
+  test("in a DM any channel is another, and one withheld, of a turn gone, or whose reads cannot be read is closed", async () => {
+    const s = setup();
+    s.inDm();
+    s.state.read = ["C2"];
+    expect(await s.gate.standing(s.turn.turnId)).toEqual(open);
+    s.state.turn = null;
+    expect(await s.gate.standing(s.turn.turnId)).toEqual(closed);
+    s.state.read = "withheld";
+    expect(await s.gate.standing(s.turn.turnId)).toEqual(closed);
+    s.state.readable = false;
+    s.state.read = [];
+    expect(await s.gate.standing(s.turn.turnId)).toEqual(closed);
+    // A post waits for its next try instead: its words are not let go of.
+    await expect(s.gate.recheck(s.turn.turnId)).rejects.toThrow();
+    expect(s.seen.withheld).toEqual([]);
   });
 });

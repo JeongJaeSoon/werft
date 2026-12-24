@@ -56,7 +56,9 @@ const asRead = (channel: LookAroundChannel): SQL => sql`
 
 /**
  * Keeps what a turn reported of its channel on the run's row, in the
- * transaction that records the turn's decision.
+ * transaction that records the turn's decision: while its run still waits for
+ * it, and nothing after. The run is locked first, as what ends it locks it, so
+ * one of the two sees the other.
  */
 export async function recordChannelFindings(
   tx: Database,
@@ -66,17 +68,33 @@ export async function recordChannelFindings(
     { tool: "report_channel" }
   >["findings"],
 ): Promise<void> {
+  const waiting = rowsOf(
+    await tx.execute(sql`
+      SELECT 1 FROM routine_runs
+      WHERE id IN (SELECT run_id FROM look_around_channels
+          WHERE turn_id = ${turnId}::uuid)
+        AND state = 'open' AND session_id IS NULL
+      FOR SHARE`),
+  );
+  if (waiting.length === 0) return;
   await tx.execute(sql`
     UPDATE look_around_channels
     SET findings = ${JSON.stringify(findings)}::jsonb
     WHERE turn_id = ${turnId}::uuid AND state = 'turn_queued'`);
 }
 
-/** A statement's CTE that lets go of what a run's channels came to. */
-export const emptiedFindings = (runId: string): SQL => sql`
-  WITH emptied AS (
+/**
+ * Lets go of what a run's channels came to. A statement of its own after the
+ * run's row moved in `tx`: one that waited for a report to commit reads it.
+ */
+export async function emptyFindings(
+  tx: Database,
+  runId: string,
+): Promise<void> {
+  await tx.execute(sql`
     UPDATE look_around_channels SET findings = '[]'::jsonb
-    WHERE run_id = ${runId}::uuid AND findings <> '[]'::jsonb)`;
+    WHERE run_id = ${runId}::uuid AND findings <> '[]'::jsonb`);
+}
 
 export function createPostgresLookAroundChannels(
   db: Database,

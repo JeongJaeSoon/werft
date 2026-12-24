@@ -60,7 +60,12 @@ export function wireChannelReads(
     }),
   });
   const { outsidersIn } = wireChannelReadAudience(deps);
-  return { ...reads, recheck: gate.recheck, outsidersIn };
+  return {
+    ...reads,
+    recheck: gate.recheck,
+    standing: gate.standing,
+    outsidersIn,
+  };
 }
 
 /** Who is in a channel that is about to be told of another. */

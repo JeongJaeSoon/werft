@@ -747,4 +747,5 @@ domains:
       - tests/third-party-notices.
       - tests/turn-end-sites.
       - tests/turn-insert-sites.
+      - tests/turn-words-readers.
       - tests/viewing-decisions.

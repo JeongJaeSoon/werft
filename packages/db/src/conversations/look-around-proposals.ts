@@ -25,10 +25,18 @@ import {
   routineOfTurn,
 } from "../github/index.ts";
 import type { Database } from "../queries.ts";
-import { agentReleases, agents, routines, sessions, turns } from "../schema.ts";
+import {
+  agentReleases,
+  agents,
+  routines,
+  sessions,
+  slackInstallations,
+  turns,
+} from "../schema.ts";
 import { UNPOSTED_REASONS_SQL } from "../schema-shared.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { lockSlackSourceMark } from "./source-mark-lock.ts";
 
 // The places an item of each kind is found in.
 const ITEM_SOURCES: Record<
@@ -95,8 +103,12 @@ async function lookAroundRunOf(db: Database, call: WerftMcpCall) {
   });
   if (run.routine_run_id === undefined) return null;
   const [routine] = await db
-    .select({ sources: routines.sources })
+    .select({ sources: routines.sources, teamId: slackInstallations.teamId })
     .from(routines)
+    .innerJoin(
+      slackInstallations,
+      eq(slackInstallations.id, routines.installationId),
+    )
     .where(
       and(
         eq(routines.id, run.routine_id),
@@ -112,6 +124,7 @@ async function lookAroundRunOf(db: Database, call: WerftMcpCall) {
     agentId: session.agentId,
     routineId: run.routine_id,
     runId: run.routine_run_id,
+    teamId: routine.teamId,
     sources: routine.sources ?? [],
   };
 }
@@ -273,11 +286,35 @@ export function createPostgresLookAroundProposals(
         if (!ITEM_SOURCES[input.item.kind].includes(source.kind)) {
           return { outcome: "refused", reason: "item_not_of_source" };
         }
+        const post =
+          source.kind === "channel" && input.item.kind === "message"
+            ? {
+                workspaceId: run.workspaceId,
+                teamId: run.teamId,
+                channelId: source.channelId,
+                ts: input.item.ts,
+              }
+            : null;
         const target = lookAroundTargetKey(source.id, input.item);
         // Two calls about one target judge it in turn.
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtextextended(${`task_proposals:${run.agentId}:${target}`}, 0))`,
         );
+        if (post !== null) {
+          // A deletion of the post marks it under this lock, then withdraws
+          // what rests on it: it is seen here, or it sees this row.
+          await tx.execute(lockSlackSourceMark(post));
+          const deleted = rowsOf(
+            await tx.execute(sql`
+              SELECT 1 FROM deleted_sources
+              WHERE (workspace_id, team_id, channel_id, ts) =
+                (${post.workspaceId}::uuid, ${post.teamId}, ${post.channelId},
+                 ${post.ts})`),
+          );
+          if (deleted.length > 0) {
+            return { outcome: "refused", reason: "item_gone" };
+          }
+        }
         const rows = rowsOf<{
           target_key: LookAroundTargetKey;
           state: TaskProposalState;
@@ -343,6 +380,14 @@ export function createPostgresLookAroundProposals(
             RETURNING expires_at`),
         );
         if (opened === undefined) throw new Error("task proposal not written");
+        // As a thread's proposal keeps its own: its deletion withdraws it.
+        if (post !== null) {
+          await tx.execute(sql`
+            INSERT INTO task_proposal_sources (
+              proposal_id, workspace_id, team_id, channel_id, ts
+            ) VALUES (${input.proposalId}::uuid, ${run.workspaceId}::uuid,
+              ${post.teamId}, ${post.channelId}, ${post.ts})`);
+        }
         return { outcome: "opened", expiresAt: new Date(opened.expires_at) };
       });
     },

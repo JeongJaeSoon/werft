@@ -668,7 +668,8 @@ export function slackConversationTasks(deps: {
   route(turnId: ConversationTurnId): Promise<ConversationRouteOutcome>;
 } {
   const { db, logger } = deps;
-  const { authorization, sessions } = slackSessionServices(deps);
+  const { authorization, sessions, channelMembers } =
+    slackSessionServices(deps);
   const shared = {
     links: createPostgresSessionLinkStore(db),
     authorization,
@@ -688,6 +689,15 @@ export function slackConversationTasks(deps: {
     }),
     store: createPostgresConversationTasks(db, deps.secretKey),
     repositoriesOf: agentRepositoriesOn(db, deps.catalog),
+    channelReads: wireChannelReadGate({
+      db,
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+      logger,
+      access: { authorization, channelMembers },
+    }),
     // The receive path's own notice for a DM from an unlinked person: the
     // same once key, so a thread told it already is not told again.
     async tellLinkInDm(

@@ -2,7 +2,7 @@ import type {
   ConversationInputId,
   ConversationTurnId,
 } from "@werft-ai/contracts";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 
@@ -57,31 +57,76 @@ export const ANSWER_DELETED = sql`EXISTS (
   SELECT 1 FROM slack_outbox o WHERE ${POSTS_OF_TURN} AND ${POST_DELETED})`;
 
 /**
+ * Whether the turn `ct` read a channel other than its own. A read refused
+ * gave it nothing; one withheld since did.
+ */
+const READ_ELSEWHERE = sql`EXISTS (
+  SELECT 1 FROM conversation_turn_channel_reads cr
+  JOIN conversations cc ON cc.id = ct.conversation_id
+  WHERE cr.turn_id = ct.id
+    AND (cr.refused IS NULL OR cr.refused = 'withheld')
+    AND cr.channel_id IS DISTINCT FROM cc.channel_id)`;
+
+/**
+ * What the turn `ct` left that no one was shown (why it decided so, the task
+ * it drafted), as another turn may have it: nothing of one that read another
+ * channel. The turn given it would have no such read of its own to be judged
+ * by, so it is not judged again here: it is never handed on.
+ */
+export const leftForLaterTurns = (left: SQL): SQL =>
+  sql`CASE WHEN NOT ${READ_ELSEWHERE} THEN ${left} END`;
+
+// A reply's row may hold a line of the server's instead, so the text is
+// compared.
+const ANSWER_POSTED = sql`EXISTS (
+  SELECT 1 FROM slack_outbox o
+  WHERE ${POSTS_OF_TURN}
+    AND ${TAKEN_BY_SLACK}
+    AND o.body ->> 'text' = ct.answer_text)`;
+
+/** A DM's person reads its answers in the console, whatever Slack took. */
+const ANSWER_SHOWN = sql`(${ANSWER_POSTED} OR EXISTS (
+  SELECT 1 FROM conversations dm
+  WHERE dm.id = ct.conversation_id AND dm.kind = 'dm'))`;
+
+type TurnAnswers = Map<ConversationTurnId, { text: string; posted: boolean }>;
+
+/**
  * Reads conversation turns' answers again from where they point: today the
  * turn row itself. The one place a reader of an answer's text goes through;
  * a turn with none, or gone, is not in the map. `posted`: whether the answer
  * went up in the turn's thread, as its reply or its proposal's card.
  */
-export async function turnAnswerTexts(
+export const turnAnswerTexts = (
   tx: Database,
   turnIds: readonly ConversationTurnId[],
-): Promise<Map<ConversationTurnId, { text: string; posted: boolean }>> {
+): Promise<TurnAnswers> => answersWhere(tx, turnIds, sql`true`);
+
+/**
+ * The same for another turn to read: of one that read another channel, only
+ * an answer that was shown.
+ */
+export const answersForLaterTurns = (
+  tx: Database,
+  turnIds: readonly ConversationTurnId[],
+): Promise<TurnAnswers> =>
+  answersWhere(tx, turnIds, sql`(NOT ${READ_ELSEWHERE} OR ${ANSWER_SHOWN})`);
+
+async function answersWhere(
+  tx: Database,
+  turnIds: readonly ConversationTurnId[],
+  where: SQL,
+): Promise<TurnAnswers> {
   if (turnIds.length === 0) return new Map();
   const rows = rowsOf<{
     id: ConversationTurnId;
     answer: string | null;
     posted: boolean;
   }>(
-    // A reply's row may hold a line of the server's instead, so the text is
-    // compared.
     await tx.execute(sql`
-      SELECT ct.id, ct.answer_text AS answer, EXISTS (
-        SELECT 1 FROM slack_outbox o
-        WHERE ${POSTS_OF_TURN}
-          AND ${TAKEN_BY_SLACK}
-          AND o.body ->> 'text' = ct.answer_text) AS posted
+      SELECT ct.id, ct.answer_text AS answer, ${ANSWER_POSTED} AS posted
       FROM conversation_turns ct
-      WHERE ct.id = ANY(${`{${turnIds.join(",")}}`}::uuid[])`),
+      WHERE ct.id = ANY(${`{${turnIds.join(",")}}`}::uuid[]) AND ${where}`),
   );
   return new Map(
     rows.flatMap(({ id, answer, posted }) =>

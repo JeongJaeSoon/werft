@@ -44,9 +44,10 @@ import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import {
   ANSWER_DELETED,
+  answersForLaterTurns,
+  leftForLaterTurns,
   POST_DELETED,
   TAKEN_BY_SLACK,
-  turnAnswerTexts,
 } from "./input-texts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
@@ -449,7 +450,8 @@ export function createPostgresConversationReadToolStore(
         }>(
           await tx.execute(sql`
             SELECT ct.id, ct.topic_id, ct.ended_at, ct.decision,
-              ct.decision_reason, ct.sources
+              ${leftForLaterTurns(sql`ct.decision_reason`)} AS decision_reason,
+              ct.sources
             FROM conversation_turns ct
             WHERE ct.conversation_id = ${turn.conversationId}::uuid
               AND ct.workspace_id = ${turn.workspaceId}::uuid
@@ -469,7 +471,7 @@ export function createPostgresConversationReadToolStore(
             ORDER BY ct.ended_at DESC, ct.id DESC
             LIMIT ${limit}`),
         );
-        const answers = await turnAnswerTexts(
+        const answers = await answersForLaterTurns(
           tx,
           rows.map((row) => row.id),
         );

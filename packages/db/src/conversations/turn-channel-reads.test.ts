@@ -337,15 +337,17 @@ describe("a turn's channel reads on PostgreSQL", () => {
     const shown = (as: ConversationViewer = viewer) =>
       turnChannelReads(db, turnId, as);
 
-    beforeEach(async () => {
-      turnId = conversationTurnIdSchema.parse(randomUUID());
-      await client.query(
+    const insertTurn = () =>
+      client.query(
         `INSERT INTO conversation_turns (id, workspace_id, agent_id,
            conversation_id, topic_id, origin, state, requester_kind,
            requester_id)
          VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'agent', $6)`,
         [turnId, ws, agentId, home, topicId, agentId],
       );
+    beforeEach(async () => {
+      turnId = conversationTurnIdSchema.parse(randomUUID());
+      await insertTurn();
     });
     const decide = () =>
       client.query(
@@ -607,6 +609,60 @@ describe("a turn's channel reads on PostgreSQL", () => {
       expect(await answer()).toEqual({
         answer_text: "said instead",
         decision_reason: "channel_read_withheld",
+      });
+    });
+
+    test("withheld, the task and the routine it proposed are closed, and no other turn's", async () => {
+      const proposals = async (turn: ConversationTurnId) => {
+        await client.query(
+          `INSERT INTO task_proposals (id, workspace_id, agent_id,
+             conversation_id, topic_id, turn_id, source_ts, draft, state,
+             opened_at, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, '300.000001',
+             '{"goal":"g","doneWhen":"d","repository":null}', 'open', now(),
+             now() + interval '1 day')`,
+          [randomUUID(), ws, agentId, home, topicId, turn],
+        );
+        await client.query(
+          `INSERT INTO routine_proposals (id, workspace_id, agent_id,
+             conversation_id, topic_id, turn_id, installation_id, channel_id,
+             draft, state, opened_at, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'C0HOME', '{}', 'open', now(),
+             now() + interval '1 day')`,
+          [randomUUID(), ws, agentId, home, topicId, turn, install],
+        );
+      };
+      const statesOf = async (turn: ConversationTurnId) => ({
+        task: (
+          await client.query<{ state: string; ended: boolean }>(
+            "SELECT state, ended_at IS NOT NULL AS ended FROM task_proposals WHERE turn_id = $1",
+            [turn],
+          )
+        ).rows,
+        routine: (
+          await client.query<{ state: string }>(
+            "SELECT state FROM routine_proposals WHERE turn_id = $1",
+            [turn],
+          )
+        ).rows,
+      });
+      await decide();
+      const other = turnId;
+      await proposals(other);
+      turnId = conversationTurnIdSchema.parse(randomUUID());
+      await insertTurn();
+      await store().record(turnId, read());
+      await decide();
+      await proposals(turnId);
+
+      await store().withhold(turnId, "said instead");
+      expect(await statesOf(turnId)).toEqual({
+        task: [{ state: "expired", ended: true }],
+        routine: [{ state: "expired" }],
+      });
+      expect(await statesOf(other)).toEqual({
+        task: [{ state: "open", ended: false }],
+        routine: [{ state: "open" }],
       });
     });
 

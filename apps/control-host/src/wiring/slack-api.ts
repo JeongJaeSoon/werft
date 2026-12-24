@@ -591,6 +591,7 @@ export interface SlackInteractionsStageDeps {
   lookAroundTargets: Parameters<
     typeof slackTaskProposalStarter
   >[0]["lookAroundTargets"];
+  channelReads: Parameters<typeof slackTaskProposalStarter>[0]["channelReads"];
   outsidersIn?: ChannelReadAudience["outsidersIn"];
   logger: StructuredLogger;
   /** What a press of [Block] on the Docker notice saves the agent through. */

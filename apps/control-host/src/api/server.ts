@@ -1671,6 +1671,7 @@ const proposalStarts = {
   outbox: createPostgresSlackOutboxStore(db),
   consoleOrigin,
   lookAroundTargets: wireLookAroundTargetReader(db, github),
+  channelReads,
   outsidersIn: channelReads.outsidersIn,
 };
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.

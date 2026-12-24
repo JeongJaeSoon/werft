@@ -223,7 +223,7 @@ describe("the channels of a look-around run on PostgreSQL", () => {
   });
 
   test("[보안] what the turn found is kept for its run alone, and no longer than until the run's session has it or the run is over", async () => {
-    for (const end of ["session", "ended"] as const) {
+    for (const end of ["session", "ended", "skipped"] as const) {
       const { routines, run, turnId, read } = await decided(report());
       expect((await read()).findings).toEqual([FINDING, OTHER]);
       const [turn] = await db
@@ -238,8 +238,10 @@ describe("the channels of a look-around run on PostgreSQL", () => {
           sessionTokensAtStart: 0,
           noticeTs: null,
         });
-      } else {
+      } else if (end === "ended") {
         await routines.finishRun(run.id, "ended");
+      } else {
+        await routines.skipRun(run.id, "server_down");
       }
       expect((await read()).findings).toEqual([]);
     }
@@ -311,6 +313,35 @@ describe("the channels of a look-around run on PostgreSQL", () => {
     const input = lookAroundRunInput(routine, [], [await read()]);
     expect(input).toContain(found.text);
     expect(input).not.toContain(marker);
+  });
+
+  test("[보안] a report that comes after its run ended, was skipped or has its session keeps nothing", async () => {
+    for (const end of ["failed", "skipped", "session"] as const) {
+      const o = await opened();
+      await wake(await o.read());
+      const lease = await leased(await o.read());
+      if (end === "failed") {
+        await o.routines.finishRun(o.run.id, "failed", "failed");
+      } else if (end === "skipped") {
+        await o.routines.skipRun(o.run.id, "server_down");
+      } else {
+        await o.routines.attachRunSession(o.run.id, {
+          sessionId: world.sessionId,
+          turnSequence: 1,
+          sessionTokensAtStart: 0,
+          noticeTs: null,
+        });
+      }
+      await createPostgresConversationReadToolStore(db).recordDecision({
+        ...lease,
+        decision: report(),
+      });
+      const [row] = await db
+        .select()
+        .from(lookAroundChannels)
+        .where(eq(lookAroundChannels.runId, o.run.id));
+      expect([end, row?.findings]).toEqual([end, []]);
+    }
   });
 
   test("[보안] a line that rests on a post deleted since is not handed on", async () => {

@@ -634,6 +634,143 @@ describe("topic turn fragments", () => {
     expect(await drafts()).toEqual([undefined]);
   });
 
+  /** `turnId` read this channel; `refused`, how the read ended. */
+  const readChannel = (
+    turnId: string,
+    channel: string,
+    refused: "withheld" | "channel_off" | null = null,
+  ) =>
+    client.query(
+      `INSERT INTO conversation_turn_channel_reads
+         (turn_id, team_id, channel_id, channel_name, method, posts, refused)
+       VALUES ($1, $2, $3, 'read', 'history', $4, $5)`,
+      [turnId, TEAM, channel, refused === "channel_off" ? 0 : 1, refused],
+    );
+  /** The reasons `read_turns` tells, by the turn's answer. */
+  async function reasonsRead() {
+    const records = await createPostgresConversationReadToolStore(
+      db,
+    ).endedTurns({
+      turn: {
+        ...ref(),
+        turnId: randomUUID() as ConversationTurnId,
+        requester: { kind: "agent", id: agentId },
+        installationId: null,
+        place: {
+          kind: "channel",
+          teamId: TEAM,
+          channelId: CHANNEL,
+          private: false,
+        },
+        thread: null,
+      },
+      topicOnly: true,
+      limit: 20,
+    });
+    return new Map(records.map((r) => [r.turnId, [r.answer, r.reason]]));
+  }
+
+  test("what a later turn is given of an earlier one's words, by the channels that one read", async () => {
+    const { installationId, post } = await bound();
+    const said = async (
+      answer: string,
+      channel: string | null,
+      status: "sent" | "pending" | null,
+      refused?: "withheld" | "channel_off",
+    ) => {
+      const turnId = await answered({ answer });
+      await client.query(
+        "UPDATE conversation_turns SET decision_reason = 'why' WHERE id = $1",
+        [turnId],
+      );
+      if (channel !== null) await readChannel(turnId, channel, refused);
+      if (status === null) return turnId;
+      await post(turnId, "conversation_reply", answer, status);
+      return turnId;
+    };
+    const shown = await said("elsewhere, up", OTHER_CHANNEL, "sent");
+    const waiting = await said("elsewhere, waiting", OTHER_CHANNEL, "pending");
+    const never = await said("elsewhere, no post", OTHER_CHANNEL, null);
+    const held = await said("held back", OTHER_CHANNEL, null, "withheld");
+    const refused = await said("refused", OTHER_CHANNEL, null, "channel_off");
+    const own = await said("its own channel", CHANNEL, null);
+    const none = await said("no channel", null, null);
+    // One card put up another line than its answer.
+    const other = await answered({ answer: "not what went up" });
+    await readChannel(other, OTHER_CHANNEL);
+    await post(other, "conversation_reply", "On it.");
+    const gone = await answered({ answer: "elsewhere, removed" });
+    await readChannel(gone, OTHER_CHANNEL);
+    await deletedLongAgo(
+      await post(gone, "conversation_reply", "elsewhere, removed"),
+    );
+
+    const read = ["elsewhere, up", "refused", "its own channel", "no channel"];
+    expect(await answersRead(installationId, "internal")).toEqual({
+      started: read,
+      listed: read,
+    });
+    // The channel shared since: what was not posted is in no later turn.
+    await client.query("UPDATE surface_bindings SET external_shared_at = NULL");
+    expect(await answersRead(installationId, "external")).toEqual({
+      started: ["elsewhere, up"],
+      listed: ["elsewhere, up"],
+    });
+    expect(await reasonsRead()).toEqual(
+      new Map<ConversationTurnId, (string | null)[]>([
+        [none, ["no channel", "why"]],
+        [own, ["its own channel", "why"]],
+        [refused, ["refused", "why"]],
+        [shown, ["elsewhere, up", null]],
+        [waiting, [null, null]],
+        [never, [null, null]],
+        [held, [null, null]],
+        [other, [null, null]],
+      ]),
+    );
+  });
+
+  test("an open proposal as a later turn is told of it, by the channels its turn read", async () => {
+    const drafts = async () =>
+      (await proposalsIn()).flatMap((f) =>
+        f.kind === "open_proposal" ? [f.draft?.goal ?? null] : [],
+      );
+    const { turnId } = await proposed("open");
+    await readChannel(turnId, CHANNEL);
+    await readChannel(turnId, "C0OFF", "channel_off");
+    expect(await drafts()).toEqual(["open goal"]);
+    await readChannel(turnId, OTHER_CHANNEL);
+    expect(await drafts()).toEqual([null]);
+    await client.query(
+      "UPDATE conversation_turn_channel_reads SET refused = 'withheld' WHERE refused IS NULL",
+    );
+    expect(await drafts()).toEqual([null]);
+  });
+
+  test("a DM's answer made from a channel is its person's next turn's too: the console showed it", async () => {
+    const dmKey = {
+      kind: "dm" as const,
+      workspaceId,
+      agentId,
+      personUserId: personId,
+    };
+    const dm = (await store().findOrCreateConversation(dmKey)).id;
+    const topic = (
+      await store().findOrCreateThreadTopic(dm, {
+        teamId: TEAM,
+        channelId: "D0MINE",
+        threadTs: ts(),
+      })
+    ).id;
+    const turnId = await answered({
+      answer: "from a channel",
+      conversation: dm,
+      topic,
+    });
+    await readChannel(turnId, OTHER_CHANNEL);
+    expect(await answersIn(topic, dmKey)).toEqual(["from a channel"]);
+  });
+
   test("a summary made while the channel was internal is in no turn once the channel is shared, invited or not known, and is there again when it is internal; the topic goes on all the while", async () => {
     const { post } = await bound();
     const heard = (set: string) =>

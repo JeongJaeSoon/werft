@@ -3,6 +3,7 @@ import {
   type ConversationTurnId,
   GITHUB_FEATURES_NONE,
   MESSAGE_MAX_BYTES,
+  taskInterpretationSchema,
 } from "@werft-ai/contracts";
 import {
   agentRepositoriesOf,
@@ -22,6 +23,8 @@ describe("a spawn_task's task", () => {
     doneWhen = "it passes",
     goal = "fix the build",
     logged: string[] = [],
+    reads = { elsewhere: false, open: true },
+    outcome: "opened" | "failed" = "opened",
   ): Promise<ThreadOpening | undefined> {
     const opened: ThreadOpening[] = [];
     const task = {
@@ -58,7 +61,7 @@ describe("a spawn_task's task", () => {
         sourceDeleted: async () => false,
         madeSession: async () => null,
         requestText: async () => request,
-        settle: async () => {},
+        settle: async () => true,
         dropUnopenedLink: async () => {},
       },
       links: { find: async () => null },
@@ -78,12 +81,13 @@ describe("a spawn_task's task", () => {
       },
       authorization: { authorize: async () => ({ outcome: "allow" }) },
       repositoriesOf: async () => [sandbox],
+      channelReads: { standing: async () => reads },
       logger: { info: (message: string) => logged.push(message), warn() {} },
     } as unknown as Parameters<typeof spawnConversationTask>[0];
 
     expect(
       await spawnConversationTask(deps, task.turnId as ConversationTurnId),
-    ).toBe("opened");
+    ).toBe(outcome);
     return opened[0];
   }
 
@@ -142,6 +146,51 @@ describe("a spawn_task's task", () => {
     const opening = await openingOf(words, long, "fix the build", logged);
     expect(opening?.message).toBe(words);
     expect(logged).toContain("Conversation task's reading left out: too long");
+  });
+
+  test.each([
+    ["others, open", { elsewhere: true, open: true }, true, true],
+    ["others, not open", { elsewhere: true, open: false }, false, true],
+    ["its own, not open", { elsewhere: false, open: false }, false, undefined],
+  ] as const)(
+    "[보안] one whose turn read %s is asked as that stands when it opens",
+    async (_name, reads, readToo, closedToGuests) => {
+      const opening = await openingOf(
+        "the build is red",
+        "it passes",
+        "fix the build",
+        [],
+        reads,
+      );
+      const handed = JSON.stringify([
+        opening?.message,
+        opening?.task,
+        opening?.titleFrom,
+      ]);
+      expect([
+        handed.includes("fix the build"),
+        handed.includes("it passes"),
+      ]).toEqual([readToo, readToo]);
+      expect(opening?.message).toStartWith("the build is red");
+      expect(opening?.closedToGuests).toBe(closedToGuests);
+      expect(
+        taskInterpretationSchema.safeParse(opening?.task?.interpretation)
+          .success,
+      ).toBe(true);
+    },
+  );
+
+  test("[보안] with no words of the person's, one whose reads are not open is not opened", async () => {
+    expect(
+      await openingOf(
+        " ",
+        "it passes",
+        "fix the build",
+        [],
+        { elsewhere: true, open: false },
+        "failed",
+      ),
+    ).toBeUndefined();
   });
 });
 
