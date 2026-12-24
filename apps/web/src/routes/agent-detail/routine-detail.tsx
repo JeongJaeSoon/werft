@@ -67,12 +67,12 @@ import {
 } from "../../i18n/i18n.tsx";
 import { AgentNotFound } from "./agent-not-found.tsx";
 import { ProposalStart, proposalsKey } from "./conversation-turn-detail.tsx";
-import { RoutineHeld } from "./routine-held.tsx";
 import {
   CHANNEL_REASON,
   PickChannels,
   watchedChannels,
 } from "./routine-channels.tsx";
+import { RoutineHeld } from "./routine-held.tsx";
 import {
   KindBadge,
   labelOf,

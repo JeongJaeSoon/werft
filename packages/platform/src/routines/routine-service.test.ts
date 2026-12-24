@@ -244,7 +244,7 @@ function world(
         receiptId: audit.receiptId,
       };
     },
-    setChannelsAudited:async (_workspaceId, id, channelIds, audit) => {
+    setChannelsAudited: async (_workspaceId, id, channelIds, audit) => {
       channelSets.push([...channelIds]);
       const found = routines.find((r) => r.id === id);
       if (found === undefined) return null;

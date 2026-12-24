@@ -132,6 +132,8 @@ describe("topic turn fragments", () => {
     });
     if (begun.outcome !== "begun") throw new Error(begun.outcome);
     const state = input.state ?? "decided";
+    // Answers are read in the order they ended, and PGlite's clock is in ms.
+    await Bun.sleep(2);
     await endedConversationTurn(db, {
       turnId: begun.turnId,
       end:

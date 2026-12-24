@@ -362,7 +362,10 @@ for (const [place, change] of [
     "a workspace whose people were read too long ago",
     "UPDATE slack_people_reads SET read_at = now() - interval '61 minutes'",
   ],
-  ["a workspace whose people were never read", "DELETE FROM slack_people_reads"],
+  [
+    "a workspace whose people were never read",
+    "DELETE FROM slack_people_reads",
+  ],
   [
     "a channel no longer connected",
     "UPDATE surface_bindings SET status = 'revoked', revoked_at = now()",
