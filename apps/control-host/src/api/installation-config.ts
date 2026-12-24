@@ -1,16 +1,20 @@
 import type {
+  AuditExportStatus,
   InstallationConfig,
   SessionArchiveStatus,
   UpdateInstallationConfigRequest,
   UpdateInstallationConfigResponse,
 } from "@werft-ai/contracts";
 import {
+  type AuditExportProgress,
   createPostgresInstallationConfigStore,
   type Database,
   type InstallationConfigStore,
+  readAuditExportProgress,
 } from "@werft-ai/db";
 import { parseTracingSettings } from "@werft-ai/observability";
 import {
+  AUDIT_EXPORT_KEY_GRACE_MS,
   type AuthorizationPolicy,
   type Caller,
   egressHostOf,
@@ -39,6 +43,52 @@ export function sessionArchiveStatusOf(
     : { available: false, reason: "unversioned" };
 }
 
+// The reconciler passes every few seconds; one that said nothing this long is
+// down, or its pass never got to the export.
+const AUDIT_EXPORT_QUIET_MS = 10 * 60_000;
+
+/** How the audit export stands, for the console's status line. */
+export function auditExportStatusOf(input: {
+  /** False where this API has no object store. */
+  available: boolean;
+  /** Null while the export is off. */
+  progress: AuditExportProgress | null;
+  now?: number;
+}): AuditExportStatus {
+  const { progress } = input;
+  const last = progress?.last ?? null;
+  const now = input.now ?? Date.now();
+  const base = {
+    reason: null,
+    stopped_since: null,
+    checked_at: last?.checkedAt.toISOString() ?? null,
+    waiting_rows: progress?.waitingRows ?? null,
+    oldest_waiting_at: progress?.oldestWaitingAt?.toISOString() ?? null,
+    reading_earlier_rows: progress?.readingEarlierRows ?? false,
+    last_uploaded_at: last?.uploadedAt?.toISOString() ?? null,
+    object_lock: last?.locked ?? null,
+  };
+  if (!input.available) {
+    return { ...base, state: "unavailable", reason: "object_store_disabled" };
+  }
+  if (progress === null) return { ...base, state: "off" };
+  if (last === null || now - last.checkedAt.getTime() > AUDIT_EXPORT_QUIET_MS) {
+    return { ...base, state: "waiting" };
+  }
+  const settling =
+    (last.state === "key_missing" || last.state === "key_differs") &&
+    now - last.stateSince.getTime() < AUDIT_EXPORT_KEY_GRACE_MS;
+  if (last.state === "running" || settling) {
+    return { ...base, state: "running" };
+  }
+  return {
+    ...base,
+    state: "stopped",
+    reason: last.state,
+    stopped_since: last.stateSince.toISOString(),
+  };
+}
+
 /**
  * The installation settings' store, with what the settings warn of beside
  * it: saved allowed addresses the console would refuse now. The trace
@@ -58,6 +108,7 @@ export function installationConfigStoreOf(db: Database) {
   return {
     ...createPostgresInstallationConfigStore(db),
     savedAddressRefusals: () => savedAddressRefusals(db, rules),
+    auditExportProgress: () => readAuditExportProgress(db),
   };
 }
 
@@ -70,6 +121,7 @@ export function createInstallationConfigAdmin(deps: {
     "setValues" | "allowedAddresses" | "budgetTimeZoneChange"
   > & {
     savedAddressRefusals(): Promise<SavedAddressRefusal[]>;
+    auditExportProgress(): Promise<AuditExportProgress>;
   };
   sessionArchive: SessionArchiveStatus;
   /** The conversation runtimes that are there, and what they say together. */
@@ -83,11 +135,19 @@ export function createInstallationConfigAdmin(deps: {
       conversation_turns_reported_at: live.reportedAt?.toISOString() ?? null,
     };
   };
+  const hasObjectStore = deps.sessionArchive.reason !== "object_store_disabled";
   const answer = async (): Promise<InstallationConfig> => {
     const view = await deps.source.view();
     return {
       ...view,
       session_archive: deps.sessionArchive,
+      audit_export: auditExportStatusOf({
+        available: hasObjectStore,
+        // Off, the rows to come pile up and are not worth counting.
+        progress: view.audit_export_enabled.value
+          ? await deps.store.auditExportProgress()
+          : null,
+      }),
       ...(await turnsAtOnce()),
       packages_redirect_overlaps: redirectHostOverlaps(
         view.packages_redirect_hosts.value,
@@ -115,6 +175,14 @@ export function createInstallationConfigAdmin(deps: {
         caller,
         Object.keys(values),
       );
+      if (values.audit_export_enabled === true && !hasObjectStore) {
+        const message =
+          "This installation runs without an object store (CHECKPOINT_OBJECT_STORE=disabled), so there is nowhere to export the audit log to";
+        throw new SessionServiceError("BAD_REQUEST", message, undefined, {
+          reason_code: "object_store_disabled",
+          issues: [{ path: "audit_export_enabled", message }],
+        });
+      }
       const {
         changed,
         redirectOverlaps: hosts = [],

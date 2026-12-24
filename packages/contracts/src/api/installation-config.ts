@@ -185,6 +185,17 @@ export const INSTALLATION_CONFIG = {
     default: true,
   },
   /**
+   * Whether the audit rows of the whole installation are copied to the object
+   * store, those from before it was first turned on among them; read at each
+   * reconciler pass. Turned off, nothing goes out, and what was written
+   * meanwhile goes once it is on again. Refused while the API has no object
+   * store.
+   */
+  audit_export_enabled: {
+    schema: z.boolean(),
+    default: false,
+  },
+  /**
    * True only reports what a checkpoint GC run would delete; read at the
    * start of each run.
    */
@@ -612,6 +623,40 @@ export const sessionArchiveStatusSchema = z
   })
   .strict();
 
+/**
+ * How the audit export stands. "unavailable": this API has no object store,
+ * so it cannot be turned on. "waiting": it is on, and the reconciler has not
+ * said how it went for a while (`checked_at`; null when it never did).
+ * "stopped": it is on and nothing goes out, for `reason`, since
+ * `stopped_since`.
+ */
+export const auditExportStatusSchema = z
+  .object({
+    state: z.enum(["off", "unavailable", "waiting", "running", "stopped"]),
+    reason: z
+      .enum([
+        "object_store_disabled",
+        "key_missing",
+        "key_differs",
+        "object_store_failed",
+      ])
+      .nullable(),
+    stopped_since: timestampSchema.nullable(),
+    checked_at: timestampSchema.nullable(),
+    /** Rows of the installation not copied yet; null while it is off. */
+    waiting_rows: z.number().int().min(0).nullable(),
+    oldest_waiting_at: timestampSchema.nullable(),
+    /** Some rows from before the start are still to be counted. */
+    reading_earlier_rows: z.boolean(),
+    last_uploaded_at: timestampSchema.nullable(),
+    /**
+     * Whether the bucket holds each object against deletion; null before the
+     * first pass.
+     */
+    object_lock: z.boolean().nullable(),
+  })
+  .strict();
+
 /** Every key's entry, as the settings source reads them. */
 export const installationConfigEntriesSchema = z
   .object({
@@ -625,6 +670,7 @@ export const installationConfigEntriesSchema = z
     worker_idle_sec: entrySchema(rule("worker_idle_sec")),
     session_archive_after_days: entrySchema(rule("session_archive_after_days")),
     session_archive_dry_run: entrySchema(rule("session_archive_dry_run")),
+    audit_export_enabled: entrySchema(rule("audit_export_enabled")),
     checkpoint_gc_dry_run: entrySchema(rule("checkpoint_gc_dry_run")),
     reconciler_dry_run: entrySchema(rule("reconciler_dry_run")),
     session_cleanup_after_days: entrySchema(rule("session_cleanup_after_days")),
@@ -697,6 +743,8 @@ export const budgetTimeZoneChangeSchema = z
 export const installationConfigSchema = installationConfigEntriesSchema
   .extend({
     session_archive: sessionArchiveStatusSchema,
+    /** Absent from an API older than this field. */
+    audit_export: auditExportStatusSchema.optional(),
     /**
      * Null when the saved budget time zone already cuts months. Absent from
      * an API older than this field.
@@ -756,6 +804,7 @@ export const updateInstallationConfigRequestSchema = z
     worker_idle_sec: rule("worker_idle_sec").optional(),
     session_archive_after_days: rule("session_archive_after_days").optional(),
     session_archive_dry_run: rule("session_archive_dry_run").optional(),
+    audit_export_enabled: rule("audit_export_enabled").optional(),
     checkpoint_gc_dry_run: rule("checkpoint_gc_dry_run").optional(),
     reconciler_dry_run: rule("reconciler_dry_run").optional(),
     session_cleanup_after_days: rule("session_cleanup_after_days").optional(),
@@ -826,6 +875,7 @@ export type InstallationConfigEntries = z.infer<
   typeof installationConfigEntriesSchema
 >;
 export type SessionArchiveStatus = z.infer<typeof sessionArchiveStatusSchema>;
+export type AuditExportStatus = z.infer<typeof auditExportStatusSchema>;
 export type BudgetTimeZoneChange = z.infer<typeof budgetTimeZoneChangeSchema>;
 export type InstallationConfig = z.infer<typeof installationConfigSchema>;
 export type UpdateInstallationConfigRequest = z.infer<

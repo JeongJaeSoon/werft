@@ -58,17 +58,22 @@ export const MIGRATE_SERVICE = "werft-migrate";
  * by hand, as this file imports no logger; the version is read as
  * observability's imageVersion reads it.
  */
-export function appRoleReadyLine(
+export function appRoleReadyLine(environment: NodeJS.ProcessEnv): string {
+  return migrateStepLine(environment, "db.app_role.ready", { role: APP_ROLE });
+}
+
+export function migrateStepLine(
   environment: NodeJS.ProcessEnv,
-  now = new Date(),
+  message: string,
+  fields: Record<string, string>,
 ): string {
   return JSON.stringify({
-    timestamp: now.toISOString(),
+    timestamp: new Date().toISOString(),
     level: "info",
     service: MIGRATE_SERVICE,
     version: environment.WERFT_VERSION?.trim() || "0.0.0-unknown",
-    message: "db.app_role.ready",
-    fields: { role: APP_ROLE },
+    message,
+    fields,
   });
 }
 
@@ -152,7 +157,9 @@ const EGRESS_REQUEST_END_COLUMNS = [
  * What the role loses on the audit export's tables and its version sequence.
  * A mark says an audit row is not yet in the bucket: a trigger puts it up,
  * and it comes down only through audit_export_confirm, which records the
- * bundle that holds the row; a bundle is written by that function alone.
+ * bundle that holds the row; a bundle is written by that function alone, and
+ * it asks for a proof made with the audit export key, kept in the schema
+ * werft_private, where the role has nothing (sessions/audit-export-key.ts).
  * Both run by their owner's right. So the role reads the two tables and adds
  * marks (for the rows from before the triggers), and the sequence only
  * counts on for it. The start, without which the triggers mark nothing, is
@@ -273,7 +280,7 @@ async function refuseOtherRights(
   // another role gave is revoked as that role.
   const others = (
     await db.query(
-      "SELECT 'table' AS kind, n.nspname::text || '.' || c.relname::text AS object, a.privilege_type::text AS privilege, g.rolname::text AS grantor, NULL::text AS col FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> c.relowner AND c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'table', n.nspname::text || '.' || c.relname::text, a.privilege_type::text, g.rolname::text, t.attname::text FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(t.attacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> c.relowner AND c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'schema', n.nspname::text, a.privilege_type::text, g.rolname::text, NULL FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> n.nspowner AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'database', d.datname::text, a.privilege_type::text, g.rolname::text, NULL FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> d.datdba AND d.datname = current_database()",
+      "SELECT 'table' AS kind, n.nspname::text || '.' || c.relname::text AS object, a.privilege_type::text AS privilege, g.rolname::text AS grantor, NULL::text AS col FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> c.relowner AND c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'table', n.nspname::text || '.' || c.relname::text, a.privilege_type::text, g.rolname::text, t.attname::text FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(t.attacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> c.relowner AND c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'schema', n.nspname::text, a.privilege_type::text, g.rolname::text, NULL FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> n.nspowner AND n.nspname IN ('public', 'drizzle', 'werft_private') UNION ALL SELECT 'database', d.datname::text, a.privilege_type::text, g.rolname::text, NULL FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> d.datdba AND d.datname = current_database()",
       [role],
     )
   ).rows as {
@@ -351,13 +358,13 @@ async function refuseOtherRights(
       });
   }
   const schemas = await db.query(
-    "SELECT nspname::text AS name FROM pg_namespace WHERE nspname IN ('public', 'drizzle') AND has_schema_privilege($1::name, oid, 'CREATE') ORDER BY 1",
+    "SELECT nspname::text AS name, held FROM pg_namespace, unnest(ARRAY['CREATE', 'USAGE']) AS held WHERE (nspname = 'werft_private' OR (nspname IN ('public', 'drizzle') AND held = 'CREATE')) AND has_schema_privilege($1::name, oid, held) ORDER BY 1, 2",
     [role],
   );
-  for (const { name } of schemas.rows as { name: string }[])
+  for (const { name, held } of schemas.rows as { name: string; held: string }[])
     found.push({
-      what: `schema ${name} CREATE`,
-      fix: revoke("schema", name, ["CREATE"], `SCHEMA ${quoted(name)}`),
+      what: `schema ${name} ${held}`,
+      fix: revoke("schema", name, [held], `SCHEMA ${quoted(name)}`),
     });
   const database = await db.query(
     "SELECT current_database()::text AS name WHERE has_database_privilege($1::name, current_database(), 'CREATE')",

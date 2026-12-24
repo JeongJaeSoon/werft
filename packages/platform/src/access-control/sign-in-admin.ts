@@ -20,6 +20,7 @@ const configActions = {
   worker_idle_sec: manage,
   session_archive_after_days: manage,
   session_archive_dry_run: manage,
+  audit_export_enabled: manage,
   checkpoint_gc_dry_run: manage,
   reconciler_dry_run: manage,
   session_cleanup_after_days: "session_cleanup.manage",
