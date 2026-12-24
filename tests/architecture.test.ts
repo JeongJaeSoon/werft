@@ -4882,7 +4882,6 @@ describe("architecture", () => {
     ]);
     expect(await callers("requesterSlackKindOf")).toEqual([
       "packages/db/src/sessions/attempt-requesters.ts",
-      "packages/db/src/sessions/memory-turns.ts",
       // Lends nothing: who reads a line in the thread, for its words.
       "packages/db/src/surface/wait-notices.ts",
     ]);
@@ -4890,6 +4889,10 @@ describe("architecture", () => {
     expect(await callers("carryingOnNeedsPerson")).toEqual([
       "packages/db/src/sessions/attempt-requesters.ts",
       "packages/db/src/waits/wait-wakes.ts",
+    ]);
+    expect(await callers("creditedRequesterKindOf")).toEqual([
+      "packages/db/src/memory/memory-store.ts",
+      "packages/db/src/sessions/attempt-requesters.ts",
     ]);
   });
 

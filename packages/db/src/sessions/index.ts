@@ -4,8 +4,10 @@ export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
 export { type AskerKindParticipation, askerNow } from "./asker-now.ts";
 export {
+  askedInsideAgent,
   attemptRequestersOf,
   carryingOnNeedsPerson,
+  creditedRequesterKindOf,
   outsideRoutineOfTurn,
   requestAskedOnlyBy,
   requesterSlackKindOf,
@@ -86,7 +88,10 @@ export {
 } from "./mcp-egress.ts";
 export {
   lockSessionUnlessClosed,
+  type MemoryReaders,
   markMemoryMounted,
+  memoryAccessOfNext,
+  memoryAccessSince,
   memorySessionOf,
   memoryTurnOf,
 } from "./memory-turns.ts";

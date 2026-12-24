@@ -1,10 +1,11 @@
-import type {
-  AgentId,
-  AttemptId,
-  MemoryAccess,
-  MemoryDocumentId,
-  UserId,
-  WorkspaceId,
+import {
+  type AgentId,
+  type AttemptId,
+  type MemoryAccess,
+  type MemoryDocumentId,
+  requesterKindSchema,
+  type UserId,
+  type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
   bodyBytes,
@@ -19,7 +20,6 @@ import {
   memoryFileMove,
   memoryFolderFull,
   mergeMemoryLines,
-  OPEN_MEMORY_PLACE,
   turnMemoryAccess,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -27,8 +27,20 @@ import { userDisplayName } from "../access-control/index.ts";
 import { memoryLevelsOf } from "../agents/index.ts";
 import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
-import { memoryDocuments, memoryMounts, memoryRevisions } from "../schema.ts";
-import { markMemoryMounted, memorySessionOf } from "../sessions/index.ts";
+import {
+  conversationTurns,
+  memoryDocuments,
+  memoryMounts,
+  memoryRevisions,
+} from "../schema.ts";
+import {
+  askedInsideAgent,
+  creditedRequesterKindOf,
+  type MemoryReaders,
+  markMemoryMounted,
+  memoryAccessOfNext,
+  memorySessionOf,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { handDroppedPaths, recordDroppedPaths } from "./dropped-paths.ts";
@@ -137,8 +149,9 @@ const receiptTarget = (input: MemoryFileAction) => ({
 });
 
 /** `merge` is how two sessions' versions of one file become one. */
-export function createPostgresMemoryStore(
+export function createMemoryStoreWith(
   db: Database,
+  readers: MemoryReaders,
   deletions: DeletionRecords,
   merge = mergeMemoryLines,
 ): MemoryStore {
@@ -198,7 +211,7 @@ export function createPostgresMemoryStore(
 
     harvest: (turn, files, unread) =>
       db.transaction((tx) =>
-        harvestIn(tx, turn, files, unread, merge, deletions),
+        harvestIn(tx, turn, files, unread, merge, deletions, readers),
       ),
 
     async sessionAgent(sessionId) {
@@ -212,19 +225,42 @@ export function createPostgresMemoryStore(
       );
     },
 
-    async conversationAccess(workspaceId, agentId) {
+    nextAccess: (sessionId) => memoryAccessOfNext(db, sessionId, readers),
+
+    async conversationAccess(turnId) {
+      const [turn] = await db
+        .select()
+        .from(conversationTurns)
+        .where(eq(conversationTurns.id, turnId));
+      if (turn === undefined) return "off";
+      const { workspaceId, agentId, conversationId } = turn;
       const [row] = rowsOf<{
         agent_access: MemoryAccess | null;
         ceiling: MemoryAccess;
       }>(await db.execute(sql`SELECT ${memoryLevelsOf(agentId, workspaceId)}`));
       if (!row || row.agent_access === null) return "off";
-      // Judged as any turn is, with nothing of the place closing it but
-      // that it is a conversation turn.
+      const { requesterKind, requesterId } = turn;
+      const asked = { requesterKind, requesterId, requesterAuth: null };
       return turnMemoryAccess({
-        ...OPEN_MEMORY_PLACE,
         agentAccess: row.agent_access,
         ceiling: row.ceiling,
+        scope: "workspace",
+        requesterKind:
+          requesterKindSchema.safeParse(requesterKind).data ?? "unknown",
+        slackUserKind: await creditedRequesterKindOf(db, workspaceId, asked),
+        // Who wrote the other posts a turn answers together is not kept.
+        askedInside:
+          (turn.sources?.direct.length ?? 0) <= 1 &&
+          (await askedInsideAgent(db, { workspaceId, agentId }, [asked])),
+        companyOnly: await readers.companyOnly(db, {
+          sessionId: null,
+          agentId,
+          parentConversationId: conversationId,
+        }),
+        turnOrigin: "other",
+        preview: false,
         conversation: true,
+        earlierBelowReadWrite: false,
       });
     },
 
