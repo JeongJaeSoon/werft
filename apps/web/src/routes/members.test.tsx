@@ -316,6 +316,66 @@ describe("구성원 화면", () => {
     expect(mateRow.hasAttribute("data-inactive")).toBe(false);
   });
 
+  test.each([
+    [
+      "ko",
+      "",
+      "프라이머리 오너는 어드민이 하는 일에 더해 감사 보기와 로그인 방법을 맡습니다. 한 명입니다.",
+      "이 워크스페이스에는 프라이머리 오너가 없습니다. 운영자 명령으로 프라이머리 오너를 정하세요.",
+    ],
+    [
+      "en",
+      "en/",
+      "The primary owner does everything an admin does, plus audit views and how people sign in. One person.",
+      "This workspace has no primary owner. Name one with the operator command.",
+    ],
+    [
+      "ja",
+      "ja/",
+      "プライマリーオーナーは、管理者の操作に加えて、監査閲覧とログイン方法を担当します。1名です。",
+      "このワークスペースにはプライマリーオーナーがいません。運用者コマンドでプライマリーオーナーを決めてください。",
+    ],
+  ] as const)("in %s, says what the primary owner does, and only while there is none how to name one", async (locale, prefix, role, none) => {
+    const who = me();
+    let primary: object | null | undefined = null;
+    const { services } = renderAt(
+      "/members",
+      {
+        "GET /v1/auth/me": () =>
+          json(200, {
+            ...who,
+            user: { ...who.user, locale },
+            ...(primary === undefined
+              ? {}
+              : { workspace_primary_owner: primary }),
+          }),
+        "GET /v1/members": () =>
+          json(200, memberPage({ items: [owner], next_cursor: null })),
+        ...noInvites,
+      },
+      locale,
+    );
+    await screen.findByText(role);
+    const notice = await screen.findByText(none, { exact: false });
+    expect(
+      within(notice).getByRole("link").getAttribute("href"),
+    ).toEndWith(`/${prefix}run-server/self-hosting/recover/`);
+    // A server from before the field says nothing of it, so neither does this.
+    for (const next of [
+      { user_id: USER_ID, display_name: "Owner" },
+      undefined,
+    ]) {
+      primary = next;
+      await act(() => services.queryClient.invalidateQueries());
+      await waitFor(() =>
+        expect(screen.queryByText(none, { exact: false }) === null).toBe(true),
+      );
+      primary = null;
+      await act(() => services.queryClient.invalidateQueries());
+      await screen.findByText(none, { exact: false });
+    }
+  });
+
   test("비활성 구성원의 행은 열리지 않고, 얼린 세션과 다시 활성화가 남는다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),

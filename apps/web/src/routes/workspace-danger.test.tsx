@@ -207,9 +207,16 @@ describe("프라이머리 오너 넘기기", () => {
 
   test("[보안] 활성 어드민만 고르고, 이름을 그대로 적어야 보내며, 넘긴 뒤 줄이 사라지고 초점은 구역에 있다", async () => {
     let owner = true;
-    const { api } = renderAt(PAGE, {
+    const { api, history } = renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, signedIn(false, owner)),
       "GET /v1/members": members,
+      "GET /v1/audit/events": () =>
+        json(200, {
+          items: [],
+          next_cursor: null,
+          retention_start: "2026-01-01T00:00:00.000Z",
+        }),
+      "GET /v1/audit/actors": () => json(200, { items: [] }),
       [METHODS]: methodsOf("oidc", "password"),
       [TRANSFER]: () => {
         owner = false;
@@ -217,6 +224,7 @@ describe("프라이머리 오너 넘기기", () => {
       },
     });
     const region = await zone();
+    screen.getByRole("button", { name: "Owner · 프라이머리 오너" });
     const opened = await openForm();
     expect(
       (await screen.findAllByRole("option")).map((one) => one.textContent),
@@ -240,6 +248,13 @@ describe("프라이머리 오너 넘기기", () => {
       expect(buttons(region)).toEqual(["모든 에이전트 긴급 정지"]),
     );
     expect(document.activeElement === region).toBe(true);
+    // The sidebar and the audit log's tabs follow without a reload.
+    screen.getByRole("button", { name: "Owner · 어드민" });
+    history.push("/audit-log");
+    await screen.findByRole("heading", { level: 1, name: "감사 기록" });
+    expect(screen.queryByRole("link", { name: "감사 보기" }) === null).toBe(
+      true,
+    );
     expect(
       api.calls.filter((c) => c.method === "POST").map((c) => c.body),
     ).toEqual([{ user_id: bora.user_id, current_password: typed }]);

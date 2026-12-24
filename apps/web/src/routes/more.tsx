@@ -12,11 +12,11 @@ import {
 } from "@werft-ai/ui";
 import { LogOut, Search, Users } from "lucide-react";
 import type { ReactNode } from "react";
-import { useMe, useRole } from "../auth/guard.tsx";
+import { useMe, useOwnRoleLabel, useRole } from "../auth/guard.tsx";
 import { MyAvatar } from "../components/agent-avatar.tsx";
 import { type NavItem, useNavGroups } from "../components/app-sidebar.tsx";
 import { openMenuSearch } from "../components/menu-search.tsx";
-import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { todoCount, useHomeTodos } from "./home-todos.tsx";
 import { useShellLogout } from "./layout.tsx";
 
@@ -146,10 +146,9 @@ export function MenuLink({
 
 /** Who is signed in: name, address and role, leading to their account. */
 function Person() {
-  const { t } = useI18n();
   const me = useMe();
   const role = useRole();
-  const roleKey = `role.${role}`;
+  const label = useOwnRoleLabel();
   const name = me?.user?.display_name ?? me?.workspace?.name ?? "";
   return (
     <PhoneMenuRow
@@ -159,10 +158,8 @@ function Person() {
       title={name}
       description={me?.user?.email}
       end={
-        role && isMessageKey(roleKey) ? (
-          <Badge variant={role === "admin" ? "violet" : "gray"}>
-            {t(roleKey)}
-          </Badge>
+        label ? (
+          <Badge variant={role === "admin" ? "violet" : "gray"}>{label}</Badge>
         ) : undefined
       }
     >

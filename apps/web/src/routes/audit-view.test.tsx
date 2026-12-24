@@ -183,23 +183,38 @@ async function giveReason(user: Awaited<ReturnType<typeof setupUser>>) {
   await user.click(confirm);
 }
 
-test("another admin is told who may read, and no one is listed", async () => {
+/** An admin who is not the primary owner, told who is (null: no one). */
+function anotherAdmin(workspace_primary_owner: object | null) {
   const who = me();
-  const signedIn = {
+  return {
     ...who,
     principal: { ...who.principal, id: MATE },
     user: { ...who.user, id: MATE },
-  };
-  const { api } = open(signedIn as never);
+    workspace_primary_owner,
+  } as never;
+}
+
+test("another admin is told who may read, and no one is listed", async () => {
+  // Someone the first page of the member list would not hold.
+  const { api } = open(
+    anotherAdmin({ user_id: crypto.randomUUID(), display_name: "Far" }),
+  );
   expect(
-    await screen.findByText(/프라이머리 오너는 Owner 님입니다/),
+    await screen.findByText(/프라이머리 오너는 Far 님입니다/),
   ).toBeTruthy();
+  expect(document.body.textContent).not.toContain("운영자 명령");
   expect(screen.queryByRole("button", { name: "대상 보기" })).toBeNull();
   expect(screen.queryByRole("switch")).toBeNull();
   expect(screen.queryByRole("link", { name: "감사 보기" })).toBeNull();
   expect(api.calls.some((c) => c.path === "/v1/admin/audit-targets")).toBe(
     false,
   );
+});
+
+test("with no primary owner, an admin is told how to name one", async () => {
+  open(anotherAdmin(null));
+  await screen.findByText("프라이머리 오너만 볼 수 있습니다.");
+  await screen.findByText(/운영자 명령으로 프라이머리 오너를 정하세요/);
 });
 
 test("a read needs all three parts of the reason, sends them, and asks again after it ends", async () => {

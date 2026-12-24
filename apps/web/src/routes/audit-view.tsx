@@ -50,6 +50,7 @@ import { type ReactNode, useRef, useState } from "react";
 import { agentsQuery, queryKeys, scopedKey } from "../api/queries.ts";
 import { useMe } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { NoPrimaryOwner } from "../components/no-primary-owner.tsx";
 import { PHONE_LINE, PHONE_ROW } from "../components/stacked-cells.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -126,25 +127,16 @@ export function AuditViewScreen() {
 
 function NotPrimaryOwner() {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const members = useQuery({
-    queryKey: scopedKey(client, "audit-view", "primary-owner"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/members", { params: { query: { limit: 100 } } }),
-      ) as Promise<ListMembersResponse>,
-    retry: false,
-  });
-  if (members.isPending) return <StatusScreen kind="loading" />;
-  const name = members.data?.items.find(
-    (member) => member.primary_owner,
-  )?.display_name;
+  const name = useMe()?.workspace_primary_owner?.display_name;
   return (
-    <Text>
-      {name
-        ? t("auditView.onlyPrimaryNamed", { name })
-        : t("auditView.onlyPrimary")}
-    </Text>
+    <>
+      <Text>
+        {name
+          ? t("auditView.onlyPrimaryNamed", { name })
+          : t("auditView.onlyPrimary")}
+      </Text>
+      <NoPrimaryOwner />
+    </>
   );
 }
 

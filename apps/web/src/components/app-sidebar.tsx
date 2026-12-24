@@ -66,10 +66,14 @@ import {
   useState,
 } from "react";
 import { myTeamsQuery, teamsQuery } from "../api/queries.ts";
-import { useHasPermission, useMe, useRole } from "../auth/guard.tsx";
+import {
+  useHasPermission,
+  useMe,
+  useOwnRoleLabel,
+  useRole,
+} from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import {
-  isMessageKey,
   LOCALE_NAMES,
   LOCALES,
   type MessageKey,
@@ -823,9 +827,7 @@ function UserMenu({
 }) {
   const { t, locale, setLocale } = useI18n();
   const me = useMe();
-  const role = useRole();
-  const roleKey = `role.${role}`;
-  const roleLabel = role && isMessageKey(roleKey) ? t(roleKey) : undefined;
+  const roleLabel = useOwnRoleLabel();
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   const [submenu, setSubmenu] = useState<Submenu | null>(null);
