@@ -12,7 +12,7 @@ import { rowsOf } from "../statement-rows.ts";
  * or, for a topic left unplaced (another topic took the thread first), the
  * one its own sent post opened or went into. Null while neither is known.
  */
-export async function inputMirrorThread(
+async function inputMirrorThread(
   tx: Database,
   inputId: ConversationInputId,
 ): Promise<{ channelId: string; threadTs: string } | null> {
@@ -75,7 +75,7 @@ export async function closeHeldOfFailedMirror(
  * A mirror of the input was tried and none is in Slack or on its way: a
  * row enqueued for its thread after it failed closes at once.
  */
-export async function mirrorFailed(
+async function mirrorFailed(
   tx: Database,
   inputId: ConversationInputId,
 ): Promise<boolean> {
@@ -90,6 +90,23 @@ export async function mirrorFailed(
       ) AS failed`),
   );
   return row?.failed === true;
+}
+
+/**
+ * What a row bound for a web input's thread is written with beside its own:
+ * it waits for the input's post, unless the thread is known, or its mirror
+ * failed for good. The share lock orders this against a settle, which locks
+ * the input before it frees or closes the rows held for it.
+ */
+export async function heldRowPlace(tx: Database, inputId: ConversationInputId) {
+  await tx.execute(sql`
+    SELECT 1 FROM conversation_inputs
+    WHERE id = ${inputId}::uuid FOR SHARE`);
+  const thread = await inputMirrorThread(tx, inputId);
+  if (thread !== null) return { ...thread, heldForInputId: null };
+  return (await mirrorFailed(tx, inputId))
+    ? { status: "failed" as const, errorCode: "input_unplaced" }
+    : {};
 }
 
 /**

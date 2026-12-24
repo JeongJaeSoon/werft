@@ -63,6 +63,7 @@ import {
   leaseSucceededBy,
   runtimeTokenStands,
 } from "./runtime-tokens.ts";
+import { turnClosedToAsker } from "./turn-asker.ts";
 
 const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
   lease_id: true,
@@ -165,6 +166,7 @@ export async function tellPlaceFreed(tx: Database): Promise<void> {
 
 const notTaken = { outcome: "failed", reason: "not_taken" } as const;
 const stale = { outcome: "failed", reason: "stale" } as const;
+const closed = { outcome: "failed", reason: "rollout_lowered" } as const;
 
 const topicLockOf = (topicId: string) =>
   sql`hashtext('conversation_turn_queue'), hashtext(${topicId}::text)`;
@@ -1202,6 +1204,20 @@ export function createPostgresConversationTurnQueue(
           // Only an m2 turn is the runtime's: one of any other origin the
           // server runs itself, and the topic's later turns wait behind it.
           if (row.origin !== "m2") return null;
+          // Asked by a guest while guests could: it ends as one whose agent's
+          // rollout left `on`, with nothing said, tried again or kept.
+          if (await turnClosedToAsker(tx, row.turnId)) {
+            await end(tx, row.turnId, closed, now);
+            await tx
+              .update(queue)
+              .set({
+                turnNonce: null,
+                turnCiphertext: null,
+                inputKeptUntil: null,
+              })
+              .where(eq(queue.turnId, row.turnId));
+            continue;
+          }
           // Only the turn about to be handed out is read sealed, its row
           // locked for the lease's write.
           const [sealed] = await tx

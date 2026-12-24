@@ -889,7 +889,7 @@ export async function workerScratch(
  * volume it outlives the container and keeps counting against the quota.
  * Only a reuse can meet one; a clone and a restore start from an empty root.
  */
-async function sweepWorkerScratch(root: string): Promise<void> {
+export async function sweepWorkerScratch(root: string): Promise<void> {
   const gitDirectory = join(root, ".git");
   const found = await lstat(gitDirectory).catch(() => null);
   if (found?.isDirectory() !== true) return;

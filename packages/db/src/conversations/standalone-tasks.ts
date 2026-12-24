@@ -1,8 +1,9 @@
 import { TASK_CLOSING_DEFAULT, taskClosingSchema } from "@werft-ai/contracts";
-import { type SQL, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   condition,
+  privateSession,
   type SessionAlias,
   standaloneSession,
   syncTaskClosing,
@@ -13,8 +14,8 @@ import { rowsOf } from "../statement-rows.ts";
  * Whether `session` (a sessions row) is a standalone session of `person` that
  * their DM with the agent sees as an open task: of the agent's releases, made
  * by the person themselves (never by a key), with no parent conversation and no
- * link ever, not a preview and not ended. Read for the DM's own person alone; a
- * channel turn never reads it.
+ * link ever, shown to them alone, not a preview and not ended. Read for the DM's
+ * own person alone; a channel turn never reads it.
  */
 export const standaloneTaskOf = (
   session: SessionAlias,
@@ -30,14 +31,14 @@ export const standaloneTaskOf = (
 )`);
 
 /**
- * A DM task whose open thread is in this DM: the installation's and the DM
- * channel's. False when either is unknown.
+ * A DM task shown to its person alone whose open thread is in this DM: the
+ * installation's and the DM channel's. False when either is unknown.
  */
 export const dmTaskHere = (
-  session: SQL,
+  session: SessionAlias,
   installationId: string | null,
   channelId: string | null,
-) => sql`EXISTS (SELECT 1 FROM session_links dsl
+) => sql`${privateSession(session)} AND EXISTS (SELECT 1 FROM session_links dsl
   WHERE dsl.session_id = ${session}.id
     AND dsl.role = 'primary'
     AND dsl.closed_at IS NULL AND dsl.revoked_at IS NULL

@@ -174,7 +174,7 @@ webhook_retry() {
 # (PROBE_IMAGE) with those labels, Ready, in NAMESPACE unless named. Callers
 # dial addresses, not names: the probes themselves must not need DNS.
 probe_pod() {
-  local name="$1" labels="$2" sleep="$3" namespace="${4:-$NAMESPACE}"
+  local name="$1" labels="$2" sleep="$3" namespace="${4:-$NAMESPACE}" host_users="${5:-true}"
   kubectl -n "$namespace" delete pod "$name" --ignore-not-found --wait >/dev/null
   kubectl -n "$namespace" apply -f - >/dev/null <<EOF
 apiVersion: v1
@@ -186,6 +186,7 @@ spec:
   automountServiceAccountToken: false
   terminationGracePeriodSeconds: 0
   restartPolicy: Never
+  hostUsers: ${host_users}
   # Admitted under Pod Security restricted, which smoke.sh enforces.
   securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, seccompProfile: {type: RuntimeDefault}}
   containers:

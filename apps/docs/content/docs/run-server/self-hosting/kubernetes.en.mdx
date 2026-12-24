@@ -372,7 +372,7 @@ Known limits:
 
 - **When workers do not start**: if any condition above does not hold, the worker Pod stays `Pending` or fails to be created and no session starts. Werft neither checks the conditions in advance nor warns in the console, so before turning it on, run a session against a real repository on a test cluster.
 - **Scope of isolation**: it only reduces privilege on the node and does not replace the egress rules. Worker isolation still depends on a CNI that enforces NetworkPolicy.
-- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `hostUsers: false`. A worker turn running on a real user namespace, and the case where it is on together with gVisor, have not been measured yet.
+- **Verified scope**: Werft's tests confirm that this value reaches the worker Pod as `hostUsers: false`, and CI confirms on kind, with crun as containerd's runtime, that a `hostUsers: false` Pod starts and its root maps to a uid other than the node's root. A worker turn running on a real user namespace, the case where it is on together with gVisor, and real clusters such as EKS or GKE have not been measured yet.
 
 ### 8. Where docker sessions run (optional) [#8-docker-세션-자리선택]
 

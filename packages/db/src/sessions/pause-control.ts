@@ -242,6 +242,8 @@ export function pauseAtomic(
           ? { leaseEpoch: sql`${sessions.leaseEpoch} + 1` }
           : {}),
         admissionState: bound ? "pausing" : "paused",
+        // A session a person stops comes back from its checkpoint.
+        workspaceStamp: null,
         updatedAt: now,
       })
       .where(eq(sessions.id, sessionId));

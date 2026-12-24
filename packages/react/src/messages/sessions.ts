@@ -1,5 +1,10 @@
 import { RECOVERY_LABELS } from "@werft-ai/contracts";
 import {
+  backgroundStopsEn,
+  backgroundStopsJa,
+  backgroundStopsKo,
+} from "./background-stops.ts";
+import {
   budgetRefusalsEn,
   budgetRefusalsJa,
   budgetRefusalsKo,
@@ -458,10 +463,7 @@ export const sessionsKo = {
     "이 승인 대기의 저장 지점을 검증하지 못해 남기지 않았습니다. 뒤에 남긴 저장 지점이 이 요청을 덮지 않으면, 답하기 전에 실행이 끊길 때 이 요청은 이어 갈 수 없습니다.",
   "session.event.repositoryRestoreFailed":
     "붙인 저장소 {repository}을(를) 이 세션이 기록한 commit {commit}(으)로 다시 받지 못해 붙이지 않았습니다. 에이전트가 다시 붙이면 브랜치의 지금 끝을 받습니다.",
-  "session.event.backgroundTasksStopped":
-    "쉬는 동안 배경 작업을 멈췄습니다: {commands}. 다시 필요하면 띄워 달라고 요청해 주세요.",
-  "session.event.backgroundTasksStopped.seatHandover":
-    "작업 자리가 모두 차서, 기다리는 다른 작업에 자리를 넘기려고 배경 작업을 멈췄습니다: {commands}. 대화와 파일은 그대로입니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
+  ...backgroundStopsKo,
   "session.event.catalogMcpSkipped": "없어진 카탈로그 MCP {server}은 건너뜀",
   "session.event.lookAroundInterjected":
     "둘러보기 세션에 요청이 들어와, 이제부터 읽기만 하지 않는 일반 세션입니다.",
@@ -942,10 +944,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The checkpoint for this approval wait could not be verified, so it was not kept. Unless a later checkpoint covers this request, it cannot be resumed if the run is cut off before an answer.",
   "session.event.repositoryRestoreFailed":
     "The attached repository {repository} could not be fetched again at the commit this session recorded ({commit}), so it was not attached. If the agent attaches it again, it gets the branch's current tip.",
-  "session.event.backgroundTasksStopped":
-    "Background work was stopped while the session was idle: {commands}. Ask the agent to start it again if you still need it.",
-  "session.event.backgroundTasksStopped.seatHandover":
-    "Every work slot was in use, so background work was stopped to give this slot to other work that was waiting: {commands}. The conversation and files are kept. Ask the agent to start it again if you still need it.",
+  ...backgroundStopsEn,
   "session.event.catalogMcpSkipped":
     "Skipped the retired catalog MCP server {server}",
   "session.event.lookAroundInterjected":
@@ -1415,10 +1414,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "この承認待ちの保存ポイントを検証できなかったため、残しませんでした。後の保存ポイントがこのリクエストを含まない限り、回答前に実行が中断されると再開できません。",
   "session.event.repositoryRestoreFailed":
     "接続したリポジトリ {repository} を、このセッションが記録したコミット {commit} で取得し直せなかったため、接続しませんでした。エージェントが接続し直すと、ブランチの現在の先端を取得します。",
-  "session.event.backgroundTasksStopped":
-    "アイドル中にバックグラウンド作業を停止しました: {commands}。まだ必要な場合は、もう一度起動するよう依頼してください。",
-  "session.event.backgroundTasksStopped.seatHandover":
-    "作業枠がすべて使用中のため、待っている別の作業に枠を譲るためにバックグラウンド作業を停止しました: {commands}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。",
+  ...backgroundStopsJa,
   "session.event.catalogMcpSkipped":
     "廃止されたカタログ MCP {server} をスキップしました",
   "session.event.lookAroundInterjected":
