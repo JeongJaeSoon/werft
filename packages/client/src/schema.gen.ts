@@ -5055,7 +5055,7 @@ export interface paths {
         };
         /**
          * The agent's conversation turns, newest first
-         * @description The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; `introduce` for the agent's own turn that introduced it in a channel a person invited it to, which starts nothing; `propose_routine` for a person's turn in a Slack channel that drafted the scheduled run they asked for, which runs nothing until someone starts it; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision. `withheld` is always false. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn listed. Only the turns of conversations the caller may view are listed: a DM's to its person alone, a private channel's (or one no binding calls public) to its members now; the others are left out without a line or a count. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.
+         * @description The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it, or `provider_refused` when a person's message went unanswered because the model provider refused the connection's key or model (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; `introduce` for the agent's own turn that introduced it in a channel a person invited it to, which starts nothing; `propose_routine` for a person's turn in a Slack channel that drafted the scheduled run they asked for, which runs nothing until someone starts it; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision. `withheld` is always false. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn listed. Only the turns of conversations the caller may view are listed: a DM's to its person alone, a private channel's (or one no binding calls public) to its members now; the others are left out without a line or a count. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5169,7 +5169,7 @@ export interface paths {
         put?: never;
         /**
          * Start a task the agent proposed, as its requester
-         * @description Presses the proposal's [Start] as the caller's own Slack account linked in the proposal's Slack team, as if they had pressed it in its thread: the same judgment makes the caller the task's requester (their linked account, `task.spawn`, a private channel's membership), the proposal starts once whoever presses it in Slack or here, and one past its time does not start. `result` is `started`, `already_started` (someone started it first; nothing opens), `expired`, `refused` (the caller may not ask for a task there) or `unavailable` (it cannot start now). A refusal or a task that did not open is also told to the caller in Slack, as a press there is; a line that cannot be sent changes no result. With no active Slack account of the caller's linked in that team nothing is pressed: `result` is `refused` and `reason` `unlinked`; `reason` is null otherwise. The proposal's id is the `id` of GET /v1/task-proposals or the `proposal.id` of GET /v1/agents/{id}/conversation-turns/{turn_id}. Those inside the agent may press it: the workspace's admins, the agent's admins and the live members of its managing team; anyone else, a proposal of another agent's, or none, answers 404. A task started from a thread carries that thread on, so one who may not view the proposal's conversation (the proposal is `withheld` to them) is refused with 403 FORBIDDEN and `details.reason_code` `conversation_withheld`, and nothing is pressed; that decision is recorded. The console says so in its own words (ko: "이 대화를 볼 수 있는 사람만 시작할 수 있습니다."). Signed in; API keys are refused.
+         * @description Presses the proposal's [Start] as the caller's own Slack account linked in the proposal's Slack team, as if they had pressed it in its thread: the same judgment makes the caller the task's requester (their linked account, `task.spawn`, a private channel's membership), the proposal starts once whoever presses it in Slack or here, and one past its time does not start. `result` is `started`, `already_started` (someone started it first; nothing opens), `expired`, `refused` (the caller may not ask for a task there) or `unavailable` (it cannot start now). A refusal or a task that did not open is also told to the caller in Slack, as a press there is; a line that cannot be sent changes no result. With no active Slack account of the caller's linked in that team nothing is pressed: `result` is `refused` and `reason` `unlinked`; `reason` is null otherwise. `session_id` names the session the proposal opened, on `started` and `already_started` alike, when the caller may read it; it is left out when they may not and when no session is open yet. The proposal's id is the `id` of GET /v1/task-proposals or the `proposal.id` of GET /v1/agents/{id}/conversation-turns/{turn_id}. Those inside the agent may press it: the workspace's admins, the agent's admins and the live members of its managing team; anyone else, a proposal of another agent's, or none, answers 404. A task started from a thread carries that thread on, so one who may not view the proposal's conversation (the proposal is `withheld` to them) is refused with 403 FORBIDDEN and `details.reason_code` `conversation_withheld`, and nothing is pressed; that decision is recorded. The console says so in its own words (ko: "이 대화를 볼 수 있는 사람만 시작할 수 있습니다."). Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5341,7 +5341,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The caller's own DM with the agent, across its topics
+         * @description The signed-in person's own DM with the agent as one conversation: the newest `limit` messages of all its topics (default 50, at most 100), oldest first. Pass `next_cursor` back as `cursor` for the ones before; it is null when there are none. A cursor that does not decode answers 400. Each message has the fields GET /v1/agents/{id}/dm/topics/{topic_id} gives it, with its `topic_id` and `session_ids`: the sessions the message opened, in the order they opened. A session the caller may not read, or one the cleanup of unused sessions hid, is left out. A Slack message's text is read from its topic's Slack thread, as in the topic's read. `open` is true while a turn of any topic waits or runs: read again until it is false. `dm_enabled` and `rollout_on` are as in the topic list. Whoever calls, a workspace's admins included, reads only their own DM: there is no way here to name another person's. With no DM with the agent yet, or for an agent the caller may not see, the page is empty and nothing is created. A signed-in person only; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listDmMessages"];
         put?: never;
         /**
          * Write to the agent in the caller's own DM
@@ -5629,7 +5635,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Count what an emergency stop of the agent would stop
+         * @description How many of the agent's sessions have not ended (`open_sessions`), and how many of its turns, in sessions and conversations, are under way (`running_turns`), as of this read. The counts cover sessions the caller may not see, since the stop reaches them too, and name none of them. For whoever may stop the agent: admins and the agent's admins, signed in; anyone else is 403, API keys too. An id that is no agent of this workspace, or a deleted one, is 404. Changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["previewAgentEmergencyStop"];
         put?: never;
         /**
          * Stop all of the agent's work at once
@@ -8561,6 +8573,11 @@ export interface components {
             /** @default 50 */
             limit: number;
         };
+        ListDmMessagesQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+        };
         ListDmTopicsQuery: {
             cursor?: string;
             /** @default 50 */
@@ -10150,6 +10167,40 @@ export interface components {
                 /** @constant */
                 withheld: true;
             }) | null;
+            /** @description When the routine that opened the session runs, in its own time zone. Present only when `routine_source` names the routine, and absent from a server older than the field. */
+            routine_schedule?: {
+                schedule: {
+                    /** @constant */
+                    kind: "once";
+                    date: string;
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "daily";
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "weekdays";
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "weekly";
+                    days: number[];
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "monthly";
+                    day: number;
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "every_hours";
+                    hours: number;
+                    date: string;
+                    time: string;
+                };
+                time_zone: string;
+            };
             /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
             routine_deleted?: boolean;
             /**
@@ -10225,6 +10276,8 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
+            /** @description While `status` is `needs_input`, the kinds of request it waits on: `permission`, `question` or both. Empty otherwise. Absent from a server older than the field. */
+            awaiting?: ("permission" | "question")[];
             /** @description Which stage the session's wait for an answer is in; null when it waits on none. `GET /v1/sessions/{id}` says what it waits on. Absent from a server older than the field. */
             input_wait?: {
                 /**
@@ -10290,6 +10343,8 @@ export interface components {
              * @default false
              */
             last_turn_cut_off: boolean;
+            /** @description True on a `closed` session whose task its own rules closed (its pull requests or its time rules) when it had failed or waited on a recovery decision: `status` reads `stopped` all the same, and `?status=` and the counts take it as that. The console shows it as failed rather than finished. False for any other session, one a person closed included, and for one closed before the server kept this. Absent from a server older than the field. */
+            closed_unfinished?: boolean;
             /** @description A wakeup the session's agent set for itself to check back later, read from its latest worker. `next`: one is still set and that worker is running; `at` is the earliest still set. `paused`: one went without running: that worker ended with it still set (`at` is the earliest such), or the worker said it dropped one (when the session goes idle, a person stopped its turn, its budget ran out, …) and no turn started since (`at` is the one dropped). Sending the session a message goes on from there; a wakeup is not carried to a new worker. Null when none is set or was dropped, for a closed session, and once those records were archived. Absent from a server older than the field. */
             wakeup?: {
                 /** @enum {string} */
@@ -10311,6 +10366,8 @@ export interface components {
                 at: string;
                 reason: string;
             } | null;
+            /** @description Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when an admin emergency-stopped its agent, or its agent in its Slack channel (it resumes only once the agent, or the channel, is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field. */
+            pause_reason?: ("awaiting_input" | "emergency_stopped" | "heavy_token_use") | null;
             /** @description The conversation whose turn opened the session as a task, or null. Absent from a server older than the field. */
             parent_conversation_id?: string | null;
             /** @description What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field. */
@@ -10346,6 +10403,40 @@ export interface components {
                 /** @constant */
                 withheld: true;
             }) | null;
+            /** @description When the routine that opened the session runs, in its own time zone. Present only when `routine_source` names the routine, and absent from a server older than the field. */
+            routine_schedule?: {
+                schedule: {
+                    /** @constant */
+                    kind: "once";
+                    date: string;
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "daily";
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "weekdays";
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "weekly";
+                    days: number[];
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "monthly";
+                    day: number;
+                    time: string;
+                } | {
+                    /** @constant */
+                    kind: "every_hours";
+                    hours: number;
+                    date: string;
+                    time: string;
+                };
+                time_zone: string;
+            };
             /** @description True when the routine that opened the session was deleted and the caller may read its agent; `routine_source` is then `{ withheld: true }`. Absent otherwise. */
             routine_deleted?: boolean;
             /**
@@ -10421,6 +10512,8 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
+            /** @description While `status` is `needs_input`, the kinds of request it waits on: `permission`, `question` or both. Empty otherwise. Absent from a server older than the field. */
+            awaiting?: ("permission" | "question")[];
             /** @description The requests the session waits on and the stage of that wait; null when it waits on none. `waiting`, `parking` and `parked` read the requests GET /v1/sessions/{id}/pending-requests lists; `expired` reads the parked turn's requests after the last one expired. Absent from a server older than the field. */
             input_wait?: {
                 /**
@@ -10500,6 +10593,8 @@ export interface components {
              * @default false
              */
             last_turn_cut_off: boolean;
+            /** @description True on a `closed` session whose task its own rules closed (its pull requests or its time rules) when it had failed or waited on a recovery decision: `status` reads `stopped` all the same, and `?status=` and the counts take it as that. The console shows it as failed rather than finished. False for any other session, one a person closed included, and for one closed before the server kept this. Absent from a server older than the field. */
+            closed_unfinished?: boolean;
             /** @description A wakeup the session's agent set for itself to check back later, read from its latest worker. `next`: one is still set and that worker is running; `at` is the earliest still set. `paused`: one went without running: that worker ended with it still set (`at` is the earliest such), or the worker said it dropped one (when the session goes idle, a person stopped its turn, its budget ran out, …) and no turn started since (`at` is the one dropped). Sending the session a message goes on from there; a wakeup is not carried to a new worker. Null when none is set or was dropped, for a closed session, and once those records were archived. Absent from a server older than the field. */
             wakeup?: {
                 /** @enum {string} */
@@ -10521,6 +10616,8 @@ export interface components {
                 at: string;
                 reason: string;
             } | null;
+            /** @description Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when an admin emergency-stopped its agent, or its agent in its Slack channel (it resumes only once the agent, or the channel, is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field. */
+            pause_reason?: ("awaiting_input" | "emergency_stopped" | "heavy_token_use") | null;
             /** @description The conversation whose turn opened the session as a task, or null. Absent from a server older than the field. */
             parent_conversation_id?: string | null;
             /** @description What the session has cost so far. Told to whoever started it, its agent's admins and managing team, and workspace admins; absent for anyone else, and from a server older than the field. */
@@ -10585,8 +10682,6 @@ export interface components {
                 observed_at: string | null;
             } | null;
             checkpoint_revision: number | null;
-            /** @description Why the platform paused the session: `awaiting_input` while it is `pausing` or `paused` because its turn was parked on requests nobody answered; `emergency_stopped` when its Slack channel's agent was stopped in an emergency (it resumes only once the channel is on again); `heavy_token_use` when a session that counts no cost (its model's calls are unmetered) used another 10,000,000 provider tokens since it was last paused for it, or when a routine run open in the session used the tokens its routine allows one run (`run_token_max`) since the later of the run's start and that last pause, between turns: a person's message (on the web, on Slack or on their own personal key) or a resume carries it on, while a bot's or an agent key's message is only queued; past the session token limit only an admin raising the limit lets it carry on. Null for a pause someone asked for, including one that took a park over, and for every other admission state. Absent from a server older than the field. */
-            pause_reason?: ("awaiting_input" | "emergency_stopped" | "heavy_token_use") | null;
             /** @description The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does. */
             emergency_stop_binding_id?: string | null;
             /** @description True while an emergency stop holds the session, of its agent or of its agent in a Slack channel it works in, whatever its `admission_state`: it then takes no message, resume, `start_fresh` or `retry_restore` (403), and `start_fresh_available` is false. Absent from a server older than the field. */
@@ -10795,6 +10890,8 @@ export interface components {
                 id: string;
                 auth_method: string | null;
                 carried: boolean;
+                /** @description The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field. */
+                name?: string;
             } | null;
             /**
              * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.
@@ -10921,6 +11018,8 @@ export interface components {
                 id: string;
                 auth_method: string | null;
                 carried: boolean;
+                /** @description The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field. */
+                name?: string;
             } | null;
             /**
              * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.
@@ -11802,6 +11901,8 @@ export interface components {
                         id: string;
                         auth_method: string | null;
                         carried: boolean;
+                        /** @description The name a `slack_bot` has in Slack now. Absent for every other kind, when Slack did not give it in time, and from a server before the field. */
+                        name?: string;
                     } | null;
                     /**
                      * @description The routine that opened this turn, by its name now. `{ deleted: true }` for a deleted routine, and `{ withheld: true }` if the caller cannot read the routine's agent, deleted or not. Null for a turn no routine opened, and from a server before the field.
@@ -16465,6 +16566,7 @@ export interface components {
                     connection_id: string | null;
                     release_label: string | null;
                     release_model: string | null;
+                    draft_model?: string | null;
                     admins: string[];
                     needs_input_count: number;
                     running_count: number;
@@ -21640,6 +21742,8 @@ export interface components {
             /** @enum {string} */
             result: "started" | "expired" | "already_started" | "refused" | "unavailable";
             reason: "unlinked" | null;
+            /** Format: uuid */
+            session_id?: string;
         };
         ListTaskProposalsResponse: {
             items: {
@@ -21689,6 +21793,68 @@ export interface components {
                 withheld: boolean;
             }[];
             next_cursor: string | null;
+        };
+        ListDmMessagesResponse: {
+            messages: {
+                id: string | null;
+                /** @enum {string} */
+                source: "web" | "slack";
+                /** Format: date-time */
+                sent_at: string;
+                body: string | null;
+                body_state: ("not_loaded" | "loading" | "unavailable" | "deleted") | null;
+                slack: {
+                    ts: string;
+                    /** Format: uri */
+                    url: string;
+                } | null;
+                mirror: ("not_target" | "pending" | "unconfirmed" | "posted") | null;
+                not_started: {
+                    /** @enum {string} */
+                    reason: "agent_deleted" | "agent_archived" | "agent_paused" | "dm_off" | "rollout_not_on" | "no_active_release" | "connection_unavailable" | "too_long" | "can_start";
+                } | null;
+                turns: {
+                    /** Format: uuid */
+                    id: string;
+                    attempt: number | null;
+                    /** @enum {string} */
+                    state: "waiting" | "running" | "ended";
+                    waiting: {
+                        /** Format: date-time */
+                        since: string;
+                        /** @enum {string} */
+                        reason: "queued";
+                    } | null;
+                    /** Format: date-time */
+                    started_at: string;
+                    ended_at: string | null;
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "propose_routine" | "introduce" | "report_channel") | null;
+                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    /** @constant */
+                    budget_short?: true;
+                    refusal_reserve_cost_usd?: string | null;
+                    budget_left_usd?: string | null;
+                    answer: string | null;
+                    channels_read?: {
+                        history: {
+                            id: string;
+                            name: string | null;
+                            days: number;
+                        }[];
+                        search: {
+                            id: string;
+                            name: string | null;
+                        }[];
+                    } | null;
+                }[];
+                /** Format: uuid */
+                topic_id: string;
+                session_ids: string[];
+            }[];
+            next_cursor: string | null;
+            open: boolean;
+            dm_enabled: boolean;
+            rollout_on?: boolean;
         };
         ListDmTopicsResponse: {
             items: {
@@ -21890,6 +22056,12 @@ export interface components {
         AgentChannelSearch: {
             channel_search_off: boolean;
             workspace_channel_search: boolean;
+        };
+        AgentEmergencyStopPreview: {
+            /** Format: uuid */
+            agent_id: string;
+            open_sessions: number;
+            running_turns: number;
         };
         AgentEmergencyStopResponse: {
             /** Format: uuid */
@@ -59246,7 +59418,8 @@ export interface operations {
                     /**
                      * @example {
                      *       "result": "started",
-                     *       "reason": null
+                     *       "reason": null,
+                     *       "session_id": "019a0000-0000-7000-8000-0000000000e1"
                      *     }
                      */
                     "application/json": components["schemas"]["StartTaskProposalResponse"];
@@ -60205,6 +60378,146 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ReadDmTopicResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listDmMessages: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the caller's own DM, oldest first. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "messages": [
+                     *         {
+                     *           "id": "019a0000-0000-7000-8000-0000000000e1",
+                     *           "topic_id": "019a0000-0000-7000-8000-0000000000d1",
+                     *           "session_ids": [],
+                     *           "source": "web",
+                     *           "sent_at": "2026-12-07T05:02:00.000Z",
+                     *           "body": "How is the staging deploy configured?",
+                     *           "body_state": null,
+                     *           "slack": null,
+                     *           "mirror": "not_target",
+                     *           "not_started": null,
+                     *           "turns": [
+                     *             {
+                     *               "id": "019a0000-0000-7000-8000-0000000000c1",
+                     *               "attempt": 1,
+                     *               "state": "ended",
+                     *               "waiting": null,
+                     *               "started_at": "2026-12-07T05:02:00.000Z",
+                     *               "ended_at": "2026-12-07T05:02:09.000Z",
+                     *               "decision": "reply",
+                     *               "end_reason": "decided",
+                     *               "answer": "The staging deploy reads its settings from …"
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "next_cursor": null,
+                     *       "open": false,
+                     *       "dm_enabled": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListDmMessagesResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
@@ -62257,6 +62570,99 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    previewAgentEmergencyStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counts now; more may start before the stop. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "agent_id": "019a0000-0000-7000-8000-0000000000b1",
+                     *       "open_sessions": 6,
+                     *       "running_turns": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AgentEmergencyStopPreview"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
                         };
                     };
                 };

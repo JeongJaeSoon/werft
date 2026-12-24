@@ -109,7 +109,11 @@ integration("two presses of one proposal's [Start] on PostgreSQL", () => {
     expect(row?.state).toBe("started");
     expect(row?.started_session_id).toBe(wired.created[0]?.sessionId ?? "none");
     if (row?.started_by_user_id === web.userId) {
-      expect(answered).toEqual({ result: "started", reason: null });
+      expect(answered).toEqual({
+        result: "started",
+        reason: null,
+        session_id: row?.started_session_id ?? "none",
+      });
       expect(slackResult).toBe("proposal:already_started");
       expect(wired.ephemerals).toEqual([
         {
@@ -119,7 +123,11 @@ integration("two presses of one proposal's [Start] on PostgreSQL", () => {
       ]);
     } else {
       expect(row?.started_by_user_id).toBe(slack.userId);
-      expect(answered).toEqual({ result: "already_started", reason: null });
+      // The Slack press may not have opened the session by then.
+      expect(answered).toMatchObject({ result: "already_started" });
+      expect([undefined, row?.started_session_id]).toContain(
+        answered.session_id,
+      );
       expect(slackResult).toBe("proposal:started");
       expect(wired.ephemerals).toEqual([]);
     }

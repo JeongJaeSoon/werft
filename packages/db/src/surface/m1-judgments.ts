@@ -46,6 +46,7 @@ import {
   threadWorkAdmission,
   turnOutOnTopic,
   turnOutOnTopicSince,
+  workAdmission,
 } from "../conversations/index.ts";
 import { lastAttemptOfKeys } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -131,7 +132,7 @@ export async function takeJudgmentForTurn(
   // session there is closed work, as sessionWorkClosed reads it.
   const workClosed = sql`COALESCE(CASE
     WHEN conversation_judgments.work_session_id IS NOT NULL THEN (
-      SELECT s.admission_state FROM sessions s
+      SELECT ${workAdmission} FROM sessions s
       WHERE s.id = conversation_judgments.work_session_id)
     ELSE ${threadWorkAdmission(
       sql`${input.agentId}::uuid`,
@@ -1003,7 +1004,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       const [row] = rowsOf<{ admission: string | null }>(
         await db.execute(sql`
           SELECT CASE WHEN j.work_session_id IS NOT NULL THEN (
-              SELECT s.admission_state ${fromSessions("s")}
+              SELECT ${workAdmission} ${fromSessions("s")}
               WHERE s.id = j.work_session_id)
             ELSE ${threadWorkAdmission(
               sql`j.agent_id`,

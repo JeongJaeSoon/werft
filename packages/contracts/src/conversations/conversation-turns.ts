@@ -143,7 +143,10 @@ export const conversationTurnItemSchema = z
      * that ended before this was kept.
      */
     end_reason: z.enum(CONVERSATION_TURN_END_REASON_VALUES).nullable(),
-    /** The engine's own word for an `end_reason`; never a message body. */
+    /**
+     * The engine's own word for an `end_reason`, or `provider_refused` when
+     * the model connection was refused; never a message body.
+     */
     end_detail: z
       .string()
       .regex(/^[a-z0-9_]{1,64}$/)

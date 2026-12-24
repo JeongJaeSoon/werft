@@ -208,4 +208,9 @@ export interface MentionTurnRetryStore {
   forgetUnanswered(at: Date, limit: number): Promise<number>;
   /** Writes on the try's row that its input's tries were given up with it. */
   gaveUp(turnId: ConversationTurnId): Promise<void>;
+  /**
+   * Writes on the try's row that its provider refused the connection's key or
+   * model: the refusal itself is gone once that is put right.
+   */
+  providerRefused(turnId: ConversationTurnId): Promise<void>;
 }

@@ -615,6 +615,7 @@ describe("endMentionTurns with an unasked turn (v1-b/U1)", () => {
           keepUnanswered: async () => {},
           forgetUnanswered: async () => 0,
           gaveUp: async () => {},
+          providerRefused: async () => {},
           waitedPast: async () => [],
           latePast: async () => [],
           takenAfterLate: async () => [],

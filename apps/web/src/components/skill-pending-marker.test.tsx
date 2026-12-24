@@ -68,14 +68,12 @@ const badge = (link: HTMLElement) =>
 const admin = { "GET /v1/auth/me": () => json(200, me(undefined, "admin")) };
 
 describe("스킬 업데이트 표시", () => {
-  test("workspace settings carries no badge", async () => {
+  test("the workspace settings row adds up what waits on the pages behind it", async () => {
     renderAt("/agents", { ...admin, ...skills(2), ...repositories(1, 2) });
     const link = await within(await mainNav()).findByRole("link", {
-      name: "워크스페이스 설정",
+      name: "워크스페이스 설정 승인 대기 2개 스킬 업데이트 알림 3개",
     });
-    // Long enough for a count to have arrived, had the row asked for one.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(link.textContent).toBe("워크스페이스 설정");
+    expect(badge(link)).toEqual([["5", "attention"]]);
   });
 
   test("설정 쪽 스킬 라이브러리 줄은 두 수를 더한 배지 하나다", async () => {

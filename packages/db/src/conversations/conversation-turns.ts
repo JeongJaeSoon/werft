@@ -86,6 +86,20 @@ export async function markTurnGaveUp(
     WHERE id = ${turnId}::uuid AND state = 'no_decision'`);
 }
 
+/**
+ * Writes on a try ended with no decision that its provider refused its call,
+ * over the engine's word. A turn with no reason kept may hold no detail.
+ */
+export async function markTurnProviderRefused(
+  tx: Database,
+  turnId: ConversationTurnId,
+): Promise<void> {
+  await tx.execute(sql`
+    UPDATE conversation_turns SET end_detail = 'provider_refused'
+    WHERE id = ${turnId}::uuid AND state = 'no_decision'
+      AND end_reason IS NOT NULL`);
+}
+
 type ProposalEffect =
   | ConversationProposalEffect
   | ConversationRoutineProposalEffect;

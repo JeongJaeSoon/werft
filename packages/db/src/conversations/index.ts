@@ -63,6 +63,7 @@ export {
   deleteRuntimeTurns,
   lockedTurnReadDeleted,
   markTurnGaveUp,
+  markTurnProviderRefused,
   proposalEffectWriter,
   recordRouteEffect,
   recordTaskEffect,
@@ -119,6 +120,7 @@ export {
   sessionWorkClosed,
   threadWorkAdmission,
   threadWorkSession,
+  workAdmission,
 } from "./session-work.ts";
 export {
   takeMentionCarried,

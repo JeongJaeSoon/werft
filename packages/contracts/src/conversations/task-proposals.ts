@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { CONVERSATION_PROPOSAL_EFFECT_VALUES } from "../domain/task.ts";
-import { agentIdSchema } from "../shared/ids.ts";
+import { agentIdSchema, sessionIdSchema } from "../shared/ids.ts";
 
 // A task an agent proposes in a thread on its own. It starts only when a
 // person starts it; until then it is open, and it ends started, expired, or
@@ -135,12 +135,15 @@ export const taskProposalParamsSchema = z.object({
 /**
  * What a console press of a proposal's [Start] came to. `reason` is
  * `unlinked` when the person has no Slack account linked in the proposal's
- * team, so nothing was pressed; null otherwise.
+ * team, so nothing was pressed; null otherwise. `session_id` is the session
+ * the proposal opened, only for one who may read it: a server older than the
+ * field, a session not open yet and one kept from the caller all leave it out.
  */
 export const startTaskProposalResponseSchema = z
   .object({
     result: z.enum(TASK_PROPOSAL_START_RESULT_VALUES),
     reason: z.enum(["unlinked"]).nullable(),
+    session_id: sessionIdSchema.optional(),
   })
   .strict();
 export type StartTaskProposalResponse = z.infer<

@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { stillShared } from "./detached-threads.ts";
 import { ms } from "./slack-shared.ts";
 
 /**
@@ -47,6 +48,8 @@ export async function redrawParkedCards(
           [...input.requestIds],
         ),
         sql`${o.settleState} IS DISTINCT FROM 'abandoned'`,
+        // A detached thread's card stays as it is until its request ends.
+        stillShared(tx, sql.raw('"slack_outbox"')),
       ),
     )
     .returning({ id: o.id });

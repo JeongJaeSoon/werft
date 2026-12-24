@@ -246,6 +246,36 @@ export const readDmTopicResponseSchema = z
   })
   .strict();
 
+/** A message read across the DM's topics: which topic it is in, and what it opened. */
+export const dmConversationMessageSchema = dmMessageSchema
+  .extend({
+    topic_id: conversationTopicIdSchema,
+    /**
+     * The sessions this message opened, in the order they opened: only those
+     * the DM's person may read now, so one they lost access to is left out.
+     */
+    session_ids: z.array(sessionIdSchema),
+  })
+  .strict();
+
+export const listDmMessagesQuerySchema = paginationQuerySchema;
+export const listDmMessagesResponseSchema = z
+  .object({
+    /** Every topic's messages, oldest first; `next_cursor` reads the ones before. */
+    messages: z.array(dmConversationMessageSchema),
+    next_cursor: z.string().min(1).nullable(),
+    /** A turn of any topic waits or runs, on this page or not. */
+    open: openSchema,
+    dm_enabled: dmEnabledSchema,
+    rollout_on: rolloutOnSchema,
+  })
+  .strict();
+
+export type DmConversationMessage = z.infer<typeof dmConversationMessageSchema>;
+export type ListDmMessagesQuery = z.infer<typeof listDmMessagesQuerySchema>;
+export type ListDmMessagesResponse = z.infer<
+  typeof listDmMessagesResponseSchema
+>;
 export type DmTurn = z.infer<typeof dmTurnSchema>;
 export type DmMessage = z.infer<typeof dmMessageSchema>;
 export type DmTopicItem = z.infer<typeof dmTopicItemSchema>;

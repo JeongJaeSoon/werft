@@ -1,4 +1,5 @@
 import {
+  agentEmergencyStopPreviewSchema,
   agentEmergencyStopRequestSchema,
   agentEmergencyStopResponseSchema,
   agentIdParamsSchema,
@@ -19,6 +20,15 @@ export function registerAgentEmergencyStopRoutes(
   deps: { service: AgentEmergencyStopService; logger?: StructuredLogger },
 ) {
   const { service, logger } = deps;
+
+  apiRoute(router, "previewAgentEmergencyStop", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const preview = await service.previewAgentEmergencyStop(
+      context.get("caller"),
+      params.id,
+    );
+    return jsonWithSchema(context, agentEmergencyStopPreviewSchema, preview);
+  });
 
   apiRoute(router, "emergencyStopAgent", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);

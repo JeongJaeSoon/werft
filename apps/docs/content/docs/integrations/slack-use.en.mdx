@@ -142,10 +142,10 @@ In the web console, the agent detail's **Proposals** tab lists the open proposal
 
 - **List**: each row shows the proposal's title, when it was proposed and when it closes. A proposal that has started or passed its closing time leaves the list.
 - **Detail**: pick a row to see, in the side panel, the task, when it counts as done, the reason, the proposal text, the repository places the agent read and a link to the Slack thread.
-- **Start**: **Start** in the side panel is the same as **Start** on the Slack card. Your Slack account must be linked in that Slack team, and you must be allowed to ask for a task in that channel. If someone already started it, "Already started." appears and no new task opens.
+- **Start**: **Start** in the side panel is the same as **Start** on the Slack card. Your Slack account must be linked in that Slack team, and you must be allowed to ask for a task in that channel. If someone already started it, "Already started." appears and no new task opens. Either way, if you can view the session it opened, you go to that session.
 - **Conversations you cannot see**: a proposal's content is shown only to those who can see its conversation. A DM is its person's alone, and a private channel's is its current members'. Any other proposal is not in the list.
 
-The same list is `GET /v1/task-proposals?agent_id=<agent id>`, and starting is `POST /v1/agents/{id}/task-proposals/{proposal_id}/start`. Both take a web sign-in session only; API keys are refused.
+The same list is `GET /v1/task-proposals?agent_id=<agent id>`, and starting is `POST /v1/agents/{id}/task-proposals/{proposal_id}/start`. The start response carries the `session_id` of the session it opened, and leaves it out when you cannot view that session or it is not open yet. Both take a web sign-in session only; API keys are refused.
 
 ## Turn it on and off
 

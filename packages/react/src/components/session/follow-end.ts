@@ -13,6 +13,15 @@ const INPUT_MS = 1000;
 const INPUTS = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 
 /**
+ * A chat screen's `PageFrame`: it takes the screen under the shell's notice,
+ * and below md under the shell's menu line, so only the chat scrolls and the
+ * composer stays in view. min-content lets a screen too short for that fall
+ * back to the page scroll. The side panel scrolls inside itself.
+ */
+export const CHAT_FRAME =
+  "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h))] md:pb-0 [&>[data-slot=page-frame-body]]:min-h-0";
+
+/**
  * Keeps a scrolling list at its end while the reader is there, the way a
  * chat does. `latest` names the newest item: when it changes with the
  * reader scrolled back, the view stays put and `behind` turns true instead.

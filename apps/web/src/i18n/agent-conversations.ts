@@ -93,6 +93,8 @@ export const agentConversationsKo = {
   "agent.conversations.detail.loading": "대화 턴을 불러오는 중",
   "agent.conversations.detail.reason": "판단 까닭",
   "agent.conversations.detail.noReason": "남긴 까닭이 없습니다",
+  "agent.conversations.detail.providerRefused":
+    "모델 연결에 문제가 있어 모델을 부르지 못함",
   "agent.conversations.detail.tools": "읽은 것",
   "agent.conversations.detail.noTools": "읽은 것이 없습니다",
   "agent.conversations.detail.toolsUnknown":
@@ -285,6 +287,8 @@ export const agentConversationsEn: Record<
   "agent.conversations.detail.loading": "Loading the conversation turn",
   "agent.conversations.detail.reason": "Reason",
   "agent.conversations.detail.noReason": "No reason was left",
+  "agent.conversations.detail.providerRefused":
+    "Could not call the model because of a problem with the model connection",
   "agent.conversations.detail.tools": "Read",
   "agent.conversations.detail.noTools": "Nothing was read",
   "agent.conversations.detail.toolsUnknown":
@@ -479,6 +483,8 @@ export const agentConversationsJa: Record<
   "agent.conversations.detail.loading": "会話ターンを読み込み中",
   "agent.conversations.detail.reason": "判断の理由",
   "agent.conversations.detail.noReason": "理由は残されていません",
+  "agent.conversations.detail.providerRefused":
+    "モデル接続に問題があるため、モデルを呼び出せませんでした",
   "agent.conversations.detail.tools": "読んだもの",
   "agent.conversations.detail.noTools": "読んだものはありません",
   "agent.conversations.detail.toolsUnknown":
