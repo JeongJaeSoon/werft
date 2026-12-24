@@ -15,6 +15,7 @@ import {
   type NewSessionShareScope,
   PHOTO_CONTENT_TYPE_VALUES,
   type PhotoContentType,
+  SESSION_SHARE_SCOPE_VALUES,
   TEAM_MEMBER_ROLE_VALUES,
   USER_LOCALE_VALUES,
   type UserLocale,
@@ -40,7 +41,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { agents, sessionShares, slackInstallations } from "../schema.ts";
+import { agents, sessions, slackInstallations } from "../schema.ts";
 import {
   ACTIONS_FOR_RESOURCE_SQL,
   AUDIENCE_KINDS_SQL,
@@ -1144,6 +1145,41 @@ export const agentCallerLimits = pgTable(
       foreignColumns: [memberships.workspaceId, memberships.userId],
     }),
     index("agent_caller_limits_team_idx").on(table.teamId),
+  ],
+);
+
+// Who sees a session. No row reads as `workspace`, which is what every
+// session made before this table, and every web, API and channel session
+// since, starts as.
+export const sessionShares = pgTable(
+  "session_shares",
+  {
+    sessionId: uuid("session_id").primaryKey(),
+    ownerId: text("owner_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    scope: text().notNull(),
+    updatedBy: uuid("updated_by").references(() => users.id),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    revision: integer().notNull().default(1),
+  },
+  (table) => [
+    // NOT NULL workspace_id makes this pin the row to its session's
+    // workspace; a legacy session has none and cannot be shared.
+    foreignKey({
+      name: "session_shares_session_fk",
+      columns: [table.sessionId, table.ownerId, table.workspaceId],
+      foreignColumns: [sessions.id, sessions.ownerId, sessions.workspaceId],
+    }),
+    unique("session_shares_workspace_session_key").on(
+      table.workspaceId,
+      table.sessionId,
+    ),
+    check(
+      "session_shares_scope_check",
+      sql`${table.scope} IN (${sqlLiterals(SESSION_SHARE_SCOPE_VALUES)})`,
+    ),
   ],
 );
 

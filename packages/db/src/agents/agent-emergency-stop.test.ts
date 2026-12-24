@@ -396,6 +396,7 @@ const mentionTurn = (s: Stage, place: Place, ts: string) =>
       requesterUserId: s.member.userId,
       installationId: randomUUID(),
       message: { teamId: TEAM, channelId: CHANNEL, ts },
+      written: [],
     });
     return { turnId: turn.turnId, outcome: issued.outcome };
   });

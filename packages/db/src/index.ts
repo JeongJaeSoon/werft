@@ -134,6 +134,7 @@ export * from "./action/push-follow-ups.ts";
 export * from "./action/push-intents.ts";
 export { branchPushesOf } from "./action/push-request-reads.ts";
 export * from "./action/push-requests.ts";
+export { agentDeleted } from "./agents/agent-deletion.ts";
 export * from "./agents/agents.ts";
 export * from "./agents/release-mcp.ts";
 export * from "./agents/repository-configs.ts";
@@ -175,6 +176,7 @@ export {
 } from "./conversations/judgment-buffer.ts";
 export {
   createPostgresLookAroundProposals,
+  lookAroundRead,
   lookAroundTargetOf,
   lookAroundTaskSeen,
 } from "./conversations/look-around-proposals.ts";
@@ -188,6 +190,7 @@ export * from "./conversations/session-work.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
+export { createPostgresChannelReadStore } from "./conversations/turn-channel-reads.ts";
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
@@ -256,6 +259,7 @@ export {
   createPostgresRoutineProposalStarts,
   createPostgresRoutineStore,
 } from "./routines/index.ts";
+export { createPostgresLookAroundChannels } from "./routines/look-around-channels.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
@@ -330,6 +334,10 @@ export {
   sessionPackagesSwitch,
 } from "./sessions/package-holds.ts";
 export * from "./sessions/pending-control.ts";
+export {
+  markPostAuthorsSince,
+  POST_AUTHORS_SINCE_KEY,
+} from "./sessions/post-authors-since.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
 export {
   claimRepositoryEnvironment,
@@ -767,6 +775,7 @@ export const settleDeadUnknownBudget = (
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
 export { agentsWithoutBudget } from "./agents/agents-without-budget.ts";
+export * from "./agents/channel-search.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./agents/public-web-read.ts";
 export { activeAgentsMd } from "./agents/session-agents-md.ts";
@@ -827,6 +836,7 @@ export * from "./surface/repository-docker-notices.ts";
 export * from "./surface/routine-proposals.ts";
 export * from "./surface/routine-run-notices.ts";
 export * from "./surface/session-links.ts";
+export { readByMembersOnly } from "./surface/session-slack-place.ts";
 export * from "./surface/shadow-day-results.ts";
 export * from "./surface/slack-app-close.ts";
 export * from "./surface/slack-apps.ts";
@@ -838,14 +848,18 @@ export * from "./surface/slack-install-states.ts";
 export * from "./surface/slack-installations.ts";
 export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-people-kinds.ts";
+export * from "./surface/slack-post-author-sweep.ts";
+export * from "./surface/slack-post-authors.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/slack-thread-conversation.ts";
 export * from "./surface/slack-uninstall-purge.ts";
 export * from "./surface/surface-binding-listen.ts";
 export * from "./surface/surface-bindings.ts";
+export * from "./surface/surface-guest-pause.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";
+export * from "./surface/unjoined-bindings.ts";
 export * from "./surface/welcome-due.ts";
 export * from "./usage/agent-usage.ts";
 export { fillCacheHourWrites } from "./usage/cache-hour-writes.ts";

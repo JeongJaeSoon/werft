@@ -31,6 +31,8 @@ import {
   agentApiConnectionParamsSchema,
   agentBudgetLimitResponseSchema,
   agentCallerLimitsSchema,
+  agentChannelSearchRequestSchema,
+  agentChannelSearchSchema,
   agentDetailSchema,
   agentDmSettingsSchema,
   agentEmergencyStopPreviewSchema,
@@ -40,6 +42,7 @@ import {
   agentGitHubResponseSchema,
   agentIdentityParamsSchema,
   agentIdParamsSchema,
+  agentMcpConnectionResponseSchema,
   agentMemoryAccessResponseSchema,
   agentProactiveSchema,
   agentPublicWebReadSchema,
@@ -73,6 +76,8 @@ import {
   bootstrapRequestSchema,
   bootstrapResponseSchema,
   CREDENTIAL_LIFETIME_DEFAULT_DAYS,
+  channelReadingRequestSchema,
+  channelReadingResponseSchema,
   checkSkillRepositoryResponseSchema,
   closeLostCheckpointNoticesRequestSchema,
   closeSessionRequestSchema,
@@ -133,6 +138,8 @@ import {
   deleteTeamResponseSchema,
   deleteWorkspaceMcpServerResponseSchema,
   disableLoginProviderResponseSchema,
+  disconnectAgentMcpConnectionResponseSchema,
+  disconnectPersonalMcpConnectionResponseSchema,
   disconnectWorkspaceMcpServerResponseSchema,
   discoverConnectionModelsResponseSchema,
   discoverLoginProviderRequestSchema,
@@ -324,6 +331,8 @@ import {
   permissionPolicySnapshotSchema,
   permissionPreviewRequestSchema,
   permissionPreviewSchema,
+  personalMcpConnectionListSchema,
+  personalMcpConnectionSchema,
   personalMcpReviewRequestSchema,
   personalMcpReviewResponseSchema,
   pickAgentGitHubRepositoryRequestSchema,
@@ -475,6 +484,8 @@ import {
   setConnectionModelsRequestSchema,
   setConversationRolloutRequestSchema,
   setLoginProviderSecretRequestSchema,
+  setRoutineChannelsRequestSchema,
+  setRoutineChannelsResponseSchema,
   setSessionShareRequestSchema,
   setSessionShareResponseSchema,
   setSettingsCredentialRequestSchema,
@@ -752,7 +763,10 @@ const requestComponents = {
   PublicWebReadRequest: publicWebReadRequestSchema,
   PublicWebReadResponse: publicWebReadResponseSchema,
   AgentPublicWebRead: agentPublicWebReadSchema,
+  ChannelReadingRequest: channelReadingRequestSchema,
+  ChannelReadingResponse: channelReadingResponseSchema,
   AgentWebSearchRequest: agentWebSearchRequestSchema,
+  AgentChannelSearchRequest: agentChannelSearchRequestSchema,
   WorkspaceEmergencyStopRequest: workspaceEmergencyStopRequestSchema,
   PersonalMcpReviewRequest: personalMcpReviewRequestSchema,
   CreateAchievementCategoryRequest: createAchievementCategoryRequestSchema,
@@ -1089,7 +1103,14 @@ const responseComponents = {
   DisconnectWorkspaceMcpServerResponse:
     disconnectWorkspaceMcpServerResponseSchema,
   DeleteWorkspaceMcpServerResponse: deleteWorkspaceMcpServerResponseSchema,
+  PersonalMcpConnection: personalMcpConnectionSchema,
+  PersonalMcpConnectionList: personalMcpConnectionListSchema,
+  DisconnectPersonalMcpConnectionResponse:
+    disconnectPersonalMcpConnectionResponseSchema,
   AgentWorkspaceMcpServerList: agentWorkspaceMcpServerListSchema,
+  AgentMcpConnectionResponse: agentMcpConnectionResponseSchema,
+  DisconnectAgentMcpConnectionResponse:
+    disconnectAgentMcpConnectionResponseSchema,
   EgressDestination: egressDestinationSchema,
   EgressDestinationList: egressDestinationListSchema,
   CreateEgressDestinationRequest: createEgressDestinationRequestSchema,
@@ -1180,6 +1201,7 @@ const responseComponents = {
   AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
   AgentDmSettings: agentDmSettingsSchema,
   AgentWebSearch: agentWebSearchSchema,
+  AgentChannelSearch: agentChannelSearchSchema,
   AgentEmergencyStopPreview: agentEmergencyStopPreviewSchema,
   AgentEmergencyStopResponse: agentEmergencyStopResponseSchema,
   ReenableAgentResponse: reenableAgentResponseSchema,
@@ -1194,6 +1216,8 @@ const responseComponents = {
   RoutineCounts: routineCountsSchema,
   CreateRoutineRequest: createRoutineRequestSchema,
   RoutineReceiptResponse: routineReceiptResponseSchema,
+  SetRoutineChannelsRequest: setRoutineChannelsRequestSchema,
+  SetRoutineChannelsResponse: setRoutineChannelsResponseSchema,
   SaveRoutineInstructionsRequest: saveRoutineInstructionsRequestSchema,
   GetRoutineQuery: getRoutineQuerySchema,
   RoutineDetail: routineDetailSchema,
@@ -1541,8 +1565,23 @@ const EXAMPLE_ROUTINE = {
   created_at: "2026-12-14T02:10:00.000Z",
 };
 const ROUTINE_WHO_SEES =
-  "Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one.";
+  "Whoever may read the agent sees its routines, instructions and watched places included; a Slack guest's `sources` leave out the channels. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one.";
 const EXAMPLE_WORKSPACE_MCP_SERVER_ID = "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40";
+const EXAMPLE_PERSONAL_MCP_CONNECTION = {
+  server_id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
+  name: "tracker",
+  url: "https://mcp.example.com/v1/mcp",
+  accepted_auth_kinds: ["oauth", "bearer"],
+  connection: {
+    state: "active",
+    auth_kind: "oauth",
+    reauth_reason: null,
+    connected_at: "2026-11-15T01:00:00.000Z",
+    granted_scope: "read:issues",
+    access_expires_at: "2026-11-15T02:00:00.000Z",
+  },
+  bearer_last4: null,
+};
 const EXAMPLE_WORKSPACE_MCP_SERVER = {
   id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
   name: "tracker",
@@ -1613,9 +1652,26 @@ const EXAMPLE_AGENT_WORKSPACE_MCP_SERVER = {
       agent_blocked: false,
     },
   ],
+  agent_connection: {
+    allowed: true,
+    workspace_allowed: true,
+    accepted_auth_kinds: ["bearer", "oauth"],
+    auth_kind: null,
+    bearer_last4: null,
+    state: "none",
+    reauth_reason: null,
+    connected_by: null,
+    connected_at: null,
+  },
 };
+const AGENT_MCP_CONNECTION_MANAGERS =
+  "Agent managers signed in to the console as a person; never an API key.";
+const AGENT_MCP_CONNECTION_USE =
+  "The agent's calls use it in Slack channels whose agent account is on with no guest or person of another organization in them, in direct messages, and in web sessions only its owner or the agent's managing team sees; elsewhere they use the workspace's.";
 const WORKSPACE_MCP_MANAGERS =
   "Admins signed in to the console as a person; never an API key.";
+const PERSONAL_MCP_CALLERS =
+  "Any member signed in to the console as a person, for their own connection only; never an API key.";
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
@@ -1913,6 +1969,9 @@ const EXAMPLE_WORKSPACE = {
     web_fetch_preflight: false,
     audit_slack_text_hidden: false,
     personal_mcp_review_all: false,
+    channel_history_days: 7,
+    channel_history_posts: 50,
+    channel_search: true,
     achievement_judge: {
       connection_id: null,
       threshold: 0.9,
@@ -2946,6 +3005,35 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         public_web_read: true,
         receipt_id: "019a0000-0000-7000-8000-0000000000c2",
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/channel-reading",
+    operationId: "setChannelReading",
+    tag: "Workspace settings",
+    summary: "Set how the workspace's agents read Slack channels (admin)",
+    description:
+      "How far back (`channel_history_days`, 7 days at first) and how many posts at a time (`channel_history_posts`, 50 at first) a conversation reads a channel its agent is in; it may go on to earlier posts from there. `channel_search` (true at first) is whether an agent someone calls in Slack may search every public channel, those it is not in too; while false, agents read only the channels they are in, and no agent can be turned on by itself (PUT /v1/agents/{id}/channel-search). A conversation turn that starts reading after the change goes by the new values. Writes a `set_channel_reading` receipt with the values before and after. The current values are in `workspace.settings` of GET /v1/auth/me.",
+    auth: "session",
+    body: "ChannelReadingRequest",
+    requestExample: {
+      channel_history_days: 7,
+      channel_history_posts: 50,
+      channel_search: true,
+    },
+    success: {
+      status: 200,
+      schema: "ChannelReadingResponse",
+      description: "Saved; the values as stored and the receipt's id.",
+      example: {
+        channel_history_days: 7,
+        channel_history_posts: 50,
+        channel_search: true,
+        receipt_id: "019a0000-0000-7000-8000-0000000000c3",
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
@@ -8563,6 +8651,122 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/linked-accounts/mcp-servers",
+    operationId: "listPersonalMcpConnections",
+    tag: "Linked accounts",
+    summary: "The workspace's MCP servers with the caller's own connection",
+    description: `${PERSONAL_MCP_CALLERS} Every server of the workspace that takes people's own connections, with the caller's connection to it: never another person's, nor the workspace's. \`accepted_auth_kinds\` names the ways in it takes (\`oauth\`, \`bearer\` or both) and \`connection.auth_kind\` the one the caller used. A server whose calls go without a credential, or whose \`connection_layers\` leave out \`user\`, is not listed. Nothing uses a person's connection yet.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "PersonalMcpConnectionList",
+      description: "The servers, each with the caller's connection.",
+      example: { items: [EXAMPLE_PERSONAL_MCP_CONNECTION] },
+    },
+    errors: [401, 403],
+  },
+  {
+    method: "put",
+    path: "/v1/linked-accounts/mcp-servers/{id}/token",
+    operationId: "putPersonalMcpBearerToken",
+    tag: "Linked accounts",
+    summary: "Put in the caller's own static token for a server",
+    description: `${PERSONAL_MCP_CALLERS} For a server whose \`accepted_auth_kinds\` names \`bearer\`; another answers 400 \`not_bearer\`, and one that takes no person's connection 400 \`layer_off\`. Replaces the caller's own token or sign-in, and no one else's; the server's tools are not read again. Writes a \`set_workspace_mcp_credential\` receipt with \`subject\` \`user:<id>\`, never the token.`,
+    auth: "session",
+    body: "PutWorkspaceMcpBearerTokenRequest",
+    requestExample: { token: "example-static-credential" },
+    success: {
+      status: 200,
+      schema: "PersonalMcpConnection",
+      description: "The server with the caller's connection.",
+      example: {
+        ...EXAMPLE_PERSONAL_MCP_CONNECTION,
+        connection: {
+          ...EXAMPLE_PERSONAL_MCP_CONNECTION.connection,
+          auth_kind: "bearer",
+          granted_scope: null,
+          access_expires_at: null,
+        },
+        bearer_last4: "tial",
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/linked-accounts/mcp-servers/{id}/oauth/start",
+    operationId: "startPersonalMcpOAuth",
+    tag: "Linked accounts",
+    summary: "Start connecting the caller's own account to a server",
+    description: `${PERSONAL_MCP_CALLERS} As the workspace's sign-in, with the same client and \`redirect_uri\`, but for the caller's own connection: the console's callback page finishes it with POST /v1/linked-accounts/mcp-servers/{id}/oauth/complete. Bound to the caller, it expires in 10 minutes. A server that takes no OAuth answers 400 \`not_oauth\`, one that takes no person's connection 400 \`layer_off\`. Needs \`CONSOLE_ORIGIN\`.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "StartWorkspaceMcpOAuthResponse",
+      description:
+        "Where to send the browser, and when the sign-in stops being accepted.",
+      example: {
+        authorization_url:
+          "https://auth.example.com/authorize?response_type=code&client_id=werft-example-client",
+        expires_at: "2026-11-15T01:10:00.000Z",
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/linked-accounts/mcp-servers/{id}/oauth/complete",
+    operationId: "completePersonalMcpOAuth",
+    tag: "Linked accounts",
+    summary: "Finish connecting the caller's own account to a server",
+    description: `${PERSONAL_MCP_CALLERS} Only the caller's own sign-in in progress is finished, before it expires and while they are still a member; another person's, or the workspace's, answers 400 \`oauth_state_invalid\`. The tokens are stored for the caller alone and a \`connect_workspace_mcp_server\` receipt with \`subject\` \`user:<id>\` written.`,
+    auth: "session",
+    body: "CompleteWorkspaceMcpOAuthRequest",
+    requestExample: { code: "example-code", state: "example-state" },
+    success: {
+      status: 200,
+      schema: "PersonalMcpConnection",
+      description: "The server with the caller's connection.",
+      example: EXAMPLE_PERSONAL_MCP_CONNECTION,
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/linked-accounts/mcp-servers/{id}/disconnect",
+    operationId: "disconnectPersonalMcpConnection",
+    tag: "Linked accounts",
+    summary: "Disconnect the caller's own account from a server",
+    description: `${PERSONAL_MCP_CALLERS} Deletes the caller's own stored tokens (a static token too) and asks the authorization server to revoke them (best effort; \`revoked\` null when there was nothing to revoke or no endpoint). No one else's connection is touched; an admin has no way to disconnect a member's, which goes when the member leaves the workspace. Writes a \`disconnect_workspace_mcp_server\` receipt with \`subject\` \`user:<id>\`.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "DisconnectPersonalMcpConnectionResponse",
+      description:
+        "The server with the caller's connection gone, and whether the revocation was accepted.",
+      example: {
+        connection: {
+          ...EXAMPLE_PERSONAL_MCP_CONNECTION,
+          connection: {
+            state: "none",
+            auth_kind: null,
+            reauth_reason: null,
+            connected_at: null,
+            granted_scope: null,
+            access_expires_at: null,
+          },
+        },
+        revoked: true,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
     method: "post",
     path: "/v1/workspace/mcp-servers/{id}/tools/refresh",
     operationId: "refreshWorkspaceMcpTools",
@@ -9442,7 +9646,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "One conversation turn, with what was said",
     description:
-      "One turn of the agent, as GET /v1/agents/{id}/conversation-turns lists it (`turn`), with the message it answered and its answer. A turn that list would not show (another agent's, one of a conversation the caller may not view, a web message's holder row, an unasked message left unanswered, or none) answers 404. `messages` holds the message the turn answered (none for a turn whose input was not a message): its `id`, `source` (`web`, written in the console, or `slack`), `sent_at`, and `body`. A web message's text is Werft's own and kept; a Slack message's is not stored, so it is read from Slack on each request and kept nowhere. With no `body`, `body_state` says why (`withheld` is no longer answered): `loading` (Slack's read still on its way; read again), `unavailable` (Slack could not be read, or a web message's kept text is gone) or `deleted` (gone from Slack). `slack` is its place in Slack with a `url` (a web message's once Slack mirrors it). A Slack message whose record Werft has let go since is not in `messages`: `slack_only` says the turn answered one, its text Slack's alone, with its `slack` place and `url` (null when the turn kept none); it is null for any other turn, and an older server leaves it out. `answer` is a `reply` decision's text (null for any other decision), with the same `body_state` when it has no `body`. `repository_reads` are the places in repositories the agent's own turn read, first read first, as the server saw them and never what was read: each with its `kind` (`tree`, `file`, `pull_request`, `ci_status` or `ci_log`, or a kind a later release added), the `repository` catalog id, and its `path`, `number` (a pull request's or a CI run's) and `commit` where the kind has one, and `read_at`; none for a turn that read no repository, and an older server leaves it out. The turn is the conversation's: a DM's is its person's alone, a private channel's (or one no binding calls public) its members' now, as the conversation's own view is judged, and that decision is recorded. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.",
+      "One turn of the agent, as GET /v1/agents/{id}/conversation-turns lists it (`turn`), with the message it answered and its answer. A turn that list would not show (another agent's, one of a conversation the caller may not view, a web message's holder row, an unasked message left unanswered, or none) answers 404. `messages` holds the message the turn answered (none for a turn whose input was not a message): its `id`, `source` (`web`, written in the console, or `slack`), `sent_at`, and `body`. A web message's text is Werft's own and kept; a Slack message's is not stored, so it is read from Slack on each request and kept nowhere. With no `body`, `body_state` says why (`withheld` is no longer answered): `loading` (Slack's read still on its way; read again), `unavailable` (Slack could not be read, or a web message's kept text is gone) or `deleted` (gone from Slack). `slack` is its place in Slack with a `url` (a web message's once Slack mirrors it). A Slack message whose record Werft has let go since is not in `messages`: `slack_only` says the turn answered one, its text Slack's alone, with its `slack` place and `url` (null when the turn kept none); it is null for any other turn, and an older server leaves it out. `answer` is a `reply` decision's text (null for any other decision), with the same `body_state` when it has no `body`. `repository_reads` are the places in repositories the agent's own turn read, first read first, as the server saw them and never what was read: each with its `kind` (`tree`, `file`, `pull_request`, `ci_status` or `ci_log`, or a kind a later release added), the `repository` catalog id, and its `path`, `number` (a pull request's or a CI run's) and `commit` where the kind has one, and `read_at`; none for a turn that read no repository, and an older server leaves it out. `channel_reads` are the turn's reads of the chat's other channels, first read first and never what a post said: each of `items` with its `channel` (`id` and `name`; null when the read was refused without saying of which channel), `method` (`history` or `search`, or one a later release added), the period read (`since`, `until`; null for a search), how many `posts`, `refused` (why it was not read or not used; null for one that was) and `read_at`. A read of a channel the caller may not see is only counted, in `hidden`; an older server leaves it out. The turn is the conversation's: a DM's is its person's alone, a private channel's (or one no binding calls public) its members' now, as the conversation's own view is judged, and that decision is recorded. Admins, the agent's admins and its managing team's members; API keys are refused. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -9540,7 +9744,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Open task proposals of the agents the caller is inside",
     description:
-      "The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. A proposal is listed only when the caller may view its conversation (a DM is its person's alone; a private channel's is its members' now), with what it says: `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`. `withheld` is always false. No count for a badge is given. Signed in; API keys are refused. It changes nothing.",
+      "The tasks agents proposed on their own, in their Slack threads or on a look-around routine's run, that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. `agent_id` lists that agent's proposals alone, as its page in the console does; an agent the caller is not inside, or none, lists nothing. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. A look-around run's proposal is listed once its card is in Slack; `routine` is the routine it came from, with that run as `run_id` (GET /v1/routines/{id} lists it), null for a thread's proposal, a deleted routine, or a caller who may not read the routine, and `routine_id` keeps one routine's proposals alone. A proposal is listed only when the caller may view its conversation (a DM is its person's alone; a private channel's is its members' now), with what it says: `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`; a look-around run's has no `words` or `reason`, and `looked_at` names the Slack channels that run read. What a run that watched any channel but its routine's own proposed is listed to no guest. `unposted=true` lists in their place the look-around proposals that never went up in Slack, each with why as `unposted_reason`, until `expires_at` or until the same is proposed again; none of them can be started. `withheld` is always false. No count for a badge is given. Signed in; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListTaskProposalsQuery",
     success: {
@@ -10284,6 +10488,44 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/agents/{id}/channel-search",
+    operationId: "getAgentChannelSearch",
+    tag: "Agents",
+    summary: "Read whether the agent may search public Slack channels",
+    description:
+      "`channel_search_off` is the agent's own switch; `workspace_channel_search` is its workspace's. The agent searches only while the workspace's is on and the agent's is not off, and only with a Slack app whose bot token has `search:read.public`; with any other app it answers as if the switch were off. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentChannelSearch",
+      description: "The agent's switch and its workspace's.",
+      example: { channel_search_off: false, workspace_channel_search: true },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/channel-search",
+    operationId: "putAgentChannelSearch",
+    tag: "Agents",
+    summary:
+      "Turn search of public Slack channels off or on for one agent (admin)",
+    description:
+      "Saves on the agent whether it is kept from searching public Slack channels while its workspace lets it; it makes no release and applies from the next search. While off, the agent reads only the channels it is in. Turned back on, the agent follows its workspace again; while the workspace has it off, turning one agent on is 400 `workspace_channel_search_off`. A change writes a `set_agent_channel_search` receipt with `channel_search_off_before` and `channel_search_off_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.",
+    auth: "session",
+    body: "AgentChannelSearchRequest",
+    requestExample: { channel_search_off: true },
+    success: {
+      status: 200,
+      schema: "AgentChannelSearch",
+      description: "Saved; the setting as it is now.",
+      example: { channel_search_off: true, workspace_channel_search: true },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
     path: "/v1/agents/{id}/public-web-read",
     operationId: "getAgentPublicWebRead",
     tag: "Agents",
@@ -10604,7 +10846,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getRoutine",
     tag: "Agents",
     summary: "A routine and its runs",
-    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. One with \`reason\` \`budget_zero\` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a \`look_around\` routine's run skipped as \`sharing_unconfirmed\` when Slack could not say whether another organization shares the channel: its next time asks again. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A \`look_around\` routine's runs count their \`proposals\` by how each stands, and \`this_month\` sums its calendar month so far in its own time zone; its \`cost_usd\` is null for a caller who may not read the agent's usage. Both are null for a \`task\` routine. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
+    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. One with \`reason\` \`budget_zero\` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. Nor does a \`look_around\` routine's run skipped as \`sharing_unconfirmed\` when Slack could not say whether another organization shares the channel: its next time asks again. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A \`look_around\` routine's runs count their \`proposals\` by how each stands, and \`this_month\` sums its calendar month so far in its own time zone; its \`cost_usd\` is null for a caller who may not read the agent's usage. Both are null for a \`task\` routine. A run's \`channels\` are the Slack channels it watched: how many posts of the day before it each read, or in \`reason\` why it was skipped, and never what a post said; a guest is not given them. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
     auth: "session",
     query: "GetRoutineQuery",
     success: {
@@ -10675,6 +10917,39 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 503],
     idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/routines/{id}/channels",
+    operationId: "setRoutineChannels",
+    tag: "Agents",
+    summary: "Set the public channels a look-around routine reads",
+    description:
+      "Makes `channel_ids` the channels each run of a `look_around` routine reads beside its other places; one left out is dropped. For those with `routine.manage` on the agent. Each new channel is judged as Slack has it now: a private one, one another organization shares, or one the agent is turned off in is not taken. The agent joins a new one it is not in, and answers there only when mentioned until an admin sets the channel otherwise; where it could not join, the channel is not taken and no setting for it is left. `refused` names each channel not taken with its `reason` (`private_channel`, `external_shared`, `sharing_unconfirmed`, `channel_off` or `not_in_channel`); the others are saved. A channel the routine reads already is not judged again: a run skips it, and says why, when it may no longer be read. A `task` routine is 400 `sources_not_look_around`. Writes a `set_routine_channels` receipt with the channel ids before and after, and a `set_surface_binding` receipt for each channel joined; the same channels again write none and `receipt_id` is null. Signed in; API keys are refused.",
+    auth: "session",
+    body: "SetRoutineChannelsRequest",
+    requestExample: { channel_ids: ["C0123456789", "C0987654321"] },
+    success: {
+      status: 200,
+      schema: "SetRoutineChannelsResponse",
+      description: "The routine as it is now, and what was not taken.",
+      example: {
+        routine: {
+          ...EXAMPLE_ROUTINE,
+          kind: "look_around",
+          sources: [
+            {
+              id: "4d0b9a57-6c1e-4f38-9a2d-7e5c3b1f8d60",
+              kind: "channel",
+              channel_id: "C0123456789",
+            },
+          ],
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+        refused: [{ channel_id: "C0987654321", reason: "external_shared" }],
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
   },
   {
     method: "put",
@@ -10934,7 +11209,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Search the channels the agent's Slack bot can see",
     description:
-      "Channels whose name starts with `q` (any case, a leading `#` ignored), by name, `limit` per page (default 20, at most 50): every public channel of the install and the private ones the bot is already in. `is_member` says whether the bot is in the channel. The server reads the app's whole list from Slack (`conversations.list` with the bot token) and keeps it for 60 seconds per app, up to 10,000 channels (`truncated: true` past that); a binding change in the same API process drops it sooner. Pass `next_cursor` back as `cursor` with the same `q` for the next page; once the list it pages through has been replaced the cursor answers 400 CURSOR_EXPIRED, and the search starts over. When Slack rate limits, the last list read is returned with `stale: true`, or 503 with Slack's `Retry-After` when there is none; Slack is not asked again before then. The agent needs an installed Slack app with a bot token (409 SLACK_NOT_INSTALLED). Admins and the agent's admins.",
+      "Channels whose name starts with `q` (any case, a leading `#` ignored), by name, `limit` per page (default 20, at most 50): every public channel of the install and the private ones the bot is already in. `is_member` says whether the bot is in the channel, and `external_shared` is true where Slack lists it as shared with another organization, or an invitation to one as pending. The server reads the app's whole list from Slack (`conversations.list` with the bot token) and keeps it for 60 seconds per app, up to 10,000 channels (`truncated: true` past that); a binding change in the same API process drops it sooner. Pass `next_cursor` back as `cursor` with the same `q` for the next page; once the list it pages through has been replaced the cursor answers 400 CURSOR_EXPIRED, and the search starts over. When Slack rate limits, the last list read is returned with `stale: true`, or 503 with Slack's `Retry-After` when there is none; Slack is not asked again before then. The agent needs an installed Slack app with a bot token (409 SLACK_NOT_INSTALLED). Admins and the agent's admins.",
     auth: "session",
     query: "SearchSlackChannelsQuery",
     success: {
@@ -11352,7 +11627,9 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Which of the workspace's MCP servers the agent may call",
     description:
-      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an admin connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent); `tool_default` is what a tool no admin chose for gets. No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the live members of its managing team.",
+      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an admin connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent); `tool_default` is what a tool no admin chose for gets. `agent_connection` is the agent's own connection to the server, apart from the workspace's: `accepted_auth_kinds` names the ways in the server takes, `auth_kind` the one used, and `allowed` is false when an admin turned agents' own connections off for the server. " +
+      AGENT_MCP_CONNECTION_USE +
+      " No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the live members of its managing team.",
     auth: "session",
     success: {
       status: 200,
@@ -11408,6 +11685,87 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/token",
+    operationId: "putAgentMcpToken",
+    tag: "Agents",
+    summary: "Put in the agent's own static token for a workspace MCP server",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} For a server whose \`accepted_auth_kinds\` names \`bearer\` (else 400 \`not_bearer\`; a server that takes no credential is 400 \`no_credential\`, one whose \`connection_layers\` leave out \`agent\` 400 \`layer_off\`). Stores the token as the agent's connection to the server, apart from the workspace's, made by the caller. ${AGENT_MCP_CONNECTION_USE} Writes a \`set_workspace_mcp_credential\` receipt on the agent, never the token.`,
+    auth: "session",
+    body: "PutWorkspaceMcpBearerTokenRequest",
+    requestExample: { token: "example-agent-token" },
+    success: {
+      status: 200,
+      schema: "AgentMcpConnectionResponse",
+      description: "Saved; the servers as they are now.",
+      example: { servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER] } },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/start",
+    operationId: "startAgentMcpOAuth",
+    tag: "Agents",
+    summary: "Start signing in to a workspace MCP server for the agent",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} For a server whose \`accepted_auth_kinds\` names \`oauth\` (else 400 \`not_oauth\`, or 400 \`layer_off\` when its \`connection_layers\` leave out \`agent\`). Registers the server's client by DCR when it has none, as the workspace's sign-in does, then answers the authorization URL for the browser. The authorization server sends the browser back to the server's \`redirect_uri\`, the workspace's callback page, which finishes it with \`POST …/oauth/complete\` on the agent. The sign-in is bound to the caller and expires in 10 minutes. Needs \`CONSOLE_ORIGIN\`.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "StartWorkspaceMcpOAuthResponse",
+      description:
+        "Where to send the browser, and when the sign-in stops being accepted.",
+      example: {
+        authorization_url:
+          "https://auth.example.com/authorize?response_type=code&client_id=werft-example-client",
+        expires_at: "2026-11-15T01:10:00.000Z",
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete",
+    operationId: "completeAgentMcpOAuth",
+    tag: "Agents",
+    summary: "Finish signing in to a workspace MCP server for the agent",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the agent; \`iss\`, when sent, must be the pinned issuer. The tokens are stored as the agent's connection and a \`connect_workspace_mcp_server\` receipt is written on the agent. ${AGENT_MCP_CONNECTION_USE}`,
+    auth: "session",
+    body: "CompleteWorkspaceMcpOAuthRequest",
+    requestExample: { code: "example-code", state: "example-state" },
+    success: {
+      status: 200,
+      schema: "AgentMcpConnectionResponse",
+      description: "Connected; the servers as they are now.",
+      example: { servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER] } },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/disconnect",
+    operationId: "disconnectAgentMcp",
+    tag: "Agents",
+    summary: "Disconnect the agent's own connection to a workspace MCP server",
+    description: `${AGENT_MCP_CONNECTION_MANAGERS} Deletes the agent's stored tokens (a static token too) and asks the authorization server to revoke them (best effort; \`revoked\` null when there was nothing to revoke or no endpoint). The workspace's connection stays as it is. Disabling the member who connected it disconnects it too, without the revocation request. A server that takes no credential answers 400 \`no_credential\`, one of an \`auth_kind\` this release does not know 400 \`auth_kind_unsupported\`. Writes a \`disconnect_workspace_mcp_server\` receipt on the agent.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "DisconnectAgentMcpConnectionResponse",
+      description:
+        "Disconnected; the servers as they are now, and whether the authorization server accepted the revocation.",
+      example: {
+        servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER] },
+        revoked: true,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -14367,6 +14725,8 @@ const QUERY_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "Only the proposals this look-around routine's runs made. A routine of an agent the caller is not inside, or none, lists nothing.",
   "GET /v1/usage/outcomes agent_id":
     "With `scope=agent`, the agent whose sessions to count; refused with any other scope.",
+  "GET /v1/task-proposals unposted":
+    "`true` lists the look-around proposals that never went up in Slack in place of the open ones.",
   "GET /v1/task-proposals agent_id":
     "Lists only this agent's open proposals; one the caller is not inside lists nothing.",
   "GET /v1/usage/summary group_by":
@@ -14425,7 +14785,10 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return restoreSessionCleanupParamsSchema;
   if (path.startsWith("/v1/agents/{id}/admins/")) return agentAdminParamsSchema;
   if (path.includes("{binding_id}")) return slackBindingParamsSchema;
-  if (path.startsWith("/v1/workspace/mcp-servers/{id}"))
+  if (
+    path.startsWith("/v1/workspace/mcp-servers/{id}") ||
+    path.startsWith("/v1/linked-accounts/mcp-servers/{id}")
+  )
     return workspaceMcpServerParamsSchema;
   if (path.startsWith("/v1/workspace/egress-destinations/{id}"))
     return egressDestinationParamsSchema;
@@ -14440,7 +14803,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path.startsWith("/v1/workspace/skills/{name}"))
     return skillNameParamsSchema;
   if (path === "/v1/agents/{id}/skills/{name}") return agentSkillParamsSchema;
-  if (path === "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools")
+  if (path.startsWith("/v1/agents/{id}/mcp/workspace-servers/{server_id}/"))
     return agentWorkspaceMcpToolsParamsSchema;
   if (path === "/v1/agents/{id}/identities/{identity_id}")
     return agentIdentityParamsSchema;

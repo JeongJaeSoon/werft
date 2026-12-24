@@ -3,7 +3,7 @@ import {
   knownSurface,
   type SurfaceKind,
 } from "@werft-ai/contracts";
-import type { SessionInputOrigin } from "@werft-ai/platform";
+import type { SessionInputOrigin, TextAuthor } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
 import type { turns } from "../schema.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
@@ -13,6 +13,9 @@ import type { SessionSourceParticipation } from "./source-participation.ts";
  * stores it as its surface gave it.
  */
 export type TurnSources = (typeof turns.$inferSelect)["sources"];
+
+/** The same, with who wrote what the turn is given beside its own input. */
+export type TurnGiven = { sources: TurnSources; textAuthors: TextAuthor[] };
 
 /** What a turn keeps of the place its input came from, as its surface gave it. */
 export type TurnPlace = NonNullable<
@@ -76,8 +79,14 @@ export type SessionInputParticipation<Part = unknown> = {
   /** A new session: what its first turn is stored with. */
   startSources(
     tx: Database,
-    input: { sessionId: string; from: StartFrom<Part> },
-  ): Promise<TurnSources>;
+    input: {
+      workspaceId: string | null | undefined;
+      sessionId: string;
+      from: StartFrom<Part>;
+      /** As `AcceptSessionInput.readBefore`. */
+      readBefore?: unknown;
+    },
+  ): Promise<TurnGiven>;
   /**
    * An input to a session: whether what handed it on has ended otherwise
    * since. Right after a request sent again is answered.
@@ -111,7 +120,7 @@ export type SessionInputParticipation<Part = unknown> = {
       sessionId: string;
       from: InputFrom<Part> | null;
     },
-  ): Promise<{ deleted: true } | { deleted: false; sources: TurnSources }>;
+  ): Promise<{ deleted: true } | { deleted: false; given: TurnGiven }>;
   /** As SessionSourceParticipation's, for a turn a person goes on from. */
   directSourceEditedSince: SessionSourceParticipation["directSourceEditedSince"];
   /**
@@ -198,8 +207,9 @@ export const withoutSurface: SessionInputParticipation = {
     if (from !== undefined) throw new Error(NEEDS_SURFACE);
     return null;
   },
-  async startSources() {
-    return null;
+  async startSources(_tx, { readBefore }) {
+    if (readBefore !== undefined) throw new Error(NEEDS_SURFACE);
+    return { sources: null, textAuthors: [] };
   },
   async handedOnEnded(_tx, from) {
     if (from.origin !== undefined || from.conversationTurnId !== undefined) {
@@ -218,7 +228,7 @@ export const withoutSurface: SessionInputParticipation = {
     return false;
   },
   async inputSources() {
-    return { deleted: false, sources: null };
+    return { deleted: false, given: { sources: null, textAuthors: [] } };
   },
   async directSourceEditedSince() {
     return false;

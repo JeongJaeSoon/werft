@@ -133,6 +133,23 @@ describe("propose_task", () => {
     });
   });
 
+  test("a watched channel's post is one item, as old as its ts whatever the call says, and a ts of another shape is refused", async () => {
+    const { tool, asked } = partWith({
+      outcome: "opened",
+      expiresAt: new Date(),
+    });
+    const post = (ts: string) =>
+      tool.call({ ...ARGS, item: { kind: "message", ts } }, CALL);
+    expect((await post("100.000001")).isError).toBeUndefined();
+    expect(asked.map(({ input }) => [input.item, input.changedAt])).toEqual([
+      [{ kind: "message", ts: "100.000001" }, 100_000.001],
+    ]);
+    for (const ts of ["100", "100.1", "the first post", ""]) {
+      expect((await post(ts)).isError).toBe(true);
+    }
+    expect(asked).toHaveLength(1);
+  });
+
   test("a call that says nothing of how much it matters is medium, and a word outside the three is refused", async () => {
     const { tool, asked } = partWith({
       outcome: "opened",

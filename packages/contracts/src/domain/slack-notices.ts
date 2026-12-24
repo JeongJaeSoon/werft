@@ -358,6 +358,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   proposalTargetGone: "원본이 없어져 시작하지 않았어요",
   proposalTargetClosed: "그사이 닫혀서 시작하지 않았어요",
   proposalTargetUnread: "지금 확인할 수 없어요. 잠시 뒤 다시 눌러 주세요",
+  // To a guest, or one whose kind is not known, alone: the proposal's
+  // look-around watched other channels.
+  proposalMembersOnly: "이 제안은 워크스페이스 구성원만 시작할 수 있어요",
   // To its starter alone, when the reply it started with could not be read
   // again for the task's first turn.
   proposalStartWordsUnread:
@@ -478,6 +481,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "다른 조직에 공유했거나 초대 중인 채널이라 여기서는 되돌릴 수 없어요",
   listenUnavailable:
     "지금은 채널 설정을 바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  // A guest paused the channel's agent account: the channel's line, then
+  // each admin's direct messages, which link the agent's Slack settings (a
+  // row with no session may not name another channel). Guests leaving do not
+  // end the pause; an admin turning it on does.
+  agentAccountGuestPaused:
+    "이 채널에 게스트나 다른 조직 사람이 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 관리자가 다시 켤 때까지 멈춰 있어요",
+  agentAccountGuestPausedAdmin:
+    "채널에 게스트나 다른 조직 사람이 들어와 그 채널의 에이전트 계정 쓰기를 멈췄어요. 모두 나가도 저절로 다시 켜지지 않아요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
+  agentAccountGuestsLeftAdmin:
+    "에이전트 계정 쓰기를 멈췄던 채널에서 게스트와 다른 조직 사람이 모두 나갔어요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -733,6 +746,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     proposalTargetClosed: "その間に閉じられたため、開始しませんでした",
     proposalTargetUnread:
       "今は確認できません。しばらくしてからもう一度押してください",
+    proposalMembersOnly:
+      "この提案を開始できるのは、ワークスペースのメンバーだけです",
     proposalStartWordsUnread:
       "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
     lookAroundPostHeading:
@@ -831,6 +846,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "他の組織と共有中、または招待中のチャンネルのため、ここでは元に戻せません",
     listenUnavailable:
       "今はチャンネルの設定を変更できませんでした。しばらくしてからもう一度押してください",
+    agentAccountGuestPaused:
+      "このチャンネルにゲストか他の組織の人がいるため、エージェントのアカウントでツールを使うのを停止しました。管理者が再びオンにするまで停止したままです",
+    agentAccountGuestPausedAdmin:
+      "チャンネルにゲストか他の組織の人が参加したため、そのチャンネルでのエージェントのアカウント利用を停止しました。全員が退出しても自動ではオンに戻りません。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
+    agentAccountGuestsLeftAdmin:
+      "エージェントのアカウント利用を停止していたチャンネルから、ゲストと他の組織の人が全員退出しました。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -1075,6 +1096,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     proposalTargetClosed: "It was closed in the meantime, so it didn't start",
     proposalTargetUnread:
       "This can't be checked right now. Press again in a moment",
+    proposalMembersOnly:
+      "Only members of the workspace can start this proposal",
     proposalStartWordsUnread:
       "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
     lookAroundPostHeading:
@@ -1175,6 +1198,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This channel is shared with another organization or has a pending invitation to one, so it can't be changed back here",
     listenUnavailable:
       "I couldn't change this channel's setting just now. Press again in a moment",
+    agentAccountGuestPaused:
+      "A guest or someone from another organization is in this channel, so tools here no longer use the agent's account. It stays paused until an admin turns it back on",
+    agentAccountGuestPausedAdmin:
+      "A guest or someone from another organization joined a channel, so the agent's account is paused there. It doesn't turn back on when they leave. To turn it back on, switch on the agent's account in this agent's channel settings",
+    agentAccountGuestsLeftAdmin:
+      "Every guest and everyone from another organization has left a channel where the agent's account was paused. To turn it back on, switch on the agent's account in this agent's channel settings",
   },
 };
 

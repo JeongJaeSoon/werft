@@ -224,7 +224,8 @@ export async function sessionCostsSeen(
  * conversation asked for has none. Then its share: `workspace` reaches every
  * member, save that a session of an agent with a managing team reaches only
  * those inside the agent. Read at this decision, so a new managing team or a
- * member leaving the team applies to sessions already made.
+ * member leaving the team applies to sessions already made. A guest is held
+ * from one told of other channels, whichever channels they are in.
  */
 export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
   const at = sql`${sessions}.parent_conversation_id`;
@@ -233,7 +234,7 @@ export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
     viewer,
     // A share still the channel's holds its members alone, though the channel
     // is public now.
-    sql`(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
+    sql`${viewer.guest ? sql`NOT ${sessions}.closed_to_guests AND ` : sql``}(CASE WHEN ${shareScope} = 'private_channel' THEN ${uuidIn(at, presentIn(viewer))}
       WHEN ${at} IS NULL THEN true
       ELSE ${conversationVisibleTo(viewer, at)} END)`,
   );

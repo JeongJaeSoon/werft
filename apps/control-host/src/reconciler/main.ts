@@ -37,6 +37,7 @@ import {
   runWaitWakes,
   settleEndedAttemptExchanges,
   settleExpiredJudgmentExchanges,
+  sweepSlackPostAuthors,
   syncHandOffClosing,
   unknownBudgetByAccount,
 } from "@werft-ai/db";
@@ -340,6 +341,7 @@ export function reconcileOnce(
       purgeJudgmentBuffer(db, { ...options, diskBytes }),
     purgeSlackSourceMarks: (options) =>
       purgeUnknownSlackSourceMarks(db, options),
+    sweepSlackPostAuthors: (options) => sweepSlackPostAuthors(db, options),
     pruneChannelSummaryHistory: (options) =>
       pruneChannelSummaryHistory(db, options),
     purgeSlackChannelMembers: (options) =>

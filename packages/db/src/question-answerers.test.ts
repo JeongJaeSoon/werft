@@ -189,9 +189,10 @@ describe("a question whose answerer must have asked for all of the work", () => 
 
   test("is not once another's input or answer is in the turn that asks", async () => {
     // An earlier turn another asked for counts only when its input is carried.
-    for (const [prependedTurn, expected] of [
-      [null, "ok"],
-      [0, "FORBIDDEN:role"],
+    for (const [prependedTurn, prependSkipReason, expected] of [
+      [null, null, "ok"],
+      [0, null, "FORBIDDEN:role"],
+      [0, "retry", "ok"],
     ] as const) {
       const at = await askingSession(db, world, by, QUESTION);
       await seenBy(db, at.sessionId, by);
@@ -205,7 +206,7 @@ describe("a question whose answerer must have asked for all of the work", () => 
       });
       await db
         .update(schema.turns)
-        .set({ prependedTurn })
+        .set({ prependedTurn, prependSkipReason })
         .where(
           and(
             eq(schema.turns.sessionId, at.sessionId),

@@ -9,6 +9,7 @@ import type {
 } from "../ports/conversation-turn-queue.ts";
 import type {
   ChannelIntroductionKey,
+  ChannelIntroductionSource,
   ChannelIntroductionTurnStore,
   DueChannelIntroduction,
 } from "./ports/channel-introduction-store.ts";
@@ -51,21 +52,23 @@ export type ChannelIntroductionAbout = {
   purpose: string;
 };
 
-/** A person's message from before the invite: its ts and its text. */
-export type ChannelIntroductionMessage = { ts: string; text: string };
+/** A person's message from before the invite. */
+export type ChannelIntroductionMessage = ChannelIntroductionSource & {
+  text: string;
+};
 
 /**
  * An introduction's turn input: the fixed first line, then what the channel
  * is and its people's messages, each in a data block, which is no instruction
- * to it. The newest messages that fit are kept; their ts are the turn's
- * sources, so a delete of one voids it.
+ * to it. The newest messages that fit are kept, and are the turn's sources,
+ * so a delete of one voids it.
  */
 export function channelIntroductionTurnInput(
   about: ChannelIntroductionAbout,
   messages: readonly ChannelIntroductionMessage[],
   invited: boolean,
   max = CONVERSATION_TURN_TEXT_MAX,
-): { text: string; sources: string[] } {
+): { text: string; sources: ChannelIntroductionSource[] } {
   const head = [
     channelIntroductionTurnFirstLine(invited),
     "",
@@ -87,7 +90,10 @@ export function channelIntroductionTurnInput(
       dataBlock(shown.map((message) => `[message] ${message.text}`).join("\n")),
     ].join("\n");
     if (text.length <= max) {
-      return { text, sources: shown.map((message) => message.ts) };
+      return {
+        text,
+        sources: shown.map(({ ts, slackUserId }) => ({ ts, slackUserId })),
+      };
     }
   }
   return {
@@ -130,7 +136,11 @@ export type ChannelIntroductionPassDeps = {
   /** Writes the turn with its permit and queues it, as `attempt`. */
   wake(
     intro: DueChannelIntroduction,
-    how: { attempt: number; text: string; sources: readonly string[] },
+    how: {
+      attempt: number;
+      text: string;
+      sources: readonly ChannelIntroductionSource[];
+    },
   ): Promise<ChannelIntroductionWoke>;
   queue: Pick<ConversationTurnQueue, "outcome">;
   /** Ends the turn's permit, and the turn when it ran out with no decision. */

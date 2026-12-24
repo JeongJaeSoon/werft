@@ -290,6 +290,7 @@ export async function queuePushFollowUps(
           sessionId: session.id,
           slackMessage: null,
         }),
+        textAuthors: [],
       })
       .returning({ id: turns.id });
     if (!turn) throw new Error("Failed to insert the push follow-up turn");

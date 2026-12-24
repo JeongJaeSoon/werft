@@ -4205,6 +4205,7 @@ describe.each(ENGINES)(
             bindings: store,
           }),
         },
+        guests: { guestsIn: async () => "absent" },
       });
     };
 
@@ -5250,6 +5251,7 @@ describe.each(ENGINES)(
           read.map((ts) =>
             placeSource({ teamId: TEAM, channelId: CHANNEL, ts }),
           ),
+          [],
         );
       }
       const decision: ConversationDecision = {
@@ -6594,6 +6596,7 @@ describe.each(ENGINES)(
           read.map((ts) =>
             placeSource({ teamId: TEAM, channelId: CHANNEL, ts }),
           ),
+          [],
         );
       }
       const decision: ConversationDecision = {

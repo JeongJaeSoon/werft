@@ -1,4 +1,5 @@
 export * from "./achievements.ts";
+export * from "./admission-sets.ts";
 export * from "./agent-github.ts";
 export * from "./answer.ts";
 export * from "./api-connections.ts";

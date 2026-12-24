@@ -446,6 +446,7 @@ async function pass() {
     secretKey: key,
     catalog,
     outbox: createPostgresSlackOutboxStore(db),
+    claimMs: 60_000,
     slackApiUrl: slack.url,
   })({ limit: 10, deadline: Date.now() + 30_000 });
 }
@@ -1370,7 +1371,11 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       conversationId: null,
       topicId: null,
     };
-    const how = { attempt: 1, text: "introduce", sources: ["1.0"] };
+    const how = {
+      attempt: 1,
+      text: "introduce",
+      sources: [{ ts: "1.0", slackUserId: "U0WRITER" }],
+    };
     expect(await wake(intro, how)).toEqual({ outcome: "no_budget" });
     expect(queued).toBe(0);
 
