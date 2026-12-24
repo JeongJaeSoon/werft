@@ -94,7 +94,11 @@ describe("Claude SDK run", () => {
       ResumedHistory.empty(),
       ledger,
     );
-    const input = { message: "go on", uuid: "one", refusedCalls: ["a"] };
+    const input = {
+      message: "go on",
+      uuid: "one",
+      refusedCalls: [{ inputHash: "a" }],
+    };
     run.send(input);
     run.finishInput();
     expect(() => run.send({ ...input, uuid: "late" })).toThrow();

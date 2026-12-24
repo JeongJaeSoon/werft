@@ -11,10 +11,10 @@
 
 export const REDACTED = "[REDACTED]";
 
-// Whole values that are a credential by their shape: GitHub, Slack, model
-// provider and AWS keys, the platform's own tokens, its built-in MCP servers'
-// grant (`v1.<JSON in base64url>.<signature>`), a JWT, a private key block. A
-// platform token is a short lowercase prefix, `_` and 32 random
+// Whole values that are a credential by their shape: GitHub, Slack, npm, model
+// provider, Google and AWS keys, the platform's own tokens, its built-in MCP
+// servers' grant (`v1.<JSON in base64url>.<signature>`), a JWT, a private key
+// block. A platform token is a short lowercase prefix, `_` and 32 random
 // bytes in base64url, whatever the prefix: 40 characters or more with a
 // capital in them, which an id (`att_<uuid>`) or a long snake_case name is
 // not. Every pattern reads its input once: no two repeats in one can share a
@@ -34,7 +34,9 @@ const SECRET_SHAPES: readonly RegExp[] = [
   /(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,})(?![A-Za-z0-9])/g,
   /(?<![A-Za-z0-9])x(?:ox[abeoprs]|app)-[A-Za-z0-9-]{10,}/g,
   /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/g,
-  /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9])A[KS]IA[0-9A-Z]{16}(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9])AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9])/g,
+  /(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g,
   /(?<=^|[^A-Za-z0-9]|%(?:25)?[0-9A-Fa-f]{2})[a-z]{2,4}_(?=[a-z0-9_-]{0,42}[A-Z])[A-Za-z0-9_-]{40,}/g,
 ];
 // The value after `Bearer`; the word stays. `<token>` in prose is no value.

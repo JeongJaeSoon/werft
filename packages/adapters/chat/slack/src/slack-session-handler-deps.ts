@@ -42,7 +42,12 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   /** A turn's record, closed work and cut-off turn, as Slack names them. */
   sessionLinks: Pick<
     SessionLinkStore,
-    "closedSessions" | "slackTurn" | "cutOffTurn" | "statusOf" | "setMuted"
+    | "closedSessions"
+    | "closeUnlessPrivate"
+    | "slackTurn"
+    | "cutOffTurn"
+    | "statusOf"
+    | "setMuted"
   >;
   threadConversations: ThreadCommandDeps["threadConversations"];
   outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
@@ -98,6 +103,8 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   logger: SlackInboxLogger;
   /** The web page where a person links their Slack account. */
   connectUrl: string;
+  /** For a link an admin is given; absent or null, the line goes without. */
+  consoleOrigin?: string | null;
   /** The console's agent list, for a channel with no agent yet; "" for none. */
   agentsUrl: string;
   /** Where a connect card's button goes; absent for none. */

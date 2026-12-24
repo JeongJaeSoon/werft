@@ -40,6 +40,8 @@ The workspace's primary owner can read other people's conversations and sessions
 
 When the app is removed from a Slack workspace, or the Slack app is deleted in the console, Werft deletes what came from Slack through that install within 14 business days. Business days are counted in UTC and skip Saturdays and Sundays. Public holidays count. Deletion starts after 7 business days, and reinstalling the app before then cancels it. A `tokens_revoked` event for user tokens only is not a removal.
 
+If it is not finished after 14 business days, workspace admins see one line per install, in "To do" on the overview and on App integrations > Slack. The line names the agent, the Slack workspace ID and the deadline that passed, and nothing of what is to be deleted. Werft retries on its own, and the line goes once the deletion finishes. If it stays, tell whoever runs the server, who reads `werft_slack_uninstall_purges_overdue` in the [metrics](/run-server/self-hosting/reference/metrics) and the reconciler log.
+
 Deleted:
 
 - The judgment buffer, judgment records, engagement records, unanswered input copies, and the text of messages waiting to be posted

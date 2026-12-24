@@ -19,6 +19,7 @@ import { linkedAccounts } from "../schema.ts";
 import {
   answerSurfaceOf,
   createPostgresPendingRequests,
+  sessionIsPrivate,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { slackSessionThreadNotices } from "./model-cut-notices.ts";
@@ -94,6 +95,25 @@ export async function promptCardOf(
     deciderSlackUserId,
     display,
   };
+}
+
+/** `promptCardOf` for a press: with who the card was posted among and who sees its session. */
+export async function pressedCardOf(
+  db: Database,
+  {
+    conversationScope,
+    ...row
+  }: Parameters<typeof promptCardOf>[1] &
+    Required<Pick<SurfacePromptCard, "conversationScope">>,
+): Promise<SurfacePromptCard | null> {
+  const drawn = await promptCardOf(db, row);
+  return drawn === null
+    ? null
+    : {
+        ...drawn,
+        conversationScope,
+        sessionShared: !(await sessionIsPrivate(db, row.sessionId)),
+      };
 }
 
 /**

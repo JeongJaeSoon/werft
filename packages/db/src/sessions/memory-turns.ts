@@ -4,8 +4,8 @@ import {
   SESSION_SHARE_SCOPE_VALUES,
   type SessionShareScope,
 } from "@werft-ai/contracts";
-import { turnMemoryAccess } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { type MemoryTurnPlace, turnMemoryAccess } from "@werft-ai/platform";
+import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import { agentIdOfRelease, memoryLevelsOf } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions, turns } from "../schema.ts";
@@ -13,12 +13,19 @@ import { rowsOf } from "../statement-rows.ts";
 import { requesterSlackKindOf } from "./attempt-requesters.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 
+/** `MemoryTurnPlace.turnOrigin` of the session's turn at `sequence`. */
+const turnOriginOf = (sessionId: SQL, sequence: SQL) =>
+  sql<MemoryTurnPlace["turnOrigin"]>`CASE WHEN EXISTS (SELECT 1 FROM turns o
+    WHERE o.session_id = ${sessionId} AND o.sequence <= ${sequence}
+      AND o.slack_message->>'channel_id' LIKE 'D%')
+    THEN 'direct_message' ELSE 'other' END`;
+
 /**
  * What a memory harvest reads of the turn that ends it: how the turn was
- * judged and what it came from, the attempt it was handed to, whether that
- * attempt was handed the folder and whether its session has handed a later
- * turn out, and its session's workspace and agent. Null when the session has
- * no such turn.
+ * judged, its origin and its sources, the attempt it was handed to, whether
+ * that attempt was handed the folder and whether its session has handed a
+ * later turn out, and its session's workspace and agent. Null when the
+ * session has no such turn.
  */
 export async function memoryTurnOf(
   db: Database,
@@ -30,6 +37,7 @@ export async function memoryTurnOf(
       workspaceId: sessions.workspaceId,
       agentId: agentIdOfRelease(sessions.agentReleaseId),
       memoryAccess: turns.memoryAccess,
+      turnOrigin: turnOriginOf(sql`${turns.sessionId}`, sql`${turns.sequence}`),
       attemptId: turns.attemptId,
       mounted: sql<boolean>`${attempts.memoryMountedAt} IS NOT NULL`,
       later: sql<boolean>`EXISTS (SELECT 1 FROM turns later
@@ -131,6 +139,7 @@ export async function memoryAccessAtHandOut(
     agent_access: MemoryAccess | null;
     ceiling: MemoryAccess;
     scope: string | null;
+    turn_origin: MemoryTurnPlace["turnOrigin"];
     earlier_below: boolean;
   }>(
     await tx.execute(sql`
@@ -138,6 +147,7 @@ export async function memoryAccessAtHandOut(
         ${memoryLevelsOf(sql`handed.agent_id`, session.workspaceId)},
         (SELECT sh.scope FROM session_shares sh
           WHERE sh.session_id = ${session.id}) AS scope,
+        ${turnOriginOf(sql`${session.id}`, sql`${turn.sequence}`)} AS turn_origin,
         EXISTS (SELECT 1 FROM turns e
           WHERE e.session_id = ${session.id} AND e.id <> ${turn.id}
             AND e.started_at IS NOT NULL
@@ -158,6 +168,7 @@ export async function memoryAccessAtHandOut(
       agentId: row.agent_id,
       parentConversationId: session.parentConversationId,
     }),
+    turnOrigin: row.turn_origin,
     preview: session.preview,
     conversation: false,
     earlierBelowReadWrite: row.earlier_below,

@@ -372,7 +372,7 @@ Docker Compose 설치에는 이 값이 없다. Docker의 user namespace(`userns-
 
 - **worker가 뜨지 않는 경우**: 위 조건 중 하나라도 맞지 않으면 worker Pod가 `Pending`이나 생성 실패로 남고 세션이 시작되지 않는다. Werft는 조건을 미리 확인하거나 콘솔에 알리지 않으므로, 켜기 전에 시험 클러스터에서 실제 저장소로 세션을 한 번 돌려 본다.
 - **격리 범위**: 노드에서 권한을 줄일 뿐 egress 규칙을 대신하지 않는다. worker 격리는 여전히 NetworkPolicy를 강제하는 CNI에 기댄다.
-- **실측 범위**: 이 값이 worker Pod에 `hostUsers: false`로 실리는 것까지는 Werft 시험으로 확인했다. 실제 user namespace 위에서 worker 턴이 도는 것과 gVisor와 함께 켠 경우는 아직 실측하지 않았다.
+- **실측 범위**: 이 값이 worker Pod에 `hostUsers: false`로 실리는 것는 Werft 시험으로 확인했고, `hostUsers: false` Pod가 떠서 Pod의 root가 노드의 root가 아닌 uid로 매핑되는 것은 CI가 kind(containerd 런타임 crun)에서 확인한다. 실제 user namespace 위에서 worker 턴이 도는 것, gVisor와 함께 켠 경우, EKS·GKE 같은 실제 클러스터는 아직 실측하지 않았다.
 
 ### 8. docker 세션 자리(선택) [#8-docker-세션-자리선택]
 
@@ -420,6 +420,7 @@ docker 세션 Pod 하나는 worker 몫에 더해 docker 칸 몫을 쓴다. 노�
 
 - **docker 칸**: `worker.vm.docker.memoryMb`(기본 2048)와 `cpus`(기본 1). requests와 limits가 같다.
 - **docker 디스크**: Pod마다 만들고 Pod와 함께 지우는 볼륨이다. 크기는 `worker.vm.docker.diskMb`(기본 8192)에 파일 시스템 몫 256MiB를 더한 것이다. init 칸 `docker-disk`가 worker 이미지와 worker 칸의 권한으로 그 위에 `diskMb` 크기의 XFS 이미지 파일을 만들고, docker 칸이 VM 안에서 그 파일을 loop로 붙인다. docker가 쓰는 자리는 그 파일 크기를 넘지 않는다. guest 커널이 XFS·loop를 붙이지 못하면 docker 칸이 뜨지 않는다. `storageClass`에서 받고, 비우면 클러스터 기본값이다. pull한 이미지와 docker가 띄운 컨테이너의 데이터가 여기에 쌓이고, 세션이 끝나면 사라진다.
+- **docker network MTU**: docker 칸은 Pod의 `eth0` MTU를 읽어, dockerd가 만드는 모든 network(기본 bridge, compose가 만드는 network)에 같은 값을 준다. Pod network의 MTU가 docker 기본값 1500보다 작을 때를 대비한 것이다. MTU를 읽지 못하거나 숫자가 아니면 docker 칸은 까닭(`no_pod_mtu`)을 적고 뜨지 않는다. compose 파일의 network에 `driver_opts`로 `com.docker.network.driver.mtu`를 적으면 그 값이 이긴다. Pod MTU보다 크게 적으면 그 network는 이 대비 밖이다.
 
 chart는 다음 경우에 렌더를 거절한다.
 

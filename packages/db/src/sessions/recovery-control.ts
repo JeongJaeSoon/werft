@@ -63,6 +63,7 @@ import {
 } from "./control-locks.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionHoldParticipation } from "./input-participation.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
@@ -345,7 +346,12 @@ function unknownInputReceiptOf(sessionId: string, turnSequence: number) {
 // SDK result and usage, if the worker got that far, stay.
 function settledResultJson(
   existing: unknown,
-  decision: { decision: string; evidence_ref: string | null; reason: string },
+  decision: {
+    decision: string;
+    evidence_ref: string | null;
+    reason: string;
+    rerun_turn?: number;
+  },
 ): Record<string, unknown> {
   const {
     finalize_key: _key,
@@ -368,7 +374,9 @@ function settledResultJson(
 export function decideRecoveryAtomic(
   db: Database,
   input: RecoveryDecisionInput,
-  hold: SessionHoldParticipation & Pick<ContinuationSources, "notices">,
+  hold: SessionHoldParticipation &
+    Pick<ContinuationSources, "notices"> &
+    OutsideStopParticipation,
 ): Promise<RecoveryDecisionResult> {
   const sessionId = input.sessionId.toLowerCase();
   const scope: IdempotencyScope = {
@@ -424,6 +432,14 @@ export function decideRecoveryAtomic(
       }
     }
 
+    // Whatever is decided, the session next runs from its checkpoint.
+    if (session.workspaceStamp !== null) {
+      await tx
+        .update(sessions)
+        .set({ workspaceStamp: null })
+        .where(eq(sessions.id, sessionId));
+    }
+
     let targetTurnRowId: number | null = null;
     let reset: ContextReset | null = null;
     let refused: CallerLimitDimension | undefined;
@@ -453,6 +469,12 @@ export function decideRecoveryAtomic(
         };
       }
       await closeSessionRow(tx, session, now);
+      await hold.stoppedOutside(tx, {
+        sessionId,
+        kind: "ended",
+        actorUserId: input.principal.actor?.userId ?? null,
+        key: `recovery:${session.revision}`,
+      });
     } else {
       // The exit that made the turn unknown must be observed before its
       // outcome is decided: until then the executions row is the only
@@ -785,6 +807,7 @@ async function rerunUnknownTurn(
         decision: "start_fresh",
         evidence_ref: null,
         reason,
+        ...(limited === null ? { rerun_turn: next } : {}),
       }),
     })
     .where(eq(turns.id, old.id));

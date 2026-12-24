@@ -149,6 +149,31 @@ describe("routeOf", () => {
     }
   });
 
+  test("a repository's route carries git alone, no call of the GitHub API", () => {
+    for (const root of ["/repository", "/repository/docs"]) {
+      for (const path of [
+        "/pulls",
+        "/pulls/1",
+        "/pulls/1/files",
+        "/pulls/1/comments",
+        "/issues/1/comments",
+        "/commits/main/check-runs",
+        "/actions/runs",
+        "/graphql",
+        "/api/v3/repos/example/docs/pulls",
+        "/api/graphql",
+      ]) {
+        for (const method of ["GET", "POST"]) {
+          expect(routeOf(method, `${root}${path}`, "")).toBeNull();
+        }
+      }
+    }
+    for (const path of ["/repos/example/docs/pulls/1", "/graphql"]) {
+      expect(routeOf("GET", path, "")).toBeNull();
+      expect(routeOf("POST", path, "")).toBeNull();
+    }
+  });
+
   test("knows a push's advertisement on every repository route, nothing else", () => {
     for (const path of [
       "/repository/info/refs",
@@ -4651,140 +4676,57 @@ describe("startCredentialProxy", () => {
         .filter((record) => record.message === REFUSED);
     }
 
-    test("is logged at warn with the upstream's own words", async () => {
-      const up = upstream(
+    test("is logged at warn with its status and the kind of refusal", async () => {
+      const word = crypto.randomUUID();
+      const named = (error: object) => () =>
+        Response.json({ error: { message: word, ...error } }, { status: 401 });
+      const refused =
+        (status: number, body: string | null, headers = {}) =>
         () =>
-          new Response(`Invalid host header${"!".repeat(600)}`, {
-            status: 403,
-          }),
-      );
-      const auth = authorizer(
-        granting(`http://upstream.test:${up.port}`, [
-          ["x-api-key", PROVIDER_KEY],
-        ]),
-      );
-      const lines: string[] = [];
-      const server = proxy(auth.url, up.port, {
-        logger: createProxyLogger("warn", (line) => lines.push(line)),
-      });
-      const response = await messages(server.port);
-      expect(response.status).toBe(403);
-      expect(await response.text()).toStartWith("Invalid host header");
-      const [record, ...rest] = refusals(lines);
-      expect(rest).toHaveLength(0);
-      expect(record?.level).toBe("warn");
-      expect(record?.session_id).toBe("sess-1");
-      expect(record?.fields).toMatchObject({
-        purpose: "provider",
-        path: "/v1/messages",
-        host: "upstream.test",
-        status: 403,
-      });
-      const excerpt = record?.fields.upstream_error as string;
-      expect(excerpt).toStartWith("Invalid host header");
-      expect(excerpt).toHaveLength(512);
-      const all = lines.join("\n");
-      expect(all).not.toContain(PROVIDER_KEY);
-      expect(all).not.toContain(WORKER_TOKEN);
-    });
-
-    test("keeps out a conversation call's body, which may echo its prompt", async () => {
-      const prompt = "channel-text-the-upstream-echoes";
-      const up = upstream(
-        () => new Response(`refused: ${prompt}`, { status: 401 }),
-      );
-      const auth = authorizer(() =>
-        Response.json({
-          conversation_call_id: "call-1",
-          upstream: {
-            url: `http://upstream.test:${up.port}`,
-            headers: [["x-api-key", PROVIDER_KEY]],
-          },
-          request_limits: {
-            path: "/v1/messages",
-            model: "m-call",
-            max_tokens: 64,
-            max_request_bytes: 1_024,
-          },
-        }),
-      );
-      const lines: string[] = [];
-      const server = proxy(auth.url, up.port, {
-        logger: createProxyLogger("debug", (line) => lines.push(line)),
-      });
-      const response = await messages(server.port, {
-        path: "/provider/v1/messages",
-        body: JSON.stringify({
-          model: "m-call",
-          max_tokens: 64,
-          messages: [{ role: "user", content: prompt }],
-        }),
-      });
-      expect(response.status).toBe(401);
-      const [record] = refusals(lines);
-      expect(record?.fields).toMatchObject({
-        status: 401,
-        upstream_error_withheld: true,
-        upstream_error_withheld_reason: "conversation_call",
-      });
-      expect(record?.fields).not.toHaveProperty("upstream_error");
-      expect(lines.join("\n")).not.toContain(prompt);
-    });
-
-    test("keeps out a body that echoes the credential", async () => {
-      const up = upstream(
-        (request) =>
-          new Response(`invalid key ${request.headers.get("x-api-key")}`, {
-            status: 401,
-          }),
-      );
-      const auth = authorizer(
-        granting(`http://upstream.test:${up.port}`, [
-          ["x-api-key", PROVIDER_KEY],
-        ]),
-      );
-      const lines: string[] = [];
-      const server = proxy(auth.url, up.port, {
-        logger: createProxyLogger("debug", (line) => lines.push(line)),
-      });
-      expect((await messages(server.port)).status).toBe(401);
-      const [record] = refusals(lines);
-      expect(record?.fields).toMatchObject({
-        status: 401,
-        upstream_error_withheld: true,
-        upstream_error_withheld_reason: "secret_match",
-      });
-      expect(record?.fields).not.toHaveProperty("upstream_error");
-      const all = lines.join("\n");
-      expect(all).not.toContain(PROVIDER_KEY);
-      expect(all).not.toContain("invalid key");
-      expect(all).not.toContain(WORKER_TOKEN);
-    });
-
-    test("says why an excerpt was withheld", async () => {
-      // A secret shape other than the grant's own key, which only the
-      // logger's patterns would catch.
-      const OTHER = "sk-another-key-the-upstream-printed";
-      const cases: Array<[string, () => Response]> = [
+          new Response(body, { status, headers });
+      const cases: Array<[string, (request: Request) => Response]> = [
+        // A bad key, as Anthropic and OpenAI say it.
+        ["authentication_error", named({ type: "authentication_error" })],
         [
-          "redacted_pattern",
-          () => new Response(`rejected ${OTHER}`, { status: 401 }),
+          "invalid_api_key",
+          named({ type: "invalid_request_error", code: "invalid_api_key" }),
         ],
+        // A local server's own check of the Host header.
+        ["host_not_allowed", refused(403, `Invalid host header ${word}`)],
         [
-          "encoded",
-          () =>
-            new Response("\x1f\x8b....", {
+          "host_not_allowed",
+          refused(
+            403,
+            `Blocked request. This host ("${word}") is not allowed.`,
+          ),
+        ],
+        // Said by the answer, whatever the status.
+        ["host_not_allowed", refused(401, `Invalid host header ${word}`)],
+        ["empty", refused(403, null)],
+        ["unrecognized", refused(403, `this host is busy ${word}`)],
+        ["unrecognized", refused(403, JSON.stringify({ error: word }))],
+        ["unrecognized", refused(403, `null ${word}`)],
+        ["unrecognized", refused(403, "null")],
+        [
+          "unrecognized",
+          (request) =>
+            new Response(`${word} ${request.headers.get("x-api-key")}`, {
               status: 403,
-              headers: { "content-encoding": "gzip" },
             }),
         ],
+        ["unreadable", refused(403, word, { "content-encoding": "gzip" })],
+        ["unreadable", refused(403, word.repeat(2_000))],
+        // Not said: a 401 alone is a bad key.
+        ["authentication_error", named({ type: word })],
+        ["authentication_error", refused(401, word)],
+        ["authentication_error", refused(401, null)],
         [
-          "too_large_or_unreadable",
-          () => new Response("x".repeat(64 * 1024 + 1), { status: 403 }),
+          "authentication_error",
+          refused(401, word, { "content-encoding": "gzip" }),
         ],
       ];
       let answer = cases[0]?.[1] ?? (() => new Response(null));
-      const up = upstream(() => answer());
+      const up = upstream((request) => answer(request));
       const auth = authorizer(
         granting(`http://upstream.test:${up.port}`, [
           ["x-api-key", PROVIDER_KEY],
@@ -4794,18 +4736,26 @@ describe("startCredentialProxy", () => {
       const server = proxy(auth.url, up.port, {
         logger: createProxyLogger("warn", (line) => lines.push(line)),
       });
-      for (const [reason, respond] of cases) {
+      for (const [kind, respond] of cases) {
         answer = respond;
         lines.length = 0;
-        await (await messages(server.port)).text();
+        const response = await messages(server.port);
+        await response.text();
         const [record, ...rest] = refusals(lines);
         expect(rest).toHaveLength(0);
+        expect(record?.level).toBe("warn");
+        expect(record?.session_id).toBe("sess-1");
         expect(record?.fields).toMatchObject({
-          upstream_error_withheld: true,
-          upstream_error_withheld_reason: reason,
+          purpose: "provider",
+          path: "/v1/messages",
+          host: "upstream.test",
+          status: response.status,
+          upstream_error_kind: kind,
         });
-        expect(record?.fields).not.toHaveProperty("upstream_error");
-        expect(lines.join("\n")).not.toContain(OTHER);
+        const all = lines.join("\n");
+        for (const kept of [word, PROVIDER_KEY, WORKER_TOKEN]) {
+          expect(all).not.toContain(kept);
+        }
       }
     });
 

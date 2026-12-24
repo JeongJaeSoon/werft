@@ -61,6 +61,10 @@ import {
   type FakeWorkerGatewayOptions,
 } from "./testing/fake-gateway.ts";
 import type { WorkerLogger } from "./worker-host.ts";
+import {
+  WorkerStartup,
+  type WorkerStartupDeps,
+} from "./worker-host-startup.ts";
 import { GitWorkspace } from "./workspace.ts";
 import type {
   UntrackedCapture,
@@ -140,6 +144,13 @@ const root = { projectKey: "-workspace", sessionId: resume };
 let scratch: string;
 let workspace: string;
 const git = isolatedGit(() => scratch);
+
+/** The reasons of the `workspace_reuse_declined` metric lines. */
+const declines = (lines: ReadonlyArray<{ fields?: unknown }>) =>
+  lines.flatMap(({ fields }) => {
+    const line = fields as { metric?: string; reason?: string } | undefined;
+    return line?.metric === "workspace_reuse_declined" ? [line.reason] : [];
+  });
 
 beforeEach(async () => {
   scratch = await mkdtemp(join(tmpdir(), "94s-246-publish-"));
@@ -1147,6 +1158,7 @@ describe("a publish that fails for a reason other than the mirror", () => {
             sha256: sha256(bundle),
             tips: [],
           },
+          fingerprint: "f".repeat(64),
           gitCommit: "c".repeat(40),
           headCommit: "c".repeat(40),
           ignored,
@@ -2515,6 +2527,7 @@ type Published = {
   manifest: CheckpointManifest;
   objects: MemoryCheckpointObjectStore;
   ref: CheckpointRef;
+  port: SessionCheckpoints;
 };
 
 /**
@@ -2608,10 +2621,17 @@ async function published(
     scope: scopeOf(claim),
     recheck: async () => ready,
   });
-  if (ref === null) throw new Error(`nothing published: ${h.warnings}`);
+  if (ref === null) {
+    throw new Error(`nothing published: ${JSON.stringify(h.warnings)}`);
+  }
   const bytes = await objects.get(ref.manifest_ref, ref.manifest_version);
   if (bytes === undefined) throw new Error("manifest missing");
-  return { manifest: claudeCheckpointCodec.decode(bytes), objects, ref };
+  return {
+    manifest: claudeCheckpointCodec.decode(bytes),
+    objects,
+    port: h.port,
+    ref,
+  };
 }
 
 /** The volume a replacement worker finds: whatever was there, or nothing. */
@@ -2622,7 +2642,7 @@ async function replaceWorkspaceWithLeftovers(): Promise<void> {
 }
 
 function restoring(
-  from: Published,
+  from: Omit<Published, "port">,
   options: {
     answer?: (request: RestorePlanRequest) => RestorePlanResponse;
     claimed?: Partial<CheckpointRef>;
@@ -2724,7 +2744,12 @@ async function nextCapture(
   if (ref === null) throw new Error(`nothing published: ${h.warnings}`);
   const bytes = await objects.get(ref.manifest_ref);
   if (bytes === undefined) throw new Error("manifest missing");
-  return { manifest: claudeCheckpointCodec.decode(bytes), objects, ref };
+  return {
+    manifest: claudeCheckpointCodec.decode(bytes),
+    objects,
+    port: h.port,
+    ref,
+  };
 }
 
 /** The instructions commit `published`'s bundle pins. */
@@ -3718,6 +3743,206 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
 
 // A restarted session: the claim names no checkpoint to resume and keeps the
 // retired one for its workspace alone.
+describe("SessionCheckpoints taking a sealed volume as it is", () => {
+  const nonce = "ab".repeat(32);
+  const ignored = () => join(workspace, "node_modules", "dep.js");
+
+  /** A published turn whose volume was then sealed, as the exit leaves it. */
+  async function sealed() {
+    const from = await published({ ignored: true });
+    const offer = await from.port.workspaceSeal();
+    if (offer === undefined) throw new Error("nothing to seal");
+    await writeFile(join(workspace, ".git", "werft-workspace-stamp"), nonce);
+    return { from, offer };
+  }
+
+  async function reopen(
+    { from, offer }: Awaited<ReturnType<typeof sealed>>,
+    options: Parameters<typeof restoring>[1] = {},
+    switched = (claim: BootstrapClaimResponse) => claim,
+  ) {
+    const h = restoring(from, options);
+    const claim = switched(await claimOf(h.gateway));
+    const plan = await h.port.restorePlan(
+      {
+        ...claim,
+        workspace: { ...claim.workspace, repository: null },
+        workspace_reuse: { nonce, fingerprint: offer.fingerprint },
+      },
+      neverStopped(),
+    );
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    return { h, plan };
+  }
+
+  test("keeps what no checkpoint carries, and says which revision it is", async () => {
+    const volume = await sealed();
+
+    const { h, plan } = await reopen(volume);
+
+    expect(h.infos.filter((line) => line.event.includes("reuse"))).toEqual([]);
+    expect(existsSync(ignored())).toBe(true);
+    expect(plan.restoredRevision).toBe(volume.from.ref.revision);
+    expect(plan.unrestored).toBeUndefined();
+    expect(existsSync(join(workspace, ".git", "werft-workspace-stamp"))).toBe(
+      false,
+    );
+    expect(declines(h.infos)).toEqual([]);
+    // What the worker counts the start as.
+    expect(plan.reusedVolume).toBe(true);
+  });
+
+  test("is kept after a change of model", async () => {
+    const volume = await sealed();
+
+    await reopen(
+      volume,
+      {
+        fingerprint: (claim) =>
+          claim.runtime_config.model === "claude-haiku-5"
+            ? { ...runtime, profileSha256: "c".repeat(64) }
+            : runtime,
+      },
+      (claim) => ({
+        ...claim,
+        runtime_config: { ...claim.runtime_config, model: "claude-haiku-5" },
+        restore_runtime_configs: [claim.runtime_config],
+      }),
+    );
+
+    expect(existsSync(ignored())).toBe(true);
+  });
+
+  const missing = () => join(scratch, "missing.git");
+  const silent = () => "http://127.0.0.1:1/docs.git";
+  test.each([
+    ["has no repository there", missing, true, ["attach_failed"], 2],
+    ["gets no answer", silent, true, ["attach_failed"], 2],
+    ["fails after a restore", missing, false, [], 1],
+  ])(
+    "starts from the checkpoint when a fetch %s",
+    async (_name, remote, offered, reasons, plans) => {
+      const volume = await sealed();
+      const docs = join(scratch, "docs");
+      await mkdir(docs);
+      await git(docs, "init", "--quiet", "--initial-branch=trunk");
+      await writeFile(join(docs, "OLD.md"), "old\n");
+      await git(docs, "add", "--all");
+      await git(docs, "commit", "--quiet", "-m", "docs");
+      const commit = (await git(docs, "rev-parse", "HEAD")).trim();
+      const real = new GitWorkspace(workspace, []);
+      const listed = { id: "docs", url: docs, branch: "trunk", commit };
+      await real.attachRepository(listed, neverStopped());
+
+      const h = restoring(volume.from);
+      const claim = await claimOf(h.gateway);
+      const startup = new WorkerStartup({
+        checkpoints: h.port,
+        logger: h.logger,
+        options: { workspace: real, gateway: h.gateway },
+        preparation: new AbortController(),
+        scope: scopeOf(claim),
+        untilStopped: <T>(work: Promise<T>) => work,
+        withRetry: <T>(call: () => Promise<T>) => call(),
+      } as unknown as WorkerStartupDeps);
+      const plan = await startup.startUp({
+        ...claim,
+        workspace: {
+          repository: null,
+          additional_repositories: [{ ...listed, url: remote() }],
+        },
+        ...(offered
+          ? {
+              workspace_reuse: {
+                nonce,
+                fingerprint: volume.offer.fingerprint,
+              },
+            }
+          : {}),
+      });
+
+      if (plan?.mode !== "resume") throw new Error("expected a resume plan");
+      expect(plan.reusedVolume).toBeUndefined();
+      expect(existsSync(ignored())).toBe(false);
+      await expect(git(workspace, "cat-file", "-e", commit)).rejects.toThrow();
+      expect(declines(h.infos)).toEqual(reasons);
+      expect(h.gateway.restorePlans).toHaveLength(plans);
+      expect(startup["startKind"]).toBe("restore");
+    },
+  );
+
+  /** An object nothing refers to, holding what its name does not say. */
+  async function spoiledObject() {
+    const loose = async (body: string) => {
+      const source = join(workspace, ".git", "werft-loose");
+      await writeFile(source, body);
+      const oid = (await git(workspace, "hash-object", "-w", source)).trim();
+      await rm(source);
+      return join(workspace, ".git", "objects", oid.slice(0, 2), oid.slice(2));
+    };
+    const [spoiled, other] = [await loose("one\n"), await loose("two\n")];
+    await rm(spoiled);
+    await writeFile(spoiled, await readFile(other));
+  }
+
+  test.each([
+    [
+      "a disk under another seal",
+      "other_seal",
+      () =>
+        writeFile(
+          join(workspace, ".git", "werft-workspace-stamp"),
+          "cd".repeat(32),
+        ),
+    ],
+    [
+      "a disk without one",
+      "no_seal",
+      () => rm(join(workspace, ".git", "werft-workspace-stamp")),
+    ],
+    [
+      "a tracked file changed since",
+      "workspace_changed",
+      () => writeFile(join(workspace, "README.md"), "later\n"),
+    ],
+    [
+      "a new file since",
+      "workspace_changed",
+      () => writeFile(join(workspace, "later.txt"), "later\n"),
+    ],
+    [
+      "a restore that never finished",
+      "unfinished_restore",
+      () => mkdir(join(workspace, ".werft-restore-abc123")),
+    ],
+    [
+      "a git directory git may not be run on",
+      "git_directory",
+      () => mkdir(join(workspace, ".git", "modules")),
+    ],
+    ["an object that is not sound", "unsound_objects", spoiledObject],
+  ])("restores over %s", async (_name, reason, change) => {
+    const volume = await sealed();
+    await change();
+
+    const { h, plan } = await reopen(volume);
+
+    expect(existsSync(ignored())).toBe(false);
+    expect(plan.restoredRevision).toBe(volume.from.ref.revision);
+    expect(await readFile(join(workspace, "README.md"), "utf8")).toBe(
+      "edited\n",
+    );
+    expect(declines(h.infos)).toEqual([reason]);
+  });
+
+  test("offers no seal once the workspace has moved on from the checkpoint", async () => {
+    const from = await published();
+    await writeFile(join(workspace, "README.md"), "moved on\n");
+
+    expect(await from.port.workspaceSeal()).toBeUndefined();
+  });
+});
+
 describe("SessionCheckpoints bringing back a workspace without its conversation", () => {
   async function restarted(
     from: Published,

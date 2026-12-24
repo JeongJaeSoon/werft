@@ -27,7 +27,6 @@ import {
   slackQuestionViewMetadataSchema,
   slackRoutineValueSchema,
   slackViewSubmissionPayloadSchema,
-  type TaskProposalStartResult,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type {
@@ -67,6 +66,7 @@ import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
   authorizeSlackInput,
+  reasonCodeOf,
   type SlackDecision,
   slackCallerOf,
 } from "./slack-decision.ts";
@@ -99,6 +99,11 @@ import {
   slackSettledCard,
   slackStartFreshNotice,
 } from "./slack-prompts.ts";
+import {
+  PROPOSAL_NOTICES,
+  ROUTINE_PROPOSAL_NOTICES,
+  type TaskProposalStarter,
+} from "./slack-proposal-notice.ts";
 import {
   ROUTINE_PAUSE_NOTICES,
   ROUTINE_RESUME_NOTICES,
@@ -163,52 +168,6 @@ export type SlackInteractionDeps = {
   defer?: (work: () => Promise<void>) => void;
   /** How long a submitted form waits on its checks before asking again. */
   submitDeadlineMs?: number;
-};
-
-/**
- * Judges the presser as the task's requester and starts it, or says why not.
- * The press is only read here; the judgment and the start are behind it.
- */
-export type TaskProposalStarter<Result = TaskProposalStartResult> = {
-  start(input: {
-    agentId: string;
-    workspaceId: string;
-    /** The agent's Slack app as Werft keeps it, and its id at Slack. */
-    slackAppId: string;
-    appId: string;
-    teamId: string;
-    slackUserId: string;
-    channelId: string;
-    threadTs: string;
-    messageTs: string;
-    proposalId: string;
-  }): Promise<Result>;
-};
-
-// What the presser alone is told when [Start] started nothing. A refused
-// presser was told why by the starter, as a refused task request is.
-export const PROPOSAL_NOTICES: Record<
-  TaskProposalStartResult,
-  SlackNoticeMessage | null
-> = {
-  started: null,
-  expired: "proposalExpired",
-  already_started: "proposalAlreadyStarted",
-  refused: null,
-  unavailable: "proposalUnavailable",
-};
-
-// Told to the presser alone; a routine turned on shows on its card.
-export const ROUTINE_PROPOSAL_NOTICES: Record<
-  RoutineProposalStartResult,
-  SlackNoticeMessage | null
-> = {
-  started: null,
-  expired: "proposalExpired",
-  already_started: "routineProposalAlreadyStarted",
-  refused: "routineProposalNoRight",
-  sharing_unconfirmed: "routineProposalSharingUnconfirmed",
-  unavailable: "proposalUnavailable",
 };
 
 const OK: SlackInteractionResponse = { ok: true };
@@ -304,6 +263,13 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   const notice = (pressed: Pressed, message: SlackNoticeMessage) =>
     tell(pressed, SLACK_NOTICE_MESSAGES[pressed.locale][message]);
 
+  /** A question pressed in a DM, of a session more than its person sees. */
+  const tellShared = (pressed: Pressed, sessionId: string) =>
+    tell(
+      pressed,
+      SLACK_NOTICE_MESSAGES[pressed.locale].sharedAnswerOnWeb,
+      sessionUrl(new URL(deps.connectUrl).origin, sessionId),
+    );
   const pressHost: PressHost = {
     ok,
     defer,
@@ -421,7 +387,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return { agentId, ...app, ...input, botToken, locale };
   }
 
-  /** The presser's language; the default one when it cannot be read. */
+  /** The presser's language, else the agent card's. */
   async function localeOf(
     agentId: string,
     app: { workspaceId: string },
@@ -433,6 +399,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
           workspaceId: app.workspaceId,
           teamId: input.teamId,
           surfaceUserId: input.userId,
+          agentId,
         })) ?? DEFAULT_USER_LOCALE
       );
     } catch (error) {
@@ -610,12 +577,17 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         // person's press must miss it and read the request as answered.
         idempotencyKey: `slack:${value.r}:${pressed.userId}`,
         body: { request_id: value.r, ...body },
+        channelId: pressed.channelId,
       });
     } catch (error) {
       if (!(error instanceof SessionServiceError)) throw error;
       if (error.code === "FORBIDDEN") {
         await notice(pressed, "noApproveRight");
         return "refused";
+      }
+      if (reasonCodeOf(error.details) === "session_shared") {
+        await tellShared(pressed, value.s);
+        return "refused:session_shared";
       }
       const now = REQUEST_GONE_CODES.has(error.code)
         ? await standing(caller, value)
@@ -856,6 +828,14 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         channelId: pressed.channelId,
         messageTs: payload.message.ts,
       });
+      if (
+        pressed.channelId.startsWith("D") &&
+        posted?.sessionShared !== false
+      ) {
+        await show(SLACK_NOTICE_MESSAGES[pressed.locale].sharedAnswerOnWeb);
+        await tellShared(pressed, value.s);
+        return ok("refused:session_shared");
+      }
       const view = slackQuestionView(
         questions,
         metadata,
@@ -1336,6 +1316,14 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     }
     const value: SlackInteractionValue = { s: metadata.s, r: metadata.r };
     let locale: UserLocale = DEFAULT_USER_LOCALE;
+    // The form stays open with what was typed, and says why.
+    const keepOpen = (result: string, text: string) =>
+      ok(result, {
+        response_action: "errors",
+        errors: {
+          [Object.keys(payload.view.state.values)[0] ?? "q0"]: text,
+        },
+      });
 
     // What has to be known before the form may close: who submitted, and
     // that the answers fit the request as stored.
@@ -1376,6 +1364,22 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         );
         return ok("already", CLEAR);
       }
+      // Shown to more people since the form opened.
+      const posted = pressed.channelId.startsWith("D")
+        ? await deps.outbox.promptCard({
+            sessionId: value.s,
+            requestId: value.r,
+            channelId: pressed.channelId,
+            messageTs: metadata.m,
+          })
+        : undefined;
+      if (posted !== undefined && posted?.sessionShared !== false) {
+        defer(() => tellShared(pressed, value.s));
+        return keepOpen(
+          "refused:session_shared",
+          SLACK_NOTICE_MESSAGES[locale].sharedAnswerOnWeb,
+        );
+      }
       const parsed = slackQuestionAnswers(
         questions,
         payload.view.state.values,
@@ -1411,11 +1415,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     // A check that finishes later is dropped: nothing is answered for a
     // form Slack was told to keep open.
     if (checked === "late") {
-      const block = Object.keys(payload.view.state.values)[0] ?? "q0";
-      return ok("late", {
-        response_action: "errors",
-        errors: { [block]: SLACK_PROMPT_MESSAGES[locale].retry },
-      });
+      return keepOpen("late", SLACK_PROMPT_MESSAGES[locale].retry);
     }
     if (typeof checked !== "function") return checked;
     defer(checked);

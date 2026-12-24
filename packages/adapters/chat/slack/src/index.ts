@@ -20,6 +20,7 @@ export * from "./slack-decision.ts";
 export type { DockerBlocker } from "./slack-docker-block.ts";
 export * from "./slack-events-finalize.ts";
 export * from "./slack-events-service.ts";
+export * from "./slack-guard-source.ts";
 export * from "./slack-inbox.ts";
 export * from "./slack-install-service.ts";
 export * from "./slack-interactions.ts";
@@ -40,6 +41,8 @@ export * from "./slack-outbox-enqueue.ts";
 export * from "./slack-outbox-render.ts";
 export * from "./slack-presentation.ts";
 export * from "./slack-prompts.ts";
+export type { TaskProposalStarter } from "./slack-proposal-notice.ts";
+export { PROPOSAL_NOTICES } from "./slack-proposal-notice.ts";
 export * from "./slack-publish-notice.ts";
 export * from "./slack-reaction.ts";
 export {

@@ -9,7 +9,7 @@ import { migrate } from "../migrate.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agentReleases, sessions } from "../schema.ts";
+import { agentReleases } from "../schema.ts";
 import { migrationsThrough } from "../testing/migrations-through.ts";
 import {
   releaseSpecColumns,
@@ -55,17 +55,21 @@ function fixtures(client: PGlite, db: Database) {
     releaseId: string;
   }) {
     const sessionId = randomUUID();
-    await db.insert(sessions).values({
-      id: sessionId,
-      ownerId: c.ownerId,
-      repoUrl: "https://github.com/acme/app.git",
-      branch: `session/${sessionId}`,
-      repositoryId: "app",
-      checkpointRevision: 1,
-      agentReleaseId: c.releaseId,
-      createdByUserId: c.userId,
-      createdAt: new Date(day),
-    });
+    // By column name: drizzle would name columns a DB migrated to an older
+    // point does not have yet.
+    await client.query(
+      `INSERT INTO sessions (id, owner_id, repo_url, branch, repository_id,
+         checkpoint_revision, agent_release_id, created_by_user_id, created_at)
+       VALUES ($1, $2, 'https://github.com/acme/app.git', $3, 'app', 1, $4, $5, $6)`,
+      [
+        sessionId,
+        c.ownerId,
+        `session/${sessionId}`,
+        c.releaseId,
+        c.userId,
+        day,
+      ],
+    );
     const executionId = `exec-${randomUUID()}`;
     await client.query(
       `INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state)

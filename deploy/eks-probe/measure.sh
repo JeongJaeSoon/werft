@@ -4,8 +4,9 @@
 #
 #   OUT_DIR=<dir outside the repository> deploy/eks-probe/measure.sh <AWS account number>
 #
-# The network policies are the chart's own (helm template); both sessions and
-# the Kata release come from deploy/kata-check. cast.yaml has everyone else.
+# The network policies are the chart's own (helm template); both sessions come
+# from session.yaml and the Kata release from deploy/kata-check. cast.yaml has
+# everyone else.
 #
 #   0 controls: who may send arrives, who may not does not, or the run stops
 #   1 the proxy, from the VM: by ClusterIP, then by Pod address
@@ -99,12 +100,12 @@ helm upgrade --install kata-deploy "$WORK/kata-deploy-${KATA_VERSION}.tgz" \
   --set "kubectlImage.reference=${KUBECTL_IMAGE}" --set kubectlImage.tag=
 kubectl wait node --all --for=jsonpath='{.metadata.labels.katacontainers\.io/kata-runtime}'=true --timeout=300s
 
-# deploy/kata-check's Pod under a worker's labels, on the first node. The VM
+# session.yaml's Pod under a worker's labels, on the first node. The VM
 # session is that Pod with less memory for docker and one more container: root
 # with the network rights docker has inside its VM. The plain session is its
 # worker container alone, on the node's own kernel. 9001 is the VPC CNI's MTU.
 session() { # session <name> <vm|plain> [bash script the plain one runs]
-  sed -e "s/__HYPERVISOR__/${RUNTIME#kata-}/" -e 's/__MTU__/9001/' "$KATA_CHECK/pod.yaml" |
+  sed -e "s/__HYPERVISOR__/${RUNTIME#kata-}/" -e 's/__MTU__/9001/' "$HERE/session.yaml" |
     kubectl create --dry-run=client -o json -f - |
     jq --arg name "$1" --arg kind "$2" --arg script "${3:-}" --arg namespace "$WORKERS" \
       --arg node "$NODE_1" --arg image "$TOOLS_IMAGE" '

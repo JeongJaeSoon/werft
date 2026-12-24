@@ -18,7 +18,7 @@ import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
-import { allowedNote } from "./classifier-grants.ts";
+import { allowedNote, refusedNote } from "./classifier-grants.ts";
 import type { PermissionDecision, PermissionRequest } from "./driver.ts";
 import { InputStream } from "./run.ts";
 import {
@@ -148,7 +148,7 @@ function scriptedServer(steps: Call[][]) {
       ),
     };
   });
-  return { fake, results, errored, notes, allowed };
+  return { fake, results, errored, notes, told, allowed };
 }
 
 function autoConfig(
@@ -269,21 +269,25 @@ test("a call auto mode blocks goes to a person; their allow lets the same call t
   expect(effects).toBe(1);
 }, 120_000);
 
-test("a call a person did not allow is refused for the rest of the turn without asking the check or the person again", async () => {
-  const { asked, results, errored, allowed, effects } = await runAuto(
+test("a call a person denied is refused without asking the check or the person again, and the model is told so each time", async () => {
+  const { asked, results, errored, told, effects } = await runAuto(
     [
       [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "flagged" }],
       // Not flagged: were the check asked, it would run.
       [{ id: "again", name: "Bash", input: EFFECT }],
       [{ id: "other", name: "Bash", input: { command: "hostname" } }],
     ],
-    () => ({ behavior: "deny", message: "no" }),
+    () => ({ behavior: "deny", message: "Denied.", byPeople: true }),
   );
 
   expect(asked.map((request) => request.toolUseId)).toEqual(["toolu_blocked"]);
-  expect(allowed("toolu_blocked")).toBe(false);
+  expect(told.get("toolu_blocked")?.join("\n")).toContain(
+    refusedNote({ tool_name: "Bash", tool_use_id: "toolu_blocked" }, "Denied."),
+  );
   expect(errored.has("toolu_again")).toBe(true);
-  expect(results.get("toolu_again")).toMatch(/not allowed after that/);
+  expect(results.get("toolu_again")).toMatch(
+    /Denied\. .*until a person sends a new message/,
+  );
   expect(errored.has("toolu_other")).toBe(false);
   expect(effects).toBe(0);
 }, 120_000);
@@ -807,7 +811,7 @@ test("a call a person denied while the turn was parked is not run by the engine 
         },
       },
     ),
-    { refusedCalls: [approvalInputHash("Bash", EFFECT)] },
+    { refusedCalls: [{ inputHash: approvalInputHash("Bash", EFFECT) }] },
   );
 
   expect(asked).toEqual([]);

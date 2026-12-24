@@ -166,7 +166,12 @@ export function createPendingRequestService(deps: {
     async answer(
       actor: Caller,
       sessionId: string,
-      input: { idempotencyKey: string; body: PostSessionAnswerRequest },
+      input: {
+        idempotencyKey: string;
+        body: PostSessionAnswerRequest;
+        /** The Slack channel it was pressed in. */
+        channelId?: string;
+      },
     ): Promise<PostSessionAnswerResponse> {
       const decision = await requireAllowed(
         authorization,
@@ -210,6 +215,7 @@ export function createPendingRequestService(deps: {
           surface: actor.subject.surface.kind,
           decisionId: decision.decision_id,
         },
+        channelId: input.channelId,
         answererSubject: actor.subject,
       });
       switch (result.outcome) {

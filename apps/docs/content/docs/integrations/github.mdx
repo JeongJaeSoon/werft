@@ -172,7 +172,7 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID/pull-request/comments" \
 
 ## push가 끝난 뒤 PR이 열리는 방식
 
-push 요청에 PR 생성을 예약하면(`POST …/pull-request?schedule=true`, 202 `scheduled`), push가 `pushed`로 끝난 뒤 control-host가 자동으로 PR을 연다. 열기 전에 브랜치의 기존 PR(열림·닫힘·머지됨)을 먼저 조회해 중복 생성을 막고, 결과는 연결된 Slack 스레드에 시작 사용자의 언어로 한 번 알린다.
+push 요청에 PR 생성을 예약하면(`POST …/pull-request?schedule=true`, 202 `scheduled`), push가 `pushed`로 끝난 뒤 control-host가 자동으로 PR을 연다. 열기 전에 브랜치의 기존 PR(열림·닫힘·머지됨)을 먼저 조회해 중복 생성을 막고, 결과는 연결된 Slack 스레드에 [알림 언어](/integrations/slack#알림-언어) 순서대로 고른 언어로 한 번 알린다.
 
 | 상태 | 뜻 |
 | --- | --- |

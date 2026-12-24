@@ -121,6 +121,7 @@ let channelLeft: boolean;
 // null: derived from the request id; undefined: no card row found.
 let posted: SurfacePromptCard["display"] | null | undefined;
 let postedScope: SurfacePromptCard["conversationScope"];
+let postedShared: boolean | undefined;
 
 beforeEach(() => {
   calls = [];
@@ -137,6 +138,7 @@ beforeEach(() => {
   userDelayMs = 0;
   posted = null;
   postedScope = undefined;
+  postedShared = false;
   realTaskClose = false;
   proposalStart = "started";
   routineProposalStart = "started";
@@ -337,7 +339,8 @@ function deps(): SlackInteractionDeps {
         const narrow = channelId === NARROW_CHANNEL;
         if (
           installationId !== INSTALLATION ||
-          (channelId !== CHANNEL && !locked && !narrow)
+          // A DM is looked up by null: its channel is the installation's own row.
+          (channelId !== CHANNEL && channelId !== null && !locked && !narrow)
         ) {
           return null;
         }
@@ -513,6 +516,9 @@ function deps(): SlackInteractionDeps {
           decidedVia: display.decidedByUserId === null ? null : "slack",
           deciderSlackUserId: display.decidedByUserId === USER ? LINKED : null,
           display,
+          ...(postedShared === undefined
+            ? {}
+            : { sessionShared: postedShared }),
           ...(postedScope === undefined
             ? {}
             : { conversationScope: postedScope }),
@@ -641,6 +647,7 @@ describe("Slack interactions", () => {
     expect(answer?.args[2]).toEqual({
       idempotencyKey: `slack:toolu_1:${LINKED}`,
       body: { request_id: "toolu_1", kind: "permission", decision: "allow" },
+      channelId: CHANNEL,
     });
     // Redrawn from the stored request, not from the pressed message.
     expect(called("card")[0]?.args[0]).toEqual({
@@ -685,6 +692,7 @@ describe("Slack interactions", () => {
         decision: "allow",
         remember: "session",
       },
+      channelId: CHANNEL,
     });
   });
 
@@ -779,6 +787,35 @@ describe("Slack interactions", () => {
     expect(called("answer")).toHaveLength(1);
     expect(called("card")).toHaveLength(1);
   }, 15_000);
+
+  test("a press's language is read with the agent, so a presser with none gets the agent card's", async () => {
+    const base = deps();
+    const asked: unknown[] = [];
+    const service = createSlackInteractionService({
+      ...base,
+      outbox: {
+        ...base.outbox,
+        readerLocale: async (reader) => {
+          asked.push(reader);
+          return "en";
+        },
+      },
+    });
+    const body = press(SLACK_INTERACTION_ACTIONS.permissionAllow, {
+      s: SESSION,
+      r: "toolu_1",
+    });
+    await service.receive({
+      agentId: AGENT,
+      rawBody: new TextEncoder().encode(body),
+      ...signed(body),
+    });
+    await drain();
+    expect(asked).not.toEqual([]);
+    for (const reader of asked) {
+      expect(reader).toMatchObject({ agentId: AGENT });
+    }
+  });
 
   test("a press whose presser's language cannot be read still decides, in the default language", async () => {
     const base = deps();
@@ -975,6 +1012,7 @@ describe("Slack interactions", () => {
         kind: "question",
         answers: [{ question_id: "q-1", selected_option_ids: ["sqlite"] }],
       },
+      channelId: CHANNEL,
     });
   });
 
@@ -1100,7 +1138,10 @@ describe("Slack interactions", () => {
     expect(called("ephemeral")).toHaveLength(1);
   });
 
-  const submit = (values: Record<string, Record<string, unknown>>) =>
+  const submit = (
+    values: Record<string, Record<string, unknown>>,
+    metadata: { c?: string } = {},
+  ) =>
     form({
       type: "view_submission",
       api_app_id: APP,
@@ -1114,6 +1155,7 @@ describe("Slack interactions", () => {
           c: CHANNEL,
           m: CARD_TS,
           t: THREAD_TS,
+          ...metadata,
         }),
         state: { values },
       },
@@ -1142,6 +1184,7 @@ describe("Slack interactions", () => {
           },
         ],
       },
+      channelId: CHANNEL,
     });
     const update = called("update")[0]?.args[1] as {
       ts: string;
@@ -1158,6 +1201,120 @@ describe("Slack interactions", () => {
     // The question stays whole, the typed answer only as "直接入力".
     expect(JSON.stringify(update.blocks)).toContain('"text":"Which database?"');
     expect(JSON.stringify(update.blocks)).toContain('"text":"直接入力を選択"');
+  });
+
+  describe("a question pressed in a DM, of a session others see", () => {
+    const told = () => {
+      const [only, ...more] = called("ephemeral");
+      expect(more).toEqual([]);
+      const said = JSON.stringify(only?.args);
+      expect(said).toContain(SLACK_NOTICE_MESSAGES.en.sharedAnswerOnWeb);
+      expect(said).toContain(`https://app.example/sessions/${SESSION}`);
+      expect(said).toContain(LINKED);
+    };
+    beforeEach(() => {
+      listed = [{ request_id: "q_1", kind: "question", questions: [question] }];
+      const [card] = postedCards;
+      if (card === undefined || card.link === "earlier") throw new Error();
+      card.channelId = card.link.channelId = "D0PERSON";
+      postedShared = true;
+    });
+
+    test("opens no form, and the presser is told where to answer", async () => {
+      const open = () =>
+        send(
+          press(
+            SLACK_INTERACTION_ACTIONS.questionOpen,
+            { s: SESSION, r: "q_1" },
+            LINKED,
+            { channel: "D0PERSON", thread: THREAD_TS },
+          ),
+        );
+      await open();
+      expect(results).toEqual(["refused:session_shared"]);
+      expect(JSON.stringify(called("viewUpdate"))).not.toContain(
+        question.prompt,
+      );
+      told();
+      // The person's own alone: the form as before.
+      postedShared = false;
+      await open();
+      expect(results[1]).toBe("view_filled");
+    });
+
+    test.each(["no card", "a card that does not say"] as const)(
+      "%s: the form neither opens nor answers",
+      async (found) => {
+        if (found === "no card") posted = undefined;
+        postedShared = undefined;
+        await send(
+          press(
+            SLACK_INTERACTION_ACTIONS.questionOpen,
+            { s: SESSION, r: "q_1" },
+            LINKED,
+            { channel: "D0PERSON", thread: THREAD_TS },
+          ),
+        );
+        expect(results).toEqual(["refused:session_shared"]);
+        expect(
+          await send(
+            submit({ "q0.text": { v: { value: "MySQL" } } }, { c: "D0PERSON" }),
+          ),
+        ).toMatchObject({ result: "refused:session_shared" });
+        expect(called("answer")).toEqual([]);
+      },
+    );
+
+    test("an option or a form the session refuses leaves the card, and the presser is told where to answer", async () => {
+      answerError = new SessionServiceError(
+        "BAD_REQUEST",
+        "shared",
+        undefined,
+        {
+          reason_code: "session_shared",
+        },
+      );
+      await send(
+        press(
+          `${SLACK_INTERACTION_ACTIONS.questionOption}:1`,
+          { s: SESSION, r: "q_1", o: "1" },
+          LINKED,
+          { channel: "D0PERSON", thread: THREAD_TS },
+        ),
+      );
+      expect(results).toEqual(["refused:session_shared"]);
+      expect(called("answer")[0]?.args[2]).toMatchObject({
+        channelId: "D0PERSON",
+      });
+      expect(called("update")).toEqual([]);
+      told();
+    });
+
+    test("a form sent after the session was shared stays open and says why; sent again once it is the person's alone, it answers", async () => {
+      const typed = () =>
+        send(
+          submit({ "q0.text": { v: { value: "MySQL" } } }, { c: "D0PERSON" }),
+        );
+      expect(await typed()).toEqual({
+        kind: "ok",
+        result: "refused:session_shared",
+        body: {
+          response_action: "errors",
+          errors: { "q0.text": SLACK_NOTICE_MESSAGES.en.sharedAnswerOnWeb },
+        },
+      });
+      expect(called("answer")).toEqual([]);
+      told();
+      postedShared = false;
+      expect(await typed()).toMatchObject({
+        body: { response_action: "clear" },
+        result: "answered",
+      });
+      expect(called("answer")).toHaveLength(1);
+      expect(called("answer")[0]?.args[2]).toMatchObject({
+        channelId: "D0PERSON",
+      });
+    });
   });
 
   test("an empty or forged modal answer keeps the modal open with an error", async () => {

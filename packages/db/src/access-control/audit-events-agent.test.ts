@@ -197,6 +197,23 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     await decision(ownerId, null);
     await receipt(ownerId, { actor: byAgent(other) });
     await receipt(ownerId, mcpCall(other, "create_issue"));
+    // A person's list holds the call that names them, and no actorless one.
+    const person = randomUUID();
+    const theirs = await receipt(ownerId, {
+      ...mcpCall(other, "create_issue"),
+      actor: {
+        principal: { kind: "user", id: person },
+        actor_user_id: person,
+        agent_id: other,
+      },
+    });
+    const { items } = await reader().page(
+      ownerId,
+      { actor_user_id: person },
+      undefined,
+      50,
+    );
+    expect(items.map((row) => row.id)).toEqual([theirs]);
     await receipt(ownerId, sessionReceipt("fetch_package", other));
     await receipt(ownerId, push(otherSession));
     // A result naming the agent speaks for it only on what its session did.
@@ -238,17 +255,23 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       workspaceId: string,
       displayName: string,
       disabledAt: Date | null = null,
+      // The list is in joining order, and two joins can share a millisecond.
+      createdAt = new Date(),
     ) => {
       const id = randomUUID();
       await db
         .insert(users)
         .values({ id, email: `${id}@example.invalid`, displayName });
-      await db
-        .insert(memberships)
-        .values({ workspaceId, userId: id, role: "member", disabledAt });
+      await db.insert(memberships).values({
+        workspaceId,
+        userId: id,
+        role: "member",
+        disabledAt,
+        createdAt,
+      });
       return { user_id: id, display_name: displayName };
     };
-    const mina = await join(ours, "Mina");
+    const mina = await join(ours, "Mina", null, new Date(Date.now() - 1000));
     const gone = await join(ours, "Gone", new Date());
     await join(theirs, "Elsewhere");
     expect(await createPostgresAuditLogReader(db).actors(ours)).toEqual([
