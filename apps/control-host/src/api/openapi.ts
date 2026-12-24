@@ -152,6 +152,7 @@ import {
   egressDestinationSchema,
   emergencyStopSlackBindingRequestSchema,
   emergencyStopSlackBindingResponseSchema,
+  endingNoticeParamsSchema,
   eraseMemoryRevisionParamsSchema,
   eraseMemoryRevisionResponseSchema,
   exportSettingsResponseSchema,
@@ -6119,7 +6120,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Open requests you may answer",
     description:
-      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer give the agent work) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. The field is absent from a server older than it. The call changes nothing.",
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Answer with `POST /v1/sessions/{id}/answers`. `stopped_waits` lists waits you asked for that will not go on by themselves, longest stopped first and at most 100. Its `reason` says why: `same_failure` (woken turns failed the same way three times), `budget` (the agent's monthly budget ran short), `expired` (the end date passed), `asker_gone` (you may no longer give the agent work) or `needs_person` (what it waited for happened, and it goes on once you write in the session). For `same_failure`, `held_cause` is there when the turns were refused the model: `budget` (the agent's monthly budget), `session_limit`, `unknown_price`, `limits` (more than one of them) or `mixed` (some were refused and some failed). Only waits of sessions with no Slack thread are listed, because a thread is told there. A wait leaves the list once you mark it with POST /v1/waits/{wait_id}/seen, once it goes on or is turned off, or once the session waits on the same pull request again after it ended. `session_endings` lists the sessions closed while they were doing work you had asked for (`asked_as` `requester`), or that an agent you administer was doing on its own (`agent_admin`), whose result nobody could confirm; GET /v1/sessions/{id} names the work in `unconfirmed_work`. Only those Slack could not tell you of are listed, and `session` is null for one you cannot see now. One leaves the list once you mark it with POST /v1/session-endings/{id}/seen. Both fields are absent from a server older than them. The call changes nothing.",
     scope: "read",
     auth: "session",
     success: {
@@ -9743,6 +9744,19 @@ export const API_ROUTE_DECLARATIONS = [
     summary: "Mark a stopped wait as seen",
     description:
       "Takes the wait out of `stopped_waits` in GET /v1/pending-requests. It is listed there again if it stops again later. The wait itself does not change. Only the person who asked for the wait may call this; for anyone else it answers 404. Signed in; API keys are refused.",
+    auth: "session",
+    success: { status: 204, description: "Marked as seen." },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/session-endings/{id}/seen",
+    operationId: "markSessionEndingSeen",
+    tag: "Sessions",
+    summary: "Mark an ended session's notice as seen",
+    description:
+      "Takes the notice out of `session_endings` in GET /v1/pending-requests. The session does not change. Only the person the notice is for may call this; for anyone else it answers 404. Signed in; API keys are refused.",
     auth: "session",
     success: { status: 204, description: "Marked as seen." },
     errors: [401, 403, 404, 503],
@@ -14463,6 +14477,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return followUpParamsSchema;
   }
   if (path.startsWith("/v1/waits/{wait_id}/")) return waitParamsSchema;
+  if (path === "/v1/session-endings/{id}/seen") return endingNoticeParamsSchema;
   if (path === "/v1/task-proposals/{proposal_id}/skip") {
     return skipTaskProposalParamsSchema;
   }

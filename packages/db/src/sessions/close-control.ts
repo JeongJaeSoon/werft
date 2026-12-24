@@ -38,6 +38,7 @@ import {
   openControl,
 } from "./control-locks.ts";
 import { CLOSE } from "./drain.ts";
+import { recordEnding } from "./ending-rows.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { closeParkedGroup } from "./parked-group.ts";
 import { pauseBlocker } from "./pause-control.ts";
@@ -440,6 +441,10 @@ export function closeAtomic(
             : taskClosePayloadHash(taskClosedReason),
       },
     );
+    // A person's close; the platform's own ends no work of anyone's.
+    if (input.by === undefined || input.by === OPERATOR_CLI) {
+      await recordEnding(tx, session, receiptId);
+    }
     return { outcome: "accepted", response, into };
   });
 }

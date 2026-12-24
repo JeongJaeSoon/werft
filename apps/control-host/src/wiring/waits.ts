@@ -1,5 +1,6 @@
 import {
   branchPushesOf,
+  createPostgresEndingNoticeStore,
   createPostgresPendingRequests,
   createPostgresSessionOutcomes,
   createPostgresStoppedWaitStore,
@@ -9,6 +10,7 @@ import {
 } from "@werft-ai/db";
 import {
   type AuthorizationPolicy,
+  createEndingNoticeService,
   createPendingRequestService,
   createStoppedWaitService,
   createWaitGitHubReader,
@@ -25,12 +27,17 @@ export function wireInbox(db: Database, authorization: AuthorizationPolicy) {
     authorization,
     stopped: createPostgresStoppedWaitStore(db),
   });
+  const endingNotices = createEndingNoticeService({
+    authorization,
+    notices: createPostgresEndingNoticeStore(db),
+  });
   const pendingRequests = createPendingRequestService({
     authorization,
     store: createPostgresPendingRequests(db),
     stoppedWaits,
+    endingNotices,
   });
-  return { pendingRequests, stoppedWaits };
+  return { pendingRequests, stoppedWaits, endingNotices };
 }
 
 /** Reads GitHub for waits, on the rate-limit budget the outcome reads share. */

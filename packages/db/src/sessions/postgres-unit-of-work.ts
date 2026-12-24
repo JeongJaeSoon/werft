@@ -149,6 +149,7 @@ import { continuedTurn } from "./continued-turn.ts";
 import { answeredCreate } from "./create-session-replay.ts";
 import { cutOffInputEdited } from "./cut-off-input.ts";
 import { drainAttention } from "./drain.ts";
+import { unconfirmedWorkOf } from "./ending-rows.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import {
   type EventPageRow,
@@ -1705,6 +1706,14 @@ export function createPostgresSessionReader(
             ...summary,
             running_runtime: await runningRuntimeOf(tx, row.executionId),
             holds_execution: row.executionId !== null,
+            ending:
+              row.executionId !== null &&
+              (row.admissionState === "closed" ||
+                row.admissionState === "closing"),
+            unconfirmed_work:
+              row.admissionState === "closed"
+                ? await unconfirmedWorkOf(tx, row.id)
+                : [],
             ...(await sessionDetailFlags(tx, row)),
             ...(workspaceLimitMode === undefined
               ? {}

@@ -63,6 +63,7 @@ import {
   openControl,
 } from "./control-locks.ts";
 import { RECOVERY_DECISION, RESUME } from "./drain.ts";
+import { recordEnding } from "./ending-rows.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionHoldParticipation } from "./input-participation.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
@@ -588,6 +589,9 @@ export function decideRecoveryAtomic(
       result,
       now,
     });
+    if (decision.decision === "close") {
+      await recordEnding(tx, session, response.receipt_id);
+    }
     return {
       outcome: "accepted",
       response: {

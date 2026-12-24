@@ -192,6 +192,7 @@ export {
   sessionCallTargetOf,
   sessionConnectionId,
 } from "./session-connection.ts";
+export type { EndingNotice, SessionEndingParts } from "./session-endings.ts";
 export type {
   ArchiveChunkRow,
   ArchivedEventCache,

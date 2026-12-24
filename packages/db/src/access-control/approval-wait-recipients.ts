@@ -67,15 +67,17 @@ const narrowedShareReaches = (sessionId: SQL, userId: SQL) => sql`EXISTS (
       WHERE st.session_id = s.id AND mm.user_id = ${userId}))))`;
 
 /**
- * SQL: the outbox row `row` is an approval wait's direct message
- * (`approval_dm`), and its person (the fourth part of its key) may still be
- * told: see `approvalWaitRecipientHolds`. They still see the session, a
- * private one only whose it is (`RequestPlace.holderUserId`); told as the
- * requester, they need not administer the agent.
+ * SQL: the outbox row `row` is an approval wait's direct message or an ended
+ * session's (`approval_dm`), and its person (the fourth part of its key) may
+ * still be told: see `approvalWaitRecipientHolds`. They still see the session,
+ * a private one only whose it is (`RequestPlace.holderUserId`), unless the
+ * row names none, whose text says nothing of it; told as the requester, they
+ * need not administer the agent.
  */
 export const approvalDmRecipientHolds = (db: Database, row: SQL): SQL =>
   approvalWaitRecipientHolds(db, {
-    additionalCheck: sql`AND ${narrowedShareReaches(sql`${row}.session_id`, sql`m.user_id`)}`,
+    additionalCheck: sql`AND (${row}.session_id IS NULL
+      OR ${narrowedShareReaches(sql`${row}.session_id`, sql`m.user_id`)})`,
     workspaceId: sql`${row}.workspace_id`,
     agentId: sql`${row}.agent_id`,
     userId: sql`split_part(${row}.dedupe_key, ':', 4)::uuid`,

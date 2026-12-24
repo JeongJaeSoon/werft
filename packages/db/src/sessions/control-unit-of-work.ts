@@ -61,6 +61,7 @@ import {
 } from "./control-locks.ts";
 import { logControlResult } from "./control-observability.ts";
 import { drainOf, openDrainReceipt, TERMINATE } from "./drain.ts";
+import { recordEnding } from "./ending-rows.ts";
 import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { pauseAtomic } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
@@ -806,6 +807,9 @@ export function createPostgresSessionControl(
             payloadHash: input.payloadHash,
             receiptId,
           }),
+        );
+        await measure("record_ending_ms", () =>
+          recordEnding(tx, session, receiptId),
         );
         return { outcome: "accepted", response };
       }

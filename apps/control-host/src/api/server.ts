@@ -55,6 +55,7 @@ import {
   createPostgresSecretStore,
   createPostgresSessionAttributionStore,
   createPostgresSessionControl,
+  createPostgresSessionEndingReadStore,
   createPostgresSessionFleet,
   createPostgresSessionOutcomes,
   createPostgresSessionReader,
@@ -151,6 +152,7 @@ import {
   createRepositoryAttachmentService,
   createSessionAchievementService,
   createSessionAttributionService,
+  createSessionEndingReads,
   createSessionOutcomeService,
   createSessionOutputService,
   createSessionService,
@@ -808,7 +810,10 @@ const usage = createUsageService({
     ...(await installationConfig.workerLimits()),
   }),
 });
-const { pendingRequests, stoppedWaits } = wireInbox(db, authorization);
+const { pendingRequests, stoppedWaits, endingNotices } = wireInbox(
+  db,
+  authorization,
+);
 const members = createMemberService({
   authorization,
   store: createPostgresMemberStore(db),
@@ -847,6 +852,7 @@ const conversationConsole = conversationConsoleRoutes({
   catalog,
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
   stoppedWaits,
+  endingNotices,
 });
 const agentSettings = agentSettingRoutes({
   db,
@@ -1635,6 +1641,12 @@ const outcomeRefresher = createOutcomeRefresher({
   logger,
 }).start();
 const waitReads = startWaitReads(db, github, slackChannelMembers, logger);
+const endingReads = createSessionEndingReads({
+  store: createPostgresSessionEndingReadStore(db),
+  gate: github,
+  quota: sessionOutcomes,
+  logger,
+}).start();
 // A replica judges sessions with new evidence; only it writes achievements.
 const achievementJudgments = createPostgresAchievementJudgments(db);
 const judgmentEgress = createPostgresJudgmentEgress(db);
@@ -2458,6 +2470,7 @@ onStopSignals(
         { name: "pull-request-drain", close: () => pullRequestDrain.stop() },
         { name: "outcome-refresher", close: () => outcomeRefresher.stop() },
         { name: "wait-reads", close: () => waitReads.stop() },
+        { name: "session-ending-reads", close: () => endingReads.stop() },
         { name: "achievement-judge", close: () => achievementJudge.stop() },
         ...(m1Judgments === undefined
           ? []

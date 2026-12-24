@@ -468,6 +468,7 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
     ${answerableTurnAt(db, alias)}
   ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
+  WHEN ${row}.dedupe_key LIKE 'session_ending:%' THEN ${approvalDmRecipientHolds(db, row)}
   WHEN ${row}.kind IN ('task_proposal', 'routine_proposal') THEN ${proposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
   )} IS DISTINCT FROM 'expired'

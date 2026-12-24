@@ -14,6 +14,7 @@ import { conversationIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { routineScheduleSchema } from "../domain/routine-schedule.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
+import { unconfirmedWorkSchema } from "../domain/unconfirmed-work.ts";
 import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../shared/agent-card.ts";
 import {
   agentIdSchema,
@@ -898,6 +899,14 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   start_fresh_available: z.boolean().optional().meta({
     description:
       "Whether `POST /v1/sessions/{id}/recovery-decisions` would take `start_fresh` on the session now, judged on its state alone, not on whether the caller may decide it. True also for a session with no committed checkpoint whose turn ended `outcome_unknown`: start_fresh runs that turn's input again. Absent from a server older than the field.",
+  }),
+  ending: z.boolean().optional().meta({
+    description:
+      "True on a session that was ended while its worker is not yet seen gone. The session takes nothing more, and what its last turn came to is not known until this turns false. Absent from a server older than the field.",
+  }),
+  unconfirmed_work: z.array(unconfirmedWorkSchema).optional().meta({
+    description:
+      "What the session was doing outside Werft when a person ended it, whose result nobody could confirm: a push, a pull request, an MCP tool by name, or `other` for a request to an allowed address. It may already have taken effect; the agent does not do it again. Empty until about 15 minutes after the end while a result is still looked for, and an item leaves the list once its result is known. Absent from a server older than the field.",
   }),
   durability: sessionDurabilitySchema,
   egress_denials_readable: z.boolean().optional().meta({

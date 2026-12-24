@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ENDING_ASKED_AS_VALUES } from "../domain/unconfirmed-work.ts";
 import {
   agentIdSchema,
   attemptIdSchema,
@@ -167,9 +168,20 @@ export const stoppedWaitItemSchema = z.object({
   pull_request_number: z.number().int().positive().nullable(),
   stopped_at: timestampSchema,
 });
+export const endingNoticeItemSchema = z.object({
+  id: z.guid(),
+  session_id: sessionIdSchema,
+  // Null when the caller cannot see the session now.
+  session: z.object({ title: z.string().nullable() }).nullable(),
+  agent_name: z.string().nullable(),
+  asked_as: z.enum(ENDING_ASKED_AS_VALUES),
+  told_at: timestampSchema,
+});
+export const endingNoticeParamsSchema = z.object({ id: z.guid() });
 export const listAnswerablePendingRequestsResponseSchema = z.object({
   items: z.array(answerablePendingRequestSchema),
   stopped_waits: z.array(stoppedWaitItemSchema).optional(),
+  session_endings: z.array(endingNoticeItemSchema).optional(),
   more: z.boolean().meta({
     description: `True when not every request is listed: with \`session_count\`, more than ${ANSWERABLE_PENDING_REQUESTS_MAX} are the caller's to answer and the oldest are listed; without it, the workspace holds more than ${ANSWERABLE_PENDING_REQUESTS_MAX} open requests and only the oldest of them were looked through.`,
   }),
@@ -184,6 +196,7 @@ export type AnswerablePendingRequest = z.infer<
   typeof answerablePendingRequestSchema
 >;
 export type StoppedWaitItem = z.infer<typeof stoppedWaitItemSchema>;
+export type EndingNoticeItem = z.infer<typeof endingNoticeItemSchema>;
 export type ListAnswerablePendingRequestsResponse = z.infer<
   typeof listAnswerablePendingRequestsResponseSchema
 >;

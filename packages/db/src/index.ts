@@ -51,6 +51,7 @@ import { createPostgresSessionControl as createSessionControlWith } from "./sess
 import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "./sessions/departed-turns.ts";
 import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
+import { createPostgresEndingNoticeStore as createEndingNoticeStoreWith } from "./sessions/ending-rows.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { closeSessionAsOperator as closeSessionAsOperatorWith } from "./sessions/operator-close.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
@@ -61,6 +62,7 @@ import {
   createPostgresSessionUnitOfWork as createSessionUnitOfWorkWith,
 } from "./sessions/postgres-unit-of-work.ts";
 import { interruptRevokedTurns as interruptRevokedTurnsWith } from "./sessions/revoked-turns.ts";
+import { settleSessionEndings as settleSessionEndingsWith } from "./sessions/session-endings.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
@@ -84,6 +86,7 @@ import {
   emergencyStopBindingOf,
   emergencyStopHolds,
 } from "./surface/emergency-stop-hold.ts";
+import { slackEndingNotices } from "./surface/ending-notices.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackOutsideStopNotices } from "./surface/outside-stop-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
@@ -306,6 +309,7 @@ export {
 export { createPostgresEgressForwardRead } from "./sessions/egress-forward.ts";
 export { createPostgresEgressForwardBinding } from "./sessions/egress-token-address.ts";
 export * from "./sessions/ended-attempt-exchanges.ts";
+export { createPostgresSessionEndingReadStore } from "./sessions/ending-rows.ts";
 export { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 export * from "./sessions/execution-revocation.ts";
 export * from "./sessions/execution-seats.ts";
@@ -385,6 +389,26 @@ const approvalWaitDeps = (
     },
   };
 };
+
+/** The reconciler's pass over the sessions people ended while they worked. */
+export const settleSessionEndings = (
+  db: Database,
+  options: Parameters<typeof settleSessionEndingsWith>[2],
+) =>
+  settleSessionEndingsWith(
+    db,
+    {
+      people: approvalWaitDeps,
+      servedTitle: sessionSources.servedTitle,
+      ...slackOutsideStopNotices,
+      ...slackEndingNotices,
+    },
+    options,
+  );
+
+/** What the inbox lists of the ended sessions no message told a person of. */
+export const createPostgresEndingNoticeStore = (db: Database) =>
+  createEndingNoticeStoreWith(db, { ...sessionSources, ...slackEndingNotices });
 
 /** The approval wait reminders. */
 export const remindParkedGroups = (

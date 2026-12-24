@@ -3760,6 +3760,13 @@
       "when": 1798115439882,
       "tag": "0711_slack_post_authors",
       "breakpoints": true
+    },
+    {
+      "idx": 712,
+      "version": "7",
+      "when": 1798125597303,
+      "tag": "0712_session_endings",
+      "breakpoints": true
     }
   ]
 }
