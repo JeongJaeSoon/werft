@@ -52,6 +52,7 @@ import {
   queueRoomMibFor,
   queueRssMibOf,
 } from "./request-bodies.ts";
+import { startRequestEnds } from "./request-ends.ts";
 import { sourceDigest } from "./source.ts";
 
 const MIB = 1024 * 1024;
@@ -163,9 +164,18 @@ export async function main(
           token: config.credential.authorizerToken,
           logger,
         });
+  const ends =
+    config.credential === null
+      ? null
+      : startRequestEnds({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          logger,
+        });
   const forward = await startEgressProxy({
     ...options.forward,
     ...(access === null ? {} : { access }),
+    ...(ends === null ? {} : { ends }),
     // The certificates a tunnel's TLS is ended with where an entry narrows
     // its address, signed by the same authorizer for a key made here.
     ...(config.credential === null
@@ -222,6 +232,7 @@ export async function main(
         beforeClose: reports.stop,
       });
       await access?.stop();
+      await ends?.stop();
       forwardAllow?.stop();
       holds.stop();
     },

@@ -281,14 +281,46 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       headers: { authorization: `Bearer ${standIn}` },
     };
     const answered = await serve(post("/connection-request", request));
-    expect(await answered.json()).toEqual({
+    const allowed = (await answered.json()) as { request_id: string };
+    expect<object>(allowed).toEqual({
       decision: "allow",
       headers: { authorization: `Bearer ${value}` },
+      request_id: expect.any(String),
     });
     const rows = await db
       .select()
       .from(egressRequests)
       .where(eq(egressRequests.sessionId, sessionId));
+    expect(rows).toMatchObject([{ id: allowed.request_id, endedAt: null }]);
+
+    const end = {
+      request_id: allowed.request_id,
+      status: 200,
+      bytes_sent: 120,
+      bytes_received: 45,
+      end_reason: "done",
+      age_ms: 60_000,
+    };
+    const ends = (one: object) => post("/egress-request-ends", { ends: [one] });
+    expect((await serve(ends({ ...end, end_reason: "gone" }))).status).toBe(
+      400,
+    );
+    expect((await serve(ends(end))).status).toBe(204);
+    // Told again, or otherwise, a filled row keeps what it has.
+    await serve(ends({ ...end, status: 500, end_reason: "client_closed" }));
+    const [ended] = await db
+      .select()
+      .from(egressRequests)
+      .where(eq(egressRequests.id, allowed.request_id));
+    expect(ended).toMatchObject({
+      status: 200,
+      bytesSent: 120,
+      bytesReceived: 45,
+      endReason: "done",
+    });
+    const since = Date.now() - (ended?.endedAt?.getTime() ?? 0);
+    expect(since).toBeGreaterThanOrEqual(59_000);
+    expect(since).toBeLessThan(120_000);
     expect(rows).toMatchObject([
       {
         keySubject: "workspace",
@@ -342,7 +374,10 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       host: "keys.example.com",
     });
     const apart = await serve(post("/connection-request", bare));
-    expect(await apart.json()).toEqual({ decision: "allow", headers: {} });
+    expect(await apart.json()).toMatchObject({
+      decision: "allow",
+      headers: {},
+    });
 
     // Between turns the session's connections still answer, on no turn's row.
     await db

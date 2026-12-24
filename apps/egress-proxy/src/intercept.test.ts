@@ -31,6 +31,7 @@ import {
   type EgressProxyServer,
   startEgressProxy,
 } from "./proxy.ts";
+import { startRequestEnds } from "./request-ends.ts";
 import { testAuthority } from "./test-support/test-authority.ts";
 
 /** Every line the proxy under test wrote, as one text each. */
@@ -95,6 +96,7 @@ const authority = {
   rules: {} as Record<string, unknown[]>,
   leaf: null as (() => Served) | null,
   leafAsked: [] as string[],
+  ends: [] as Array<Record<string, unknown> & Record<string, number>>,
   /** The key headers of each host an API connection is on for. */
   connections: {} as Record<string, string[]>,
   /** The answer to a request on such a connection, and what each asked. */
@@ -216,6 +218,12 @@ beforeAll(async () => {
           not_after: new X509Certificate(leaf).validToDate.toISOString(),
         });
       }
+      if (path === "/egress-request-ends") {
+        authority.ends.push(
+          ...(body as unknown as { ends: typeof authority.ends }).ends,
+        );
+        return new Response(null, { status: 204 });
+      }
       if (path === "/connection-request") {
         authority.asked.push(body as Record<string, unknown>);
         const served = await authority.swap();
@@ -303,6 +311,7 @@ beforeEach(() => {
     },
   });
   authority.asked.length = 0;
+  authority.ends.length = 0;
   authority.features.length = 0;
   upstreamHeaders.length = 0;
   dialled.length = 0;
@@ -542,6 +551,84 @@ describe("a tunnel to an API connection's address", () => {
     expect(
       authority.features.map((told) => told.includes("api-connections")),
     ).toEqual([false, true]);
+  });
+
+  test("[보안] how each request ended is told under the row its allow named", async () => {
+    let row = 0;
+    authority.swap = () => ({
+      status: 200,
+      body: {
+        decision: "allow",
+        request_id: `row-${++row}`,
+        headers: { authorization: `Bearer ${realKey}` },
+      },
+    });
+    const ends = startRequestEnds({
+      authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+      token: crypto.randomUUID(),
+      logger: silent,
+      intervalMs: 20,
+    });
+    const silentUpstream = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: { key: site.key, cert: site.cert },
+      socket: { data() {} },
+    });
+    const through = await startProxy({ ends });
+    const unreachable = await startProxy({
+      ends,
+      connect: () => Promise.reject(new Error("no route")),
+    });
+    const hanging = await startProxy({
+      ends,
+      connect: (options) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: silentUpstream.port,
+          socket: options.socket,
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+    });
+    const sent = async (proxied: EgressProxyServer, path: string) => {
+      const { raw } = await tunnel("api.example.com:443", proxied);
+      const socket = await secured(raw, "api.example.com");
+      return { socket, answer: exchange(socket, withStandIn(path)) };
+    };
+    try {
+      for (const [proxied, path] of [
+        [through, "/v1/items"],
+        [through, "/echo-body"],
+        [unreachable, "/v1/items"],
+      ] as const) {
+        const { socket, answer } = await sent(proxied, path);
+        await answer;
+        socket.destroy();
+      }
+      const left = await sent(hanging, "/v1/items");
+      await until(() => row === 4);
+      await Bun.sleep(50);
+      left.socket.destroy();
+      await until(() => authority.ends.length === 4);
+      expect(authority.ends).toMatchObject([
+        { request_id: "row-1", status: 200, end_reason: "done" },
+        { request_id: "row-2", status: 200, end_reason: "echo_cut" },
+        { request_id: "row-3", status: null, end_reason: "upstream_failed" },
+        { request_id: "row-4", status: null, end_reason: "client_closed" },
+      ]);
+      expect(authority.ends[0]?.bytes_sent).toBeGreaterThan(0);
+      expect(authority.ends[0]?.bytes_received).toBeGreaterThan(0);
+      expect(JSON.stringify(authority.ends)).not.toContain(realKey);
+      expect(JSON.stringify(authority.ends)).not.toContain("/v1/items");
+    } finally {
+      through.stop();
+      unreachable.stop();
+      hanging.stop();
+      silentUpstream.stop(true);
+      await ends.stop();
+    }
   });
 
   test("[보안] a key the upstream sends back never reaches the client", async () => {

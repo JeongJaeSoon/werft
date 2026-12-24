@@ -8,6 +8,7 @@ import {
   createPostgresEgressForwardMark,
   createPostgresEgressForwardRead,
   type Database,
+  endEgressRequests,
   recordEgressAccess,
   recordEgressDenial,
 } from "@werft-ai/db";
@@ -44,6 +45,10 @@ import {
   routeEgressDenials,
 } from "./egress-denials.ts";
 import { createEgressLeafHandler, EGRESS_LEAF_PATH } from "./egress-leaf.ts";
+import {
+  createEgressRequestEndsHandler,
+  EGRESS_REQUEST_ENDS_PATH,
+} from "./egress-request-ends.ts";
 
 /**
  * Where the egress proxy asks about a destination off its lists: does the
@@ -417,12 +422,18 @@ export function routeEgressReports(
     logger,
     token,
   });
+  const requestEnds = createEgressRequestEndsHandler({
+    end: (ends) => endEgressRequests(db, ends),
+    logger,
+    token,
+  });
   return routeEgressDenials(
     createEgressDenialHandler({ record, logger, token }),
     (request) => {
       const { pathname } = new URL(request.url);
       if (pathname === EGRESS_FORWARD_PATH) return forward(request);
       if (pathname === EGRESS_ACCESSES_PATH) return accesses(request);
+      if (pathname === EGRESS_REQUEST_ENDS_PATH) return requestEnds(request);
       if (pathname === EGRESS_CONNECTION_REQUEST_PATH) {
         return connectionRequest(request);
       }

@@ -58,7 +58,7 @@ function setUp(options: {
   /** Each token's own session, where a test drives more than one. */
   callerOf?: (tokenHash: Uint8Array) => Partial<ApiConnectionCaller>;
   holds?: string;
-  record?: () => Promise<void>;
+  record?: () => Promise<string>;
   /** Whether an allowed address opens the host by itself. */
   allowed?: boolean;
   /** Whether a block row covers the address. */
@@ -85,6 +85,7 @@ function setUp(options: {
       options.record ??
       (async (row) => {
         rows.push(row);
+        return "row-1";
       }),
   };
   const answer = createApiConnectionRequestService({
@@ -130,6 +131,8 @@ test("a stand-in becomes its connection's key, the agent's or the workspace's, a
   expect(await both.ask(sent)).toEqual({
     decision: "allow",
     headers: { authorization: `Bearer ${own}` },
+    // What the proxy tells the request's end under.
+    request_id: "row-1",
   });
   expect(both.rows).toMatchObject([
     {
@@ -147,6 +150,7 @@ test("a stand-in becomes its connection's key, the agent's or the workspace's, a
   expect(await workspaceOnly.ask(sent)).toEqual({
     decision: "allow",
     headers: { authorization: `Bearer ${shared}` },
+    request_id: "row-1",
   });
   expect(JSON.stringify([both.rows, workspaceOnly.rows])).not.toContain(
     "not-a-real-key",
@@ -163,7 +167,11 @@ test("a named header is swapped, and its stand-in is masked out of the recorded 
   });
   expect(
     await ask({ "x-api-key": standIn }, { recorded: `/a/${standIn}?q=***` }),
-  ).toEqual({ decision: "allow", headers: { "x-api-key": value } });
+  ).toEqual({
+    decision: "allow",
+    headers: { "x-api-key": value },
+    request_id: "row-1",
+  });
   expect(rows[0]?.path).toBe("/a/***?q=***");
 });
 
@@ -180,6 +188,7 @@ test("[보안] an empty key header goes out only where the address is allowed ap
   expect(await ask({ authorization: "" })).toEqual({
     decision: "allow",
     headers: {},
+    request_id: "row-1",
   });
   expect(rows).toMatchObject([{ key: null }]);
   expect(read).toEqual([]);

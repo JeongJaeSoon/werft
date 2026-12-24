@@ -91,8 +91,8 @@ export type ApiConnectionRequestStore = {
     host: string;
     port: number;
   }): Promise<boolean>;
-  /** Throws when the row cannot be written. */
-  record(row: ApiConnectionRequestRecord): Promise<void>;
+  /** The row's id. Throws when the row cannot be written. */
+  record(row: ApiConnectionRequestRecord): Promise<string>;
 };
 
 export type ApiConnectionRefusal =
@@ -110,7 +110,8 @@ export type ApiConnectionRefusal =
   | "key_unusable";
 
 export type ApiConnectionAnswer =
-  | { decision: "allow"; headers: Record<string, string> }
+  /** `request_id` names the row the proxy tells the request's end for. */
+  | { decision: "allow"; headers: Record<string, string>; request_id: string }
   | { decision: "deny"; reason: ApiConnectionRefusal };
 
 /**
@@ -301,7 +302,7 @@ export function createApiConnectionRequestService(deps: {
       }
       key = { level, version: found.version };
     }
-    await deps.store.record({
+    const requestId = await deps.store.record({
       ...caller,
       connectionId: chosen.connectionId,
       key,
@@ -310,6 +311,6 @@ export function createApiConnectionRequestService(deps: {
       port,
       path: recordedPath,
     });
-    return { decision: "allow", headers };
+    return { decision: "allow", headers, request_id: requestId };
   };
 }

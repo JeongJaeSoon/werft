@@ -176,6 +176,10 @@ export {
   deletionRecordNotWritten,
   storePendingRecords,
 } from "./deletion-records.ts";
+export {
+  type EgressRequestEnd,
+  endEgressRequests,
+} from "./extensions/api-connections/requests.ts";
 export * from "./extensions/api-connections/store.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
