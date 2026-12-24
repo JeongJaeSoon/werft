@@ -101,6 +101,16 @@ describe("ToolTable", () => {
     ]);
   });
 
+  test("a tool's time keeps its seconds under an hour and drops them from there", () => {
+    const { toolTime } = OPERATIONS_MESSAGES.ko.format;
+    expect([59_900, 118_000, 180_000, 3_661_000].map(toolTime)).toEqual([
+      "59.9초",
+      "1분 58초",
+      "3분",
+      "1시간 1분",
+    ]);
+  });
+
   test("a row holds the tool's calls, failures and durations, and its name opens it from the keyboard", async () => {
     const opened: string[] = [];
     const { getAllByRole, getByRole, getByText } = withPlatform(
