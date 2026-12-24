@@ -1,8 +1,5 @@
+import { OutsideError } from "@werft-ai/runtime-core";
 import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
-import {
-  ForgeCredentialError,
-  type RepoRef,
-} from "../../action/ports/forge.ts";
 import { GitHubGateError } from "../../github/ports/github-gate.ts";
 import type { SecretKey } from "../../secrets/index.ts";
 import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
@@ -146,7 +143,10 @@ export type SessionGitHubIdentity = {
     caller: ApiConnectionCaller,
   ): Promise<"access_lost" | "budget_spent" | null>;
   /** A token that only reads; null when no App serves the session. */
-  readToken(sessionId: string, wanted: RepoRef | null): Promise<string | null>;
+  readToken(
+    sessionId: string,
+    wanted: { owner: string; name: string } | null,
+  ): Promise<string | null>;
 };
 
 export const isGitHubApi = (of: { host: string; port: number }) =>
@@ -294,10 +294,7 @@ export function createApiConnectionRequestService(deps: {
         );
       } catch (error) {
         // The gate left the receipt that says why.
-        if (
-          error instanceof GitHubGateError ||
-          error instanceof ForgeCredentialError
-        ) {
+        if (error instanceof GitHubGateError || error instanceof OutsideError) {
           return refuse("github_unavailable");
         }
         throw error;

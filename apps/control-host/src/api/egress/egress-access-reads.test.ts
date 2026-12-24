@@ -574,9 +574,11 @@ describe("the requests to API connections' addresses", () => {
       end_reason: "upstream_failed",
     });
     await dmOf(sessionsOf.a1First, people.member);
-    const hidden = await accesses.listWorkspaceEgressRequests(admin(), {
-      limit: 50,
-    });
+    const hidden = await accesses.listAgentEgressRequests(
+      admin(),
+      agentsOf.a1,
+      { limit: 50 },
+    );
     expect(hidden.items.map((item) => item.allowed_at)).toEqual([at(2)]);
     expect(
       hidden.unseen?.find((total) => total.connection_id === null),
