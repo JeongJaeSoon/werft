@@ -85,27 +85,6 @@ Send the agent's ID as `agent_id` in `POST /v1/sessions`. Sessions always start 
 
 Use `GET /v1/usable-agents` to list agents that can start a session right now and read their `id` (oldest first, up to 200 per page, paginate with `next_cursor`). Issue an agent API key in the web console ([API keys](/api-keys)). `repository_id` is optional; see [Start without a repository](/sessions/start#without-repository) for what happens when you omit it.
 
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { Werft } from "@werft-ai/sdk";
-
-// WERFT_API_KEY holds the agent key; WERFT_AGENT_ID the agent's ID.
-const agent = new Werft();
-const started = await agent.sessions.create({
-  repository_id: "sample-app",
-  agent_id: process.env.WERFT_AGENT_ID ?? "",
-  message: 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}',
-});
-console.log(started.status, started.turn_id);
-```
-
-Permission requests and questions in sessions started with an agent key are answered by a signed-in person in the web console or Slack.
-
-</Tab>
-<Tab>
-
 ```bash
 # AGENT_KEY holds the agent key issued in the console; WERFT_AGENT_ID the agent's ID.
 curl -sS "$API/v1/sessions" \
@@ -124,10 +103,7 @@ curl -sS "$API/v1/sessions" \
 }
 ```
 
-Sending another workspace's key returns `404` because the agent is not found. Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
-
-</Tab>
-</Tabs>
+Sending another workspace's key returns `404` because the agent is not found. A person signed in to the web console or Slack answers the permission requests and questions of a session created with an agent key. Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 ## Sessions under way follow new current settings from their next turn [#active-release-changes-at-turn-boundaries]
 
@@ -146,7 +122,7 @@ If a session cannot apply the new current settings, it keeps running on its prev
 
 ## Emergency-stop an agent [#emergency-stop]
 
-When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. To stop one channel only, use the channel **Emergency stop** on the Slack tab ([Session lifecycle](/sessions/lifecycle)).
+When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. To stop one channel only, use **Emergency stop** in the menu (⋯) of the channel's row on the Slack tab ([Session lifecycle](/sessions/lifecycle)).
 
 This agent's admins and workspace admins can press it. An API key cannot.
 

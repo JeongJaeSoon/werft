@@ -56,7 +56,7 @@ const both: AgentUsage = {
 };
 
 function usageSection(heading: HTMLElement) {
-  const section = heading.closest<HTMLElement>('[data-slot="section"]');
+  const section = heading.closest("section");
   if (!section) throw new Error("no section");
   return section;
 }
@@ -132,10 +132,9 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
       ),
     );
     const user = await setupUser();
-    const section = (
-      await screen.findByRole("heading", { name: "쓸 수 있는 사람" })
-    ).closest<HTMLElement>('[data-slot="section"]');
-    if (!section) throw new Error("no section");
+    const section = usageSection(
+      await screen.findByRole("heading", { name: "쓸 수 있는 사람" }),
+    );
     await within(section).findByText(errorsKo["error.RATE_LIMITED"]);
     expect(screen.queryByRole("radio", { name: "고른 팀만" })).toBeNull();
     await user.click(

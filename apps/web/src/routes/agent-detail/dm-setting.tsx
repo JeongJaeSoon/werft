@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ApiError, unwrap } from "@werft-ai/client";
 import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { FieldError, RowList, SettingRow, Switch, Text } from "@werft-ai/ui";
+import { FieldError, SettingRow, Switch, Text } from "@werft-ai/ui";
 import { useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
@@ -54,40 +54,38 @@ export function DmSetting({
     </Text>
   );
   return (
-    <RowList variant="joined" aria-label={title}>
-      <SettingRow
-        title={title}
-        description={t("agent.conversations.dm.hint")}
-        // The status column hides below sm; without the switch the value
-        // has to stay in the text column.
-        status={manages ? value : null}
-        meta={
-          <>
-            {manages ? null : value}
-            {save.error ? (
-              <FieldError>{agentRefusal(t, save.error, role)}</FieldError>
-            ) : null}
-            <output
-              aria-live="polite"
-              className={notice ? "text-control" : "sr-only"}
-            >
-              {notice}
-            </output>
-          </>
-        }
-        control={
-          manages ? (
-            <Switch
-              aria-label={title}
-              checked={on}
-              aria-disabled={save.isPending || undefined}
-              onCheckedChange={(next) => {
-                if (!save.isPending) save.mutate(next);
-              }}
-            />
-          ) : null
-        }
-      />
-    </RowList>
+    <SettingRow
+      title={title}
+      description={t("agent.conversations.dm.hint")}
+      // The status column hides below sm; without the switch the value
+      // has to stay in the text column.
+      status={manages ? value : null}
+      meta={
+        <>
+          {manages ? null : value}
+          {save.error ? (
+            <FieldError>{agentRefusal(t, save.error, role)}</FieldError>
+          ) : null}
+          <output
+            aria-live="polite"
+            className={notice ? "text-control" : "sr-only"}
+          >
+            {notice}
+          </output>
+        </>
+      }
+      control={
+        manages ? (
+          <Switch
+            aria-label={title}
+            checked={on}
+            aria-disabled={save.isPending || undefined}
+            onCheckedChange={(next) => {
+              if (!save.isPending) save.mutate(next);
+            }}
+          />
+        ) : null
+      }
+    />
   );
 }

@@ -202,7 +202,7 @@ From this release, the writer of each Slack message a turn is given is kept. Run
 - Upgrade api before web, the slack role, the conversation runtime and the workers.
 - The server commands for work the console and the API can do are gone. A script that calls one now exits with a non-zero code, so change it before upgrading. The [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md#v0618) lists what to use instead.
 - Model call records (`model_calls`) start to accumulate. Each takes about 800 bytes and they have no retention period, so check the free disk space of PostgreSQL.
-- Once a look-around has read a channel even once, do not go back to an earlier image.
+- Once an agent has read another channel even once (in a conversation or a look-around), do not go back to an earlier image.
 
 ### Upgrading past `v0.6.16`
 

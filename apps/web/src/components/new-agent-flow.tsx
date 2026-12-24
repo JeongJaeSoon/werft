@@ -69,7 +69,7 @@ import { AGENT_DESCRIPTION_MAX_LENGTH } from "../auth/limits.ts";
 import { FunnelResetNotice, useFunnel } from "../funnel/tanstack-funnel.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { BUDGET_USD_MAX, budgetUsdOf } from "../routes/agent-detail/budget.tsx";
-import { saveFailureText } from "../routes/agent-detail/effective-behavior.tsx";
+import { saveFailureText } from "../routes/agent-detail/held-settings.tsx";
 import {
   AGENT_FORM,
   AgentCardFields,

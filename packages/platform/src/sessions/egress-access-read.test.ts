@@ -70,6 +70,7 @@ function setup(options: {
         listed.push(input);
         return { items: [{ ...LINE, turn_id: "1" }], nextCursor: "next" };
       },
+      requests: async () => ({ items: [], nextCursor: null }),
       summaries: async (input) => {
         summarized.push(input);
         return {

@@ -1,5 +1,6 @@
 import type * as schema from "@werft-ai/db";
 import {
+  addUpModelCallDays,
   announceLapsedInputWaits,
   createPostgresConversationCalls,
   createPostgresConversationRuntimeTokenStore,
@@ -71,7 +72,7 @@ import {
 import { runConversationCallReconciler } from "./conversation-calls.ts";
 import { runEndedAttemptExchangeSettle } from "./ended-attempt-exchanges.ts";
 import { runJudgmentExchangeSettle } from "./judgment-exchanges.ts";
-import { runUnreportedModelCalls } from "./model-calls.ts";
+import { runModelCallDays, runUnreportedModelCalls } from "./model-calls.ts";
 import { runPendingDeletionRecords } from "./pending-deletion-records.ts";
 import { runProviderExchangeReconciler } from "./provider-exchanges.ts";
 import {
@@ -286,6 +287,11 @@ export async function reconcilerPass(
       });
     }
   }
+  await runModelCallDays({
+    dryRun,
+    logger,
+    addUp: (options) => addUpModelCallDays(db, options),
+  });
   await runAuditExport({
     db,
     dryRun,

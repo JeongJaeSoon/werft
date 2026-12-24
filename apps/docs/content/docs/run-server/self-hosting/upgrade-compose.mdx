@@ -192,7 +192,7 @@ ORDER BY s.created_at DESC;
 - api를 web, slack 역할, 대화 런타임, worker보다 먼저 올린다.
 - 콘솔과 API로 할 수 있는 서버 명령이 없어진다. 스크립트가 부르면 0이 아닌 코드로 끝나므로 올리기 전에 고친다. 대신할 방법은 [CHANGELOG](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md#v0618)에 있다.
 - 모델 호출 기록(`model_calls`)이 쌓이기 시작한다. 한 건에 약 800바이트이고 보관 기간이 없으니 PostgreSQL의 디스크 여유를 확인한다.
-- 둘러보기가 채널을 한 번이라도 읽은 뒤에는 앞선 image로 되돌리지 않는다.
+- 에이전트가 다른 채널을 한 번이라도 읽은 뒤(대화든 둘러보기든)에는 앞선 image로 되돌리지 않는다.
 
 ### `v0.6.16` 다음 판으로 올릴 때
 

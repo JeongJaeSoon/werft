@@ -6,6 +6,9 @@ import { WORKSPACE_POLICY } from "@werft-ai/runtime-core";
 const root = join(import.meta.dir, "..");
 const guides = [
   "docs/quickstart.md",
+  "apps/docs/content/docs/getting-started/quickstart.mdx",
+  "apps/docs/content/docs/getting-started/quickstart.en.mdx",
+  "apps/docs/content/docs/getting-started/quickstart.ja.mdx",
   "apps/docs/content/docs/reference/api-guide.mdx",
   "apps/docs/content/docs/reference/api-guide.en.mdx",
   "apps/docs/content/docs/reference/api-guide.ja.mdx",

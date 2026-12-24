@@ -3,25 +3,11 @@ title: "メッセージを送る"
 description: "実行中または待機中のセッションに後続メッセージを送り、ターン結果の読み方と現在の入力制限を確認します。"
 ---
 
-このページでは、SDK・HTTP API 開発者が実行中または待機中のセッションに後続ターンを送り結果を読む手順と、現在の入力制限（添付ファイル未対応）を説明します。
+このページでは、HTTP API 開発者が実行中または待機中のセッションに後続ターンを送り結果を読む手順と、現在の入力制限（添付ファイル未対応）を説明します。
 
-メッセージ 1 つがターン 1 つになり、同じセッションのメッセージは同じ worker・作業ツリー・Claude Code 会話で順に実行されます（`sessions:write` スコープ）。SDK の例は[SDK のインストールから最初のセッションまで](/getting-started/quickstart#create-a-client)の `werft` クライアントを、HTTP API の例はシェル変数 `API`・`KEY`・`SID` を使います。`GATE-SPEC {…}` は開発用サーバーの `--fake-model` 用スクリプトです（[セッション開始](/sessions/start)）。
+メッセージ 1 つがターン 1 つになり、同じセッションのメッセージは同じ worker・作業ツリー・Claude Code 会話で順に実行されます（`sessions:write` スコープ）。例では[API で最初のセッションまで](/getting-started/quickstart)のシェル変数 `API`・`KEY`・`SID` を使います。`GATE-SPEC {…}` は開発用サーバーの `--fake-model` 用スクリプトです（[セッション開始](/sessions/start)）。
 
 ## 1. 後続メッセージを送る
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const sent = await werft.sessions.messages.send(sessionId, {
-  message:
-    'GATE-SPEC {"id":"m2","steps":[{"tool":"Bash","input":{"command":"ls","description":"list files"}}],"final":"listed"}',
-});
-console.log(sent);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 sent=$(curl -sS "$API/v1/sessions/$SID/messages" \
@@ -35,27 +21,9 @@ TURN=$(echo "$sent" | jq -r .turn_id)
 
 リファレンス: [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage)
 
-</Tab>
-</Tabs>
-
-応答は `202` で `turn_id`・`receipt_id`・`receipt_status: "accepted"` が返ります。前のターンが実行中なら新しいターンは `queued` として順番待ちし、インストールの入力ストレージが満杯のときだけ `413 STORAGE_LIMIT_EXCEEDED` で拒否されます。`Idempotency-Key` は必須で、応答を受け取れなかった場合に同じキーと本文で再送するとターンが重複しません（SDK は自動生成・再利用）。
+応答は `202` で `turn_id`・`receipt_id`・`receipt_status: "accepted"` が返ります。前のターンが実行中なら新しいターンは `queued` として順番待ちし、インストールの入力ストレージが満杯のときだけ `413 STORAGE_LIMIT_EXCEEDED` で拒否されます。`Idempotency-Key` は必須で、応答を受け取れなかった場合に同じキーと本文で再送するとターンが重複しません。
 
 ## 2. ターン結果を確認する
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-import { waitForTurn } from "@werft-ai/sdk";
-
-const turn = await waitForTurn(werft, sessionId, sent.turn_id, {
-  signal: AbortSignal.timeout(5 * 60_000),
-});
-console.log(`turn ${turn.turn_id}: ${turn.status}`);
-```
-
-</Tab>
-<Tab>
 
 ```bash
 until curl -sS "$API/v1/sessions/$SID/turns/$TURN" -H "Authorization: Bearer $KEY" \
@@ -66,9 +34,6 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN" -H "Authorization: Bearer $KEY" | j
 ```
 
 リファレンス: [`GET /v1/sessions/{id}/turns/{turn_id}`](/reference/http-api/messages-and-turns/getSessionTurn)
-
-</Tab>
-</Tabs>
 
 ターンの終了は 5 つの終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）のみで判断します。`completed` はエンジンが正常終了した意味であり、依頼内容の達成を保証しません。実際の結果は[ストリーミングの受信](/messages/streaming)の `assistant`・`tool_result` イベントで確認し、不足があれば同じセッションに後続メッセージを送ります。
 
@@ -81,8 +46,6 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN" -H "Authorization: Bearer $KEY" | j
 `message` が UTF-8 で 32,768 バイトを超えると `413 PAYLOAD_TOO_LARGE` になります。エージェントに読ませたいファイルはセッションのリポジトリへコミットし、メッセージ内でパスを指定します。リポジトリなしで開始したセッションでは、エージェントがそのリポジトリを先に attach する必要があります（[リポジトリなしのセッション](/sessions/start#without-repository)）。
 
 ## 送信できないとき
-
-SDK では以下の応答が `APIError` になり、`isApiError(error, code)` で判別できます。409 応答は自動再試行されません。
 
 | 応答 | 原因と対処 |
 | --- | --- |

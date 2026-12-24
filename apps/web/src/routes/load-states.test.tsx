@@ -155,7 +155,7 @@ const RETRY_CASES: ReadonlyArray<{
     routes: { ...agentServer().routes, ...meOk },
     failingKey: `GET /v1/agents/${AGENT_ID}`,
     answer: () => json(200, agentServer().detail()),
-    after: /^답변 대기$/,
+    after: /^최근 세션$/,
   },
   {
     name: "구성원 목록",

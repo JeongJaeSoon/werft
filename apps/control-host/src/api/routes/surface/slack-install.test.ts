@@ -146,6 +146,11 @@ function appWith(
           ),
           identities: identities.store,
           api: slack.api,
+          manifests: {
+            recheckAgentAppEvents: () => {
+              throw new Error("an ordinary install sends no manifest");
+            },
+          },
           finalize: async (installed) => {
             finalized.push(installed);
             if (finalizeFaults.next > 0) {
