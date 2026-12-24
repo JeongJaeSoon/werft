@@ -391,8 +391,8 @@ integration("agent access on PostgreSQL", () => {
     expect(await reaches(c.ws, c.id, viewer(c.outsider), "member")).toBe(
       "not_found",
     );
-    // Shared to them by name, the session reaches them again, but a managed
-    // agent's name does not.
+    // Shared to them by name, the session reaches them again, and the name of
+    // an agent they may use goes with it.
     expect(
       (
         await shares().set({
@@ -410,10 +410,10 @@ integration("agent access on PostgreSQL", () => {
     ).toBe("changed");
     expect(await agentShown(c.ws, c.id, c.agentId, viewer(c.outsider))).toEqual(
       {
-        listed: null,
-        detail: null,
-        hidden: [true, true],
-        filtered: [],
+        listed: c.agentId,
+        detail: c.agentId,
+        hidden: [false, false],
+        filtered: [c.id],
       },
     );
   });

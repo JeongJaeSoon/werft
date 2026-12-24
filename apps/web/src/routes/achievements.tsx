@@ -393,7 +393,12 @@ export function AchievementsScreen() {
                           </TableHeader>
                           <TableBody>
                             {data.by_agent.map((agent) => (
-                              <TableRow key={agent.id ?? ""}>
+                              <TableRow
+                                key={
+                                  agent.id ??
+                                  (agent.agent_hidden ? "hidden" : "")
+                                }
+                              >
                                 <TableCell
                                   summary={phoneLine([
                                     [
@@ -410,8 +415,11 @@ export function AchievementsScreen() {
                                   ])}
                                 >
                                   {agent.name ??
-                                    OPERATIONS_MESSAGES[locale].usageCostTable
-                                      .noAgent}
+                                    OPERATIONS_MESSAGES[locale].usageCostTable[
+                                      agent.agent_hidden
+                                        ? "hiddenAgent"
+                                        : "noAgent"
+                                    ]}
                                 </TableCell>
                                 <TableCell variant="numeric">
                                   {format.count(agent.achievement_count)}
@@ -537,7 +545,10 @@ function RecentRow({ row }: { readonly row: Recent }) {
         <TableTime value={row.created_at} locale={locale} />
       </TableCell>
       <TableCell>
-        {row.agent_name ?? OPERATIONS_MESSAGES[locale].usageCostTable.noAgent}
+        {row.agent_name ??
+          OPERATIONS_MESSAGES[locale].usageCostTable[
+            row.agent_hidden ? "hiddenAgent" : "noAgent"
+          ]}
       </TableCell>
       <TableCell>
         <SessionName row={row} />

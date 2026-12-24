@@ -98,6 +98,8 @@ export interface UsageCostTableMessages {
   readonly costShare: (name: string) => string;
   /** The row of sessions without an agent. */
   readonly noAgent: string;
+  /** The row of every agent the viewer is not told of. */
+  readonly hiddenAgent: string;
   /** The row of cost no metered call explains. */
   readonly noModel: string;
   readonly emptyAgent: string;
@@ -575,6 +577,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cost: "비용",
         costShare: (name) => `${name} 비용 비율`,
         noAgent: "에이전트 없음",
+        hiddenAgent: "볼 수 없는 에이전트",
         noModel: "호출 기록이 없는 비용",
         emptyAgent: "이 기간에 비용을 쓴 에이전트가 없습니다.",
         emptyModel: "이 기간에 비용을 쓴 모델이 없습니다.",
@@ -779,6 +782,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cost: "コスト",
         costShare: (name) => `${name} のコスト比率`,
         noAgent: "エージェントなし",
+        hiddenAgent: "表示できないエージェント",
         noModel: "呼び出し記録のないコスト",
         emptyAgent: "この期間にコストを使ったエージェントはありません。",
         emptyModel: "この期間にコストを使ったモデルはありません。",
@@ -986,6 +990,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cost: "Cost",
         costShare: (name) => `${name} share of cost`,
         noAgent: "No agent",
+        hiddenAgent: "Agent you can't view",
         noModel: "Cost without metered calls",
         emptyAgent: "No agent spent anything in this period.",
         emptyModel: "No model was billed in this period.",

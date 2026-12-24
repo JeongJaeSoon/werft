@@ -4,7 +4,10 @@ import type {
   UsageToolCallsFilter,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { sessionVisibleTo } from "../access-control/index.ts";
+import {
+  agentNamedInSession,
+  sessionVisibleTo,
+} from "../access-control/index.ts";
 import {
   decodeToolCallCursor,
   encodeToolCallCursor,
@@ -65,6 +68,7 @@ export async function toolCallPage(
       JOIN sessions s ON s.id = c.session_id
       LEFT JOIN agent_releases ar ON ar.id = s.agent_release_id
       LEFT JOIN agents a ON a.id = ar.agent_id
+        AND ${agentNamedInSession(db, sql`a.workspace_id`, options.viewer, sql`a.id`)}
       WHERE c.name = ${options.name}
         AND c.created_at >= ${stamp(options.period.since)}
         AND c.created_at < ${stamp(options.until)}

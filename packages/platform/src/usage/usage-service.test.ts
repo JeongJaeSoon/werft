@@ -233,6 +233,7 @@ function service(
       },
       agentExists: async (ownerId, agentId) =>
         ownerId === WORKSPACE && agentId === AGENT,
+      agentsHiddenFrom: async () => [],
       agentCosts: async (ownerId, agentIds, since) => {
         costsAsked.push({ ownerId, agentIds, since });
         return new Map(
@@ -1243,6 +1244,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1599,6 +1601,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -1720,6 +1723,7 @@ describe("usage service", () => {
             executionQueueFlow: notRead,
             seatSessions: notRead,
             agentExists: async () => false,
+            agentsHiddenFrom: async () => [],
             agentCosts: async () => new Map(),
             sessionUsage: async () => null,
             sessionCostSeen: async () => true,
@@ -1834,6 +1838,7 @@ describe("usage service", () => {
         executionQueueFlow: notRead,
         seatSessions: notRead,
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,
@@ -2225,6 +2230,7 @@ describe("usage service", () => {
         executionQueueFlow: notRead,
         seatSessions: notRead,
         agentExists: async () => false,
+        agentsHiddenFrom: async () => [],
         agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         sessionCostSeen: async () => true,

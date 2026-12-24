@@ -71,7 +71,7 @@ import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
 import { startChannelReads } from "./session-start-channel-reads.ts";
-import { viewerFor, viewerOf } from "./session-viewer.ts";
+import { viewerFor } from "./session-viewer.ts";
 
 /**
  * What the caller may know of the routine that opened a session or a turn;
@@ -704,11 +704,11 @@ export function sessionReads(
           refs.releaseIds.length > 0 ||
           (sessionId !== null && agentRefsRowOf(receipt) !== undefined)
         ) {
-          hidden = await reader.hiddenAgentRefs(
-            actor.ownerId,
-            viewerOf(actor),
-            { ...refs, sessionId },
-          );
+          const { viewer } = await viewerFor(authorization, actor);
+          hidden = await reader.hiddenAgentRefs(actor.ownerId, viewer, {
+            ...refs,
+            sessionId,
+          });
           if (targetsHidden(receipt, hidden)) return notThere();
         }
       }

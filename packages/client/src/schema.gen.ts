@@ -10097,7 +10097,7 @@ export interface components {
              */
             preview: boolean;
             /**
-             * @description True when the session has an agent the caller is outside of (not an admin, one of the agent's admins or a member of its managing team) or may not use: `agent` is then null, as are the agent's name and id everywhere else in this session. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.
+             * @description True when the session has an agent the caller may not use (for a Slack guest, one they are neither an admin of nor in the managing team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.
              * @default false
              */
             agent_hidden: boolean;
@@ -10293,7 +10293,7 @@ export interface components {
              */
             preview: boolean;
             /**
-             * @description True when the session has an agent the caller is outside of (not an admin, one of the agent's admins or a member of its managing team) or may not use: `agent` is then null, as are the agent's name and id everywhere else in this session. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.
+             * @description True when the session has an agent the caller may not use (for a Slack guest, one they are neither an admin of nor in the managing team of): `agent` is then null, as are the agent's name and id everywhere else in this session, in usage and in the inbox. The session itself is shown as shared. An agent still held by the holding team of migration 0243 is named to every live member who can read the session (its `workspace` scope reaches them all); a private, people or team share still decides who reads it, and the agent's own page stays `404` to those outside. False otherwise, including a session with no agent.
              * @default false
              */
             agent_hidden: boolean;
@@ -11483,8 +11483,13 @@ export interface components {
                 session_id: string;
                 /** @description The session's title. With `agent_name`, all the list shows of the session: answering a request does not need the session shared with you. */
                 session_title: string | null;
-                /** @description The name of the agent the session runs; null when the session has none. */
+                /** @description The name of the agent the session runs; null when the session has none, or with `agent_hidden`. */
                 agent_name: string | null;
+                /**
+                 * @description Present when the session has an agent `GET /v1/sessions` does not name to the caller either.
+                 * @constant
+                 */
+                agent_hidden?: true;
                 request: {
                     request_id: string;
                     turn_id: string;
@@ -11601,8 +11606,7 @@ export interface components {
                 /** Format: uuid */
                 session_id: string;
                 session_title: string | null;
-                /** Format: uuid */
-                agent_id: string;
+                agent_id: string | null;
                 agent_name: string | null;
                 reason: string;
                 held_cause?: string;
@@ -15756,6 +15760,8 @@ export interface components {
             groups?: {
                 id: string | null;
                 name: string | null;
+                /** @constant */
+                agent_hidden?: true;
                 session_count: number;
                 run_seconds: number;
                 cost_usd: string;
@@ -15814,6 +15820,8 @@ export interface components {
                 conversation_cost_complete: boolean;
                 id: string | null;
                 name: string | null;
+                /** @constant */
+                agent_hidden?: true;
             }[];
         };
         UsageAchievementsResponse: {
@@ -15873,6 +15881,8 @@ export interface components {
             by_agent: {
                 id: string | null;
                 name: string | null;
+                /** @constant */
+                agent_hidden?: true;
                 session_count: number;
                 cost_usd: string;
                 achievement_count: number;
@@ -15896,6 +15906,8 @@ export interface components {
                 type_name: string;
                 agent_id: string | null;
                 agent_name: string | null;
+                /** @constant */
+                agent_hidden?: true;
                 session_cost_usd: string;
                 session_achievement_count: number;
                 file_changes?: {
@@ -15929,7 +15941,7 @@ export interface components {
                 key: string | null;
                 label: string | null;
                 /** @enum {string} */
-                kind: "key" | "none" | "deleted";
+                kind: "key" | "none" | "deleted" | "hidden";
                 cost_usd: string;
             }[];
             unknown_price: {
@@ -15974,6 +15986,8 @@ export interface components {
                 };
                 key: string | null;
                 label: string | null;
+                /** @constant */
+                agent_hidden?: true;
                 conversation?: {
                     call_count: number;
                     cost_usd: string;

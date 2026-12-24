@@ -352,7 +352,8 @@ async function judgedOneByOne(
   store: PendingRequestStore,
   caller: Caller,
 ): Promise<number> {
-  const open = await store.listOpenAcross(caller.ownerId, 10_000);
+  const { viewer } = await viewerFor(authorization, caller);
+  const open = await store.listOpenAcross(caller.ownerId, viewer, 10_000);
   // What an answer to it is judged by (session.approve with its id).
   const each = await Promise.all(
     open.map(async (item) => {

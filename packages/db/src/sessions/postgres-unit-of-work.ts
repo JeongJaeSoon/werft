@@ -47,7 +47,6 @@ import type {
   SessionRecord,
   SessionUnitOfWork,
   SessionViewer,
-  SessionViewerIdentity,
   UsageReading,
 } from "@werft-ai/platform";
 import {
@@ -78,7 +77,7 @@ import {
   sql,
 } from "drizzle-orm";
 import {
-  agentReachable,
+  agentNamedInSession,
   agentsNamedInSessions,
   inputRefusal,
   keyReaches,
@@ -1366,7 +1365,7 @@ export function createPostgresSessionReader(
     line: LineRead | undefined,
     // Whose eyes: a session whose agent this viewer may not use shows no
     // agent. Absent for a read that never reaches a person (internal).
-    viewer?: SessionViewerIdentity,
+    viewer?: SessionViewer,
   ): Promise<SessionRecord[]> {
     if (rows.length === 0) return [];
     const ids = rows.map(({ session }) => session.id);
@@ -1447,11 +1446,13 @@ export function createPostgresSessionReader(
         ),
       );
     const waits = await sessionWaits(executor, ids, line);
-    const agentIds = [...new Set(releases.map((release) => release.id))];
     const usable =
-      viewer === undefined || agentIds.length === 0
-        ? null
-        : await agentsNamedInSessions(executor, viewer, agentIds);
+      viewer &&
+      (await agentsNamedInSessions(
+        executor,
+        viewer,
+        releases.map((release) => release.id),
+      ));
     const costSeen = viewer && (await sessionCostsSeen(executor, viewer, ids));
     const wakeups = await sessionWakeups(executor, ids);
     return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
@@ -1899,11 +1900,7 @@ export function createPostgresSessionReader(
       const agentIds = new Set<string>();
       const releaseIds = new Set<string>();
       if (!isUuid(ownerId)) return { agentIds, releaseIds };
-      const who = {
-        userId: viewer.userId,
-        keyAgentId: viewer.keyAgentId ?? null,
-      };
-      const unusable = not(agentReachable(db, ownerId, who, agents.id));
+      const unusable = not(agentNamedInSession(db, ownerId, viewer, agents.id));
       const named = refs.agentIds.filter(isUuid).map((id) => id.toLowerCase());
       if (named.length > 0) {
         for (const row of await db

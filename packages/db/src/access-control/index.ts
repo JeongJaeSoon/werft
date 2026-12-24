@@ -3,7 +3,6 @@ export {
   administers,
   administersAsLiveMember,
   agentNamedInSession,
-  agentReachable,
   agentsAdministeredBy,
   agentsNamedInSessions,
   agentUsable,
