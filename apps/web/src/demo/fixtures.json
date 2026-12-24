@@ -271,6 +271,25 @@
         }
       }
     },
+    "/v1/usage/summary?scope=agent": {
+      "status": 200,
+      "json": {
+        "scope": "agent",
+        "period": {"since":"2026-11-17T00:00:00.000Z","until":"2026-12-17T00:00:00.000Z"},
+        "refreshed_at": "2026-12-16T05:06:00.000Z",
+        "session_count": 312,
+        "cost_usd": "486.200000",
+        "cost_complete": true,
+        "token_count": 27362400,
+        "unknown_price": {"call_count":0,"token_count":0},
+        "run_seconds": 148260,
+        "basis": {
+          "sessions": "created_in_period",
+          "cost": "provider_usage_estimate",
+          "run_time": "turn_wall_clock"
+        }
+      }
+    },
     "/v1/usage/summary?scope=installation&since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
       "status": 200,
       "json": {
