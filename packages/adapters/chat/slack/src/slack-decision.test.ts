@@ -773,7 +773,7 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     } as typeof member);
   });
 
-  test("a member's turn that bundles a guest's post or one whose author was not read gets the agent's memory read-only", async () => {
+  test("a turn that bundles several posts gets the agent's memory as the place table says of its authors", async () => {
     link("U0B", 1);
     const member = slackCallerOf(await judge(input(slackUser("U0B"))), "req");
     // Every other part of the place as open as it gets.
@@ -785,7 +785,7 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
         requesterKind: "user",
         slackUserKind:
           slackBatchCallerOf(member, authors).actor?.slackUserKind ?? "unknown",
-        slackPlace: "internal",
+        companyOnly: true,
         turnOrigin: "other",
         preview: false,
         conversation: false,
@@ -793,9 +793,9 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
       });
     expect(memoryOf([])).toBe("read_write");
     expect(memoryOf(["member", "member"])).toBe("read_write");
-    expect(memoryOf(["member", "guest"])).toBe("read_only");
-    expect(memoryOf(["member", undefined])).toBe("read_only");
-    expect(memoryOf([undefined])).toBe("read_only");
+    expect(memoryOf(["member", "guest"])).toBe("off");
+    expect(memoryOf(["member", undefined])).toBe("off");
+    expect(memoryOf([undefined])).toBe("off");
   });
 });
 

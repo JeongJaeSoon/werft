@@ -1040,10 +1040,11 @@ export function createConversationRuntimeTurns(deps: {
   topicSessions?: Pick<TopicSessionChecks, "handOut" | "ended">;
   /**
    * The memory folder of a turn's agent as it stands now, for a new session
-   * of the topic to read; null while the agent's memory is off. Absent, no
+   * of the topic to read; null when the turn may not read it. Absent, no
    * turn carries one.
    */
   memory?: (
+    turnId: ConversationTurnId,
     scope: ConversationRuntimeTurn["scope"],
   ) => Promise<readonly { path: string; body: string }[] | null>;
   /**
@@ -1222,7 +1223,9 @@ export function createConversationRuntimeTurns(deps: {
             };
             // A folder that cannot be read is left out: the turn is leased
             // already, and runs without it rather than not at all.
-            const files = await deps.memory?.(handed.scope).catch(() => null);
+            const files = await deps
+              .memory?.(handed.turn_id, handed.scope)
+              .catch(() => null);
             // Names that cannot be read are left out the same way: the turn
             // then starts as a first try does.
             const reads = takesReadsFirst

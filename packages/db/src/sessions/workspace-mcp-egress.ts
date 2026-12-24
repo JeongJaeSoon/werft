@@ -201,6 +201,8 @@ type SessionPlaceChannelsInput = Omit<SessionPlaceInput, "sessionId"> & {
 export type SessionPlaceChannel = {
   workspaceId: string;
   agentId: string;
+  installationId: string | null;
+  teamId: string | null;
   channelId: string | null;
   surfaceKind: string | null;
   externalShared: boolean;
@@ -209,7 +211,8 @@ export type SessionPlaceChannel = {
 
 /**
  * Where a session's answers land, read by the Slack side: the threads it is
- * linked to and the channel of its parent conversation.
+ * linked to and the channel of its parent conversation. `companyOnly` says
+ * whether all who read there are known, now, to be of the company.
  */
 export type SessionPlaceParticipation = {
   place: (
@@ -220,6 +223,10 @@ export type SessionPlaceParticipation = {
     db: Database,
     input: SessionPlaceChannelsInput,
   ) => Promise<SessionPlaceChannel[]>;
+  companyOnly: (
+    db: Database,
+    input: SessionPlaceChannelsInput,
+  ) => Promise<boolean>;
 };
 
 /**

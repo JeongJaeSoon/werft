@@ -5,6 +5,8 @@ import {
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationInputId,
   clientMessageIdSchema,
+  conversationTurnIdSchema,
+  conversationTurnScopeSchema,
   type PostDmMessageRequest,
   parseUserId,
   scopesForRole,
@@ -370,9 +372,23 @@ describe("writing to an agent in the person's own DM", () => {
     );
     expect(sent.not_started).toBeNull();
     expect(queued).toHaveLength(1);
+    const [turn] = (
+      await client.query<{ id: string; conversation_id: string }>(
+        "SELECT id, conversation_id FROM conversation_turns WHERE agent_id = $1 AND origin = 'm2'",
+        [agentId],
+      )
+    ).rows;
     const files = await createMemoryService(
       schema.createPostgresMemoryStore(db, "disabled"),
-    ).conversationFolder(workspaceId as never, agentId as never);
+    ).conversationFolder(
+      conversationTurnIdSchema.parse(turn?.id),
+      conversationTurnScopeSchema.parse({
+        workspace_id: workspaceId,
+        agent_id: agentId,
+        conversation_id: turn?.conversation_id,
+        topic_id: sent.topic_id,
+      }),
+    );
     expect(files?.map((file) => file.path) ?? []).toEqual([]);
   });
 

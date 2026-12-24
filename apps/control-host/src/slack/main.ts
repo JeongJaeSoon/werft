@@ -42,7 +42,6 @@ import {
   createPostgresSecretStore,
   createPostgresSessionControl,
   createPostgresSessionLinkStore,
-  createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
   createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
@@ -569,7 +568,9 @@ function slackSessionServices(deps: {
       appStore: createPostgresSlackAppStore(db, deps.secretKey),
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
       bindings: createPostgresSurfaceBindingStore(db),
-      channels: createPostgresSessionPlaceChannels(db),
+      db,
+      members: channelMembers,
+      logger,
     }),
   });
   return { authorization, sessions, channelMembers };

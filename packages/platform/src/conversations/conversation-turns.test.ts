@@ -297,12 +297,12 @@ describe("conversation turns over the memory queue", () => {
       return { turn, out };
     };
     const asked: unknown[] = [];
-    const on = await taken(async (scope) => {
-      asked.push(scope);
+    const on = await taken(async (...of) => {
+      asked.push(of);
       return [{ path: "MEMORY.md", body: "- kept\n", revision: 3 } as never];
     });
-    // The folder of the turn's own workspace and agent, path and body only.
-    expect(asked).toEqual([on.turn.scope]);
+    // The folder for the turn, of its own workspace and agent, path and body only.
+    expect(asked).toEqual([[on.turn.turn_id, on.turn.scope]]);
     expect(on.out.memory).toEqual({
       files: [{ path: "MEMORY.md", body: "- kept\n" }],
     });

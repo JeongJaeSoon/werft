@@ -2,7 +2,10 @@ export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export { spendCallApproval } from "./approval-spends.ts";
-export { attemptRequestersOf } from "./attempt-requesters.ts";
+export {
+  attemptRequestersOf,
+  creditedRequesterKindOf,
+} from "./attempt-requesters.ts";
 export { auditSlackTextHidden } from "./audit-reads.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { readCheckpointPointer } from "./checkpoint-pointer.ts";
@@ -75,7 +78,10 @@ export {
 } from "./mcp-egress.ts";
 export {
   lockSessionUnlessClosed,
+  type MemoryReaders,
   markMemoryMounted,
+  memoryAccessOfNext,
+  memoryAccessSince,
   memorySessionOf,
   memoryTurnOf,
 } from "./memory-turns.ts";

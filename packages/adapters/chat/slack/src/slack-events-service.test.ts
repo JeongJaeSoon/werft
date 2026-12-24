@@ -1896,7 +1896,7 @@ describe("user_change and team_join", () => {
           voidedAt: null,
         }),
       },
-      fillMembers: () => {},
+      fillMembers: () => Promise.resolve(),
       people: w.people.store,
       slack: { listPeople: async () => ({ people: [], nextCursor: null }) },
       botToken: async () => null,

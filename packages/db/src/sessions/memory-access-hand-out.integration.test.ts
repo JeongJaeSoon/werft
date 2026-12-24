@@ -21,9 +21,12 @@ import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
-import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
+import {
+  createPostgresMemoryStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+} from "../index.ts";
 import { createPostgresMemoryAccessStore } from "../memory/access-settings.ts";
-import { createPostgresMemoryStore } from "../memory/memory-store.ts";
+import { createMemoryStoreWith } from "../memory/memory-store.ts";
 import { createPostgresMemoryRefusalListStore } from "../memory/refusal-list.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -49,6 +52,7 @@ import {
 } from "../testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
 import { withGuestUseOpen } from "../testing/linked-slack.ts";
+import { conversationTurnOf } from "../testing/memory-scenes.ts";
 import { idOf, person } from "../testing/people.ts";
 import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
@@ -113,13 +117,19 @@ function gatewayAt(
   place?: "internal" | "external" | "unconfirmed" | "stale",
   memory = true,
 ) {
+  const readers = { companyOnly: async () => place === "internal" };
+  const served =
+    place === undefined
+      ? memoryOf()
+      : createMemoryService(createMemoryStoreWith(db, readers, "disabled"));
   return testWorkerGateway(db, CATALOG, {
-    ...(memory ? { memory: memoryOf() } : {}),
+    ...(memory ? { memory: served } : {}),
     ...(place === undefined
       ? {}
       : {
           work: createPostgresWorkerUnitOfWork(db, {
             ...conversationSessionSourceParticipation,
+            ...readers,
             place: async () => place,
             routineOn: async () => false,
             notices: slackSessionThreadNotices,
@@ -317,10 +327,11 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
     expect(await judged(capped.sessionId)).toEqual(["read_only"]);
   });
 
-  test("a narrower place, a requester who is not a member, a preview and a Slack channel shared outside are read-only", async () => {
+  test("a narrower place, a requester who is not a member, a preview and a Slack channel shared outside are handed what the place table says", async () => {
     const narrower: [
       string,
       (worker: Awaited<ReturnType<typeof memberSession>>) => Promise<unknown>,
+      MemoryAccess?,
       ("external" | "unconfirmed" | "stale")?,
     ][] = [
       [
@@ -373,21 +384,22 @@ describe(`the memory access a turn is handed out with (${ENGINE})`, () => {
               decision: "approve",
             },
           }),
+        "off",
       ],
-      ["a Slack guest", (w) => slackAsk(w, "guest")],
-      ["a Slack kind not kept", (w) => slackAsk(w)],
-      ["a channel shared outside", async () => {}, "external"],
-      ["a channel never told", async () => {}, "unconfirmed"],
-      ["a channel told too long ago", async () => {}, "stale"],
+      ["a Slack guest", (w) => slackAsk(w, "guest"), "off"],
+      ["a Slack kind not kept", (w) => slackAsk(w), "off"],
+      ["a channel shared outside", async () => {}, "off", "external"],
+      ["a channel never told", async () => {}, "off", "unconfirmed"],
+      ["a channel told too long ago", async () => {}, "off", "stale"],
     ];
-    for (const [what, narrow, place] of narrower) {
+    for (const [what, narrow, access = "read_only", place] of narrower) {
       const gateway = gatewayAt(place);
       const worker = await memberSession(gateway, "read_write");
       await narrow(worker);
       await withGuestUseOpen(() => handOut(gateway, worker));
       expect({ what, judged: await judged(worker.sessionId) }).toEqual({
         what,
-        judged: ["read_only"],
+        judged: [access],
       });
     }
     // The same requester as a member, in Slack: read-write.
@@ -1092,14 +1104,75 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     expect(await kept(worker)).toEqual([]);
   });
 
-  /** Links the session to a Slack channel whose binding last heard `sharing`. */
-  async function inSlackChannel(
+  const DAY_MS = 86_400_000;
+  /** What Slack last told of a channel: known now to be the company's alone, unless said. */
+  type Told = {
+    shared?: boolean;
+    sharingAt?: Date | null;
+    /** A group message is kept as a private channel. */
+    surfaceKind?: "public_channel" | "private_channel";
+    /** Who the other person of the channel's list is; null for one of no known kind. */
+    beside?: "member" | "guest" | "external" | null;
+    listAt?: Date;
+    /** The list was voided, as by a join, since it was read. */
+    voided?: boolean;
+    peopleAt?: Date | null;
+  };
+
+  /** Slack's word of who is in the channel, and what each is. */
+  async function hearPeople(
+    installationId: string,
+    channel: string,
+    told: Told,
+  ) {
+    const { beside = "member", listAt = new Date(), voided = false } = told;
+    const peopleAt = told.peopleAt === undefined ? new Date() : told.peopleAt;
+    const list = {
+      memberIds: voided ? [] : ["U0ASKER", "U0BESIDE"],
+      fetchedAt: listAt,
+      invalidatedAt: voided ? listAt : null,
+    };
+    await db
+      .insert(schema.slackChannelMemberCache)
+      .values({ installationId, channelId: channel, ...list })
+      .onConflictDoUpdate({
+        target: [
+          schema.slackChannelMemberCache.installationId,
+          schema.slackChannelMemberCache.channelId,
+        ],
+        set: list,
+      });
+    await db
+      .delete(schema.slackPeopleKinds)
+      .where(eq(schema.slackPeopleKinds.installationId, installationId));
+    await db.insert(schema.slackPeopleKinds).values(
+      [
+        { slackUserId: "U0ASKER", kind: "member" as const },
+        // Somebody of the install who is not in the channel.
+        { slackUserId: "U0ELSEWHERE", kind: "guest" as const },
+        ...(beside === null ? [] : [{ slackUserId: "U0BESIDE", kind: beside }]),
+      ].map((one) => ({ installationId, seenAt: new Date(), ...one })),
+    );
+    await db
+      .delete(schema.slackPeopleReads)
+      .where(eq(schema.slackPeopleReads.installationId, installationId));
+    if (peopleAt !== null) {
+      await db
+        .insert(schema.slackPeopleReads)
+        .values({ installationId, readAt: peopleAt });
+    }
+  }
+
+  /** The agent's binding of a channel Slack told `told` of. */
+  async function slackChannel(
     worker: Awaited<ReturnType<typeof memberSession>>,
-    sharing: { shared: boolean; at: Date | null },
+    told: Told,
   ) {
     const installationId = crypto.randomUUID();
     const bindingId = crypto.randomUUID();
     const channel = `C${bindingId.slice(0, 8).toUpperCase()}`;
+    const sharingAt =
+      told.sharingAt === undefined ? new Date() : told.sharingAt;
     await db.execute(sql`
       INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
       VALUES (${installationId}, ${worker.workspaceId}, ${`A${installationId.slice(0, 8)}`}, 'T1')`);
@@ -1108,8 +1181,19 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, status,
         external_shared, external_shared_at)
       VALUES (${bindingId}, ${worker.workspaceId}, ${worker.agentId}, 'slack', ${installationId},
-        ${channel}, 'public_channel', 'on', '{}', 'full', 'ready', ${sharing.shared},
-        ${sharing.at === null ? null : sharing.at.toISOString()}::timestamptz)`);
+        ${channel}, ${told.surfaceKind ?? "public_channel"}, 'on', '{}', 'full', 'ready',
+        ${told.shared ?? false}, ${sharingAt?.toISOString() ?? null}::timestamptz)`);
+    await hearPeople(installationId, channel, told);
+    return { installationId, bindingId, channel };
+  }
+
+  /** Links the session to a channel Slack told `told` of, where a member asked. */
+  async function inSlackChannel(
+    worker: Awaited<ReturnType<typeof memberSession>>,
+    told: Told,
+  ) {
+    const place = await slackChannel(worker, told);
+    const { installationId, bindingId, channel } = place;
     const [session] = await db
       .select({ ownerId: sessions.ownerId, releaseId: sessions.agentReleaseId })
       .from(sessions)
@@ -1121,48 +1205,184 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
         ${installationId}, ${bindingId}, ${`${channel}:1000.000100`}, ${channel}, '1000.000100',
         '1000.000100', ${worker.agentId}, ${session?.releaseId})`);
     await slackAsk(worker, "member", installationId);
+    return place;
   }
 
-  test("through the real Slack place: a member's turn in a channel freshly known as not shared is kept, and one in a channel never told, or told too long ago, writes nothing", async () => {
+  const allRevisions = () =>
+    db
+      .select()
+      .from(schema.memoryRevisions)
+      .orderBy(asc(schema.memoryRevisions.createdAt));
+
+  test("through the real Slack place: a turn in each channel is handed what the place table says", async () => {
     // No place is given: the gateway reads the session's bindings as it does when deployed.
     const gateway = gatewayAt();
-    const places: [
-      string,
-      { shared: boolean; at: Date | null },
-      MemoryAccess,
-    ][] = [
-      ["told just now", { shared: false, at: new Date() }, "read_write"],
-      ["never told", { shared: false, at: null }, "read_only"],
+    const longAgo = new Date(Date.now() - 365 * DAY_MS);
+    const places: [string, Told, MemoryAccess][] = [
+      ["members alone", {}, "read_write"],
       [
-        "told a year ago",
-        { shared: false, at: new Date(Date.now() - 365 * 86_400_000) },
-        "read_only",
+        "a group message of members",
+        { surfaceKind: "private_channel" },
+        "read_write",
       ],
-      ["shared outside", { shared: true, at: new Date() }, "read_only"],
+      ["never told of sharing", { sharingAt: null }, "off"],
+      ["told of sharing long ago", { sharingAt: longAgo }, "off"],
+      ["shared outside", { shared: true }, "off"],
+      ["a guest", { beside: "guest" }, "off"],
+      ["another organization", { beside: "external" }, "off"],
+      [
+        "a guest in a group message",
+        { surfaceKind: "private_channel", beside: "guest" },
+        "off",
+      ],
+      ["somebody of no known kind", { beside: null }, "off"],
+      ["a list read long ago", { listAt: longAgo }, "off"],
+      ["a list voided since", { voided: true }, "off"],
+      ["people never read", { peopleAt: null }, "off"],
+      ["people read long ago", { peopleAt: longAgo }, "off"],
     ];
-    for (const [label, sharing, expected] of places) {
-      const worker = await mountedSession(gateway);
-      await inSlackChannel(worker, sharing);
+    const first = await mountedSession(gateway);
+    await handIn(gateway, first, await ended(gateway, first));
+    for (const [label, told, expected] of places) {
+      const worker = await memberSession(gateway, "read_write");
+      await inSlackChannel(worker, told);
+      const { files } = await gateway.memoryFiles(
+        worker.principal,
+        worker.scope,
+      );
+      const before = await allRevisions();
+      // A closed place still takes and ends its turn.
       const turnId = await ended(gateway, worker);
-      expect([label, await judged(worker.sessionId)]).toEqual([
-        label,
-        [expected],
-      ]);
       // The sessions are one agent's: each hands a file of its own name in.
       const file = `${label.replaceAll(" ", "-")}.md`;
-      const before = await kept(worker);
       const answer = await handIn(gateway, worker, turnId, [note(file)]);
-      if (expected === "read_write") {
-        expect([label, "files" in answer]).toEqual([label, true]);
-      } else {
-        expect([label, answer]).toEqual([
-          label,
-          { refused: "turn_not_read_write" },
-        ]);
-      }
-      expect([label, await kept(worker)]).toEqual([
+      const open = expected === "read_write";
+      expect({
         label,
-        expected === "read_write" ? [...before, file].sort() : before,
+        judged: await judged(worker.sessionId),
+        folder: files.length > 0,
+        said: JSON.stringify(files).includes("- kept"),
+        wrote: "files" in answer,
+      }).toEqual({
+        label,
+        judged: [expected],
+        folder: open,
+        said: open,
+        wrote: open,
+      });
+      const after = await allRevisions();
+      expect([label, after.length - before.length]).toEqual([
+        label,
+        open ? 1 : 0,
+      ]);
+      expect(after.slice(0, before.length)).toEqual(before);
+    }
+  });
+
+  test.each([
+    ["people", { beside: "guest" }],
+    ["sharing", { shared: true }],
+    ["list", { voided: true }],
+  ] as const)(
+    "a channel's %s changed while a turn runs: the place table is read again for it and for the next",
+    async (_what, told) => {
+      const gateway = gatewayAt();
+      const worker = await memberSession(gateway, "read_write", 2);
+      const place = await inSlackChannel(worker, {});
+      await gateway.memoryFiles(worker.principal, worker.scope);
+      const turnId = await ended(gateway, worker);
+      await hearPeople(place.installationId, place.channel, told);
+      if ("shared" in told) {
+        await db.execute(sql`UPDATE surface_bindings SET external_shared = true
+          WHERE id = ${place.bindingId}`);
+      }
+      expect(await handIn(gateway, worker, turnId)).toEqual({
+        refused: "turn_not_read_write",
+      });
+      await handOut(gateway, worker);
+      expect(await judged(worker.sessionId)).toEqual(["read_write", "off"]);
+      expect(await allRevisions()).toEqual([]);
+    },
+  );
+
+  test("a routine's run is judged by the routine's channel", async () => {
+    const gateway = gatewayAt();
+    for (const [beside, expected] of [
+      ["member", "read_only"],
+      ["guest", "off"],
+    ] as const) {
+      const worker = await memberSession(gateway, "read_write");
+      const place = await slackChannel(worker, { beside });
+      const routineId = crypto.randomUUID();
+      await db.execute(sql`
+        INSERT INTO routines (id, workspace_id, agent_id, name, instructions, schedule,
+          time_zone, installation_id, channel_id, state, created_by_user_id)
+        VALUES (${routineId}, ${worker.workspaceId}, ${worker.agentId}, ${beside}, 'i',
+          '{"kind":"daily","time":"09:00"}', 'Asia/Seoul', ${place.installationId},
+          ${place.channel}, 'on', ${worker.userId})`);
+      await db.execute(sql`
+        INSERT INTO routine_runs (id, routine_id, scheduled_at, state, session_id)
+        VALUES (${crypto.randomUUID()}, ${routineId}, now(), 'open', ${worker.sessionId})`);
+      await askedBy(worker.sessionId, {
+        kind: "routine",
+        id: routineId,
+        auth: null,
+      });
+      await handOut(gateway, worker);
+      expect([beside, await judged(worker.sessionId)]).toEqual([
+        beside,
+        [expected],
+      ]);
+    }
+  });
+
+  test("a turn asked in the console is judged as one the same person asked in Slack", async () => {
+    const gateway = gatewayAt();
+    const worker = await memberSession(gateway, "read_write");
+    const { installationId } = await slackChannel(worker, {});
+    await slackAsk(worker, "guest", installationId);
+    const [account] = await db
+      .select({ id: schema.linkedAccounts.externalUserId })
+      .from(schema.linkedAccounts)
+      .where(eq(schema.linkedAccounts.userId, worker.userId));
+    await db.insert(schema.slackPeopleKinds).values({
+      installationId,
+      slackUserId: account?.id ?? "",
+      kind: "guest",
+      seenAt: new Date(),
+    });
+    await askedBy(worker.sessionId, {
+      kind: "user",
+      id: worker.userId,
+      auth: { method: "web_session", web_session_id: crypto.randomUUID() },
+    });
+    await handOut(gateway, worker);
+    expect(await judged(worker.sessionId)).toEqual(["off"]);
+  });
+
+  test("a turn no session answers is judged by its channel", async () => {
+    const gateway = gatewayAt();
+    const worker = await mountedSession(gateway);
+    await handIn(gateway, worker, await ended(gateway, worker));
+    for (const [beside, paths] of [
+      ["member", ["note.md"]],
+      ["guest", null],
+    ] as const) {
+      const { installationId, channel } = await slackChannel(worker, {
+        peopleAt: null,
+      });
+      const { turnId, scope } = await conversationTurnOf(db, worker, {
+        teamId: "T1",
+        channelId: channel,
+      });
+      const files = await createMemoryService(
+        createPostgresMemoryStore(db, "disabled"),
+        // Slack is asked first, and tells who is there.
+        { settle: () => hearPeople(installationId, channel, { beside }) },
+      ).conversationFolder(turnId, scope);
+      expect([beside, files?.map((file) => file.path) ?? null]).toEqual([
+        beside,
+        paths === null ? null : [...paths],
       ]);
     }
   });
