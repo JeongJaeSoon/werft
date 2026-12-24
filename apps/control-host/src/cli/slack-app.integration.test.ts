@@ -132,13 +132,18 @@ integration("slack-app create on PostgreSQL against a fake Slack", () => {
     const app = slack.apps.get(printedApp.app_id);
     expect(printedApp.client_id).toBe(app?.clientId);
     expect(app?.manifest).toMatchObject({
-      display_information: { name: "ws 계정 연결" },
+      display_information: { name: "Werft · ws" },
       oauth_config: {
-        redirect_urls: [`${CONSOLE}/settings/linked-accounts/slack`],
-        scopes: { user: ["openid", "profile"] },
+        redirect_urls: [
+          `${CONSOLE}/settings/linked-accounts/slack`,
+          `${CONSOLE}/settings/workspace/integrations/slack/callback`,
+        ],
+        scopes: {
+          user: ["openid", "profile"],
+          bot: ["chat:write", "chat:write.customize"],
+        },
       },
     });
-    expect(app?.manifest).not.toHaveProperty("features");
 
     const again = await createLink(workspaceId);
     expect(again.code).toBe(SLACK_APP_EXIT.created);

@@ -58,6 +58,36 @@ describe("what a notice says", () => {
       "API キーが失効しました\n管理者があなたの API キー「deploy script」を失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
     ],
     [
+      { ...KEY, facts: { key_name: null } },
+      "ko",
+      "API 키가 폐기되었습니다\n관리자가 회원님의 API 키를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.",
+    ],
+    [
+      { ...KEY, facts: { key_name: null } },
+      "en",
+      "Your API key was revoked\nAn admin revoked your API key. Programs that used it can no longer reach Werft. The reason is in the console.",
+    ],
+    [
+      { ...KEY, facts: { key_name: null } },
+      "ja",
+      "API キーが失効しました\n管理者があなたの API キーを失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。",
+    ],
+    [
+      { kind: "test", facts: {} },
+      "ko",
+      "시험 알림입니다\n보안 알림이 이렇게 도착합니다. 하실 일은 없습니다.",
+    ],
+    [
+      { kind: "test", facts: {} },
+      "en",
+      "This is a test notice\nSecurity notices arrive like this. There is nothing to do.",
+    ],
+    [
+      { kind: "test", facts: {} },
+      "ja",
+      "テスト通知です\nセキュリティ通知はこのように届きます。必要な操作はありません。",
+    ],
+    [
       RECEIVED,
       "ko",
       "프라이머리 오너가 되었습니다\nPark 님이 Acme의 프라이머리 오너를 회원님에게 넘겼습니다. 할 수 있는 일은 콘솔에서 볼 수 있습니다.",
@@ -85,7 +115,8 @@ describe("what a notice says", () => {
   );
 
   test("links to where the person sees it in the console", () => {
-    const links = [KEY, RECEIVED, GIVEN].map(
+    const trial: MemberNotice = { kind: "test", facts: {} };
+    const links = [KEY, RECEIVED, GIVEN, trial].map(
       (notice) =>
         /"url":"([^"]+)"/.exec(JSON.stringify(message(notice).blocks))?.[1],
     );
@@ -93,6 +124,7 @@ describe("what a notice says", () => {
       `${CONSOLE}/account#api-keys`,
       `${CONSOLE}/settings/workspace`,
       `${CONSOLE}/`,
+      `${CONSOLE}/settings/workspace/integrations/slack`,
     ]);
   });
 

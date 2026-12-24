@@ -3816,6 +3816,13 @@
       "when": 1798145903830,
       "tag": "0719_slack_member_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 720,
+      "version": "7",
+      "when": 1798147109478,
+      "tag": "0720_slack_system_app_install",
+      "breakpoints": true
     }
   ]
 }

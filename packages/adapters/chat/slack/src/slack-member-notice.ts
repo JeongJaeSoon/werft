@@ -26,12 +26,20 @@ const TOKEN_DEAD: ReadonlySet<string> = new Set([
   "token_revoked",
 ]);
 
+const SETTINGS_PATH = "/settings/workspace/integrations/slack";
+
 type Words = { title: string; body: string; link: string; path: string };
 
 type Copy = {
   about: string;
   words: (notice: MemberNotice, workspace: string) => Words;
 };
+
+const quoted = (
+  { facts }: Extract<MemberNotice, { kind: "api_key_revoked" }>,
+  before: string,
+  after: string,
+) => (facts.key_name === null ? "" : `${before}${facts.key_name}${after}`);
 
 // Product copy. An admin who revoked a key is only "an admin", and why is
 // left to the console: the reason is free text somebody typed.
@@ -43,7 +51,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "api_key_revoked":
           return {
             title: "API 키가 폐기되었습니다",
-            body: `관리자가 회원님의 API 키(“${notice.facts.key_name}”)를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.`,
+            body: `관리자가 회원님의 API 키${quoted(notice, "(“", "”)")}를 폐기했습니다. 이 키를 쓰던 프로그램은 더 이상 Werft에 접속할 수 없습니다. 까닭은 콘솔에서 볼 수 있습니다.`,
             link: "내 API 키 열기",
             path: "/account#api-keys",
           };
@@ -71,6 +79,13 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "콘솔 열기",
             path: "/",
           };
+        case "test":
+          return {
+            title: "시험 알림입니다",
+            body: "보안 알림이 이렇게 도착합니다. 하실 일은 없습니다.",
+            link: "Slack 설정 열기",
+            path: SETTINGS_PATH,
+          };
       }
     },
   },
@@ -81,7 +96,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "api_key_revoked":
           return {
             title: "Your API key was revoked",
-            body: `An admin revoked your API key “${notice.facts.key_name}”. Programs that used it can no longer reach Werft. The reason is in the console.`,
+            body: `An admin revoked your API key${quoted(notice, " “", "”")}. Programs that used it can no longer reach Werft. The reason is in the console.`,
             link: "Open my API keys",
             path: "/account#api-keys",
           };
@@ -109,6 +124,13 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
             link: "Open the console",
             path: "/",
           };
+        case "test":
+          return {
+            title: "This is a test notice",
+            body: "Security notices arrive like this. There is nothing to do.",
+            link: "Open Slack settings",
+            path: SETTINGS_PATH,
+          };
       }
     },
   },
@@ -119,7 +141,7 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
         case "api_key_revoked":
           return {
             title: "API キーが失効しました",
-            body: `管理者があなたの API キー「${notice.facts.key_name}」を失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。`,
+            body: `管理者があなたの API キー${quoted(notice, "「", "」")}を失効しました。このキーを使っていたプログラムは Werft に接続できません。理由はコンソールで確認できます。`,
             link: "自分の API キーを開く",
             path: "/account#api-keys",
           };
@@ -146,6 +168,13 @@ const COPY: Readonly<Record<UserLocale, Copy>> = {
                 : `サーバーの運用者が、${workspace}のプライマリーオーナーをあなたから${notice.facts.to_name} さんに変更しました。心当たりがない場合は、ワークスペース管理者に確認してください。`,
             link: "コンソールを開く",
             path: "/",
+          };
+        case "test":
+          return {
+            title: "テスト通知です",
+            body: "セキュリティ通知はこのように届きます。必要な操作はありません。",
+            link: "Slack 設定を開く",
+            path: SETTINGS_PATH,
           };
       }
     },

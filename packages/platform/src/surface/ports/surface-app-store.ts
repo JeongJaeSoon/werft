@@ -90,7 +90,12 @@ export type BeginAgentAppResult =
 
 /** As for an agent's app; the name is what the link app is called after. */
 export type BeginLinkAppResult =
-  | { outcome: "begun"; app: SurfaceAppRecord; workspaceName: string }
+  | {
+      outcome: "begun";
+      app: SurfaceAppRecord;
+      workspaceName: string;
+      workspaceSlug: string;
+    }
   | { outcome: "exists"; app: SurfaceAppRecord }
   | { outcome: "creating"; app: SurfaceAppRecord; uncertain: boolean }
   | { outcome: "workspace_not_found" | "actor_inactive" | "outranked" };

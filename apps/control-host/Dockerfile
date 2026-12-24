@@ -42,6 +42,8 @@ RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
 COPY apps ./apps
 COPY packages ./packages
 COPY docs/api/index.html docs/api/scalar.js ./docs/api/
+# The API sends this one to Slack as the workspace's own app's icon.
+COPY assets/branding/werft-face-512.png ./assets/branding/
 
 # What is published: deps without test sources, testkit and the demo tools
 # (scripts/image-prune.sh). `deps` itself stays whole for the `local` target.

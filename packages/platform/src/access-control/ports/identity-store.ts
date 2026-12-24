@@ -273,6 +273,15 @@ export interface IdentityStore {
     since: Date,
   ): Promise<Date | null>;
   /**
+   * This person's personal keys that another admin revoked after `since`,
+   * newest first. A key they revoked themselves is not among them.
+   */
+  keysRevokedByAdmin(
+    workspaceId: string,
+    userId: string,
+    since: Date,
+  ): Promise<{ name: string | null; revokedAt: Date }[]>;
+  /**
    * Null when the token is unknown, used, revoked or expired, or the user's
    * account or membership in the link's workspace is disabled.
    */

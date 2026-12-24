@@ -241,7 +241,7 @@ function scopeList(scopes: string): string[] {
     .filter((scope) => scope.length > 0);
 }
 
-function slackCaller(options?: SlackApiOptions) {
+export function slackCaller(options?: SlackApiOptions) {
   const apiUrl = (options?.apiUrl ?? SLACK_API_URL).replace(/\/+$/, "");
   const fetchImpl = options?.fetch ?? fetch;
   const timeoutMs = options?.timeoutMs ?? SLACK_HTTP_TIMEOUT_MS;
@@ -250,24 +250,35 @@ function slackCaller(options?: SlackApiOptions) {
     method: string,
     init: {
       token?: string;
-      body: URLSearchParams | object;
+      body: URLSearchParams | FormData | object;
       /** Reads the headers of an answer that passed. */
       onHeaders?: (headers: Headers) => void;
     },
     schema: z.ZodType<T>,
   ): Promise<T> {
-    const json = !(init.body instanceof URLSearchParams);
+    const form = init.body instanceof FormData;
+    const json = !form && !(init.body instanceof URLSearchParams);
     let response: Response;
     try {
       response = await fetchImpl(`${apiUrl}/${method}`, {
         method: "POST",
         headers: {
           ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
-          "Content-Type": json
-            ? "application/json; charset=utf-8"
-            : "application/x-www-form-urlencoded",
+          // A form names its own type, with the boundary fetch picks.
+          ...(form
+            ? {}
+            : {
+                "Content-Type": json
+                  ? "application/json; charset=utf-8"
+                  : "application/x-www-form-urlencoded",
+              }),
         },
-        body: json ? JSON.stringify(init.body) : init.body.toString(),
+        body:
+          init.body instanceof FormData
+            ? init.body
+            : json
+              ? JSON.stringify(init.body)
+              : init.body.toString(),
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {

@@ -223,6 +223,7 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { startSlackSystemApp } from "../wiring/slack-system-app.ts";
 import { startWaitReads, waitWorkerHold, wireInbox } from "../wiring/waits.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
 import {
@@ -459,6 +460,7 @@ import { registerSlackJudgmentRoutes } from "./routes/surface/slack-judgments.ts
 import { registerSlackNoticeRoutes } from "./routes/surface/slack-notice.ts";
 import { registerSlackSecretRoutes } from "./routes/surface/slack-secrets.ts";
 import { registerSlackSettingsRoutes } from "./routes/surface/slack-settings.ts";
+import { registerSlackSystemAppRoutes } from "./routes/surface/slack-system-app.ts";
 import { registerUsageRoutes } from "./routes/usage/usage.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 import { sessionCleanupRoutes } from "./session-cleanup-routes.ts";
@@ -953,19 +955,13 @@ const {
   appKind: (ws, appId) => slackAppKind(db, ws, appId),
   activeReleaseWarning: slackActiveReleaseWarning,
 });
-// Once per start: an agent app whose manifest lacks only the events this
-// build subscribes to is sent them, so a deploy needs no recheck per agent.
-void slackApps
-  .syncAgentAppManifests()
-  .then((summary) => {
-    if (summary.checked > 0)
-      logger.info("Slack app manifests checked", summary);
-  })
-  .catch((error: unknown) =>
-    logger.warn("The Slack app manifest check failed", {
-      error_name: error instanceof Error ? error.name : typeof error,
-    }),
-  );
+const slackSystemApp = startSlackSystemApp({
+  ...slackReads,
+  key: secretKey,
+  authorization,
+  config: { api: slackConfigApi, tokens: slackConfigTokens },
+  slack: { apps: slackApps, linkApps: slackLinkApps },
+});
 const slackNotices = createConversationRolloutAdmin(authorization, rollouts);
 const slackSettingsAdmin = createSlackSettingsAdmin({
   authorization,
@@ -2307,6 +2303,7 @@ const app = createApiApp({
       logger,
     });
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
+    registerSlackSystemAppRoutes(router, { service: slackSystemApp, logger });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
     registerTeamRoutes(router, access.teams, agentAdmins, slackChannels);

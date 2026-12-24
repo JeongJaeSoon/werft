@@ -10,6 +10,8 @@ export type FakeSlackApp = {
   clientSecret: string;
   signingSecret: string;
   manifest: unknown;
+  /** The media type of the picture apps.icon.set gave it. */
+  icon?: string;
   /** Bot tokens issued by oauth.v2.access for this app. */
   botTokens: string[];
 };
@@ -416,6 +418,7 @@ export function createFakeSlackWebApi(
       }
       const app = installedBot(context);
       return {
+        team: "mock",
         team_id: teamId,
         user_id: `U${app.appId}BOT`,
         bot_id: `B${app.appId}`,
@@ -961,6 +964,16 @@ export function createFakeSlackWebApi(
       };
     },
 
+    "apps.icon.set"(context) {
+      configToken(context);
+      const app = appOf(context.params.app_id);
+      if (!context.params.file?.startsWith("image/")) {
+        throw new SlackError("no_file_data");
+      }
+      app.icon = context.params.file;
+      return { app_id: app.appId };
+    },
+
     "apps.manifest.export"(context) {
       configToken(context);
       return { manifest: appOf(context.params.app_id).manifest };
@@ -1084,6 +1097,16 @@ export function createFakeSlackWebApi(
     const params: Record<string, string> = Object.fromEntries(url.searchParams);
     if (request.method !== "POST") return params;
     const type = request.headers.get("content-type") ?? "";
+    if (type.startsWith("multipart/form-data")) {
+      const parts = (await request.formData()).entries() as Iterable<
+        [string, string | Blob]
+      >;
+      for (const [name, value] of parts) {
+        // A file is kept as its media type; no method here reads more.
+        params[name] = typeof value === "string" ? value : value.type;
+      }
+      return params;
+    }
     const text = await request.text();
     if (type.startsWith("application/json")) {
       const body = JSON.parse(text || "{}") as Record<string, unknown>;

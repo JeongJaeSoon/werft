@@ -850,6 +850,7 @@ export * from "./surface/slack-post-author-sweep.ts";
 export * from "./surface/slack-post-authors.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
+export * from "./surface/slack-system-app.ts";
 export * from "./surface/slack-thread-conversation.ts";
 export * from "./surface/slack-uninstall-purge.ts";
 export * from "./surface/surface-binding-listen.ts";

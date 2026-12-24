@@ -291,6 +291,20 @@ export const authMeResponseSchema = z
          * 14 days after it. The console shows a notice from it.
          */
         primary_owner_since: z.iso.datetime().exactOptional(),
+        /**
+         * The personal keys of theirs another admin revoked in the last 14
+         * days, newest first. The console shows a notice from it.
+         */
+        api_keys_revoked: z
+          .array(
+            z
+              .object({
+                name: z.string().nullable(),
+                revoked_at: z.iso.datetime(),
+              })
+              .strict(),
+          )
+          .exactOptional(),
       })
       .strict()
       .nullable(),

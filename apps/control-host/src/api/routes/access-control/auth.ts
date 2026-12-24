@@ -232,8 +232,8 @@ export function passwordClosedTo(
   return closedToPassword(loginSettings, userId, storageMapped);
 }
 
-/** How long the console tells a person they were named primary owner. */
-const PRIMARY_OWNER_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
+/** How long the console tells a person what was done to their account. */
+const PERSONAL_NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Reads leniently: a settings key this build does not know is left out, not refused. */
 export function workspaceView(
@@ -1398,7 +1398,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
             .primaryOwnerNamedAt(
               session.workspaceId,
               session.userId,
-              new Date(Date.now() - PRIMARY_OWNER_NOTICE_MS),
+              new Date(Date.now() - PERSONAL_NOTICE_MS),
             )
             .catch((error: unknown) => {
               deps.logger?.warn("Primary owner notice not read", {
@@ -1407,6 +1407,18 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
               return null;
             })
         : null;
+      const revokedKeys = await deps.identity
+        .keysRevokedByAdmin(
+          session.workspaceId,
+          session.userId,
+          new Date(Date.now() - PERSONAL_NOTICE_MS),
+        )
+        .catch((error: unknown) => {
+          deps.logger?.warn("Revoked key notice not read", {
+            error: messageOf(error),
+          });
+          return [];
+        });
       const photoVersion = await storageMapped(
         async () => (await deps.profiles?.photoVersion(session.userId)) ?? null,
       );
@@ -1430,6 +1442,12 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           locale: session.locale,
           primary_owner: primaryOwner,
           ...(namedAt && { primary_owner_since: namedAt.toISOString() }),
+          ...(revokedKeys.length > 0 && {
+            api_keys_revoked: revokedKeys.map((key) => ({
+              name: key.name,
+              revoked_at: key.revokedAt.toISOString(),
+            })),
+          }),
         },
         workspace: workspaceView(workspace),
         scopes,

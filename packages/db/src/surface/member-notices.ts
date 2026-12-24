@@ -23,7 +23,7 @@ const SEND_LOST_AFTER_MS = 5 * 60_000;
 
 // Of person `u` and the app's install `i`: whether they are an active member
 // of its workspace, and the account they have linked in its Slack team now.
-const recipient = sql`
+export const memberNoticeRecipient = sql`
   (u.disabled_at IS NULL AND EXISTS (
     SELECT 1 FROM memberships m
     WHERE m.workspace_id = i.workspace_id AND m.user_id = u.id
@@ -54,7 +54,7 @@ export async function enqueueMemberNotice(
     Recipient & { slack_app_id: string; installation_id: string }
   >(
     await db.execute(sql`
-      SELECT a.id AS slack_app_id, i.id AS installation_id, ${recipient}
+      SELECT a.id AS slack_app_id, i.id AS installation_id, ${memberNoticeRecipient}
       FROM slack_apps a
       JOIN slack_installations i ON i.app_id = a.app_id
         AND i.workspace_id = a.workspace_id
@@ -214,7 +214,7 @@ export function createPostgresMemberNoticeStore(
                      jsonb_build_object('kind', n.kind, 'facts', n.facts) AS notice,
                      (a.state = 'created' AND i.status = 'verified'
                        AND i.connected_at <= n.created_at) IS TRUE AS connected,
-                     ${recipient}
+                     ${memberNoticeRecipient}
               FROM slack_member_notices n
               JOIN workspaces w ON w.id = n.workspace_id
               JOIN slack_apps a ON a.id = n.slack_app_id
@@ -279,7 +279,7 @@ export function createPostgresMemberNoticeStore(
         if (!settled || result.status !== "failed" || !result.disconnected) {
           return;
         }
-        // Not an install made again since this try read its token.
+        // Not an install found working since this try read its token.
         await tx
           .update(slackInstallations)
           .set({ status: "revoked", revokedAt: DB_NOW })
@@ -287,7 +287,7 @@ export function createPostgresMemberNoticeStore(
             and(
               eq(slackInstallations.id, settled.installationId),
               eq(slackInstallations.status, "verified"),
-              sql`${slackInstallations.connectedAt} < (
+              sql`${slackInstallations.verifiedAt} < (
                 SELECT n.attempted_at FROM slack_member_notices n
                 WHERE n.id = ${claim.id}::uuid)`,
             ),

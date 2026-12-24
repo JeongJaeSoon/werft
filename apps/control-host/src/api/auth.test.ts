@@ -286,6 +286,11 @@ class MemoryIdentityStore implements IdentityStore {
     if (this.namedAt instanceof Error) throw this.namedAt;
     return this.namedAt && this.namedAt > since ? this.namedAt : null;
   }
+  revokedKeys: { name: string; revokedAt: Date }[] | Error = [];
+  async keysRevokedByAdmin(_: string, __: string, since: Date) {
+    if (this.revokedKeys instanceof Error) throw this.revokedKeys;
+    return this.revokedKeys.filter((key) => key.revokedAt > since);
+  }
   async consumePasswordReset(
     input: ConsumePasswordResetInput,
   ): Promise<ConsumePasswordResetResult> {
@@ -1337,6 +1342,33 @@ describe("primary owner transfer", () => {
     expect(await since()).toBeUndefined();
     h.identity.namedAt = new Error("receipts unreadable");
     expect(await since()).toBeUndefined();
+  });
+
+  test("me names the keys an admin revoked for 14 days, and a failed read leaves them out", async () => {
+    const h = harness();
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const revoked = async () => {
+      const me = await h.app.request("/v1/auth/me", {
+        headers: { Cookie: cookie },
+      });
+      expect(me.status).toBe(200);
+      return authMeResponseSchema.parse(await me.json()).user?.api_keys_revoked;
+    };
+    const daysAgo = (days: number) =>
+      new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const recent = daysAgo(13);
+    h.identity.revokedKeys = [
+      { name: "laptop", revokedAt: recent },
+      { name: "old", revokedAt: daysAgo(15) },
+    ];
+    expect(await revoked()).toEqual([
+      { name: "laptop", revoked_at: recent.toISOString() },
+    ]);
+    h.identity.revokedKeys = [{ name: "old", revokedAt: daysAgo(15) }];
+    expect(await revoked()).toBeUndefined();
+    h.identity.revokedKeys = new Error("receipts unreadable");
+    expect(await revoked()).toBeUndefined();
   });
 });
 

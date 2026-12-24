@@ -256,6 +256,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   defer_inactive_session: "지운 세션 정리 미루기",
   set_slack_secret: "Slack 비밀값 설정",
   delete_slack_app: "Slack 앱 삭제",
+  install_slack_system_app: "Slack에 Werft 앱 설치",
+  disconnect_slack_system_app: "Werft 앱의 Slack 알림 연결 해제",
   delete_slack_secret: "Slack 비밀값 삭제",
 };
 

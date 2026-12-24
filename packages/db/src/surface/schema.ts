@@ -147,6 +147,8 @@ export const slackInstallations = pgTable(
      * made before it was recorded.
      */
     connectedAt: timestamp("connected_at", { withTimezone: true }),
+    /** Who installed the workspace's own app; null on an agent's app. */
+    connectedBy: uuid("connected_by"),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
   },
   (table) => [
@@ -374,8 +376,9 @@ export const slackApps = pgTable(
 
 /**
  * Install links in flight: the sha256 of each OAuth `state`, never the
- * value, with who may complete it for which agent's app. A row is deleted
- * when the link is completed, whatever the outcome, or once it expired.
+ * value, with who may complete it for which agent's app, or with no agent
+ * for the workspace's own. A row is deleted when the link is completed,
+ * whatever the outcome, or once it expired.
  */
 export const slackInstallStates = pgTable(
   "slack_install_states",
@@ -384,7 +387,7 @@ export const slackInstallStates = pgTable(
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspaces.id),
-    agentId: uuid("agent_id").notNull(),
+    agentId: uuid("agent_id"),
     slackAppId: uuid("slack_app_id")
       .notNull()
       .references(() => slackApps.id),

@@ -6,20 +6,23 @@ import type { UserLocale } from "@werft-ai/contracts";
  * secret, a key's prefix, or a reason somebody typed.
  */
 export type MemberNotice =
-  /** An admin revoked the person's own API key. */
-  | { kind: "api_key_revoked"; facts: { key_name: string } }
+  /** An admin revoked the person's own API key, which may have no name. */
+  | { kind: "api_key_revoked"; facts: { key_name: string | null } }
   /** Null `from_name`: the server's operator named them, not a person. */
   | { kind: "primary_owner_received"; facts: { from_name: string | null } }
   /** `by`: the person themselves, or the server's operator. */
   | {
       kind: "primary_owner_given";
       facts: { to_name: string; by: "self" | "operator" };
-    };
+    }
+  /** An admin's own trial, from the settings screen. */
+  | { kind: "test"; facts: Record<string, never> };
 
 /**
  * One notice to one person. `sourceKey` names what happened: with the kind
  * and the person it is sent at most once, so it must come from the event
- * itself (`receipt:<id>`), never from the moment of asking.
+ * itself (`receipt:<id>`), never from the moment of asking; only a trial is
+ * its own event.
  */
 export type MemberNoticeInput = MemberNotice & {
   workspaceId: string;

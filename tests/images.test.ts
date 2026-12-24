@@ -225,6 +225,15 @@ describe("app Dockerfiles", () => {
     expect(dockerignore).toContain("!docs/api/scalar.js");
   });
 
+  test("the control-host image carries the picture its API sends to Slack", () => {
+    expect(basePins["control-host"].source).toContain(
+      "COPY assets/branding/werft-face-512.png ./assets/branding/",
+    );
+    expect(read("apps/control-host/src/wiring/slack-system-app.ts")).toContain(
+      '"../../../../assets/branding/werft-face-512.png"',
+    );
+  });
+
   test("the egress proxy image copies its own code and the system files it imports, which needs no install", () => {
     // The Dockerfile has no `bun install`; a dependency added to the proxy
     // must add one (and the deps stage the other apps have) with it.

@@ -68,6 +68,11 @@ export const LINKED_ACCOUNT_LIST_LIMIT = 50;
 export const listLinkedAccountsResponseSchema = z
   .object({
     items: z.array(linkedAccountSchema).max(LINKED_ACCOUNT_LIST_LIMIT),
+    /**
+     * The Slack team whose linked accounts also get security notices by
+     * direct message; absent while the workspace's own app is not installed.
+     */
+    notice_team: z.string().min(1).max(255).exactOptional(),
   })
   .strict();
 
