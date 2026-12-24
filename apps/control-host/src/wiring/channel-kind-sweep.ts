@@ -1,5 +1,5 @@
-// One channel brought in line with what Slack says it is now, as the operator
-// command and the slack role's scheduled check both do it.
+// One channel brought in line with what Slack says it is now, for the slack
+// role's scheduled check.
 import {
   type ChannelKindChanged,
   type ChannelKindNow,
@@ -19,21 +19,14 @@ import {
  * Why a channel went unread when the stored bot token does not open: this
  * process's master key is not the one the API sealed it with.
  */
-export const KEY_MISMATCH = "master_key_mismatch";
+const KEY_MISMATCH = "master_key_mismatch";
 
 /** Why a channel went unread when its agent has no Slack install. */
-export const NOT_INSTALLED = "SLACK_NOT_INSTALLED";
+const NOT_INSTALLED = "SLACK_NOT_INSTALLED";
 
 export type ChannelKindAnswer =
   | { kind: ChannelKindNow }
   | { unconfirmed: string };
-
-export type BindingKind = "public_channel" | "private_channel" | "unknown";
-
-// Without Slack only narrowing is safe: a public binding may be stale, and
-// a session widened on it would already have been seen.
-export const noInstallKind = (kind: BindingKind): ChannelKindNow | null =>
-  kind === "public_channel" ? null : "private_channel";
 
 /** Asks Slack with the agent's own bot token. */
 export function slackChannelKindOf(deps: {
@@ -66,55 +59,39 @@ export function slackChannelKindOf(deps: {
 
 /**
  * Moves the channel's binding and sessions to the kind Slack reports. A channel
- * Slack cannot be asked about is left as it is (`unconfirmed`); one of an agent
- * with no install can only be narrowed, by its binding's kind (`noInstall`).
+ * Slack cannot be asked about is left as it is, and one of an agent with no
+ * install can only be narrowed, by its binding's kind. `asked` is whether
+ * Slack told the kind.
  */
 export async function followChannelKind(
   bindings: Pick<SurfaceChannelLifecycle, "channelKindChanged">,
   place: ChannelSessionPlace,
   options: {
     kindOf(place: ChannelSessionPlace): Promise<ChannelKindAnswer>;
-    /** Read once Slack says private, before the sessions are locked. */
-    onPrivate?(): Promise<void>;
-  } & Pick<ChannelScopeChange, "ref" | "reason" | "by" | "peopleLosing">,
-): Promise<{
-  changed: ChannelKindChanged | null;
-  unconfirmed: string | null;
-  noInstall: BindingKind | null;
-}> {
-  const { peopleLosing } = options;
-  let reason = "failed";
-  let bound: BindingKind = "unknown";
+  } & Pick<ChannelScopeChange, "ref" | "reason" | "by">,
+): Promise<{ changed: ChannelKindChanged | null; asked: boolean }> {
+  let unconfirmed: string | null = null;
   // Asked inside the move, after its lock on the channel: a binding
   // changed meanwhile is read as it is now.
   const changed = await bindings.channelKindChanged(
     place,
     async (inside) => {
       const now = await options.kindOf(place);
-      if ("kind" in now) {
-        if (now.kind === "private_channel") await options.onPrivate?.();
-        return now.kind;
-      }
-      reason = now.unconfirmed;
-      if (reason !== NOT_INSTALLED) return null;
-      bound = (await inside.bindingKind()) ?? "unknown";
-      return noInstallKind(bound);
+      if ("kind" in now) return now.kind;
+      unconfirmed = now.unconfirmed;
+      if (unconfirmed !== NOT_INSTALLED) return null;
+      // Without Slack only narrowing is safe: a public binding may be stale,
+      // and a session widened on it would already have been seen.
+      return (await inside.bindingKind()) === "public_channel"
+        ? null
+        : "private_channel";
     },
     {
       ref: options.ref,
       reason: options.reason,
       by: options.by,
-      noInstall: () => reason === NOT_INSTALLED,
-      peopleLosing:
-        peopleLosing === null
-          ? null
-          : async (tx, ids) =>
-              reason === NOT_INSTALLED ? null : peopleLosing(tx, ids),
+      noInstall: () => unconfirmed === NOT_INSTALLED,
     },
   );
-  return {
-    changed,
-    unconfirmed: changed === null && reason !== NOT_INSTALLED ? reason : null,
-    noInstall: reason === NOT_INSTALLED ? bound : null,
-  };
+  return { changed, asked: unconfirmed === null };
 }

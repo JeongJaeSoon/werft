@@ -26,10 +26,7 @@ import {
   conversationRuntimeRoutes,
   enrollmentSocketMounted,
 } from "./conversation-runtime.ts";
-import {
-  createConversationRuntimeTokensAdmin,
-  operatorRuntimeTokenRequests,
-} from "./conversation-runtime-tokens-admin.ts";
+import { createConversationRuntimeTokensAdmin } from "./conversation-runtime-tokens-admin.ts";
 import {
   kubernetesEnrollmentFromServiceAccount,
   type RuntimeTokenCheck,
@@ -41,8 +38,8 @@ export type RuntimeEnrollmentService = ConversationRuntimeEnrollmentService;
 
 /**
  * The enrolment socket's app: the internal app's envelope and errors around
- * one route, enrolment. No runtime route and no operator's door is mounted
- * on it, so nothing else can be asked through the socket.
+ * one route, enrolment. No runtime route is mounted on it, so nothing else
+ * can be asked through the socket.
  */
 export function conversationRuntimeEnrollmentSocketApp(
   service: ConversationRuntimeEnrollmentService,
@@ -161,12 +158,6 @@ export function startConversationRuntimeEnrollment(deps: {
       answeringAgents: (workspaceId) => answeringAgents(deps.db, workspaceId),
       enrollment: service,
     }),
-    /** The operator socket's errand: listing and revoking. */
-    operator: operatorRuntimeTokenRequests({
-      tokens,
-      held,
-      enrollment: service,
-    }),
     /**
      * The internal listener's runtime routes, none while the runtime is off.
      * This API's own bearers go into the token table first, which waits on
@@ -185,20 +176,7 @@ export function startConversationRuntimeEnrollment(deps: {
         followUpTool: reads.followUpTool,
         enrollment: doors,
       }),
-    /**
-     * What the API closes as it stops: the operator's socket, served while
-     * the runtime is on, and the enrolment socket.
-     */
-    closers: (operatorSocket: { stop(): Promise<void> } | undefined) => [
-      ...(operatorSocket === undefined
-        ? []
-        : [
-            {
-              name: "operator-conversation-turns",
-              close: () => operatorSocket.stop(),
-            },
-          ]),
-      { name: "runtime-enrollment", close: async () => socket?.stop() },
-    ],
+    /** What the API closes as it stops: the enrolment socket. */
+    closer: { name: "runtime-enrollment", close: async () => socket?.stop() },
   };
 }

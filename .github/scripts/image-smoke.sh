@@ -451,6 +451,12 @@ case "$app" in
     }
     [[ "$demo" == *"Module not found"* ]] || { printf '%s\n' "$demo" >&2; echo "expected a missing-module error from the demo-account CLI" >&2; exit 1; }
     echo "demo-account CLI in the published image: absent"
+    # The server commands are the ones scripts/server-commands.txt names.
+    diff <(grep -v '^#' "$(dirname "$0")/../../scripts/server-commands.txt" | grep . | LC_ALL=C sort) \
+      <(docker run --rm --entrypoint find "$image" apps/control-host/src/cli -mindepth 1 -printf '%P\n' | LC_ALL=C sort) || {
+      echo "the image's server commands (>) are not those of scripts/server-commands.txt (<)" >&2; exit 1
+    }
+    echo "server commands in the published image: as listed"
     # One executable for every role; it refuses to guess one.
     if docker run --rm "$image" bun run apps/control-host/src/main.ts >/dev/null 2>&1; then
       echo "expected the executable to refuse a missing role" >&2; exit 1

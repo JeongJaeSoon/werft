@@ -1,67 +1,53 @@
 import {
   type RestoreExecutionResult,
-  type RevokeExecutionResult,
   restoreExecutionAtomic,
-  revokeExecutionAtomic,
 } from "@werft-ai/db";
 import { messageOf } from "@werft-ai/platform";
 import { readArgs, withUsage, writtenReason } from "./cli-args.ts";
 import { runParsedDatabaseCommand } from "./database-command.ts";
+import { removedCommand } from "./removed-command.ts";
 
-// The operator's execution Grant command. Alpha has no Grant management API or
-// UI, so this runs where keys.ts runs: inside the API image, against its
-// database.
-const USAGE = `Usage: bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
-       bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>`;
+// Lifts a revocation an operator made with this command's earlier `revoke`,
+// or one from before who revoked was kept: the API refuses an admin's restore
+// of those.
+const USAGE = `Usage: bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type GrantsCommand = {
-  command: "revoke" | "restore";
-  sessionId: string;
-  reason: string;
-};
+export type GrantsCommand = { sessionId: string; reason: string };
 
 export function parseGrantsCommand(argv: string[]): GrantsCommand {
+  if (argv[0] === "revoke") {
+    throw new Error(
+      removedCommand(
+        "The session goes on. A workspace admin stops it with POST /v1/admin/sessions/{session_id}/execution-revocation.",
+      ),
+    );
+  }
   const parsed = readArgs(
     argv,
     { reason: { type: "string" } },
     (error) => new Error(withUsage(USAGE, messageOf(error))),
   );
   const [command, sessionId, ...extra] = parsed.positionals;
-  if (
-    (command !== "revoke" && command !== "restore") ||
-    !sessionId ||
-    extra.length > 0
-  ) {
+  if (command !== "restore" || !sessionId || extra.length > 0) {
     throw new Error(USAGE);
   }
   if (!UUID.test(sessionId)) {
     throw new Error(`session_id must be a UUID\n${USAGE}`);
   }
-  // The reason is the audit record's only account of why; an empty one
-  // would leave the owner a stopped session and no explanation.
+  // The reason is the audit record's only account of why.
   const reason = writtenReason(parsed.values.reason);
   if (!reason) throw new Error(`--reason is required\n${USAGE}`);
-  return { command, sessionId: sessionId.toLowerCase(), reason };
+  return { sessionId: sessionId.toLowerCase(), reason };
 }
 
 /** One line for the operator, and whether the command did what it asked. */
 export function describeGrantsResult(
   sessionId: string,
-  result: RevokeExecutionResult | RestoreExecutionResult,
+  result: RestoreExecutionResult,
 ): { ok: boolean; line: string } {
   switch (result.outcome) {
-    case "revoked":
-      return {
-        ok: true,
-        line: `revoked ${sessionId} owner=${result.ownerId} auth_revision=${result.authRevision} execution=${result.executionId ?? "none"} credentials_revoked=${result.revokedCredentials} receipt=${result.receiptId} receipt_status=${result.receiptStatus}`,
-      };
-    case "already_revoked":
-      return {
-        ok: true,
-        line: `already_revoked ${sessionId} revoked_at=${result.revokedAt.toISOString()} reason=${JSON.stringify(result.reason)}`,
-      };
     case "restored":
       return {
         ok: true,
@@ -71,13 +57,6 @@ export function describeGrantsResult(
       return { ok: true, line: `not_revoked ${sessionId}` };
     case "not_found":
       return { ok: false, line: `session ${sessionId} not found` };
-    case "closed":
-      return { ok: false, line: `session ${sessionId} is closed` };
-    case "unsupported":
-      return {
-        ok: false,
-        line: `session ${sessionId} runs on a legacy pod binding with no kill path`,
-      };
     // Only an admin's restore is refused this way; the command acts as the
     // operator.
     case "operator_revoked":
@@ -95,15 +74,10 @@ export async function runCommand(): Promise<void> {
     "grants",
     parseGrantsCommand,
     async (command, db) => {
-      const input = {
-        sessionId: command.sessionId,
-        reason: command.reason,
+      const result = await restoreExecutionAtomic(db, {
+        ...command,
         now: new Date(),
-      };
-      const result =
-        command.command === "revoke"
-          ? await revokeExecutionAtomic(db, input)
-          : await restoreExecutionAtomic(db, input);
+      });
       const { ok, line } = describeGrantsResult(command.sessionId, result);
       if (ok) {
         console.log(line);

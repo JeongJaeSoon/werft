@@ -40,6 +40,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
+import { issueTurnPermit } from "./testing/turn-permit.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -143,25 +144,24 @@ integration("conversation turn calls on PostgreSQL", () => {
       CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
       crypto.randomUUID(),
     ].join("");
-    const issued = await store().issueTurnPermitAtomic({
-      turnId,
-      tokenHash: hashConversationCallToken(token),
-      workspaceId,
-      agentId,
-      conversationId: conversationIdSchema.parse(conversationId),
-      topicId,
-      requester:
-        root.kind === "user"
-          ? { kind: "user", id: root.userId }
-          : { kind: "operator", id: "ops@host" },
-      releaseId: null,
+    const issued = await issueTurnPermit(
+      db,
+      {
+        turnId,
+        tokenHash: hashConversationCallToken(token),
+        workspaceId,
+        agentId,
+        conversationId: conversationIdSchema.parse(conversationId),
+        topicId,
+        releaseId: null,
+        connectionId: "conn-messages",
+        path: "/v1/messages",
+        ...LIMITS,
+        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+        ttlMs: 180_000,
+      },
       root,
-      connectionId: "conn-messages",
-      path: "/v1/messages",
-      ...LIMITS,
-      callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
-      ttlMs: 180_000,
-    });
+    );
     if (issued.outcome !== "issued") throw new Error(issued.outcome);
     return { turnId, token };
   }

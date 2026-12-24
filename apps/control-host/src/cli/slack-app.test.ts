@@ -34,7 +34,7 @@ const ENV = {
   MOCK_SLACK_API_URL: "http://127.0.0.1:9/api",
   INSTALLATION_PROFILE: "test",
 };
-const ARGS = ["create", "--workspace", WORKSPACE, "--agent", AGENT];
+const ARGS = ["create", "--kind", "link", "--workspace", WORKSPACE];
 
 describe("slack-app command line", () => {
   test("exit codes stay as documented", () => {
@@ -43,97 +43,14 @@ describe("slack-app command line", () => {
       unexpected: 1,
       usage: 2,
       config_token_invalid: 3,
-      agent_not_found: 4,
-      agent_not_active: 5,
+      workspace_not_found: 4,
       app_busy: 6,
       slack_error: 7,
-      events_url_unset: 8,
       key_mismatch: 9,
-      bot_refused: 10,
-      slack_not_installed: 11,
     });
   });
 
-  test("parses the bot commands, lowercasing the agent and checking the bot id", () => {
-    expect(
-      parseSlackAppCommand([
-        "allow-bot",
-        "--agent",
-        AGENT.toUpperCase(),
-        "--bot",
-        "U0REVIEW",
-      ]),
-    ).toEqual({ command: "allow-bot", agentId: AGENT, botUserId: "U0REVIEW" });
-    expect(
-      parseSlackAppCommand([
-        "disallow-bot",
-        "--agent",
-        AGENT,
-        "--bot",
-        "U0REVIEW",
-      ]),
-    ).toEqual({
-      command: "disallow-bot",
-      agentId: AGENT,
-      botUserId: "U0REVIEW",
-    });
-    expect(parseSlackAppCommand(["list-bots", "--agent", AGENT])).toEqual({
-      command: "list-bots",
-      agentId: AGENT,
-    });
-  });
-
-  test("the bot commands refuse a missing, stray or malformed argument", () => {
-    for (const argv of [
-      ["allow-bot", "--agent", AGENT],
-      ["disallow-bot", "--bot", "U0REVIEW"],
-      ["list-bots", "--agent", AGENT, "--bot", "U0REVIEW"],
-      ["allow-bot", "--agent", "nope", "--bot", "U0REVIEW"],
-      ["allow-bot", "--agent", AGENT, "--bot", "not a bot id"],
-      [
-        "allow-bot",
-        "--agent",
-        AGENT,
-        "--bot",
-        "U0REVIEW",
-        "--workspace",
-        WORKSPACE,
-      ],
-      [
-        "create",
-        "--workspace",
-        WORKSPACE,
-        "--agent",
-        AGENT,
-        "--bot",
-        "U0REVIEW",
-      ],
-      ["finalize", "--agent", AGENT, "--bot", "U0REVIEW"],
-    ]) {
-      expect(() => parseSlackAppCommand(argv)).toThrow(UsageError);
-    }
-  });
-
-  test("parses create with lowercased ids", () => {
-    expect(
-      parseSlackAppCommand([
-        "create",
-        "--workspace",
-        WORKSPACE.toUpperCase(),
-        "--agent",
-        AGENT,
-        "--replace-uncertain",
-      ]),
-    ).toEqual({
-      command: "create",
-      kind: "agent",
-      workspaceId: WORKSPACE,
-      agentId: AGENT,
-      replaceUncertain: true,
-    });
-  });
-
-  test("parses create --kind link with no agent", () => {
+  test("parses create --kind link with a lowercased workspace", () => {
     expect(
       parseSlackAppCommand([
         "create",
@@ -142,37 +59,36 @@ describe("slack-app command line", () => {
         "--workspace",
         WORKSPACE.toUpperCase(),
       ]),
-    ).toEqual({
-      command: "create",
-      kind: "link",
+    ).toEqual({ workspaceId: WORKSPACE, replaceUncertain: false });
+    expect(parseSlackAppCommand([...ARGS, "--replace-uncertain"])).toEqual({
       workspaceId: WORKSPACE,
-      replaceUncertain: false,
+      replaceUncertain: true,
     });
-  });
-
-  test("parses finalize with a lowercased agent", () => {
-    expect(
-      parseSlackAppCommand(["finalize", "--agent", AGENT.toUpperCase()]),
-    ).toEqual({ command: "finalize", agentId: AGENT });
   });
 
   test.each([
     [[]],
-    [["finalize"]],
-    [["finalize", "--agent", "nope"]],
-    [["finalize", "--workspace", WORKSPACE, "--agent", AGENT]],
-    [["finalize", "--agent", AGENT, "--kind", "agent"]],
-    [["finalize", "--agent", AGENT, "--replace-uncertain"]],
     [["create", "--workspace", WORKSPACE]],
-    [["create", "--kind", "link", "--workspace", WORKSPACE, "--agent", AGENT]],
-    [["create", "--kind", "manual", "--workspace", WORKSPACE]],
     [["create", "--kind", "link"]],
-    [["delete", "--workspace", WORKSPACE, "--agent", AGENT]],
-    [["create", "--workspace", "nope", "--agent", AGENT]],
-    [["create", "--workspace", WORKSPACE, "--agent"]],
+    [["create", "--kind", "link", "--workspace", "nope"]],
+    [["create", "--kind", "link", "--workspace"]],
     [[...ARGS, "--token", "x"]],
   ])("refuses %j as usage", (argv) => {
     expect(() => parseSlackAppCommand(argv)).toThrow(UsageError);
+  });
+
+  // A script written for an earlier release still calls these.
+  test.each([
+    [["create", "--workspace", WORKSPACE, "--agent", AGENT]],
+    [["finalize", "--agent", AGENT]],
+    [["list-bots", "--agent", AGENT]],
+    [["allow-bot", "--agent", AGENT, "--bot", "U0REVIEW"]],
+    [["disallow-bot", "--agent", AGENT, "--bot", "U0REVIEW"]],
+  ])("%j is refused, naming the console's page", async (argv) => {
+    const run = io(ENV);
+    expect(await runSlackApp(argv, run.io)).toBe(SLACK_APP_EXIT.usage);
+    expect(run.err.join("\n")).toContain("Slack page in the console");
+    expect(run.opened).toEqual([]);
   });
 
   test.each([

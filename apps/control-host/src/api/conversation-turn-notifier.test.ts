@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { conversationTurnIdSchema } from "@werft-ai/contracts";
 import { CONVERSATION_TURN_QUEUE_CHANNEL } from "@werft-ai/db";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import type { Client } from "pg";
@@ -70,7 +69,6 @@ async function settled(promise: Promise<void>, withinMs = 200) {
   return result === "settled";
 }
 
-const turnId = () => conversationTurnIdSchema.parse(crypto.randomUUID());
 const never = () => new AbortController().signal;
 
 describe("PostgresConversationTurnNotifier", () => {
@@ -106,26 +104,20 @@ describe("PostgresConversationTurnNotifier", () => {
     await instance.close();
   });
 
-  test("a turn queued wakes whoever waits for the next turn; a turn's end wakes them and whoever waits for that turn", async () => {
+  test("a turn queued or ended wakes whoever waits, and another channel's notice does not", async () => {
     const client = new FakeClient();
     const { instance } = notifier([client]);
     await instance.start();
-    const mine = turnId();
 
-    const next = instance.wait("next", never());
-    const end = instance.wait(mine, never());
+    const next = instance.wait(never());
     client.notify("queued", "other_channel");
     expect(await settled(next, 30)).toBe(false);
     client.notify("queued");
     expect(await settled(next)).toBe(true);
-    expect(await settled(end, 30)).toBe(false);
 
-    const nextAgain = instance.wait("next", never());
-    client.notify(turnId());
+    const nextAgain = instance.wait(never());
+    client.notify(crypto.randomUUID());
     expect(await settled(nextAgain)).toBe(true);
-    expect(await settled(end, 30)).toBe(false);
-    client.notify(mine);
-    expect(await settled(end)).toBe(true);
     await instance.close();
   });
 
@@ -134,10 +126,10 @@ describe("PostgresConversationTurnNotifier", () => {
     const { instance } = notifier([client]);
     await instance.start();
     const controller = new AbortController();
-    const waiting = instance.wait("next", controller.signal);
+    const waiting = instance.wait(controller.signal);
     controller.abort();
     expect(await settled(waiting)).toBe(true);
-    expect(await settled(instance.wait("next", controller.signal))).toBe(true);
+    expect(await settled(instance.wait(controller.signal))).toBe(true);
     // A later notice has nothing to resolve; nothing throws.
     client.notify("queued");
     await instance.close();
@@ -148,7 +140,7 @@ describe("PostgresConversationTurnNotifier", () => {
     const second = new FakeClient();
     const { instance, sink, told } = notifier([first, second]);
     await instance.start();
-    const waiting = instance.wait("next", never());
+    const waiting = instance.wait(never());
 
     first.emit("error", new Error("server closed the connection"));
     expect(instance.listening).toBe(false);

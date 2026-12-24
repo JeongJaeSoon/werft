@@ -224,31 +224,19 @@ export const lockIntroductions = (at: ChannelOfAgent) => sql`
   ORDER BY ci.installation_id FOR UPDATE OF ci`;
 
 /**
- * The channel's introductions, as `ci`, a delete of its conversation's
- * records clears: those whose turn, if any, is gone or among `going`, and
- * that offer tasks or are on their way.
- */
-export const introductionsToClear = (
-  at: ChannelOfAgent,
-  going: SQL,
-  upTo?: string,
-) => sql`
-  ${introductionsOf(at)}
-    AND (ci.drafts <> '[]'::jsonb
-      OR ci.state IN ('queued', 'turn_queued', 'posting'))
-    AND NOT EXISTS (SELECT 1 FROM conversation_turns t
-      WHERE t.id = ci.turn_id AND t.id NOT IN (${going}))
-    ${madeBy("ci.created_at", upTo)}`;
-
-/**
- * Clears them, and returns how many. The row stays, so the channel is not
- * introduced again: with no tasks where it had decided some, `withdrawn` when
- * its post never went out, `posted` when Slack has it or may. Read before the
- * post's outbox row goes.
+ * Clears the channel's introductions for a delete of its conversation's
+ * records, and returns how many: those whose turn, if any, is gone or among
+ * `going`, and that offer tasks or are on their way. The row stays, so the
+ * channel is not introduced again: with no tasks where it had decided some,
+ * `withdrawn` when its post never went out, `posted` when Slack has it or
+ * may. Read before the post's outbox row goes. `which` narrows them, as `ci`.
  */
 export async function clearIntroductions(
   tx: Database,
-  ...of: Parameters<typeof introductionsToClear>
+  at: ChannelOfAgent,
+  going: SQL,
+  upTo: string,
+  which = sql``,
 ): Promise<number> {
   return rowsOf(
     await tx.execute(sql`
@@ -263,7 +251,12 @@ export async function clearIntroductions(
       FROM (
         SELECT x.installation_id, x.channel_id, o.slack_ts,
           coalesce(o.status IN ('sending', 'sent', 'uncertain'), false) AS went_out
-        FROM (SELECT ci.* FROM ${introductionsToClear(...of)}) x
+        FROM (SELECT ci.* FROM ${introductionsOf(at)}
+          AND (ci.drafts <> '[]'::jsonb
+            OR ci.state IN ('queued', 'turn_queued', 'posting'))
+          AND NOT EXISTS (SELECT 1 FROM conversation_turns t
+            WHERE t.id = ci.turn_id AND t.id NOT IN (${going}))
+          ${madeBy("ci.created_at", upTo)} ${which}) x
         LEFT JOIN slack_outbox o
           ON o.dedupe_key = 'channel_introduction:' || x.turn_id::text
       ) found

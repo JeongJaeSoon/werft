@@ -250,7 +250,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep 'Idle worker asked to stop'
 
 1. 上の `get pods` の出力で、`werft.session-id` からどのセッションが場所を取っているかを探します。
 2. 休んでいるセッションなら、休んでいる worker の時間（既定 120 秒）が過ぎて worker が自分で終了するのを待ちます。バックグラウンド作業が残る worker は、そこからさらに 30 分待ったあと、作業を止めて終了します。リポジトリ設定の `start` サーバーしか残っていなければ、追加では待ちません。
-3. もう使わないセッションなら閉じます。元に戻せません。コンソールで閉じられなければ、[API key なしでセッションを閉じる](/run-server/self-hosting/recover#api-key-없이-세션-내리기)のコマンドを使います。
+3. もう使わないセッションなら閉じます。元に戻せません。コンソールで閉じられなければ、[API key なしでセッションを閉じる](/run-server/self-hosting/recover#api-key-없이-세션-내리기)に従います。
 
 セッションを残して worker だけをすぐ終了させる運用者コマンドはありません。
 
