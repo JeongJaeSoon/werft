@@ -5,6 +5,7 @@ import {
   chargeSettledUsage,
   JUDGE_MODEL_PRICES,
   modelBillingOf,
+  type OperatorRates,
   PRICE_VERSION,
   type ProviderUsage,
   priceJudgmentUsage,
@@ -1312,7 +1313,7 @@ describe("what a call costs, whatever it used", () => {
     if (row === undefined) return undefined;
     const { costUsd } = priceProviderUsage(
       { ...usage, model: NOTHING_PRICES },
-      { [NOTHING_PRICES]: { ...row, setAt: "" } },
+      { [NOTHING_PRICES]: { ...row, setAt: "" } as OperatorRates },
     );
     return { costUsd, pricedBy: "table" } as const;
   };
@@ -1337,8 +1338,13 @@ describe("what a call costs, whatever it used", () => {
     cacheReadInputTokens: 1_000_000,
   };
 
-  test("a route name in the route table is priced at its row, the same model on a route the table does not list has no price", () => {
+  test("every name in the route table is priced at its row, the same model on a route the table does not list has no price", () => {
     const part = { inputTokens: 1_000_000, outputTokens: 1_000_000 };
+    for (const [model, row] of Object.entries(ROUTE_ROWS)) {
+      const { costUsd, pricedBy } = priceProviderUsage(call(model, part));
+      expect([model, pricedBy]).toEqual([model, "table"]);
+      same(costUsd, row.input + row.output);
+    }
     expect(priceProviderUsage(call("azure/gpt-5.2", part))).toEqual({
       costUsd: 15.75,
       pricedBy: "table",
