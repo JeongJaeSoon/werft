@@ -147,8 +147,12 @@ describe.each([
     }));
 });
 
-test("a session left stopped after its one turn was interrupted says so, and waits for a start_fresh", () =>
+test("a session left stopped, its interrupted turn never saved, says so and waits for a start_fresh", () =>
   inScene(REVOKED, async (tx, session) => {
+    await tx
+      .update(sessions)
+      .set({ checkpointRevision: null })
+      .where(eq(sessions.id, session.sessionId));
     const stopped = await stateOf(tx, session);
     expect(stopped).toMatchObject({
       admission: "stopped",
