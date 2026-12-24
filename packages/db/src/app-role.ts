@@ -115,6 +115,7 @@ const AUDIT_TABLES: readonly {
     after: { fn: "authz_decisions_expire(integer)", mark: KEPT_MARK },
   },
   { table: "egress_accesses", after: null },
+  { table: "egress_requests", after: null },
   { table: "launch_plans", after: null },
   { table: "slack_uninstall_purges", after: null },
 ];
@@ -137,6 +138,14 @@ const LAUNCH_PLAN_FILL_COLUMNS = [
   "disk",
   "extensions",
   "launched_at",
+];
+/** What is learned after a request was allowed: how it ended. */
+const EGRESS_REQUEST_END_COLUMNS = [
+  "ended_at",
+  "status",
+  "bytes_sent",
+  "bytes_received",
+  "end_reason",
 ];
 /**
  * What the role loses on the audit export's tables and its version sequence.
@@ -490,15 +499,20 @@ export async function ensureAppRole(
     await db.query(
       `GRANT UPDATE (${RECEIPT_SETTLE_COLUMNS.join(", ")}) ON public.receipts TO ${role}`,
     );
-    // The release before has no such table, and this file runs under its
-    // image too.
-    const plans = await db.query("SELECT to_regclass($1) IS NOT NULL AS made", [
-      "public.launch_plans",
-    ]);
-    if ((plans.rows[0] as { made: boolean }).made) {
-      await db.query(`REVOKE UPDATE ON public.launch_plans FROM ${role}`);
+    for (const [table, columns] of [
+      ["launch_plans", LAUNCH_PLAN_FILL_COLUMNS],
+      ["egress_requests", EGRESS_REQUEST_END_COLUMNS],
+    ] as const) {
+      // The release before has no such table, and this file runs under its
+      // image too.
+      const made = await db.query(
+        "SELECT to_regclass($1) IS NOT NULL AS made",
+        [`public.${table}`],
+      );
+      if (!(made.rows[0] as { made: boolean }).made) continue;
+      await db.query(`REVOKE UPDATE ON public.${table} FROM ${role}`);
       await db.query(
-        `GRANT UPDATE (${LAUNCH_PLAN_FILL_COLUMNS.join(", ")}) ON public.launch_plans TO ${role}`,
+        `GRANT UPDATE (${columns.join(", ")}) ON public.${table} TO ${role}`,
       );
     }
     for (const { kind, name, rights } of AUDIT_EXPORT_REVOKES) {

@@ -116,6 +116,14 @@ export type WorkerBinding = {
   // checkpoint of the new one has committed: `restore` is then null, and the
   // worker brings this one's workspace back where the volume holds none.
   workspaceRestore?: CheckpointRef;
+  // The volume's seal for `restore`, handed to this claim alone.
+  workspaceReuse?: {
+    // Every additional repository the session ever had.
+    heldRepositoryIds: string[];
+    nonce: string;
+    fingerprint: string;
+    instructionsCommit?: string;
+  };
   // `sessions.legacy_runtime_configs` as stored: the run configs the earlier
   // checkpoints were made under, before the session's model moved.
   // Unvalidated; the claim reads what still parses. Absent or null when it
@@ -236,6 +244,8 @@ export type ClaimInput = {
   // restarted is not bound to one that did not: where the volume is gone
   // that worker would clone anew and the uncommitted files would be lost.
   workspaceRestore?: true;
+  // The worker announced `workspace_reuse`: it may be handed a volume's seal.
+  workspaceReuse?: true;
   // The worker announced `remote_base_restore`. A session whose checkpoint
   // names a remote base is not bound to one that did not: that worker could
   // not open the bundles, which leave out what the remote has.

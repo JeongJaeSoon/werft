@@ -257,6 +257,9 @@ export function registerWorkerRoutes(
     gateway.imagePackages(principal, body),
   );
   call("/startup", (principal, body) => gateway.startup(principal, body));
+  call("/workspace-stamp", (principal, body) =>
+    gateway.workspaceStamp(principal, body),
+  );
   call("/memory-files", (principal, body) =>
     gateway.memoryFiles(principal, body),
   );

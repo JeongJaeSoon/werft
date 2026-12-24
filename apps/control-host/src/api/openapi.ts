@@ -118,6 +118,7 @@ import {
   credentialLifetimesResponseSchema,
   decideEgressAllowRequestSchema,
   deleteAgentResponseSchema,
+  deleteApiConnectionResponseSchema,
   deleteConversationRuntimeTokenResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteGitHubAppResponseSchema,
@@ -203,6 +204,7 @@ import {
   listAchievementTypesResponseSchema,
   listAdministeredAgentsResponseSchema,
   listAdminSessionsResponseSchema,
+  listAgentApiConnectionsResponseSchema,
   listAgentBudgetAlertsResponseSchema,
   listAgentBudgetsQuerySchema,
   listAgentBudgetsResponseSchema,
@@ -213,6 +215,7 @@ import {
   listAgentsQuerySchema,
   listAgentsResponseSchema,
   listAnswerablePendingRequestsResponseSchema,
+  listApiConnectionsResponseSchema,
   listApiKeysQuerySchema,
   listApiKeysResponseSchema,
   listAuditActorsResponseSchema,
@@ -458,7 +461,6 @@ import {
   sessionUsageResponseSchema,
   setAccessRequestSchema,
   setAccessResponseSchema,
-  setAgentApiConnectionRequestSchema,
   setAgentManagingTeamRequestSchema,
   setAgentManagingTeamResponseSchema,
   setAgentProactiveRequestSchema,
@@ -506,6 +508,7 @@ import {
   slackInteractionsParamsSchema,
   slackLinkCallbackRequestSchema,
   slackLinkCallbackResponseSchema,
+  slackOverduePurgesSchema,
   slackSecretSummarySchema,
   slackSettingsSchema,
   sseEventSchema,
@@ -913,6 +916,7 @@ const responseComponents = {
   PutSlackSecretResponse: putSlackSecretResponseSchema,
   DeleteSlackSecretResponse: deleteSlackSecretResponseSchema,
   SlackConfigTokenSummary: slackConfigTokenSummarySchema,
+  SlackOverduePurges: slackOverduePurgesSchema,
   PutSlackConfigTokenResponse: putSlackConfigTokenResponseSchema,
   SlackSettings: slackSettingsSchema,
   UpdateSlackSettingsResponse: updateSlackSettingsResponseSchema,
@@ -1051,7 +1055,9 @@ const responseComponents = {
   CreateApiConnectionResponse: createApiConnectionResponseSchema,
   PutApiConnectionKeyRequest: putApiConnectionKeyRequestSchema,
   PutApiConnectionKeyResponse: putApiConnectionKeyResponseSchema,
-  SetAgentApiConnection: setAgentApiConnectionRequestSchema,
+  DeleteApiConnectionResponse: deleteApiConnectionResponseSchema,
+  ListApiConnectionsResponse: listApiConnectionsResponseSchema,
+  ListAgentApiConnectionsResponse: listAgentApiConnectionsResponseSchema,
   PutWorkspaceMcpBearerTokenRequest: putWorkspaceMcpBearerTokenRequestSchema,
   PutWorkspaceMcpOAuthClientRequest: putWorkspaceMcpOAuthClientRequestSchema,
   StartWorkspaceMcpOAuthResponse: startWorkspaceMcpOAuthResponseSchema,
@@ -3055,6 +3061,32 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/workspaces/{id}/slack/overdue-purges",
+    operationId: "getSlackOverduePurges",
+    tag: "Workspace settings",
+    summary: "Removed Slack installs whose delete is past its deadline (admin)",
+    description:
+      "A removed Slack app's content is deleted within 14 business days. This lists the installs where that deadline has passed and the delete has not finished, oldest first: the install, its Slack team and the deadline, and nothing of what was in them. Empty when none is overdue. API keys are refused.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "SlackOverduePurges",
+      description: "The overdue deletions.",
+      example: {
+        items: [
+          {
+            installation_id: "0b9c6f3e-2b0a-4f7e-9d6a-1c2b3a4d5e6f",
+            team_id: "T0EXAMPLE",
+            agent_name: "Helper",
+            due_at: "2026-12-01T00:00:00.000Z",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "get",
     path: "/v1/workspaces/{id}/github-app",
     operationId: "getGitHubApp",
     tag: "Workspace settings",
@@ -4654,7 +4686,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getInstallationConfig",
     tag: "Installation settings",
     summary: "Execution settings for the whole installation",
-    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\`, \`workspace_paused_ttl_sec\` and \`workspace_detached_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, a paused one with a checkpoint to resume from, and an open one whose worker left (counted from then, and only if its checkpoint covers its last turn) keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume or input restores from the checkpoint. While any of the three is blocked, none of these sessions' workspaces is reclaimed. \`workspace_detached_ttl_sec\` is absent from an API older than it. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. No setting turns parks off. The values apply to every workspace of the installation. \`packages_redirect_overlaps\` is not a setting: the saved \`packages_redirect_hosts\` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. \`allowed_address_refusals\` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as \`packages_redirect_host\` or \`resolves_to_private\`, each \`host:port\` once with its \`reason\`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. \`budget_time_zone\` (an IANA time zone name, default \`UTC\`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. \`budget_time_zone_change\` is not a setting: \`{previous, applies_from}\` while a saved zone waits for that 1st, \`previous\` cutting months until \`applies_from\`, and null once the saved zone cuts them. A second change in the same month keeps \`previous\` and \`applies_from\`. Absent from an API older than it. \`slack_channel_kind_check_utc_minute\` (0 to 1439, default 240, which is 04:00 UTC) and \`slack_channel_kind_check_interval_hours\` (1 to 168, default 24) say when the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from that minute of 1970-01-01. A change applies from the next check due.`,
+    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\`, \`workspace_paused_ttl_sec\` and \`workspace_detached_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, a paused one with a checkpoint to resume from, and an open one whose worker left (counted from then, and only if its checkpoint covers its last turn) keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume or input restores from the checkpoint. While any of the three is blocked, none of these sessions' workspaces is reclaimed. \`workspace_detached_ttl_sec\` is absent from an API older than it. \`workspace_reuse\` is whether a session that rested comes back to the workspace volume it left where that still matches its checkpoint; off, no volume is marked and no mark is used. Read at each claim and each worker exit; absent from an API older than it. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. No setting turns parks off. The values apply to every workspace of the installation. \`packages_redirect_overlaps\` is not a setting: the saved \`packages_redirect_hosts\` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. \`allowed_address_refusals\` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as \`packages_redirect_host\` or \`resolves_to_private\`, each \`host:port\` once with its \`reason\`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. \`budget_time_zone\` (an IANA time zone name, default \`UTC\`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. \`budget_time_zone_change\` is not a setting: \`{previous, applies_from}\` while a saved zone waits for that 1st, \`previous\` cutting months until \`applies_from\`, and null once the saved zone cuts them. A second change in the same month keeps \`previous\` and \`applies_from\`. Absent from an API older than it. \`slack_channel_kind_check_utc_minute\` (0 to 1439, default 240, which is 04:00 UTC) and \`slack_channel_kind_check_interval_hours\` (1 to 168, default 24) say when the Slack role asks Slack again whether each channel with sessions is public or private, and moves the sessions of one that changed. The checks fall every interval from that minute of 1970-01-01. A change applies from the next check due.`,
     auth: "session",
     success: {
       status: 200,
@@ -7791,7 +7823,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "Register an API connection",
     description:
-      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Connections start disabled for every agent. This writes a create_api_connection receipt.",
+      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Every agent uses the connection once it has a key, and its hosts are open to requests that carry that key. This writes a create_api_connection receipt.",
     auth: "session",
     screenPending: true,
     body: "CreateApiConnectionRequest",
@@ -7815,45 +7847,188 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspace/api-connections/{id}/key",
     operationId: "putApiConnectionKey",
     tag: "Workspace settings",
-    summary: "Register or replace a connection key",
+    summary: "Set or replace a connection's key",
     description:
-      "Workspace administrators can set a key for the workspace or for one agent in it. Supply a printable ASCII value of at least eight bytes for every registered field. The response and set_api_connection_key receipt include only each value's last four characters. Each successful save creates a new version.",
+      "Workspace administrators can set the workspace connection's key. Supply a printable ASCII value of at least eight bytes for every registered field. A saved value is never returned, not even in part. Each successful save creates a new version and writes a set_api_connection_key receipt.",
     auth: "session",
     screenPending: true,
     body: "PutApiConnectionKeyRequest",
     requestExample: {
-      subject: { kind: "workspace" },
       fields: [{ field_no: 1, value: "example-value-0000" }],
     },
     success: {
       status: 200,
       schema: "PutApiConnectionKeyResponse",
-      description:
-        "The saved version and the last four characters of each field value.",
-      example: { version: 1, fields: [{ field_no: 1, last4: "0000" }] },
+      description: "The saved version.",
+      example: { version: 1 },
     },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
   {
-    method: "put",
-    path: "/v1/workspace/api-connections/{id}/agents/{agent_id}",
-    operationId: "setAgentApiConnection",
+    method: "delete",
+    path: "/v1/workspace/api-connections/{id}",
+    operationId: "deleteApiConnection",
     tag: "Workspace settings",
-    summary: "Enable or disable a connection for an agent",
+    summary: "Delete an API connection",
     description:
-      "Workspace administrators can change the switch for an agent in this workspace. This writes a set_agent_api_connection receipt.",
+      "Workspace administrators can delete a workspace connection with its key. No agent's session gets it from its next request, and its hosts close unless they are allowed apart. This writes a delete_api_connection receipt.",
     auth: "session",
     screenPending: true,
-    body: "SetAgentApiConnection",
-    requestExample: { enabled: true },
     success: {
       status: 200,
-      schema: "SetAgentApiConnection",
-      description: "The saved switch state.",
-      example: { enabled: true },
+      schema: "DeleteApiConnectionResponse",
+      description: "The ID of the connection that is gone.",
+      example: { id: "019a0000-0000-7000-8000-0000000000c1" },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/api-connections",
+    operationId: "listApiConnections",
+    tag: "Workspace settings",
+    summary: "List API connections",
+    description:
+      "Workspace administrators can list the workspace's connections: their hosts, their fields, who last changed them and when a key last went out. No key or part of a key is returned.",
+    auth: "session",
+    screenPending: true,
+    success: {
+      status: 200,
+      schema: "ListApiConnectionsResponse",
+      description: "The connections, by name.",
+      example: {
+        connections: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000c1",
+            name: "METRICS_TOKEN",
+            hosts: [{ host: "metrics.example.com", port: 443 }],
+            fields: [
+              {
+                env_name: "METRICS_TOKEN",
+                env_name_usable: true,
+                placement: "bearer",
+                param_name: null,
+              },
+            ],
+            opens_hosts: true,
+            updated_at: "2026-01-01T00:00:00.000Z",
+            updated_by: "019a0000-0000-7000-8000-0000000000a1",
+            last_used_at: null,
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/api-connections",
+    operationId: "listAgentApiConnections",
+    tag: "Agents",
+    summary: "List an agent's API connections",
+    description:
+      "Agent administrators can list the agent's own connections and the workspace's. A workspace connection that shares a variable name with one of the agent's is marked overridden: the agent's sessions do not use it. No key or part of a key is returned.",
+    auth: "session",
+    screenPending: true,
+    success: {
+      status: 200,
+      schema: "ListAgentApiConnectionsResponse",
+      description: "The connections, by name.",
+      example: {
+        connections: [
+          {
+            id: "019a0000-0000-7000-8000-0000000000c2",
+            name: "METRICS_TOKEN",
+            hosts: [{ host: "metrics.example.com", port: 443 }],
+            fields: [
+              {
+                env_name: "METRICS_TOKEN",
+                env_name_usable: true,
+                placement: "bearer",
+                param_name: null,
+              },
+            ],
+            opens_hosts: false,
+            updated_at: "2026-01-01T00:00:00.000Z",
+            updated_by: "019a0000-0000-7000-8000-0000000000a1",
+            level: "agent",
+            overridden: false,
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/agents/{id}/api-connections",
+    operationId: "createAgentApiConnection",
+    tag: "Agents",
+    summary: "Register an API connection for an agent",
+    description:
+      "Agent administrators can register a connection only this agent uses. It replaces a workspace connection of the same variable name, with its own key, hosts and placement. When an agent administrator registers it, it opens no address: the key goes only where the address is already allowed. This writes a create_api_connection receipt.",
+    auth: "session",
+    screenPending: true,
+    body: "CreateApiConnectionRequest",
+    requestExample: {
+      name: "METRICS_TOKEN",
+      hosts: [{ host: "metrics.example.com" }],
+      fields: [{ field_no: 1, env_name: "METRICS_TOKEN", placement: "bearer" }],
+    },
+    success: {
+      status: 201,
+      schema: "CreateApiConnectionResponse",
+      description: "The ID of the registered connection.",
+      example: { id: "019a0000-0000-7000-8000-0000000000c2" },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["ALREADY_EXISTS"] },
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/api-connections/{connection_id}/key",
+    operationId: "putAgentApiConnectionKey",
+    tag: "Agents",
+    summary: "Set or replace the key of an agent's connection",
+    description:
+      "Agent administrators can set the key of the agent's own connection. The connection's hosts stay as they were registered. This writes a set_api_connection_key receipt.",
+    auth: "session",
+    screenPending: true,
+    body: "PutApiConnectionKeyRequest",
+    requestExample: {
+      fields: [{ field_no: 1, value: "example-value-0000" }],
+    },
+    success: {
+      status: 200,
+      schema: "PutApiConnectionKeyResponse",
+      description: "The saved version.",
+      example: { version: 1 },
     },
     errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/agents/{id}/api-connections/{connection_id}",
+    operationId: "deleteAgentApiConnection",
+    tag: "Agents",
+    summary: "Delete an agent's API connection",
+    description:
+      "Agent administrators can delete the agent's own connection with its key. A workspace connection of the same variable name applies again from the next request. This writes a delete_api_connection receipt.",
+    auth: "session",
+    screenPending: true,
+    success: {
+      status: 200,
+      schema: "DeleteApiConnectionResponse",
+      description: "The ID of the connection that is gone.",
+      example: { id: "019a0000-0000-7000-8000-0000000000c2" },
+    },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {
@@ -13828,9 +14003,9 @@ function queryParameters(schema: JsonSchema, operation: string) {
 }
 
 function paramsSchemaFor(path: string): z.ZodObject {
-  if (path === "/v1/workspace/api-connections/{id}/key")
+  if (path.startsWith("/v1/workspace/api-connections/{id}"))
     return apiConnectionParamsSchema;
-  if (path === "/v1/workspace/api-connections/{id}/agents/{agent_id}")
+  if (path.startsWith("/v1/agents/{id}/api-connections/{connection_id}"))
     return agentApiConnectionParamsSchema;
   if (path === "/v1/receipts/{id}") return receiptIdParamsSchema;
   if (path.startsWith("/v1/admin/session-cleanups/"))

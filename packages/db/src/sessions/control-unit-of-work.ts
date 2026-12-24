@@ -52,6 +52,7 @@ import {
 } from "./control-locks.ts";
 import { logControlResult } from "./control-observability.ts";
 import { drainOf, openDrainReceipt } from "./drain.ts";
+import type { OutsideStopParticipation } from "./outside-stop.ts";
 import { pauseAtomic } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import {
@@ -404,11 +405,21 @@ export async function stopExecution(
 export function stoppedAdmission(
   session: Pick<SessionRow, "admissionState">,
   pendingKill: boolean,
-) {
-  if (session.admissionState === "recovery_required") return {};
+): {
+  workspaceStamp: null;
+  admissionState?: "stopping" | "stopped";
+  status?: "stopped";
+} {
+  // A stopped session comes back from its checkpoint, never from its volume.
+  const unsealed = { workspaceStamp: null };
+  if (session.admissionState === "recovery_required") return unsealed;
   return pendingKill
-    ? { admissionState: "stopping" as const }
-    : { admissionState: "stopped" as const, status: "stopped" as const };
+    ? { ...unsealed, admissionState: "stopping" as const }
+    : {
+        ...unsealed,
+        admissionState: "stopped" as const,
+        status: "stopped" as const,
+      };
 }
 
 /**
@@ -474,12 +485,13 @@ function roundedTimings(timings: ReadonlyMap<string, number>) {
  */
 export function createPostgresSessionControl(
   db: Database,
-  hold: SessionResumeParticipation,
+  hold: SessionResumeParticipation & OutsideStopParticipation,
   options: TerminateTelemetryOptions = {},
 ): SessionControl {
   if (
     typeof hold?.sessionHeld !== "function" ||
-    typeof hold.continuedSources !== "function"
+    typeof hold.continuedSources !== "function" ||
+    typeof hold.stoppedOutside !== "function"
   ) {
     throw new Error(
       "the controls need the part of the surface that holds a session",
@@ -723,6 +735,19 @@ export function createPostgresSessionControl(
           receipt_id: receiptId,
           receipt_status: pendingKill ? "accepted" : "succeeded",
         };
+        // One already on its way out was ended before this asked.
+        if (
+          !["closing", "closed", "stopping", "stopped"].includes(
+            session.admissionState,
+          )
+        ) {
+          await hold.stoppedOutside(tx, {
+            sessionId,
+            kind: "ended",
+            actorUserId: input.principal.actor?.userId ?? null,
+            key: receiptId,
+          });
+        }
         const unconfirmedTurnId = pendingKill
           ? null
           : await measure("earliest_unknown_turn_ms", () =>
@@ -772,11 +797,11 @@ export function createPostgresSessionControl(
     },
 
     pauseAtomic(input: PauseSessionInput) {
-      return pauseAtomic(db, input);
+      return pauseAtomic(db, input, hold);
     },
 
     async closeAtomic(input: CloseSessionInput) {
-      const result = await closeAtomic(db, input);
+      const result = await closeAtomic(db, { ...input, told: hold });
       if (
         result.outcome === "accepted" &&
         result.response.receipt_status === "succeeded"

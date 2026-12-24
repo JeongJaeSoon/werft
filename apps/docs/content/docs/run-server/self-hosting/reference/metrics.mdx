@@ -54,7 +54,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_scheduler_pass_workspaces_scanned_total` | counter | 없음 | pass들이 거두려고 훑은 작업 공간 volume 수의 합. 나이와 상관없이 목록에 든 것을 모두 센다 |
 | `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass들이 단계마다 쓴 초. `reconcile`(실행 맞춤, 주인 없는 자원, 망), `make_room`(쉬는 worker 내림, park 당김, 자리 넘김 청, 양보 청), `fill`(띄우기), `workspaces`(volume 거두기) |
 | `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | 없음 | 마지막 pass가 끝난 때. DB 시계의 Unix 초 |
-| `werft_worker_startups_total` | counter | `start_kind` | 엔진의 첫 반응까지 간 worker 시작 수를 작업 폴더를 찾은 꼴별로. `restore`(저장본에서 되살림), `clone`(새로 받음), `reuse`(volume의 checkout을 그대로 씀), `recreate`(이 세션의 깨진 checkout을 다시 받음), `init`(저장소 없는 세션의 빈 git), `keep`(저장소 없는 세션의 자기 git) |
+| `werft_worker_startups_total` | counter | `start_kind` | 엔진의 첫 반응까지 간 worker 시작 수를 작업 폴더를 찾은 꼴별로. `restore`(저장본에서 되살림), `clone`(새로 받음), `reuse`(volume의 checkout을 그대로 씀. 도장이 맞아 되살리지 않은 시작 포함), `recreate`(이 세션의 깨진 checkout을 다시 받음), `init`(저장소 없는 세션의 빈 git), `keep`(저장소 없는 세션의 자기 git) |
 | `werft_worker_startup_duration_seconds` | histogram | `phase`, `start_kind`, `le` | 위 시작의 단계별 시간. `launch`(자리 받음부터 worker의 claim까지, DB 시계), `workspace`(작업 폴더 준비부터 되살리기와 붙은 저장소까지), `engine`(그 뒤 엔진의 첫 반응까지). bucket 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300초 |
 | `werft_sessions_waiting_for_capacity` | gauge | 없음 | worker Pod를 띄웠지만 들어갈 node가 없어 시작을 기다리는 세션 수. Kubernetes가 Pod를 `Unschedulable`로 둔 경우다. Docker에서는 daemon이 worker 망을 `EXECUTION_NETWORK_LIMIT`개 쥐고 있어 worker를 만들지 못한 세션도 센다 |
 | `werft_seat_handover_requested_total` | counter | 없음 | 자리가 모두 찼을 때, 기다리는 턴(사람의 것이나 루틴의 것)에 자리를 넘기려고 배경 작업을 멈추라고 알린 쉬는 worker 수. launch마다 한 번 센다. 이 값에서 `werft_seat_handover_duration_seconds_count`를 빼면 알림을 받고도 자리를 지킨 worker(저장 실패, 또는 멈추지 않게 띄운 worker)와 아직 멈추는 중인 worker의 수다. 자리를 지킨 worker는 저마다 로그에 `worker.handover.kept` 한 줄을 남긴다(`metric: seat_handover_kept_total`, `reason`은 `capture_failed`나 `not_stopped`, 저장이 거절된 까닭은 `capture_refused`) |
@@ -168,9 +168,26 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 | `worker_stops_total` | worker | `1`, attempt가 끝날 때 | `kind`, `cause`(`drain_signal`은 종료 신호, `drain_requested`는 서버가 입력을 더 주지 않음, `budget_exceeded`는 비용·토큰 예산, 그 밖은 `kind`와 같음) |
 | `drain_capture_owed_seconds` | worker | 내려가며 남은 저장에 쓴 초 | `result`(`captured`, `budget_spent`, `failed`), `asked_by`(`signal`, `gateway`), `capture_seconds` |
 | `budget_capture_owed_seconds` | worker | 예산이 다해 내려가며 저장에 쓴 초 | `result`(`captured`, `failed`) |
+| `workspace_reuse_declined` | worker | `1`, 남은 작업 폴더를 그대로 쓰라고 받았지만 되살렸을 때 | `reason`(아래) |
 | `context_gaps_total` | control-host | `1` | `detected_at`(`claim`, `execution_gone`) |
 | `session_reattach_seconds` | control-host | worker가 세션을 돌려준 뒤 다시 claim될 때까지의 초 | 없음 |
 | `storage_unavailable_total` | control-host | `1`, 객체 저장소 때문에 API 요청이 503일 때 | `route_template` |
+
+`workspace_reuse_declined`의 `reason`은 아래 값만 나온다. 그대로 쓴 시작은 이 줄을 남기지 않고 `start_kind="reuse"`로만 센다.
+
+| `reason` | 뜻 |
+|---|---|
+| `no_seal` | 디스크에 도장이 없다 |
+| `other_seal` | 디스크의 도장이 서버가 준 것과 다르다 |
+| `git_directory` | `.git`이 그대로 쓸 수 없는 꼴이다 |
+| `unfinished_restore` | 끝나지 않은 되살리기가 남아 있다 |
+| `unsound_objects` | git 객체가 `git fsck`를 통과하지 못했다 |
+| `instructions_unavailable` | 지침 commit을 받을 방법이 없다 |
+| `instructions_unfetched` | 지침 commit을 받지 못했다 |
+| `workspace_changed` | 작업 폴더가 도장을 찍은 때와 다르다 |
+| `other_checkpoint` | 이번에 되살리는 저장본이 도장의 것이 아니다 |
+| `attach_failed` | 그대로 쓴 뒤 추가 저장소를 받지 못해 저장본에서 다시 세웠다 |
+| `error` | 확인하거나 정리하다 실패했다(worker 로그의 `worker.workspace.reuse_failed`) |
 
 ## compose 지표와의 대응
 

@@ -18,6 +18,7 @@ const WORKER_ROUTE_RANKS: Record<WorkerProtocolRoute, LineRank> = {
   "/checkpoint-commit": "finishing",
   "/protected-commits": "other",
   "/repository-pins": "other",
+  "/workspace-stamp": "finishing",
   "/memory-files": "other",
   "/memory-harvest": "other",
   "/restore-plan": "other",

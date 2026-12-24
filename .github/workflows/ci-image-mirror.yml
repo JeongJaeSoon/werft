@@ -116,6 +116,12 @@ jobs:
             source: docker.io/kindest/node
             tag: "v1.37.0"
             digest: sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+          # The one image built here and not copied from a third party
+          # (ci-kind-node.yml pushes it); listed so the release check knows it.
+          - name: kind-node-crun
+            source: ghcr.io/jeongjaesoon/werft-ci/kind-node-crun
+            tag: "v1.37.0-crun-1.32-r2"
+            digest: sha256:07ff41584c0ee5262ba908023202af860e8f23c21317a741e46af9f3f55947b3
           # registry:2 when pinned; the full tag, since images.yml's
           # comments name `registry:2` (tests/ci-images.test.ts).
           - name: registry

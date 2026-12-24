@@ -142,6 +142,26 @@ describe("WorkerHost startup report", () => {
     ]);
   });
 
+  test("a volume taken as it is reports a reuse, not a restore", async () => {
+    const gateway = new StartupGateway({ restore: RESTORE });
+    gateway.checkpointRevision = RESTORE.revision;
+    await oneTurn(gateway, {
+      checkpoints: {
+        ...committedOn(gateway),
+        restorePlan: async () => ({
+          mode: "resume",
+          resume: "fake-session",
+          reusedVolume: true,
+          restoredRevision: RESTORE.revision,
+        }),
+      },
+    });
+
+    expect(gateway.startups.map((report) => report.start_kind)).toEqual([
+      "reuse",
+    ]);
+  });
+
   test("a gateway older than the route (404) only loses the figure: the turn still runs", async () => {
     const gateway = new StartupGateway();
     gateway.startupFailure = new WorkerGatewayRequestError(

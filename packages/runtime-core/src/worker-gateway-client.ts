@@ -40,6 +40,8 @@ import type {
   StartupReportResponse,
   WorkerReadyRequest,
   WorkerReadyResponse,
+  WorkspaceStampRequest,
+  WorkspaceStampResponse,
 } from "@werft-ai/contracts";
 
 // The worker's only door to the control plane. The port stays transport-free
@@ -94,6 +96,13 @@ export interface WorkerGatewayClient {
    * nothing, and nothing waits on the answer.
    */
   startup?(request: StartupReportRequest): Promise<StartupReportResponse>;
+  /**
+   * Seals the workspace volume on the way out. Optional: a worker without it
+   * leaves the volume to be restored over.
+   */
+  workspaceStamp?(
+    request: WorkspaceStampRequest,
+  ): Promise<WorkspaceStampResponse>;
   /**
    * Where the next checkpoint goes: the server's revision and manifest key
    * for this publish. Asked before every upload, never derived from the

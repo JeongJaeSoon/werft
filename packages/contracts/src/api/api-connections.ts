@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { secretValueSchema } from "../access-control/slack-secrets.ts";
 import { ENV_VARIABLE_NAME_PATTERN } from "../agents/env-variables.ts";
+import { timestampSchema } from "../shared/index.ts";
 import { egressEntryMethodsSchema } from "./egress-destinations.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
-const subjectKind = z.enum(["workspace", "agent"]);
+const UNUSABLE_HEADERS =
+  /^(?:accept-encoding|connection|content-length|host|keep-alive|te|trailer|transfer-encoding|upgrade|proxy-.*)$/;
 const fieldNo = z.number().int().min(1).max(2_147_483_647);
 // A field is one credential value the connection sends. The agent only sees a
 // stand-in, named by env_name and shaped by fake_prefix and fake_length.
@@ -24,7 +26,11 @@ const fieldSchema = z.discriminatedUnion("placement", [
   z.strictObject({
     ...fieldShape,
     placement: z.literal("header"),
-    param_name: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
+    param_name: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9_-]*$/)
+      // The proxy writes or strips these itself: no key travels in one.
+      .refine((name) => !UNUSABLE_HEADERS.test(name)),
   }),
 ]);
 
@@ -43,7 +49,6 @@ export const createApiConnectionRequestSchema = z.strictObject({
     )
     .min(1),
   fields: z.array(fieldSchema).min(1),
-  subject_kinds: z.array(subjectKind).optional(),
   methods: egressEntryMethodsSchema.optional(),
   path_patterns: z.array(z.string().min(1)).optional(),
 });
@@ -52,19 +57,19 @@ export type CreateApiConnectionRequest = z.infer<
 >;
 
 export const apiConnectionParamsSchema = z.strictObject({ id: z.uuid() });
-export const agentApiConnectionParamsSchema = apiConnectionParamsSchema.extend({
-  agent_id: z.uuid(),
+export const agentApiConnectionParamsSchema = z.strictObject({
+  id: z.uuid(),
+  connection_id: z.uuid(),
 });
 
 export const createApiConnectionResponseSchema = z.strictObject({
   id: z.uuid(),
 });
 
+export const deleteApiConnectionResponseSchema =
+  createApiConnectionResponseSchema;
+
 export const putApiConnectionKeyRequestSchema = z.strictObject({
-  subject: z.discriminatedUnion("kind", [
-    z.strictObject({ kind: z.literal("workspace") }),
-    z.strictObject({ kind: z.literal("agent"), agent_id: z.uuid() }),
-  ]),
   fields: z
     .array(z.strictObject({ field_no: fieldNo, value: secretValueSchema }))
     .min(1),
@@ -75,14 +80,59 @@ export type PutApiConnectionKeyRequest = z.infer<
 
 export const putApiConnectionKeyResponseSchema = z.strictObject({
   version: z.number().int().positive(),
-  fields: z.array(
-    z.strictObject({ field_no: fieldNo, last4: z.string().length(4) }),
-  ),
 });
 export type PutApiConnectionKeyResponse = z.infer<
   typeof putApiConnectionKeyResponseSchema
 >;
 
-export const setAgentApiConnectionRequestSchema = z.strictObject({
-  enabled: z.boolean(),
+// What a list shows of a connection: never a key or any part of one.
+const connectionSummaryShape = {
+  id: z.uuid(),
+  name: z.string(),
+  hosts: z.array(
+    z.strictObject({ host: z.string(), port: z.number().int().positive() }),
+  ),
+  fields: z.array(
+    z.strictObject({
+      env_name: z.string(),
+      /**
+       * False: the name is one a tool reads its own settings from, blocked
+       * since it was registered, so no session is given a value under it.
+       */
+      env_name_usable: z.boolean(),
+      placement: z.enum(["bearer", "header", "basic_password", "query"]),
+      param_name: z.string().nullable(),
+    }),
+  ),
+  /** False: the addresses must be allowed apart before the key goes there. */
+  opens_hosts: z.boolean(),
+  /** When the key was last saved, or else when it was registered, and who. */
+  updated_at: timestampSchema,
+  updated_by: z.uuid().nullable(),
+};
+
+export const listApiConnectionsResponseSchema = z.strictObject({
+  connections: z.array(
+    z.strictObject({
+      ...connectionSummaryShape,
+      last_used_at: timestampSchema.nullable(),
+    }),
+  ),
 });
+export type ListApiConnectionsResponse = z.infer<
+  typeof listApiConnectionsResponseSchema
+>;
+
+export const listAgentApiConnectionsResponseSchema = z.strictObject({
+  connections: z.array(
+    z.strictObject({
+      ...connectionSummaryShape,
+      level: z.enum(["workspace", "agent"]),
+      /** A workspace connection one of the agent's replaces. */
+      overridden: z.boolean(),
+    }),
+  ),
+});
+export type ListAgentApiConnectionsResponse = z.infer<
+  typeof listAgentApiConnectionsResponseSchema
+>;

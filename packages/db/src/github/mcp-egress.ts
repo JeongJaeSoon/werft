@@ -11,10 +11,12 @@ import {
   type ReceiptActor,
   storedAgentGitHubSchema,
 } from "@werft-ai/contracts";
-import type {
-  GitHubMcpStore,
-  GitHubToolCallOutcome,
-  SessionGitHubMcp,
+import {
+  attemptRequesterRefusal,
+  type GitHubMcpStore,
+  type GitHubToolCallOutcome,
+  type SessionGitHubMcp,
+  uuidV5,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -28,9 +30,11 @@ import {
   turns,
 } from "../schema.ts";
 import {
+  attemptRequestersOf,
   creatorOf,
   holdAttemptFence,
   insertRequestReceipt,
+  recordMcpRefusal,
   runningTurnId,
   spendCallApproval,
 } from "../sessions/index.ts";
@@ -231,7 +235,8 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
         .limit(1);
       if (!session || session.agentReleaseId === null) return null;
       const policy = githubPolicyOfRow(session);
-      const turnId = await runningTurnId(db, { sessionId, attemptId });
+      const asked = await attemptRequestersOf(db, { sessionId, attemptId });
+      const { turnId } = asked;
       const cause =
         turnId === null
           ? null
@@ -258,6 +263,8 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           agentId: session.agentId,
           running: turnId === null ? undefined : cause,
         }),
+        requesterRefusal: attemptRequesterRefusal(asked, { connecting: false }),
+        turnId,
       };
     },
 
@@ -315,6 +322,36 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           requestId: parseRequestId(input.requestId),
         });
         return { outcome: "recorded", receiptId };
+      });
+    },
+
+    async recordRequesterRefusal(input) {
+      const { sessionId, attemptId, tool, reason, turnId } = input;
+      await recordMcpRefusal(db, {
+        id: uuidV5(
+          JSON.stringify([attemptId, GITHUB_MCP_SERVER, tool, reason, turnId]),
+        ),
+        code: "FORBIDDEN",
+        ownerId: input.ownerId,
+        sessionId,
+        turnId,
+        status: "failed",
+        actor: input.actor,
+        result: {
+          attempt_id: attemptId,
+          agent_id: input.agentId,
+          server_id: GITHUB_MCP_SERVER,
+          tool,
+          reason,
+          ...(turnId === null
+            ? {}
+            : await routineOfTurn(db, {
+                sessionId,
+                agentId: input.agentId,
+                turn: { sequence: Number(turnId) },
+              })),
+        },
+        message: input.message,
       });
     },
   };
