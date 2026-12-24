@@ -392,11 +392,17 @@ test("a month told from its days added up is, for each viewer and to the letter,
       // One more a run, for time: the tests below ask every one of them, and
       // only here is there a call "model-b" finds by two of its names.
       fc.constantFrom(...TEXTS.filter((text) => text !== "model-b")),
-      async (first, later, then, now, again, text) => {
+      fc.nat({ max: it.readers.length - 1 }),
+      async (first, later, then, now, again, text, out) => {
         const texts = ["model-b", text];
+        // Two readers a run, for time too.
+        const asked = {
+          ...it,
+          readers: it.readers.filter((_, nth) => nth !== out),
+        };
         const same = async () =>
-          expect(await told(it, never, texts)).toBe(
-            await toldByCalls(it, texts),
+          expect(await told(asked, never, texts)).toBe(
+            await toldByCalls(asked, texts),
           );
         // Not deleted: each run would read past the rows of those before it.
         for (const table of [modelCalls, ...TABLES]) {
@@ -657,7 +663,9 @@ test("days that do not add up to what the viewer may see are not used, and that 
   await filled(it);
   const narrowed: Doors = { shared: false, gone: true, kind: null };
   await it.be(narrowed);
-  const expected = await toldByCalls(it);
+  // One found by what the days are added up by, one by its places.
+  const texts = ["Model-A", "talk"];
+  const expected = await toldByCalls(it, texts);
   const [open, shared] = it.places.map((place) => place.sessionId ?? "");
   const addedUp = async () => {
     await it.be({ ...narrowed, shared: true });
@@ -666,7 +674,7 @@ test("days that do not add up to what the viewer may see are not used, and that 
   };
   // As each round below begins, and the days are used then.
   await addedUp();
-  expect(await told(it, never)).toBe(expected);
+  expect(await told(it, never, texts)).toBe(expected);
   for (const [broken, spoil] of Object.entries({
     "a sum too many": sql`UPDATE model_call_day_sums SET calls = calls + 1
       WHERE ctid = (SELECT ctid FROM model_call_day_sums
@@ -699,12 +707,10 @@ test("days that do not add up to what the viewer may see are not used, and that 
     await addedUp();
     await db.execute(spoil);
     let unlike = 0;
-    expect(
-      await told(it, () => {
-        unlike += 1;
-      }),
-      broken,
-    ).toBe(expected);
+    const count = () => {
+      unlike += 1;
+    };
+    expect(await told(it, count, texts), broken).toBe(expected);
     expect(unlike, broken).toBeGreaterThan(0);
   }
 }, 120_000);
