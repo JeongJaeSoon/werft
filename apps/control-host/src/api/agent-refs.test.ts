@@ -55,6 +55,7 @@ const NAMED_TO_THOSE_TOLD = {
     "listSessionCleanups",
     "listWorkspaceEgressAccesses",
     "listWorkspaceEgressDenials",
+    "listWorkspaceEgressRequests",
     "listWorkspaceSlackApps",
     "previewConversationHiding",
     "previewCredentialLifetimeApply",
@@ -83,6 +84,8 @@ const NAMED_TO_THOSE_TOLD = {
     "setRoutineChannels",
   ],
   "its reader leaves the others out": [
+    "countSessions agents.*",
+    "getModelCallSummary filters.agents.*",
     "getReceipt",
     "getUsageAchievements",
     "getUsageToolCalls",

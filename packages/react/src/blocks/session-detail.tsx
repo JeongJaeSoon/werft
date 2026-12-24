@@ -97,7 +97,9 @@ import {
 } from "./session-progress.tsx";
 import { SessionRecord } from "./session-record.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
+import type { SessionWatching } from "./session-watching.ts";
 import { useBlockText } from "./text.ts";
+import { instructionOf, SessionBriefs } from "./turn-words.tsx";
 
 export interface SessionDetailProps extends SessionActionProps {
   readonly id: string;
@@ -130,6 +132,12 @@ export interface SessionDetailProps extends SessionActionProps {
    * that message.
    */
   readonly notice?: (session: SessionDetailData | undefined) => ReactNode;
+  /** The host's section of the details tab, such as a task's closing rules. */
+  readonly info?: (session: SessionDetailData) => ReactNode;
+  /** Under the chat's line that the session finished: why, and what is left. */
+  readonly finishedNote?: (session: SessionDetailData) => ReactNode;
+  /** What the session watches, as the host reads it for this viewer. */
+  readonly watching?: SessionWatching | undefined;
   /**
    * Drawn after the chat's notice of a request no one may answer: the host's
    * way to where the agent's admins are named, for a viewer who may.
@@ -209,6 +217,9 @@ export function SessionDetail({
   onTabChange,
   phoneHeaderSlot,
   notice,
+  info,
+  finishedNote,
+  watching,
   noApproverAction,
   shareAction,
   routineSchedule,
@@ -461,6 +472,8 @@ export function SessionDetail({
             finishedAt={
               finished ? sessionEndedAt(detail, events.events) : undefined
             }
+            finishedNote={finishedNote?.(detail)}
+            watching={watching}
             ended={ENDED_SESSION_STATUSES.some(
               (status) => status === detail.status,
             )}
@@ -607,6 +620,7 @@ export function SessionDetail({
           <SessionStepList
             session={detail}
             steps={steps}
+            continued={watching?.continued}
             cutOffAction={(step) =>
               continueTurn(step.turn.turn_id, t("session.steps.continue"))
             }
@@ -638,6 +652,7 @@ export function SessionDetail({
             turns={turns.data?.items}
             requests={pending.data?.items}
             egressDenials={egressDenials}
+            watching={watching}
             now={now}
           />
         ) : null}
@@ -657,7 +672,7 @@ export function SessionDetail({
               ? undefined
               : first.source_deleted_at || first.message === ""
                 ? t("session.sourceDeleted")
-                : first.message
+                : instructionOf(first)
           }
           share={share.data}
           shareFailure={shareFailure}
@@ -667,6 +682,8 @@ export function SessionDetail({
           tokens={usage.data?.token_count}
           cost={usage.data ? <Cost usage={usage.data} /> : null}
         />
+        <SessionBriefs turns={turns.data?.items} />
+        {info?.(detail)}
         {/* Read only when looked at: a record list nobody opened is not. */}
         {detail.launch_records_readable && current === "info" ? (
           <LaunchRecords sessionId={id} renderError={renderError} />

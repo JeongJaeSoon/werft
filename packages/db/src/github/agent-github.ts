@@ -591,9 +591,11 @@ export function createPostgresAgentGitHubStore(db: Database): AgentGitHubStore {
         ),
       );
       // Filtered before the limit, so sessions the caller cannot see never
-      // take a place among the latest.
+      // take a place among the latest. Neither does a token handed out: every
+      // clone and push writes one.
       const visibleSession = and(
         inArray(receipts.operation, [...SESSION_OPERATIONS]),
+        sql`NOT (${receipts.operation} = 'mint_github_token' AND ${receipts.status} = 'succeeded')`,
         sql`EXISTS (SELECT 1 FROM ${sessions} JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId} WHERE ${sessions.id}::text = ${receipts.targetRef} ->> 'session_id' AND ${agentReleases.agentId} = ${id} AND ${sessionVisibleTo(db, viewer)} AND NOT ${sessionCleanedUp(sessions.id)})`,
       );
       const rows = await db

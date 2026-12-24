@@ -46,6 +46,7 @@ import {
   withdrawLookAroundForTarget,
 } from "./look-around-proposals.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
+import { offeredByTurn, proposalReads } from "./turn-words.ts";
 
 /**
  * The proposal of the turn `turnId` names, as a subquery of one row or none:
@@ -509,21 +510,12 @@ export function createPostgresTaskProposalStore(
       >(
         await db.execute(sql`
           SELECT p.*, t.sources,
-            -- An introduction's card shows each task's goal; another's shows
-            -- the turn's answer alone.
-            CASE t.decision WHEN 'introduce' THEN p.draft ->> 'goal'
-              ELSE coalesce(t.answer_text, '') END AS offered,
+            ${offeredByTurn} AS offered,
             (SELECT q.started_session_id FROM task_proposals q
               WHERE q.turn_id = p.turn_id AND q.id <> p.id
                 AND q.started_session_id IS NOT NULL
               ORDER BY q.seq LIMIT 1) AS sibling_session_id,
-            (SELECT coalesce(json_agg(json_build_object(
-                'kind', r.kind, 'repository', r.repository, 'path', r.path,
-                'number', r.number, 'commit', r.commit_sha)
-              ORDER BY r.read_at, r.repository, r.kind, r.path, r.number,
-                r.commit_sha), '[]'::json)
-              FROM conversation_turn_repository_reads r
-              WHERE r.turn_id = p.turn_id) AS repository_reads,
+            ${proposalReads} AS repository_reads,
             coalesce(t.release_id, (SELECT a.active_release_id FROM agents a
               WHERE a.id = p.agent_id)) AS release_id,
             t.slack_installation_id AS installation_id,

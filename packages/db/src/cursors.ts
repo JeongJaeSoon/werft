@@ -10,7 +10,7 @@ import {
   userIdSchema,
   sessionIdSchema as uuidSchema,
 } from "@werft-ai/contracts";
-import { InvalidCursorError } from "@werft-ai/platform";
+import { InvalidCursorError, type ModelCallSort } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { SEQUENCE_MAX } from "./control-shared.ts";
 
@@ -418,6 +418,41 @@ export function decodeToolCallCursor(
       return { sort, ms: parsed.ms, id: parsed.id, ord: parsed.ord };
     }
     return undefined;
+  });
+}
+
+// Model calls page on (what the sort is by, the call's number): a time as text
+// for the same reason, or a whole number.
+export type ModelCallCursor = {
+  sort: ModelCallSort;
+  at: string | number;
+  id: string;
+};
+const MODEL_CALL_ID_MAX = 200;
+
+export function encodeModelCallCursor(cursor: ModelCallCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+/** A cursor minted for another sort is no cursor for this one. */
+export function decodeModelCallCursor(
+  value: string,
+  sort: ModelCallSort,
+): ModelCallCursor {
+  return decodeJsonCursor(value, (parsed) => {
+    const { at, id } = parsed;
+    const placed =
+      sort === "recent"
+        ? typeof at === "string" && PG_TIMESTAMPTZ_TEXT.test(at)
+        : at === 0 || ordinal(at);
+    return parsed.sort === sort &&
+      placed &&
+      typeof id === "string" &&
+      id.length > 0 &&
+      id.length <= MODEL_CALL_ID_MAX &&
+      !id.includes("\0")
+      ? { sort, at: at as string | number, id }
+      : undefined;
   });
 }
 

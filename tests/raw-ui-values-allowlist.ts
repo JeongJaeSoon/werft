@@ -26,7 +26,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/routes/agent-detail/lazy-tabs.tsx": { "raw-length": 1 },
   "apps/web/src/routes/agent-detail/memory.tsx": { "raw-length": 1 },
   "apps/web/src/routes/agent-detail/new-session.tsx": { "raw-length": 1 },
-  "apps/web/src/routes/agent-detail/overview.tsx": { "raw-length": 4 },
   "apps/web/src/routes/agent-detail/release-changes-view.tsx": {
     "raw-length": 1,
   },
@@ -76,9 +75,6 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   },
   "packages/react/src/components/operations/usage-outcomes.tsx": {
     "raw-length": 1,
-  },
-  "packages/react/src/components/operations/usage-token-mix.tsx": {
-    "raw-length": 2,
   },
   "packages/react/src/components/session/session-overview.tsx": {
     "raw-length": 5,

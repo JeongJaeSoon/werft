@@ -124,6 +124,10 @@
 | `budget_limits` | `limits` | Kiel |
 | `budget_reservations` | `limits` | Kiel |
 | `conversation_calls` | `limits` | Kiel |
+| `model_call_added_days` | `limits` | Kiel. 모델 호출을 하루(UTC) 단위로 모은 날의 표시. 표시가 없는 날은 `model_calls`에서 바로 센다. `model_calls`의 줄을 지우는 코드가 생기면 같은 트랜잭션에서 그날의 표시와 아래 세 표의 줄도 지운다 |
+| `model_call_day_hours` | `limits` | Kiel. 모은 날의 시간마다 연결과 모델의 호출 수 |
+| `model_call_day_places` | `limits` | Kiel. 모은 날에 호출이 있던 세션과 대화. `open`은 모을 때 워크스페이스의 대부분이 볼 수 있던 자리라는 표시로, 위아래 두 표도 이 값으로 나눠 모은다. 볼 권한이 아니다. 볼 권한은 읽을 때마다 자리에 묻고, 어긋난 자리는 호출을 읽어 바로잡는다 |
+| `model_call_day_sums` | `limits` | Kiel. 모은 날의 결과, 에이전트, 연결, 모델마다의 호출 수와 토큰 |
 | `model_calls` | `limits` | Kiel. 모델 호출 시도마다 한 줄로 결과와 걸린 시간을 적는다. 돈의 셈은 이 표를 읽지 않는다. 물음과 답, 오류 글은 없고, 지우지 않는다 |
 | `provider_call_line` | `limits` | Kiel |
 | `provider_exchanges` | `limits` | Kiel |

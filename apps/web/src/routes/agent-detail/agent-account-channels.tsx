@@ -4,9 +4,8 @@ import type { Agent } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
   FieldError,
-  RowList,
-  Section,
   SettingRow,
+  SettingsSection,
   Switch,
   Text,
 } from "@werft-ai/ui";
@@ -14,7 +13,6 @@ import { useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
-import { SECTION_BODY } from "../../components/section-body.ts";
 import { useI18n } from "../../i18n/i18n.tsx";
 
 /**
@@ -62,44 +60,43 @@ export function AgentAccountChannels({
     </Text>
   );
   return (
-    <Section title={t("agentAccountChannels.title")}>
-      <div className={SECTION_BODY}>
-        <RowList variant="joined" aria-label={t("agentAccountChannels.title")}>
-          <SettingRow
-            title={label}
-            description={t("agentAccountChannels.hint")}
-            // The status column hides below sm; without the switch the value
-            // has to stay in the text column.
-            status={manages ? value : null}
-            meta={
-              <>
-                {manages ? null : value}
-                {save.error ? (
-                  <FieldError>{agentRefusal(t, save.error, role)}</FieldError>
-                ) : null}
-                <output
-                  aria-live="polite"
-                  className={notice ? "text-control" : "sr-only"}
-                >
-                  {notice}
-                </output>
-              </>
-            }
-            control={
-              manages ? (
-                <Switch
-                  aria-label={label}
-                  checked={on}
-                  aria-disabled={save.isPending || undefined}
-                  onCheckedChange={(next) => {
-                    if (!save.isPending) save.mutate(next);
-                  }}
-                />
-              ) : null
-            }
-          />
-        </RowList>
-      </div>
-    </Section>
+    <SettingsSection
+      title={t("agentAccountChannels.title")}
+      rows={
+        <SettingRow
+          title={label}
+          description={t("agentAccountChannels.hint")}
+          // The status column hides below sm; without the switch the value
+          // has to stay in the text column.
+          status={manages ? value : null}
+          meta={
+            <>
+              {manages ? null : value}
+              {save.error ? (
+                <FieldError>{agentRefusal(t, save.error, role)}</FieldError>
+              ) : null}
+              <output
+                aria-live="polite"
+                className={notice ? "text-control" : "sr-only"}
+              >
+                {notice}
+              </output>
+            </>
+          }
+          control={
+            manages ? (
+              <Switch
+                aria-label={label}
+                checked={on}
+                aria-disabled={save.isPending || undefined}
+                onCheckedChange={(next) => {
+                  if (!save.isPending) save.mutate(next);
+                }}
+              />
+            ) : null
+          }
+        />
+      }
+    />
   );
 }

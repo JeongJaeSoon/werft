@@ -36,6 +36,7 @@ import { type SQL, sql } from "drizzle-orm";
 import {
   callerKindOf,
   routineHoldOf,
+  sessionCostSeenBy,
   sessionVisibleTo,
   userDisplayName,
 } from "../access-control/index.ts";
@@ -706,6 +707,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           source_deleted: boolean;
           session_visible: boolean;
           session_tokens_now: Big | null;
+          cost_usd: string | null;
           paused_for_tokens: boolean;
           paused_for_input: boolean;
           proposals: RoutineRunRead["proposals"];
@@ -727,6 +729,15 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
               CASE WHEN u.state = 'open'
                 THEN ${sessionProviderTokens(sql`u.session_id`)}
               END AS session_tokens_now,
+              CASE WHEN coalesce(u.session_tokens_at_start, 0) = 0
+                AND NOT EXISTS (SELECT 1 FROM routine_runs x
+                  WHERE x.session_id = u.session_id AND x.id <> u.id)
+                THEN (SELECT ${sessions.costUsd}::text FROM ${sessions}
+                  WHERE ${sessions.id} = u.session_id
+                    AND ${sessionVisibleTo(db, page.viewer)}
+                    AND NOT ${sessionCleanedUp(sessions.id)}
+                    AND ${sessionCostSeenBy(db, page.viewer)})
+              END AS cost_usd,
               u.state = 'open' AND EXISTS (
                 SELECT 1 FROM sessions s
                 WHERE s.id = u.session_id
@@ -790,6 +801,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
             reason: runReason(row, row.source_deleted),
             sessionId: row.session_visible ? row.session_id : null,
             sessionTokensNow: numberOrNull(row.session_tokens_now),
+            costUsd: row.cost_usd,
             pausedForTokens: row.paused_for_tokens,
             pausedForInput: row.paused_for_input,
             proposals: row.proposals,
