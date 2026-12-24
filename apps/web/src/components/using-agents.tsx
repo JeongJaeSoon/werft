@@ -79,6 +79,19 @@ export function UsingAgentsSection({
   );
 }
 
+const SAID = {
+  losing: {
+    none: "usingAgents.losingNone",
+    all: "usingAgents.losing",
+    more: "usingAgents.losingMore",
+  },
+  affected: {
+    none: "usingAgents.affectedNone",
+    all: "usingAgents.affected",
+    more: "usingAgents.affectedMore",
+  },
+} as const;
+
 /**
  * Which agents lose what a dialog is about to take away; `affected` when some
  * of them keep another way to it.
@@ -86,15 +99,16 @@ export function UsingAgentsSection({
 export function losingText(
   t: Translate,
   agents: readonly UsingAgent[],
-  said: "losing" | "affected" = "losing",
+  said: keyof typeof SAID = "losing",
 ): string {
-  if (agents.length === 0) return t(`usingAgents.${said}None`);
+  const keys = SAID[said];
+  if (agents.length === 0) return t(keys.none);
   const names = agents
     .slice(0, NAMED_IN_DIALOG)
     .map((agent) => agent.name)
     .join(", ");
   const more = agents.length - NAMED_IN_DIALOG;
   return more > 0
-    ? t(`usingAgents.${said}More`, { names, count: more })
-    : t(`usingAgents.${said}`, { names });
+    ? t(keys.more, { names, count: more })
+    : t(keys.all, { names });
 }

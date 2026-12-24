@@ -40,6 +40,8 @@ const manager = randomUUID();
 const member = randomUUID();
 /** Another workspace's admin. */
 const stranger = randomUUID();
+/** An admin of both. */
+const both = randomUUID();
 const agent = {
   alpha: randomUUID(),
   beta: randomUUID(),
@@ -101,6 +103,7 @@ beforeAll(async () => {
     [manager, acme, "admin", "Mina"],
     [member, acme, "member", "Jun"],
     [stranger, other, "admin", "Stranger"],
+    [both, acme, "admin", "Bora"],
   ] as const) {
     await db.insert(users).values({
       id: userId,
@@ -109,6 +112,9 @@ beforeAll(async () => {
     });
     await db.insert(memberships).values({ workspaceId, userId, role });
   }
+  await db
+    .insert(memberships)
+    .values({ workspaceId: other, userId: both, role: "admin" });
   for (const [name, id, workspaceId] of [
     ["Alpha", agent.alpha, acme],
     ["Beta", agent.beta, acme],
@@ -315,19 +321,21 @@ test("a deleted target, another workspace's and one never there answer alike", a
   }
 });
 
-test("an admin is told names of their own workspace alone", async () => {
-  for (const [kind, id, name] of [
-    ["agent", agent.elsewhere, "Far"],
-    ["routine", routine.elsewhere, "far digest"],
-    ["team", team.elsewhere, "Far team"],
-    ["extension_bundle", skill.elsewhere, "far-triage"],
-  ] as const) {
+test.each([
+  ["agent", agent.elsewhere, "Far"],
+  ["routine", routine.elsewhere, "far digest"],
+  ["team", team.elsewhere, "Far team"],
+  ["extension_bundle", skill.elsewhere, "far-triage"],
+])(
+  "an admin of two workspaces is told each one's names in its own log: %s",
+  async (kind, id, name) => {
     expect(
-      await auditTargetNames(db, other, viewer(stranger), [{ kind, id }]),
+      await auditTargetNames(db, other, viewer(both), [{ kind, id }]),
     ).toEqual([{ name, hidden: false }]);
-    expect(await nameOf(viewer(manager), kind, id), kind).toBeNull();
-  }
-});
+    expect(await nameOf(viewer(both), kind, id)).toBeNull();
+    expect(await nameOf(viewer(manager), kind, id)).toBeNull();
+  },
+);
 
 test("a session's title goes to those who see the session", async () => {
   expect(await nameOf(viewer(member), "session", session.open)).toBe(
