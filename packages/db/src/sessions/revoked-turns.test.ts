@@ -1,8 +1,15 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AgentUsageScope, SessionShareScope } from "@werft-ai/contracts";
-import { type Caller, callerFor } from "@werft-ai/platform";
+import { type Caller, callerFor, guestUse } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -53,6 +60,10 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(() => client.close());
+
+afterEach(() => {
+  guestUse.open = false;
+});
 
 beforeEach(async () => {
   workspaceId = randomUUID();
@@ -572,6 +583,7 @@ const takings: Record<string, () => Promise<Taking>> = {
     };
   },
   "Slack guests no longer let in": async () => {
+    guestUse.open = true;
     const guests = (via: Database, enabled: boolean) =>
       createPostgresSlackGuestSetting(via).setSlackGuestEnabled({
         workspaceId,
