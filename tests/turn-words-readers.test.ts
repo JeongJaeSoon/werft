@@ -5,10 +5,11 @@ import ts from "typescript";
 
 /**
  * Every query over what a conversation turn left (its answer, why it decided
- * so, the tasks and routines it drafted), named with whom the words go to. A
- * new one fails here until it is named: one that hands them to another turn
- * reads through input-texts.ts, and one that starts work asks the turn's
- * channel reads how they stand (ChannelReadGate.standing).
+ * so, the tasks and routines it drafted, the note of the follow-up it set),
+ * named with whom the words go to. A new one fails here until it is named: one
+ * that hands them to another turn reads through input-texts.ts, and one that
+ * starts work asks the turn's channel reads how they stand
+ * (ChannelReadGate.standing).
  */
 
 const ROOT = join(import.meta.dir, "..");
@@ -44,6 +45,12 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/conversations/conversation-turn-list.ts#turnRows":
     "the console",
   "packages/db/src/conversations/direct-message-reads.ts#topic": "the console",
+  "packages/db/src/conversations/follow-up-wake.ts#due": "another turn",
+  "packages/db/src/conversations/follow-up-wake.ts#wokenAtomic": "nobody",
+  // The note of the follow-up a set replaces.
+  "packages/db/src/conversations/follow-ups.ts#armAtomic": "another turn",
+  "packages/db/src/conversations/follow-ups.ts#cancelOpen": "nobody",
+  "packages/db/src/conversations/follow-ups.ts#listedRows": "the console",
   "packages/db/src/conversations/input-texts.ts#ANSWER_POSTED": "nobody",
   // Both halves: whole for the console, or as another turn may have it.
   "packages/db/src/conversations/input-texts.ts#answersWhere": "another turn",
@@ -58,6 +65,8 @@ const READERS: Record<string, GoesTo> = {
   "packages/db/src/conversations/task-proposals.ts#startAtomic": "work",
   "packages/db/src/conversations/task-proposals.ts#startable": "work",
   "packages/db/src/conversations/task-proposals.ts#withdrawOfSource": "nobody",
+  // Reads the follow-up's whole row for who asked for it, and not its note.
+  "packages/db/src/conversations/turn-asker.ts#turnClosedToAsker": "nobody",
   "packages/db/src/conversations/turn-channel-reads.ts#withhold": "nobody",
   // Reads the turn's whole row for who asked it, and none of its words.
   "packages/db/src/memory/memory-store.ts#conversationAccess": "nobody",
@@ -95,12 +104,14 @@ const TABLES: Record<string, readonly string[]> = {
   task_proposals: ["draft"],
   routine_proposals: ["draft"],
   channel_introductions: ["drafts"],
+  conversation_follow_ups: ["note"],
 };
 const SCHEMA_NAMES: Record<string, string> = {
   conversationTurns: "conversation_turns",
   taskProposals: "task_proposals",
   routineProposals: "routine_proposals",
   channelIntroductions: "channel_introductions",
+  conversationFollowUps: "conversation_follow_ups",
 };
 const FIELDS = new Set([
   "answerText",
@@ -109,6 +120,7 @@ const FIELDS = new Set([
   "routineDraft",
   "draft",
   "drafts",
+  "note",
 ]);
 // Reads answers for whoever calls it, so its callers are readers.
 const WHOLE_READER = "turnAnswerTexts";

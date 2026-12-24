@@ -96,14 +96,16 @@ const mute = () =>
 /** The thread's lines in order, each day in them as `DAY`. */
 const lines = async () =>
   (await db.select().from(slackOutbox).orderBy(asc(slackOutbox.createdAt))).map(
-    ({ body }) => ({
-      text: (body as { text: string }).text.replaceAll(DAY_TOKEN, "DAY"),
-      forMembers: (body as { for_members?: string }).for_members?.replaceAll(
-        DAY_TOKEN,
-        "DAY",
-      ),
-      calls:(body as { mention_user_ids?: string[] }).mention_user_ids ?? [],
-    }),
+    ({ body }) => {
+      const { for_members } = body as { for_members?: string };
+      return {
+        text: (body as { text: string }).text.replaceAll(DAY_TOKEN, "DAY"),
+        calls: (body as { mention_user_ids?: string[] }).mention_user_ids ?? [],
+        ...(for_members !== undefined && {
+          forMembers: for_members.replaceAll(DAY_TOKEN, "DAY"),
+        }),
+      };
+    },
   );
 
 /** What the sender would post now. */
