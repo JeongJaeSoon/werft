@@ -6,7 +6,7 @@
  * calls goes in after the last vacuum, as many as autovacuum lets wait.
  *
  *   BENCH_ADMIN_URL=<server url> bun run scripts/seat-load/model-call-bench.ts --out <folder> \
- *     [--people 1000] [--calls 50] [--days 90] [--runs 15]
+ *     [--people 1000] [--calls 50] [--days 90] [--runs 15] [--only <reads' titles, a pattern>]
  *
  * A workspace's day is `people` sessions, one a person, of `calls` calls each:
  * five turns of ten calls. That is a guess, on the high side for a company of
@@ -51,6 +51,7 @@ const scale = {
   days: Number(args.get("--days") ?? 90),
 };
 const RUNS = Number(args.get("--runs") ?? 15);
+const ONLY = new RegExp(args.get("--only") ?? "");
 const log = (...parts: unknown[]) =>
   console.error("[model-call-bench]", ...parts);
 
@@ -265,6 +266,7 @@ try {
       read: (side: Side) => Promise<unknown>,
       calls = "",
     ) => {
+      if (!ONLY.test(title)) return;
       // Without an index each read is of the whole table: its longest period
       // tells of the others, and fewer runs do.
       const [slow] = ["30일", "모든 때"].includes(where)

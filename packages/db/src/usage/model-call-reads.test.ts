@@ -401,7 +401,8 @@ test("an hour is busy from two calls turned away and over one in five, and a con
   await many(8, { endedAt: after(2), firstHeaderMs: 50 });
   await many(2, { ...busy, endedAt: after(HOUR + 2) });
   await many(1, { endedAt: after(HOUR + 1), firstHeaderMs: 10 });
-  await many(5, { endedAt: after(HOUR + 1), firstHeaderMs: 100 });
+  await many(3, { endedAt: after(HOUR + 1), firstHeaderMs: 100 });
+  await many(2, { endedAt: after(HOUR + 1), firstHeaderMs: 900 });
   await many(1, { endedAt: after(HOUR + 3), firstHeaderMs: 900 });
   await many(1, { model: "model-b", endedAt: after(HOUR + 4) });
   await many(1, { ...busy, model: "model-b", endedAt: after(2 * HOUR) });

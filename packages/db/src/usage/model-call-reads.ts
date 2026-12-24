@@ -242,23 +242,21 @@ export async function modelCallSummary(
     p95: number | null;
   }>(
     db,
-    // Reading the calls takes most of the time: both sets come of one reading.
-    sql`WITH counted AS MATERIALIZED (
-      SELECT grouping(c.ms) = 0 AS of_wait, c.bucket, c.ms, c.ended_as,
-        c.http_status, c.model, c.agent_id, c.connection_id, count(*) AS calls,
+    // Read twice on purpose: as two grouping sets of one reading, the planner
+    // sorts a month's calls on disk, which takes longer than the second read.
+    sql`WITH cube AS MATERIALIZED (
+      SELECT ${bucket} AS bucket, c.ended_as,
+        CASE WHEN c.ended_as = 'error' THEN c.http_status END AS http_status,
+        c.model, c.agent_id, c.connection_id, count(*) AS calls,
         sum(c.input_tokens) AS input, sum(c.output_tokens) AS output,
         sum(c.cache_creation_input_tokens) AS created,
         sum(c.cache_read_input_tokens) AS read
-      FROM (
-        SELECT ${bucket} AS bucket, CASE WHEN ${all} THEN ${WAIT} END AS ms,
-          c.ended_as, CASE WHEN c.ended_as = 'error' THEN c.http_status END AS http_status,
-          c.model, c.agent_id, c.connection_id, c.input_tokens, c.output_tokens,
-          c.cache_creation_input_tokens, c.cache_read_input_tokens
-        FROM ${modelCalls} c WHERE ${read}
-      ) c
-      GROUP BY GROUPING SETS ((c.bucket, c.ms),
-        (c.bucket, c.ended_as, c.http_status, c.model, c.agent_id, c.connection_id))
-    ), cube AS (SELECT * FROM counted WHERE NOT of_wait)
+      FROM ${modelCalls} c WHERE ${read} GROUP BY 1, 2, 3, 4, 5, 6
+    ), waits AS MATERIALIZED (
+      SELECT ${bucket} AS bucket, ${WAIT} AS ms, count(*) AS calls
+      FROM ${modelCalls} c
+      WHERE ${read} AND ${all} AND c.first_header_ms IS NOT NULL GROUP BY 1, 2
+    )
     SELECT 'bucket' AS part, c.bucket, c.ended_as, c.http_status,
       NULL::text AS key, sum(c.calls) AS calls,
       NULL::integer AS p50, NULL::integer AS p95
@@ -280,8 +278,8 @@ export async function modelCallSummary(
       min(ms) FILTER (WHERE upto >= total * 0.5),
       min(ms) FILTER (WHERE upto >= total * 0.95)
     FROM (${ranked(
-      sql`(SELECT bucket, ms, sum(calls) AS calls FROM counted
-        WHERE ms IS NOT NULL GROUP BY GROUPING SETS ((bucket, ms), (ms))) every`,
+      sql`(SELECT bucket, ms, sum(calls) AS calls FROM waits
+        GROUP BY GROUPING SETS ((bucket, ms), (ms))) every`,
       sql`bucket`,
     )}) waited
     GROUP BY bucket`,
@@ -385,9 +383,9 @@ export async function modelCallHealth(
     db,
     // The hours after a failure's own are added up whole; the calls of the
     // hour it was in are read again, to count those after it.
-    sql`WITH counted AS MATERIALIZED (
-      SELECT grouping(c.ms) = 0 AS of_wait, c.ms, c.connection_id, c.model,
-        c.hour, count(*) AS calls,
+    sql`WITH hours AS MATERIALIZED (
+      SELECT c.connection_id, c.model,
+        date_trunc('hour', c.ended_at, 'UTC') AS hour, count(*) AS calls,
         count(*) FILTER (WHERE c.ended_as = 'busy') AS busy,
         count(*) FILTER (WHERE ${failed}) AS failed,
         count(*) FILTER (WHERE c.ended_as = 'succeeded') AS succeeded,
@@ -395,14 +393,11 @@ export async function modelCallHealth(
         count(*) FILTER (WHERE ${within}) AS picked,
         count(*) FILTER (WHERE ${within} AND c.ended_as = 'busy') AS picked_busy,
         count(*) FILTER (WHERE ${within} AND ${failed}) AS picked_failed
-      FROM (
-        SELECT c.connection_id, c.model, c.ended_as, c.ended_at,
-          date_trunc('hour', c.ended_at, 'UTC') AS hour,
-          CASE WHEN ${within} THEN ${WAIT} END AS ms
-        FROM ${modelCalls} c WHERE ${read}
-      ) c
-      GROUP BY GROUPING SETS ((c.connection_id, c.ms), (c.connection_id, c.model, c.hour))
-    ), hours AS (SELECT * FROM counted WHERE NOT of_wait
+      FROM ${modelCalls} c WHERE ${read} GROUP BY 1, 2, 3
+    ), waits AS MATERIALIZED (
+      SELECT c.connection_id, ${WAIT} AS ms, count(*) AS calls
+      FROM ${modelCalls} c
+      WHERE ${read} AND ${within} AND c.first_header_ms IS NOT NULL GROUP BY 1, 2
     ), models AS (
       SELECT connection_id, model, max(failed_at) AS at, sum(picked) AS calls,
         sum(picked_busy) AS busy, sum(picked_failed) AS failed
@@ -424,7 +419,7 @@ export async function modelCallHealth(
     UNION ALL
     SELECT 'connection', m.connection_id, NULL, NULL, sum(m.calls), sum(m.busy),
       sum(m.failed), 0, (SELECT min(ms) FROM (${ranked(
-        sql`(SELECT * FROM counted WHERE ms IS NOT NULL) every`,
+        sql`waits`,
         sql`connection_id`,
       )}) waited
         WHERE waited.connection_id = m.connection_id AND upto >= total * 0.5)
