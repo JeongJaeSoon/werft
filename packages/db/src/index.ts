@@ -147,6 +147,7 @@ export {
 } from "./checkpoints/checkpoint-runtime.ts";
 export * from "./checkpoints/checkpoint-store.ts";
 export * from "./commit-notices.ts";
+export { auditTargetNames } from "./conversations/audit-target-names.ts";
 export * from "./conversations/channel-summaries.ts";
 export * from "./conversations/context-fragments.ts";
 export * from "./conversations/conversation-access.ts";

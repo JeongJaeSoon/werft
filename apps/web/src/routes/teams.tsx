@@ -371,6 +371,7 @@ function TeamAgents({ teamId }: { readonly teamId: string }) {
         <EmptyState title={t("teams.directory.agentsNone")} />
       ) : (
         <MemberTableFrame
+          framed
           label={t("teams.directory.column.agents")}
           headers={
             <>
@@ -587,10 +588,11 @@ function TeamDangerZone({ team }: { readonly team: TeamDetail }) {
       <DangerZone title={t("workspace.danger")} titleAs="h3">
         <DangerZoneRow
           title={t("teams.delete")}
-          description={t("teams.deleteHint")}
+          description={t(
+            hasAgents ? "teams.deleteHasAgents" : "teams.deleteHint",
+          )}
           actionLabel={t("workspace.delete")}
-          disabled={remove.isPending}
-          reason={hasAgents ? t("teams.deleteHasAgents") : undefined}
+          disabled={remove.isPending || hasAgents}
           onAction={() => setConfirming(true)}
         />
       </DangerZone>
@@ -822,6 +824,7 @@ function TeamMembers({
             )
           ) : (
             <MemberTableFrame
+              framed
               label={t("teams.tableLabel")}
               headers={
                 <>

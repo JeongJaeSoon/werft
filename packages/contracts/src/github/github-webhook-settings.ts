@@ -36,44 +36,38 @@ export const GITHUB_WEBHOOK_FAILURE_VALUES = [
 
 export const githubWebhookDeliveriesSchema = z
   .object({
-    state: z.enum(["none", "ok", "failing"]).meta({
-      description:
-        "`none` until something arrives. `failing` when the last delivery failed, or when a request whose signature did not match came after it.",
-    }),
+    /**
+     * `none` until something arrives. `failing` when the last delivery
+     * failed, or when a request whose signature did not match came after it.
+     */
+    state: z.enum(["none", "ok", "failing"]),
+    /** The last delivery whose signature matched, kept for 7 days. */
     last: z
       .object({
         received_at: timestampSchema,
         event: z.string().nullable(),
-        repository: z.string().nullable().meta({
-          description: "`owner/name`; null for an event of no one repository.",
-        }),
+        /** `owner/name`; null for an event of no one repository. */
+        repository: z.string().nullable(),
         failure: z.enum(GITHUB_WEBHOOK_FAILURE_VALUES).nullable(),
       })
       .strict()
-      .nullable()
-      .meta({
-        description:
-          "The last delivery whose signature matched, kept for 7 days; null when there is none.",
-      }),
-    failed_24h: z.number().int().nonnegative().meta({
-      description:
-        "Deliveries of the last 24 hours that failed after their signature matched.",
-    }),
+      .nullable(),
+    /** Those that failed after their signature matched. */
+    failed_24h: z.number().int().nonnegative(),
+    /**
+     * Requests of the last 7 days that named the App but whose signature
+     * matched no stored secret: the secret here and the one on GitHub may
+     * differ, or the requests did not come from GitHub.
+     */
     mismatched: z
       .object({
         last_at: timestampSchema,
         count_24h: z.number().int().nonnegative(),
-        at_least: z.boolean().meta({
-          description:
-            "The count stopped at the server's limit for an hour: there were at least this many.",
-        }),
+        /** The count stopped at the server's limit for an hour. */
+        at_least: z.boolean(),
       })
       .strict()
-      .nullable()
-      .meta({
-        description:
-          "Requests that named the App but whose signature no stored secret matched. The secret stored here and the one on GitHub may differ, or the requests did not come from GitHub. Null when none came in 7 days.",
-      }),
+      .nullable(),
   })
   .strict();
 
@@ -87,10 +81,11 @@ export const githubWebhookAppSchema = z
     app_id: z.number().int().positive(),
     name: z.string(),
     other_workspaces: z.number().int().nonnegative(),
-    deliveries: githubWebhookDeliveriesSchema.optional().meta({
-      description:
-        "What arrived for the caller's workspace. Absent when only other workspaces connect the App, and from an older server.",
-    }),
+    /**
+     * What arrived for the caller's workspace. Absent when only other
+     * workspaces connect the App, and from an older server.
+     */
+    deliveries: githubWebhookDeliveriesSchema.optional(),
   })
   .strict();
 

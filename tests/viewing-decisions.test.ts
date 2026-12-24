@@ -131,7 +131,7 @@ const READS: Record<string, readonly Call[] | string> = {
 // cannot tell from any other name.
 const PLAIN_NAMES: Record<string, readonly Call[]> = {
   "/v1/audit/events": [
-    [`${DB}/access-control/audit-target-names.ts`, "sessionVisibleTo("],
+    [`${DB}/conversations/audit-target-names.ts`, "sessionVisibleTo("],
   ],
 };
 

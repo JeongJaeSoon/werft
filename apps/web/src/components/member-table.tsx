@@ -29,16 +29,19 @@ export function SummaryDot(): JSX.Element {
 export function MemberTableFrame({
   label,
   headers,
+  framed = false,
   children,
 }: {
   readonly label: string;
+  /** A table inside a detail page's section has a border; a list page's has none. */
+  readonly framed?: boolean;
   /** TableHead cells, in the columns' order. */
   readonly headers?: ReactNode;
   readonly children: ReactNode;
 }): JSX.Element {
   const { t } = useI18n();
   return (
-    <TableContainer label={label}>
+    <TableContainer label={label} framed={framed}>
       <Table stackOnPhone={true} aria-label={label}>
         <TableHeader>
           <TableRow>

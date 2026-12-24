@@ -12,23 +12,11 @@ import {
   type WorkspaceMcpSubject,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
-import {
-  and,
-  asc,
-  eq,
-  isNull,
-  like,
-  ne,
-  notExists,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, asc, eq, isNull, like, ne, or, sql } from "drizzle-orm";
 import { lockManager } from "../../access-control/index.ts";
-import { agentsByUse, agentsNamedTo, usingAgent } from "../../agents/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
-  agents,
   agentWorkspaceMcpServers,
   agentWorkspaceMcpServersOff,
   agentWorkspaceMcpServerTools,
@@ -44,6 +32,7 @@ import {
 import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { agentsUsingWorkspaceMcp } from "./workspace-mcp-agents.ts";
 import {
   acceptedOf,
   connectionOf,
@@ -402,39 +391,8 @@ export function createPostgresWorkspaceMcpStore(
     list: (workspaceId, subject = WORKSPACE_MCP_WORKSPACE) =>
       readRecords(db, workspaceId, null, workspaceMcpSubjectRef(subject)),
 
-    // On for every agent of the workspace but those turned off.
-    async agentsUsing(workspaceId, userId) {
-      return agentsByUse(
-        await db
-          .select({ use: workspaceMcpServers.id, agent: usingAgent })
-          .from(workspaceMcpServers)
-          .innerJoin(
-            agents,
-            eq(agents.workspaceId, workspaceMcpServers.workspaceId),
-          )
-          .where(
-            and(
-              notDeleted(workspaceMcpServers),
-              agentsNamedTo(db, workspaceId, userId),
-              notExists(
-                db
-                  .select({ one: sql`1` })
-                  .from(agentWorkspaceMcpServersOff)
-                  .where(
-                    and(
-                      eq(agentWorkspaceMcpServersOff.agentId, agents.id),
-                      eq(
-                        agentWorkspaceMcpServersOff.serverId,
-                        workspaceMcpServers.id,
-                      ),
-                    ),
-                  ),
-              ),
-            ),
-          )
-          .orderBy(asc(agents.name), asc(agents.id)),
-      );
-    },
+    agentsUsing: (workspaceId, userId) =>
+      agentsUsingWorkspaceMcp(db, workspaceId, userId),
 
     get: (workspaceId, serverId, subject = WORKSPACE_MCP_WORKSPACE) =>
       readRecord(db, workspaceId, serverId, workspaceMcpSubjectRef(subject)),

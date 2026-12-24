@@ -222,14 +222,10 @@ export const listGitHubRepositoriesResponseSchema = z
         .extend({
           /** Agents whose active release names it. */
           agent_count: z.number().int().min(0),
-          agents: z.array(usingAgentSchema).optional().meta({
-            description:
-              "The agents `agent_count` counts, by name. Absent from an older server.",
-          }),
-          last_used_at: timestampSchema.nullable().optional().meta({
-            description:
-              "When the last session that attached the repository was created; null when none has. Absent from an older server.",
-          }),
+          /** The agents `agent_count` counts, by name. */
+          agents: z.array(usingAgentSchema).optional(),
+          /** When the last session that attached it was created. */
+          last_used_at: timestampSchema.nullable().optional(),
           /**
            * The connection pinned per role; null when none is, or when the
            * pinned one was removed (the gate then refuses the role's work).

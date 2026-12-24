@@ -85,7 +85,7 @@ export const auditEventSchema = z
         id: z.string().nullable(),
         name: z.string().nullable().optional().meta({
           description:
-            "The target's name as it is now: a session's title, or the name of a workspace, person, agent, routine, team, MCP server or skill. Null when it was deleted, when the caller may not see it elsewhere, or when its kind has no name; the answer does not say which. Absent from a server older than the field.",
+            "The target's name now. Null when it is deleted, has none or is not the caller's to see; the answer does not say which.",
         }),
       })
       .strict()
@@ -156,10 +156,7 @@ export const auditEventSchema = z
       .object({ before: z.string(), after: z.string() })
       .strict()
       .optional()
-      .meta({
-        description:
-          "Only on a `rename_workspace` receipt: the name it replaced and the name it gave. `target.name` is the name now.",
-      }),
+      .meta({ description: "Only on a `rename_workspace` receipt." }),
     counted: z
       .object({
         count: z.number().int().positive(),

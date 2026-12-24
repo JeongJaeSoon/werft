@@ -140,9 +140,11 @@ const pageOf = async (name: string) => {
   await screen.findByRole("heading", { level: 1 });
   const title = () => screen.queryByRole("heading", { level: 1, name });
   if (title() === null) {
+    // The list's own trail names the settings alone.
     const trail = screen.queryByRole("navigation", { name: "위치" });
-    if (trail)
-      await user.click(within(trail).getByRole("link", { name: "MCP 서버" }));
+    const back =
+      trail && within(trail).queryByRole("link", { name: "MCP 서버" });
+    if (back) await user.click(back);
     await user.click(within(await list()).getByRole("link", { name }));
     await waitFor(() => expect(title() === null).toBe(false));
   }
@@ -207,9 +209,12 @@ describe("워크스페이스 MCP 서버", () => {
   test("the result line is a live region before the first result arrives", async () => {
     renderAt(PAGE, routes([oauthServer()]));
     await rowOf("wiki");
-    const section = screen.getByRole("region", { name: "워크스페이스 서버" });
+    // The section, then the table's own frame inside it.
+    const [section] = screen.getAllByRole("region", {
+      name: "워크스페이스 서버",
+    });
     const empty = [
-      ...section.querySelectorAll('output[data-slot="alert"]'),
+      ...(section as HTMLElement).querySelectorAll('output[data-slot="alert"]'),
     ].filter((region) => region.textContent === "");
     expect(empty).toHaveLength(1);
   });
@@ -391,7 +396,7 @@ describe("워크스페이스 MCP 서버", () => {
         json(200, { items: [oauthServer(), bearerServer()] }),
     });
     const user = await setupUser();
-    await pageOf("tracker");
+    await rowOf("tracker");
     const register = screen.getByRole("button", { name: "서버 등록" });
     expect(register.getAttribute("aria-disabled")).toBeNull();
     await user.click(register);

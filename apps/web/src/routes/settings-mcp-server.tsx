@@ -669,33 +669,37 @@ function Notices({
   return (
     <>
       {server.session_left_out ? (
-        <Notice tone="amber">
+        <ServerAlert tone="amber">
           {t(MCP_LEFT_OUT_MESSAGE[server.session_left_out])}
-        </Notice>
+        </ServerAlert>
       ) : null}
-      {reauth ? <Notice tone="amber">{reauth}</Notice> : null}
+      {reauth ? <ServerAlert tone="amber">{reauth}</ServerAlert> : null}
       {supported ? null : (
-        <Notice tone="amber">
+        <ServerAlert tone="amber">
           {t("workspaceMcp.auth.unsupportedNotice", { kind: server.auth_kind })}
-        </Notice>
+        </ServerAlert>
       )}
       {workspaceOn ? null : (
         <Text variant="sub">{t("workspaceMcp.error.layer_off")}</Text>
       )}
       {needsClient ? (
-        <Notice tone="blue">{t("workspaceMcp.register.foundManual")}</Notice>
+        <ServerAlert tone="blue">
+          {t("workspaceMcp.register.foundManual")}
+        </ServerAlert>
       ) : null}
       {workspaceOn &&
       server.auth_kind === "oauth" &&
       manages &&
       connection.state === "none" ? (
-        <Notice tone="blue">{t("workspaceMcp.identityNotice")}</Notice>
+        <ServerAlert tone="blue">
+          {t("workspaceMcp.identityNotice")}
+        </ServerAlert>
       ) : null}
     </>
   );
 }
 
-function Notice({
+function ServerAlert({
   tone,
   children,
 }: {

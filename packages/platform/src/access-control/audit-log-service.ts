@@ -8,12 +8,12 @@ import {
   type ListAuditEventsResponse,
 } from "@werft-ai/contracts";
 import { maskSecretShapes } from "@werft-ai/system";
-import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type {
   AuditLogFilter,
   AuditLogPage,
   AuditLogReader,
+  AuditTargetNames,
 } from "./ports/audit-log-reader.ts";
 import {
   refusedUnlessUndecided,
@@ -62,13 +62,9 @@ const capped = (rows: number) => ({
 export function createAuditLogService(deps: {
   authorization: AuthorizationPolicy;
   reader: AuditLogReader;
-  /** What the caller may see across sessions: `viewerFor` of sessions/. */
-  viewerFor: (
-    authorization: AuthorizationPolicy,
-    caller: Caller,
-  ) => Promise<{ viewer: SessionViewer }>;
+  targetNames: AuditTargetNames;
 }): AuditLogService {
-  const { authorization, reader, viewerFor } = deps;
+  const { authorization, reader, targetNames } = deps;
   // A management action: the decision, allow included, is on record, so
   // reading the audit log is itself in it.
   const requireReader = (caller: Caller) =>
@@ -85,10 +81,8 @@ export function createAuditLogService(deps: {
     limit: number,
   ): Promise<AuditLogPage> => {
     const page = await reader.page(caller.ownerId, filter, cursor, limit);
-    const { viewer } = await viewerFor(authorization, caller);
-    const names = await reader.targetNames(
-      caller.ownerId,
-      viewer,
+    const names = await targetNames(
+      caller,
       page.items.map((item) => item.target),
     );
     return masked({

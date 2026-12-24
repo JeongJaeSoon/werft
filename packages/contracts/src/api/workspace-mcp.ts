@@ -311,7 +311,7 @@ export const workspaceMcpServerListSchema = z
         .extend({
           agents: z.array(usingAgentSchema).optional().meta({
             description:
-              "The agents the server is on for that the caller can see, by name. Absent from an older server.",
+              "The agents it is on for that the caller can see, by name.",
           }),
         })
         .strict(),

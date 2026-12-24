@@ -479,26 +479,7 @@ describe("reconciler run", () => {
       },
     });
 
-    expect(seen).toEqual([
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-      true,
-    ]);
+    expect(seen).toEqual(Array(19).fill(true));
     expect(run.toolCalls).toBeNull();
     expect(run.taskTimeRules).toBeNull();
     expect(run.sessionCleanup).toBeNull();

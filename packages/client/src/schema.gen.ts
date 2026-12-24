@@ -9599,9 +9599,8 @@ export interface components {
             personal_mcp_review_all: boolean;
         };
         RenameWorkspaceRequest: {
-            /** @description The new name, up to 120 characters once the ends are trimmed: visible text on one line, with no control character and none that hides or reorders text. */
             name: string;
-            /** @description The name as the caller last read it. When the workspace has another name by now, nothing is changed. */
+            /** @description The name as last read. Nothing changes when it is another by now. */
             expected_name: string;
         };
         CreateAchievementCategoryRequest: {
@@ -10153,7 +10152,6 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 name: string;
-                /** @description Absent from a server older than the field. */
                 email?: string;
                 /** @enum {string} */
                 role: "admin" | "member";
@@ -10165,7 +10163,6 @@ export interface components {
                 id: string;
                 name: string;
             }[];
-            /** @description The deactivated members and archived teams of this workspace that the saved policy still assigns something to. Their assignments apply again once they are active. Absent from a server older than the field. */
             inactive_targets?: {
                 target: {
                     /** @constant */
@@ -10328,7 +10325,6 @@ export interface components {
                     role_id: string | null;
                     group_id: string | null;
                 }[];
-                /** @description Only for the primary owner: the saved denials that do not apply to them. They apply again to this person once someone else is the primary owner. Absent when there are none. */
                 not_applied?: {
                     /** @enum {string} */
                     action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "api_connection.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "routine.resume" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "audit_target.list" | "audit_slack_text.manage" | "session.cleanup_restore" | "session.execution_revoke" | "session.admin_close_pull_requests" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "login_method.manage" | "session_cleanup.manage" | "primary_owner.transfer" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
@@ -12649,7 +12645,6 @@ export interface components {
                      */
                     via: "user" | "team";
                 }[];
-                /** @description The teams the member is in, by name. Archived teams are left out. Absent from a server older than the field. */
                 teams?: {
                     /** Format: uuid */
                     id: string;
@@ -14094,7 +14089,7 @@ export interface components {
                 target: {
                     kind: string;
                     id: string | null;
-                    /** @description The target's name as it is now: a session's title, or the name of a workspace, person, agent, routine, team, MCP server or skill. Null when it was deleted, when the caller may not see it elsewhere, or when its kind has no name; the answer does not say which. Absent from a server older than the field. */
+                    /** @description The target's name now. Null when it is deleted, has none or is not the caller's to see; the answer does not say which. */
                     name?: string | null;
                 };
                 /** @description Only on a `session.audit_read` row that opened one turn's tool calls: that turn's position in the session in `target`. */
@@ -14132,7 +14127,7 @@ export interface components {
                  * @constant
                  */
                 egress_block?: true;
-                /** @description Only on a `rename_workspace` receipt: the name it replaced and the name it gave. `target.name` is the name now. */
+                /** @description Only on a `rename_workspace` receipt. */
                 renamed?: {
                     before: string;
                     after: string;
@@ -14196,7 +14191,7 @@ export interface components {
             target: {
                 kind: string;
                 id: string | null;
-                /** @description The target's name as it is now: a session's title, or the name of a workspace, person, agent, routine, team, MCP server or skill. Null when it was deleted, when the caller may not see it elsewhere, or when its kind has no name; the answer does not say which. Absent from a server older than the field. */
+                /** @description The target's name now. Null when it is deleted, has none or is not the caller's to see; the answer does not say which. */
                 name?: string | null;
             };
             /** @description Only on a `session.audit_read` row that opened one turn's tool calls: that turn's position in the session in `target`. */
@@ -14234,7 +14229,7 @@ export interface components {
              * @constant
              */
             egress_block?: true;
-            /** @description Only on a `rename_workspace` receipt: the name it replaced and the name it gave. `target.name` is the name now. */
+            /** @description Only on a `rename_workspace` receipt. */
             renamed?: {
                 before: string;
                 after: string;
@@ -14456,30 +14451,21 @@ export interface components {
                 app_id: number;
                 name: string;
                 other_workspaces: number;
-                /** @description What arrived for the caller's workspace. Absent when only other workspaces connect the App, and from an older server. */
                 deliveries?: {
-                    /**
-                     * @description `none` until something arrives. `failing` when the last delivery failed, or when a request whose signature did not match came after it.
-                     * @enum {string}
-                     */
+                    /** @enum {string} */
                     state: "none" | "ok" | "failing";
-                    /** @description The last delivery whose signature matched, kept for 7 days; null when there is none. */
                     last: {
                         /** Format: date-time */
                         received_at: string;
                         event: string | null;
-                        /** @description `owner/name`; null for an event of no one repository. */
                         repository: string | null;
                         failure: ("rate_limited" | "body_unreadable" | "processing_failed") | null;
                     } | null;
-                    /** @description Deliveries of the last 24 hours that failed after their signature matched. */
                     failed_24h: number;
-                    /** @description Requests that named the App but whose signature no stored secret matched. The secret stored here and the one on GitHub may differ, or the requests did not come from GitHub. Null when none came in 7 days. */
                     mismatched: {
                         /** Format: date-time */
                         last_at: string;
                         count_24h: number;
-                        /** @description The count stopped at the server's limit for an hour: there were at least this many. */
                         at_least: boolean;
                     } | null;
                 };
@@ -14492,30 +14478,21 @@ export interface components {
                 app_id: number;
                 name: string;
                 other_workspaces: number;
-                /** @description What arrived for the caller's workspace. Absent when only other workspaces connect the App, and from an older server. */
                 deliveries?: {
-                    /**
-                     * @description `none` until something arrives. `failing` when the last delivery failed, or when a request whose signature did not match came after it.
-                     * @enum {string}
-                     */
+                    /** @enum {string} */
                     state: "none" | "ok" | "failing";
-                    /** @description The last delivery whose signature matched, kept for 7 days; null when there is none. */
                     last: {
                         /** Format: date-time */
                         received_at: string;
                         event: string | null;
-                        /** @description `owner/name`; null for an event of no one repository. */
                         repository: string | null;
                         failure: ("rate_limited" | "body_unreadable" | "processing_failed") | null;
                     } | null;
-                    /** @description Deliveries of the last 24 hours that failed after their signature matched. */
                     failed_24h: number;
-                    /** @description Requests that named the App but whose signature no stored secret matched. The secret stored here and the one on GitHub may differ, or the requests did not come from GitHub. Null when none came in 7 days. */
                     mismatched: {
                         /** Format: date-time */
                         last_at: string;
                         count_24h: number;
-                        /** @description The count stopped at the server's limit for an hour: there were at least this many. */
                         at_least: boolean;
                     } | null;
                 };
@@ -15596,13 +15573,11 @@ export interface components {
                 /** Format: date-time */
                 updated_at: string;
                 agent_count: number;
-                /** @description The agents `agent_count` counts, by name. Absent from an older server. */
                 agents?: {
                     /** Format: uuid */
                     id: string;
                     name: string;
                 }[];
-                /** @description When the last session that attached the repository was created; null when none has. Absent from an older server. */
                 last_used_at?: string | null;
                 pins?: {
                     author: string | null;
@@ -18819,7 +18794,7 @@ export interface components {
                 } | null;
                 /** Format: date-time */
                 created_at: string;
-                /** @description The agents the server is on for that the caller can see, by name. Absent from an older server. */
+                /** @description The agents it is on for that the caller can see, by name. */
                 agents?: {
                     /** Format: uuid */
                     id: string;
@@ -19327,7 +19302,7 @@ export interface components {
                     mode: "required" | "forbidden";
                 } | null;
                 default_install: boolean;
-                /** @description The agents the skill is attached to that the caller can see, by name. A `workspace_attachment` that is `required` gives the skill to every agent, and is not repeated here. Absent from an older server. */
+                /** @description The agents it is attached to that the caller can see, by name. One `required` for the workspace reaches every agent and is not repeated here. */
                 agents?: {
                     /** Format: uuid */
                     id: string;

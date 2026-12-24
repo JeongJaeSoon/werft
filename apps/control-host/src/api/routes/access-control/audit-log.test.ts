@@ -171,14 +171,6 @@ function readerWith(hooks: Hooks): AuditLogReader & {
       reader.calls += 1;
       return workspaceId === WORKSPACE ? [...ACTORS] : [];
     },
-    async targetNames(
-      _ownerId: string,
-      viewer: SessionViewer,
-      targets: readonly AuditEvent["target"][],
-    ) {
-      reader.namedFor.push(viewer);
-      return targets.map(({ id }) => hooks.names?.[id ?? ""] ?? null);
-    },
     async count(_ownerId: string, filter: unknown, stopAt: number) {
       reader.calls += 1;
       if (hooks.fail) throw hooks.fail;
@@ -229,7 +221,16 @@ function appWith(
     registerRoutes: (router) =>
       registerAuditLogRoutes(
         router,
-        createAuditLogService({ authorization, reader, viewerFor }),
+        createAuditLogService({
+          authorization,
+          reader,
+          async targetNames(caller, targets) {
+            reader.namedFor.push(
+              (await viewerFor(authorization, caller)).viewer,
+            );
+            return targets.map(({ id }) => hooks.names?.[id ?? ""] ?? null);
+          },
+        }),
         options,
       ),
   });

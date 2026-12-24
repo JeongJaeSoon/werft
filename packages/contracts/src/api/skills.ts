@@ -291,7 +291,7 @@ export const skillSchema = z
     default_install: z.boolean(),
     agents: z.array(usingAgentSchema).optional().meta({
       description:
-        "The agents the skill is attached to that the caller can see, by name. A `workspace_attachment` that is `required` gives the skill to every agent, and is not repeated here. Absent from an older server.",
+        "The agents it is attached to that the caller can see, by name. One `required` for the workspace reaches every agent and is not repeated here.",
     }),
   })
   .strict();

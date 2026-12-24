@@ -1,8 +1,8 @@
 import type { AuditEvent } from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { agentReachable, sessionVisibleTo } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
-import { servedTitle } from "../conversations/index.ts";
 import { repositorySkills } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -18,8 +18,7 @@ import {
 } from "../schema.ts";
 import { sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { agentReachable } from "./administers.ts";
-import { sessionVisibleTo } from "./session-shares.ts";
+import { servedTitle } from "./deleted-sources.ts";
 
 type Target = AuditEvent["target"];
 type Lookup = (

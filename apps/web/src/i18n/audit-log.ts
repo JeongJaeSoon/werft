@@ -89,6 +89,7 @@ export const auditLogKo = {
   "auditLog.refusal.external_user": "다른 조직의 Slack 사용자",
   "auditLog.refusal.justification_required": "사유를 적지 않음",
   "auditLog.refusal.self_approval": "세션을 시작한 키로 승인하려 함",
+  "auditLog.refusal.member_approval_only": "구성원만 할 수 있는 승인",
   "auditLog.refusal.private_channel_key":
     "비공개 채널의 세션은 키로 볼 수 없음",
   "auditLog.refusal.cleaned_up": "정리된 세션",
@@ -240,6 +241,8 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.justification_required": "No reason was given",
   "auditLog.refusal.self_approval":
     "Approval with the key that started the session",
+  "auditLog.refusal.member_approval_only":
+    "Only a member can give this approval",
   "auditLog.refusal.private_channel_key":
     "A key cannot see a private channel's session",
   "auditLog.refusal.cleaned_up": "The session was cleaned up",
@@ -393,6 +396,7 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.refusal.external_user": "別の組織の Slack ユーザー",
   "auditLog.refusal.justification_required": "理由が未記入",
   "auditLog.refusal.self_approval": "セッションを開始したキーによる承認",
+  "auditLog.refusal.member_approval_only": "メンバーだけができる承認",
   "auditLog.refusal.private_channel_key":
     "非公開チャンネルのセッションはキーでは表示不可",
   "auditLog.refusal.cleaned_up": "整理済みのセッション",

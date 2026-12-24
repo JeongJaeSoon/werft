@@ -4920,14 +4920,13 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 120,
-            "description": "The new name, up to 120 characters once the ends are trimmed: visible text on one line, with no control character and none that hides or reorders text."
+            "maxLength": 120
           },
           "expected_name": {
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
-            "description": "The name as the caller last read it. When the workspace has another name by now, nothing is changed."
+            "description": "The name as last read. Nothing changes when it is another by now."
           }
         },
         "required": [
@@ -7573,7 +7572,6 @@
                   "type": "string"
                 },
                 "email": {
-                  "description": "Absent from a server older than the field.",
                   "type": "string"
                 },
                 "role": {
@@ -7618,7 +7616,6 @@
             }
           },
           "inactive_targets": {
-            "description": "The deactivated members and archived teams of this workspace that the saved policy still assigns something to. Their assignments apply again once they are active. Absent from a server older than the field.",
             "type": "array",
             "items": {
               "type": "object",
@@ -8870,7 +8867,6 @@
                   }
                 },
                 "not_applied": {
-                  "description": "Only for the primary owner: the saved denials that do not apply to them. They apply again to this person once someone else is the primary owner. Absent when there are none.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -18542,7 +18538,6 @@
                   "description": "The agents the member administers, archived agents left out, by name. A team counts while it is not archived and the member has not left it. A disabled member keeps the grants listed here; they act again once the member is enabled."
                 },
                 "teams": {
-                  "description": "The teams the member is in, by name. Archived teams are left out. Absent from a server older than the field.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -26605,7 +26600,7 @@
                       ]
                     },
                     "name": {
-                      "description": "The target's name as it is now: a session's title, or the name of a workspace, person, agent, routine, team, MCP server or skill. Null when it was deleted, when the caller may not see it elsewhere, or when its kind has no name; the answer does not say which. Absent from a server older than the field.",
+                      "description": "The target's name now. Null when it is deleted, has none or is not the caller's to see; the answer does not say which.",
                       "type": [
                         "string",
                         "null"
@@ -26739,7 +26734,7 @@
                   "const": true
                 },
                 "renamed": {
-                  "description": "Only on a `rename_workspace` receipt: the name it replaced and the name it gave. `target.name` is the name now.",
+                  "description": "Only on a `rename_workspace` receipt.",
                   "type": "object",
                   "properties": {
                     "before": {
@@ -27006,7 +27001,7 @@
                     ]
                   },
                   "name": {
-                    "description": "The target's name as it is now: a session's title, or the name of a workspace, person, agent, routine, team, MCP server or skill. Null when it was deleted, when the caller may not see it elsewhere, or when its kind has no name; the answer does not say which. Absent from a server older than the field.",
+                    "description": "The target's name now. Null when it is deleted, has none or is not the caller's to see; the answer does not say which.",
                     "type": [
                       "string",
                       "null"
@@ -27140,7 +27135,7 @@
                 "const": true
               },
               "renamed": {
-                "description": "Only on a `rename_workspace` receipt: the name it replaced and the name it gave. `target.name` is the name now.",
+                "description": "Only on a `rename_workspace` receipt.",
                 "type": "object",
                 "properties": {
                   "before": {
@@ -28287,7 +28282,6 @@
                   "maximum": 9007199254740991
                 },
                 "deliveries": {
-                  "description": "What arrived for the caller's workspace. Absent when only other workspaces connect the App, and from an older server.",
                   "type": "object",
                   "properties": {
                     "state": {
@@ -28296,8 +28290,7 @@
                         "none",
                         "ok",
                         "failing"
-                      ],
-                      "description": "`none` until something arrives. `failing` when the last delivery failed, or when a request whose signature did not match came after it."
+                      ]
                     },
                     "last": {
                       "anyOf": [
@@ -28316,7 +28309,6 @@
                               ]
                             },
                             "repository": {
-                              "description": "`owner/name`; null for an event of no one repository.",
                               "type": [
                                 "string",
                                 "null"
@@ -28349,14 +28341,12 @@
                         {
                           "type": "null"
                         }
-                      ],
-                      "description": "The last delivery whose signature matched, kept for 7 days; null when there is none."
+                      ]
                     },
                     "failed_24h": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 9007199254740991,
-                      "description": "Deliveries of the last 24 hours that failed after their signature matched."
+                      "maximum": 9007199254740991
                     },
                     "mismatched": {
                       "anyOf": [
@@ -28374,8 +28364,7 @@
                               "maximum": 9007199254740991
                             },
                             "at_least": {
-                              "type": "boolean",
-                              "description": "The count stopped at the server's limit for an hour: there were at least this many."
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -28388,8 +28377,7 @@
                         {
                           "type": "null"
                         }
-                      ],
-                      "description": "Requests that named the App but whose signature no stored secret matched. The secret stored here and the one on GitHub may differ, or the requests did not come from GitHub. Null when none came in 7 days."
+                      ]
                     }
                   },
                   "required": [
@@ -28451,7 +28439,6 @@
                   "maximum": 9007199254740991
                 },
                 "deliveries": {
-                  "description": "What arrived for the caller's workspace. Absent when only other workspaces connect the App, and from an older server.",
                   "type": "object",
                   "properties": {
                     "state": {
@@ -28460,8 +28447,7 @@
                         "none",
                         "ok",
                         "failing"
-                      ],
-                      "description": "`none` until something arrives. `failing` when the last delivery failed, or when a request whose signature did not match came after it."
+                      ]
                     },
                     "last": {
                       "anyOf": [
@@ -28480,7 +28466,6 @@
                               ]
                             },
                             "repository": {
-                              "description": "`owner/name`; null for an event of no one repository.",
                               "type": [
                                 "string",
                                 "null"
@@ -28513,14 +28498,12 @@
                         {
                           "type": "null"
                         }
-                      ],
-                      "description": "The last delivery whose signature matched, kept for 7 days; null when there is none."
+                      ]
                     },
                     "failed_24h": {
                       "type": "integer",
                       "minimum": 0,
-                      "maximum": 9007199254740991,
-                      "description": "Deliveries of the last 24 hours that failed after their signature matched."
+                      "maximum": 9007199254740991
                     },
                     "mismatched": {
                       "anyOf": [
@@ -28538,8 +28521,7 @@
                               "maximum": 9007199254740991
                             },
                             "at_least": {
-                              "type": "boolean",
-                              "description": "The count stopped at the server's limit for an hour: there were at least this many."
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -28552,8 +28534,7 @@
                         {
                           "type": "null"
                         }
-                      ],
-                      "description": "Requests that named the App but whose signature no stored secret matched. The secret stored here and the one on GitHub may differ, or the requests did not come from GitHub. Null when none came in 7 days."
+                      ]
                     }
                   },
                   "required": [
@@ -34094,7 +34075,6 @@
                   "maximum": 9007199254740991
                 },
                 "agents": {
-                  "description": "The agents `agent_count` counts, by name. Absent from an older server.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -34116,7 +34096,6 @@
                   }
                 },
                 "last_used_at": {
-                  "description": "When the last session that attached the repository was created; null when none has. Absent from an older server.",
                   "anyOf": [
                     {
                       "type": "string",
@@ -51197,7 +51176,7 @@
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                 },
                 "agents": {
-                  "description": "The agents the server is on for that the caller can see, by name. Absent from an older server.",
+                  "description": "The agents it is on for that the caller can see, by name.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -53921,7 +53900,7 @@
                   "type": "boolean"
                 },
                 "agents": {
-                  "description": "The agents the skill is attached to that the caller can see, by name. A `workspace_attachment` that is `required` gives the skill to every agent, and is not repeated here. Absent from an older server.",
+                  "description": "The agents it is attached to that the caller can see, by name. One `required` for the workspace reaches every agent and is not repeated here.",
                   "type": "array",
                   "items": {
                     "type": "object",
