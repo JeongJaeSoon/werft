@@ -59,7 +59,8 @@ describe("an unasked answer Slack never confirmed", () => {
   test("goes again when its thread holds no post of the agent since", async () => {
     const older = { ts: tsAfter(-30), user: "UBOT", text: "earlier" };
     const person = { ts: tsAfter(3), user: "U2", text: "me too" };
-    const { did } = await lookedUp([asker, older, person]);
+    const other = { ts: tsAfter(4), user: "UOTHER", botId: "B2", text: "ok" };
+    const { did } = await lookedUp([asker, older, person, other]);
     expect(did).toEqual(["not_sent"]);
   });
 

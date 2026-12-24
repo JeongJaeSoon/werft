@@ -605,6 +605,34 @@ describe("an answer decided on whose server went down before it began", () => {
     });
     expect(await heldTexts()).toEqual(["deploy?"]);
   });
+
+  test("a reply held for work is left to the work while it is open, and judged again once it is closed", async () => {
+    await diedBeforeAnswering("and the changelog?");
+    const work = randomUUID();
+    await client.query(
+      `INSERT INTO sessions (id, owner_id, repo_url, branch, admission_state)
+       VALUES ($1, $2, 'https://github.com/acme/app.git', 'main', 'active')`,
+      [work, workspaceId],
+    );
+    await client.query(
+      `UPDATE conversation_judgments SET grade = 'm1_to_task',
+         work_session_id = $1, rule_decision = 'reply',
+         rule_reason = 'default_reply'`,
+      [work],
+    );
+    const store = createPostgresM1JudgmentStore(db);
+    const now = new Date(Date.now() + ANSWER_START_MS + SEC);
+    expect(await store.resumeAnswers({ now })).toEqual({});
+    expect(await heldTexts()).toEqual(["and the changelog?"]);
+    expect(await judgments()).toMatchObject([{ due: false }]);
+
+    await client.query("UPDATE sessions SET admission_state = 'closed'");
+    await client.query(
+      "UPDATE conversation_judgments SET answer_due_at = now()",
+    );
+    expect(await store.resumeAnswers({ now })).toEqual({ judged_again: 1 });
+    expect(await heldTexts()).toEqual(["and the changelog?"]);
+  });
 });
 
 describe("an unasked answer Slack never confirmed", () => {
