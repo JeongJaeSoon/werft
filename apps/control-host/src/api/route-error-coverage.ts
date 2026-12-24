@@ -2,7 +2,6 @@ import { afterAll, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Glob } from "bun";
-import { everyAgentTold } from "../testing/agent-refs.ts";
 import {
   bodyRouteErrors,
   createApiApp,
@@ -222,7 +221,10 @@ export function recordRouteErrors(file: string): typeof createApiApp {
   return (options) => {
     const app = createApiApp({
       keyStore: testKeyStore,
-      hiddenAgentRefs: everyAgentTold,
+      hiddenAgentRefs: async () => ({
+        agentIds: new Set(),
+        releaseIds: new Set(),
+      }),
       ...options,
       identity: withTestPeople(options?.identity),
     });

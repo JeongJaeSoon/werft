@@ -39,7 +39,6 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { everyAgentTold } from "../testing/agent-refs.ts";
 import { createApiApp } from "./app.ts";
 import { generateWebSessionToken, hashWebSessionToken } from "./auth.ts";
 import { registerSessionAchievementRoutes } from "./routes/sessions/achievements.ts";
@@ -209,7 +208,10 @@ integration("a session's achievement reviews on PostgreSQL", () => {
     } as unknown as IdentityStore;
     app = createApiApp({
       identity,
-      hiddenAgentRefs: everyAgentTold,
+      hiddenAgentRefs: async () => ({
+        agentIds: new Set(),
+        releaseIds: new Set(),
+      }),
       registerRoutes: (router) =>
         registerSessionAchievementRoutes(
           router,
