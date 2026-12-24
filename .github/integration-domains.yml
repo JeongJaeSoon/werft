@@ -734,6 +734,7 @@ domains:
       - tests/no-owner-role.
       - tests/old-menu-names.
       - tests/package-tests-stay-in-package.
+      - tests/permission-results.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.
       - tests/server-auth-wiring.
