@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
+import {
+  INSTALLATION_CONFIG,
+  INSTALLATION_CONFIG_KEYS,
+} from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { meQuery } from "../api/queries.ts";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
@@ -310,16 +314,28 @@ describe("the banner for checkpoints a test installation gave up at start", () =
 const STATUS = "GET /v1/installation-status";
 const quotaNote = () =>
   document.querySelector<HTMLElement>("[data-slot=no-disk-quota]");
-const TEST_MODE = "시험 모드: 디스크 quota 없음, 운영 불가";
+const TEST_MODE =
+  "시험용 설치라 작업 공간의 용량이 강제로 막히지 않습니다. 운영에는 쓰지 마세요.";
 const QUOTA_OFF =
-  "디스크 quota가 꺼져 있습니다. 측정으로만 막아서 한도를 잠깐 넘을 수 있습니다. 운영에서는 XFS quota를 켜세요.";
+  "작업 공간의 용량이 강제로 막히지 않습니다. 세션 하나가 정한 용량을 잠깐 넘어 디스크를 채울 수 있습니다. 서버 운영자가 디스크를 준비하면 이 안내가 사라집니다.";
+/** The settings the note's page reads, all at their defaults. */
+const CONFIG = {
+  ...Object.fromEntries(
+    INSTALLATION_CONFIG_KEYS.map((key) => {
+      const value = INSTALLATION_CONFIG[key].default;
+      return [key, { value, default: value, saved: false, blocked: false }];
+    }),
+  ),
+  session_archive: { available: true, reason: null },
+};
 
 describe("the note for an installation without a disk quota", () => {
-  const SETTINGS = "/settings/workspace";
+  const SETTINGS = "/settings/workspace/limits";
   const answers = (profile: "test" | "production", signedInAs = me()) => ({
     [ME]: () => json(200, signedInAs),
     [NOTICES]: () => json(200, { notices: [] }),
     [STATUS]: () => json(200, { profile, no_disk_quota: true }),
+    "GET /v1/installation-config": () => json(200, CONFIG),
   });
   const asked = (api: { calls: { path: string }[] }) =>
     api.calls.some((call) => call.path === "/v1/installation-status");
@@ -332,13 +348,13 @@ describe("the note for an installation without a disk quota", () => {
       ["test", TEST_MODE],
       ["production", QUOTA_OFF],
     ] as const) {
-      test(`an ${role} of a ${profile} installation reads it on the workspace settings, with a link to the guide and nothing to close`, async () => {
+      test(`an ${role} of a ${profile} installation reads it on the session rules, with a link to the guide and nothing to close`, async () => {
         renderAt(SETTINGS, answers(profile, signedInAs));
         expect(await screen.findByText(text, { exact: false })).toBeDefined();
         const note = quotaNote() as HTMLElement;
         expect(
           within(note)
-            .getByRole("link", { name: /XFS 디스크 준비 안내/ })
+            .getByRole("link", { name: /준비하는 법/ })
             .getAttribute("href"),
         ).toBe(
           "https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/prepare-xfs/",
@@ -400,13 +416,13 @@ describe("the note for an installation without a disk quota", () => {
   for (const [locale, test_, production] of [
     [
       "en",
-      "Test mode: no disk quota, not for production",
-      "The disk quota is off. Only measurement holds the limit, so a workspace can briefly pass it. Turn the XFS quota on for production.",
+      "This is a test installation, so workspace size is not enforced. Do not use it in production.",
+      "Workspace size is not enforced. A session can go over its size for a while and fill the disk.",
     ],
     [
       "ja",
-      "試験モード: ディスク quota なし、運用不可",
-      "ディスク quota がオフです。測定だけで抑えるため、一時的に上限を超えることがあります。運用では XFS quota をオンにしてください。",
+      "試験用のインストールのため、作業領域の容量が強制されていません。運用には使わないでください。",
+      "作業領域の容量が強制されていません。セッションが一時的に容量を超え、ディスクを埋めることがあります。",
     ],
   ] as const) {
     for (const [profile, text] of [

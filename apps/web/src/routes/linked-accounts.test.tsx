@@ -77,8 +77,8 @@ describe("연동 계정", () => {
     expect(githubMark?.textContent).toBe("");
     // The mark is decoration: the row is named by its heading alone.
     expect(screen.getAllByText("GitHub").length).toBe(1);
-    // Each service's own mark, its source paths kept (brand-marks.tsx), drawn
-    // on the shared tile in the tile's one colour as on every other page.
+    // Each service's own mark, its source paths kept (brand-marks.tsx), on the
+    // shared tile.
     const marks: [string, string, string[]][] = [
       ["Slack", "0 0 54 54", ["#E3066A", "#00B3FF", "#41B658", "#FCC003"]],
       [
@@ -98,12 +98,20 @@ describe("연동 계정", () => {
       expect(icon?.textContent).toBe("");
       expect(screen.getAllByText(name).length).toBe(1);
     }
-    for (const name of ["GitHub", "Slack", "Google Workspace"]) {
+    // A class with "fill" on the svg would win over a path's own colour: only
+    // GitHub's mark, which has none, takes the tile's.
+    for (const [name, takesTileColour] of [
+      ["GitHub", true],
+      ["Slack", false],
+      ["Google Workspace", false],
+    ] as const) {
       const icon = mark(screen.getByRole("heading", { name }));
       expect(icon?.getAttribute("data-slot")).toBe("icon-tile");
-      expect(
-        icon?.querySelector("svg")?.getAttribute("class")?.split(" "),
-      ).toContain("[&_path]:fill-current");
+      const classes = icon?.querySelector("svg")?.getAttribute("class") ?? "";
+      expect(classes.includes("fill")).toBe(takesTileColour);
+      expect(classes.includes("text-(--werft-color-tile-foreground)")).toBe(
+        takesTileColour,
+      );
     }
   });
 

@@ -13,7 +13,10 @@ import {
   workspaces,
 } from "../schema.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
+import { createPostgresInviteStore } from "./invites.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
+
+type Person = Awaited<ReturnType<typeof person>>;
 
 let client: PGlite;
 let db: Database;
@@ -93,8 +96,6 @@ describe("a team's member_count", () => {
 });
 
 describe("a team's leads in the list", () => {
-  type Person = Awaited<ReturnType<typeof person>>;
-
   async function workspace() {
     const workspaceId = randomUUID();
     const slug = `ws-${workspaceId.slice(0, 8)}`;
@@ -274,5 +275,68 @@ describe("a team's leads in the list", () => {
       { userId: idOf(offInA), displayName: "다" },
       { userId: idOf(inBoth), displayName: "라" },
     ]);
+  });
+});
+
+describe("a member's teams in the member list", () => {
+  test("names every live team the member is in, by name; none for a team left, deleted or of another workspace", async () => {
+    const workspaceOf = async () => {
+      const id = randomUUID();
+      const slug = `ws-${id.slice(0, 8)}`;
+      await db.insert(workspaces).values({ id, slug, name: slug });
+      return id;
+    };
+    const [here, elsewhere] = [await workspaceOf(), await workspaceOf()];
+    const owner = await person(db, here, "admin");
+    const otherOwner = await person(db, elsewhere, "admin");
+    const inTwo = await person(db, here, "member");
+    const inNone = await person(db, here, "member");
+    await db.insert(memberships).values({
+      workspaceId: elsewhere,
+      userId: idOf(inTwo),
+      role: "member",
+    });
+    const teams = createPostgresTeamStore(db);
+    const made = async (by: Person, name: string, ...people: Person[]) => {
+      const created = await teams.create({
+        actor: acting(by),
+        receiptId: randomUUID(),
+        teamId: randomUUID(),
+        name,
+      });
+      if (created.outcome !== "created") throw new Error(created.outcome);
+      for (const who of people) await joinTeam(db, by, created.team.id, who);
+      return { id: created.team.id, name };
+    };
+    // Joined in the reverse of the expected order.
+    const platform = await made(owner, "Platform", inTwo);
+    const docs = await made(owner, "Docs", inTwo);
+    const left = await made(owner, "Left", inNone, inTwo);
+    const deleted = await made(owner, "Deleted", inNone, inTwo);
+    await made(otherOwner, "Elsewhere", inTwo);
+    for (const who of [inNone, inTwo]) {
+      const result = await teams.removeMember({
+        actor: acting(owner),
+        receiptId: randomUUID(),
+        teamId: left.id,
+        userId: idOf(who),
+      });
+      expect(result.outcome).toBe("removed");
+    }
+    const gone = await teams.delete({
+      actor: acting(owner),
+      receiptId: randomUUID(),
+      teamId: deleted.id,
+    });
+    expect(gone.outcome).toBe("deleted");
+
+    const listed = await createPostgresInviteStore(db).listMembers(here, {
+      limit: 50,
+    });
+    const teamsBy = new Map(
+      listed.items.map((member) => [member.userId, member.teams]),
+    );
+    expect(teamsBy.get(idOf(inTwo))).toEqual([docs, platform]);
+    expect(teamsBy.get(idOf(inNone))).toEqual([]);
   });
 });

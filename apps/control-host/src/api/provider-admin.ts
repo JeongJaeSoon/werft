@@ -5,6 +5,7 @@ import type {
   ListLoginProvidersResponse,
   LoginProviderState,
   LoginProviderView,
+  SetLoginJoinRequest,
   UpdateLoginProviderRequest,
 } from "@werft-ai/contracts";
 import {
@@ -184,13 +185,15 @@ export function createProviderAdmin(deps: {
       { problem },
     );
 
+  const listed = async (): Promise<ListLoginProvidersResponse> => ({
+    providers: (await store.list()).map(viewOf),
+    console_origin_configured: deps.consoleOrigin !== null,
+  });
+
   return {
     async list(caller: Caller): Promise<ListLoginProvidersResponse> {
       await admin(caller);
-      return {
-        providers: (await store.list()).map(viewOf),
-        console_origin_configured: deps.consoleOrigin !== null,
-      };
+      return listed();
     },
 
     /** Checks an issuer without keeping anything. */
@@ -298,6 +301,28 @@ export function createProviderAdmin(deps: {
         );
       }
       return viewOf(updated.provider);
+    },
+
+    /** Says who may join on every provider at once, or changes nothing. */
+    async setJoin(
+      caller: Caller,
+      body: SetLoginJoinRequest,
+    ): Promise<ListLoginProvidersResponse> {
+      const audit = await owner(caller);
+      const { outcome } = await asOwner(caller, () =>
+        store.setJitRole({
+          jitRole: body.join === "open" ? "member" : null,
+          read: body.providers,
+          audit,
+        }),
+      );
+      if (outcome === "stale") {
+        throw new SessionServiceError(
+          "VERSION_MISMATCH",
+          "The providers changed since they were read; read them again",
+        );
+      }
+      return listed();
     },
 
     async refreshDiscovery(
