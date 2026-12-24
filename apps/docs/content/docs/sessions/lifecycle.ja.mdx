@@ -118,7 +118,7 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 
 ## 実行中のターンを止める（`interrupt`）
 
-`interrupt`（scope `sessions:control`）は実行中ターン 1 つだけを止め、worker は残します。受理されると、そのターンのモデル呼び出しと外部呼び出し（パッケージ導入・git fetch・MCP）はサーバーが拒否します。次のメッセージで新しいターンを開始すると再び動作します。下の例は開発サーバーの fake モデル遅延（`finalDelayMs`）で `running` を維持して中断します。
+`interrupt`（scope `sessions:control`）は実行中ターン 1 つだけを止め、worker は残します。受理されると、そのターンのモデル呼び出しと外部呼び出し（パッケージ導入・git fetch・MCP・許可した宛先への Web リクエスト）はサーバーが拒否します。次のメッセージで新しいターンを開始すると再び動作します。下の例は開発サーバーの fake モデル遅延（`finalDelayMs`）で `running` を維持して中断します。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>

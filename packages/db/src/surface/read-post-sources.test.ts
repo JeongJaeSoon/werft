@@ -24,6 +24,7 @@ import {
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import { checkpointOf, testWorkerGateway } from "../testing/gateway.ts";
 import { claimLaunch, sampleAppCatalog } from "../testing/sessions.ts";
 import {
@@ -489,6 +490,29 @@ test.each([
   await createPostgresSlackSourceMarkStore(db).markDeleted(mentionMark(s));
   expect(await interruptsOf(turn.sessionId)).toEqual([]);
   expect(await toldIn(turn.sessionId)).toEqual([...told]);
+});
+
+test("[보안] a turn that runs stops, and its thread is told, when an administrator removes the records it read from", async () => {
+  const s = await slackAcceptanceStage(db);
+  const earlier = { team_id: SLACK_TEAM, channel_id: SLACK_CHANNEL, ts: POST };
+  await db.insert(schema.conversationEngagements).values({
+    workspaceId: s.workspaceId,
+    agentId: s.agentId,
+    teamId: SLACK_TEAM,
+    channelId: SLACK_CHANNEL,
+    ts: POST,
+    kind: "mention",
+  });
+  const turn = await running(
+    s,
+    taskFrom(s, { direct: [mention], inherited: [earlier] }),
+  );
+  expect(await removeAllRecords(db, s.conversationId)).toMatchObject({
+    sessionsStopped: [turn.sessionId],
+  });
+  expect(await interruptsOf(turn.sessionId)).toHaveLength(1);
+  await expect(turn.callModel()).rejects.toThrow();
+  expect(await toldIn(turn.sessionId)).toEqual([DELETED]);
 });
 
 test("the line of a deleted source is said in every language", () => {

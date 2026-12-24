@@ -22,7 +22,7 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import * as schema from "../schema.ts";
-import { attempts, sessions, turns } from "../schema.ts";
+import { attempts, sessions, turns, workerCredentials } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
@@ -190,6 +190,18 @@ async function claimed() {
   };
   const repository = claim.workspace.repository?.access?.token;
   if (repository !== undefined) tokens.repository = repository;
+  const packages = claim.packages?.access.token;
+  if (packages !== undefined) tokens.packages = packages;
+  // The claim of a session with no MCP server of the workspace's issues none.
+  const mcp = crypto.randomUUID();
+  tokens.mcp = mcp;
+  await db.insert(workerCredentials).values({
+    tokenHash: hashWorkerToken(mcp),
+    attemptId: claim.attempt_id,
+    purpose: "mcp",
+    binding: "test",
+    expiresAt: new Date(Date.now() + 60_000),
+  });
   const work = createPostgresWorkerUnitOfWork(db);
   const check = async (purpose: EgressPurpose) => {
     const token = tokens[purpose];
@@ -399,6 +411,47 @@ describe("the egress check on a stopped turn (PGlite)", () => {
       .where(eq(sessions.id, worker.sessionId));
     expect(await worker.check("provider")).toBe("stale_epoch");
   });
+
+  test.each(["running", "completed"])(
+    "[보안] a session stopped for good refuses every call but the object store's, its last turn %s",
+    async (status) => {
+      const worker = await claimedForTurn();
+      const all = async () =>
+        Object.fromEntries(
+          await Promise.all(
+            PURPOSES.map(async (p) => [p, await worker.check(p)] as const),
+          ),
+        );
+      await db
+        .update(turns)
+        .set({
+          status,
+          ...(status === "running" ? {} : { endedAt: new Date() }),
+        })
+        .where(eq(turns.sessionId, worker.sessionId));
+      expect(new Set(Object.values(await all()))).toEqual(new Set(["ok"]));
+      await db
+        .update(sessions)
+        .set({ sourceDeletedAt: new Date() })
+        .where(eq(sessions.id, worker.sessionId));
+      const refused = {
+        provider: "turn_stopped",
+        repository: "turn_stopped",
+        object_store: "ok",
+        mcp: "turn_stopped",
+        packages: "turn_stopped",
+      };
+      expect(await all()).toEqual(refused);
+      // Back to `allocated`, which only the locked check answers.
+      for (const purpose of PURPOSES) {
+        await db
+          .update(attempts)
+          .set({ state: "allocated" })
+          .where(eq(attempts.id, worker.scope.attempt_id));
+        expect(await worker.check(purpose)).toBe(refused[purpose]);
+      }
+    },
+  );
 
   test("the check under the row lock judges the turn the same way", async () => {
     const worker = await claimedForTurn();

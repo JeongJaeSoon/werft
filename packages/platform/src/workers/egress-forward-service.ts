@@ -326,10 +326,11 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       // Last, once nothing else refuses, and before the allow goes out: a
       // mark or an access row that cannot be written throws, and no allow
       // is answered. A token dead or an attempt fenced out since `find`
-      // opens nothing.
+      // opens nothing, nor does an attempt whose turn or session was stopped.
       const whose = await deps.read.identity({ tokenHash });
       if (
         whose === null ||
+        whose.stopped ||
         (await deps.mark.mark({
           sessionId: whose.sessionId,
           attemptId: whose.attemptId,
