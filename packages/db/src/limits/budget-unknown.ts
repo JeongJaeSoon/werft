@@ -1,9 +1,5 @@
-import { randomUUID } from "node:crypto";
 import {
   type BudgetAccountId,
-  type BudgetAccountKind,
-  type BudgetUnknownResolution,
-  type ConversationCallId,
   conversationCallIdSchema,
 } from "@werft-ai/contracts";
 import {
@@ -22,16 +18,15 @@ import {
   providerExchanges,
   turns,
 } from "../schema.ts";
-import {
-  insertUnlinkedReceipt,
-  UNSETTLED_TURN_STATUSES,
-} from "../sessions/index.ts";
+import { UNSETTLED_TURN_STATUSES } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   conversationCallOf,
   lockBudgetCall,
   spentIncrease,
   toStoredCost,
+  type UnknownBudgetCallKind,
+  writeBudgetCallReceipt,
 } from "./budget-accounts.ts";
 import {
   connectionNetworkColumns,
@@ -41,387 +36,10 @@ import {
   PROVIDER_EXCHANGE_LEASE_MS,
 } from "./provider-exchanges.ts";
 
-/** At most this many reservations are resolved by one run. */
-export const UNKNOWN_BUDGET_RESOLVE_MAX = 100;
-
-/** Which ledger a reservation's call is on; unlinked when neither row is left. */
-export type UnknownBudgetCallKind = "session" | "conversation" | "unlinked";
-
-/** One reservation whose end is unknown, as the operator command lists it. */
-export type UnknownBudgetLine = {
-  callId: string;
-  callKind: UnknownBudgetCallKind;
-  workspaceId: string;
-  accountId: BudgetAccountId | null;
-  ownerKind: BudgetAccountKind | null;
-  ownerId: string | null;
-  periodStart: string | null;
-  costUsd: number;
-  tokens: number;
-  unknownAt: Date;
-  createdAt: Date;
-  sessionId: string | null;
-  agentId: string | null;
-  conversationTurnId: string | null;
-};
-
 const unknownHeld = and(
   eq(budgetReservations.state, "reserved"),
   isNotNull(budgetReservations.unknownAt),
 );
-
-/**
- * Reservations of unknown end, the oldest mark first, at most `limit`: of one
- * account, or every one.
- */
-export async function unknownBudgetLines(
-  db: Database,
-  input: { accountId?: BudgetAccountId | undefined; limit: number },
-): Promise<UnknownBudgetLine[]> {
-  const rows = await db
-    .select({
-      callId: budgetReservations.callId,
-      workspaceId: budgetReservations.workspaceId,
-      accountId: budgetReservations.accountId,
-      ownerKind: budgetAccounts.ownerKind,
-      ownerId: budgetAccounts.ownerId,
-      periodStart: budgetAccounts.periodStart,
-      costUsd: budgetReservations.costUsd,
-      tokens: budgetReservations.tokens,
-      unknownAt: budgetReservations.unknownAt,
-      createdAt: budgetReservations.createdAt,
-      sessionId: providerExchanges.sessionId,
-      agentId: conversationCalls.agentId,
-      conversationTurnId: conversationCalls.conversationTurnId,
-      conversation: sql<boolean>`${conversationCalls.id} IS NOT NULL`,
-    })
-    .from(budgetReservations)
-    .leftJoin(
-      budgetAccounts,
-      eq(budgetAccounts.id, budgetReservations.accountId),
-    )
-    .leftJoin(
-      providerExchanges,
-      eq(providerExchanges.exchangeId, budgetReservations.callId),
-    )
-    .leftJoin(conversationCalls, conversationCallOf)
-    .where(
-      and(
-        unknownHeld,
-        input.accountId === undefined
-          ? undefined
-          : eq(budgetReservations.accountId, input.accountId),
-      ),
-    )
-    .orderBy(budgetReservations.unknownAt, budgetReservations.callId)
-    .limit(input.limit);
-  return rows.map(({ conversation, ...row }) => ({
-    ...row,
-    unknownAt: row.unknownAt as Date,
-    callKind: conversation
-      ? "conversation"
-      : row.sessionId !== null
-        ? "session"
-        : "unlinked",
-  }));
-}
-
-/** What became of one named reservation. */
-export type UnknownBudgetResolveLine =
-  | { callId: string; outcome: "not_found" | "not_unknown" }
-  | {
-      callId: string;
-      outcome: "resolved" | "would_resolve";
-      callKind: UnknownBudgetCallKind;
-      accountId: BudgetAccountId | null;
-      held: { costUsd: number; tokens: number };
-      charged: { costUsd: number; tokens: number };
-      receiptId: string | null;
-    };
-
-export type UnknownBudgetResolveInput = {
-  callIds: readonly string[];
-  resolution: Exclude<BudgetUnknownResolution, "estimated">;
-  /** Required to refund. */
-  reason: string | null;
-  dryRun: boolean;
-  /** Written on each receipt, so one run's are found together. */
-  runId: string;
-};
-
-/**
- * Resolves each named reservation whose end is unknown, in a transaction of
- * its own: spent charges what it held, refunded charges nothing; either way
- * the hold comes off its account and a `resolve_unknown_budget` receipt is
- * written with it. Its call leaves what is in progress: a conversation call
- * becomes `resolved`, a session call's exchange row is released. A line not
- * reserved with an unknown end is left as it is.
- * `unknownEnded` runs in the transaction of each call it takes out of flight.
- */
-export async function resolveUnknownBudget(
-  db: Database,
-  input: UnknownBudgetResolveInput,
-  options: { unknownEnded?: UnknownEnded } = {},
-): Promise<UnknownBudgetResolveLine[]> {
-  if (input.resolution === "refunded" && !input.reason?.trim()) {
-    throw new Error("a refund needs its reason");
-  }
-  if (input.callIds.length > UNKNOWN_BUDGET_RESOLVE_MAX) {
-    throw new Error(`at most ${UNKNOWN_BUDGET_RESOLVE_MAX} reservations a run`);
-  }
-  const callIds = [...new Set(input.callIds)];
-  const lines: UnknownBudgetResolveLine[] = [];
-  if (input.dryRun) {
-    const held = new Map(
-      (
-        await db
-          .select({
-            callId: budgetReservations.callId,
-            accountId: budgetReservations.accountId,
-            costUsd: budgetReservations.costUsd,
-            tokens: budgetReservations.tokens,
-            unknown: sql<boolean>`${unknownHeld}`,
-            sessionId: providerExchanges.sessionId,
-            conversation: sql<boolean>`${conversationCalls.id} IS NOT NULL`,
-          })
-          .from(budgetReservations)
-          .leftJoin(
-            providerExchanges,
-            eq(providerExchanges.exchangeId, budgetReservations.callId),
-          )
-          .leftJoin(conversationCalls, conversationCallOf)
-          .where(
-            callIds.length === 0
-              ? sql`false`
-              : inArray(budgetReservations.callId, callIds),
-          )
-      ).map((row) => [row.callId, row]),
-    );
-    for (const callId of callIds) {
-      const row = held.get(callId);
-      if (!row) {
-        lines.push({ callId, outcome: "not_found" });
-      } else if (!row.unknown) {
-        lines.push({ callId, outcome: "not_unknown" });
-      } else {
-        const amount = { costUsd: row.costUsd, tokens: row.tokens };
-        lines.push({
-          callId,
-          outcome: "would_resolve",
-          callKind: row.conversation
-            ? "conversation"
-            : row.sessionId !== null
-              ? "session"
-              : "unlinked",
-          accountId: row.accountId,
-          held: amount,
-          charged:
-            input.resolution === "spent" ? amount : { costUsd: 0, tokens: 0 },
-          receiptId: null,
-        });
-      }
-    }
-    return lines;
-  }
-
-  for (const callId of callIds) {
-    lines.push(
-      await db.transaction((tx) =>
-        resolveOneIn(tx, callId, input, options.unknownEnded),
-      ),
-    );
-  }
-  return lines;
-}
-
-/**
- * Locks, in the order every writer of a budgeted call takes them: the
- * exchange's lock (provider-exchanges.ts); the call's lock; the conversation
- * call's row; the reservation row; the account row, last.
- */
-async function resolveOneIn(
-  tx: Database,
-  callId: string,
-  input: UnknownBudgetResolveInput,
-  unknownEnded: UnknownEnded | undefined,
-): Promise<UnknownBudgetResolveLine> {
-  await lockProviderExchange(tx, callId);
-  await lockBudgetCall(tx, callId);
-  const conversationCallId = conversationCallIdSchema.safeParse(callId);
-  const [call] = conversationCallId.success
-    ? await tx
-        .select({
-          id: conversationCalls.id,
-          state: conversationCalls.state,
-          agentId: conversationCalls.agentId,
-          conversationTurnId: conversationCalls.conversationTurnId,
-        })
-        .from(conversationCalls)
-        .where(eq(conversationCalls.id, conversationCallId.data))
-        .for("update")
-    : [];
-  const [row] = await tx
-    .select()
-    .from(budgetReservations)
-    .where(eq(budgetReservations.callId, callId))
-    .for("update");
-  if (!row) return { callId, outcome: "not_found" };
-  if (row.state !== "reserved" || row.unknownAt === null) {
-    return { callId, outcome: "not_unknown" };
-  }
-  const held = { costUsd: row.costUsd, tokens: row.tokens };
-  const charged =
-    input.resolution === "spent" ? held : { costUsd: 0, tokens: 0 };
-  const { callKind, receiptId } = await closeUnknownIn(tx, {
-    row,
-    unknownAt: row.unknownAt,
-    call,
-    resolution: input.resolution,
-    charged,
-    receipt: { reason: input.reason, run_id: input.runId, by: "operator_cli" },
-    unknownEnded,
-  });
-  return {
-    callId,
-    outcome: "resolved",
-    callKind,
-    accountId: row.accountId,
-    held,
-    charged,
-    receiptId,
-  };
-}
-
-type ReservationRow = typeof budgetReservations.$inferSelect;
-
-/** Told, in the closing transaction, that a call of unknown end left flight. */
-type UnknownEnded = (tx: Database) => Promise<void>;
-
-/**
- * The writes of a close, under the locks resolveOneIn takes: its call leaves
- * what is in progress (a conversation call in flight or timed out becomes
- * `resolved`, a session call's exchange row is released), the reservation becomes `resolved` at
- * `charged`, the hold comes off its account, and a `resolve_unknown_budget`
- * receipt is written with it.
- */
-async function closeUnknownIn(
-  tx: Database,
-  input: {
-    row: ReservationRow;
-    unknownAt: Date;
-    call:
-      | {
-          id: ConversationCallId;
-          state: string;
-          agentId: string;
-          conversationTurnId: string | null;
-        }
-      | undefined;
-    resolution: BudgetUnknownResolution;
-    charged: { costUsd: number; tokens: number };
-    receipt: { reason: string | null; run_id: string | null; by: string };
-    unknownEnded: UnknownEnded | undefined;
-  },
-): Promise<{ callKind: UnknownBudgetCallKind; receiptId: string }> {
-  const { row, call, charged } = input;
-  const callId = row.callId;
-  const held = { costUsd: row.costUsd, tokens: row.tokens };
-  if (call?.state === "in_flight" || call?.state === "timed_out") {
-    await tx
-      .update(conversationCalls)
-      .set({ state: "resolved", endedAt: DB_NOW })
-      .where(eq(conversationCalls.id, call.id));
-    if (call.state === "in_flight") await input.unknownEnded?.(tx);
-  }
-  // Released as the proxy releases a call it gave up on: the session no
-  // longer holds it, and a late report still settles by the call id.
-  const [exchange] = await tx
-    .update(providerExchanges)
-    .set({
-      releasedAt: sql`COALESCE(${providerExchanges.releasedAt}, clock_timestamp())`,
-    })
-    .where(eq(providerExchanges.exchangeId, callId))
-    .returning({ sessionId: providerExchanges.sessionId });
-  await tx
-    .update(budgetReservations)
-    .set({
-      state: "resolved",
-      resolution: input.resolution,
-      settledCostUsd: charged.costUsd,
-      settledTokens: charged.tokens,
-      endedAt: DB_NOW,
-    })
-    .where(eq(budgetReservations.callId, callId));
-  const [account] =
-    row.accountId === null
-      ? []
-      : await tx
-          .update(budgetAccounts)
-          .set({
-            reservedCostUsd: sql`${budgetAccounts.reservedCostUsd} - ${held.costUsd}`,
-            reservedTokens: sql`${budgetAccounts.reservedTokens} - ${held.tokens}`,
-            ...spentIncrease(row, charged),
-          })
-          .where(eq(budgetAccounts.id, row.accountId))
-          .returning({
-            ownerKind: budgetAccounts.ownerKind,
-            ownerId: budgetAccounts.ownerId,
-            periodStart: budgetAccounts.periodStart,
-          });
-  const callKind: UnknownBudgetCallKind = call
-    ? "conversation"
-    : exchange
-      ? "session"
-      : "unlinked";
-  const receiptId = randomUUID();
-  await insertUnlinkedReceipt(tx, {
-    id: receiptId,
-    ownerId: row.workspaceId,
-    // The operator's command or the dead-reservation sweep: no request.
-    requestId: null,
-    operation: "resolve_unknown_budget",
-    targetRef: targetOf(row.workspaceId, account),
-    status: "succeeded",
-    result: {
-      call_id: callId,
-      call_kind: callKind,
-      session_id: exchange?.sessionId ?? null,
-      agent_id: call?.agentId ?? null,
-      conversation_turn_id: call?.conversationTurnId ?? null,
-      account_id: row.accountId,
-      owner_kind: account?.ownerKind ?? null,
-      owner_id: account?.ownerId ?? null,
-      period_start: account?.periodStart ?? null,
-      resolution: input.resolution,
-      reason: input.receipt.reason,
-      held_cost_usd: held.costUsd,
-      held_tokens: held.tokens,
-      charged_cost_usd: charged.costUsd,
-      charged_tokens: charged.tokens,
-      unknown_at: input.unknownAt.toISOString(),
-      run_id: input.receipt.run_id,
-      by: input.receipt.by,
-    },
-    actor: null,
-  });
-  return { callKind, receiptId };
-}
-
-// The account's owner, or the workspace for a call no account held.
-function targetOf(
-  workspaceId: string,
-  account: { ownerKind: BudgetAccountKind; ownerId: string } | undefined,
-) {
-  if (account?.ownerKind === "user") {
-    return { user_id: account.ownerId, workspace_id: workspaceId };
-  }
-  return {
-    resource: account
-      ? { kind: account.ownerKind, id: account.ownerId }
-      : { kind: "workspace", id: workspaceId },
-    workspace_id: workspaceId,
-  };
-}
 
 /**
  * The longest a provider call can run, from its open (a session's) or its
@@ -429,6 +47,12 @@ function targetOf(
  * be streaming: nothing the reconciler waits for can come but a late report.
  */
 export const PROVIDER_CALL_MAX_MS = 3_600_000;
+
+/**
+ * How long a call's end may stay unknown. Past it the call is settled whatever
+ * its turn says, so no hold waits for a person.
+ */
+export const BUDGET_UNKNOWN_MAX_MS = 86_400_000;
 
 // A session turn that ended without completing.
 const ENDED_SESSION_TURN = ["cancelled", "failed"] as const;
@@ -439,9 +63,17 @@ const ENDED_SESSION_TURN = ["cancelled", "failed"] as const;
  */
 export const TURN_CLOCK_MARGIN_MS = 300_000;
 
-/** What the settle takes from the conversations side: whether a turn ended. */
-export type DeadUnknownBudgetTurns = {
+/** What the settle takes from the domains above the budget's. */
+export type DeadUnknownBudgetParts = {
   conversationTurnEnded: (turnId: SQL) => SQL;
+  /**
+   * Settles a session's call at `costUsd` as a report would, its usage row
+   * marked estimated; false when no open row of the call is left.
+   */
+  settleSessionCall: (
+    tx: Database,
+    call: { exchangeId: string; costUsd: number },
+  ) => Promise<boolean>;
 };
 
 const listOf = (values: readonly string[]) =>
@@ -455,18 +87,17 @@ const listOf = (values: readonly string[]) =>
 // (conversation_calls_conversation_turn_check), so these name none.
 const sizedCall = sql`${conversationCalls.callClass} IN (${listOf(["m1", "summary"])})`;
 
-// Reservations of unknown end whose call can no longer run: its turn ended
-// (cancelled or failed for a session's; any end for a conversation turn's),
-// its lease ran out, and PROVIDER_CALL_MAX_MS passed. A session call names no
-// turn, and its turns' times are the API's clock: so no turn of its attempt
-// may be open or of unknown outcome, and every turn of the attempt within
-// TURN_CLOCK_MARGIN_MS of the call's open must be cancelled or failed. A
+// Reservations of unknown end whose call can no longer run: any of them once
+// its end has been unknown for BUDGET_UNKNOWN_MAX_MS; sooner, one whose turn
+// ended (cancelled or failed for a session's; any end for a conversation
+// turn's), whose lease ran out, and PROVIDER_CALL_MAX_MS passed. A session call
+// names no turn, and its turns' times are the API's clock: so no turn of its
+// attempt may be open or of unknown outcome, and every turn of the attempt
+// within TURN_CLOCK_MARGIN_MS of the call's open must be cancelled or failed. A
 // conversation call of no turn ends with its caller's wait; one of a sized
 // class is settled as a turn's is, once lease and PROVIDER_CALL_MAX_MS passed.
-// Any other call of no turn (one whose turn was deleted, or a row from before
-// call classes) is left to an operator.
 function deadUnknownCandidates(
-  turnsOf: DeadUnknownBudgetTurns,
+  parts: DeadUnknownBudgetParts,
   limit: number,
   callId?: string,
 ) {
@@ -497,12 +128,13 @@ function deadUnknownCandidates(
       AND ${conversationCalls.unknownAt} IS NOT NULL
       AND ${conversationCalls.startedAt} < ${fromDbNow(-PROVIDER_EXCHANGE_LEASE_MS)}
       AND ${conversationCalls.startedAt} < ${callMaxPast}
-      AND (${turnsOf.conversationTurnEnded(sql`${conversationCalls.conversationTurnId}`)}
+      AND (${parts.conversationTurnEnded(sql`${conversationCalls.conversationTurnId}`)}
         OR ${sizedCall}))`;
   return sql`
     SELECT ${budgetReservations.callId} AS call_id FROM ${budgetReservations}
     WHERE ${unknownHeld}
-      AND (${sessionCallDead} OR ${conversationCallDead})
+      AND (${budgetReservations.unknownAt} < ${fromDbNow(-BUDGET_UNKNOWN_MAX_MS)}
+        OR ${sessionCallDead} OR ${conversationCallDead})
       ${callId === undefined ? sql`` : sql`AND ${budgetReservations.callId} = ${callId}`}
     ORDER BY ${budgetReservations.unknownAt}, ${budgetReservations.callId}
     LIMIT ${limit}`;
@@ -520,25 +152,24 @@ export type EstimatedBudgetLine = {
 /**
  * Settles each reservation of unknown end whose call can no longer run
  * (deadUnknownCandidates), at most `limit`, each in a transaction of its own:
- * charged at deadChargeOf's amount, as `estimated`, and closed as an operator's
- * resolve closes one, its receipt written by the reconciler. A late report
- * then adds its difference as an adjustment, as for any resolved row. A dry
- * run says what would be settled and changes nothing.
+ * charged at deadChargeOf's amount, with a `resolve_unknown_budget` receipt. A
+ * late report then adds its difference as an adjustment. A dry run says what
+ * would be settled and changes nothing.
  */
 export async function settleDeadUnknownBudgetWith(
   db: Database,
-  turnsOf: DeadUnknownBudgetTurns,
+  parts: DeadUnknownBudgetParts,
   input: {
     limit: number;
     dryRun: boolean;
     /** Called for each line once its transaction committed (or would). */
     onSettled?: (line: EstimatedBudgetLine) => void;
     /** Runs in the transaction of each call it takes out of flight. */
-    unknownEnded?: UnknownEnded;
+    unknownEnded?: (tx: Database) => Promise<void>;
   },
 ): Promise<EstimatedBudgetLine[]> {
   const ids = rowsOf<{ call_id: string }>(
-    await db.execute(deadUnknownCandidates(turnsOf, input.limit)),
+    await db.execute(deadUnknownCandidates(parts, input.limit)),
   ).map((row) => row.call_id);
   if (input.dryRun) {
     const held =
@@ -551,16 +182,23 @@ export async function settleDeadUnknownBudgetWith(
               costUsd: budgetReservations.costUsd,
               tokens: budgetReservations.tokens,
               unmetered: budgetReservations.unmetered,
-              conversation: sql<boolean>`${conversationCalls.id} IS NOT NULL`,
+              callKind: sql<UnknownBudgetCallKind>`CASE
+                WHEN ${conversationCalls.id} IS NOT NULL THEN 'conversation'
+                WHEN ${providerExchanges.exchangeId} IS NOT NULL THEN 'session'
+                ELSE 'unlinked' END`,
             })
             .from(budgetReservations)
             .leftJoin(conversationCalls, conversationCallOf)
+            .leftJoin(
+              providerExchanges,
+              eq(providerExchanges.exchangeId, budgetReservations.callId),
+            )
             .where(inArray(budgetReservations.callId, ids));
     const lines: EstimatedBudgetLine[] = [];
     for (const row of held) {
       lines.push({
         callId: row.callId,
-        callKind: row.conversation ? "conversation" : "session",
+        callKind: row.callKind,
         accountId: row.accountId,
         charged: await deadChargeOf(db, row),
         receiptId: null,
@@ -572,7 +210,7 @@ export async function settleDeadUnknownBudgetWith(
   const lines: EstimatedBudgetLine[] = [];
   for (const callId of ids) {
     const line = await db.transaction((tx) =>
-      settleDeadOneIn(tx, turnsOf, callId, input.unknownEnded),
+      settleDeadOneIn(tx, parts, callId, input.unknownEnded),
     );
     if (!line) continue;
     lines.push(line);
@@ -617,48 +255,99 @@ async function deadChargeOf(
   };
 }
 
-// Locked as resolveOneIn locks; judged again under the locks, so a report or a
-// renewal that came meanwhile keeps the row.
+// Judged again under the exchange's lock, which every report takes first, so
+// a report that came meanwhile settles the call once. Then, as every writer of
+// a budgeted call: the session's rows or the conversation call's, the
+// reservation, the account last.
 async function settleDeadOneIn(
   tx: Database,
-  turnsOf: DeadUnknownBudgetTurns,
+  parts: DeadUnknownBudgetParts,
   callId: string,
-  unknownEnded: UnknownEnded | undefined,
+  unknownEnded: ((tx: Database) => Promise<void>) | undefined,
 ): Promise<EstimatedBudgetLine | null> {
   await lockProviderExchange(tx, callId);
+  const [row] = await tx
+    .select()
+    .from(budgetReservations)
+    .where(
+      sql`${budgetReservations.callId} IN (${deadUnknownCandidates(parts, 1, callId)})`,
+    );
+  if (!row) return null;
+  const charged = await deadChargeOf(tx, row);
+  const settled = await parts.settleSessionCall(tx, {
+    exchangeId: callId,
+    costUsd: charged.costUsd,
+  });
+  if (!settled && !(await closeUnknownIn(tx, callId, charged, unknownEnded))) {
+    return null;
+  }
+  const { callKind, receiptId } = await writeBudgetCallReceipt(
+    tx,
+    "resolve_unknown_budget",
+    row,
+    {
+      resolution: "estimated",
+      reason: null,
+      held_cost_usd: row.costUsd,
+      held_tokens: row.tokens,
+      charged_cost_usd: charged.costUsd,
+      charged_tokens: charged.tokens,
+      unknown_at: row.unknownAt?.toISOString() ?? null,
+      run_id: null,
+      by: "reconciler",
+    },
+  );
+  return { callId, callKind, accountId: row.accountId, charged, receiptId };
+}
+
+/**
+ * Closes a reservation no usage row can carry the charge of: a conversation
+ * call in flight or timed out becomes `resolved` with it, the hold comes off
+ * its account and `charged` goes on. False when it ended meanwhile.
+ */
+async function closeUnknownIn(
+  tx: Database,
+  callId: string,
+  charged: { costUsd: number; tokens: number },
+  unknownEnded: ((tx: Database) => Promise<void>) | undefined,
+): Promise<boolean> {
   await lockBudgetCall(tx, callId);
   const conversationCallId = conversationCallIdSchema.safeParse(callId);
   const [call] = conversationCallId.success
     ? await tx
-        .select({
-          id: conversationCalls.id,
-          state: conversationCalls.state,
-          agentId: conversationCalls.agentId,
-          conversationTurnId: conversationCalls.conversationTurnId,
-        })
+        .select({ id: conversationCalls.id, state: conversationCalls.state })
         .from(conversationCalls)
         .where(eq(conversationCalls.id, conversationCallId.data))
         .for("update")
     : [];
   const [row] = await tx
-    .select()
-    .from(budgetReservations)
-    .where(eq(budgetReservations.callId, callId))
-    .for("update");
-  if (!row || row.state !== "reserved" || row.unknownAt === null) return null;
-  const still = rowsOf<{ call_id: string }>(
-    await tx.execute(deadUnknownCandidates(turnsOf, 1, callId)),
-  );
-  if (still.length === 0) return null;
-  const charged = await deadChargeOf(tx, row);
-  const { callKind, receiptId } = await closeUnknownIn(tx, {
-    row,
-    unknownAt: row.unknownAt,
-    call,
-    resolution: "estimated",
-    charged,
-    receipt: { reason: null, run_id: null, by: "reconciler" },
-    unknownEnded,
-  });
-  return { callId, callKind, accountId: row.accountId, charged, receiptId };
+    .update(budgetReservations)
+    .set({
+      state: "resolved",
+      resolution: "estimated",
+      settledCostUsd: charged.costUsd,
+      settledTokens: charged.tokens,
+      endedAt: DB_NOW,
+    })
+    .where(and(eq(budgetReservations.callId, callId), unknownHeld))
+    .returning();
+  if (!row) return false;
+  if (call?.state === "in_flight" || call?.state === "timed_out") {
+    await tx
+      .update(conversationCalls)
+      .set({ state: "resolved", endedAt: DB_NOW })
+      .where(eq(conversationCalls.id, call.id));
+    if (call.state === "in_flight") await unknownEnded?.(tx);
+  }
+  if (row.accountId !== null) {
+    await tx
+      .update(budgetAccounts)
+      .set({
+        reservedCostUsd: sql`${budgetAccounts.reservedCostUsd} - ${row.costUsd}`,
+        reservedTokens: sql`${budgetAccounts.reservedTokens} - ${row.tokens}`,
+        ...spentIncrease(row, charged),
+      })
+      .where(eq(budgetAccounts.id, row.accountId));
+  }
+  return true;
 }

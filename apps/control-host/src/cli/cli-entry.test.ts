@@ -21,13 +21,6 @@ const required = (name: string) => `${name}: DATABASE_URL is required\n`;
 
 const CASES: readonly Case[] = [
   {
-    command: "budget-unknown",
-    argv: ["list"],
-    exit: 2,
-    stdout: "",
-    stderr: required("budget-unknown"),
-  },
-  {
     command: "login-recovery",
     argv: ["status"],
     exit: 2,
@@ -143,7 +136,7 @@ describe("a command's lines name werft-cli, at the image's version", () => {
   test("one on a database of its own (runIoCommand)", async () => {
     expect(
       await firstLogLine(
-        withExitLine("apps/control-host/src/cli/budget-unknown.ts", "list"),
+        withExitLine("apps/control-host/src/cli/login-recovery.ts", "status"),
         {},
       ),
     ).toMatchObject({

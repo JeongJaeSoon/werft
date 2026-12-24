@@ -686,7 +686,7 @@ export function createPostgresCallLedger(
           call.state === "resolved" ||
           (call.state === "timed_out" && reservation?.state === "resolved")
         ) {
-          // An operator closed it while its end was unknown: it stays closed,
+          // It was closed while its end was unknown: it stays closed,
           // and the report adds the call's one adjustment to its account,
           // and says what priced it: a report again answers with that.
           const adjusted = await settleBudgetIn(tx, {
@@ -941,9 +941,8 @@ export function createPostgresCallLedger(
  * How many holders of calls in flight whose end is unknown there are, a turn
  * for all its calls and a call of no turn for itself, leaving out the turns
  * `counted` is true of. Each holds a conversation cell until its calls are
- * settled by a late report, resolved by an operator, or settled by the
- * reconciler once a turn ended, or for a sized call of no turn once it is
- * past its lease and PROVIDER_CALL_MAX_MS (settleDeadUnknownBudget).
+ * settled by a late report or closed by the reconciler
+ * (settleDeadUnknownBudget).
  */
 export const unknownCallHolders = (counted: (turnId: SQL) => SQL) => sql`(
   SELECT count(DISTINCT COALESCE(u.conversation_turn_id, u.id))::int

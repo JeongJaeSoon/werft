@@ -430,6 +430,99 @@ describe("a sized conversation call of no turn, of unknown end", () => {
     }
   });
 
+  // The calls above, once their end has been unknown for a day.
+  const unknownFor = (callId: string, interval: string) =>
+    pool.query(
+      "UPDATE budget_reservations SET unknown_at = now() - $2::interval WHERE call_id = $1",
+      [callId, interval],
+    );
+
+  for (const [kind, charged] of [
+    ["m1", { costUsd: ESTIMATE_COST, tokens: ESTIMATE_TOKENS }],
+    ["summary", { costUsd: ESTIMATE_COST, tokens: ESTIMATE_TOKENS }],
+    ["m2", { costUsd: RESERVE.costUsd, tokens: RESERVE.tokens }],
+    ["no class", { costUsd: RESERVE.costUsd, tokens: RESERVE.tokens }],
+  ] as const) {
+    test(`a call of ${kind} is settled whatever else is known of it, once its end was unknown for a day`, async () => {
+      const call = await sizedCall({
+        callClass: kind === "no class" ? "m2" : kind,
+        startedAgo: "10 minutes",
+      });
+      if (kind === "no class") {
+        await pool.query(
+          "UPDATE conversation_calls SET call_class = NULL, call_key = NULL, attempt = NULL, conversation_id = NULL WHERE id = $1",
+          [call.callId],
+        );
+      }
+      const before = await accountOf(call.callId);
+      await unknownFor(call.callId, "23 hours 59 minutes");
+      await settle();
+      expect((await reservationOf(call.callId))?.state).toBe("reserved");
+      expect(await accountOf(call.callId)).toEqual(before);
+
+      await unknownFor(call.callId, "24 hours 1 minute");
+      await settle();
+      await settle();
+      const after = await accountOf(call.callId);
+      expect(after.reservedTokens).toBe(before.reservedTokens - RESERVE.tokens);
+      expect(after.spentTokens).toBe(before.spentTokens + charged.tokens);
+      expect(after.spentCostUsd).toBeCloseTo(
+        before.spentCostUsd + charged.costUsd,
+        6,
+      );
+      expect(await callState(call.callId)).toBe("resolved");
+      expect(await receiptsOf(call.callId)).toEqual([
+        {
+          result: expect.objectContaining({
+            call_kind: "conversation",
+            by: "reconciler",
+            charged_tokens: charged.tokens,
+          }),
+        },
+      ]);
+    });
+  }
+
+  for (const [what, tokens] of [
+    ["less than", 10],
+    ["more than", RESERVE.tokens * 3],
+    ["just", RESERVE.tokens],
+  ] as const) {
+    test(`a late report of ${what} the charge moves the account by the difference, kept on a receipt`, async () => {
+      const call = await sizedCall({ callClass: "m2" });
+      await unknownFor(call.callId, "25 hours");
+      await settle();
+      const charged = await accountOf(call.callId);
+      const costUsd = (RESERVE.costUsd * tokens) / RESERVE.tokens;
+      const report = () =>
+        store().settleAtomic({
+          callId: call.callId,
+          exchangeId: call.exchangeId,
+          usage: { ...usage(tokens, 0), speed: "standard", estimated: false },
+          priceFor: () => ({ costUsd, pricedBy: "table" }),
+        });
+      expect((await report()).outcome).toBe("settled");
+      expect((await report()).outcome).toBe("already_settled");
+      const after = await accountOf(call.callId);
+      expect(after.spentTokens).toBe(tokens);
+      expect(after.spentCostUsd).toBeCloseTo(costUsd, 6);
+      const receipts = await pool.query<{ result: Record<string, unknown> }>(
+        "SELECT result FROM receipts WHERE operation = 'adjust_unknown_budget' AND result->>'call_id' = $1",
+        [call.callId],
+      );
+      expect(receipts.rows).toEqual([
+        {
+          result: expect.objectContaining({
+            account_id: charged.id,
+            charged_tokens: RESERVE.tokens,
+            reported_tokens: tokens,
+            difference_tokens: tokens - RESERVE.tokens,
+          }),
+        },
+      ]);
+    });
+  }
+
   test("a late report replaces the estimate with what it says, once", async () => {
     const call = await sizedCall({ callClass: "m1" });
     await settle();

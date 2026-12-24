@@ -399,9 +399,13 @@ export const RECEIPT_OPERATION_VALUES = [
   // approval rows, never the notice's text.
   "approve_slack_notice",
   "revoke_slack_notice",
-  // An operator closing one budget reservation of unknown end, from the
-  // operator CLI: the call, its account, spent or refunded, and the reason.
+  // One budget reservation of unknown end closed by the reconciler (by an
+  // operator's command in an earlier release): the call, its account, what it
+  // held and what it was charged.
   "resolve_unknown_budget",
+  // The real usage of a call charged by estimate came late: what it was
+  // charged, what the report says and the difference put on its account.
+  "adjust_unknown_budget",
   // An agent's conversation switch changed: by a workspace admin in
   // the console, the operator CLI, or lowered to `off` when its notice
   // approval was revoked or stopped counting.

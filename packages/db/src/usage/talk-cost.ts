@@ -1,15 +1,17 @@
 import { sql } from "drizzle-orm";
-import { lateReportJoin } from "../limits/index.ts";
+import { closedCallCost } from "../limits/index.ts";
 import { conversationCalls } from "../schema.ts";
 
-// A call's cost is what settled it (conversation_calls_settled_check) or,
-// for one an operator resolved, the late report its adjustment recorded:
-// the resolve's charge plus that adjustment, as the budget account spent
-// it. A reserved, in-flight, timed-out or resolved call with no such report
-// keeps the figure incomplete, as an open or unreported turn keeps a
-// session's. A released one never ran and is read nowhere (talkInPeriod),
-// so an agent with only those has no row.
-const lateReport = lateReportJoin(sql`${conversationCalls.id}`);
-export const talkFrom = sql`${conversationCalls} ${lateReport.join}`;
-export const talkCost = sql`coalesce(${conversationCalls.costUsd}, ${lateReport.costUsd})`;
-export const talkIncomplete = sql`${conversationCalls.state} IN ('reserved', 'in_flight', 'timed_out', 'resolved') AND NOT ${lateReport.reported}`;
+// A call's cost is what settled it (conversation_calls_settled_check) or, for
+// one whose unknown end was closed, what the budget spent on it: the close's
+// charge until its late report replaces it. A reserved or in-flight call, or
+// a timed-out one not closed yet, keeps the figure incomplete, as an open or
+// unreported turn keeps a session's. A released one never ran and is read
+// nowhere (talkInPeriod), so an agent with only those has no row.
+const closed = closedCallCost({
+  id: sql`${conversationCalls.id}`,
+  state: sql`${conversationCalls.state}`,
+});
+export const talkFrom = sql`${conversationCalls} ${closed.join}`;
+export const talkCost = sql`coalesce(${conversationCalls.costUsd}, ${closed.costUsd})`;
+export const talkIncomplete = sql`${conversationCalls.state} IN ('reserved', 'in_flight', 'timed_out', 'resolved') AND NOT ${closed.known}`;

@@ -10,22 +10,6 @@ const ROOT = join(import.meta.dir, "../../../..");
 const USAGE = {
   admin: `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
        bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>`,
-  "budget-unknown": `Usage: bun run apps/control-host/src/cli/budget-unknown.ts list [--account <budget_account_id>] [--limit <n>]
-       bun run apps/control-host/src/cli/budget-unknown.ts resolve (--account <budget_account_id> | --call <call_id>...) [--refund --reason <text>] [--reason <text>] [--limit <n>] [--dry-run]
-  list       the accounts holding the most reservations of unknown end and the total over every
-             account, as the reconciler logs them, and the reservations themselves, the oldest mark
-             first (of --account when given), at most --limit (default 100, at most 1000)
-  resolve    closes the reservations named by --call (repeated), or the oldest of --account, at most
-             --limit of them (default and at most 100). By default each is charged at what it
-             held; --refund charges nothing and needs --reason. Either way its hold comes off the
-             account, its call stops counting as in progress, and a resolve_unknown_budget receipt is
-             written, by operator_cli. A reservation whose end is not unknown is left as it is. A late report of a
-             resolved call adds its difference to the same account and month as an adjustment.
-  --reason   why, kept on each receipt (at most 500 characters)
-  --dry-run  says what would be resolved and changes nothing
-Environment: DATABASE_URL (required)
-Output: one line of JSON on stdout.
-Exit codes: 0 done (also when nothing was left to resolve); 1 unexpected error; 2 usage`,
   grants: `Usage: bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>`,
   "login-recovery": `Usage: bun run apps/control-host/src/cli/login-recovery.ts status
        bun run apps/control-host/src/cli/login-recovery.ts enable-password
@@ -67,11 +51,7 @@ Exit codes: 0 created, or the workspace already had it; 1 unexpected error; 2 us
 type Command = keyof typeof USAGE;
 
 /** Commands that name themselves before each line they write to stderr. */
-const NAMED = new Set<Command>([
-  "budget-unknown",
-  "login-recovery",
-  "slack-app",
-]);
+const NAMED = new Set<Command>(["login-recovery", "slack-app"]);
 
 const UNREADABLE = "unknown option or argument, or an option without its value";
 /** The runtime's own words, which these commands pass on as they are. */
@@ -93,15 +73,6 @@ const CASES: Record<Command, readonly Case[]> = {
     [["--help"], 2, unknownOption("--help")],
     [["--nope"], 2, unknownOption("--nope")],
     [["bootstrap-owner", "--email"], 2, missingValue("--email")],
-    [["nope"], 2, null],
-  ],
-  "budget-unknown": [
-    [[], 2, null],
-    [["--help"], 2, UNREADABLE],
-    [["--nope"], 2, UNREADABLE],
-    [["list", "--account"], 2, UNREADABLE],
-    // An admin's address, taken until nothing could check whose it was.
-    [["resolve", "--call", "c-1", "--by", "admin@example.com"], 2, UNREADABLE],
     [["nope"], 2, null],
   ],
   grants: [
@@ -187,6 +158,7 @@ describe("a command's refusal of its arguments, as an operator sees it", () => {
     ],
     ["grants revoke", [cli("grants")], ["revoke", "s"], 1, "revocation"],
     ["agents-without-budget", [cli("agents-without-budget")], [], 2, "budgets"],
+    ["budget-unknown", [cli("budget-unknown")], ["list"], 2, "a day after"],
     [
       "conversation-records",
       [cli("conversation-records")],

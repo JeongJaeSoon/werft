@@ -20,7 +20,7 @@ export type UnknownBudgetReport = {
 /**
  * Settles, at most the batch size, the reservations of unknown end whose call
  * can no longer run, at what each held, as estimated (settleDeadUnknownBudget),
- * and logs each: money moved without an operator.
+ * and logs each: money moved without its report.
  */
 export async function runDeadUnknownBudgetSettle(input: {
   dryRun: boolean;
@@ -68,8 +68,8 @@ export function settleDeadUnknownIn(
 /**
  * Logs the budget accounts holding the most reservations of unknown end, at
  * most the batch size, and the total over every account, so an account they
- * pile up on can be seen. Changes nothing: an operator resolves them, or
- * runDeadUnknownBudgetSettle once their call can no longer run.
+ * pile up on can be seen. Changes nothing: runDeadUnknownBudgetSettle settles
+ * them once their call can no longer run.
  */
 export async function runUnknownBudgetReport(input: {
   logger: ReconcilerLogger;
