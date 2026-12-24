@@ -21,9 +21,9 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import { closeSlackApp } from "../surface/slack-app-close.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { removeAllRecords } from "../testing/conversation-records.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
@@ -289,20 +289,8 @@ describe("follow-ups", () => {
   });
 
   test("a delete of the conversation's records takes the follow-ups its turns set", async () => {
-    await client.query(
-      "INSERT INTO users (id, email, display_name) VALUES ($1, 'admin@example.invalid', 'admin')",
-      [randomUUID()],
-    );
-    await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) SELECT $1, id, 'admin' FROM users WHERE email = 'admin@example.invalid'",
-      [world.workspaceId],
-    );
     await armed(await followUpTurn(db, world, topicId));
-    const result = await deleteConversationRecords(db, {
-      conversationId: world.conversationId,
-      by: "admin@example.invalid",
-    });
-    expect(result).toMatchObject({ outcome: "deleted" });
+    await removeAllRecords(db, world.conversationId);
     expect(await rows()).toEqual([]);
   });
 

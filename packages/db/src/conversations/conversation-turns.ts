@@ -154,7 +154,7 @@ export async function countTaskOpenFailure(
  * run that has not opened its session yet keeps its turn: without it the run
  * would queue another.
  */
-export const runtimeTurnsOf = (conversationId: string, upTo?: string) => sql`
+export const runtimeTurnsOf = (conversationId: string, upTo: string) => sql`
   conversation_turns ct
   WHERE ct.conversation_id = ${conversationId}::uuid
     AND (ct.origin = 'm2' OR (ct.origin = 'routine_run' AND NOT EXISTS (
@@ -166,7 +166,7 @@ export const runtimeTurnsOf = (conversationId: string, upTo?: string) => sql`
 export async function deleteRuntimeTurns(
   tx: Database,
   conversationId: string,
-  upTo?: string,
+  upTo: string,
 ) {
   return rowsOf<{ sources: StoredSourceSet | null }>(
     await tx.execute(sql`

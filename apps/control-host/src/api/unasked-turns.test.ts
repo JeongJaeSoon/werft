@@ -34,8 +34,8 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   createUnsolicitedConversationTurns,
-  OPERATOR_TURN_MAX_TOKENS,
-  OPERATOR_TURN_TAKE_MS,
+  TURN_MAX_TOKENS,
+  TURN_TAKE_MS,
 } from "./conversation-runtime.ts";
 
 const WORKSPACE = crypto.randomUUID();
@@ -184,7 +184,7 @@ describe("an unasked turn's start (v1-b/U1)", () => {
       turn_id: h.issued[0]?.turnId,
       scope: { topic_id: h.request.topicId },
       provider: { auth: { kind: "egress_token", token: PERMIT } },
-      call: { max_tokens: OPERATOR_TURN_MAX_TOKENS },
+      call: { max_tokens: TURN_MAX_TOKENS },
       input: { id: h.request.target.inputId, text: h.request.text },
       decision_tools: ["reply", "no_reply", "propose_task"],
     });
@@ -280,11 +280,8 @@ describe("an unasked turn's start (v1-b/U1)", () => {
     };
 
     expect(await waitOf("engaged")).toBe(UNTOLD_TURN_TAKE_MS);
-    expect(await waitOf("overheard")).toBe(OPERATOR_TURN_TAKE_MS);
-    expect([UNTOLD_TURN_TAKE_MS, OPERATOR_TURN_TAKE_MS]).toEqual([
-      30 * 60_000,
-      30_000,
-    ]);
+    expect(await waitOf("overheard")).toBe(TURN_TAKE_MS);
+    expect([UNTOLD_TURN_TAKE_MS, TURN_TAKE_MS]).toEqual([30 * 60_000, 30_000]);
   });
 
   test("a post queued before: the permit is ended unused, and it is a duplicate", async () => {

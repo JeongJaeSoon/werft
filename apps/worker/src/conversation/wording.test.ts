@@ -10,13 +10,12 @@ const root = join(import.meta.dir, "../../../..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
 // Everything this runtime adds that an operator reads or types: its code and
-// logs, its command, its deployment and their settings.
+// logs, its deployment and their settings.
 const SOURCES = [
   ...readdirSync(import.meta.dir)
     .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
     .map((name) => `apps/worker/src/conversation/${name}`),
   "apps/control-host/src/api/conversation-runtime.ts",
-  "apps/control-host/src/cli/conversation-turn.ts",
   "apps/control-host/src/api/routes/workers/conversation-runtime.ts",
   "packages/contracts/src/worker-protocol/conversation-runtime.ts",
   "packages/platform/src/conversations/conversation-turns.ts",
@@ -51,7 +50,7 @@ test("its routes, settings, log events and deployment names carry no engine name
       /"(conversation_[a-z_.]+)"/g,
     ),
   ].map((match) => match[1]);
-  expect(settings.length).toBeGreaterThan(8);
+  expect(settings.length).toBeGreaterThan(7);
   expect(events.length).toBeGreaterThan(8);
   const names = [
     CONVERSATION_RUNTIME_ROUTE_PREFIX,

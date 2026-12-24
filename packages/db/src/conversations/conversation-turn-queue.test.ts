@@ -45,6 +45,7 @@ import {
 } from "../testing/linked-slack.ts";
 import { idOf, person } from "../testing/people.ts";
 import { staleOverheardTurnScene } from "../testing/stale-overheard-turn.ts";
+import { issueTurnPermit } from "../testing/turn-permit.ts";
 import {
   endUnstartedAgentTurns,
   stopChannelConversationTurns,
@@ -576,8 +577,7 @@ describe("the conversation turn queue in the database (0355)", () => {
 const MODEL = "claude-haiku-4-5";
 const LIMITS = { model: MODEL, maxTokens: 256, maxRequestBytes: 4_096 };
 
-// A turn with a permit, of the topic of `beside`, as an operator's is
-// written: not queued here.
+// A turn with a permit, of the topic of `beside`, not queued here.
 async function permitted(
   db: Database,
   beside: QueuedConversationTurn,
@@ -585,18 +585,14 @@ async function permitted(
 ) {
   const turnId = conversationTurnIdSchema.parse(crypto.randomUUID());
   const plain = `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}${crypto.randomUUID()}`;
-  const issued = await createPostgresConversationCalls(
-    db,
-  ).issueTurnPermitAtomic({
+  const issued = await issueTurnPermit(db, {
     turnId,
     tokenHash: hashConversationCallToken(plain),
     workspaceId: beside.scope.workspace_id,
     agentId: beside.scope.agent_id,
     conversationId: beside.scope.conversation_id,
     topicId: beside.scope.topic_id,
-    requester: { kind: "operator", id: "ops@host" },
     releaseId: null,
-    root: { kind: "key", keyKind: "operator", createdByUserId: null },
     connectionId: "conn-messages",
     path: "/v1/messages",
     ...LIMITS,

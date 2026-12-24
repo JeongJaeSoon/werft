@@ -124,7 +124,6 @@ import {
   createApiKeyService,
   createAuditLogService,
   createCatalogRegistry,
-  createConversationCalls,
   createConversationRuntimeTurns,
   createDecisionsClient,
   createExtensionBundleService,
@@ -257,7 +256,6 @@ import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
   installedAgentDeps,
   installedGatewayRuntimes,
-  installedRuntimeKinds,
   launchableKindsFromEnv,
   loadSecretKey,
   restorableRuntimesFromEnv,
@@ -278,11 +276,7 @@ import {
 } from "./checkpoints.ts";
 import { consoleRoutes } from "./console-notifier.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
-import {
-  conversationRuntimeConfigFromEnv,
-  createOperatorConversationTurns,
-  serveOperatorConversationTurns,
-} from "./conversation-runtime.ts";
+import { conversationRuntimeConfigFromEnv } from "./conversation-runtime.ts";
 import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
@@ -2410,27 +2404,6 @@ if (metricsServer !== undefined) {
   logger.info("API metrics listening", { port: metricsServer.port });
 }
 
-const operatorTurns =
-  conversationRuntime === null
-    ? undefined
-    : await serveOperatorConversationTurns({
-        socketPath: conversationRuntime.socketPath,
-        operator: createOperatorConversationTurns({
-          turns: conversationTurns,
-          calls: createConversationCalls({
-            store: conversationCallStore,
-            catalog,
-          }),
-          agents: agentStore,
-          catalog,
-          runtimeKinds: installedRuntimeKinds,
-          liveRuntimes: () => runtimeEnrollment.live(),
-        }),
-        runtimeTokens: runtimeEnrollment.operator,
-        logger,
-        guard: ambiguousPaths,
-      });
-
 // Workers and the conversation runtime send spans here, not to the collector.
 const ingestListener = await startTelemetryIngest(
   tracingSettings,
@@ -2474,7 +2447,7 @@ onStopSignals(
                 close: () => conversationTurnNotifier.close(),
               },
             ]),
-        ...runtimeEnrollment.closers(operatorTurns),
+        runtimeEnrollment.closer,
         // Spans already accepted get a bounded time to reach the collector.
         ...(ingestListener === undefined
           ? []
