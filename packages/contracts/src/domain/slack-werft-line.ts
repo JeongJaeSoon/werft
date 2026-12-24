@@ -34,8 +34,7 @@ export type SlackWerftWord =
   | "sourceDeleted"
   | "done"
   | "cancelled"
-  | "abandoned"
-  | "undecided"
+  | "closed"
   | "decided"
   | "decidedBy"
   | "answeredInWords"
@@ -75,8 +74,7 @@ const ko = {
   sourceDeleted: "원래 글이 지워져 멈춤",
   done: "마침",
   cancelled: "취소함",
-  abandoned: "오래 답이 없어 닫음 · 이어서 하려면 멘션해 주세요",
-  undecided: "이어 갈지 정하지 않아 닫음 · 이어서 하려면 멘션해 주세요",
+  closed: "닫힘",
   // `{answer}`: the choices a person made of a question's; `{to}` its particle.
   decided: "‘{answer}’{to} 정함",
   decidedBy: "{name} 님이 ‘{answer}’{to} 정함",
@@ -121,9 +119,7 @@ export const SLACK_WERFT_LINE: Readonly<
     sourceDeleted: "元のメッセージが削除されたため停止",
     done: "完了",
     cancelled: "キャンセル",
-    abandoned: "長い間返信がないため終了 · 続けるにはメンションしてください",
-    undecided:
-      "続けるかどうか決まらないため終了 · 続けるにはメンションしてください",
+    closed: "クローズ済み",
     decided: "「{answer}」に決定",
     decidedBy: "{name} さんが「{answer}」に決定",
     answeredInWords: "文章で回答済み",
@@ -162,9 +158,7 @@ export const SLACK_WERFT_LINE: Readonly<
     sourceDeleted: "Stopped because the original message was deleted",
     done: "Done",
     cancelled: "Cancelled",
-    abandoned: "Closed after no reply for a long time · Mention me to carry on",
-    undecided:
-      "Closed with no decision on whether to go on · Mention me to carry on",
+    closed: "Closed",
     decided: "“{answer}” chosen",
     decidedBy: "{name} chose “{answer}”",
     answeredInWords: "Answered in words",

@@ -78,6 +78,7 @@ import {
   createPostgresM1JudgmentStore,
   createPostgresMentionTurnStatuses,
   createPostgresSecretStore,
+  createPostgresSessionFiles,
   createPostgresSessionLinkStore,
   createPostgresSessionReader,
   createPostgresSessionShareStore,
@@ -1027,6 +1028,59 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect((await turnsOf(session?.id)).map((turn) => turn.message)).toEqual([
       `run && echo <@${BOT_USER}> &lt;`,
     ]);
+  });
+
+  test("the files of a mention and of a reply in its thread are their turns', one with no text too", async () => {
+    const fixture = await agentInSlack();
+    const { handle } = handler();
+    const png = { id: "F1", name: "error.png" };
+    const log = { id: "F2", name: "app.log" };
+    await deliver(
+      fixture,
+      mention("100.000100", { text: `<@${BOT_USER}>`, files: [png] }),
+    );
+    await deliver(
+      fixture,
+      message("100.000200", {
+        subtype: "file_share",
+        thread_ts: "100.000100",
+        text: "and this",
+        files: [log],
+      }),
+    );
+    await drain(handle);
+    const [session, ...others] = await sessionsOf(fixture);
+    expect(others).toEqual([]);
+    const said = (await turnsOf(session?.id)).map((turn) => turn.message);
+    expect(said).toEqual([
+      "\u{1F4CE} error.png",
+      "and this\n\n\u{1F4CE} app.log",
+    ]);
+    expect(
+      await createPostgresSessionFiles(db).upToTurn(session?.id ?? "", 2),
+    ).toEqual([png, { ...log, this_turn: true }]);
+  });
+
+  test("a file of someone from another organization is named, and is no file of the session", async () => {
+    const fixture = await agentInSlack();
+    slack.users.set("U0OTHERORG", { teamId: "T0OTHERORG" });
+    const { handle } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await deliver(
+      fixture,
+      message("100.000200", {
+        user: "U0OTHERORG",
+        subtype: "file_share",
+        thread_ts: "100.000100",
+        text: "see",
+        files: [{ id: "F1", name: "theirs.pdf" }],
+      }),
+    );
+    await drain(handle);
+    const [session] = await sessionsOf(fixture);
+    const files = createPostgresSessionFiles(db);
+    expect(await files.kept(session?.id ?? "")).toEqual(new Set());
+    expect(await files.reader(session?.id ?? "", "F1")).toBeNull();
   });
 
   test("another thread is another session", async () => {
@@ -4795,7 +4849,7 @@ describe.each(ENGINES)("Slack bot talk that repeats on %s", (engine) => {
       await deliver(
         fixture,
         message("100.000300", {
-          subtype: "file_share",
+          subtype: "me_message",
           thread_ts: THREAD,
           text: "here",
         }),
@@ -4806,7 +4860,7 @@ describe.each(ENGINES)("Slack bot talk that repeats on %s", (engine) => {
         ROOT,
         posted("100.000204"),
         posted("100.000205"),
-        { ts: "100.000300", user: PERSON, subtype: "file_share", text: "here" },
+        { ts: "100.000300", user: PERSON, subtype: "me_message", text: "here" },
         posted("100.000301"),
       ]);
       await deliver(fixture, inThread("100.000301"));

@@ -261,11 +261,8 @@ describe("Werft's line of it", () => {
     ["source_deleted", `원래 글이 지워져 멈춤 · ${at(NOW, "05:05")}`, false],
     ["idle:2", `마침 · ${UPDATED}`, false],
     ["closed:2:cancelled", `취소함 · ${at(NOW, "05:05")}`, false],
-    [
-      "closed:2:abandoned",
-      "오래 답이 없어 닫음 · 이어서 하려면 멘션해 주세요",
-      false,
-    ],
+    // Closed by the server, why is said on the web alone.
+    ["closed:2:abandoned", `닫힘 · ${at(NOW, "05:05")}`, false],
   ])("%s says %s", async (state, said, stoppable) => {
     // With no note of the agent's, the line is all there is.
     expect((await only(row({ state }))).blocks).toEqual([

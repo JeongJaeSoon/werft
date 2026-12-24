@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { postAuthorsSince } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { collectAgain } from "./session-files.ts";
 
 // Who wrote the Slack posts Werft read (`slack_post_authors`): written in the
 // transaction that writes the source set naming the post, read when a turn
@@ -28,7 +29,8 @@ const columnsOf = (places: readonly SourcePlace[]) =>
 
 /**
  * Keeps who wrote each post, again when it is read again. A Werft agent's post
- * is that agent's. One whose writer is not known now leaves a known one there.
+ * is that agent's. One whose writer is not known now leaves a known one there,
+ * and one read without its files leaves the files there.
  * A post with a delete mark gets no row.
  */
 export async function recordSlackPostAuthors(
@@ -55,14 +57,15 @@ export async function recordSlackPostAuthors(
   );
   await tx.execute(sql`
     INSERT INTO slack_post_authors AS kept
-      (workspace_id, team_id, channel_id, ts, author_kind, author_id)
+      (workspace_id, team_id, channel_id, ts, author_kind, author_id, files)
     SELECT ${workspaceId}::uuid, post.team_id, post.channel_id, post.ts,
       CASE WHEN own.agent_id IS NULL THEN post.kind ELSE 'agent' END,
-      COALESCE(own.agent_id::text, post.id)
+      COALESCE(own.agent_id::text, post.id), post.files
     FROM unnest(${columnsOf(once.map(({ place }) => place))},
       ${sql.param(once.map(({ writer }) => writer.kind))}::text[],
-      ${sql.param(ids)}::text[], ${sql.param(users)}::text[])
-      AS post (team_id, channel_id, ts, kind, id, user_id)
+      ${sql.param(ids)}::text[], ${sql.param(users)}::text[],
+      ${sql.param(once.map(({ files }) => (files?.length ? JSON.stringify(files) : null)))}::jsonb[])
+      AS post (team_id, channel_id, ts, kind, id, user_id, files)
     LEFT JOIN LATERAL (
       SELECT n.agent_id FROM agent_identities n
       JOIN slack_installations i ON i.id = n.installation_id
@@ -79,6 +82,7 @@ export async function recordSlackPostAuthors(
         THEN kept.author_kind ELSE excluded.author_kind END,
       author_id = CASE WHEN excluded.author_kind = 'unknown'
         THEN kept.author_id ELSE excluded.author_id END,
+      files = COALESCE(excluded.files, kept.files),
       checked_at = now()`);
 }
 
@@ -308,16 +312,22 @@ export async function authorsReadBefore(
   ]);
 }
 
-/** The row of a deleted post goes with the mark. */
+/** The row of a deleted post goes with the mark, and its files' copies after. */
 export async function dropSlackPostAuthors(
   tx: Database,
   channel: { workspaceId: string; teamId: string; channelId: string },
   tss: readonly string[],
 ): Promise<void> {
   if (tss.length === 0) return;
-  await tx.execute(sql`
-    DELETE FROM slack_post_authors
-    WHERE (workspace_id, team_id, channel_id) =
-        (${channel.workspaceId}::uuid, ${channel.teamId}, ${channel.channelId})
-      AND ts = ANY(${sql.param(tss)}::text[])`);
+  const dropped = rowsOf<{ ts: string; had_files: boolean }>(
+    await tx.execute(sql`
+      DELETE FROM slack_post_authors
+      WHERE (workspace_id, team_id, channel_id) =
+          (${channel.workspaceId}::uuid, ${channel.teamId}, ${channel.channelId})
+        AND ts = ANY(${sql.param(tss)}::text[])
+      RETURNING ts, files IS NOT NULL AS had_files`),
+  );
+  for (const { ts, had_files } of dropped) {
+    if (had_files) await collectAgain(tx, { ...channel, ts });
+  }
 }

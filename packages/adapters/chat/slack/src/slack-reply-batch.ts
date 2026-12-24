@@ -6,6 +6,7 @@ import {
   storedSourceSet,
   type TurnInputTopic,
 } from "@werft-ai/platform";
+import type { SlackPostFile } from "./slack-post-files.ts";
 
 /** At most this many posts behind a reply are read for its work's one turn. */
 export const SLACK_TASK_REPLY_BATCH_MAX = 20;
@@ -23,6 +24,8 @@ export type BatchPost = {
   inboundEventId: string | null;
   /** Who its author is to the workspace, a reply M1 kept quiet's too. */
   kind?: SlackUserKind;
+  /** What was attached to it, when its author is of the workspace. */
+  files?: SlackPostFile[];
 };
 
 /** The replies one turn takes: the lead's is the turn's own post. */

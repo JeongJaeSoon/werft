@@ -261,9 +261,14 @@ function service(options: { unversioned?: boolean } = {}) {
 }
 
 function collector(
-  options: { maxRestoreFallbacks?: number; unversioned?: boolean } = {},
+  options: {
+    maxRestoreFallbacks?: number;
+    unversioned?: boolean;
+    files?: Parameters<typeof createCheckpointCollector>[0]["files"];
+  } = {},
 ) {
   return createCheckpointCollector({
+    ...(options.files === undefined ? {} : { files: options.files }),
     codecs: { [runtime.engine]: codec },
     collector: objects,
     objectProtection: options.unversioned ? "unversioned" : "locked",
@@ -640,6 +645,26 @@ describe("superseded revisions", () => {
       expect(await present(entry)).toBe(true);
     expect(session.collected.size).toBe(0);
     expect(session.purged.size).toBe(0);
+  });
+
+  test("a stored file goes once no message of the session has it, and the others stay", async () => {
+    const at = (name: string) => `${prefix}attachments/${name}`;
+    const put = async (name: string) => {
+      const { key, version } = await upload(at(name), encode(name));
+      return { key, version: version as string };
+    };
+    const kept = await put("F1.png");
+    const gone = await put("F2.pdf");
+    // An id that only begins like a kept one's.
+    const alike = await put("F11.txt");
+    const files = { kept: async () => new Set(["F1"]) };
+
+    await collector({ files }).collectSession(sessionId, { dryRun: true });
+    expect(await present(gone)).toBe(true);
+    await collector({ files }).collectSession(sessionId, { dryRun: false });
+    expect(await present(kept)).toBe(true);
+    expect(await present(gone)).toBe(false);
+    expect(await present(alike)).toBe(false);
   });
 
   test("a retained manifest that cannot be read leaves the whole session alone", async () => {

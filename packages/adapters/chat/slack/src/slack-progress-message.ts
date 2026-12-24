@@ -172,11 +172,10 @@ function progressLine(
         text:
           detail === "cancelled"
             ? line(say("cancelled"), slackClock(nowSeconds))
-            : detail === "abandoned"
-              ? say("abandoned")
-              : detail === "undecided"
-                ? say("undecided")
-                : line(say("done"), updated),
+            : // Closed by the server: why is said on the web alone.
+              detail === "abandoned"
+              ? line(say("closed"), slackClock(nowSeconds))
+              : line(say("done"), updated),
       };
     default:
       throw new Error(`Unknown progress state: ${row.state}`);

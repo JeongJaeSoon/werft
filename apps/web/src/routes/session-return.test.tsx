@@ -134,8 +134,10 @@ describe("세션 화면: 오래 비웠다가 열었을 때", () => {
     const region = await panel();
     const box = within(region);
     await box.findByText("모아 두기");
-    const body = () => box.getByText(NOW_LINE).closest("[id]");
-    fireEvent.click(box.getByRole("button", { name: "접기" }));
+    const fold = box.getByRole("button", { name: "접기" });
+    const id = fold.getAttribute("aria-controls") ?? "";
+    const body = () => document.getElementById(id);
+    fireEvent.click(fold);
     expect(body()?.className).toBe("hidden");
     fireEvent.click(screen.getByRole("button", { name: "요청 보기" }));
     expect(body()?.className).not.toBe("hidden");

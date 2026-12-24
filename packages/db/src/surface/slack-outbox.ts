@@ -235,6 +235,8 @@ export class SlackOutboxDmThreadError extends Error {
 
 // A turn stopped before it had anything to post.
 const STOPPED_TURNS = sqlLiterals(["interrupted", "cancelled"]);
+// The progress message's row for work the server closed, with nobody asking.
+const CLOSED_UNASKED = ":closed:[0-9]+:abandoned(~|$)";
 
 // The sessions domain's tables a builder statement here joins, and their
 // columns.
@@ -947,7 +949,10 @@ export function createPostgresSlackOutboxStore(
         await db.execute(sql`
           WITH o AS (SELECT ${agentId}::uuid AS agent_id,
             ${sessionId}::uuid AS session_id, ${turnId}::int AS sources_turn,
-            'failure:' AS dedupe_key)
+            'message' AS kind, 'failure:' AS dedupe_key,
+            (SELECT l.thread_id FROM session_links l
+             WHERE l.session_id = ${sessionId}::uuid AND l.role = 'primary'
+             ORDER BY l.created_at DESC LIMIT 1) AS thread_ts)
           SELECT ${aiLabelOf("o")} AS ai_label FROM o`),
       );
       return row?.ai_label ?? null;
@@ -2321,7 +2326,7 @@ export function createPostgresSlackOutboxStore(
             stopped: boolean;
             ts: string | null;
             reposted: boolean;
-            left_progress: boolean;
+            edit_only: boolean;
             ending: boolean;
           }>(
             await tx.execute(sql`
@@ -2363,7 +2368,8 @@ export function createPostgresSlackOutboxStore(
                   WHERE pl.id = ${ownLink}::uuid
                     AND pl.installation_id = ${row.installationId}::uuid
                     AND NOT ${keepsProgressMessage(sql.raw("pl"))}
-                ) AS left_progress,
+                ) OR (SELECT dedupe_key ~ ${CLOSED_UNASKED}
+                  FROM slack_outbox WHERE id = ${fence.id}::uuid) AS edit_only,
                 EXISTS (
                   SELECT 1 FROM slack_outbox
                   WHERE id = ${fence.id}::uuid
@@ -2399,8 +2405,9 @@ export function createPostgresSlackOutboxStore(
           // A message its thread no longer keeps takes only its end, as an
           // edit of the post Slack took: read here, as the mode may have
           // moved since the claim. Nothing goes up as a first post, and one
-          // gone from Slack is not put up again.
-          if (state.left_progress && (!state.ending || state.ts === null)) {
+          // gone from Slack is not put up again. The same for work closed with
+          // nobody asking: its thread is told nothing new.
+          if (state.edit_only && (!state.ending || state.ts === null)) {
             await tx
               .update(t)
               .set({
@@ -2413,7 +2420,7 @@ export function createPostgresSlackOutboxStore(
           }
           progress = {
             ts: state.ts,
-            reposted: state.reposted || state.left_progress,
+            reposted: state.reposted || state.edit_only,
           };
         }
         // A title cut or made from the session's first message: that

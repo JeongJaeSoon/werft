@@ -80,6 +80,11 @@ import {
 import { workerReportRoutes } from "./report-routes.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
+  sessionFileAnswerSchema,
+  turnFileIdSchema,
+  turnFileSchema,
+} from "./turn-files.ts";
+import {
   BOUNDARY_STOP_REASON_VALUES,
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -97,6 +102,7 @@ export * from "./image-runtime.ts";
 export * from "./ready-left-out.ts";
 export * from "./startup-report.ts";
 export * from "./tool-call-audit.ts";
+export * from "./turn-files.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
 export * from "./workspace-stamp.ts";
@@ -773,6 +779,10 @@ export const nextInputResponseSchema = z.object({
       // Calls that stay refused in this turn; none ends every refusal before
       // it. A worker older than the field drops it: auto mode judges them.
       refused_calls: z.array(refusedCallSchema).min(1).optional(),
+      // The files attached to the session's messages so far, this turn's
+      // marked. A worker older than the field drops it, and the turn runs
+      // with the names its message says alone.
+      files: z.array(turnFileSchema).min(1).optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,
@@ -1249,6 +1259,12 @@ export const memoryFolderFileSchema = z.object({
 // Empty while the agent's memory is off. Called only by a worker that
 // announced `agent_memory`, on a claim that carried it.
 export const memoryFilesRequestSchema = workerScopeSchema.strict();
+
+/** One file a turn's input named, to be read from the session's objects. */
+export const sessionFileRequestSchema = workerScopeSchema
+  .extend({ file_id: turnFileIdSchema })
+  .strict();
+export type SessionFileRequest = z.infer<typeof sessionFileRequestSchema>;
 
 /** How many files a turn hands in without their bodies, at most. */
 export const MEMORY_HARVEST_UNREAD_MAX_FILES = 1_000;
@@ -1849,6 +1865,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/memory-harvest": {
     request: memoryHarvestRequestSchema,
     response: memoryHarvestResponseSchema,
+  },
+  "/session-file": {
+    request: sessionFileRequestSchema,
+    response: sessionFileAnswerSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

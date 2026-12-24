@@ -629,17 +629,13 @@ export const sessionIsTask = (session: SessionAlias) =>
   sql`${session}.task_closing IS NOT NULL`;
 
 /**
- * How a closed `session` ended, as a mark: :cancelled, :undecided for one
- * the system abandoned for want of a recovery decision (only that close
- * keeps the workspace, close-control.ts, and the mark stays on the row
- * whatever archival moves), :abandoned, or none.
+ * How a closed `session` ended, as a mark: :cancelled, :abandoned for one the
+ * system closed for want of a recovery decision, or none.
  */
 export const closedReasonMark = (session: SessionAlias) =>
   sql`CASE ${session}.task_closed_reason
     WHEN 'cancelled' THEN ':cancelled'
-    WHEN 'abandoned' THEN CASE
-      WHEN ${session}.workspace_retained_until IS NOT NULL
-      THEN ':undecided' ELSE ':abandoned' END ELSE '' END`;
+    WHEN 'abandoned' THEN ':abandoned' ELSE '' END`;
 
 /**
  * What the completed turns `turnRowIds` said, in order: their assistant

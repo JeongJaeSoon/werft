@@ -13,6 +13,8 @@ import type {
   TerminalTurnStatus,
   TranscriptReport,
   TurnContextReport,
+  TurnFile,
+  WorkerScope,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
 import {
@@ -220,6 +222,16 @@ export type WorkerHostOptions = {
     turnEnded(): readonly string[];
     folderNotice(): string | undefined;
     noticeSent(): void;
+  };
+  /**
+   * Lays out the files attached to the session's messages before a turn's
+   * input goes, and answers the line that input says of its own.
+   */
+  turnFiles?: {
+    take(
+      scope: WorkerScope,
+      files: readonly TurnFile[] | undefined,
+    ): Promise<string | undefined>;
   };
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (

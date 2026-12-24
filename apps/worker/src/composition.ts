@@ -62,6 +62,7 @@ import {
   createIngestTelemetry,
   type TelemetryFactory,
 } from "./telemetry/session.ts";
+import { sessionTurnFiles, turnFilesDirectory } from "./turn-files.ts";
 import {
   OUTSIDE_TURN_CHECKPOINT,
   type RuntimeLaunch,
@@ -143,6 +144,14 @@ export function createWorkerHost(
   // host for them at each line.
   let host: WorkerHost | undefined;
   const checkpointLogger = scrubbingLogger(logger, () => host?.secrets);
+  const objects =
+    overrides.objectStore ??
+    createWorkerObjectStore(
+      config.objectStore,
+      () => objectToken.current(),
+      () => host?.ownershipUnconfirmed,
+      (message, fields) => checkpointLogger.warn(message, fields),
+    );
   const eventCodecFor = (kind: string) =>
     kind === runtime.descriptor.kind ? runtime.eventCodec : undefined;
   host = new WorkerHost({
@@ -172,14 +181,7 @@ export function createWorkerHost(
           : {}),
         logger: checkpointLogger,
         objectPrefix: config.objectStore.scope,
-        objects:
-          overrides.objectStore ??
-          createWorkerObjectStore(
-            config.objectStore,
-            () => objectToken.current(),
-            () => host?.ownershipUnconfirmed,
-            (message, fields) => checkpointLogger.warn(message, fields),
-          ),
+        objects,
         transcriptWrites: {
           answerWithinMs: TRANSCRIPT_ANSWER_WITHIN_MS,
           // Held for as long as a failed publish holds the next input.
@@ -235,6 +237,12 @@ export function createWorkerHost(
         signal,
       }),
     memory: sessionMemoryFolder(config.runtime.home, gateway),
+    turnFiles: sessionTurnFiles({
+      home: config.runtime.home,
+      gateway,
+      objects,
+      warn: (message, fields) => logger.warn(message, fields),
+    }),
     placeInstructions: (claim, signal) =>
       placeInstructionFiles({
         root: config.runtime.cwd,
@@ -388,6 +396,7 @@ export function runtimeStart(
       ...(launch.memoryDirectory === undefined
         ? {}
         : { memoryDirectory: launch.memoryDirectory }),
+      readableDirectories: [turnFilesDirectory(config.runtime.home)],
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),

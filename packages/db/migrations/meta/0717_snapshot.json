@@ -1,5 +1,5 @@
 {
-  "id": "da9c5703-9a29-4f90-b745-cc195b90ce32",
+  "id": "2257daf9-f9ec-41bb-80cf-fa9ea50e3785",
   "prevId": "c532096f-c871-40a9-98e0-c7f969be5abe",
   "version": "7",
   "dialect": "postgresql",
@@ -35526,6 +35526,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "files": {
+          "name": "files",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "checked_at": {
           "name": "checked_at",
           "type": "timestamp with time zone",
@@ -35548,6 +35554,23 @@
           "isUnique": false,
           "concurrently": false,
           "method": "btree",
+          "with": {}
+        },
+        "slack_post_authors_files_idx": {
+          "name": "slack_post_authors_files_idx",
+          "columns": [
+            {
+              "expression": "files",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "jsonb_path_ops"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"slack_post_authors\".\"files\" IS NOT NULL",
+          "concurrently": false,
+          "method": "gin",
           "with": {}
         }
       },

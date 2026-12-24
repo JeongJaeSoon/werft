@@ -12,6 +12,7 @@ import {
   type RotatedConfigToken,
 } from "@werft-ai/platform";
 import { z } from "zod";
+import { postWithFiles, type SlackPostFile } from "./slack-post-files.ts";
 
 // The App Configuration API calls the platform makes with a workspace's
 // config token: rotating the token and creating, updating and deleting the
@@ -241,7 +242,7 @@ function scopeList(scopes: string): string[] {
     .filter((scope) => scope.length > 0);
 }
 
-function slackCaller(options?: SlackApiOptions) {
+export function slackCaller(options?: SlackApiOptions) {
   const apiUrl = (options?.apiUrl ?? SLACK_API_URL).replace(/\/+$/, "");
   const fetchImpl = options?.fetch ?? fetch;
   const timeoutMs = options?.timeoutMs ?? SLACK_HTTP_TIMEOUT_MS;
@@ -535,6 +536,8 @@ export type SlackThreadMessage = {
   botId?: string;
   subtype?: string;
   text: string;
+  /** What a person attached to it, named in `text` too. */
+  files?: SlackPostFile[];
 };
 
 /**
@@ -989,7 +992,9 @@ const threadRepliesAnswer = z.object({
         user: slackId.optional(),
         bot_id: z.string().max(64).optional(),
         subtype: z.string().max(64).optional(),
-        text: z.string().optional(),
+        text: z.string().default(""),
+        files: z.unknown().optional(),
+        x_files: z.unknown().optional(),
       }),
     )
     .max(1000),
@@ -1132,15 +1137,14 @@ export function createSlackBotApi(
         threadRepliesAnswer,
       );
       return {
-        messages: answer.messages.slice(0, input.limit).map((message) => ({
-          ts: message.ts,
-          text: message.text ?? "",
-          ...(message.user === undefined ? {} : { user: message.user }),
-          ...(message.bot_id === undefined ? {} : { botId: message.bot_id }),
-          ...(message.subtype === undefined
-            ? {}
-            : { subtype: message.subtype }),
-        })),
+        messages: answer.messages
+          .slice(0, input.limit)
+          .map(postWithFiles)
+          .map(({ bot_id, user, ...message }) => ({
+            ...message,
+            ...(user === undefined ? {} : { user }),
+            ...(bot_id === undefined ? {} : { botId: bot_id }),
+          })),
         nextCursor: answer.response_metadata?.next_cursor || null,
       };
     },

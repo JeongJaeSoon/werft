@@ -76,6 +76,7 @@ import { slackMessageSchema, unreadablePlace } from "./slack-message-place.ts";
 import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
 import { slackPermalinkOf } from "./slack-permalink.ts";
+import { filesOfOurs, type SlackPostFile } from "./slack-post-files.ts";
 import { answersQuestion } from "./slack-question-reply.ts";
 import {
   type BatchPost,
@@ -194,7 +195,7 @@ export function createSlackSessionHandler(
     }
     const event = parsed.data;
     const ids = { id: claim.id, event_id: claim.eventId };
-    // A person's file or /me line the door let in is no turn either.
+    // A person's /me line the door let in is no turn either.
     if (event.subtype !== undefined && event.subtype !== "thread_broadcast") {
       return;
     }
@@ -460,6 +461,7 @@ export function createSlackSessionHandler(
         slackUserId: next.user,
         rule: judgeThreadReply(next.text, agent.botUserId),
         inboundEventId: follower.id,
+        files: next.files,
       };
     };
 
@@ -544,7 +546,8 @@ export function createSlackSessionHandler(
      * decision. A request by anyone else is context. Null when no one may ask.
      */
     const leadOf = async (
-      posts: (Omit<BatchPost, "role" | "requester"> & {
+      posts: (Omit<BatchPost, "role" | "requester" | "files"> & {
+        files: SlackPostFile[] | undefined;
         route: TakenRoute;
         raw: unknown;
       })[],
@@ -614,6 +617,7 @@ export function createSlackSessionHandler(
           requester,
           inboundEventId: post.inboundEventId,
           ...(kind === undefined ? {} : { kind }),
+          ...filesOfOurs(post.files, kind),
           raw: post.raw,
         });
       }
@@ -976,6 +980,7 @@ export function createSlackSessionHandler(
                 withoutBotMention(event.text, agent.botUserId),
               ),
               inboundEventId: null,
+              files: event.files,
               route,
               raw: (claim.payload as { event?: unknown }).event,
             },
@@ -986,6 +991,7 @@ export function createSlackSessionHandler(
                 withoutBotMention(reply.text, agent.botUserId),
               ),
               inboundEventId: reply.inboundEventId,
+              files: reply.files,
               route: reply.route,
               raw: reply.raw,
             })),
@@ -1136,7 +1142,7 @@ export function createSlackSessionHandler(
      * at the first post that is neither. Null when none.
      */
     const mentionsBehind = async (
-      own: string,
+      own: Pick<BatchPost, "text" | "files">,
       requesterUserId: string | null,
       resource: SlackInput["resource"],
     ): Promise<{
@@ -1160,8 +1166,11 @@ export function createSlackSessionHandler(
         { id: claim.id, claimToken: claim.claimToken },
         SLACK_TASK_REPLY_BATCH_MAX,
       );
-      const posts: Pick<BatchPost, "ts" | "slackUserId" | "text" | "role">[] = [
-        { ts: event.ts, slackUserId: event.user, text: own, role: "request" },
+      const posts: Pick<
+        BatchPost,
+        "ts" | "slackUserId" | "text" | "role" | "files"
+      >[] = [
+        { ts: event.ts, slackUserId: event.user, ...own, role: "request" },
       ];
       const mentions: string[] = [];
       const ended: string[] = [];
@@ -1239,14 +1248,16 @@ export function createSlackSessionHandler(
         });
         if (unheard !== null) break;
         let role: BatchPost["role"] = "context";
+        let files: ReturnType<typeof filesOfOurs> = {};
         if (mentioned) {
+          const user = await deps.slack.userInfo(botToken, next.user);
           const decided = await authorizeSlackInput(deps, {
             event: {
               appId: claim.appId,
               teamId: claim.teamId,
               agentId: claim.agentId,
             },
-            user: await deps.slack.userInfo(botToken, next.user),
+            user,
             action: "session.submit",
             channel: { id: event.channel, dm: false },
             resource,
@@ -1269,18 +1280,20 @@ export function createSlackSessionHandler(
             decided.actorUserId !== null
           ) {
             role = "request";
+            files = filesOfOurs(
+              next.files,
+              slackUserKindOf(user, claim.teamId),
+            );
           }
         }
-        const read = [
-          ...posts,
-          { ts: next.ts, slackUserId: next.user, text, role },
-        ];
+        const post = { ts: next.ts, slackUserId: next.user, text, role };
+        const read = [...posts, post];
         // As many as one message and one mention's turn hold; the rest are
         // their own turns after.
         const joined = slackBatchMessage(read, "mentions");
         if (joined.length > CONVERSATION_TURN_TEXT_MAX) break;
         if (!messageTextSchema.safeParse(joined).success) break;
-        posts.push({ ts: next.ts, slackUserId: next.user, text, role });
+        posts.push({ ...post, ...files });
         if (mentioned) mentions.push(next.ts);
         ended.push(follower.id);
       }
@@ -2494,6 +2507,9 @@ export function createSlackSessionHandler(
       return;
     }
     await unmuteOnRequest(deps, { ...asked, mentioned, fromBot, message });
+    const files = fromBot
+      ? {}
+      : filesOfOurs(event.files, slackUserKindOf(user, claim.teamId));
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go
       // together are one turn. Elsewhere each is its own.
@@ -2505,11 +2521,15 @@ export function createSlackSessionHandler(
           )
         ).length > 0;
       const behind = released
-        ? await mentionsBehind(message, decision.actorUserId, resource)
+        ? await mentionsBehind(
+            { text: message, ...files },
+            decision.actorUserId,
+            resource,
+          )
         : null;
       const { text, ...taken } = behind ?? {
         text: message,
-        written: writtenPosts(channel, [own]),
+        written: writtenPosts(channel, [{ ...own, ...files }]),
       };
       await mentionTurn(
         botToken,
@@ -2586,13 +2606,24 @@ export function createSlackSessionHandler(
       ...(batch?.posts ?? []).filter((post) => post !== batch?.lead),
       ...unheard.posts,
     ];
+    const standings = await standingsOf(
+      deps,
+      { agentId: agent.agentId, teamId: claim.teamId, botToken },
+      beside,
+    );
     const authors = {
-      written: writtenPosts(channel, [own, ...beside]),
-      standings: await standingsOf(
-        deps,
-        { agentId: agent.agentId, teamId: claim.teamId, botToken },
-        beside,
-      ),
+      written: writtenPosts(channel, [
+        { ...own, ...files },
+        ...beside.map(({ files, ...post }) => ({
+          ...post,
+          ...filesOfOurs(
+            files,
+            standings.find((author) => author.id === post.slackUserId)
+              ?.standing,
+          ),
+        })),
+      ]),
+      standings,
     };
     const slackMessage: SlackMessageRef = {
       team_id: claim.teamId,

@@ -1,0 +1,176 @@
+import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { createSlackFileReader } from "./slack-file-api.ts";
+
+const FILE = "F0FILE";
+const DOWNLOAD = `https://files.slack.com/files-pri/T0-${FILE}/download/a`;
+const BOT = randomUUID();
+
+type Sent = { url: string; auth: string | null; redirect: string | undefined };
+
+/** A Slack that answers `info` for the file and `download` at its address. */
+function slack(
+  info: Record<string, unknown>,
+  download: () => Response = () => new Response("hello"),
+  maxBytes?: number,
+) {
+  const sent: Sent[] = [];
+  const reader = createSlackFileReader({
+    ...(maxBytes === undefined ? {} : { maxBytes }),
+    fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      sent.push({
+        url,
+        auth: new Headers(init?.headers).get("authorization"),
+        redirect: init?.redirect,
+      });
+      return url.includes("/api/files.info") ? Response.json(info) : download();
+    }) as typeof fetch,
+  });
+  return { read: () => reader.read(BOT, FILE), sent };
+}
+
+const uploaded = (more: Record<string, unknown> = {}) => ({
+  ok: true,
+  file: { id: FILE, mode: "hosted", url_private_download: DOWNLOAD, ...more },
+});
+
+const bytesOf = (text: string) => Buffer.from(text, "latin1");
+
+describe("a file of a Slack message", () => {
+  for (const [kind, body] of [
+    ["png", bytesOf("\x89PNG\r\n\x1a\n\0\0")],
+    ["jpg", bytesOf("\xff\xd8\xff\xe0\0")],
+    ["gif", bytesOf("GIF89a\0")],
+    ["webp", bytesOf("RIFF\0\0\0\0WEBPVP8 ")],
+    ["pdf", bytesOf("%PDF-1.7\n\0")],
+    ["txt", bytesOf("2026-12-25 12:00 ERROR timed out\n")],
+    ["txt", bytesOf("")],
+  ] as const) {
+    test(`is read as ${kind} by its ${body.length} bytes, whatever Slack calls it`, async () => {
+      const { read } = slack(
+        uploaded({ mimetype: "application/zip", name: "a.zip" }),
+        () => new Response(body),
+      );
+      expect(await read()).toEqual({
+        outcome: "read",
+        kind,
+        bytes: Buffer.from(body),
+      });
+    });
+  }
+
+  test("in UTF-16 is made UTF-8", async () => {
+    const utf16 = Buffer.concat([
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from("가나", "utf16le"),
+    ]);
+    const answer = await slack(uploaded(), () => new Response(utf16)).read();
+    expect(answer).toMatchObject({ outcome: "read", kind: "txt" });
+    expect(
+      new TextDecoder().decode((answer as { bytes: Uint8Array }).bytes),
+    ).toContain("가나");
+  });
+
+  test("of another kind is not read, though it is named as text", async () => {
+    const { read } = slack(
+      uploaded({ mimetype: "text/plain", name: "a.txt" }),
+      () => new Response(bytesOf("PK\x03\x04\0\0")),
+    );
+    expect(await read()).toEqual({ outcome: "unread", reason: "unsupported" });
+  });
+
+  test("at the size limit is read, and one byte over is not", async () => {
+    const at = slack(uploaded(), () => new Response("12345"), 5);
+    expect(await at.read()).toMatchObject({ outcome: "read" });
+    // Slack saying a smaller size changes nothing: what arrives counts.
+    const over = slack(uploaded({ size: 1 }), () => new Response("123456"), 5);
+    expect(await over.read()).toEqual({
+      outcome: "unread",
+      reason: "too_large",
+    });
+  });
+
+  test("Slack says is over the limit is not downloaded", async () => {
+    const { read, sent } = slack(uploaded({ size: 6 }), undefined, 5);
+    expect(await read()).toEqual({ outcome: "unread", reason: "too_large" });
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe("the bot's credential", () => {
+  test("goes to Slack's API and its file host only, following no redirect", async () => {
+    const { read, sent } = slack(uploaded(), () =>
+      Response.redirect("https://elsewhere.example/a", 302),
+    );
+    expect(await read()).toEqual({
+      outcome: "unread",
+      reason: "no_permission",
+    });
+    expect(sent.map(({ url }) => new URL(url).origin)).toEqual([
+      "https://slack.com",
+      "https://files.slack.com",
+    ]);
+    expect(sent[1]).toEqual({
+      url: DOWNLOAD,
+      auth: `Bearer ${BOT}`,
+      redirect: "manual",
+    });
+  });
+
+  for (const [name, more] of [
+    ["kept elsewhere", { is_external: true }],
+    ["of an external mode", { mode: "external" }],
+    [
+      "at another host",
+      { url_private_download: "https://elsewhere.example/a" },
+    ],
+    [
+      "at a host that only begins like Slack's",
+      { url_private_download: "https://files.slack.com.example/a" },
+    ],
+    [
+      "over plain HTTP",
+      { url_private_download: "http://files.slack.com/files-pri/a" },
+    ],
+    ["with no address", { url_private_download: undefined }],
+  ] as const) {
+    test(`is sent nowhere for a file ${name}`, async () => {
+      const { read, sent } = slack(uploaded(more));
+      expect(await read()).toEqual({ outcome: "unread", reason: "external" });
+      expect(sent).toHaveLength(1);
+    });
+  }
+});
+
+describe("a file Slack does not give", () => {
+  for (const [error, reason] of [
+    ["file_not_found", "deleted"],
+    ["file_deleted", "deleted"],
+    ["missing_scope", "no_permission"],
+  ] as const) {
+    test(`with ${error} is ${reason}`, async () => {
+      expect(await slack({ ok: false, error }).read()).toEqual({
+        outcome: "unread",
+        reason,
+      });
+    });
+  }
+
+  test("as deleted since is deleted", async () => {
+    expect(await slack(uploaded({ mode: "tombstone" })).read()).toEqual({
+      outcome: "unread",
+      reason: "deleted",
+    });
+    const gone = slack(uploaded(), () => new Response("", { status: 404 }));
+    expect(await gone.read()).toEqual({
+      outcome: "unread",
+      reason: "deleted",
+    });
+  });
+
+  test("for its own trouble may be asked for again", async () => {
+    const down = slack(uploaded(), () => new Response("", { status: 503 }));
+    expect(await down.read()).toEqual({ outcome: "unread", reason: "failed" });
+  });
+});

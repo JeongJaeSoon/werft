@@ -1,9 +1,10 @@
 import { slackScopeSegmentSchema, slackTsSchema } from "@werft-ai/contracts";
 import { z } from "zod";
+import { postWithFiles } from "./slack-post-files.ts";
 
 // A message's place in the forms Slack gives it, which the session's origin
 // reads it in.
-export const slackMessageSchema = z.object({
+const slackMessageShape = z.object({
   type: z.enum(["app_mention", "message"]),
   channel: slackScopeSegmentSchema,
   ts: slackTsSchema,
@@ -11,12 +12,16 @@ export const slackMessageSchema = z.object({
   user: z.string().min(1),
   text: z.string().default(""),
   subtype: z.string().optional(),
-  // Only whether they are there is read.
   files: z.unknown().optional(),
+  x_files: z.unknown().optional(),
+  // Only whether they are there is read.
   attachments: z.unknown().optional(),
   bot_id: z.string().optional(),
   channel_type: z.string().optional(),
 });
+
+/** A post as the handler reads it, one of a person's with files as `postWithFiles`. */
+export const slackMessageSchema = slackMessageShape.transform(postWithFiles);
 
 /**
  * The place fields of a channel message that are in no form Slack gives;
@@ -25,7 +30,7 @@ export const slackMessageSchema = z.object({
 export function unreadablePlace(
   raw: unknown,
 ): ("channel" | "ts" | "thread_ts")[] {
-  const shape = slackMessageSchema
+  const shape = slackMessageShape
     .extend({
       channel: z.string().min(1),
       ts: z.string().min(1),

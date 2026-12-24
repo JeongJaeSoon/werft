@@ -1415,6 +1415,11 @@ export class WorkerHost {
       const checking = this.checkInput(run, turn);
       checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
+      const files = await Promise.race([
+        this.options.turnFiles?.take(this.scope, input.files),
+        turn.settled.then(() => undefined),
+        this.abandoned.then(() => undefined),
+      ]);
       const unsaid = unsaidOf(this.startup.earlierDropped, this.turnDropped);
       // A turn without memory is told nothing of its files, their names
       // included: the lines wait for one that may read them.
@@ -1429,6 +1434,7 @@ export class WorkerHost {
           ? undefined
           : this.options.memory?.folderNotice(),
         agentsMdPreface(input.preface),
+        files,
       ].filter((line) => line !== undefined);
       await this.deliver(
         run,

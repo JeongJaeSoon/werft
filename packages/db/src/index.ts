@@ -843,6 +843,7 @@ export * from "./surface/publish-notices.ts";
 export * from "./surface/repository-docker-notices.ts";
 export * from "./surface/routine-proposals.ts";
 export * from "./surface/routine-run-notices.ts";
+export * from "./surface/session-files.ts";
 export * from "./surface/session-links.ts";
 export { readByMembersOnly } from "./surface/session-slack-place.ts";
 export * from "./surface/shadow-day-results.ts";

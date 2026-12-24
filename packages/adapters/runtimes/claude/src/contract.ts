@@ -321,6 +321,9 @@ export function claudeStartConfig(
     ...(config.memoryDirectory === undefined
       ? {}
       : { memoryDirectory: config.memoryDirectory }),
+    ...(config.readableDirectories === undefined
+      ? {}
+      : { readableDirectories: config.readableDirectories }),
     ...(config.maxBudgetUsd === undefined
       ? {}
       : { maxBudgetUsd: config.maxBudgetUsd }),

@@ -1557,8 +1557,8 @@ describe("what a message comes to under the bot rules, every case (94S-2931)", (
       bot_allowlist_empty: 300,
       bot_not_allowed: 300,
       bot_message: 270,
-      message_subtype: 108,
-      received: 222,
+      message_subtype: 96,
+      received: 234,
     });
   });
 
@@ -1622,11 +1622,12 @@ describe("what a message comes to under the bot rules, every case (94S-2931)", (
     const people = (await all()).filter((c) => c.sender === "person");
     expect(people).toHaveLength(300);
     const wrong = people.filter((c) => {
-      // A person's file or /me line counts in a thread only.
+      // A person's /me line counts in a thread only, a file in a DM too.
       const stray =
         c.mention !== "app_mention" &&
         (c.subtype === "message_changed" ||
-          (["file_share", "me_message"].includes(c.subtype) && !c.thread));
+          (c.subtype === "me_message" && !c.thread) ||
+          (c.subtype === "file_share" && !c.thread && c.place !== "im"));
       return c.outcome !== (stray ? "message_subtype" : "received");
     });
     expect(wrong).toEqual([]);

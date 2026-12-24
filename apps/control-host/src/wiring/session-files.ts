@@ -1,0 +1,87 @@
+import {
+  TURN_FILE_KIND_VALUES,
+  TURN_FILES_OBJECT_DIRECTORY,
+} from "@werft-ai/contracts";
+import type { createPostgresSessionFiles } from "@werft-ai/db";
+import type { StructuredLogger } from "@werft-ai/observability";
+import {
+  type SecretStore,
+  type SurfaceAppStore,
+  sessionObjectPrefix,
+  type WorkerSessionFiles,
+} from "@werft-ai/platform";
+import type { createCheckpointObjectStore } from "@werft-ai/storage";
+import {
+  createSlackFileReader,
+  SLACK_FILES_SCOPE,
+  slackBotToken,
+} from "./chat-slack.ts";
+
+/** Where a session's files are in the object store, one object a file. */
+export const sessionFilesPrefix = (sessionId: string) =>
+  `${sessionObjectPrefix(sessionId)}${TURN_FILES_OBJECT_DIRECTORY}/`;
+
+/**
+ * The files of the Slack messages a session's turns take, read from Slack with
+ * the agent's bot token when a worker first asks and kept with the session.
+ */
+export function wireSessionFiles(deps: {
+  files: ReturnType<typeof createPostgresSessionFiles>;
+  objects: Pick<
+    ReturnType<typeof createCheckpointObjectStore>,
+    "list" | "putImmutable"
+  >;
+  apps: Pick<SurfaceAppStore, "findForAgent">;
+  secrets: () => Pick<SecretStore, "get">;
+  slack: { apiUrl: string; fetch?: typeof fetch };
+  logger: Pick<StructuredLogger, "warn">;
+}): WorkerSessionFiles {
+  const { files } = deps;
+  const reader = createSlackFileReader(deps.slack);
+  const read: WorkerSessionFiles["store"] = async (sessionId, fileId) => {
+    const owner = await files.reader(sessionId, fileId);
+    if (owner === null) return { outcome: "unread", reason: "deleted" };
+    const prefix = `${sessionFilesPrefix(sessionId)}${fileId}.`;
+    const [stored] = await deps.objects.list(prefix);
+    const kind = TURN_FILE_KIND_VALUES.find(
+      (one) => stored === `${prefix}${one}`,
+    );
+    if (stored !== undefined && kind !== undefined) {
+      return { outcome: "stored", key: stored, kind };
+    }
+    const app = await deps.apps.findForAgent(owner.workspaceId, owner.agentId);
+    const botToken =
+      app?.botScopes?.includes(SLACK_FILES_SCOPE) === true
+        ? await slackBotToken(deps.secrets(), owner.workspaceId, app.id)
+        : null;
+    if (botToken === null) {
+      return { outcome: "unread", reason: "no_permission" };
+    }
+    const got = await reader.read(botToken, fileId);
+    if (got.outcome === "unread") return got;
+    const key = `${prefix}${got.kind}`;
+    await deps.objects.putImmutable(key, got.bytes);
+    // Deleted while it was read: the copy is left to the collection.
+    if ((await files.reader(sessionId, fileId)) === null) {
+      return { outcome: "unread", reason: "deleted" };
+    }
+    return { outcome: "stored", key, kind: got.kind };
+  };
+  return {
+    upToTurn: (sessionId, turn) => files.upToTurn(sessionId, turn),
+    async store(sessionId, fileId) {
+      try {
+        return await read(sessionId, fileId);
+      } catch (error) {
+        deps.logger.warn(
+          "A file attached to a session's message was not read",
+          {
+            session_id: sessionId,
+            error_name: error instanceof Error ? error.name : "UnknownError",
+          },
+        );
+        return { outcome: "unread", reason: "failed" };
+      }
+    },
+  };
+}

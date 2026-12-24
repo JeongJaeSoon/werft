@@ -82,6 +82,12 @@ export interface SlackSourceMarkStore {
     mark: SlackSourceMark,
     body?: string,
   ): Promise<"recorded" | "deleted">;
+  /** A file deleted in Slack: no message has it from here. */
+  dropFile(file: {
+    workspaceId: string;
+    teamId: string;
+    fileId: string;
+  }): Promise<void>;
 }
 
 export type SlackSignatureCheck = "ok" | "bad_signature" | "stale";
@@ -656,6 +662,19 @@ export function createSlackEventsService(deps: {
     if (resolved.status === "dropped") {
       return { status: "dropped", dropReason: resolved.reason };
     }
+    if (event.type === "file_deleted") {
+      const fileId = shortString(event.file_id);
+      if (fileId !== undefined) {
+        await at(() =>
+          deps.sourceMarks.dropFile({
+            workspaceId: app.workspaceId,
+            teamId: envelope.team_id,
+            fileId,
+          }),
+        );
+      }
+      return { status: "processed", marked: true };
+    }
     // Ahead of the bot rules: a bot's post is deleted or edited like a
     // person's, and the event names neither.
     const change = sourceChange(event);
@@ -734,11 +753,13 @@ export function createSlackEventsService(deps: {
         event.subtype !== undefined &&
         !ACCEPTED_SUBTYPES.has(event.subtype) &&
         !CONVERSION_SUBTYPES.has(event.subtype) &&
-        // A person's file or /me line in a thread is kept: their activity
-        // there, though no turn.
+        // A person's post with files is heard where their text is, but for
+        // one in the channel that mentions no one; their /me line in a
+        // thread is kept as their activity there, though no turn.
         !(
           SLACK_PERSON_ACTIVITY_SUBTYPES.has(event.subtype) &&
-          typeof event.thread_ts === "string" &&
+          (typeof event.thread_ts === "string" ||
+            (event.subtype === "file_share" && event.channel_type === "im")) &&
           event.bot_id === undefined
         )
       ) {

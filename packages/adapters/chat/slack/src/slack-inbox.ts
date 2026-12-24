@@ -11,8 +11,8 @@ import type {
 } from "@werft-ai/platform";
 
 /**
- * A person's posts that take no turn but are kept as their activity in the
- * thread: a file, a `/me` line.
+ * A person's posts Slack gives a subtype of their own that are their activity
+ * in the thread: one with files, a turn like any other, and a `/me` line, none.
  */
 export const SLACK_PERSON_ACTIVITY_SUBTYPES: ReadonlySet<string> = new Set([
   "file_share",

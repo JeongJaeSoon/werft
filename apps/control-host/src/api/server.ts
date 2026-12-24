@@ -54,6 +54,7 @@ import {
   createPostgresSecretStore,
   createPostgresSessionAttributionStore,
   createPostgresSessionControl,
+  createPostgresSessionFiles,
   createPostgresSessionFleet,
   createPostgresSessionOutcomes,
   createPostgresSessionReader,
@@ -212,9 +213,11 @@ import {
   wireReleaseInstructions,
 } from "../wiring/release-instructions.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
+import { wireSessionFiles } from "../wiring/session-files.ts";
 import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
+  slackApiOptions,
   slackEventsStores,
   slackRemovalStores,
   wireSlackBindings,
@@ -1845,6 +1848,7 @@ const conversationTurns = createConversationRuntimeTurns({
 // a clock of their own, so a listener that is down only adds latency.
 const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
+const sessionFileObjects = extensionBundleObjects(checkpointStorage);
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats, secretKey }),
   ...installedGatewayRuntimes,
@@ -1875,6 +1879,18 @@ const workers = createWorkerGateway({
   repositoryPins: repositoryPinStore,
   ...workerReportStores(db, logger),
   memory: agentMemory,
+  ...(sessionFileObjects === undefined
+    ? {}
+    : {
+        sessionFiles: wireSessionFiles({
+          files: createPostgresSessionFiles(db),
+          objects: sessionFileObjects,
+          apps: slackReads.appStore,
+          secrets: slackReads.secrets,
+          slack: slackApiOptions(slackReads),
+          logger,
+        }),
+      }),
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,

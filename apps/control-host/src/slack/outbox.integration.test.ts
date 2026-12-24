@@ -9121,7 +9121,10 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       reason: null,
     });
     expect(await dormantOf(sessionId)).toBe(true);
-    expect(await lastWords()).not.toContain(werftWord("abandoned"));
+    // Set aside, its thread is told nothing.
+    const before = posted().length;
+    expect(await lastWords()).toEqual([]);
+    expect(posted()).toHaveLength(before);
     const links = () =>
       db
         .select({
@@ -9153,7 +9156,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
     ["after a restore failure, no turn unknown", false, false],
     ["no turn unknown, its events archived before the report", false, true],
   ] as const)(
-    "14 days left to a recovery decision no person made (%s): it closes as abandoned, and its last report says no decision came",
+    "14 days left to a recovery decision no person made (%s): it closes as abandoned, posts nothing, and its progress message says only that it closed",
     async (_, unknown, archived) => {
       const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
       if (unknown) {
@@ -9172,6 +9175,9 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
         .where(eq(sessions.id, sessionId));
       await daysPass(sessionId, 13);
       expect(await closeIdle()).toBe(0);
+      await lastWords();
+      slack.updates.length = 0;
+      const before = posted().length;
       await daysPass(sessionId, 1);
       expect(await closeIdle()).toBe(1);
       expect(await stateOf(sessionId)).toEqual({
@@ -9182,13 +9188,35 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       if (archived) {
         await db.delete(events).where(eq(events.sessionId, sessionId));
       }
-      expect(await lastWords()).toEqual([werftWord("undecided")]);
+      expect(await lastWords()).toEqual([
+        expect.stringContaining(werftWord("closed")),
+      ]);
+      expect(posted()).toHaveLength(before);
       const [link] = await db
         .select({ closedReason: sessionLinks.closedReason })
         .from(sessionLinks);
       expect(link).toEqual({ closedReason: "abandoned" });
     },
   );
+
+  test("closed for want of a decision with its progress message gone from Slack: nothing is posted in its place", async () => {
+    const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);
+    await db
+      .update(sessions)
+      .set({
+        admissionState: "recovery_required",
+        status: "failed",
+        executionId: null,
+      })
+      .where(eq(sessions.id, sessionId));
+    await lastWords();
+    const before = posted().length;
+    await daysPass(sessionId, 14);
+    expect(await closeIdle()).toBe(1);
+    slack.failures.set("chat.update", "message_not_found");
+    await lastWords();
+    expect(posted()).toHaveLength(before);
+  });
 
   test("a reply held for M1's judgment in its thread keeps it open, though no turn took it yet", async () => {
     const sessionId = await sessionInThread(TASK_CLOSING_DEFAULT);

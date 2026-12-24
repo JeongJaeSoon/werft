@@ -48,6 +48,8 @@ import type {
   RuntimeConfig,
   SessionAllowRequest,
   SessionAllowResponse,
+  SessionFileAnswer,
+  SessionFileRequest,
   SessionId,
   TraceContentMode,
   WorkerEvent,
@@ -233,6 +235,7 @@ import {
   quietAnswer,
 } from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
+import type { WorkerSessionFiles } from "./ports/session-files.ts";
 import type {
   ClaimInput as ClaimInputOf,
   EgressBindings,
@@ -577,6 +580,8 @@ export function createWorkerGateway(
     // Absent, no claim names a memory folder and `/memory-files` hands none:
     // every engine's own memory stays off.
     memory?: WorkerMemory;
+    // Absent, a turn names no file attached to its message.
+    sessionFiles?: WorkerSessionFiles;
     // Days a public registry's release is held back, asked at each grant (a
     // throw refuses it); absent or 0, the registries relay as they answer.
     packagesMinReleaseAgeDays?: () => Promise<number>;
@@ -2029,6 +2034,25 @@ export function createWorkerGateway(
       };
     },
 
+    // A file attached to a message of the session, read from where it was
+    // posted into the session's own objects. Asked of the session's rows, so
+    // an attempt is given no file its session was not.
+    async sessionFile(
+      principal: WorkerPrincipal,
+      request: SessionFileRequest,
+    ): Promise<SessionFileAnswer> {
+      const fence = requireScope(principal, request);
+      if (deps.sessionFiles === undefined) {
+        return { outcome: "unread", reason: "failed" };
+      }
+      const state = await work.extensionsStateAtomic({ fence, now: now() });
+      if (state.outcome !== "ok") rejected(state);
+      return deps.sessionFiles.store(
+        fence.sessionId as SessionId,
+        request.file_id,
+      );
+    },
+
     // What a turn changed in the agent's memory folder. The worker names the
     // turn; whether it may write, and whether it is this attempt's last
     // handed-out turn at all, is read from the turn's own row.
@@ -2685,6 +2709,12 @@ export function createWorkerGateway(
                 : undefined;
               const contentMode = await deps.telemetry?.contentMode();
               const starts = await work.startCommands?.(fence.sessionId);
+              const files = result.input
+                ? await deps.sessionFiles?.upToTurn(
+                    fence.sessionId as SessionId,
+                    Number(result.input.turnId),
+                  )
+                : undefined;
               return {
                 ...(starts?.length ? { start_commands: [...starts] } : {}),
                 input: result.input
@@ -2711,6 +2741,7 @@ export function createWorkerGateway(
                       // Sent to every worker: an older one drops it.
                       preface: result.input.preface,
                       refused_calls: result.input.refusedCalls,
+                      ...(files?.length ? { files } : {}),
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),
