@@ -592,20 +592,25 @@ describe("frozen sessions and the admin's acts", () => {
   // The write judges again; the policy never lets these reach it.
   test("the reason passes the door for the end alone", async () => {
     const frozen = await frozenSession({ inChannel: true });
-    const [row] = await db
-      .select()
-      .from(schema.sessions)
-      .where(eq(schema.sessions.id, frozen));
-    const refusal = async (action: "session.control" | "session.recover") =>
-      (
-        await lockSessionWriter(db, {
-          principal: callerOf(admin).caller,
-          action,
-          justified: true,
-        })
-      ).refusal(row as never);
-    expect(await refusal("session.control")).toBeNull();
-    expect(await refusal("session.recover")).toBe("not_found");
+    const refusal = async (
+      sessionId: string,
+      action: "session.control" | "session.recover",
+    ) => {
+      const [row] = await db
+        .select()
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, sessionId));
+      const writer = await lockSessionWriter(db, {
+        principal: callerOf(admin).caller,
+        action,
+        justified: true,
+      });
+      return writer.refusal(row as never);
+    };
+    expect(await refusal(frozen, "session.control")).toBeNull();
+    expect(await refusal(frozen, "session.recover")).toBe("not_found");
+    const live = await session({ inChannel: true });
+    expect(await refusal(live, "session.control")).toBe("not_found");
   });
 
   // Only its person sees a frozen session, so a member finds none.
