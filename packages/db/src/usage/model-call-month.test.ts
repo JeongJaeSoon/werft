@@ -396,7 +396,10 @@ test("a month told from its days added up is, for each viewer and to the letter,
           expect(await told(it, never, texts)).toBe(
             await toldByCalls(it, texts),
           );
-        for (const table of [modelCalls, ...TABLES]) await db.delete(table);
+        // Not deleted: each run would read past the rows of those before it.
+        for (const table of [modelCalls, ...TABLES]) {
+          await db.execute(sql`TRUNCATE ${table}`);
+        }
         await it.be(then);
         for (const of of first) await make(it, of);
         await addUp();
