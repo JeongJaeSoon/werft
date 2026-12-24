@@ -12,7 +12,6 @@ import type {
   SlackMissingFeature,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { ListToolbar } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
@@ -33,6 +32,7 @@ import {
   Page,
   RowAction,
   RowList,
+  SearchInput,
   Section,
   SettingRow,
   StatusDot,
@@ -457,68 +457,58 @@ function FilteredApps({
   const { page: _, ...filters } = search;
   return (
     <div className="flex flex-col gap-4">
-      <ListToolbar
-        filter={null}
-        searchFirst={true}
-        endClassName="ml-0 flex-wrap"
-        search={{
-          wrapperClassName: "max-sm:basis-full",
-          type: "search",
-          "aria-label": t("slackApprovals.search"),
-          placeholder: t("slackApprovals.search"),
-          maxLength: SEARCH_MAX,
-          value: query,
-          onChange: (event) => {
+      <div className="flex flex-wrap gap-2">
+        <SearchInput
+          wrapperClassName="max-w-none flex-none max-sm:w-full sm:w-60"
+          type="search"
+          aria-label={t("slackApprovals.search")}
+          placeholder={t("slackApprovals.search")}
+          maxLength={SEARCH_MAX}
+          value={query}
+          onChange={(event) => {
             setQuery(event.target.value);
             if (search.page) narrow(filters);
-          },
-        }}
-        filters={
-          <>
-            <NativeSelect
-              aria-label={t("slackApprovals.filterState")}
-              className="px-2.5 pr-7"
-              value={state}
-              onChange={(event) =>
-                narrow({
-                  ...filters,
-                  state: event.target.value as StateFilter,
-                })
-              }
-            >
-              {STATES.filter((one) => counts[one] > 0 || one === state).map(
-                (one) => (
-                  <NativeSelectOption key={one} value={one}>
-                    {`${t(`slackApprovals.state.${one}`)} ${counts[one]}`}
-                  </NativeSelectOption>
-                ),
-              )}
-            </NativeSelect>
-            <NativeSelect
-              aria-label={t("slackApprovals.filterFeature")}
-              className="px-2.5 pr-7"
-              value={feature ?? ""}
-              onChange={(event) => {
-                const { feature: _, ...rest } = filters;
-                narrow(
-                  event.target.value
-                    ? { ...rest, feature: event.target.value }
-                    : rest,
-                );
-              }}
-            >
-              <NativeSelectOption value="">
-                {t("slackApprovals.allFeatures")}
+          }}
+        />
+        <NativeSelect
+          aria-label={t("slackApprovals.filterState")}
+          className="px-2.5 pr-7"
+          value={state}
+          onChange={(event) =>
+            narrow({ ...filters, state: event.target.value as StateFilter })
+          }
+        >
+          {STATES.filter((one) => counts[one] > 0 || one === state).map(
+            (one) => (
+              <NativeSelectOption key={one} value={one}>
+                {`${t(`slackApprovals.state.${one}`)} ${counts[one]}`}
               </NativeSelectOption>
-              {all.missing_features.map((one) => (
-                <NativeSelectOption key={one.feature} value={one.feature}>
-                  {slackFeatureName(t, one.feature)}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </>
-        }
-      />
+            ),
+          )}
+        </NativeSelect>
+        <NativeSelect
+          aria-label={t("slackApprovals.filterFeature")}
+          className="px-2.5 pr-7"
+          value={feature ?? ""}
+          onChange={(event) => {
+            const { feature: _, ...rest } = filters;
+            narrow(
+              event.target.value
+                ? { ...rest, feature: event.target.value }
+                : rest,
+            );
+          }}
+        >
+          <NativeSelectOption value="">
+            {t("slackApprovals.allFeatures")}
+          </NativeSelectOption>
+          {all.missing_features.map((one) => (
+            <NativeSelectOption key={one.feature} value={one.feature}>
+              {slackFeatureName(t, one.feature)}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      </div>
       {list.isError ? (
         <LoadFailure
           error={list.error}

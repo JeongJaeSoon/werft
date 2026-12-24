@@ -26,9 +26,11 @@ import {
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentAuthority,
+  callerFor,
   createAuthorizationPolicy,
   type SurfaceAppApproval,
 } from "@werft-ai/platform";
+import { userPrincipal } from "@werft-ai/testkit";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { registerSlackAppApprovalRoutes } from "./slack-app-approvals.ts";
@@ -125,7 +127,12 @@ async function world() {
     consoleOrigin: ORIGIN,
     eventsPublicUrl: async () => eventsUrl.base,
   });
-  await appService.createAgentAppAsOperator(WORKSPACE, AGENT, {
+  const ownerCaller = callerFor(
+    userPrincipal(OWNER, WORKSPACE, "admin"),
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+  await appService.createAgentApp(ownerCaller, AGENT, {
     replace_uncertain: false,
   });
   const installs = createMemorySlackInstallStore();

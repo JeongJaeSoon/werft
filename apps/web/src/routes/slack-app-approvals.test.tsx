@@ -189,6 +189,10 @@ describe("에이전트 관리 › Slack 앱 승인", () => {
     expect(tab.getAttribute("aria-current")).toBe("page");
     expect(tab.textContent).toBe("Slack 앱 승인 1");
     expect(count("link", /관리자 지정 필요/)).toBe(1);
+    // The menu row says it too, for someone on another screen.
+    await screen.findByRole("link", {
+      name: /^에이전트 관리.*Slack에서 승인할 앱이 1개 있습니다$/,
+    });
     expect(document.body.textContent).toContain("앱마다 Slack에서 한 번");
     document.body.replaceChildren();
 
