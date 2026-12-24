@@ -135,6 +135,26 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0617-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.17`
+
+<a id="사람이-시작하지-않은-나만-보기-세션을-찾는-릴리스" />
+#### Release to check for "Only me" sessions no person started
+
+From this release, only the person who started an "Only me" session answers its requests. A session an agent key or a routine started has no such person, so nobody can answer. Connect to the database to find these sessions. The query only reads, and you can run it before or after the upgrade.
+
+```sql
+SELECT s.id, s.admission_state, s.revision, s.created_at
+FROM sessions s
+JOIN session_shares sh ON sh.session_id = s.id
+WHERE sh.scope = 'private' AND s.created_by_user_id IS NULL
+ORDER BY s.created_at DESC;
+```
+
+- New requests are refused at once, and requests that were already open expire when their time is up. The session stays paused after that, without holding an execution slot.
+- "Only me" cannot be widened. To carry on the work, create a new session with `share_scope` set to `workspace`. The conversation and the workspace files do not move over.
+- To end a session that is left, a workspace admin uses the admin stop in [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션), with a reason and the `revision` found above as `expected_revision`.
+
 <a id="v0616-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.16`
 
@@ -220,20 +240,6 @@ Upgrade in this order.
 2. Back up and upgrade with the [steps](#단계) above. Bring the server, workers and console to the same release.
 3. In **Access by member**, check the results for a few admins and members.
 4. If only the permission document is wrong, follow [Undo a change](/roles-and-permissions#undo). Once you have saved assignments, do not roll back to `v0.6.15` or earlier. Those releases do not know about assignments and would not apply your denials.
-
-**"Only me" sessions no person started.** From this release, only the person who started an "Only me" session answers its requests. A session an agent key or a routine started has no such person, so nobody can answer. Connect to the database to find these sessions. The query only reads, and you can run it before or after the upgrade.
-
-```sql
-SELECT s.id, s.admission_state, s.revision, s.created_at
-FROM sessions s
-JOIN session_shares sh ON sh.session_id = s.id
-WHERE sh.scope = 'private' AND s.created_by_user_id IS NULL
-ORDER BY s.created_at DESC;
-```
-
-- New requests are refused at once, and requests that were already open expire when their time is up. The session stays paused after that, without holding an execution slot.
-- "Only me" cannot be widened. To carry on the work, create a new session with `share_scope` set to `workspace`. The conversation and the workspace files do not move over.
-- To end a session that is left, a workspace admin uses the admin stop in [Sessions outside the share scope](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션), with a reason and the `revision` found above as `expected_revision`.
 
 <a id="v0615-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.15`
