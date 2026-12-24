@@ -805,6 +805,17 @@ export function askerOf(
   return kind === "api_key" || kind === "slack_bot" ? kind : "unrecorded";
 }
 
+const ROUTINE_STARTED = {
+  named: "session.chat.routineStarted",
+  withheld: "session.chat.routineStartedWithheld",
+  deleted: "session.chat.routineStartedDeleted",
+} as const;
+const ROUTINE_SENT = {
+  named: "session.chat.routineSent",
+  withheld: "session.chat.routineSentWithheld",
+  deleted: "session.chat.routineSentDeleted",
+} as const;
+
 /**
  * One instruction. Who asked is on the right in blue under their name,
  * whoever reads it; the left is the agent at work. What a routine or the
@@ -839,7 +850,7 @@ function Instruction({
         : opensFor?.name;
     const deleted =
       (turn.routine && "deleted" in turn.routine) || opensFor?.deleted;
-    const does = opening ? "routineStarted" : "routineSent";
+    const said = opening ? ROUTINE_STARTED : ROUTINE_SENT;
     return (
       <details
         data-slot="session-inserted"
@@ -849,10 +860,10 @@ function Instruction({
           {asker === "platform"
             ? t("session.chat.platformSent")
             : deleted
-              ? t(`session.chat.${does}Deleted`)
+              ? t(said.deleted)
               : name
-                ? t(`session.chat.${does}`, { name })
-                : t(`session.chat.${does}Withheld`)}{" "}
+                ? t(said.named, { name })
+                : t(said.withheld)}{" "}
           · {time}
           <ChevronRight
             className="ms-1 inline-block size-4 align-middle transition-transform group-open/inserted:rotate-90 motion-reduce:transition-none"
