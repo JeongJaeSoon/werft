@@ -957,6 +957,8 @@ export type SurfaceThreadStatusClaim = SurfaceThreadStatusTarget &
     inherited: boolean;
     sentStatus: string | null;
     sentAt: Date | null;
+    /** The thread is its session's no longer: it is set idle once. */
+    detached?: boolean;
   };
 
 export type SurfaceThreadStatusReconcile = SurfaceThreadStatusTarget & {
@@ -1099,6 +1101,11 @@ export type SurfaceCardClaim = SurfaceCardFence & {
   attempts: number;
   /** The session's parent conversation, as the outbox claim reads it. */
   conversationScope?: SurfaceConversationScope | null;
+  /**
+   * The thread is its session's no longer: once its request ends, the card
+   * says so and neither what was asked nor the answer.
+   */
+  detached?: boolean;
 };
 
 /** A card still waiting on its request. */

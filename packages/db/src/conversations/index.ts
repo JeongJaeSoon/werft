@@ -116,6 +116,7 @@ export {
   sessionWorkClosed,
   threadWorkAdmission,
   threadWorkSession,
+  workAdmission,
 } from "./session-work.ts";
 export {
   takeMentionCarried,
