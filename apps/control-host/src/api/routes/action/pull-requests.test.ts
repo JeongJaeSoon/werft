@@ -249,9 +249,10 @@ function app(
         },
         sessions: {
           visibleTo: async () => true,
-          originOf: async () => {
-            return { creatorUserId: null, creatorApiKeyId: null };
-          },
+          originOf: async () => ({
+            creatorUserId: null,
+            creatorApiKeyId: null,
+          }),
           cleanedUp: async () => null,
           frozen: async () => options.frozen ?? false,
         },
