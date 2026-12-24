@@ -132,11 +132,15 @@ integration(
     const never = (): void => {
       throw new Error("the days added up were not trusted");
     };
-    const told = async (period: typeof PERIOD, onUnlike = never) =>
-      JSON.stringify([
+    /** Two reads, each of a moment of its own. */
+    const told = async (period: typeof PERIOD, onUnlike = never) => [
+      JSON.stringify(
         await modelCallSummary(db, reader, period, {}, DAYS, onUnlike),
+      ),
+      JSON.stringify(
         await modelCallHealth(db, reader, period, period, onUnlike),
-      ]);
+      ),
+    ];
     /** From the calls: waits alone may differ, and all here are of 700 ms. */
     const byCalls = () => told({ ...PERIOD, daily: false });
     const addUp = () => addUpModelCallDays(db, { budgetMs: 60_000 });
@@ -145,10 +149,10 @@ integration(
       await db.transaction(async (tx) => {
         await tx.insert(modelCalls).values([call(open), call(hidden)]);
         await addUp();
-        expect(await told(PERIOD)).toBe(await byCalls());
+        expect(await told(PERIOD)).toEqual(await byCalls());
       });
       expect(await addUp()).toMatchObject({ rewritten: 1 });
-      expect(await told(PERIOD)).toBe(await byCalls());
+      expect(await told(PERIOD)).toEqual(await byCalls());
     });
 
     test("the end that comes of an unreported call while its day is added up is told once", async () => {
@@ -164,9 +168,9 @@ integration(
             .where(eq(modelCalls.exchangeId, exchangeId));
         }
         await addUp();
-        expect(await told(PERIOD)).toBe(await byCalls());
+        expect(await told(PERIOD)).toEqual(await byCalls());
       });
-      expect(await told(PERIOD)).toBe(await byCalls());
+      expect(await told(PERIOD)).toEqual(await byCalls());
       expect(await addUp()).toMatchObject({ rewritten: 0 });
     });
 
@@ -179,12 +183,16 @@ integration(
       const written = addUp().finally(() => {
         writing = false;
       });
-      const answers = new Set<string>();
+      const answers: string[][] = [];
       // Its figures lack the late calls until then, so they are not trusted.
-      while (writing) answers.add(await told(PERIOD, () => {}));
+      while (writing) answers.push(await told(PERIOD, () => {}));
       await written;
-      expect([before, after]).toEqual(expect.arrayContaining([...answers]));
-      expect(await told(PERIOD)).toBe(after);
+      for (const answer of answers) {
+        for (const [nth, read] of answer.entries()) {
+          expect([before[nth], after[nth]]).toContain(read);
+        }
+      }
+      expect(await told(PERIOD)).toEqual(after);
     });
   },
 );
