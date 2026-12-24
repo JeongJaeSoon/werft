@@ -13158,17 +13158,23 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     expect(view.notices.splice(0)).toMatchObject([
       { slackUserId: "U0MEMBER", notice: { message: "muteNotPermitted" } },
     ]);
-    await deliver(fixture, post(at(1), { user: "U0MEMBER", text: "그만" }));
+    const theirs = { user: "U0MEMBER", text: `<@${BOT_USER}> and the docs` };
+    await deliver(fixture, post(at(1), theirs));
     await drain(view.handle);
-    expect((await turnStatesOf(session.id)).map((turn) => turn.status)).toEqual(
-      ["running", "cancelled"],
-    );
+    await deliver(fixture, post(at(2), { user: "U0MEMBER", text: "그만" }));
+    await drain(view.handle);
+    // Of what waits only their own goes: the requester's still runs next.
+    expect(await turnStatesOf(session.id)).toEqual([
+      { sequence: 1, status: "running", terminalReason: null },
+      { sequence: 2, status: "queued", terminalReason: null },
+      { sequence: 3, status: "cancelled", terminalReason: "own_input_stopped" },
+    ]);
     expect(await interruptsOf(session.id)).toHaveLength(1);
     expect(view.notices).toEqual([]);
     // The line answers the member who stopped it, not the requester.
     expect(view.threadNotices).toMatchObject([
       {
-        notice: { message: "sessionStoppedQueued", count: 1 },
+        notice: { message: "sessionStoppedQueuedOthersWait", count: 1 },
         readerSlackUserId: "U0MEMBER",
       },
     ]);
