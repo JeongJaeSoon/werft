@@ -143,7 +143,7 @@ purge job はセッションの内容を消す前に[削除の記録](/run-serve
 チャンネル会話の記録だけを選んで削除する方法は、いまはありません。以前のリリースのサーバーコマンドで削除した会話には、次のことが引き続き適用されます。
 
 - 削除した記録を出典とするセッションは `admin_deleted` マーカーで停止します（`SOURCE_DELETED`）。このマーカーは Slack にメッセージが残っている間は削除しないため、そのメッセージが再び出典や参考に使われることはありません。Slack からそのメッセージの削除が通知されると、他の削除マーカーと同じように整理します。マーカーにメッセージの本文は含まれません。
-- 削除したときに残った会話ターンと、そのターンが Slack に投稿した内容の送信行（`slack_outbox`）は、reconciler が会話ごとに 1 回削除します。
+- `v0.6.16` までのコマンドが残したものは、reconciler が会話ごとに 1 回削除します。削除したターンが Slack に投稿した、または投稿する予定だった内容の送信行（`slack_outbox`）、削除した時点で終わっていたルーティンのターン、チャンネルの最初の紹介が提案したタスクです。削除した時点で実行中だったルーティンのターンと、削除した後に待ち行列に入ったものや動いたものは残ります。
 - バックアップを復元すると、[削除の記録](/run-server/self-hosting/backup-and-restore#백업-뒤에-지운-내용)に従ってもう一度削除します。
 
 ## 終了不明の予算予約の解放 [#끝을-모르는-예산-예약-풀기]
@@ -152,8 +152,9 @@ lease（`5` 分）内に使用量報告がなく `unknown_at` となった予約
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --account <budget-account-id> --by admin@example.com --dry-run
-docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id>docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --by admin@example.com --refund --reason "provider never billed"
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --account <budget-account-id> --dry-run
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id>
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts resolve --call <call-id> --refund --reason "provider never billed"
 ```
 
 - `list` はアカウント別の拘束件数・金額・トークンと古い予約一覧（既定 `100`、最大 `1000`）を読み取り専用で出力します。

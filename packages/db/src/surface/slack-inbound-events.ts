@@ -551,6 +551,60 @@ export async function purgeFailedSlackInboundPayloads(
 }
 
 /**
+ * Clears the payload of processed rows that still hold one: rows a slack role
+ * completed before it cleared payloads itself. Received and failed rows are
+ * left alone. No index finds such rows, so it walks the table in primary key
+ * order, `pageSize` rows a statement, each its own transaction: a page locks
+ * at most that many settled rows. One call takes pages for `budgetMs` and the
+ * next goes on after its last; at the end it rests for `restMs`, then walks
+ * again, for a row an older release still running completed meanwhile. Each
+ * call returns how many it cleared.
+ */
+export function processedSlackInboundPayloadPurge(options: {
+  pageSize: number;
+  budgetMs: number;
+  restMs: number;
+  now?: () => number;
+}): (db: Database) => Promise<number> {
+  const now = options.now ?? Date.now;
+  let after: string | null = null;
+  let restsUntil = 0;
+  return async (db) => {
+    const started = now();
+    let cleared = 0;
+    if (started < restsUntil) return cleared;
+    do {
+      const [page]: { last: string | null; cleared: number }[] = rowsOf(
+        await db.execute(sql`
+          WITH page AS (
+            SELECT id FROM slack_inbound_events
+            WHERE ${after}::uuid IS NULL OR id > ${after}::uuid
+            ORDER BY id
+            LIMIT ${options.pageSize}
+          ), done AS (
+            UPDATE slack_inbound_events e SET payload = NULL
+            FROM page
+            WHERE e.id = page.id
+              AND e.status = 'processed'
+              AND e.payload IS NOT NULL
+            RETURNING e.id
+          )
+          SELECT
+            (SELECT id FROM page ORDER BY id DESC LIMIT 1)::text AS last,
+            (SELECT count(*) FROM done)::int AS cleared`),
+      );
+      cleared += page?.cleared ?? 0;
+      after = page?.last ?? null;
+      if (after === null) {
+        restsUntil = started + options.restMs;
+        return cleared;
+      }
+    } while (now() - started < options.budgetMs);
+    return cleared;
+  };
+}
+
+/**
  * Ends the inbox row of a post a turn carries, in the turn's transaction:
  * throws when the row is no longer waiting, unleased, so the turn is undone.
  */

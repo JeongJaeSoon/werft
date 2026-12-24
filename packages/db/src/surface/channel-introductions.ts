@@ -229,13 +229,14 @@ export const lockIntroductions = (at: ChannelOfAgent) => sql`
  * `going`, and that offer tasks or are on their way. The row stays, so the
  * channel is not introduced again: with no tasks where it had decided some,
  * `withdrawn` when its post never went out, `posted` when Slack has it or
- * may. Read before the post's outbox row goes.
+ * may. Read before the post's outbox row goes. `which` narrows them, as `ci`.
  */
 export async function clearIntroductions(
   tx: Database,
   at: ChannelOfAgent,
   going: SQL,
   upTo: string,
+  which = sql``,
 ): Promise<number> {
   return rowsOf(
     await tx.execute(sql`
@@ -255,7 +256,7 @@ export async function clearIntroductions(
             OR ci.state IN ('queued', 'turn_queued', 'posting'))
           AND NOT EXISTS (SELECT 1 FROM conversation_turns t
             WHERE t.id = ci.turn_id AND t.id NOT IN (${going}))
-          ${madeBy("ci.created_at", upTo)}) x
+          ${madeBy("ci.created_at", upTo)} ${which}) x
         LEFT JOIN slack_outbox o
           ON o.dedupe_key = 'channel_introduction:' || x.turn_id::text
       ) found

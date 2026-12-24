@@ -264,8 +264,16 @@ test("no line when nothing widens, when it turns private, or when the bot left",
   expect(await foreign.lines()).toEqual([]);
 });
 
-test("a move that does not commit leaves no line", async () => {
+test("a move that does not commit leaves no line, and a session, a binding and its status as they were", async () => {
   const w = await world(["private_channel"]);
+  const open = await world(["workspace"], { kind: "public_channel" });
+  const bindings = async () =>
+    (
+      await client.query(
+        "SELECT id, surface_kind, status FROM surface_bindings ORDER BY id",
+      )
+    ).rows;
+  const before = await bindings();
   // Refused at commit, after the line is written.
   await client.exec(`
     CREATE FUNCTION refuse_share_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -282,11 +290,16 @@ test("a move that does not commit leaves no line", async () => {
     await expect(
       w.turn("public_channel", { event_id: "Ev1" }),
     ).rejects.toThrow();
+    await expect(
+      open.turn("private_channel", { event_id: "Ev1" }),
+    ).rejects.toThrow();
   } finally {
     await client.exec(`
       DROP TRIGGER refuse_share_receipt ON receipts;
       DROP FUNCTION refuse_share_receipt();`);
   }
   expect(await w.scopeOf(w.sessionIds[0] as string)).toBe("private_channel");
+  expect(await open.scopeOf(open.sessionIds[0] as string)).toBe("workspace");
+  expect(await bindings()).toEqual(before);
   expect(await w.lines()).toEqual([]);
 });

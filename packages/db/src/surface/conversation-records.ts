@@ -2,7 +2,7 @@ import {
   type ConversationRecordsDeletionRecord,
   deletionRecord,
 } from "@werft-ai/platform";
-import { and, eq, isNotNull, type SQL, sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import {
   conversationSessionSourceParticipation,
   deleteChannelEngagements,
@@ -21,7 +21,6 @@ import {
   unappliedOf,
 } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
-import { conversations } from "../schema.ts";
 import {
   stopSessionsOnDeletedSource,
   turnsNamingSource,
@@ -122,7 +121,6 @@ async function recordsOf(
   tx: Database,
   c: ChannelConversation,
   upTo: string,
-  keepSummary: boolean,
 ): Promise<Records> {
   const channel = sql`${c.workspace_id}::uuid, ${c.team_id}::text, ${c.channel_id}::text`;
   const engagementTs = rowsOf<{ ts: string }>(
@@ -144,8 +142,7 @@ async function recordsOf(
   const summaryTs = rowsOf<{ ts: string }>(
     await tx.execute(sql`
       SELECT DISTINCT ts FROM channel_summary_line_sources
-      WHERE (workspace_id, team_id, channel_id) = (${channel})
-        AND NOT ${keepSummary}`),
+      WHERE (workspace_id, team_id, channel_id) = (${channel})`),
   ).map((row) => row.ts);
   const turnTs = rowsOf<{ ts: string }>(
     await tx.execute(sql`
@@ -230,13 +227,12 @@ export async function deleteConversationRecordsAgain(
 
 /**
  * Finishes the deletes of a release that left the outbox rows of the
- * conversation's answers and its routine turns. Every delete that removed
- * anything left its time on the conversation, so that finds them all. What
- * the conversation has since stays, its channel's summary too: the delete
- * took the one there was. Each is done once, noted as its deletion record is
- * when applied; one made by a release that took these rows is noted already.
- * Answers how many it finished; one that fails goes to `onFailure` and waits
- * for the next call.
+ * conversation's answers, its routine turns and the tasks its introduction
+ * offered. Such a delete is known by its receipt, which counts no posts and
+ * carries the very time the delete left on the conversation: both are the
+ * transaction's. One without that receipt is left alone. Each is finished
+ * once. Answers how many; one that fails goes to `onFailure` and waits for
+ * the next call.
  */
 export async function finishEarlierRecordDeletes(
   db: Database,
@@ -247,44 +243,120 @@ export async function finishEarlierRecordDeletes(
 ): Promise<number> {
   const until = Date.now() + options.budgetMs;
   // In no order, so that ones that keep failing do not hold back the rest.
-  const deletes = await db
-    .select({
-      id: conversations.id,
-      workspace_id: conversations.workspaceId,
-      at: conversations.recordsDeletedAt,
-    })
-    .from(conversations)
-    .where(
-      and(
-        eq(conversations.kind, "channel"),
-        isNotNull(conversations.recordsDeletedAt),
-      ),
-    )
-    .orderBy(sql`random()`);
-  const records = deletes.map(
-    ({ id, workspace_id, at }) =>
-      deletionRecord({
-        kind: "conversation_records_deleted",
-        workspace_id,
-        conversation_id: id,
-        at: at as Date,
-      }) as ConversationRecordsDeletionRecord,
+  // The time is read as text: a Date drops the microseconds rows compare by.
+  const deletes = rowsOf<ChannelConversation & { deleted_at: string }>(
+    await db.execute(sql`
+      SELECT c.id, c.workspace_id, c.agent_id, c.kind, c.team_id, c.channel_id,
+        to_json(c.records_deleted_at)#>>'{}' AS deleted_at
+      FROM conversations c
+      WHERE c.kind = 'channel' AND c.records_deleted_at IS NOT NULL
+        AND EXISTS (SELECT 1 FROM receipts r
+          WHERE r.owner_id = c.workspace_id::text
+            AND r.created_at = c.records_deleted_at
+            AND r.operation = 'delete_conversation_records'
+            AND r.target_ref->'resource'->>'id' = c.id::text
+            AND NOT r.result ? 'posts')
+      ORDER BY random()`),
+  );
+  const recordOf = (c: (typeof deletes)[number]) =>
+    deletionRecord({
+      kind: "conversation_records_deleted",
+      workspace_id: c.workspace_id,
+      conversation_id: c.id,
+      at: new Date(c.deleted_at),
+    });
+  const left = new Set(
+    (await unappliedOf(db, deletes.map(recordOf))).map(
+      (record) => (record as ConversationRecordsDeletionRecord).conversation_id,
+    ),
   );
   let finished = 0;
-  for (const record of await unappliedOf(db, records)) {
+  for (const conversation of deletes) {
+    if (!left.has(conversation.id)) continue;
     if (Date.now() >= until) break;
     try {
-      await removeConversationRecords(db, {
-        conversationId: record.conversation_id,
-        upTo: record.at,
-        keepSummary: true,
+      const done = await db.transaction(async (tx) => {
+        if (!(await claimDeletionRecord(tx, recordOf(conversation)))) {
+          return false;
+        }
+        await removeLeftBy(tx, conversation, conversation.deleted_at);
+        return true;
       });
-      if (await claimDeletionRecord(db, record)) finished += 1;
+      if (done) finished += 1;
     } catch (error) {
-      options.onFailure(record.conversation_id, error);
+      options.onFailure(conversation.id, error);
     }
   }
   return finished;
+}
+
+/**
+ * What a delete at `at` left of the conversation, and nothing that moved
+ * after it: a routine turn goes only when it, its place in the line and its
+ * run were over by then; an introduction is cleared, and its post goes, only
+ * when neither was touched since.
+ */
+async function removeLeftBy(
+  tx: Database,
+  c: ChannelConversation,
+  at: string,
+): Promise<void> {
+  // In the order a delete takes them.
+  await lockNoticeApp(tx, c.agent_id);
+  await tx.execute(
+    sql`SELECT 1 FROM ${postsOf(c)} ORDER BY o.id FOR UPDATE OF o`,
+  );
+  await tx.execute(lockIntroductions(introduced(c)));
+  await tx.execute(sql`
+    DELETE FROM conversation_turns ct
+    USING conversation_turn_queue q, routine_runs r
+    WHERE ct.conversation_id = ${c.id}::uuid AND ct.origin = 'routine_run'
+      AND q.turn_id = ct.id AND r.id = q.input_id
+      AND ct.ended_at <= ${at}::timestamptz
+      AND q.ended_at <= ${at}::timestamptz
+      AND r.ended_at <= ${at}::timestamptz
+      AND NOT EXISTS (
+        SELECT 1 FROM ${postsOf(c, sql`AND o.conversation_turn_id = ct.id`)})`);
+  await clearIntroductions(
+    tx,
+    introduced(c),
+    sql`SELECT NULL::uuid WHERE false`,
+    at,
+    sql`AND ci.state NOT IN ('queued', 'turn_queued')
+      ${madeBy("ci.updated_at", at)}`,
+  );
+  // The ones just cleared have this transaction's time.
+  await deletePosts(
+    tx,
+    c,
+    sql`AND ${TURN_GONE} ${madeBy("o.created_at", at)}
+      AND NOT EXISTS (SELECT 1 FROM channel_introductions ci
+        WHERE o.dedupe_key = 'channel_introduction:' || ci.turn_id::text
+          AND ci.updated_at > ${at}::timestamptz AND ci.updated_at <> now())`,
+  );
+}
+
+/** Deletes the posts `which` narrows to; a notice one was to carry is owed again. */
+async function deletePosts(
+  tx: Database,
+  c: ChannelConversation,
+  which: SQL,
+): Promise<number> {
+  const deleted = rowsOf<{ dedupe_key: string; status: string }>(
+    await tx.execute(sql`
+      DELETE FROM ${postsOf(c, which)}
+      RETURNING o.dedupe_key, o.status`),
+  );
+  await uncarryNotices(
+    tx,
+    c.agent_id,
+    deleted.flatMap((post) =>
+      ["sending", "sent", "uncertain"].includes(post.status)
+        ? []
+        : [post.dedupe_key],
+    ),
+  );
+  return deleted.length;
 }
 
 /**
@@ -305,13 +377,13 @@ export async function finishEarlierRecordDeletes(
  */
 export async function removeConversationRecords(
   db: Database,
-  input: { conversationId: string; upTo: string; keepSummary?: true },
+  input: { conversationId: string; upTo: string },
 ): Promise<{
   counts: ConversationRecordCounts;
   /** Sessions stopped for a message such a delete marked, this call. */
   sessionsStopped: string[];
 } | null> {
-  const { upTo, keepSummary = false } = input;
+  const { upTo } = input;
   const find = async (tx: Database, lock: boolean) =>
     rowsOf<Conversation>(
       await tx.execute(sql`
@@ -332,7 +404,7 @@ export async function removeConversationRecords(
   for (let attempt = 1; counts === undefined; attempt++) {
     try {
       counts = await db.transaction(async (tx) => {
-        const seen = await recordsOf(tx, conversation, upTo, keepSummary);
+        const seen = await recordsOf(tx, conversation, upTo);
         // The app before its posts, as its delete takes them; the posts
         // before the mark locks, as a send does.
         await lockNoticeApp(tx, conversation.agent_id);
@@ -354,7 +426,6 @@ export async function removeConversationRecords(
         // made since names a message not seen, so the attempt starts again
         // and takes it.
         const summaryHeld =
-          !keepSummary &&
           rowsOf(
             await tx.execute(sql`
             SELECT 1 FROM channel_summaries
@@ -363,7 +434,7 @@ export async function removeConversationRecords(
             FOR UPDATE`),
           ).length > 0;
         await find(tx, true);
-        const records = await recordsOf(tx, conversation, upTo, keepSummary);
+        const records = await recordsOf(tx, conversation, upTo);
         if (!within(records.touched, seen.touched)) throw recordsMoved.abort();
         const marked =
           records.marks.length === 0
@@ -423,20 +494,10 @@ export async function removeConversationRecords(
           turnIdsOf(conversation, upTo),
           upTo,
         );
-        const deleted = rowsOf<{ dedupe_key: string; status: string }>(
-          await tx.execute(sql`
-              DELETE FROM ${postsOf(conversation, sql`AND ${TURN_GONE}`)}
-              RETURNING o.dedupe_key, o.status`),
-        );
-        const posts = deleted.length;
-        await uncarryNotices(
+        const posts = await deletePosts(
           tx,
-          conversation.agent_id,
-          deleted.flatMap((post) =>
-            ["sending", "sent", "uncertain"].includes(post.status)
-              ? []
-              : [post.dedupe_key],
-          ),
+          conversation,
+          sql`AND ${TURN_GONE}`,
         );
         const buffered = await dropBufferedInputs(tx, records.bufferedIds);
         // M1's judgments name the posts they judged: they go with them.

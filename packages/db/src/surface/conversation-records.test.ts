@@ -15,11 +15,9 @@ import {
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { applyDeletionRecords } from "../apply-deletion-records.ts";
 import { turnAnswerTexts } from "../conversations/input-texts.ts";
-import { recordDeletion } from "../deletion-records.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -27,6 +25,10 @@ import {
   removeAllRecordsRecorded,
 } from "../testing/conversation-records.ts";
 import { deletionBucket } from "../testing/deletion-bucket.ts";
+import {
+  deleteRecordsAsV0616,
+  deleteRecordsAsV0617,
+} from "../testing/earlier-record-deletes.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import {
@@ -164,19 +166,36 @@ describe("a delete of a conversation's records", () => {
       conversationTurnId: turnId,
     });
 
-  /** A routine run and its turn in the conversation's line. */
-  async function routineTurn(
-    place: Place,
-    run: "open" | "ended",
-    sessionId: string | null = null,
-  ) {
+  /** Ends the turn, its place in the line and its run, now. */
+  async function endRoutine(turnId: string) {
+    await client.query(
+      "UPDATE conversation_turns SET state = 'no_decision', ended_at = clock_timestamp() WHERE id = $1",
+      [turnId],
+    );
+    await client.query(
+      `UPDATE conversation_turn_queue SET state = 'ended', outcome = '{"outcome":"failed"}',
+         ended_at = clock_timestamp(), turn_nonce = NULL, turn_ciphertext = NULL WHERE turn_id = $1`,
+      [turnId],
+    );
+    await client.query(
+      `UPDATE routine_runs SET state = 'ended', ended_at = clock_timestamp()
+       WHERE id = (SELECT input_id FROM conversation_turn_queue WHERE turn_id = $1)`,
+      [turnId],
+    );
+  }
+
+  /**
+   * A routine run and its turn in the conversation's line: waiting to open its
+   * work (`open`), at it (`ending`) or over (`ended`).
+   */
+  async function routineTurn(place: Place, run: "open" | "ending" | "ended") {
     const turnId = randomUUID();
     const runId = randomUUID();
     await unlinked(async () => {
       await client.query(
-        `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, ended_at, session_id)
-         VALUES ($1, $2, now() + $3 * interval '1 minute', $4, CASE WHEN $4 = 'ended' THEN now() END, $5)`,
-        [runId, ROUTINE, ++count, run, sessionId],
+        `INSERT INTO routine_runs (id, routine_id, scheduled_at, state, session_id)
+         VALUES ($1, $2, now() + $3 * interval '1 minute', 'open', $4)`,
+        [runId, randomUUID(), ++count, run === "ending" ? randomUUID() : null],
       );
       await client.query(
         `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, slack_installation_id)
@@ -189,6 +208,7 @@ describe("a delete of a conversation's records", () => {
         [turnId, runId, place.topic],
       );
     });
+    if (run === "ended") await endRoutine(turnId);
     return turnId;
   }
 
@@ -440,79 +460,273 @@ describe("a delete of a conversation's records", () => {
       });
     afterEach(() => expect(failures.splice(0)).toEqual([]));
 
-    /**
-     * A delete two hours ago that took an answer's turn and left the row that
-     * posts it, and left a routine's turn. Then the conversation goes on.
-     */
-    async function deletedEarlier() {
+    const ADMIN = randomUUID();
+    beforeEach(async () => {
+      await client.query(
+        "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, 'admin@example.com', 'x', 'Admin')",
+        [ADMIN],
+      );
+      await client.query(
+        "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+        [WORKSPACE, ADMIN],
+      );
+    });
+
+    // The clock moves on, so what comes before and after differ in time.
+    const later = () => Bun.sleep(5);
+    const deleteAs = {
+      "v0.6.16": () =>
+        deleteRecordsAsV0616(db, { conversationId: DELETED.id, admin: ADMIN }),
+      "v0.6.17": () =>
+        deleteRecordsAsV0617(db, deletionBucket().store, {
+          conversationId: DELETED.id,
+          admin: ADMIN,
+        }),
+    };
+    async function deleted(release: keyof typeof deleteAs) {
+      await later();
+      await deleteAs[release]();
+      await later();
+    }
+
+    type Introduction = { state: string; drafts: { title: string }[] | null };
+    const DRAFTS = JSON.stringify([
+      { title: "offered", goal: "g", doneWhen: "d", repository: null },
+    ]);
+    /** The channel's introduction, by the turn that wrote it if one did. */
+    const introduce = (state: string, turnId: string | null) =>
+      client.query(
+        `INSERT INTO channel_introductions (installation_id, channel_id, workspace_id, agent_id, state, queued_at, attempt, turn_id, drafts)
+         VALUES ($1, $2, $3, $4, $5, CASE WHEN $5 <> 'awaiting_join' THEN now() END, $6, $7, $8)`,
+        [
+          INSTALL,
+          DELETED.channel,
+          WORKSPACE,
+          AGENT,
+          state,
+          turnId === null ? 0 : 1,
+          turnId,
+          turnId === null ? null : DRAFTS,
+        ],
+      );
+    const introduction = async () =>
+      (
+        await client.query<Introduction>(
+          "SELECT state, drafts FROM channel_introductions",
+        )
+      ).rows[0];
+    const moved = (state: string) =>
+      client.query(
+        "UPDATE channel_introductions SET state = $1, queued_at = coalesce(queued_at, now()), updated_at = now()",
+        [state],
+      );
+    const introductionPost = (turnId: ConversationTurnId, status: string) =>
+      client.query(
+        `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, status, conversation_turn_id)
+         VALUES ($1, $2, $3, $4, $5, 'channel_introduction', $6, '', '{"text":"hello"}', $7, $8, $9)`,
+        [
+          randomUUID(),
+          WORKSPACE,
+          AGENT,
+          SLACK_APP,
+          INSTALL,
+          DELETED.channel,
+          `channel_introduction:${turnId}`,
+          status,
+          turnId,
+        ],
+      );
+    /** Every row a finish could touch, whole. */
+    const everything = async () =>
+      Object.fromEntries(
+        await Promise.all(
+          [
+            "conversations",
+            "conversation_turns",
+            "conversation_turn_queue",
+            "routine_runs",
+            "slack_outbox",
+            "channel_introductions",
+            "channel_summaries",
+            "receipts",
+          ].map(async (table) => [
+            table,
+            (await client.query(`SELECT * FROM ${table} ORDER BY 1, 2`)).rows,
+          ]),
+        ),
+      );
+
+    test("goes: the answers' posts, the routine turns that were over and the tasks an introduction offered", async () => {
       const gone = await answered(DELETED, "deleted answer");
       await gone.enqueue();
       await routineTurn(DELETED, "ended");
+      await introduce("posted", gone.turnId);
       const kept = await answered(KEPT, "kept answer");
       await kept.enqueue();
-      await client.query("DELETE FROM conversation_turns WHERE id = $1", [
-        gone.turnId,
-      ]);
-      await client.exec(
-        "UPDATE conversation_turns SET created_at = now() - interval '3 hours'",
-      );
-      await client.query(
-        "UPDATE conversations SET records_deleted_at = now() - interval '2 hours' WHERE id = $1",
-        [DELETED.id],
-      );
+      const keptRoutine = await routineTurn(KEPT, "ended");
+      await deleted("v0.6.16");
+      expect(await texts()).toEqual(["deleted answer", "kept answer"]);
+
       const since = await answered(DELETED, "since");
       await since.enqueue();
-      await unlinked(async () => {
-        const place = [WORKSPACE, TEAM, DELETED.channel];
-        await client.query(
+      const sinceRoutine = await routineTurn(DELETED, "ended");
+      await unlinked(() =>
+        client.query(
           "INSERT INTO channel_summaries (workspace_id, team_id, channel_id) VALUES ($1, $2, $3)",
-          place,
-        );
-      });
-      return { kept, since };
-    }
-    const deletedAt = async () =>
-      (
-        await client.query(
-          "SELECT records_deleted_at::text AS at FROM conversations WHERE id = $1",
-          [DELETED.id],
-        )
-      ).rows;
-
-    test("goes, and what the conversation has since stays with its time and its channel's summary", async () => {
-      const { kept, since } = await deletedEarlier();
-      const at = await deletedAt();
+          [WORKSPACE, TEAM, DELETED.channel],
+        ),
+      );
+      const before = await everything();
       expect(await finish()).toBe(1);
       expect(await texts()).toEqual(["kept answer", "since"]);
       expect((await turnIds()).sort()).toEqual(
-        [kept.turnId, since.turnId].sort(),
+        [kept.turnId, keptRoutine, since.turnId, sinceRoutine].sort(),
       );
-      expect(await rows("channel_summaries")).toBe(1);
-      expect(await deletedAt()).toEqual(at);
+      expect(await introduction()).toEqual({ state: "posted", drafts: [] });
+      // The time of the delete and the summary made since are as they were.
+      const after = await everything();
+      for (const table of ["conversations", "channel_summaries", "receipts"]) {
+        expect(after[table]).toEqual(before[table]);
+      }
     });
 
     test("goes once, however many look at once", async () => {
-      await deletedEarlier();
+      await (await answered(DELETED, "deleted answer")).enqueue();
+      await deleted("v0.6.16");
       expect((await Promise.all([finish(), finish()])).sort()).toEqual([0, 1]);
       expect(await finish()).toBe(0);
       expect(await rows("applied_deletion_records")).toBe(1);
     });
 
-    test("a delete already noted by the release that took it whole is not done again", async () => {
-      await deletedEarlier();
-      const [conversation] = await db
-        .select({ at: schema.conversations.recordsDeletedAt })
-        .from(schema.conversations)
-        .where(eq(schema.conversations.id, DELETED.id));
-      await recordDeletion(db, deletionBucket().store, {
-        workspace_id: WORKSPACE,
-        kind: "conversation_records_deleted",
-        at: conversation?.at as Date,
-        conversation_id: DELETED.id,
+    test("an introduction queued since the delete goes on to the channel", async () => {
+      await (await answered(DELETED, "deleted answer")).enqueue();
+      await introduce("awaiting_join", null);
+      await deleted("v0.6.16");
+      await moved("queued");
+      expect(await finish()).toBe(1);
+      expect(await texts()).toEqual([]);
+      expect(await introduction()).toEqual({ state: "queued", drafts: null });
+    });
+
+    test("an introduction still queued from before the delete is not withdrawn", async () => {
+      await introduce("queued", null);
+      await (await answered(DELETED, "deleted answer")).enqueue();
+      await deleted("v0.6.16");
+      expect(await finish()).toBe(1);
+      expect(await introduction()).toEqual({ state: "queued", drafts: null });
+    });
+
+    test("an introduction whose turn went is not posted any more, and one posted since stays with its post and its tasks", async () => {
+      const turn = await answered(DELETED, "hello");
+      await introduce("posting", turn.turnId);
+      await introductionPost(turn.turnId, "pending");
+      await deleted("v0.6.16");
+      const left = await client.dumpDataDir("none");
+      expect(await finish()).toBe(1);
+      expect(await texts()).toEqual([]);
+      expect(await introduction()).toEqual({ state: "withdrawn", drafts: [] });
+
+      await client.close();
+      ({ client, db } = await open(left));
+      await client.exec("UPDATE slack_outbox SET status = 'sent'");
+      await moved("posted");
+      expect(await finish()).toBe(1);
+      expect(await texts()).toEqual(["hello"]);
+      expect(await introduction()).toMatchObject({
+        state: "posted",
+        drafts: [{ title: "offered" }],
       });
-      const before = await texts();
-      expect(await finish()).toBe(0);
-      expect(await texts()).toEqual(before);
+    });
+
+    test("a routine turn under way at the delete stays with its place in the line and its waiting post, also once it is over", async () => {
+      const running = await routineTurn(DELETED, "open");
+      const ending = await routineTurn(DELETED, "ending");
+      const over = await routineTurn(DELETED, "ended");
+      for (const turnId of [running, ending]) {
+        await reply(DELETED, conversationTurnIdSchema.parse(turnId), "waiting");
+      }
+      await deleted("v0.6.16");
+      await endRoutine(ending);
+      expect(await turnIds()).toContain(over);
+      expect(await finish()).toBe(1);
+      expect((await turnIds()).sort()).toEqual([running, ending].sort());
+      expect(await rows("conversation_turn_queue")).toBe(2);
+      expect(await texts()).toEqual(["waiting", "waiting"]);
+    });
+
+    test("a routine turn stays while its run or its place in the line was not over by the delete", async () => {
+      const run = await routineTurn(DELETED, "ended");
+      const line = await routineTurn(DELETED, "ended");
+      const posting = await routineTurn(DELETED, "ended");
+      await reply(DELETED, conversationTurnIdSchema.parse(posting), "waiting");
+      await deleted("v0.6.16");
+      await client.query(
+        "UPDATE routine_runs SET ended_at = now() WHERE id = (SELECT input_id FROM conversation_turn_queue WHERE turn_id = $1)",
+        [run],
+      );
+      await client.query(
+        "UPDATE conversation_turn_queue SET ended_at = now() WHERE turn_id = $1",
+        [line],
+      );
+      expect(await finish()).toBe(1);
+      expect((await turnIds()).sort()).toEqual([run, line, posting].sort());
+      expect(await texts()).toEqual(["waiting"]);
+    });
+
+    describe("nothing goes for", () => {
+      /** Rows a finish would take, had the delete been an earlier release's. */
+      async function moving() {
+        const turn = await answered(DELETED, "deleted answer");
+        await turn.enqueue();
+        await introduce("awaiting_join", null);
+        return routineTurn(DELETED, "ending");
+      }
+      /** The same rows, moved on; an answer written late among them. */
+      async function movedSince(routine: string) {
+        await moved("queued");
+        await unlinked(() =>
+          reply(
+            DELETED,
+            conversationTurnIdSchema.parse(randomUUID()),
+            "written late",
+          ),
+        );
+        await client.exec(
+          "UPDATE slack_outbox SET created_at = now() - interval '1 day' WHERE body ->> 'text' = 'written late'",
+        );
+        await endRoutine(routine);
+      }
+
+      test("a delete v0.6.17 made, whose record has another time than the conversation", async () => {
+        const routine = await moving();
+        await deleted("v0.6.17");
+        await movedSince(routine);
+        const before = await everything();
+        expect(await finish()).toBe(0);
+        expect(await everything()).toEqual(before);
+      });
+
+      test("one of v0.6.16 that v0.6.17 made again", async () => {
+        const routine = await moving();
+        await deleted("v0.6.16");
+        await deleted("v0.6.17");
+        await movedSince(routine);
+        const before = await everything();
+        expect(await finish()).toBe(0);
+        expect(await everything()).toEqual(before);
+      });
+
+      test("one with no receipt of its time, as a restored database has it", async () => {
+        const routine = await moving();
+        await deleted("v0.6.16");
+        await client.exec(
+          "UPDATE conversations SET records_deleted_at = records_deleted_at + interval '1 microsecond' WHERE records_deleted_at IS NOT NULL",
+        );
+        await movedSince(routine);
+        const before = await everything();
+        expect(await finish()).toBe(0);
+        expect(await everything()).toEqual(before);
+      });
     });
   });
 });

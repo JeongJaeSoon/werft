@@ -295,6 +295,53 @@ describe("the scheduled channel kind check", () => {
     });
   });
 
+  /** Runs with C1's agent without an install and a public binding of `channel`. */
+  async function runUninstalled(channel: string) {
+    const [was] = (
+      await client.query<{ id: string; kind: string; status: string }>(
+        "SELECT id, surface_kind AS kind, status FROM surface_bindings WHERE external_surface_id = 'C1'",
+      )
+    ).rows;
+    if (was === undefined) throw new Error("C1 has no binding");
+    const bind = (to: string, kind: string, status: string) =>
+      client.query(
+        "UPDATE surface_bindings SET external_surface_id = $1, surface_kind = $2, status = $3 WHERE id = $4",
+        [to, kind, status, was.id],
+      );
+    slack = {
+      C1: { unconfirmed: "SLACK_NOT_INSTALLED" },
+      C2: { kind: "public_channel" },
+    };
+    await bind(channel, "public_channel", "ready");
+    try {
+      return await run();
+    } finally {
+      await bind("C1", was.kind, was.status);
+    }
+  }
+
+  test("a private session stays private when its agent has no install, though the binding says public", async () => {
+    expect(await scopeOf("C1")).toBe("private_channel");
+    const receipts = await shareReceipts();
+    expect((await runUninstalled("C1"))[0]).toMatchObject({
+      sessions_moved: 0,
+      unconfirmed_channels: 1,
+    });
+    expect(await scopeOf("C1")).toBe("private_channel");
+    expect(await shareReceipts()).toEqual(receipts);
+  });
+
+  test("with no install and no binding that knows the channel, its session is narrowed", async () => {
+    await client.query(
+      "UPDATE session_shares SET scope = 'workspace' WHERE session_id = $1",
+      [sessionIds.C1],
+    );
+    expect((await runUninstalled("C9"))[0]).toMatchObject({
+      sessions_moved: 1,
+    });
+    expect(await scopeOf("C1")).toBe("private_channel");
+  });
+
   test("a channel made public again widens its session", async () => {
     slack = { C1: { kind: "public_channel" }, C2: { kind: "public_channel" } };
     const lines = await run();
@@ -303,7 +350,7 @@ describe("the scheduled channel kind check", () => {
       bindings_changed: 1,
     });
     expect(await scopeOf("C1")).toBe("workspace");
-    expect(await shareReceipts()).toHaveLength(3);
+    expect(await shareReceipts()).toHaveLength(4);
   });
 
   test("a start does not check, and channels are asked one a pass, apart", async () => {
