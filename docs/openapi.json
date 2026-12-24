@@ -12121,7 +12121,7 @@
             "type": "boolean"
           },
           "controllable": {
-            "description": "Whether the caller may pause, resume, restart, terminate, close or recover the session now, as its policy judges it. Whoever may send it a message may still interrupt the running turn when this is false. Absent from a server older than the field.",
+            "description": "Whether the caller may pause, resume, restart, terminate, close or recover the session now. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field.",
             "type": "boolean"
           },
           "reads_only": {
@@ -15344,7 +15344,7 @@
                   ]
                 },
                 "agent_hidden": {
-                  "description": "Present when the session has an agent `GET /v1/sessions` does not name to the caller either.",
+                  "description": "Present when the session has an agent the caller may not use.",
                   "type": "boolean",
                   "const": true
                 },
@@ -16065,10 +16065,10 @@
           },
           "audience_limited": {
             "type": "boolean",
-            "description": "True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside and see it; a public channel's session also reaches whoever may use the agent (see `audience`). `people` and `team` still reach whom they name."
+            "description": "True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name."
           },
           "audience": {
-            "description": "Who `workspace` reaches for this session beside its creator, whatever `scope` is now. `workspace`: every member. `managing_team`: those inside the agent. `agent_users`: whoever may use the agent (a public channel's session). `channel_members`: the private channel's current members who may use the agent. Absent for a session behind a private channel's door whose `scope` is not `private_channel`, and from a server older than the field.",
+            "description": "Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). Absent for a private channel's session whose `scope` is not `private_channel`, and from a server older than the field.",
             "type": "string",
             "enum": [
               "workspace",

@@ -151,7 +151,7 @@ export const answerablePendingRequestSchema = z.object({
   }),
   agent_hidden: z.literal(true).optional().meta({
     description:
-      "Present when the session has an agent `GET /v1/sessions` does not name to the caller either.",
+      "Present when the session has an agent the caller may not use.",
   }),
   request: pendingRequestSchema,
 });

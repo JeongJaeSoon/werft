@@ -11023,7 +11023,7 @@ export interface components {
             }[];
             /** @description Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field. */
             renamable?: boolean;
-            /** @description Whether the caller may pause, resume, restart, terminate, close or recover the session now, as its policy judges it. Whoever may send it a message may still interrupt the running turn when this is false. Absent from a server older than the field. */
+            /** @description Whether the caller may pause, resume, restart, terminate, close or recover the session now. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field. */
             controllable?: boolean;
             /** @description Whether the session's last started turn is a look-around run's, or the agent's own after one: its tools only read. False once a person's, a Slack bot's or an API key's turn has started in it. Absent from a server older than the field. */
             reads_only?: boolean;
@@ -11874,7 +11874,7 @@ export interface components {
                 /** @description The name of the agent the session runs; null when the session has none, or with `agent_hidden`. */
                 agent_name: string | null;
                 /**
-                 * @description Present when the session has an agent `GET /v1/sessions` does not name to the caller either.
+                 * @description Present when the session has an agent the caller may not use.
                  * @constant
                  */
                 agent_hidden?: true;
@@ -12064,10 +12064,10 @@ export interface components {
             revision: number;
             updated_by: string | null;
             updated_at: string | null;
-            /** @description True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside and see it; a public channel's session also reaches whoever may use the agent (see `audience`). `people` and `team` still reach whom they name. */
+            /** @description True when `workspace` does not reach every member just by being one, whatever `scope` is now: the agent's managing team is not the holding team that took agents which had none (those stay visible to every member until moved to a real team). Owners, admins, the agent's admins and its managing team's members are inside; `audience` says who else it reaches. `people` and `team` still reach whom they name. */
             audience_limited: boolean;
             /**
-             * @description Who `workspace` reaches for this session beside its creator, whatever `scope` is now. `workspace`: every member. `managing_team`: those inside the agent. `agent_users`: whoever may use the agent (a public channel's session). `channel_members`: the private channel's current members who may use the agent. Absent for a session behind a private channel's door whose `scope` is not `private_channel`, and from a server older than the field.
+             * @description Who `workspace` reaches beside its creator, whatever `scope` is now: every member (`workspace`), those inside the agent (`managing_team`), whoever may use it (`agent_users`, a public channel's session) or its private channel's current members who may use it (`channel_members`). Absent for a private channel's session whose `scope` is not `private_channel`, and from a server older than the field.
              * @enum {string}
              */
             audience?: "workspace" | "managing_team" | "agent_users" | "channel_members";

@@ -937,7 +937,7 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   }),
   controllable: z.boolean().optional().meta({
     description:
-      "Whether the caller may pause, resume, restart, terminate, close or recover the session now, as its policy judges it. Whoever may send it a message may still interrupt the running turn when this is false. Absent from a server older than the field.",
+      "Whether the caller may pause, resume, restart, terminate, close or recover the session now. When false, whoever may send it a message may still interrupt its turn. Absent from a server older than the field.",
   }),
   reads_only: z.boolean().optional().meta({
     description:
