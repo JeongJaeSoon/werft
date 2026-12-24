@@ -4,7 +4,7 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { cleanup, fireEvent, renderAt, screen, waitFor, within } =
+const { act, cleanup, fireEvent, renderAt, screen, waitFor, within } =
   await appHarness();
 
 const NOW = new Date("2026-12-07T09:00:00.000Z");
@@ -162,6 +162,70 @@ test("start opens the session and its result stays once the row is gone", async 
   expect(within(detail).queryByRole("button", { name: "시작" })).toBeNull();
   expect(within(detail).queryByRole("button", { name: "넘기기" })).toBeNull();
 });
+
+for (const result of ["started", "already_started"])
+  test(`a start answered ${result} with its session goes to that session`, async () => {
+    const session = randomUUID();
+    const { history } = renderAt(
+      "/inbox",
+      routes(() => [proposal(FIRST, "보안 경고")], {
+        [`POST /v1/agents/${AGENT}/task-proposals/${FIRST}/start`]: () =>
+          json(200, { result, reason: null, session_id: session }),
+      }),
+    );
+    const user = await setupUser();
+    const detail = await panel();
+    await user.click(
+      await within(detail).findByRole("button", { name: "시작" }),
+    );
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/sessions/${session}`),
+    );
+  });
+
+for (const [name, stays] of [
+  ["picked another proposal", "/inbox"],
+  ["left the inbox", "/dm"],
+] as const)
+  test(`a late start answer takes no one who ${name} to its session`, async () => {
+    let answered = false;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((open) => {
+      release = open;
+    });
+    const { history } = renderAt(
+      "/inbox",
+      routes(
+        () => [proposal(FIRST, "보안 경고"), proposal(SECOND, "용량 점검")],
+        {
+          [`POST /v1/agents/${AGENT}/task-proposals/${FIRST}/start`]:
+            async () => {
+              await gate;
+              answered = true;
+              return json(200, {
+                result: "started",
+                reason: null,
+                session_id: randomUUID(),
+              });
+            },
+        },
+      ),
+    );
+    const user = await setupUser();
+    const detail = await panel();
+    await user.click(
+      await within(detail).findByRole("button", { name: "시작" }),
+    );
+    if (stays === "/dm") act(() => history.push("/dm"));
+    else await user.click(screen.getByRole("link", { name: "용량 점검" }));
+    await waitFor(() => expect(history.location.pathname).toBe(stays));
+    release();
+    await waitFor(() => expect(answered).toBe(true));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(history.location.pathname).toBe(stays);
+  });
 
 test("a start that needs an account link keeps both buttons", async () => {
   renderAt(

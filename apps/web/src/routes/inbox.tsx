@@ -52,6 +52,7 @@ import {
 import { AgentTile } from "../components/agent-avatar.tsx";
 import { useInboxProposals } from "../components/inbox-proposals.ts";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
+import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import {
   useInboxDockerNotices,
   useInboxSetups,
@@ -85,10 +86,6 @@ const TAB_LABEL = {
   suggestion: "inbox.tab.suggestion",
   setup: "inbox.tab.setup",
 } as const satisfies Record<InboxTab, MessageKey>;
-
-const MINUTE = 60_000;
-/** Past this wait a request is drawn in the attention colour. */
-const LATE_AFTER = 60 * MINUTE;
 
 type Kind = Exclude<InboxTab, "all">;
 
@@ -174,6 +171,7 @@ function Inbox() {
   const setups = useInboxSetups();
   const proposals = useInboxProposals();
   const now = useMinute(true);
+  const waitText = useWaitText();
 
   const requestRows: Row[] = [...(read.data?.items ?? [])]
     .sort(
@@ -279,10 +277,16 @@ function Inbox() {
     ? going.item
     : listed.find((item) => item.id === effectiveId);
 
-  // What the panel shows now, for a proposal's answer that comes later: the
-  // pick moves only if the person still looks at that proposal.
-  const viewingRef = useRef(effectiveId);
-  viewingRef.current = effectiveId;
+  // What the panel shows now, for a proposal's answer that comes later: it
+  // moves the pick or the screen only if the person still looks at that
+  // proposal, so not once they have left the inbox.
+  const viewingRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    viewingRef.current = effectiveId;
+    return () => {
+      viewingRef.current = undefined;
+    };
+  }, [effectiveId]);
 
   // After an answer, the keyboard goes to the request now picked.
   useEffect(() => {
@@ -337,19 +341,6 @@ function Inbox() {
     setFocusId(after ?? prior ?? ids[0] ?? null);
   });
 
-  const waitText = (since: string) => {
-    const minutes = Math.max(0, Math.floor((now - Date.parse(since)) / MINUTE));
-    const hours = Math.floor(minutes / 60);
-    const rest = minutes % 60;
-    if (hours > 0 && rest > 0)
-      return t("inbox.wait.hoursMinutes", { hours, minutes: rest });
-    if (hours > 0) return t("inbox.wait.hours", { hours });
-    return minutes === 0
-      ? t("inbox.wait.now")
-      : t("inbox.wait.minutes", { minutes });
-  };
-  const isLate = (since: string | null) =>
-    since !== null && now - Date.parse(since) > LATE_AFTER;
   const kindWord = (kind: Kind) => t(TAB_LABEL[kind]);
   const received = (proposal: InboxProposal) =>
     t("inbox.received", {
@@ -381,10 +372,10 @@ function Inbox() {
       </>
     ) : (
       <span
-        className={cn(isLate(item.since) && LATE)}
-        data-late={isLate(item.since) || undefined}
+        className={cn(isLate(item.since, now) && LATE)}
+        data-late={isLate(item.since, now) || undefined}
       >
-        {waitText(item.since)}
+        {waitText(item.since, now)}
       </span>
     );
 
@@ -615,12 +606,12 @@ function Inbox() {
                     ) : picked.since === null ? (
                       <span>{t("inbox.setup.role")}</span>
                     ) : (
-                      <span className={cn(isLate(picked.since) && LATE)}>
+                      <span className={cn(isLate(picked.since, now) && LATE)}>
                         {t(
                           picked.stopped
                             ? "inbox.stopped.since"
                             : "inbox.waitedSuffix",
-                          { wait: waitText(picked.since) },
+                          { wait: waitText(picked.since, now) },
                         )}
                       </span>
                     )}
@@ -687,8 +678,15 @@ function Inbox() {
                   <ProposalInboxDetail
                     key={picked.id}
                     proposal={picked.proposal}
-                    onPressed={() => {
+                    onPressed={(sessionId) => {
                       if (viewingRef.current !== picked.id) return;
+                      if (sessionId !== undefined) {
+                        void navigate({
+                          to: "/sessions/$id",
+                          params: { id: sessionId },
+                        });
+                        return;
+                      }
                       setPickedId(picked.id);
                       setGoing({ id: picked.id, item: picked });
                     }}
@@ -724,8 +722,6 @@ function Inbox() {
     </Page>
   );
 }
-
-const LATE = "text-(color:--werft-tone-attention-fg)";
 
 const EMPTY = "m-0 py-8 text-description text-muted-foreground";
 

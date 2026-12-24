@@ -16,7 +16,7 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 const AT = "2026-12-17T05:00:00.000Z";
 const SESSION_ID = crypto.randomUUID();
 const SHARE_PATH = `/v1/sessions/${SESSION_ID}/share`;
-const CHANGE = "누가 보나 바꾸기";
+const CHANGE = "누가 보나 변경";
 const CONTINUE = "팀 세션으로 이어가기";
 const WARNING =
   "좁히면 다시 넓힐 수 없습니다. 이 세션은 나만 보게 되고, 팀과 이어가려면 새 팀 세션을 엽니다.";
@@ -180,7 +180,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
     const row = screen.getByText("공개 범위", { selector: "dt" });
     await waitFor(() =>
       expect(row.nextElementSibling?.textContent).toBe(
-        "담당 팀이 보기(워크스페이스 모두)바꾸기",
+        "담당 팀이 보기(워크스페이스 모두)변경",
       ),
     );
     const { user, dialog } = await openChange();
@@ -341,7 +341,7 @@ describe("세션 공유 바꾸기: 팀이 보는 세션", () => {
   const slackSession = { ...detail, channel: "slack" } as SessionDetail;
 
   test.each([
-    ["ko", "누가 보나 바꾸기"],
+    ["ko", "누가 보나 변경"],
     ["en", "Change who can see it"],
     ["ja", "表示できる人を変更"],
   ] as const)(

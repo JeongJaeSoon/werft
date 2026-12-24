@@ -159,7 +159,7 @@ function Cleanups() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const navigate = useNavigate();
-  const sessions = useSessionCounts(undefined, undefined);
+  const sessions = useSessionCounts();
   const { tab = "notified" } = sessionCleanupsSearch(
     useSearch({ strict: false }),
   );

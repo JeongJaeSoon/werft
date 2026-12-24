@@ -15,6 +15,7 @@ import type {
   PermissionWaitRequest,
   PostSessionMessageResponse,
   ReceiptRead,
+  RoutineScheduleInput,
   SessionDetail,
   SessionExtension,
   SessionRefusedLimit,
@@ -39,7 +40,7 @@ import type {
   SessionViewer,
   SessionViewerIdentity,
 } from "./session-share-store.ts";
-import type { StartPlace } from "./session-start-channels.ts";
+import type { AskingBot, StartPlace } from "./session-start-channels.ts";
 
 // Checked inside the acceptance transaction, after an idempotent replay has
 // been answered: a replay is never refused for a limit.
@@ -300,6 +301,8 @@ export type StartingRoutine = {
   name: string;
   agentId: string;
   scheduleText: string;
+  schedule: RoutineScheduleInput;
+  timeZone: string;
   deleted: boolean;
 };
 
@@ -315,10 +318,11 @@ export type SessionRecord = Omit<
   slackPlace?: StartPlace | null;
 };
 // A turn as stored; `slackPlace` and `startingRoutine` as on SessionRecord,
-// never exposed.
+// `slackBot` for the service to name the bot that asked. Never exposed.
 export type TurnRecord<T extends TurnSummary = TurnSummary> = T & {
   startingRoutine?: StartingRoutine | null;
   slackPlace?: StartPlace | null;
+  slackBot?: AskingBot | null;
 };
 export type SessionDetailRecord = Omit<
   SessionDetail,

@@ -15,7 +15,7 @@ import {
   Text,
   type TimestampLocale,
 } from "@werft-ai/ui";
-import { ChevronRight, Copy, Globe, KeyRound, UsersRound } from "lucide-react";
+import { Copy, Globe, KeyRound, UsersRound } from "lucide-react";
 import {
   Fragment,
   type ReactNode,
@@ -28,6 +28,7 @@ import { shortSessionId } from "../components/index.ts";
 import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
+import { LEVEL_NAME } from "./launch-records.tsx";
 import { focusLost } from "./session-actions.tsx";
 import { HEAD_LINK, SessionRename, useForkParts } from "./session-forks.tsx";
 import { SlackMark } from "./slack-mark.tsx";
@@ -54,6 +55,10 @@ interface ShareProps {
   readonly retryShare: () => void;
   readonly viewerUserId: string | undefined;
 }
+
+export type RoutineScheduleText = (
+  routine: NonNullable<SessionDetailData["routine_schedule"]>,
+) => string;
 
 /** The viewer started the session: a private one is theirs alone. */
 function startedBy(
@@ -90,7 +95,9 @@ export function SessionHeadLine({
   retryShare,
   viewerUserId,
   onShowForks,
+  routineSchedule,
 }: ShareProps & {
+  readonly routineSchedule: RoutineScheduleText | undefined;
   readonly session: SessionDetailData;
   readonly onShowForks: () => void;
 }) {
@@ -132,7 +139,10 @@ export function SessionHeadLine({
           channel:
             "schedule_text" in routine
               ? t("session.head.routineFrom", {
-                  schedule: routine.schedule_text,
+                  schedule:
+                    (session.routine_schedule &&
+                      routineSchedule?.(session.routine_schedule)) ??
+                    routine.schedule_text,
                 })
               : t("session.head.routine"),
         }),
@@ -156,17 +166,7 @@ export function SessionHeadLine({
     });
   }
   parts.push(...forkParts);
-  const audience = session.audience_count;
-  if (audience != null) {
-    // How many read it; the details tab says by which share.
-    parts.push({
-      key: "audience",
-      node:
-        audience === 1
-          ? t("session.head.audience.one")
-          : t("session.head.audience", { count: audience }),
-    });
-  } else if (shareShows(t, share, shareFailure, mine)) {
+  if (shareShows(t, share, shareFailure, mine)) {
     parts.push({
       key: "share",
       node: (
@@ -197,14 +197,16 @@ export function SessionHeadLine({
   );
 }
 
-/** The session's whole id, with a button that copies it. */
+/** The session's short id, with a button that copies the whole one. */
 function SessionIdCopy({ id }: { readonly id: string }) {
   const { t } = useBlockText();
   const [copied, setCopied] = useState(false);
   const copy = t("session.id.copy");
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
-      <span className="min-w-0 font-mono [overflow-wrap:anywhere]">{id}</span>
+      <span className="font-mono" title={id}>
+        {shortSessionId(id)}
+      </span>
       <Button
         type="button"
         variant="ghost"
@@ -231,7 +233,8 @@ function SessionIdCopy({ id }: { readonly id: string }) {
 /**
  * The details tab's values: the title with its rename, the id to copy, the
  * agent and its release, who asked and where, the first message, when it
- * started, who sees it with the owner's way to change that, and the cost.
+ * started, who sees it with the owner's way to change that, how isolated it
+ * runs, and its tokens and cost.
  */
 export function SessionInfo({
   session,
@@ -242,18 +245,18 @@ export function SessionInfo({
   retryShare,
   shareAction,
   viewerUserId,
+  tokens,
   cost,
-  adminView,
 }: ShareProps & {
   readonly session: SessionDetailData;
-  /** Wraps the link's words in the host's way to the admin side; none draws no link. */
-  readonly adminView?: ((label: ReactNode) => ReactNode) | undefined;
   readonly title: ReactNode;
   /** Undefined until the turns are read, or with none. */
   readonly firstMessage: string | undefined;
   readonly shareAction:
     | ((session: SessionDetailData, share: SessionShareView) => ReactNode)
     | undefined;
+  /** Undefined until the usage is read. */
+  readonly tokens: number | undefined;
   readonly cost: ReactNode;
 }) {
   const { t, locale } = useBlockText();
@@ -275,18 +278,17 @@ export function SessionInfo({
     {
       id: "id",
       label: t("session.info.id"),
-      value: (
-        <span className="font-mono" title={session.id}>
-          {shortSessionId(session.id)}
-        </span>
-      ),
+      value: <SessionIdCopy id={session.id} />,
     },
     {
       id: "agent",
       label: t("session.info.agent"),
       value: (
-        <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 [overflow-wrap:anywhere]">
-          <AgentName session={session} />
+        <span className="flex min-w-0 flex-col">
+          <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1 [overflow-wrap:anywhere]">
+            <AgentName session={session} />
+          </span>
+          <AgentRelease agent={session.agent} />
         </span>
       ),
     },
@@ -344,81 +346,38 @@ export function SessionInfo({
         </>
       ),
     },
+    ...(session.isolation_level
+      ? [
+          {
+            id: "isolation",
+            label: t("session.isolation.title"),
+            value: t(LEVEL_NAME[session.isolation_level]),
+          },
+        ]
+      : []),
+    ...(tokens === undefined
+      ? []
+      : [
+          {
+            id: "tokens",
+            label: t("session.info.tokens"),
+            value: (
+              <span className="tabular-nums">
+                {new Intl.NumberFormat(locale).format(tokens)}
+              </span>
+            ),
+          },
+        ]),
     { id: "cost", label: t("session.info.cost"), value: cost ?? none },
     ...retention(session, t, locale),
   ];
-  const list = (
+  return (
     <KeyValueList
       variant="grid"
       items={items}
       data-slot="session-info"
       className="grid-cols-[max-content_minmax(0,1fr)] gap-x-6"
     />
-  );
-  if (!adminView) return list;
-  return (
-    <>
-      {list}
-      <Text as="p" className="-mt-3" data-slot="session-admin-view">
-        {adminView(
-          <>
-            {t("session.info.adminView")}
-            <ChevronRight
-              className="ml-0.5 inline size-3.5 align-text-bottom"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          </>,
-        )}
-      </Text>
-    </>
-  );
-}
-
-/**
- * What few look for, folded at the details tab's foot: the whole id to
- * copy, the agent release the session uses, the tokens spent and how full
- * the context is.
- */
-export function SessionInfoMore({
-  session,
-  tokens,
-  context,
-}: {
-  readonly session: SessionDetailData;
-  /** Undefined until the usage is read. */
-  readonly tokens: number | undefined;
-  readonly context: ReactNode;
-}) {
-  const { t, locale } = useBlockText();
-  return (
-    <details className="min-w-0" data-slot="session-info-more">
-      <summary className="w-fit cursor-pointer rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground">
-        {t("session.info.more")}
-      </summary>
-      <div className="mt-2 flex min-w-0 flex-col gap-2 text-caption text-muted-foreground">
-        <span
-          data-slot="session-info-id"
-          className="flex min-w-0 items-center gap-2"
-        >
-          {/* The 36-character id gives way, never its label. */}
-          <span className="shrink-0 whitespace-nowrap">
-            {t("session.info.id")}
-          </span>
-          <SessionIdCopy id={session.id} />
-        </span>
-        <AgentRelease agent={session.agent} />
-        {tokens === undefined ? null : (
-          <span data-slot="session-info-tokens">
-            {t("session.info.tokens")}{" "}
-            <span className="tabular-nums">
-              {new Intl.NumberFormat(locale).format(tokens)}
-            </span>
-          </span>
-        )}
-        {context}
-      </div>
-    </details>
   );
 }
 
