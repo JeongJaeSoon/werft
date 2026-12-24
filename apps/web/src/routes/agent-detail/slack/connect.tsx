@@ -167,7 +167,7 @@ export function SlackConnect({
                 actions={
                   <RowAction
                     disabled={busy || pending}
-                    onClick={() => recheck.mutate("address")}
+                    onClick={() => recheck.mutate("app")}
                   >
                     {recheck.isPending
                       ? t("slack.working")

@@ -26,7 +26,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import {
   MEMORY_ACCESS_VALUES,
   memoryAccessLabel,
-} from "../components/memory-access-choice.tsx";
+} from "../components/memory-access.ts";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { sectionTarget } from "./integration-sections.tsx";
 
@@ -96,6 +96,7 @@ export function MemoryCeilingSetting() {
       rows={
         value === undefined ? null : (
           <SettingRow
+            stackOnPhone
             title={t("memoryAccess.ceiling.row")}
             description={t(DOES[value])}
             meta={

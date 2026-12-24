@@ -6,7 +6,7 @@ import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const ACCESS = `/agents/${AGENT_ID}?tab=permissions`;
+const ACCESS = `/agents/${AGENT_ID}?tab=connect`;
 const SEARCH = `/v1/agents/${AGENT_ID}/web-search`;
 
 const section = async () =>
@@ -110,7 +110,7 @@ describe("[보안] an agent's web search", () => {
     const toggle = await within(box).findByRole("switch");
     expect(toggle.hasAttribute("disabled")).toBe(true);
     expect(box.textContent).toContain(
-      "워크스페이스 관리자만 바꿀 수 있습니다.",
+      "워크스페이스 어드민만 바꿀 수 있습니다.",
     );
     expect(
       api.calls.filter((call) => call.method === "PUT" && call.path === SEARCH),

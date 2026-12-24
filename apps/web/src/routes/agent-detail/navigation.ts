@@ -13,36 +13,45 @@ export const AGENT_TABS = [
   "permissions",
   "memory",
   "routines",
+  "connect",
   "slack",
   "github",
   "conversations",
-  "proposals",
 ] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 
-/** The tabs settings and permissions took in, and where each one's address now opens. */
-const MOVED_TABS = {
+/** Tabs that are gone, `tab#section` for one section, and where each now opens. */
+const MOVED = {
   card: { tab: "settings", section: "set-basic" },
   instructions: { tab: "settings", section: "set-instr" },
   release: { tab: "settings", section: "set-release" },
-  access: { tab: "settings", section: "set-mcp" },
-  admins: { tab: "permissions", section: "acc-people" },
+  access: { tab: "connect", section: "con-mcp" },
+  "settings#set-mcp": { tab: "connect", section: "con-mcp" },
+  "permissions#acc-addr": { tab: "connect", section: "con-addr" },
+  // The tab has no secrets section; the addresses they go to are nearest.
+  "permissions#acc-secret": { tab: "connect", section: "con-addr" },
+  "permissions#acc-web": { tab: "connect", section: "con-web" },
+  admins: { tab: "permissions", section: "acc-admins" },
 } as const satisfies Record<
   string,
   { readonly tab: AgentTab; readonly section: string }
 >;
 
-export function movedTab(tab: unknown) {
-  return typeof tab === "string" && Object.hasOwn(MOVED_TABS, tab)
-    ? MOVED_TABS[tab as keyof typeof MOVED_TABS]
-    : undefined;
+export function movedTab(tab: unknown, section: string) {
+  return [`${tab}#${section}`, String(tab)]
+    .filter((address): address is keyof typeof MOVED =>
+      Object.hasOwn(MOVED, address),
+    )
+    .map((address) => MOVED[address])[0];
 }
 
 export interface AgentSearch {
   readonly notice?: "created";
   /** Absent for the overview, so a plain agent link opens it. */
   readonly tab?: Exclude<AgentTab, "overview">;
-  /** The Slack tab's judgment list, narrowed to this reason. */
+  /** Every judgment, in place of the Slack tab. */
+  readonly judge?: "all";
+  /** That list, narrowed to this reason. */
   readonly judgment_reason?: JudgmentReason;
   /** The same list, narrowed to what became of the judgments. */
   readonly judgment_answer?: JudgmentAnswer;
@@ -57,6 +66,7 @@ export function agentSearch(search: Record<string, unknown>): AgentSearch {
   return {
     ...(search.notice === "created" ? { notice: "created" as const } : {}),
     ...(tab ? { tab } : {}),
+    ...(search.judge === "all" ? { judge: "all" as const } : {}),
     ...(judgment_reason ? { judgment_reason } : {}),
     ...(judgment_answer ? { judgment_answer } : {}),
   };
@@ -65,9 +75,6 @@ export function agentSearch(search: Record<string, unknown>): AgentSearch {
 /** The tab holding each section a result is placed in. */
 export const PLACE_TAB = {
   page: undefined,
-  card: "settings",
-  workspaceMcp: "settings",
-  skills: "settings",
   releases: "settings",
   admins: "permissions",
 } as const satisfies Record<Place, AgentTab | undefined>;
