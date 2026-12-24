@@ -6,7 +6,7 @@
  * calls goes in after the last vacuum, as many as autovacuum lets wait.
  *
  *   BENCH_ADMIN_URL=<server url> bun run scripts/seat-load/model-call-bench.ts --out <folder> \
- *     [--people 1000] [--calls 50] [--days 90] [--runs 15] [--only <reads' titles, a pattern>]
+ *     [--people 1000] [--calls 50] [--days 90] [--runs 15] [--only <reads' titles, a pattern>] [--bare no]
  *
  * A workspace's day is `people` sessions, one a person, of `calls` calls each:
  * five turns of ten calls. That is a guess, on the high side for a company of
@@ -19,13 +19,16 @@ import { join } from "node:path";
 import { createTempDatabase } from "@werft-ai/testkit/postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { addUpModelCallDays } from "../../packages/db/src/limits/model-call-days.ts";
 import { recordModelCall } from "../../packages/db/src/limits/model-calls.ts";
 import type { Database } from "../../packages/db/src/queries.ts";
 import * as schema from "../../packages/db/src/schema.ts";
+import type {
+  ModelCallPeriod,
+  ModelCallReader,
+} from "../../packages/db/src/usage/model-call-reach.ts";
 import {
   type ModelCallFilter,
-  type ModelCallPeriod,
-  type ModelCallReader,
   type ModelCallRow,
   type ModelCallSort,
   modelCallHealth,
@@ -154,6 +157,7 @@ try {
     "model_calls_session_idx",
     "model_calls_conversation_idx",
     "model_calls_requester_idx",
+    "model_calls_rest_idx",
     "model_calls_provider_request_idx",
   ];
   const indexes = (
@@ -224,8 +228,6 @@ try {
   )) {
     say(`| 색인 ${row.name} | | ${row.bytes} |`);
   }
-  say("");
-  await build.end();
 
   const sides = [
     sideOf("bare", bare.url),
@@ -233,6 +235,29 @@ try {
   ] as const;
   const [before, after] = sides;
   try {
+    const added: { added: number; rewritten: number }[] = [];
+    const addUp = async () => {
+      added.push(await addUpModelCallDays(after.db, { budgetMs: 3_600_000 }));
+    };
+    const [every, again] = [await timed(addUp), await timed(addUp)];
+    await build.query("VACUUM ANALYZE");
+    for (const table of [
+      "model_call_added_days",
+      "model_call_day_places",
+      "model_call_day_sums",
+      "model_call_day_hours",
+    ]) {
+      const [row] = await size(
+        `SELECT count(*)::text AS rows, pg_size_pretty(pg_total_relation_size('${table}')) AS bytes FROM ${table}`,
+      );
+      say(`| ${table} (색인까지) | ${row?.rows} | ${row?.bytes} |`);
+    }
+    say(
+      "",
+      `모으기: 모든 날 ${Math.round(every)} ms, 다시 세기 ${Math.round(again)} ms, ${JSON.stringify(added)}`,
+      "",
+    );
+    await build.end();
     // Reads.
     const until = seeded.until;
     const HOUR = 3_600_000;
@@ -246,11 +271,16 @@ try {
       { name: "24시간", hours: 24, buckets: 24 },
       { name: "7일", hours: 168, buckets: 28 },
       { name: "30일", hours: 720, buckets: 30 },
-    ].map(({ name, hours, buckets }) => ({
-      name,
-      period: { since: new Date(until.getTime() - hours * HOUR), until },
-      buckets,
-    }));
+    ].map(({ name, hours, buckets }) => {
+      // A month is of whole days, as the screen asks for it.
+      const daily = hours === 720;
+      const day = 24 * HOUR;
+      const end = daily
+        ? new Date((Math.floor(until.getTime() / day) + 1) * day)
+        : until;
+      const since = new Date(end.getTime() - hours * HOUR);
+      return { name, period: { since, until: end, daily }, buckets };
+    });
     const readers = Object.entries(seeded.readers) as [
       string,
       ModelCallReader,
@@ -274,9 +304,10 @@ try {
       if (!ONLY.test(title)) return;
       // Without an index each read is of the whole table: its longest period
       // tells of the others, and fewer runs do.
-      const [slow] = ["30일", "모든 때"].includes(where)
-        ? await inTurn([() => read(before)], Math.min(RUNS, 3))
-        : [];
+      const [slow] =
+        args.get("--bare") !== "no" && ["30일", "모든 때"].includes(where)
+          ? await inTurn([() => read(before)], Math.min(RUNS, 3))
+          : [];
       const [fast] = await inTurn([() => read(after)], RUNS);
       after.sent.length = 0;
       await read(after);
@@ -329,6 +360,25 @@ try {
           );
         }
         if (name === "30일") {
+          const { agents, connections } = (await summary(after)).counts;
+          for (const [title, filter] of Object.entries<ModelCallFilter>({
+            에이전트: {
+              agentIds: agents.flatMap(({ key }) => key ?? []).slice(0, 1),
+            },
+            모델: { models: ["model-1"] },
+            연결: {
+              connectionIds: connections
+                .flatMap(({ key }) => key ?? [])
+                .slice(0, 1),
+            },
+            실패만: failed,
+            "10초 넘게": { slow: true },
+            "모델과 실패": { models: ["model-1"], ...failed },
+          })) {
+            await compare(`합계, 거르개 ${title}`, name, who, (side) =>
+              summary(side, filter),
+            );
+          }
           await compare("목록, 실패만", name, who, (side) =>
             page(side, "recent", failed),
           );

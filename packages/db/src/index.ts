@@ -206,6 +206,7 @@ export {
   recordInstallationHostsHeld,
   recordSessionLimitRefusal,
 } from "./limits/exchange-budget.ts";
+export { addUpModelCallDays } from "./limits/model-call-days.ts";
 export {
   type EndedModelCall,
   type ModelCallOwner,

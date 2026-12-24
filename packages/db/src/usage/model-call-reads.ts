@@ -8,20 +8,17 @@ import {
   modelCallResultOf,
 } from "@werft-ai/contracts";
 import { and, inArray, type SQL, sql } from "drizzle-orm";
-import {
-  CALL_DAY_WAIT,
-  CALL_SLOW,
-  callDayHours,
-} from "../limits/index.ts";
+import { CALL_DAY_WAIT, CALL_SLOW, callDayHours } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { attempts, modelCalls } from "../schema.ts";
-import { type AddedDays, readPeriod } from "./model-call-month.ts";
+import { type AddedDays, readPeriod, seenInDays } from "./model-call-month.ts";
 import {
   type Calls,
   inPeriod,
   inReach,
   type ModelCallPeriod,
   type ModelCallReader,
+  oneMoment,
   planned,
   seenOnly,
 } from "./model-call-reach.ts";
@@ -697,6 +694,21 @@ export async function modelCallPage(
       false,
     );
     if (rows.length === page.limit) return rows;
+  }
+  if (reader.agentIds === null && inPlace(filter) === undefined) {
+    // For one who sees little, a look at each call of the period is long.
+    const rows = await oneMoment(db, async (tx) => {
+      const seen = await seenInDays(tx, reader, period);
+      return (
+        seen &&
+        planned<ModelCallRow>(
+          tx,
+          sql`SELECT ${COLUMNS} FROM ${seen.from}
+            WHERE ${seen.where} AND ${read} ${first(page.limit)}`,
+        )
+      );
+    });
+    if (rows !== null) return rows;
   }
   return pageOf(sql`${modelCalls} c`, true);
 }

@@ -5,7 +5,7 @@ import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../../packages/db/src/testing/spec-pins.ts";
-import type { ModelCallReader } from "../../packages/db/src/usage/model-call-reads.ts";
+import type { ModelCallReader } from "../../packages/db/src/usage/model-call-reach.ts";
 
 export type SeededCalls = {
   /** By what the person may see. */
@@ -175,7 +175,7 @@ export async function seedModelCalls(
        session_id, conversation_id, requester_user_id, attempt_id, turn_sequence, model, ended_as, http_status,
        provider_request_id, provider_message_id, input_tokens, output_tokens,
        cache_creation_input_tokens, cache_read_input_tokens,
-       first_header_ms, duration_ms, ended_at)
+       first_header_ms, duration_ms, ended_at, recorded_at)
      SELECT gen_random_uuid()::text, CASE WHEN talk THEN 'm2' ELSE 'session' END,
        m.workspace_id, CASE WHEN talk THEN c.agent_id ELSE m.agent_id END,
        'connection-' || m.agent_n % 5,
@@ -196,7 +196,7 @@ export async function seedModelCalls(
        CASE WHEN ended_as NOT IN ('unreached', 'unreported')
          THEN (300 + exp(6 + 2 * r2))::integer END,
        CASE WHEN ended_as <> 'unreported' THEN (3000 + exp(7 + 4 * r2))::integer END,
-       ended_at
+       ended_at, ended_at
      FROM (
        SELECT s.*, call, s.workspace_id = $1::uuid AND (s.n + call) % 5 = 0 AS talk,
          s.began + (call + random()) * interval '8 hours' / ${scale.calls} AS ended_at,

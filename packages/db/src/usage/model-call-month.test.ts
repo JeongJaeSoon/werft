@@ -1,0 +1,425 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import type { ConversationId, ModelCallEnd } from "@werft-ai/contracts";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { addUpModelCallDays } from "../limits/model-call-days.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  conversations,
+  modelCallAddedDays,
+  modelCallDayHours,
+  modelCallDayPlaces,
+  modelCallDaySums,
+  modelCalls,
+  sessionCleanups,
+  sessionShares,
+  sessions,
+  workspaces,
+} from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+import type { ModelCallReader } from "./model-call-reach.ts";
+import {
+  type ModelCallFilter,
+  modelCallHealth,
+  modelCallPage,
+  modelCallSummary,
+} from "./model-call-reads.ts";
+
+let client: PGlite;
+let db: Database;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  // What a call hangs on is not under test: no foreign keys, no triggers.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const DAYS = 5;
+// The last day is today, which is never added up.
+const UNTIL = (Math.floor(Date.now() / DAY) + 1) * DAY;
+const SINCE = UNTIL - DAYS * DAY;
+const PERIOD = { since: new Date(SINCE), until: new Date(UNTIL), daily: true };
+/** One whole day of it, and three hours of another. */
+const PICKED = [
+  {
+    since: new Date(SINCE + DAY),
+    until: new Date(SINCE + 2 * DAY),
+    daily: true,
+  },
+  {
+    since: new Date(SINCE + 2 * DAY + 5 * HOUR),
+    until: new Date(SINCE + 2 * DAY + 8 * HOUR),
+  },
+];
+/** From within a day to within another. */
+const ACROSS = {
+  since: new Date(SINCE + 10 * HOUR),
+  until: new Date(SINCE + 2 * DAY + 8 * HOUR),
+};
+const FILTERS: ModelCallFilter[] = [
+  {},
+  { models: ["model-a"] },
+  { results: ["refused", "busy"], slow: true },
+  { kinds: ["m2"], connectionIds: ["conn-a", "conn-b"] },
+];
+const TABLES = [
+  modelCallAddedDays,
+  modelCallDayPlaces,
+  modelCallDaySums,
+  modelCallDayHours,
+];
+
+/** Two workspaces' sessions and conversations, and who reads them. */
+async function world() {
+  const [workspaceId, other] = [randomUUID(), randomUUID()];
+  const [ann, ben, agentId] = [randomUUID(), randomUUID(), randomUUID()];
+  for (const id of [workspaceId, other]) {
+    await db
+      .insert(workspaces)
+      .values({ id, slug: `ws-${id.slice(0, 8)}`, name: "ws" });
+  }
+  const session = async (of: string, sharedWith: string | null) => {
+    const id = randomUUID();
+    await db.insert(sessions).values({
+      id,
+      ownerId: of,
+      workspaceId: of,
+      createdByUserId: sharedWith,
+      repoUrl: "https://github.com/acme/app.git",
+      branch: "main",
+    });
+    if (sharedWith !== null) {
+      await db.insert(sessionShares).values({
+        sessionId: id,
+        ownerId: of,
+        workspaceId: of,
+        scope: "people",
+      });
+    }
+    return id;
+  };
+  const dm = async (personUserId: string) => {
+    const id = randomUUID() as ConversationId;
+    await db
+      .insert(conversations)
+      .values({ id, workspaceId, agentId, kind: "dm", personUserId });
+    return id;
+  };
+  const cleaned = await session(workspaceId, null);
+  const now = new Date();
+  await db.insert(sessionCleanups).values({
+    sessionId: cleaned,
+    state: "deleted",
+    noticeId: randomUUID(),
+    periodDays: 30,
+    lastUsedAt: now,
+    notifiedAt: now,
+    slackNotice: "sent",
+    deletedAt: now,
+    purgeAfter: now,
+  });
+  const places: Partial<typeof modelCalls.$inferInsert>[] = [
+    { sessionId: await session(workspaceId, null) },
+    { sessionId: await session(workspaceId, ann) },
+    { sessionId: await session(workspaceId, ben) },
+    { sessionId: cleaned },
+    { conversationId: await dm(ann) },
+    { conversationId: await dm(ben) },
+    {},
+    { workspaceId: other, sessionId: await session(other, null) },
+    { workspaceId: null },
+  ];
+  const readers: ModelCallReader[] = [ann, ben, randomUUID()].map((userId) => ({
+    workspaceId,
+    viewer: { userId, apiKeyId: null, agentIds: [agentId] },
+    agentIds: null,
+  }));
+  const call = async (
+    values: Partial<typeof modelCalls.$inferInsert> & { endedAt: Date },
+  ) => {
+    const exchangeId = randomUUID();
+    await db.insert(modelCalls).values({
+      kind: values.conversationId ? "m2" : "session",
+      workspaceId,
+      agentId,
+      connectionId: "conn-a",
+      model: "model-a",
+      endedAs: "succeeded",
+      recordedAt: values.endedAt,
+      ...values,
+      exchangeId,
+    });
+    return exchangeId;
+  };
+  return { workspaceId, ann, ben, places, readers, call };
+}
+type World = Awaited<ReturnType<typeof world>>;
+
+/** All that a month tells each reader. `unlike` when the days were not used. */
+async function told(it: World, unlike: () => void) {
+  const answers: unknown[] = [];
+  for (const reader of it.readers) {
+    for (const filter of FILTERS) {
+      answers.push(
+        await modelCallSummary(db, reader, PERIOD, filter, DAYS, unlike),
+      );
+    }
+    for (const picked of [PERIOD, ...PICKED]) {
+      answers.push(await modelCallHealth(db, reader, PERIOD, picked, unlike));
+    }
+    for (const period of [PERIOD, ACROSS]) {
+      for (const sort of ["recent", "longest"] as const) {
+        // More than there are: the newest calls alone never fill it.
+        const page = { sort, limit: 500 };
+        answers.push(await modelCallPage(db, reader, period, {}, page));
+      }
+    }
+  }
+  return JSON.stringify(answers);
+}
+
+/** What it tells with every day read from its calls. */
+async function toldByCalls(it: World) {
+  const kept = await db.select().from(modelCallAddedDays);
+  await db.delete(modelCallAddedDays);
+  const answers = await told(it, () => {
+    throw new Error("no day is added up");
+  });
+  if (kept.length > 0) await db.insert(modelCallAddedDays).values(kept);
+  return answers;
+}
+
+const addUp = () => addUpModelCallDays(db, { budgetMs: 60_000 });
+const never = () => {
+  throw new Error("the days added up were not trusted");
+};
+
+const ENDS: [ModelCallEnd, number | null][] = [
+  ["succeeded", 200],
+  ["succeeded", 200],
+  ["busy", 429],
+  ["error", 401],
+  ["error", 500],
+  ["unreached", null],
+  ["broken", 200],
+  ["stopped", 200],
+  ["cut", null],
+  ["unreported", null],
+];
+const callArbitrary = fc.record({
+  place: fc.nat({ max: 8 }),
+  // The first milliseconds of a day and its last ones too.
+  hour: fc.oneof(
+    fc.nat({ max: DAYS * 24 - 1 }),
+    fc.constantFrom(24, 48, 53, 54),
+  ),
+  ms: fc.oneof(fc.nat({ max: HOUR - 1 }), fc.constantFrom(0, HOUR - 1)),
+  // An hour after its day at the latest, or later than that.
+  lateMs: fc.constantFrom(0, 0, 0, 2 * DAY),
+  end: fc.constantFrom(...ENDS),
+  model: fc.constantFrom("model-a", "model-b", "model-c"),
+  connectionId: fc.constantFrom("conn-a", "conn-a", "conn-b", null),
+  firstHeaderMs: fc.option(fc.nat({ max: 3_000 })),
+  durationMs: fc.option(fc.constantFrom(9_999, 10_000, 400)),
+  tokens: fc.option(fc.nat({ max: 9 })),
+});
+type Made = typeof callArbitrary extends fc.Arbitrary<infer Of> ? Of : never;
+
+const make = (it: World, of: Made) => {
+  const endedAt = new Date(SINCE + of.hour * HOUR + of.ms);
+  return it.call({
+    ...it.places[of.place],
+    endedAt,
+    recordedAt: new Date(endedAt.getTime() + of.lateMs),
+    endedAs: of.end[0],
+    httpStatus: of.end[1],
+    model: of.model,
+    connectionId: of.connectionId,
+    firstHeaderMs: of.firstHeaderMs,
+    durationMs: of.durationMs,
+    inputTokens: of.tokens,
+    outputTokens: of.tokens,
+    cacheCreationInputTokens: of.tokens,
+    cacheReadInputTokens: of.tokens,
+  });
+};
+
+test("a month told from its days added up is, for each viewer and to the letter, the month told from its calls", async () => {
+  const it = await world();
+  await assertProperty(
+    fc.asyncProperty(
+      fc.array(callArbitrary, { minLength: 1, maxLength: 60 }),
+      fc.array(callArbitrary, { maxLength: 10 }),
+      async (first, later) => {
+        for (const table of [modelCalls, ...TABLES]) await db.delete(table);
+        for (const of of first) await make(it, of);
+        await addUp();
+        expect(await told(it, never)).toBe(await toldByCalls(it));
+        // What is written once its day is added up, and the end that came of
+        // one nobody knew the end of.
+        for (const of of later) {
+          await make(it, { ...of, lateMs: 2 * DAY });
+        }
+        await db
+          .update(modelCalls)
+          .set({ endedAs: "busy", httpStatus: 429, recordedAt: new Date() })
+          .where(eq(modelCalls.endedAs, "unreported"));
+        expect(await told(it, never)).toBe(await toldByCalls(it));
+      },
+    ),
+    { runs: 12 },
+  );
+}, 120_000);
+
+/** Two calls a day in each place, on the hour. */
+async function filled(it: World) {
+  for (let day = 0; day < DAYS; day += 1) {
+    for (const [nth, place] of it.places.entries()) {
+      for (const endedAs of ["succeeded", "busy"] as const) {
+        await it.call({
+          ...place,
+          endedAt: new Date(SINCE + day * DAY + nth * HOUR),
+          endedAs,
+          firstHeaderMs: 700,
+          inputTokens: 3,
+        });
+      }
+    }
+  }
+}
+const daysAdded = async () =>
+  (await db.select().from(modelCallAddedDays))
+    .map(({ day }) => day)
+    .sort()
+    .reverse();
+const dayAt = (nth: number) =>
+  new Date(SINCE + nth * DAY).toISOString().slice(0, 10);
+
+test("days not added up are told from their calls, wherever they are: none is missing and none is 0", async () => {
+  const it = await world();
+  await filled(it);
+  const expected = await toldByCalls(it);
+  await addUp();
+  for (const gone of [[1], [0, 3], [1, 2, 3], [0, 1, 2, 3]]) {
+    for (const nth of gone) {
+      for (const table of TABLES) {
+        await db.delete(table).where(eq(table.day, dayAt(nth)));
+      }
+    }
+    expect(await told(it, never)).toBe(expected);
+    await addUp();
+  }
+});
+
+test("days that do not add up to what the viewer may see are not used, and that is told", async () => {
+  const it = await world();
+  await filled(it);
+  const expected = await toldByCalls(it);
+  const [open, shared] = it.places.map((place) => place.sessionId ?? "");
+  for (const [broken, spoil] of Object.entries({
+    "a sum too many": sql`UPDATE model_call_day_sums SET calls = calls + 1
+      WHERE ctid = (SELECT ctid FROM model_call_day_sums WHERE workspace_id = ${it.workspaceId} LIMIT 1)`,
+    "two sums that even out in the end": sql`UPDATE model_call_day_sums
+      SET calls = calls + CASE WHEN day = ${dayAt(0)} THEN 1 ELSE -1 END
+      WHERE day IN (${dayAt(0)}, ${dayAt(1)}) AND ended_as = 'busy'`,
+    "an hour too few": sql`UPDATE model_call_day_hours SET calls = calls - 1
+      WHERE day = ${dayAt(1)}`,
+    "a hidden place not listed": sql`DELETE FROM model_call_day_places
+      WHERE session_id = ${shared ?? ""}`,
+    "a seen place not listed": sql`DELETE FROM model_call_day_places
+      WHERE session_id = ${open ?? ""}`,
+    "a hidden call added as another's": sql`UPDATE model_call_day_sums
+      SET model = 'model-z' WHERE workspace_id = ${it.workspaceId}`,
+  })) {
+    await addUp();
+    expect(await told(it, never), broken).toBe(expected);
+    await db.execute(spoil);
+    let unlike = 0;
+    expect(
+      await told(it, () => {
+        unlike += 1;
+      }),
+      broken,
+    ).toBe(expected);
+    expect(unlike, broken).toBeGreaterThan(0);
+    for (const table of TABLES) await db.delete(table);
+  }
+});
+
+test("a viewer who sees fewer calls than are hidden is told of theirs, read by their places alone", async () => {
+  const it = await world();
+  const [open, , hidden] = it.places;
+  for (let nth = 0; nth < 5; nth += 1) {
+    const endedAt = new Date(SINCE + DAY + nth);
+    await it.call({ ...hidden, endedAt, model: "model-hidden" });
+    if (nth < 2) await it.call({ ...open, endedAt });
+  }
+  await addUp();
+  // Only the places' own calls are read: these figures are not looked at.
+  await db.delete(modelCallDaySums);
+  const [reader] = it.readers;
+  if (reader === undefined) throw new Error("no reader");
+  const { counts } = await modelCallSummary(
+    db,
+    reader,
+    PERIOD,
+    {},
+    DAYS,
+    never,
+  );
+  expect(counts.all).toBe(2);
+  expect(counts.models.map(({ key }) => key)).toEqual(["model-a"]);
+});
+
+test("every day since the first call is added up once it is two hours over, one with no call too, and the newest first", async () => {
+  const it = await world();
+  const [open] = it.places;
+  const over = Date.now() - 2 * HOUR >= UNTIL - DAY;
+  const due = [3, 2, 1, 0].filter((nth) => nth < 3 || over).map(dayAt);
+  await it.call({ ...open, endedAt: new Date(SINCE) });
+  await it.call({ ...open, endedAt: new Date() });
+  // Nobody's: no workspace's days begin with it.
+  await it.call({ workspaceId: null, endedAt: new Date(SINCE - 9 * DAY) });
+  expect(await addUpModelCallDays(db, { budgetMs: 0 })).toEqual({
+    added: 0,
+    rewritten: 0,
+  });
+  expect(await addUp()).toEqual({ added: due.length, rewritten: 0 });
+  expect(await daysAdded()).toEqual(due);
+  expect(await addUp()).toEqual({ added: 0, rewritten: 0 });
+});
+
+test("a day is counted again once, and written anew for a call its first count did not see", async () => {
+  const it = await world();
+  const [open] = it.places;
+  await it.call({ ...open, endedAt: new Date(SINCE) });
+  await it.call({ ...open, endedAt: new Date(SINCE + DAY) });
+  await addUp();
+  const under = { ...open, endedAt: new Date(SINCE + 1) };
+  await it.call(under);
+  expect(await addUp()).toEqual({ added: 0, rewritten: 1 });
+  const calls = async () =>
+    rowsOf<{ calls: number }>(
+      await db.execute(sql`SELECT calls FROM model_call_added_days
+        WHERE day = ${dayAt(0)}`),
+    )[0]?.calls;
+  expect(await calls()).toBe(2);
+  expect(await told(it, never)).toBe(await toldByCalls(it));
+  // Found the same: not looked at any more.
+  expect(await addUp()).toEqual({ added: 0, rewritten: 0 });
+  await it.call(under);
+  expect(await addUp()).toEqual({ added: 0, rewritten: 0 });
+  expect(await calls()).toBe(2);
+});
