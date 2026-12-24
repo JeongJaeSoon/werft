@@ -263,17 +263,21 @@ async function listed(viewer: SessionViewer): Promise<string[]> {
   expect(named(atOnce.map(({ id }) => id))).toEqual(named(ids));
   const { counts } = await reader.countSessions(ws, {}, viewer);
   expect(Object.values(counts).reduce((sum, n) => sum + n, 0)).toBe(ids.length);
+  const byAgent = await reader.countSessions(ws, { by: "agent" }, viewer);
+  expect(byAgent.counts).toEqual(counts);
   // The candidate sets a count reads miss nothing the list shows.
-  const candidates = new Set<string>();
-  for (const branch of sessionVisibilityBranches(db, viewer)) {
-    for (const row of await db
-      .select({ id: schema.sessions.id })
-      .from(schema.sessions)
-      .where(branch)) {
-      candidates.add(row.id);
+  for (const ofThousands of [false, true]) {
+    const candidates = new Set<string>();
+    for (const branch of sessionVisibilityBranches(db, viewer, ofThousands)) {
+      for (const row of await db
+        .select({ id: schema.sessions.id })
+        .from(schema.sessions)
+        .where(branch)) {
+        candidates.add(row.id);
+      }
     }
+    expect(ids.filter((id) => !candidates.has(id))).toEqual([]);
   }
-  expect(ids.filter((id) => !candidates.has(id))).toEqual([]);
   // Lists that keep an unseen session's row name only the seen ones.
   const all = sessionOf.size;
   const cleanups = await createPostgresSessionCleanupAdmin(db).list({

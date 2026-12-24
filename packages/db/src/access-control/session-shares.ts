@@ -340,11 +340,13 @@ const workspaceWide = (
  * they made, what names them or one of their teams, their private channels,
  * and the workspace-wide rest. None is a grant: AND each with
  * sessionVisibleTo. A count that stops early reads each one apart, so a
- * viewer who sees few sessions is not left scanning for more.
+ * viewer who sees few sessions is not left scanning for more. `ofThousands`
+ * as in sessionVisibleTo.
  */
 export function sessionVisibilityBranches(
   db: Database,
   viewer: SessionViewer,
+  ofThousands = false,
 ): SQL[] {
   const userId = uuidOrNull(viewer.userId);
   const owned = ownedBy(viewer);
@@ -360,7 +362,7 @@ export function sessionVisibilityBranches(
     ...(present.length === 0
       ? []
       : [uuidIn(sql`${sessions}.parent_conversation_id`, present)]),
-    workspaceWide(db, viewer),
+    workspaceWide(db, viewer, ofThousands),
   ];
 }
 
