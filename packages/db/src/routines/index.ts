@@ -1,3 +1,4 @@
+import type { RoutineScheduleInput } from "@werft-ai/contracts";
 import { routineScheduleText } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
 import { isUuid } from "../control-shared.ts";
@@ -37,6 +38,7 @@ export async function readStartingRoutines(
     );
   return rows.map(({ state, ...routine }) => ({
     ...routine,
+    schedule: routine.schedule as RoutineScheduleInput,
     deleted: state === "deleted",
     scheduleText: `${routineScheduleText(routine.schedule)} (${routine.timeZone})`,
   }));

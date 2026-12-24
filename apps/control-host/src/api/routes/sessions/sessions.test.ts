@@ -1918,10 +1918,10 @@ describe("session titles (94S-804)", () => {
       name: "Weekly report",
       scheduleText: "Weekly on Wed at 14:00 (Asia/Seoul)",
       schedule: {
-        kind: "weekly",
+        kind: "weekly" as const,
         days: [3],
         time: "14:00" as RoutineLocalTime,
-      } as const,
+      },
       timeZone: "Asia/Seoul",
       deleted: false,
     };

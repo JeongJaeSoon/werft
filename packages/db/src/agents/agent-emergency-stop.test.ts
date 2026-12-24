@@ -467,7 +467,7 @@ describe("an admin of the agent stops it", () => {
     const listed = await createPostgresSessionReader(db).listSessions(
       OWNER.ownerId,
       { limit: 10 },
-      { userId: null, apiKeyId: OWNER.ownerId, agentIds: [] },
+      { userId: s.agentAdmin.userId, apiKeyId: null, agentIds: [s.agentId] },
     );
     expect(
       listed.items.map((row) => [row.id, row.pause_reason]),

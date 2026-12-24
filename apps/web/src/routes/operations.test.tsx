@@ -487,7 +487,7 @@ describe("사용량·한도", () => {
     await waitFor(() => expect(cell("idle")).toBe("쉬는 중1,000+"));
     expect(cell("running")).toBe("진행 중1,500");
     // The session list has no tab for the stopped ones.
-    expect(screen.getByRole("link", { name: "멈춤1,412,003" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "멈춤 1,412,003" })).toBeTruthy();
     expect(screen.queryByText("지금 · 내가 볼 수 있는 세션")).toBeNull();
   });
 

@@ -73,8 +73,8 @@ export function useBudgetZeroReason(
 /**
  * The session's banner and its withheld actions while its agent has no
  * budget: the server refuses a message and a resume. The agent is the read
- * the page already makes for its link; a viewer who may not read it has the
- * session's own word on why its last turn stopped.
+ * the session's head makes for its link, never asked for again here; a viewer
+ * who may not read it has the session's own word on why its last turn stopped.
  */
 export function useBudgetZeroOnSession(id: string): {
   readonly notice: ReactNode;
@@ -92,7 +92,7 @@ export function useBudgetZeroOnSession(id: string): {
   const agentId = session?.agent?.id;
   const agent = useQuery({
     ...agentQuery(client, agentId ?? ""),
-    enabled: agentId !== undefined,
+    enabled: false,
   }).data?.agent;
   // A turn just stopped on it: the agent read may be from before.
   const attention = session?.attention;

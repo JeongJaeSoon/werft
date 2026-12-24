@@ -7,7 +7,6 @@ import type {
 import { usePendingRequests } from "@werft-ai/react";
 import {
   OPERATIONS_MESSAGES,
-  type SessionOverviewRowMessages,
   sessionReminderOf,
   sessionState,
   sessionWaitMessage,
@@ -42,28 +41,6 @@ import { isLate, LATE, useWaitText } from "../components/wait-time.ts";
 import { useI18n } from "../i18n/i18n.tsx";
 import { scheduleText } from "./agent-detail/routines.tsx";
 import { AdminStopButton } from "./session-admin-stop.tsx";
-
-function useSessionOverviewRowMessages(): SessionOverviewRowMessages {
-  const { t } = useI18n();
-  return {
-    status: (status) => t(`sessions.status.${status}`),
-    admission: (state) => t(`sessions.admission.${state}`),
-    statusAxis: t("sessions.column.status"),
-    wait: (reason) => {
-      const key = sessionWaitMessage(reason);
-      return key && t(key);
-    },
-    channel: (channel) => t(`session.channel.${channel}`),
-    inProgress: t("sessionList.inProgress"),
-    unknown: t("sessionList.unknown"),
-    agentNone: t("sessionList.agentNone"),
-    agentHidden: t("sessionList.agentHidden"),
-    agentArchived: t("sessionList.agentArchived"),
-    open: (name) => t("sessionList.open", { name }),
-    preview: t("session.preview"),
-    sourceDeleted: t("session.sourceDeleted"),
-  };
-}
 
 /** Statuses whose session is still at work: with no turn finished yet, it has no duration. */
 const AT_WORK: ReadonlySet<SessionStatus> = new Set([
@@ -176,7 +153,6 @@ const PHONE_LINE = "block truncate *:mr-1.5 *:last:mr-0";
 /** A session's state as a list says it: the dot and its word, then what else is known of it. */
 export function useSessionRowStatus(session: SessionSummary, now: number) {
   const { t, locale } = useI18n();
-  const messages = useSessionOverviewRowMessages();
   const waitText = useWaitText();
   // "답변 대기 · 12분" reads the oldest open request, the inbox's own read.
   const waiting = session.status === "needs_input";
@@ -187,12 +163,12 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
     .at(0);
   const waited = waiting && since ? waitText(since, now) : null;
   const shownWait = useShownWait(session);
-  const waitWords = shownWait ? messages.wait?.(shownWait) : undefined;
+  const waitKey = shownWait ? sessionWaitMessage(shownWait) : undefined;
   const { dot, label } = sessionState(session);
   const admission =
     stopSaysAdmission(session) || QUIET_ADMISSION.has(session.admission_state)
       ? null
-      : messages.admission(session.admission_state);
+      : t(`sessions.admission.${session.admission_state}`);
   const reminder = sessionReminderOf(session);
   const detail = [
     admission,
@@ -211,7 +187,7 @@ export function useSessionRowStatus(session: SessionSummary, now: number) {
   ].filter((part) => part !== null);
   return {
     dot,
-    status: waitWords ?? t(label ?? "shell.statusUnknown"),
+    status: t(waitKey ?? label ?? "shell.statusUnknown"),
     // A word apart from the status, in the cell's size, as the design's sub text.
     detail: detail.map((part) => (
       <Fragment key={part}>
@@ -242,7 +218,7 @@ export function useSessionRequester(): (
   };
 }
 
-/** Where a session was started:its routine's times, else the surface and its Slack channel. */
+/** Where a session was started: its routine's times, else the surface and its Slack channel. */
 export function useSessionSource(): (session: SessionSummary) => string {
   const { t, locale } = useI18n();
   return (session) => {
@@ -277,24 +253,25 @@ function Row({
   readonly usd: (amount: string | number) => string;
 }) {
   const { t, locale } = useI18n();
-  const messages = useSessionOverviewRowMessages();
+  const unknown = t("sessionList.unknown");
   const { dot, status, detail } = useSessionRowStatus(session, now);
   const source = useSessionSource()(session);
   const shortId = shortSessionId(session.id);
   // Untitled, the row shows the id's head; the link's name keeps it whole.
   const withheld =
     session.title === null && session.title_deleted_at !== null
-      ? messages.sourceDeleted
+      ? t("session.sourceDeleted")
       : undefined;
   const name = session.title ?? withheld ?? session.id;
-  const agentName = session.agent
-    ? session.agent.name
-    : session.agent_hidden
-      ? messages.agentHidden
-      : messages.agentNone;
+  const agentName =
+    session.agent?.name ??
+    t(
+      session.agent_hidden
+        ? "sessionList.agentHidden"
+        : "sessionList.agentNone",
+    );
   const requester = useSessionRequester()(session);
-  const cost =
-    session.cost_usd === undefined ? messages.unknown : usd(session.cost_usd);
+  const cost = session.cost_usd === undefined ? unknown : usd(session.cost_usd);
   const atWork = AT_WORK.has(session.status);
   const finishedTurns =
     session.turn_time_ms > 0
@@ -317,7 +294,7 @@ function Row({
         t("sessionList.admin.running")
       )
     ) : (
-      (finishedTurns ?? (atWork ? messages.inProgress : messages.unknown))
+      (finishedTurns ?? (atWork ? t("sessionList.inProgress") : unknown))
     );
   return (
     <TableRow data-slot="session-admin-row" data-status={session.status}>
@@ -354,7 +331,7 @@ function Row({
           <Link
             to="/sessions/$id"
             params={{ id: session.id }}
-            aria-label={messages.open ? messages.open(name) : name}
+            aria-label={t("sessionList.open", { name })}
             title={name}
             className={cn(
               "min-w-0 truncate font-medium text-foreground hover:underline",
@@ -367,8 +344,8 @@ function Row({
           >
             {session.title ?? withheld ?? shortId}
           </Link>
-          {session.preview && messages.preview ? (
-            <Badge variant="violet">{messages.preview}</Badge>
+          {session.preview ? (
+            <Badge variant="violet">{t("session.preview")}</Badge>
           ) : null}
         </span>
       </TableCell>
@@ -391,17 +368,17 @@ function Row({
           </span>
           {session.agent?.archived ? (
             <Badge variant="gray" className="text-muted-foreground">
-              {messages.agentArchived}
+              {t("sessionList.agentArchived")}
             </Badge>
           ) : null}
         </span>
       </TableCell>
       <TableCell variant="nowrap" {...NO_STOP}>
-        <span className="sr-only">{messages.statusAxis}: </span>
+        <span className="sr-only">{t("sessions.column.status")}: </span>
         <StatusText status={dot}>{status}</StatusText>
         {detail}
       </TableCell>
-      <TableCell {...NO_STOP}>{requester ?? messages.unknown}</TableCell>
+      <TableCell {...NO_STOP}>{requester ?? unknown}</TableCell>
       <TableCell className="text-subtle-foreground" {...NO_STOP}>
         {source}
       </TableCell>

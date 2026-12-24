@@ -9,7 +9,6 @@ import {
   type ListTurnsResponse,
   permissionModeOf,
   type ReceiptRead,
-  type RoutineScheduleInput,
   type SessionDetail,
   type SessionRuntimeView,
   type SessionSummary,
@@ -100,10 +99,7 @@ async function sessionRoutine(
     const { id, name, scheduleText, schedule, timeZone } = shown;
     return {
       routine_source: { id, name, schedule_text: scheduleText },
-      routine_schedule: {
-        schedule: schedule as RoutineScheduleInput,
-        time_zone: timeZone,
-      },
+      routine_schedule: { schedule, time_zone: timeZone },
     };
   }
   if (shown === null || shown.withheld) return { routine_source: shown };

@@ -106,8 +106,8 @@ function ResumeAction({
 
 /**
  * The session's band and its withheld actions while its agent's emergency
- * stop holds. The agent is the read the page already makes for its link. One
- * the viewer may not read (404, or none on the session) leaves the session's
+ * stop holds. The agent is the read the session's head makes for its link,
+ * never asked for again here. One the viewer may not read (404, or none on the session) leaves the session's
  * own word on the stop: when, in a band with no way on.
  */
 export function useAgentStopOnSession(id: string): {
@@ -120,7 +120,7 @@ export function useAgentStopOnSession(id: string): {
   const agentId = session?.agent?.id;
   const agentRead = useQuery({
     ...agentQuery(client, agentId ?? ""),
-    enabled: agentId !== undefined,
+    enabled: false,
   });
   const agent = agentRead.data;
   const state = agentStopOnSession(session, agent);
