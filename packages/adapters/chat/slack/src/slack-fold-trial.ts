@@ -1,12 +1,20 @@
 import type { SlackBlockActionsPayload } from "@werft-ai/contracts";
-import { hashToken, messageOf } from "@werft-ai/platform";
-import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
+import { hashToken, messageOf, SessionServiceError } from "@werft-ai/platform";
+import { z } from "zod";
+import {
+  SlackApiError,
+  type SlackBotApi,
+  type SlackBotSender,
+  type SlackConfigApi,
+} from "./slack-config-api.ts";
+import type { SlackConfigTokens } from "./slack-config-token.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { button, plain } from "./slack-prompts.ts";
 
-// Whether Slack folds what a reader opened when the app edits the message is
-// not known until one looks. One agent posts examples on request and edits
-// each once; no other agent does either.
+// Whether Slack folds what a reader opened when the app edits the message, and
+// whether its Tasks tab is missing for the app's own settings, is not known
+// until one looks. One agent posts examples on request and edits each once,
+// and reads or sets that one value of its app; no other agent does either.
 
 /** The trial's one agent, as the head of its id's hash. */
 export const planBlockTrial = { agent: "8d59aefa2e55e9a4" };
@@ -94,6 +102,17 @@ function blocksOf(example: Example, edited: boolean): unknown[] {
   ];
 }
 
+type Asked = {
+  agentId: string;
+  channelId: string;
+  threadTs: string;
+  eventType: string;
+  mentioned: boolean;
+  fromBot: boolean;
+  text: string;
+  botToken: string;
+};
+
 /**
  * Posts the example a mention asked for and edits it once, a while later. A
  * refusal by Slack is said in the thread as it came. False when the post asks
@@ -104,16 +123,7 @@ export async function tryPlanBlock(
     slack: SlackBotApi & Partial<Pick<SlackBotSender, "postMessage">>;
     logger: SlackInboxLogger;
   },
-  asked: {
-    agentId: string;
-    channelId: string;
-    threadTs: string;
-    eventType: string;
-    mentioned: boolean;
-    fromBot: boolean;
-    text: string;
-    botToken: string;
-  },
+  asked: Asked,
   later: (work: () => Promise<void>) => void = (work) => {
     setTimeout(() => void work(), PLAN_TRIAL_EDIT_MS);
   },
@@ -160,6 +170,85 @@ export async function tryPlanBlock(
       await refused("chat.update", messageOf(error)).catch(() => {});
     }
   });
+  return true;
+}
+
+const TASKS_TAB_READ = "Tasks 탭 보기";
+const TASKS_TAB_ON = "Tasks 탭 켜기";
+
+/** The workspace's App Configuration Token, and the two calls made with it. */
+export type SlackTrialConfig = {
+  api: Pick<SlackConfigApi, "exportApp" | "updateApp">;
+  tokens: Pick<SlackConfigTokens, "withToken">;
+};
+
+// Loose: what is not named here goes back to Slack as it came.
+const exportedSchema = z.looseObject({
+  features: z.looseObject({
+    agent_view: z.unknown().optional(),
+    app_home: z
+      .looseObject({ agent_tasks_enabled: z.boolean().optional() })
+      .optional(),
+  }),
+});
+
+/**
+ * Says whether the app this mention came to has an agent view and what it
+ * sets for Slack's Tasks tab; the other request sets the tab on first, the
+ * rest of the manifest sent back as Slack gave it. Nothing else of the
+ * manifest, nor of an error that may quote it, is said or logged.
+ */
+export async function tryTasksTab(
+  deps: {
+    slack: Partial<Pick<SlackBotSender, "postMessage">>;
+    logger: SlackInboxLogger;
+    trialConfig?: SlackTrialConfig;
+  },
+  asked: Asked & { workspaceId: string; appId: string },
+): Promise<boolean> {
+  const request = asked.text.trim();
+  if (
+    !isTrial(asked.agentId) ||
+    asked.fromBot ||
+    !asked.mentioned ||
+    (request !== TASKS_TAB_READ && request !== TASKS_TAB_ON)
+  ) {
+    return false;
+  }
+  if (asked.eventType !== "app_mention") return true;
+  const { workspaceId, appId, channelId, threadTs, botToken } = asked;
+  let text: string;
+  try {
+    const { api, tokens } = deps.trialConfig ?? {};
+    if (api === undefined || tokens === undefined) throw new Error("unwired");
+    text = await tokens.withToken(workspaceId, async (token) => {
+      const read = async () =>
+        exportedSchema.parse(await api.exportApp(token, appId));
+      const said = ({ features }: z.infer<typeof exportedSchema>) =>
+        `agent_view: ${features.agent_view == null ? "없음" : "있음"}, agent_tasks_enabled: ${features.app_home?.agent_tasks_enabled ?? "없음"}`;
+      const before = await read();
+      if (request === TASKS_TAB_READ) return said(before);
+      const { features } = before;
+      await api.updateApp(token, appId, {
+        ...before,
+        features: {
+          ...features,
+          app_home: { ...features.app_home, agent_tasks_enabled: true },
+        },
+      });
+      return `전: ${said(before)}\n후: ${said(await read())}`;
+    });
+  } catch (error) {
+    const why =
+      error instanceof SlackApiError
+        ? `${error.method}: ${error.code}`
+        : error instanceof SessionServiceError
+          ? error.code
+          : "설정을 읽지 못함";
+    deps.logger.warn("Slack Tasks tab trial failed", { why });
+    text = `하지 못했어요. ${why}`;
+  }
+  await deps.slack.postMessage?.(botToken, { channelId, threadTs, text });
   return true;
 }
 
