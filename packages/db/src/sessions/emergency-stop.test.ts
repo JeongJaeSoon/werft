@@ -25,7 +25,7 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
@@ -1989,6 +1989,17 @@ describe("an admin hides the session's conversation", () => {
         admissionState: "active",
         pauseReason: null,
       });
+      expect(
+        await db
+          .select({ id: receipts.id })
+          .from(receipts)
+          .where(
+            and(
+              eq(receipts.operation, "pause"),
+              sql`${receipts.targetRef} ->> 'session_id' = ${s.worker.sessionId}`,
+            ),
+          ),
+      ).toEqual([]);
       // Nothing starts by itself.
       expect(await turnsOf(s.worker.sessionId)).toMatchObject([
         { sequence: 1, status: "failed", reason: "conversation_hidden" },
