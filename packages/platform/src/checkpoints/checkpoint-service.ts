@@ -2081,7 +2081,7 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
           );
         }
         // A checkpoint that recorded any attribution entry, a mismatch or the
-        // working-tree snapshot marker, holds commits a push refuses: it
+        // working-tree snapshot marker, holds commits that lack their lines: it
         // stays open to repair and to judgment. Protecting it would hide the wrong commits below it from
         // the next turn's check (a snapshot commit sits on the unjudged tip).
         if ((verdict.manifest.attribution?.mismatches.length ?? 0) > 0) {

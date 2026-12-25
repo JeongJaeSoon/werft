@@ -21,6 +21,8 @@ import {
   bodyReservation,
   lfsAnswer,
   objectBody,
+  pulledBody,
+  pushBody,
   readAtMost,
   s3Error,
   untilEnded,
@@ -42,7 +44,6 @@ import {
   EGRESS_EXCHANGES_AT_ONCE,
   LEDGER_TIMEOUT_MS,
   MAX_ERROR_BODY_BYTES,
-  MAX_OBJECT_BODY_BYTES,
   PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
   TURN_STOPPED,
@@ -741,10 +742,10 @@ export function startCredentialProxy(
     grant: EgressGrant,
     client: string,
     signal: AbortSignal,
-    // The route's body as read since admission; null for the object store,
-    // whose body streams upstream.
+    // The route's body as read since admission; null for one that streams
+    // upstream.
     whole: Promise<UpstreamBody> | null,
-    // The object store's body as it has arrived since admission.
+    // The object store's body as it has arrived since admission, or a push's.
     streamed: ReadableStream<Uint8Array> | null,
     // The exchange's id: the ledger's open and renewals and the usage
     // report all name the call by it.
@@ -874,9 +875,11 @@ export function startCredentialProxy(
       const body =
         typeof route.lfs === "object"
           ? lfsBatchBody([route.lfs])
-          : whole === null
-            ? objectBody(streamed, grant)
-            : await whole;
+          : whole !== null
+            ? await whole
+            : objectStore
+              ? objectBody(streamed, grant)
+              : pushBody(streamed, request.headers);
       if (body instanceof Uint8Array) sent = body;
       const refused = await ledger?.open(sent, signal);
       if (refused) return refused;
@@ -1336,8 +1339,8 @@ export function startCredentialProxy(
     hostname: options.hostname ?? "0.0.0.0",
     port: options.port ?? DEFAULT_CREDENTIAL_PORT,
     idleTimeout: idleSeconds,
-    // The object store's cap; the other routes hold to their own below.
-    maxRequestBodySize: MAX_OBJECT_BODY_BYTES,
+    // A push may be of any size; the other routes hold to their own below.
+    maxRequestBodySize: Number.MAX_SAFE_INTEGER,
     async fetch(request, server) {
       const url = new URL(request.url);
       if (request.method === "GET" && url.pathname === "/healthz") {
@@ -1380,7 +1383,7 @@ export function startCredentialProxy(
             : repositoryQuestion(route);
       // Decided before anything is awaited: Bun takes the body off the
       // socket meanwhile, and only a request answered now is never held.
-      const reservation = bodyReservation(request.headers, route.purpose);
+      const reservation = bodyReservation(request.headers, route);
       if ("refused" in reservation) {
         return reply(
           reservation.refused,
@@ -1437,7 +1440,8 @@ export function startCredentialProxy(
         request.signal,
         revocation.signal,
         bodyStall.signal,
-        exchangeDeadline(exchangeTimeoutMs),
+        // The API ends a push that gets nowhere, and only it can tell.
+        ...(route.push ? [] : [exchangeDeadline(exchangeTimeoutMs)]),
       ]);
       let regrant: ReturnType<typeof setTimeout> | undefined;
       // A call asked for again after a caught busy answer is a new exchange.
@@ -1473,26 +1477,25 @@ export function startCredentialProxy(
       // Read from admission on, while the authorizer is asked, so the body's
       // silence is timed from the request's admission, not counting its
       // wait for a slot and room: whole for the routes that send it whole,
-      // into a stream for the object store.
+      // into a stream for the object store. A push's stays where it is until
+      // the API takes it.
       // No listener is left on `ends`: one would keep `whole` past the exchange.
       const arriving = AbortSignal.any([ends, reading.signal]);
-      let whole =
-        route.purpose === "object_store"
-          ? null
-          : readWhole(
-              request.body,
-              arriving,
-              reservation.bytes,
-              holdMs,
-              route.push,
-            );
+      const streams = route.purpose === "object_store" || route.push === true;
+      let whole = streams
+        ? null
+        : readWhole(request.body, arriving, reservation.bytes, holdMs);
       whole?.catch((error) => {
         if (error instanceof BodyStalledError) stalled(error);
       });
-      const streamed =
-        route.purpose === "object_store"
-          ? arrivingBody(request.body, arriving, holdMs, stalled)
-          : null;
+      const streamed = streams
+        ? (route.push ? pulledBody : arrivingBody)(
+            request.body,
+            arriving,
+            holdMs,
+            stalled,
+          )
+        : null;
       // Rejects with the stall and otherwise never settles: what a wait
       // that does not end with `ends` is raced with.
       const bodyStalled = new Promise<never>((_, reject) => {

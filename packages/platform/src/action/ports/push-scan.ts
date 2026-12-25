@@ -33,11 +33,7 @@ export type PushScanResult =
  * heeded.
  */
 export interface PushScanner {
-  /** `deadline`: epoch milliseconds past which the answer comes too late. */
-  scan(
-    files: readonly PushScanFile[],
-    deadline: number,
-  ): Promise<PushScanResult>;
+  scan(files: readonly PushScanFile[]): Promise<PushScanResult>;
 }
 
 const SECRET_FILE = new RegExp(

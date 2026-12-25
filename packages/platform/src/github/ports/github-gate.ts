@@ -146,7 +146,7 @@ export const AGENT_DELETED_REFUSAL =
 export const githubRefusalMessage = (reason: GitHubRefusal): string => {
   if (reason === "agent_deleted") return AGENT_DELETED_REFUSAL;
   return reason === "pushed_ref_refused"
-    ? "An agent has pushed to this branch or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub"
+    ? "An agent has pushed a branch or a tag of this name or merged into it, so an agent starts no workflow on it; if the run is needed, ask a person to start it on GitHub"
     : `GitHub work refused: ${reason}`;
 };
 

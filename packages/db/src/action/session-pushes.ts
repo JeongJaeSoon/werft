@@ -20,7 +20,7 @@ const LISTED_AT_MOST = 200;
 /** What a session's own `git push` leaves: a row a ref and its receipt. */
 export function createPostgresSessionPushes(db: Database): SessionPushRecords {
   return {
-    async begin({ command, previousCommit, ...push }) {
+    async begin({ command, ...push }) {
       const id = randomUUID();
       await db.insert(sessionPushes).values({
         id,
@@ -31,7 +31,7 @@ export function createPostgresSessionPushes(db: Database): SessionPushRecords {
         actor: push.actor,
         repositoryId: push.repositoryId,
         ref: command.ref,
-        previousCommit,
+        previousCommit: command.previous,
         commit: command.commit,
       });
       return id;
@@ -122,9 +122,6 @@ async function insertPushReceipt(
               agent_settings_revision: approval.settingsRevision,
             },
       reason_code: failure?.reasonCode ?? null,
-      ...(failure?.mismatches === undefined
-        ? {}
-        : { mismatches: failure.mismatches }),
       ...(failure?.files === undefined ? {} : { files: failure.files }),
       ...(await routineOfTurn(db, {
         sessionId,

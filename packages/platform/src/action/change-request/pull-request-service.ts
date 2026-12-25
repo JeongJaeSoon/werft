@@ -763,21 +763,21 @@ export function createPullRequestService(
           ) ??
           "squash";
         await call.recheck();
-        // As a push is: on record ahead of the send, or not sent. Agents may
-        // run what is on the default branch, whoever merged it.
-        const onRecord = before.base !== defaultBranch;
-        if (onRecord && !(await branches.startMerge(id, before.base))) {
+        // As a push is: on record ahead of the send, or not sent.
+        const into = {
+          name: before.base,
+          kind: before.base === defaultBranch ? "default_branch" : "branch",
+        } as const;
+        if (!(await branches.startMerge(id, into))) {
           return await blocked(
             `A workflow run was just started on \`${before.base}\`, so nothing is merged into it for a minute.`,
           );
         }
-        const ended = async (changed: boolean) => {
-          if (!onRecord) return;
-          await branches
+        const ended = (changed: boolean) =>
+          branches
             .endMerge(id, before.base, changed)
             // Left open, the merge counts as one that changed the branch.
             .catch(() => logger.warn("A merge's end was not recorded"));
-        };
         const merged = await forge
           .mergePullRequest({ number, sha, method })
           .catch(async (error: unknown) => {

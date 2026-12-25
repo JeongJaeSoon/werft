@@ -29,7 +29,6 @@ export {
   gitRefNameAcceptable,
   gitVerifyTimeoutMs,
   type LinkFile,
-  openLightChain,
 } from "./git-workspace-bundle-verifier.ts";
 export {
   createObjectRouteClient,

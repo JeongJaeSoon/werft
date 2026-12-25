@@ -127,9 +127,11 @@ export const pushDecisionSchema = z.enum(PUSH_DECISION_VALUES);
 export const PUSH_REFUSAL_VALUES = [
   "session_stopped",
   "no_repository",
+  // A ref that is neither a branch nor a tag.
   "target_refused",
-  "default_branch",
   "non_fast_forward",
+  // A tag of a file or a folder, or a branch that would hold a tag.
+  "not_a_commit",
   "no_push_credential",
   // It broke off on the way: nothing says the remote turned it down.
   "push_failed",
@@ -140,12 +142,9 @@ export const PUSH_REFUSAL_VALUES = [
   "github_refused",
   // A repository other than the session's that its release does not list.
   "repository_not_allowed",
-  // A new branch whose commit shares no history with the remote's default
-  // branch: most likely another repository's content.
+  // The commit shares no history with the remote's default branch nor with
+  // what the ref held: most likely another repository's content.
   "unrelated_history",
-  // A commit the session made lacks the author, committer, co-author or
-  // Agent-Session line the platform issued; `mismatches` names them.
-  "attribution_mismatch",
   // An added line holds the address of the installation's own package
   // registry route (a lockfile the session rewrote); `files` names them.
   "internal_registry_address",
@@ -154,11 +153,17 @@ export const PUSH_REFUSAL_VALUES = [
   "secret_found",
   // The commits to be pushed could not be checked for secrets.
   "secret_check_unfinished",
+  // It changes, on the default branch, a file that sets what the secret check
+  // looks for; `files` names them. A person merges those on GitHub.
+  "scan_settings_changed",
 ] as const;
 export type PushRefusal = (typeof PUSH_REFUSAL_VALUES)[number];
 
-/** Only in the receipts of push requests. */
+/** Only in receipts an earlier version wrote. */
 export const RETIRED_PUSH_REFUSAL_VALUES = [
+  "default_branch",
+  // `mismatches` names the commits.
+  "attribution_mismatch",
   "missing_scope",
   "unverified_principal",
   "not_found",
@@ -180,6 +185,7 @@ export const RETIRED_PUSH_REFUSAL_VALUES = [
   "pinned_source_invalid",
   "preview_role",
 ] as const;
+export type RetiredPushRefusal = (typeof RETIRED_PUSH_REFUSAL_VALUES)[number];
 export const pushRefusalSchema = z.enum([
   ...PUSH_REFUSAL_VALUES,
   ...RETIRED_PUSH_REFUSAL_VALUES,
@@ -258,7 +264,8 @@ export const pushReceiptResultSchema = z.object({
     .array(attributionMismatchSchema)
     .max(MAX_ATTRIBUTION_MISMATCHES)
     .optional(),
-  // `internal_registry_address`: the files, by path, never their lines.
+  // `internal_registry_address`, `scan_settings_changed`: the files, by path,
+  // never their lines.
   // `secret_found`: `<path>:<line> (<rule>, commit <id>)`, never the value.
   files: z.array(z.string()).max(MAX_PUSH_REFUSAL_FILES).optional(),
   // A `resolve_push` receipt only: the API key that decided, or null for a

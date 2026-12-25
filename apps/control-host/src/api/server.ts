@@ -1549,7 +1549,6 @@ const pushes = wirePushes({
   gate: github,
   installations: githubResolver,
   sessions: githubMcpStore,
-  attributions: commitAttributions,
   git: {
     maxGitMemoryBytes: checkpointGitMemoryBytes,
     internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
@@ -1937,6 +1936,9 @@ const authorizerListener =
     : Bun.serve({
         hostname: egressAuthorizer.hostname,
         port: egressAuthorizer.port,
+        // A session's push may be of any size and goes to the disk as it is
+        // read. The proxy, the only caller, holds the rest to theirs.
+        maxRequestBodySize: Number.MAX_SAFE_INTEGER,
         fetch: countingFront(ambiguousPaths, counters.authorizerRefusals)(
           "egress-authorizer",
           pushes.route(

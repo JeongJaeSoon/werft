@@ -172,8 +172,8 @@ export const REPOSITORY_ATTACHMENT_STATUS_VALUES = [
 ] as const;
 
 /**
- * Why a fetch the worker ran for an attachment ended without the remote:
- * over the time or size limit, or any other git failure.
+ * Why a fetch the worker ran for an attachment ended without the remote: it
+ * got no further, the workspace has no room for it, or any other git failure.
  */
 export const REPOSITORY_ATTACH_FAILURE_VALUES = [
   "fetch_timeout",

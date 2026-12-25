@@ -678,7 +678,7 @@ export function createWorkerGateway(
   // table missing before migration 0232, answers a non-retryable
   // INTERNAL_ERROR, the worker leaves, and the session returns to the queue
   // through the startup-failure backoff. Swallowing the error would leave a
-  // session with no bundle, and a session with none is not checked at push.
+  // session with no bundle, whose commits then get no lines.
   async function recordIssuedAttribution(
     sessionId: string,
     git: ClaimGit | undefined,
@@ -709,9 +709,8 @@ export function createWorkerGateway(
     }
   }
 
-  // The bundles the push check will accept, as the ledger holds them: a worker
-  // that restarted has lost the earlier turns' and its own check would refuse
-  // a commit the push check accepts.
+  // The bundles as the ledger holds them: a worker that restarted has lost the
+  // earlier turns' and would take their commits for ones that lack their lines.
   async function issuedBundlesOf(sessionId: string) {
     const ledger = deps.attribution?.ledger;
     if (ledger === undefined) return [];

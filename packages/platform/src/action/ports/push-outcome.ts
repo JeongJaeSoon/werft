@@ -1,6 +1,5 @@
 import type {
   ApiErrorCode,
-  AttributionMismatchDetail,
   GitHubPolicySource,
   PushReasonCode,
   PushRefusal,
@@ -18,8 +17,8 @@ export const pushRefusalError = (
 
 /**
  * What a refused push answers, and its receipt records. The agent reads these
- * in the output of its own `git push`: each says why, and who or what gets
- * past it.
+ * in the output of its own `git push`, one for each branch or tag: each says
+ * why, and who or what gets past it.
  */
 export const PUSH_REFUSAL_ERRORS: Record<
   PushRefusal,
@@ -35,17 +34,17 @@ export const PUSH_REFUSAL_ERRORS: Record<
   },
   target_refused: {
     code: "FORBIDDEN",
-    message: "The platform pushes only branches",
-  },
-  default_branch: {
-    code: "FORBIDDEN",
-    message:
-      "The target is the repository's default branch, which the platform never pushes to; nobody can allow it. Push another branch and open a pull request",
+    message: "A session pushes only branches and tags",
   },
   non_fast_forward: {
     code: "REVISION_CONFLICT",
     message:
-      "The remote branch holds a commit the pushed commit does not build on. Fetch the remote branch, build on it and push again",
+      "Someone moved it on the remote after this push had read it, so nothing was overwritten. Fetch it, build on what came in and push again",
+  },
+  not_a_commit: {
+    code: "FORBIDDEN",
+    message:
+      "A branch holds a commit and a tag points at one; what was pushed names something else",
   },
   no_push_credential: {
     code: "FORBIDDEN",
@@ -70,11 +69,6 @@ export const PUSH_REFUSAL_ERRORS: Record<
     message:
       "The agent's settings do not let this session push to this repository: it is not listed, or pushes to it are set to deny. A person who manages the agent can change that in the agent's GitHub settings; tell the requester",
   },
-  attribution_mismatch: {
-    code: "FORBIDDEN",
-    message:
-      "A commit lacks the author or trailers the platform issues for this session; details lists the commits",
-  },
   internal_registry_address: {
     code: "FORBIDDEN",
     message:
@@ -84,12 +78,17 @@ export const PUSH_REFUSAL_ERRORS: Record<
   secret_found: {
     code: "FORBIDDEN",
     message:
-      "Nothing was pushed: a commit in the push holds what looks like a secret, or a file whose name says it is one (files says where, never the value). Take it out of every commit in the push, not only out of the latest files; nobody else has these commits yet: 1) `git reset <the last commit the repository already has on this branch, or the commit this branch started from>` undoes the commits not pushed yet and keeps your files; 2) take the value out of the file, and leave a secret file out of git, its name in .gitignore; 3) `git add` the other files by name, make the commits again with their messages, and push again. No comment and no ignore file in the push lets it by. When it is not a secret, a person adds `<path>:<rule>:<line>` to .gitleaksignore on the default branch on GitHub. When you cannot take it out, tell the requester which file and why",
+      "This was not pushed: a commit in the push holds what looks like a secret, or a file whose name says it is one (files says where, never the value). Take it out of every commit in the push, not only out of the latest files; nobody else has these commits yet: 1) `git reset <the last commit the repository already has on this branch, or the commit this branch started from>` undoes the commits not pushed yet and keeps your files; 2) take the value out of the file, and leave a secret file out of git, its name in .gitignore; 3) `git add` the other files by name, make the commits again with their messages, and push again. When files names a tag's message, make the tag again with another one. No comment and no ignore file in the push lets it by. When it is not a secret, a person adds `<path>:<rule>:<line>` to .gitleaksignore on the default branch on GitHub. When you cannot take it out, tell the requester which file and why",
   },
   secret_check_unfinished: {
     code: "BACKEND_UNAVAILABLE",
     message:
-      "Nothing was pushed: the commits in the push could not be checked for secrets to the end. Push again; when it happens again, push fewer commits or smaller files at a time, or tell the requester",
+      "This was not pushed: the commits in the push could not be checked for secrets to the end. Push again; when it happens again, push fewer commits or smaller files at a time, or tell the requester",
+  },
+  scan_settings_changed: {
+    code: "FORBIDDEN",
+    message:
+      "A person has to merge the files that say what the secret check lets by (files lists them) into the default branch on GitHub. Everything else in the push can go without them: leave them out and push again, or push them to another branch and open a pull request",
   },
   unrelated_history: {
     code: "FORBIDDEN",
@@ -118,10 +117,10 @@ export type PushOutcome =
       state: "failed";
       refusal: PushRefusal;
       reasonCode?: PushReasonCode;
-      /** `attribution_mismatch` only. */
-      mismatches?: AttributionMismatchDetail[];
-      /** `internal_registry_address` and `secret_found`: places, never what is there. */
+      /** Places or files the refusal is about, never what is there. */
       files?: string[];
+      /** `remote_rejected` only: why, in the repository host's own words. */
+      said?: string;
       /** `push_failed` only: a workflow run was being started on the branch. */
       runStarting?: true;
       /** Set once the remote is known, so the receipt can name it. */

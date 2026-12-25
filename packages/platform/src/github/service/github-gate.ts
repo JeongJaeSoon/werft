@@ -667,7 +667,9 @@ export function createGitHubGate(deps: {
       // Last, with nothing but the request that starts the run after it: a
       // push after an approval, and one side by side with this, count too.
       if (branchToRun !== null) {
-        const { id } = await api.getRepository().catch(async (error) => {
+        // The default branch as GitHub has it now: it may be run on after an
+        // agent changed it, and a branch that no longer is one may not.
+        const found = await api.getRepository().catch(async (error) => {
           if (!(error instanceof GitHubCallError)) throw error;
           throw new GitHubUnavailableError(
             "GitHub did not say which repository it is",
@@ -681,7 +683,12 @@ export function createGitHubGate(deps: {
         });
         // Counted from before the hold is asked for, so it never outlasts it.
         sendBefore = Date.now() + RUN_SENT_WITHIN_MS;
-        if (!(await store.holdForRun(id, branchToRun))) {
+        const run = {
+          name: branchToRun,
+          kind:
+            branchToRun === found.defaultBranch ? "default_branch" : "branch",
+        } as const;
+        if (!(await store.holdForRun(found.id, run))) {
           return await refuse("pushed_ref_refused");
         }
       }

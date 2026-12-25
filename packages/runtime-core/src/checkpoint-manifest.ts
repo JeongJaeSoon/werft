@@ -220,9 +220,8 @@ export type CheckpointWorkspace = {
   readonly remoteBase?: CheckpointRemoteBase;
   /**
    * Local branches other than the snapshot, by short name, each with the
-   * commit it was at: what a push request may name as its source. Absent
-   * when the workspace had none, which keeps such a manifest byte for byte
-   * what a build before this field wrote.
+   * commit it was at. Absent when the workspace had none, which keeps such a
+   * manifest byte for byte what a build before this field wrote.
    */
   readonly sources?: ReadonlyArray<{
     readonly commit: string;
@@ -407,10 +406,8 @@ export type CheckpointManifest = {
   /**
    * The worker's own check of the commits this session made and no remote
    * has (the range ending at the workspace commit), present only when it found
-   * some wrong, which keeps every other manifest's bytes. request_push
-   * refuses on it before a person is asked. The worker shares a container
-   * with the agent, so this is advice: the push re-checks from the values
-   * the server issued.
+   * some wrong, which keeps every other manifest's bytes. It keeps those
+   * commits open to the next turn's repair.
    */
   readonly attribution?: {
     readonly mismatches: readonly AttributionMismatch[];

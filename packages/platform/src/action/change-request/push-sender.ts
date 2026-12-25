@@ -1,13 +1,12 @@
-import {
-  ENGINE_COAUTHOR_EMAILS,
-  type PushReasonCode,
-  type PushRefusal,
-} from "@werft-ai/contracts";
+import type { PushReasonCode, PushRefusal } from "@werft-ai/contracts";
 import {
   type CatalogRepository,
   repositoryUpstreamOf,
 } from "../../catalog/index.ts";
-import type { AgentPushedBranches } from "../../github/ports/agent-pushed-branches.ts";
+import type {
+  AgentPushedBranches,
+  PushedName,
+} from "../../github/ports/agent-pushed-branches.ts";
 import {
   type GitHubGate,
   GitHubGateError,
@@ -15,7 +14,6 @@ import {
   type GrantWith,
 } from "../../github/ports/github-gate.ts";
 import type { RepositoryReadable } from "../ports/capabilities.ts";
-import type { CommitAttributionLedger } from "../ports/commit-attributions.ts";
 import type { GitPushInput, Pushable } from "../ports/git-push.ts";
 import type { PushOutcome } from "../ports/push-outcome.ts";
 
@@ -39,11 +37,6 @@ type PushAccess = {
 export function createPushSender(deps: {
   gate: GitHubGate;
   pusher: Pushable;
-  /**
-   * What each claim of a session issued; absent, a push is not checked for
-   * attribution (a host that never recorded any).
-   */
-  attributions?: CommitAttributionLedger;
   branches: Pick<AgentPushedBranches, "markPushed">;
   logger: Pick<PushLogger, "warn">;
 }) {
@@ -77,64 +70,50 @@ export function createPushSender(deps: {
     }
   }
 
-  /** Checks `commit` and pushes exactly it to `branch`, never by force. */
+  /**
+   * Checks what `ref` is to hold and pushes exactly that, over exactly what
+   * the client had seen there.
+   */
   async function send(
-    target: PushTarget & { branch: string },
+    target: PushTarget & { ref: string },
     push: Pick<
       GitPushInput,
-      "directory" | "bundles" | "commit" | "remoteBase" | "deadline"
+      "directory" | "object" | "expected" | "stillAllowed"
     > & {
-      stillAllowed(): Promise<boolean>;
-      /** Puts the push on record, told what the branch holds: a throw stops it. */
-      begin?(previousCommit: string | null): Promise<void>;
+      /** Puts the push on record ahead of the send: a throw stops it. */
+      begin(): Promise<void>;
     },
     /** Names the push in the log. */
     fields: Readonly<Record<string, unknown>>,
   ): Promise<PushOutcome> {
-    const { repository, branch } = target;
-    const remote = {
-      remoteUrl: repository.url,
-      remoteRef: `refs/heads/${branch}`,
-    };
+    const { repository, ref } = target;
+    const { object, expected } = push;
+    const remote = { remoteUrl: repository.url, remoteRef: ref };
     const refuse = (refusal: PushRefusal, reasonCode?: PushReasonCode) => ({
       state: "failed" as const,
       refusal,
       ...remote,
       ...(reasonCode === undefined ? {} : { reasonCode }),
     });
-    if (branch === repository.branch) return refuse("default_branch");
-    // Read here, after approval, from what the server issued: also for a
-    // push the policy approved with no person looking.
-    const expectations =
-      deps.attributions === undefined
-        ? []
-        : await deps.attributions.list(target.sessionId);
     const allowed = await access(target);
     if ("refusal" in allowed) {
       return refuse(allowed.refusal, allowed.reasonCode);
     }
     const { grant, headers } = allowed;
     const { id, defaultBranch } = await grant.api.getRepository();
-    if (branch === defaultBranch) return refuse("default_branch");
     let runStarting = false;
     const since: {
       refused?: { refusal: PushRefusal; reasonCode?: PushReasonCode };
     } = {};
     const pushed = await deps.pusher.push({
-      ...push,
-      ...(expectations.length === 0
-        ? {}
-        : {
-            attribution: {
-              expectations,
-              stripEmails: [...ENGINE_COAUTHOR_EMAILS],
-              baseRef: `refs/heads/${repository.branch}`,
-            },
-          }),
+      directory: push.directory,
+      ref,
+      object,
+      expected,
+      defaultBranch,
       remoteUrl: repository.url,
-      ref: remote.remoteRef,
       headers,
-      stillAllowed: async (previousCommit) => {
+      stillAllowed: async () => {
         if (!(await push.stillAllowed())) return false;
         // What the gate refused a push for when it began it refuses now.
         const again = await access(target);
@@ -142,9 +121,15 @@ export function createPushSender(deps: {
           since.refused = again;
           return false;
         }
-        runStarting = !(await deps.branches.markPushed(id, branch));
-        if (runStarting) return false;
-        await push.begin?.(previousCommit);
+        // A ref that goes away leaves nothing to run.
+        if (object !== null) {
+          runStarting = !(await deps.branches.markPushed(
+            id,
+            pushedName(ref, defaultBranch),
+          ));
+          if (runStarting) return false;
+        }
+        await push.begin();
         return true;
       },
     });
@@ -158,11 +143,7 @@ export function createPushSender(deps: {
       return refuse(refusal, reasonCode);
     }
     if (pushed.status === "pushed") {
-      return {
-        state: "pushed",
-        ...remote,
-        previousCommit: pushed.previousCommit,
-      };
+      return { state: "pushed", ...remote, previousCommit: expected };
     }
     // The token asks for `workflows` only when the agent's settings and
     // the workspace ceiling have it on, so what it asked for (or the
@@ -185,12 +166,11 @@ export function createPushSender(deps: {
       detail: pushed.detail,
       ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
     });
+    const { files, said } = pushed;
     return {
       ...refuse(pushed.refusal, reasonCode),
-      ...(pushed.mismatches === undefined
-        ? {}
-        : { mismatches: pushed.mismatches }),
-      ...(pushed.files === undefined ? {} : { files: pushed.files }),
+      ...(files === undefined ? {} : { files }),
+      ...(said === undefined ? {} : { said }),
       ...(runStarting ? { runStarting } : {}),
     };
   }
@@ -199,3 +179,9 @@ export function createPushSender(deps: {
 }
 
 export type PushSender = ReturnType<typeof createPushSender>;
+
+function pushedName(ref: string, defaultBranch: string): PushedName {
+  const [, folder, name = ""] = /^refs\/(heads|tags)\/(.*)$/s.exec(ref) ?? [];
+  if (folder === "tags") return { name, kind: "tag" };
+  return { name, kind: name === defaultBranch ? "default_branch" : "branch" };
+}

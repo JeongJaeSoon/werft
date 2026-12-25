@@ -2,10 +2,13 @@ import type { UpstreamBody } from "@werft-ai/system/upstream-http";
 import {
   MAX_OBJECT_BODY_BYTES,
   MAX_REQUEST_BODY_BYTES,
+  PUSH_BODY_HELD_BYTES,
 } from "./credential-constants.ts";
 import type { EgressGrant } from "./credential-grant.ts";
-import { MAX_LFS_BATCH_ANSWER_BYTES } from "./credential-route.ts";
-import type { EgressPurpose } from "./purposes.ts";
+import {
+  type CredentialRoute,
+  MAX_LFS_BATCH_ANSWER_BYTES,
+} from "./credential-route.ts";
 import { arrivingWithin, BodyStalledError } from "./request-bodies.ts";
 
 /** `work`, or the signal's reason if it fires first: a hung lookup too. */
@@ -28,23 +31,41 @@ export function untilEnded<T>(
  * body sent chunked the route's largest, taken whole at once: reserved as
  * it arrived, half-read bodies could share a room out and each wait on the
  * others. An object store body has to declare its length, since that length
- * is what the authorizer signs.
+ * is what the authorizer signs. A push may be of any size, since no more of it
+ * than PUSH_BODY_HELD_BYTES is held at a time.
  */
 export function bodyReservation(
   headers: Headers,
-  purpose: EgressPurpose,
+  { purpose, push }: Pick<CredentialRoute, "purpose" | "push">,
 ): { bytes: number } | { refused: 411 | 413 } {
-  const cap =
-    purpose === "object_store" ? MAX_OBJECT_BODY_BYTES : MAX_REQUEST_BODY_BYTES;
-  if (headers.has("transfer-encoding")) {
-    return purpose === "object_store"
-      ? { refused: 411 }
-      : { bytes: MAX_REQUEST_BODY_BYTES };
+  const cap = push
+    ? Number.MAX_SAFE_INTEGER
+    : purpose === "object_store"
+      ? MAX_OBJECT_BODY_BYTES
+      : MAX_REQUEST_BODY_BYTES;
+  const held = push ? PUSH_BODY_HELD_BYTES : cap;
+  const declared = declaredLength(headers);
+  if (declared === null) {
+    return purpose === "object_store" ? { refused: 411 } : { bytes: held };
   }
-  const declared = Number(headers.get("content-length") ?? "0");
   return Number.isSafeInteger(declared) && declared >= 0 && declared <= cap
-    ? { bytes: declared }
+    ? { bytes: Math.min(declared, held) }
     : { refused: 413 };
+}
+
+/** Null for a body sent chunked. */
+function declaredLength(headers: Headers): number | null {
+  return headers.has("transfer-encoding")
+    ? null
+    : Number(headers.get("content-length") ?? "0");
+}
+
+/** A push's body, streamed to the API as the client frames it. */
+export function pushBody(
+  streamed: ReadableStream<Uint8Array> | null,
+  headers: Headers,
+): UpstreamBody {
+  return streamed && { stream: streamed, length: declaredLength(headers) };
 }
 
 /**
@@ -121,6 +142,61 @@ export function arrivingBody(
       return reader.cancel(reason);
     },
   });
+}
+
+/**
+ * A request body taken off the request only as fast as the stream is read, so
+ * that one larger than memory passes through: what is not read stays on the
+ * client's side of the socket. `stalled` hears of a client that sends nothing
+ * for `idleMs` while it is being read, never of a reader that takes its time.
+ */
+export function pulledBody(
+  body: ReadableStream<Uint8Array> | null,
+  signal: AbortSignal,
+  idleMs: number,
+  stalled: (error: BodyStalledError) => void,
+): ReadableStream<Uint8Array> | null {
+  if (body === null) return null;
+  const reader = body.getReader();
+  let over = false;
+  let stop = () => {};
+  const end = () => {
+    over = true;
+    signal.removeEventListener("abort", stop);
+  };
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        stop = () => {
+          end();
+          reader.cancel(signal.reason).catch(() => {});
+          controller.error(signal.reason);
+        };
+        if (signal.aborted) return stop();
+        signal.addEventListener("abort", stop, { once: true });
+      },
+      async pull(controller) {
+        try {
+          const next = await arrivingWithin(reader.read(), idleMs);
+          if (over) return;
+          if (!next.done) return controller.enqueue(next.value);
+          end();
+          controller.close();
+        } catch (error) {
+          if (error instanceof BodyStalledError) stalled(error);
+          if (over) return;
+          end();
+          reader.cancel(error).catch(() => {});
+          controller.error(error);
+        }
+      },
+      cancel(reason) {
+        end();
+        return reader.cancel(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
 }
 
 const S3_ERROR_CODES: Record<number, string> = {

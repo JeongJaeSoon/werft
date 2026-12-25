@@ -45,8 +45,9 @@ export type PushSecrets =
  * Looks for secrets in what the commits of `tip` that `not` does not hold add:
  * every version of every file, the files' names, the commits themselves as
  * they are stored (who made them and the message), and any file of a name a
- * session may not read. A line or a name a parent already has is not the
- * push's to answer for, also when its file was renamed or merged.
+ * session may not read; and in the tags pushed with them. A line or a name a
+ * parent already has is not the push's to answer for, also when its file was
+ * renamed or merged.
  *
  * `run` is git in a bare repository of the caller's own. The files are written
  * out under names of ours, so no attribute or settings file among them
@@ -58,12 +59,13 @@ export async function pushSecrets(input: {
   directory: string;
   tip: string;
   not: readonly string[];
+  /** The tag objects the push brings, as they are stored. */
+  tags: readonly string[];
   /** Fingerprints a person let by: `[<commit>:]<path>:<rule>:<line>`. */
   ignored: ReadonlySet<string>;
   scanner: PushScanner;
-  deadline: number;
 }): Promise<PushSecrets> {
-  const { run, scanner, deadline, ignored } = input;
+  const { run, scanner, ignored } = input;
   const range = [input.tip, "--not", ...input.not];
   const log = (...args: string[]) =>
     run(
@@ -87,7 +89,7 @@ export async function pushSecrets(input: {
   await mkdir(directory);
   try {
     const paths = [...new Set(changes.map(({ path }) => path))];
-    const held = await secretNames(paths, { directory, scanner, deadline });
+    const held = await secretNames(paths, { directory, scanner });
     if (held.kind === "failed") return failedScan(held);
     const shown = (path: string) =>
       held.rules.has(path) ? WITHHELD : oneLine(path).slice(0, 300);
@@ -103,26 +105,36 @@ export async function pushSecrets(input: {
       }
     }
 
+    const texts = [
+      ...commits.map(({ commit, ...text }) => ({
+        ...text,
+        what: "commit",
+        by: `, commit ${short(commit)}`,
+      })),
+      ...input.tags.map((text) => ({
+        text,
+        above: linesAbove(text),
+        what: "tag",
+        by: "",
+      })),
+    ];
     const written = await Promise.all(
-      commits.map(async ({ text }, at) => {
-        const from = join(directory, `commit-${at}`);
+      texts.map(async ({ text, what }, at) => {
+        const from = join(directory, `text-${at}`);
         await writeFile(from, text);
-        return { from, path: "commit" };
+        return { from, path: what };
       }),
     );
     for (let at = 0; at < written.length; at += SCAN_FILES) {
-      const scan = await scanner.scan(
-        written.slice(at, at + SCAN_FILES),
-        deadline,
-      );
+      const scan = await scanner.scan(written.slice(at, at + SCAN_FILES));
       if (scan.kind === "failed") return failedScan(scan);
       for (const { at: index, line, rule } of scan.findings) {
-        const { commit = "", above = 0 } = commits[at + index] ?? {};
+        const { what = "", by = "", above = 0 } = texts[at + index] ?? {};
         const place =
           line > above
-            ? `commit message line ${line - above}`
-            : "commit author or header";
-        places.add(`${place} (${rule}, commit ${short(commit)})`);
+            ? `${what} message line ${line - above}`
+            : `${what} author or header`;
+        places.add(`${place} (${rule}${by})`);
       }
     }
 
@@ -157,7 +169,7 @@ export async function pushSecrets(input: {
         const path = blobs[at]?.[0]?.path ?? "";
         files.push({ from: join(out, String(at)), path });
       }
-      const scan = await scanner.scan(files, deadline);
+      const scan = await scanner.scan(files);
       if (scan.kind === "failed") return failedScan(scan);
       await rm(out, { recursive: true, force: true });
       for (const finding of scan.findings) {
@@ -196,7 +208,7 @@ const WITHHELD = "[a file whose name is withheld]";
 /** The names among `paths` that hold a secret, each with its rule. */
 async function secretNames(
   paths: readonly string[],
-  input: { directory: string; scanner: PushScanner; deadline: number },
+  input: { directory: string; scanner: PushScanner },
 ): Promise<
   | { kind: "scanned"; rules: ReadonlyMap<string, string> }
   | Extract<PushScanResult, { kind: "failed" }>
@@ -205,10 +217,7 @@ async function secretNames(
   if (paths.length === 0) return { kind: "scanned", rules };
   const from = join(input.directory, "names");
   await writeFile(from, paths.map((path) => oneLine(path)).join("\n"));
-  const scan = await input.scanner.scan(
-    [{ from, path: "names" }],
-    input.deadline,
-  );
+  const scan = await input.scanner.scan([{ from, path: "names" }]);
   if (scan.kind === "failed") return scan;
   for (const { line, lastLine, rule } of scan.findings) {
     for (const path of paths.slice(line - 1, lastLine)) rules.set(path, rule);
@@ -219,7 +228,7 @@ async function secretNames(
 /** The names as an answer may carry them; null when they were not checked. */
 export async function withheldNames(
   paths: readonly string[],
-  input: { directory: string; scanner: PushScanner; deadline: number },
+  input: { directory: string; scanner: PushScanner },
 ): Promise<string[] | null> {
   const held = await secretNames(paths, input);
   return held.kind === "failed"
@@ -392,14 +401,15 @@ export function parseCommits(
     const end = stored.indexOf("\n\n");
     const header = end < 0 ? stored : stored.slice(0, end);
     const message = end < 0 ? "" : stored.slice(end + 2);
-    commits.push({
-      commit,
-      text: `${header}\n\n${message.replace(/^ {4}/gm, "")}`,
-      above: header.split("\n").length + 1,
-    });
+    const text = `${header}\n\n${message.replace(/^ {4}/gm, "")}`;
+    commits.push({ commit, text, above: linesAbove(text) });
   }
   return commits;
 }
+
+/** How many lines a commit or a tag has before its message. */
+const linesAbove = (text: string) =>
+  (text.split("\n\n", 1)[0] ?? "").split("\n").length + 1;
 
 /** The fingerprints of a `.gitleaksignore`. */
 export const parseIgnored = (text: string): ReadonlySet<string> =>

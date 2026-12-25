@@ -2,6 +2,7 @@ import type { UserLocale } from "../access-control/auth.ts";
 import type {
   PushIntentRefusal,
   PushRefusal,
+  RetiredPushRefusal,
   WorkflowsPushReason,
 } from "../api/push-request.ts";
 
@@ -17,7 +18,7 @@ import type {
 export type GitHubFailureWhy =
   | WorkflowsPushReason
   | Extract<
-      PushRefusal,
+      PushRefusal | RetiredPushRefusal,
       | "default_branch"
       | "non_fast_forward"
       | "repository_not_allowed"

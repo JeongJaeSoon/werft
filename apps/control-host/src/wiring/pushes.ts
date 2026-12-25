@@ -28,7 +28,6 @@ type PolicyDeps = Parameters<typeof createSessionPushPolicy>[0];
  */
 export function wirePushes(
   deps: Pick<SenderDeps, "gate"> &
-    Required<Pick<SenderDeps, "attributions">> &
     Required<Pick<PolicyDeps, "catalog" | "installations">> & {
       db: Database;
       logger: StructuredLogger;
@@ -37,7 +36,7 @@ export function wirePushes(
       git: Omit<Parameters<typeof wireGitPusher>[0], "scanner">;
     },
 ) {
-  const { db, logger, gate, attributions } = deps;
+  const { db, logger, gate } = deps;
   const pusher = wireGitPusher({ ...deps.git, scanner: gitleaksPushScanner() });
   const branches = createPostgresAgentPushedBranches(db);
   const targets = createPostgresPushTargets(db);
@@ -53,7 +52,7 @@ export function wirePushes(
       }),
     lendRefusal: (attempt) => sessionPushLendRefusal(db, attempt),
     records,
-    sender: createPushSender({ gate, pusher, attributions, branches, logger }),
+    sender: createPushSender({ gate, pusher, branches, logger }),
     receiver: pusher,
     logger,
   });

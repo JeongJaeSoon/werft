@@ -104,7 +104,7 @@
 | `workspace_mcp_connections` | `extensions` | Takelage |
 | `workspace_mcp_servers` | `extensions` | Takelage |
 | `agent_github_settings` | `github` | 걸침 |
-| `agent_pushed_branches` | `github` | 걸침. 에이전트가 push하거나 병합한 브랜치 하나에 한 줄(기본 브랜치에 병합한 것은 적지 않는다). 에이전트는 이 브랜치로 workflow를 실행하지 않는다. GitHub의 저장소 번호와 브랜치 이름만 적고 세션은 적지 않으며, 지우지 않는다 |
+| `agent_pushed_branches` | `github` | 걸침. 에이전트가 push하거나 병합한 브랜치나 태그의 이름 하나에 한 줄이고, 태그로 올린 때는 따로 적는다. 에이전트는 이 이름으로 workflow를 실행하지 않는다. 지금의 기본 브랜치만 예외다. GitHub의 저장소 번호와 이름만 적고 세션은 적지 않으며, 지우지 않는다 |
 | `catalog_repositories` | `github` | 걸침. 저장소 목록은 github의 일이다. `sessions/`의 설정 문서 두 파일도 쓴다 |
 | `catalog_repository_github_apps` | `github` | 걸침 |
 | `github_app_manifest_states` | `github` | 걸침 |
