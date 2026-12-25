@@ -42,8 +42,7 @@ import { sessionNoticeLocale } from "./notice-locale.ts";
  * `action:<push request id>:<result>` makes a repeat in the thread a no-op.
  *
  * The language is the one of whoever started the session, the thread's own
- * rule. The text is built from platform-made values only (see
- * `ActionNotice`), so nothing an agent or a forge wrote is stored.
+ * rule. The text is built from what `ActionNotice` lets in and nothing else.
  */
 export async function enqueueActionNotice(
   tx: Database,
@@ -228,6 +227,7 @@ async function enqueueNotice(
       repository: notice.repository,
       branch: notice.branch,
       reason: notice.reason ?? null,
+      ...(notice.files === undefined ? {} : { files: notice.files }),
     }),
     turnRowId: null,
     now: await dbNow(tx),

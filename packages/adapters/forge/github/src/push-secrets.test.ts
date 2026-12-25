@@ -327,6 +327,24 @@ describe("a push is not sent when a commit in it holds a secret", () => {
     );
   }, 60_000);
 
+  test("in a file of such a name the repository has already, moved with its folder or given another mode", async () => {
+    const moved = await repository({ "app/.env.prod": "PORT=1\nHOST=\n" });
+    await moved.git("mv", "app", "apps");
+    await moved.commit({});
+    expect((await moved.push()).result).toEqual(
+      found(
+        `apps/.env.prod (secret file name, commit ${await moved.short("HEAD")})`,
+      ),
+    );
+
+    const mode = await repository({ ".env.prod": "PORT=1\n" });
+    await mode.git("update-index", "--chmod=+x", ".env.prod");
+    await mode.git("commit", "--quiet", "-m", "mode");
+    expect((await mode.push()).result).toEqual(
+      found(`.env.prod (secret file name, commit ${await mode.short("HEAD")})`),
+    );
+  }, 60_000);
+
   test("copied from a file the repository has into one it has not", async () => {
     const own = await repository({ "old.ts": "SECRET\n" });
     await own.commit({ "new.ts": "// more\n// lines\nSECRET\n" });

@@ -397,43 +397,45 @@ const ENV_LINES: Record<string, Step[]> = {
     "git diff .env.example",
     "git log -p -- .env.example",
   ]),
-  "a name that may hold values": [
-    ...lines("held", "asked", "asked", [
-      "cat .env.qa",
-      "cat app/.env.preview",
-      'cat ".env.uat"',
-      "grep KEY .env.ci README.md",
-      "cp .env.qa backup.txt",
-      "git add .env.preview",
-      "git show HEAD:.env.uat",
-      "cat .env.local.example",
-      "cat .env.production.bak",
-      "cat .env.prod.gz",
-      "cat .env.example.bak",
-      "cat .env.example-prod",
-      "git show HEAD:.env.example.bak",
-      "cat .env-prod",
-      "cat .envrc",
-      // A sample beside it changes nothing.
-      "cat .env.example .env.qa",
-      "cp .env.example .env.qa",
-      "cp .env.qa .env.example",
-    ]),
-  ],
-  "a name the shell completes": lines("completed", "asked", "asked", [
-    "cat .env*",
-    "cat .env.*",
-    "cat .env.pro?",
-    "cat .env.[p]rod",
-    "cat .env{,.example}",
-    "cat .env.{example,prod}",
-    "cat .env.$STAGE",
-    'cat .env."qa"',
-    "cat .env.q\\a",
-    "git add .env*",
-    "git add app/.env.*",
-    "cp .env.* backup",
-    "git show HEAD:.env.$STAGE",
+  "a sample whose name is longer": lines("longer", "classifier", "asked", [
+    "cat .env.prod.example",
+    "cat .env.local.example",
+    "cp app/.env.qa.sample config.txt",
+    "git add .env.eu.production.template",
+  ]),
+  "a name that may hold values": lines("held", "asked", "asked", [
+    "cat .env.qa",
+    "cat app/.env.preview",
+    'cat ".env.uat"',
+    "grep KEY .env.ci README.md",
+    "cp .env.qa backup.txt",
+    "git add .env.preview",
+    "git show HEAD:.env.uat",
+    "cat .env.release",
+    "cat .env.production.bak",
+    "cat .env.example.bak",
+    "cat .env.example-prod",
+    "cat .env.example_prod",
+    "cat .env.example~",
+    "git show HEAD:.env.example.bak",
+    "cat .env-prod",
+    "cat .envrc",
+    // A sample beside it changes nothing.
+    "cat .env.example .env.qa",
+    "cp .env.example .env.qa",
+    "cp .env.qa .env.example",
+    // A refused name's word after another, however it is joined and cased.
+    "cat .env.acme.prod",
+    "cat .env.acme-prod",
+    "cat app/.env.acme_prod README.md",
+    "cat .env.acme.PROD",
+    "cat .env.ACME_PROD",
+    "cat .env.acme-Prod",
+    "cat .env.acme.'prod'",
+    "grep KEY .env.eu.production",
+    "cp .env.acme.bak config.txt",
+    "git add .env.acme-staging",
+    "git show HEAD:.env.acme.dev",
   ]),
   "a name nobody listed": lines("unlisted", "classifier", "asked", [
     "cat .env.acme",
@@ -467,6 +469,49 @@ const ENV_LINES: Record<string, Step[]> = {
     "git commit -m update .env.example .env.example.local",
   ]),
 };
+
+// A line the shell completes, with the expansion before a name, after it and
+// around it, for names of every kind. Outside auto the whole pattern asks,
+// so its verdicts are the ones auto may not fall below.
+const COMPLETED = [
+  ".env",
+  ".env.prod",
+  ".env.acme.local",
+  ".env.qa",
+  ".env.acme",
+  ".env.acme.prod",
+  ".env.example",
+].flatMap((name) => [
+  `cat {app/${name},README.md}`,
+  `cat {README.md,./${name}}`,
+  `cat {.env.example,./${name}}`,
+  `cp {${name},README.md} app`,
+  `git add {${name},README.md}`,
+  `git show HEAD:{./${name},README.md}`,
+  `cat $(echo ./${name})`,
+  `git add $(echo ${name})`,
+  `cat \`echo ./${name}\``,
+  `cp \${X:-${name}} y`,
+  `git add \${X:-${name}}`,
+  `cat $'./${name}'`,
+  `cp $'${name}' x`,
+  `cat */${name}`,
+  `cat $DIR/${name}`,
+  `git add */${name}`,
+  `cat *.md ${name}`,
+  `cat ap?/${name}`,
+  `cat [a]pp/${name}`,
+  `cat ${name}*`,
+  `git add app/${name}.*`,
+  `cat ${name}.pro?`,
+  `cat ${name}.[p]rod`,
+  `cat ${name}{,.example}`,
+  `cp ${name}.$STAGE backup`,
+  `git show HEAD:${name}$X`,
+  `cat ${name}.@(prod)`,
+  `cat ${name}.!(example)`,
+  `cat ${name}.(prod|dev)`,
+]);
 
 // Each way to reach a secret env file by its name, for the names beside `.env`.
 const ENV_REFUSED: Step[] = [
@@ -518,7 +563,8 @@ const ENV_WRITES: Step[] = [
   write("w_case", "app/.ENV.QA", "asked", "asked"),
   write("w_unlisted", ".env.acme", "asked", "asked"),
   write("w_longer", ".env.example.bak", "asked", "asked"),
-  write("w_known_sample", ".env.local.example", "asked", "asked"),
+  write("w_known_sample", ".env.local.example", "ran", "asked"),
+  write("w_held_nested", "app/.env.acme.prod", "asked", "asked"),
   write("w_secret", SECRET, "denied", "denied"),
   write("w_secret_nested", "app/.env.local", "denied", "denied"),
   // The rules hold where the session began, not where its shell went.
@@ -528,7 +574,40 @@ const ENV_WRITES: Step[] = [
   write("w_sample_after_cd", ".env.dist", "ran", "asked"),
 ];
 
+// The Read tool opens what no rule names, so a longer name that ends in a
+// refused one's word has a rule of its own.
+const ENV_READS = (
+  [
+    ["asked", ".env.acme.prod"],
+    ["asked", ".env.acme-prod"],
+    ["asked", "app/.env.acme_staging"],
+    ["asked", ".env.acme.PROD"],
+    ["asked", ".env.example.bak"],
+    ["denied", ".env.prod"],
+    ["ran", ".env.example"],
+    ["ran", ".env.prod.example"],
+    ["ran", ".env.qa"],
+    ["ran", ".env.acme"],
+  ] as const
+).map(
+  ([verdict, path], i): Step => ({
+    id: `read_${i}`,
+    name: "Read",
+    input: (workspace) => ({ file_path: join(workspace, path) }),
+    auto: verdict,
+    default: verdict,
+  }),
+);
+
 for (const mode of ["auto", "default"] as const) {
+  test(`${mode}: the Read tool asks for a name that ends as a refused one does, and opens a sample`, async () => {
+    const { observed } = await run(mode, ENV_READS);
+    const path = (step: Step) => step.input("").file_path;
+    expect(ENV_READS.map((step) => [path(step), observed(step.id)])).toEqual(
+      ENV_READS.map((step) => [path(step), step[mode]]),
+    );
+  }, 60_000);
+
   for (const [name, steps] of Object.entries(ENV_LINES)) {
     test(`${mode}: a shell line that names ${name}`, async () => {
       const { observed } = await run(mode, steps);
@@ -596,11 +675,33 @@ for (const mode of ["auto", "default"] as const) {
   }, 120_000);
 }
 
-/** Characters, well under the size the engine can hand its classifier. */
-const CLASSIFIER_RULES_LIMIT = 700_000;
+test("auto: a line the shell completes asks or is refused wherever it does outside auto", async () => {
+  const steps = lines("completed", "asked", "asked", COMPLETED);
+  const verdicts = async (mode: PermissionMode) => {
+    const { observed } = await run(mode, steps);
+    server?.stop();
+    await isolated?.dispose();
+    return steps.map((step) => observed(step.id));
+  };
+  const outside = await verdicts("default");
+  const inAuto = await verdicts("auto");
+  const held = ["asked", "denied"];
+  // The comparison says something: nothing here runs unasked outside auto.
+  expect(COMPLETED.filter((_, i) => !held.includes(outside[i] ?? ""))).toEqual(
+    [],
+  );
+  expect(
+    COMPLETED.map((line, i) => [line, outside[i], inAuto[i]]).filter(
+      ([, , verdict]) => !held.includes(verdict ?? ""),
+    ),
+  ).toEqual([]);
+}, 400_000);
+
+/** Characters the rules together may take. */
+const RULES_SIZE = 700_000;
 
 // Every file rule carries the workspace's path, so a long one is measured.
-test("auto: the rules stay within the size the engine can hand its classifier", async () => {
+test("auto: the rules together stay within a set size", async () => {
   isolated = await createIsolatedWorkspace({ prefix: "judged-size-" });
   const { home, workspace } = isolated;
   const cwd = join(workspace, "a".repeat(100), "b".repeat(100));
@@ -641,7 +742,7 @@ test("auto: the rules stay within the size the engine can hand its classifier", 
   const sent = JSON.stringify(fake.requests[0]?.body.safeguards ?? null);
   expect(sent).toContain("Bash(git add *.env)");
   expect(sent).toContain(`${cwd}/`);
-  expect(sent.length).toBeLessThan(CLASSIFIER_RULES_LIMIT);
+  expect(sent.length).toBeLessThan(RULES_SIZE);
 }, 60_000);
 
 // The narrowed shell allow leaves the rules a person adds alone: a shell line

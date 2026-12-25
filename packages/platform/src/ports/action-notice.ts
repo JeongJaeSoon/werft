@@ -19,7 +19,8 @@ export type ActionNoticeResult = (typeof ACTION_NOTICE_RESULTS)[number];
 /**
  * The facts a notice states. Only platform-made values go in: ids, branch
  * names, numbers, and the public codes of a refusal or a stage error. No
- * text an agent or a forge wrote reaches a notice.
+ * text an agent or a forge wrote reaches a notice, but for the paths in
+ * `files`, which are shown as code.
  */
 export type ActionNotice = {
   result: ActionNoticeResult;
@@ -32,4 +33,6 @@ export type ActionNotice = {
   url?: string;
   /** A refusal or stage error code. */
   reason?: string;
+  /** The files whose names kept a push back. */
+  files?: readonly string[];
 };

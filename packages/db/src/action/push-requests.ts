@@ -28,6 +28,7 @@ import {
   type PushRequestStore,
   type PushWriteResult,
   pushRefusalError,
+  secretFilesOf,
   type ToolSummaryContext,
 } from "@werft-ai/platform";
 import {
@@ -1187,6 +1188,10 @@ export function createPostgresPushRequests(
           })
           .where(eq(pushRequests.id, row.id));
         if (row.flow === "actions") {
+          const files =
+            outcome.state === "failed"
+              ? secretFilesOf(outcome.files ?? [])
+              : [];
           await notices.enqueueActionNotice(tx, {
             sessionId: row.sessionId,
             pushRequestId: row.id,
@@ -1196,6 +1201,7 @@ export function createPostgresPushRequests(
               branch: row.targetBranch,
               commit: row.gitCommit,
               ...(reason === null ? {} : { reason }),
+              ...(files.length === 0 ? {} : { files }),
             },
           });
         }

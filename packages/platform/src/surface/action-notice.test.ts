@@ -131,6 +131,29 @@ describe("action notices", () => {
     }
   });
 
+  test("a push held back for a file's name names it as code, and says a moved one counts and a person can push it", () => {
+    const say = (locale: "ko" | "en" | "ja", files?: string[]) =>
+      actionNoticeText(locale, {
+        ...base,
+        result: "push_failed",
+        reason: "secret_found",
+        ...(files === undefined ? {} : { files }),
+      });
+    const files = ["apps/server.pem", "[a](https://x.test)`*b*`/id_rsa"];
+    const named = "`apps/server.pem`, `[a](https://x.test)?*b*?/id_rsa`";
+    expect(say("ko", files)).toEndWith(
+      `저장소에 이미 있던 것을 옮기거나 권한만 바꿨어도 막아요. 필요하면 사람이 직접 push할 수 있어요.\n막은 파일: ${named}`,
+    );
+    expect(say("en", files)).toEndWith(
+      `was only moved or had its permissions changed. If it is needed, a person can push it themselves.\nFiles: ${named}`,
+    );
+    expect(say("ja", files)).toEndWith(
+      `移動したり権限を変えたりしただけでも止めます。必要な場合は、人が直接pushできます。\n止めたファイル: ${named}`,
+    );
+    expect(say("ko", [])).toBe(say("ko"));
+    expect(say("ko")).not.toContain("막은 파일:");
+  });
+
   // Slack notices speak 해요체; tests/korean-copy.test.ts (합니다체) covers
   // the console's screens, not the thread.
   test("every Korean thread notice is in 해요체", () => {

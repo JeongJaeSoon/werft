@@ -56,6 +56,20 @@ const SECRET_FILE = new RegExp(
 export const isSecretFileName = (path: string): boolean =>
   SECRET_FILE.test(path);
 
+/** A refused push's line for a file kept out by its name. */
+export const secretFilePlace = (path: string, commit: string): string =>
+  `${path} (secret file name, commit ${commit})`;
+
+/** The files among a refused push's lines that their names kept out. */
+export const secretFilesOf = (places: readonly string[]): string[] => [
+  ...new Set(
+    places.flatMap(
+      (place) =>
+        /^(.+) \(secret file name, commit [0-9a-f]+\)$/.exec(place)?.[1] ?? [],
+    ),
+  ),
+];
+
 /** The file on the default branch that names what a scan got wrong. */
 export const SCAN_IGNORE_FILE = ".gitleaksignore";
 
