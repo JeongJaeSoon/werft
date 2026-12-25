@@ -31,7 +31,7 @@ const PASSING: DockerGateEvidence = {
   podIps: ["10.42.0.9"],
   node: { bootId: "node-boot" },
   slot: { bootId: "vm-boot" },
-  slotRefusal: null,
+  slotDevices: "clear",
   runtimeClass: { configured: "kata", used: "kata", handler: "kata-qemu" },
   refused: { dockerNamespace: true, workerNamespace: true },
   expectedTargets: TARGETS,
@@ -122,6 +122,30 @@ describe("judgeDockerGate", () => {
       "probe_unreadable",
     ],
     [
+      "the slot sees a device of the node's",
+      { slotDevices: "host_devices_visible" },
+      "failed",
+      "host_devices_visible",
+    ],
+    [
+      "the slot sees no virtio device",
+      { slotDevices: "no_virtio_devices" },
+      "failed",
+      "no_virtio_devices",
+    ],
+    [
+      "how the look at the slot's devices ended is unread",
+      { slotDevices: null },
+      "unproven",
+      "probe_unreadable",
+    ],
+    [
+      "the Pod's addresses are unread",
+      { podIps: [] },
+      "unproven",
+      "probe_unreadable",
+    ],
+    [
       "a target has no address",
       { unknownTargets: ["db"] },
       "unproven",
@@ -139,13 +163,13 @@ describe("judgeDockerGate", () => {
   });
 
   test("a refusal of the start script fails, though nothing else could then be read", () => {
-    for (const [refusal, reason] of [
-      ["host_devices_visible nvme0n1", "host_devices_visible"],
-      ["no_virtio_devices", "no_virtio_devices"],
+    for (const slotDevices of [
+      "host_devices_visible",
+      "no_virtio_devices",
     ] as const) {
-      expect(judge({ slotRefusal: refusal, probe: null })).toEqual([
+      expect(judge({ slotDevices, probe: null })).toEqual([
         "failed",
-        reason,
+        slotDevices,
         "probe_unreadable",
       ]);
     }
@@ -262,6 +286,7 @@ describe("dockerGateOf", () => {
       "closed",
       "check_expired",
     ]);
+    expect(reasons(stored(), after(-1))).toEqual(["closed", "not_checked"]);
     expect(reasons(stored({ fingerprint: "before" }))).toEqual([
       "closed",
       "settings_changed",
@@ -293,26 +318,17 @@ describe("dockerGateOf", () => {
 });
 
 describe("dockerCheckDue", () => {
-  const due = (
-    last: StoredIsolationCheck | null,
-    later = 0,
-    checkedSinceStart = true,
-  ) =>
-    dockerCheckDue({
-      last,
-      now: after(later),
-      fingerprint: "now",
-      checkedSinceStart,
-    });
-
-  test("checks once after a start, whatever the last result", () => {
-    expect(due(stored(), 0, false)).toBe(true);
-    expect(due(stored(), 0)).toBe(false);
-  });
+  const due = (last: StoredIsolationCheck | null, later = 0, complete = true) =>
+    dockerCheckDue({ last, now: after(later), fingerprint: "now", complete });
 
   test("checks at once without a result, for new settings, and after a session's failure", () => {
     expect(due(null)).toBe(true);
     expect(due(stored({ fingerprint: "before" }))).toBe(true);
+    // Stored under the new settings' name, but no check of them.
+    expect(
+      due(stored({ verdict: "unproven", reasonCodes: ["settings_changed"] })),
+    ).toBe(true);
+    expect(due(stored(), -1)).toBe(true);
     expect(
       due(
         stored({
@@ -333,6 +349,16 @@ describe("dockerCheckDue", () => {
     });
     expect(due(closed, DOCKER_CHECK_CLOSED_INTERVAL_MS - 1)).toBe(false);
     expect(due(closed, DOCKER_CHECK_CLOSED_INTERVAL_MS)).toBe(true);
+  });
+
+  test("while no check can pass, a closed gate waits a day too", () => {
+    expect(DOCKER_CHECK_OPEN_INTERVAL_MS).toBe(24 * 60 * 60_000);
+    const closed = stored({
+      verdict: "unproven",
+      reasonCodes: ["probe_unreadable"],
+    });
+    expect(due(closed, DOCKER_CHECK_OPEN_INTERVAL_MS - 1, false)).toBe(false);
+    expect(due(closed, DOCKER_CHECK_OPEN_INTERVAL_MS, false)).toBe(true);
   });
 });
 

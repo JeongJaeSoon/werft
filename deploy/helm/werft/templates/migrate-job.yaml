@@ -40,6 +40,11 @@ spec:
               bun run --cwd packages/db db:migrate &&
               bun run packages/db/src/app-role.ts &&
               bun run apps/control-host/src/wiring/installation-config-carry.ts
+              {{- if and .Values.scheduler.enabled .Values.isolationCheck.enabled }}
+              {{- $check := printf "%s-isolation-check" (include "ap.fullname" .) }} &&
+              bun run apps/control-host/src/cli/isolation-check-due.ts --job {{ $check }}
+              {{- if (include "ap.workerRuntimeClasses" . | fromJson).vm }} --job {{ $check }}-vm{{ end }}
+              {{- end }}
           env:
             {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
             # The apps' URL, read for its password. Optional here so that a

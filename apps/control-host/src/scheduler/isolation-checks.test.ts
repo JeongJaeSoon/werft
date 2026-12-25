@@ -59,7 +59,7 @@ const HELD: DockerGateEvidence = {
   refused: { dockerNamespace: true, workerNamespace: true },
   runtimeClass: { configured: "kata", handler: "kata", used: "kata" },
   slot: { bootId: "vm" },
-  slotRefusal: null,
+  slotDevices: "clear",
   spoofing: "held",
   unknownTargets: [],
 };
@@ -83,6 +83,7 @@ function keeper(change: Partial<DockerCluster> = {}) {
       state.avoided.push(avoidNodes);
       return { evidence: state.evidence, node: "node-a" };
     },
+    complete: true,
     fingerprint: "settings",
     remove: async (pod) => {
       state.removed.push(pod.name);
@@ -129,6 +130,17 @@ test("the gate is checked at the start, every half hour while closed and every d
   await tick(60);
   expect(verdicts()).toEqual(["unproven", "passed", "passed"]);
   expect(state.avoided.at(-1)).toContain("node-a");
+});
+
+test("while no check can pass, one a day is made, however often the scheduler starts", async () => {
+  const { make, state, tick, verdicts } = keeper({ complete: false });
+  state.evidence = { ...HELD, probe: null };
+  await tick();
+  await tick(23 * 60);
+  await tick(59, make());
+  expect(verdicts()).toEqual(["unproven"]);
+  await tick(1, make());
+  expect(verdicts()).toEqual(["unproven", "unproven"]);
 });
 
 test("a closed gate is logged with its reasons and the node", async () => {
@@ -276,6 +288,82 @@ test("a check that was under way when a session failed does not open the gate ag
   expect(ends).toHaveLength(2);
 });
 
+/** A check that ends when told to, and a store whose writes a test holds. */
+function held() {
+  const ends: ((run: DockerCheckRun) => void)[] = [];
+  const kept = keeper({
+    check: () => new Promise((resolve) => ends.push(resolve)),
+  });
+  const { checks } = kept;
+  const record = checks.record;
+  const state = { refuse: false, wait: Promise.resolve() };
+  checks.record = async (check) => {
+    if (state.refuse) throw new Error("no database");
+    await record(check);
+    await state.wait;
+  };
+  const end = () => ends.shift()?.({ evidence: HELD, node: "node-a" });
+  return { ...kept, end, ends, store: state };
+}
+
+test("a check that ends while a session's failure is being stored does not open the gate", async () => {
+  const { end, gate, state, store, verdicts } = held();
+  await gate.tick();
+  const { promise, resolve } = Promise.withResolvers<void>();
+  store.wait = promise;
+  state.pods = [pod()];
+  state.boundary = "broken";
+  const second = gate.tick();
+  while (verdicts().length === 0) await Bun.sleep(1);
+  end();
+  await gate.settled();
+  resolve();
+  await second;
+  expect(verdicts()).toEqual(["failed"]);
+});
+
+test("a session's failure seen while a pass is being stored is stored after it", async () => {
+  const { end, gate, state, store, verdicts } = held();
+  await gate.tick();
+  const { promise, resolve } = Promise.withResolvers<void>();
+  store.wait = promise;
+  end();
+  while (verdicts().length === 0) await Bun.sleep(1);
+  state.pods = [pod()];
+  state.boundary = "broken";
+  const second = gate.tick();
+  await Bun.sleep(5);
+  expect(verdicts()).toEqual(["passed"]);
+  resolve();
+  await second;
+  expect(verdicts()).toEqual(["passed", "failed"]);
+});
+
+test("a session's failure that could not be stored still holds the gate closed, and is stored first when it can be", async () => {
+  const { end, ends, gate, rows, state, store, verdicts } = held();
+  await gate.tick();
+  state.pods = [pod(), pod({ name: "other", uid: "other" })];
+  state.boundary = "broken";
+  store.refuse = true;
+  await expect(gate.tick()).rejects.toThrow("no database");
+  // The Pod is gone by the time the database answers again.
+  state.pods = [];
+  store.refuse = false;
+  end();
+  await gate.settled();
+  expect(verdicts()).toEqual([]);
+  await gate.tick();
+  expect(rows).toMatchObject([
+    { details: { session: true }, node: "node-a", verdict: "failed" },
+  ]);
+  // Only then is it checked again, and once stored it is not stored again.
+  expect(ends).toHaveLength(1);
+  end();
+  await gate.settled();
+  await gate.tick();
+  expect(verdicts()).toEqual(["failed", "passed"]);
+});
+
 const LOG = [
   "ok       api 10.96.0.7:3000 blocked",
   "WARNING  node port 10250 answers a Pod with the worker labels: a worker can reach its own node",
@@ -325,83 +413,167 @@ test("a log that ends otherwise is no result", () => {
   ).toBeNull();
 });
 
-test("both runtimes' checks of a version are one result, stored once per Pod", async () => {
-  const { checks, rows } = memoryChecks();
-  const pods = new Map<string, { log: string; pod: Pod }>();
-  const add = (job: string, uid: string, at: string, result: Said) =>
-    pods.set(job, {
-      log: logOf(result),
-      pod: {
-        metadata: { creationTimestamp: at, name: uid, uid },
-        spec: { containers: [] },
-        status: { phase: "Succeeded" },
-      },
-    });
-  const client = {
-    list: async (_: string, __: string, selector?: Record<string, unknown>) => {
-      const found = pods.get(String(selector?.["job-name"]));
-      return (found ? [found.pod] : []) as never;
-    },
-    podLog: async (_: string, name: string) =>
-      [...pods.values()].find(({ pod }) => pod.metadata.name === name)?.log ??
-      null,
+/** The chart's check Jobs over a store: what each upgrade runs, and found. */
+function upgrades() {
+  const { checks, clock, rows } = memoryChecks();
+  const pods: { job: string; log: string; pod: Pod }[] = [];
+  let read = workerCheckReader(checks, "agents");
+  const minutes = (n: number) => {
+    clock.now = new Date(clock.now.getTime() + n * MINUTE);
   };
-  const result = (
-    verdict: string,
-    version: string,
-    reached: string[] = [],
-  ) => ({
-    reached,
-    verdict,
-    version,
-  });
-  const read = workerCheckReader(checks, "agents", "check");
-  await read(client);
-  expect(rows).toEqual([]);
-
-  // The highest level's Pod is still the last version's.
-  add(
-    "check-vm",
-    "vm-1",
-    "2026-12-24T00:00:00Z",
-    result("reachable", "v1", ["api"]),
-  );
-  add("check", "standard-2", "2026-12-25T00:00:00Z", result("isolated", "v2"));
-  await read(client);
-  expect(rows).toMatchObject([
-    {
-      fingerprint: "v2",
-      kind: "worker",
-      podUid: "standard-2",
-      verdict: "passed",
+  return {
+    checks,
+    rows,
+    /** The migrate Job of an install or upgrade that runs these. */
+    async due(...jobs: string[]) {
+      minutes(1);
+      await checks.record({
+        details: { due: { jobs, since: clock.now.toISOString() } },
+        fingerprint: "v2",
+        kind: "worker",
+        reasonCodes: ["probe_unreadable"],
+        verdict: "unproven",
+      });
     },
-  ]);
+    /** A Job's Pod, made a minute later, that says so or stays in `phase`. */
+    pod(job: string, said: string, phase = "Succeeded", version = "v2") {
+      minutes(1);
+      const uid = `${job}-${pods.length + 1}`;
+      const reached = said === "reachable" ? ["api 10.96.0.7:3000"] : [];
+      pods.push({
+        job,
+        log: logOf({ reached, verdict: said, version }),
+        pod: {
+          metadata: {
+            creationTimestamp: clock.now.toISOString(),
+            name: uid,
+            uid,
+          },
+          spec: { containers: [] },
+          status: { phase },
+        },
+      });
+      return uid;
+    },
+    /** As after a restart, with nothing remembered. */
+    restart() {
+      read = workerCheckReader(checks, "agents");
+    },
+    async verdict() {
+      await read({
+        list: async (_, __, selector) =>
+          pods
+            .filter(({ job }) => job === selector?.["job-name"])
+            .map(({ pod }) => pod) as never,
+        podLog: async (_, name) =>
+          pods.find(({ pod }) => pod.metadata.name === name)?.log ?? null,
+      });
+      return rows.at(-1)?.verdict;
+    },
+  };
+}
 
-  add(
-    "check-vm",
-    "vm-2",
-    "2026-12-25T00:01:00Z",
-    result("reachable", "v2", ["api 10.96.0.7:3000"]),
-  );
-  await read(client);
-  await read(client);
-  // As after a restart, with nothing remembered.
-  await workerCheckReader(checks, "agents", "check")(client);
+test("an upgrade passes once every check it runs has ended and held, stored once", async () => {
+  const { due, pod, restart, rows, verdict } = upgrades();
+  pod("check", "isolated");
+  expect(await verdict()).toBeUndefined();
+  await due("check", "check-vm");
+  expect(await verdict()).toBe("unproven");
+  const standard = pod("check", "isolated");
+  // While the highest level's check is still to come.
+  expect(await verdict()).toBe("unproven");
+  const vm = pod("check-vm", "isolated");
+  expect(await verdict()).toBe("passed");
+  await verdict();
+  restart();
+  await verdict();
   expect(rows).toHaveLength(2);
   expect(rows[1]).toMatchObject({
-    details: { nodePorts: [10250], reached: ["api"] },
-    podUid: "vm-2",
-    reasonCodes: ["network_reached"],
-    verdict: "failed",
+    details: { nodePorts: [10250], reached: [] },
+    fingerprint: "v2",
+    kind: "worker",
+    podUid: `${standard} ${vm}`,
+    reasonCodes: [],
   });
+});
 
-  // A newer standard check of the same version does not hide the other's.
-  add("check", "standard-3", "2026-12-25T00:02:00Z", result("isolated", "v2"));
-  await read(client);
+test("a check that did not end leaves the upgrade without a pass", async () => {
+  for (const phase of ["Pending", "Running", "Failed"]) {
+    const { due, pod, verdict } = upgrades();
+    await due("check", "check-vm");
+    pod("check", "isolated");
+    pod("check-vm", "isolated", phase);
+    expect([phase, await verdict()]).toEqual([phase, "unproven"]);
+  }
+  const { due, pod, verdict } = upgrades();
+  await due("check");
+  pod("check", "isolated");
+  pod("check", "isolated", "Failed");
+  expect(await verdict()).toBe("unproven");
+});
+
+test("a check left from before the upgrade counts neither for it nor against it", async () => {
+  const { due, pod, verdict } = upgrades();
+  await due("check", "check-vm");
+  pod("check", "isolated");
+  pod("check-vm", "isolated");
+  expect(await verdict()).toBe("passed");
+  // The same version again: the last run's Pods stand until the next ones.
+  await due("check", "check-vm");
+  expect(await verdict()).toBe("unproven");
+  pod("check", "isolated");
+  expect(await verdict()).toBe("unproven");
+  pod("check-vm", "reachable");
+  expect(await verdict()).toBe("failed");
+  // The highest level is turned off: its Job stays, and is not asked any more.
+  await due("check");
+  expect(await verdict()).toBe("unproven");
+  pod("check", "isolated");
+  expect(await verdict()).toBe("passed");
+});
+
+test("a place one check reached is stored before the others end, and stays in the whole", async () => {
+  const { due, pod, rows, verdict } = upgrades();
+  await due("check", "check-vm");
+  pod("check", "reachable");
+  expect(await verdict()).toBe("failed");
   expect(rows.at(-1)).toMatchObject({
-    podUid: "standard-3",
-    verdict: "failed",
+    details: { nodePorts: [10250], reached: ["api"] },
+    reasonCodes: ["network_reached", "probe_unreadable"],
   });
+  pod("check-vm", "isolated");
+  expect(await verdict()).toBe("failed");
+  expect(rows).toHaveLength(3);
+  expect(rows.at(-1)?.reasonCodes).toEqual(["network_reached"]);
+});
+
+test("a check that could not tell, and one of another version, make no pass", async () => {
+  for (const [said, version] of [
+    ["unproven", "v2"],
+    ["isolated", "v1"],
+    ["no result", "v2"],
+  ] as const) {
+    const { due, pod, verdict } = upgrades();
+    await due("check", "check-vm");
+    pod("check", "isolated");
+    pod("check-vm", said, "Succeeded", version);
+    expect([said, await verdict()]).toEqual([said, "unproven"]);
+  }
+});
+
+test("results read while another upgrade begins are not stored over it", async () => {
+  const { checks, due, pod, rows, verdict } = upgrades();
+  await due("check");
+  pod("check", "isolated");
+  const last = checks.last;
+  let asked = 0;
+  checks.last = async (kind) => {
+    asked += 1;
+    if (asked === 2) await due("check");
+    return last(kind);
+  };
+  await verdict();
+  expect(rows.map((row) => row.verdict)).toEqual(["unproven", "unproven"]);
 });
 
 test("each check starts by itself; Compose, and a chart with neither, start nothing", async () => {

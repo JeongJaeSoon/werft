@@ -43,7 +43,7 @@ export const isolationChecks = pgTable(
     // The node's name, for the operator's logs and the next check's choice of
     // another node. No API shows it.
     node: text(),
-    // The Job Pod a `worker` result was read from, so it is stored once.
+    // The Pods a result was read from, so it is stored once.
     podUid: text("pod_uid"),
   },
   (table) => [

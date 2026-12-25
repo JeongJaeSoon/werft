@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { judgeDockerGate } from "@werft-ai/platform";
 import { KubernetesApiError } from "./client.ts";
 import {
+  DOCKER_CHECK_COMPLETE,
   dockerCheckPodFor,
   dockerFingerprintOf,
   listDockerSessionPods,
@@ -34,6 +35,7 @@ const NODE_BOOT = crypto.randomUUID();
 const VM_BOOT = crypto.randomUUID();
 const bootLine = (bootId: string) =>
   `werft-docker-gate: boot_id=${bootId} kernel=6.12.8\n`;
+const CLEAR = "werft-docker-gate: devices_clear\n";
 const POLICY = {
   agents: "werft-workers-no-privileged-0a1b2c3d4e",
   "agents-docker": "werft-docker-pods-0a1b2c3d4e",
@@ -57,8 +59,11 @@ type Body = {
 /** A cluster whose Pods start at once and whose rules refuse as the chart's. */
 class Cluster extends FakeKubernetes {
   handler: string | null = "kata-qemu";
-  log = bootLine(VM_BOOT);
+  log = `${bootLine(VM_BOOT)}${CLEAR}`;
   slotExit: number | null = null;
+  /** How the worker slot's wait for the daemon ended; null while it waits. */
+  waitExit: number | null = 0;
+  podIPs = [{ ip: "10.42.0.9" }];
   starts = true;
   dryRuns: string[] = [];
   /** The slots each dry run asked for as privileged. */
@@ -116,13 +121,13 @@ class Cluster extends FakeKubernetes {
           {
             name: "worker",
             state:
-              this.slotExit === null
-                ? { terminated: { exitCode: 0 } }
+              this.slotExit === null && this.waitExit !== null
+                ? { terminated: { exitCode: this.waitExit } }
                 : { running: {} },
           },
         ],
         podIP: "10.42.0.9",
-        podIPs: [{ ip: "10.42.0.9" }],
+        podIPs: this.podIPs,
       });
     }
     return made;
@@ -152,7 +157,7 @@ test("a check where everything read holds is still unproven: what the VM reaches
     refused: { dockerNamespace: true, workerNamespace: true },
     runtimeClass: { configured: "kata", handler: "kata-qemu", used: "kata" },
     slot: { bootId: VM_BOOT },
-    slotRefusal: null,
+    slotDevices: "clear",
     spoofing: null,
   });
   expect(result.kernels).toEqual({ node: "6.1.0", vm: "6.12.8" });
@@ -168,6 +173,46 @@ test("a check where everything read holds is still unproven: what the VM reaches
     2,
   );
   expect([...cluster.objects.keys()]).toEqual([]);
+});
+
+test("the check says it is complete only when one where all holds would pass", async () => {
+  const { verdict } = judgeDockerGate((await run(new Cluster())).evidence);
+  expect(verdict === "passed").toBe(DOCKER_CHECK_COMPLETE);
+});
+
+test("the devices count as clear only when the start script said so and the daemon came up", async () => {
+  const seen = async (change: Partial<Cluster>) =>
+    (await run(Object.assign(new Cluster(), change), { deadlineMs: 5 }))
+      .evidence.slotDevices;
+  const boot = bootLine(VM_BOOT);
+  const said = (line: string) => `${boot}werft-docker-gate: ${line}\n`;
+  expect(await seen({})).toBe("clear");
+  for (const change of [
+    { log: boot },
+    { log: "" },
+    { log: `${boot}\n${CLEAR}` },
+    { log: said("") },
+    { log: said("something_else") },
+    { log: said("devices_clear nvme0n1") },
+    // The daemon never came up, or the check ran out of time.
+    { waitExit: 1 },
+    { waitExit: null },
+    { slotExit: 78 },
+    { slotExit: 137 },
+    { log: boot, slotExit: 78 },
+    { log: said("refused_for_another_reason"), slotExit: 78 },
+  ]) {
+    expect([change, await seen(change)]).toEqual([change, null]);
+  }
+  expect(await seen({ log: said("no_virtio_devices"), slotExit: 78 })).toBe(
+    "no_virtio_devices",
+  );
+});
+
+test("a Pod whose addresses were not read has none to judge", async () => {
+  const cluster = new Cluster();
+  cluster.podIPs = [];
+  expect((await run(cluster)).evidence.podIps).toEqual([]);
 });
 
 test("a slot on the node's own kernel fails", async () => {

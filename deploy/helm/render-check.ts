@@ -5389,6 +5389,34 @@ async function checkIsolationCheck(): Promise<string[]> {
       fail(`it renders with ${off}`);
     }
   }
+  // The migrate Job's last step names the very check Jobs that will run, which
+  // the scheduler waits for; where none runs it names none.
+  const VM_CLASS = "worker.vm.runtimeClassName=kata";
+  for (const [sets, jobs] of [
+    [[], [ISOLATION_CHECK]],
+    [[VM_CLASS], [ISOLATION_CHECK, `${ISOLATION_CHECK}-vm`]],
+    [["isolationCheck.enabled=false", VM_CLASS], []],
+    [["scheduler.enabled=false", VM_CLASS], []],
+  ] as const) {
+    const migrate = render([
+      "-f",
+      ciDigests,
+      ...sets.flatMap((set) => ["--set", set]),
+    ]).find((m) => componentOf(m) === "migrate" && m.kind === "Job");
+    const script: string = migrate
+      ? (podSpecOf(migrate).containers[0].args ?? []).at(-1)
+      : "";
+    const want = `installation-config-carry.ts${
+      jobs.length === 0
+        ? ""
+        : ` && bun run apps/control-host/src/cli/isolation-check-due.ts${jobs.map((name) => ` --job ${name}`).join("")}`
+    }`;
+    if (!script.trimEnd().endsWith(want)) {
+      fail(
+        `with ${sets.join(", ") || "the defaults"} the migrate Job does not end with ${want}`,
+      );
+    }
+  }
   // The scheduler reads its result and the api shows it, under its name;
   // without the Job neither is told of one.
   const CHECK_ENV = "EXECUTION_K8S_ISOLATION_CHECK_JOB";

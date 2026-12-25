@@ -52,8 +52,15 @@ export type DockerGateEvidence = {
   readonly node: { readonly bootId: string } | null;
   /** The Docker slot's first log line. */
   readonly slot: { readonly bootId: string } | null;
-  /** Why the start script refused to start Docker, as it wrote it. */
-  readonly slotRefusal: string | null;
+  /**
+   * What the start script's look at the devices ended in: `clear` only when it
+   * is known to have ended and gone on, null when that cannot be told.
+   */
+  readonly slotDevices:
+    | "clear"
+    | "host_devices_visible"
+    | "no_virtio_devices"
+    | null;
   readonly runtimeClass: {
     readonly configured: string;
     /** The one the checking Pod ran under. */
@@ -111,11 +118,8 @@ export function judgeDockerGate(
     reasons.add("not_a_vm_runtime");
   }
 
-  if (evidence.slotRefusal?.startsWith("host_devices_visible")) {
-    reasons.add("host_devices_visible");
-  }
-  if (evidence.slotRefusal?.startsWith("no_virtio_devices")) {
-    reasons.add("no_virtio_devices");
+  if (evidence.slotDevices !== "clear") {
+    reasons.add(evidence.slotDevices ?? "probe_unreadable");
   }
   // An empty id would differ from the node's and read as a VM.
   if (!evidence.node?.bootId || !evidence.slot?.bootId) {
@@ -130,6 +134,8 @@ export function judgeDockerGate(
   }
 
   if (evidence.unknownTargets.length > 0) reasons.add("target_unknown");
+  // No address read is not the same as no IPv6 address.
+  if (evidence.podIps.length === 0) reasons.add("probe_unreadable");
   if (
     [...evidence.podIps, ...(probe?.ipv6 ?? [])].some((ip) => ip.includes(":"))
   ) {
@@ -207,6 +213,12 @@ export type IsolationCheckDetails = {
   readonly kernels?: { readonly node: string; readonly vm: string };
   /** A running session's Pod failed its own check; the check runs at once. */
   readonly session?: true;
+  /**
+   * The check Jobs an install or upgrade runs, and when it began by the
+   * database's clock: a worker result counts only once each of them has one
+   * from after that.
+   */
+  readonly due?: { readonly jobs: readonly string[]; readonly since: string };
 };
 
 /**
@@ -235,9 +247,10 @@ export function dockerGateOf(
   if (last.verdict !== "passed") {
     return closed([...last.reasonCodes], last.details.reached);
   }
-  if (now.getTime() - last.checkedAt.getTime() > DOCKER_GATE_MAX_AGE_MS) {
-    return closed(["check_expired"]);
-  }
+  const age = now.getTime() - last.checkedAt.getTime();
+  // From after now, it would outlive its week by however far the clock moved.
+  if (age < 0) return closed(["not_checked"]);
+  if (age > DOCKER_GATE_MAX_AGE_MS) return closed(["check_expired"]);
   return {
     state: "open",
     checked_at: last.checkedAt.toISOString(),
@@ -247,25 +260,30 @@ export function dockerGateOf(
 }
 
 /**
- * Whether the scheduler checks now: once after it starts, as soon as the
- * settings differ from the last result's or a session's own check failed,
- * every half hour while the gate is closed and every day while it is open.
+ * Whether the scheduler checks now. At once without a result of a check for
+ * these settings, or after a session's own check did not hold; otherwise every
+ * day, and every half hour while a gate that could open is closed. Only the
+ * stored result counts, so a scheduler that starts anew does not check again.
  */
 export function dockerCheckDue(input: {
   readonly last: StoredIsolationCheck | null;
+  /** The database's clock, as `last.checkedAt` is. */
   readonly now: Date;
   readonly fingerprint: string;
-  /** This process has finished a check. */
-  readonly checkedSinceStart: boolean;
+  /** The check tries everything the gate asks for, so one can pass. */
+  readonly complete: boolean;
 }): boolean {
-  const { last, now, fingerprint } = input;
-  if (!input.checkedSinceStart || last === null) return true;
-  if (last.fingerprint !== fingerprint || last.details.session) return true;
+  const { complete, fingerprint, last, now } = input;
+  if (last === null || last.fingerprint !== fingerprint) return true;
+  if (last.details.session || last.reasonCodes.includes("settings_changed")) {
+    return true;
+  }
+  const age = now.getTime() - last.checkedAt.getTime();
   const interval =
-    last.verdict === "passed"
-      ? DOCKER_CHECK_OPEN_INTERVAL_MS
-      : DOCKER_CHECK_CLOSED_INTERVAL_MS;
-  return now.getTime() - last.checkedAt.getTime() >= interval;
+    complete && last.verdict !== "passed"
+      ? DOCKER_CHECK_CLOSED_INTERVAL_MS
+      : DOCKER_CHECK_OPEN_INTERVAL_MS;
+  return age < 0 || age >= interval;
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   type IsolationChecks,
 } from "@werft-ai/db";
 import {
+  DOCKER_CHECK_COMPLETE,
   type DockerCheckRun,
   type DockerSessionPod,
   deleteDockerSessionPod,
@@ -41,6 +42,8 @@ type Logger = Pick<StructuredLogger, "error" | "info" | "warn">;
 /** What the Docker gate reads of the cluster. */
 export type DockerCluster = {
   readonly fingerprint: string;
+  /** Its check tries everything the gate asks for. */
+  readonly complete: boolean;
   check(
     avoidNodes: readonly string[],
     signal: AbortSignal,
@@ -48,13 +51,6 @@ export type DockerCluster = {
   sessionPods(): Promise<DockerSessionPod[]>;
   boundaryOf(pod: DockerSessionPod): Promise<"held" | "broken" | null>;
   remove(pod: DockerSessionPod): Promise<void>;
-};
-
-/** One finished Pod of the chart's isolation check Jobs, and its log's end. */
-export type FinishedCheck = {
-  readonly uid: string;
-  readonly madeAt: Date;
-  readonly log: string;
 };
 
 const VERDICTS = {
@@ -100,46 +96,6 @@ export function workerCheckResultOf(log: string) {
 }
 
 /**
- * Stores what the chart's check of a worker Pod found, once per Pod. The
- * highest level's runtime has a check of its own beside the standard one's:
- * of the same version they are one result, and a worker is isolated only
- * where both say so.
- */
-export async function recordWorkerChecks(
-  checks: Pick<IsolationChecks, "record">,
-  finished: readonly FinishedCheck[],
-): Promise<void> {
-  const results = finished
-    .flatMap((check) => {
-      const result = workerCheckResultOf(check.log);
-      return result === null ? [] : [{ ...check, ...result }];
-    })
-    .sort((a, b) => b.madeAt.getTime() - a.madeAt.getTime());
-  const [newest] = results;
-  if (newest === undefined) return;
-  const same = results.filter(({ version }) => version === newest.version);
-  const reasonCodes: IsolationCheckReason[] = [
-    ...(same.some(({ verdict }) => verdict === "failed")
-      ? (["network_reached"] as const)
-      : []),
-    ...(same.some(({ verdict }) => verdict === "unproven")
-      ? (["probe_unreadable"] as const)
-      : []),
-  ];
-  await checks.record({
-    details: {
-      nodePorts: [...new Set(same.flatMap((r) => r.nodePorts))],
-      reached: [...new Set(same.flatMap((r) => r.reached))],
-    },
-    fingerprint: newest.version,
-    kind: "worker",
-    podUid: newest.uid,
-    reasonCodes,
-    verdict: verdictOf(reasonCodes),
-  });
-}
-
-/**
  * Keeps the Docker gate's result current, beside the passes and never in
  * one's way: a check takes minutes. `tick` watches the sessions' own Pods and
  * starts a check when one is due, at most one at a time.
@@ -150,15 +106,27 @@ export function dockerGateKeeper(deps: {
   logger: Logger;
 }) {
   const { checks, cluster, logger } = deps;
-  const { fingerprint } = cluster;
+  const { complete, fingerprint } = cluster;
   const stopping = new AbortController();
   /** Session Pods whose own check has a result. */
   const checked = new Set<string>();
   let settingsLookedAt = false;
-  let checkedSinceStart = false;
   /** How many sessions' own checks did not hold, to tell one apart by. */
   let sessionsFailed = 0;
+  /** Those of them not stored yet, oldest first. */
+  const unstored: {
+    reasonCode: IsolationCheckReason;
+    node: string | null;
+  }[] = [];
   let checking: Promise<void> | null = null;
+  let storing: Promise<unknown> = Promise.resolve();
+
+  /** One at a time, in the order asked: the last row stored is the gate's. */
+  const inTurn = (store: () => Promise<void>): Promise<void> => {
+    const turn = storing.then(store);
+    storing = turn.catch(() => undefined);
+    return turn;
+  };
 
   const record = async (
     result: {
@@ -200,19 +168,34 @@ export function dockerGateKeeper(deps: {
     // answer for that, and the next tick checks again.
     if (sessionsFailed !== failedBefore) return;
     const { reasonCodes, reached } = judgeDockerGate(run.evidence);
-    await record(
-      {
-        details: {
-          ...(reached.length === 0 ? {} : { reached }),
-          ...(run.kernels === undefined ? {} : { kernels: run.kernels }),
+    await inTurn(() =>
+      record(
+        {
+          details: {
+            ...(reached.length === 0 ? {} : { reached }),
+            ...(run.kernels === undefined ? {} : { kernels: run.kernels }),
+          },
+          ...(run.podUid === undefined ? {} : { podUid: run.podUid }),
+          reasonCodes,
         },
-        ...(run.podUid === undefined ? {} : { podUid: run.podUid }),
-        reasonCodes,
-      },
-      run.node,
+        run.node,
+      ),
     );
-    checkedSinceStart = true;
   }
+
+  /** One that is not stored stays, and the next tick starts with it. */
+  const storeSessionFailures = () =>
+    inTurn(async () => {
+      for (;;) {
+        const [failure] = unstored;
+        if (failure === undefined) return;
+        await record(
+          { details: { session: true }, reasonCodes: [failure.reasonCode] },
+          failure.node,
+        );
+        unstored.shift();
+      }
+    });
 
   /** Each running session's slot is held to its node's boot once. */
   async function watchSessions(now: Date): Promise<void> {
@@ -231,17 +214,16 @@ export function dockerGateKeeper(deps: {
       ) {
         continue;
       }
-      await record(
-        {
-          details: { session: true },
-          reasonCodes: [
-            boundary === "broken" ? "same_kernel_as_node" : "probe_unreadable",
-          ],
-        },
-        pod.nodeName ?? null,
-      );
+      // Counted as soon as it is seen: a check under way must not pass over it
+      // while it is stored, or when it cannot be.
       sessionsFailed += 1;
       checked.add(pod.uid);
+      unstored.push({
+        node: pod.nodeName ?? null,
+        reasonCode:
+          boundary === "broken" ? "same_kernel_as_node" : "probe_unreadable",
+      });
+      await storeSessionFailures();
     }
     if (pods.length === 0) return;
     const lastFailedAt = await checks.lastDockerFailureAt();
@@ -268,11 +250,11 @@ export function dockerGateKeeper(deps: {
         }
         settingsLookedAt = true;
       }
+      await storeSessionFailures();
       await watchSessions(await checks.now());
       if (checking !== null || stopping.signal.aborted) return;
       const [last, now] = [await checks.last("docker"), await checks.now()];
-      if (!dockerCheckDue({ checkedSinceStart, fingerprint, last, now }))
-        return;
+      if (!dockerCheckDue({ complete, fingerprint, last, now })) return;
       checking = check()
         .catch((error: unknown) => {
           if (stopping.signal.aborted) return;
@@ -294,45 +276,79 @@ export function dockerGateKeeper(deps: {
 }
 
 /**
- * Reads the finished Pods of the chart's check Job and of its copy (`-vm`)
- * into the store, each set of them once.
+ * Reads what the chart's check Jobs found into the store, as one result. The
+ * migrate Job of each install and upgrade stores which Jobs it will run
+ * (`isolation-check-due.ts`), as a result that proves nothing. That one
+ * stands until every one of them has a result from after it, so a check that
+ * did not end, one from before, and one no longer run never make a pass. A
+ * place one of them reached is stored without waiting for the others.
  */
 export function workerCheckReader(
-  checks: Pick<IsolationChecks, "record">,
+  checks: Pick<IsolationChecks, "last" | "record">,
   namespace: string,
-  job: string,
 ) {
   let seen = "";
   return async (
     client: Pick<KubernetesClient, "list" | "podLog">,
   ): Promise<void> => {
-    const pods: Pod[] = [];
-    for (const name of [job, `${job}-vm`]) {
-      pods.push(
-        ...(await client.list(namespace, "pods", { "job-name": name })),
-      );
+    const last = await checks.last("worker");
+    const due = last?.details.due;
+    if (last === null || !due?.jobs.length) return;
+    const since = Date.parse(due.since);
+    const ended: Pod["metadata"][] = [];
+    for (const job of due.jobs) {
+      const [newest] = (
+        await client.list(namespace, "pods", { "job-name": job })
+      )
+        .filter((pod) => madeAt(pod) > since)
+        .sort((a, b) => madeAt(b) - madeAt(a));
+      if (newest?.status?.phase === "Succeeded") ended.push(newest.metadata);
     }
-    const ended = pods.filter((pod) => pod.status?.phase === "Succeeded");
-    const uids = ended.map(({ metadata }) => metadata.uid).join(" ");
-    if (uids === seen) return;
-    const finished: FinishedCheck[] = [];
-    for (const { metadata } of ended) {
-      const log = await client.podLog(namespace, metadata.name, {
+    const podUid = ended.map(({ uid }) => uid).join(" ");
+    if (podUid === seen) return;
+    const results: NonNullable<ReturnType<typeof workerCheckResultOf>>[] = [];
+    for (const { name } of ended) {
+      const log = await client.podLog(namespace, name, {
         container: "isolation-check",
         limitBytes: 64 * 1024,
         tailLines: 100,
       });
-      if (log === null || metadata.uid === undefined) continue;
-      finished.push({
-        log,
-        madeAt: new Date(metadata.creationTimestamp ?? 0),
-        uid: metadata.uid,
+      const result = workerCheckResultOf(log ?? "");
+      if (result?.version === last.fingerprint) results.push(result);
+    }
+    // Another upgrade began meanwhile: these are results from before it.
+    if ((await checks.last("worker"))?.details.due?.since !== due.since) return;
+    const reasonCodes: IsolationCheckReason[] = [];
+    if (results.some(({ verdict }) => verdict === "failed")) {
+      reasonCodes.push("network_reached");
+    }
+    if (
+      results.length < due.jobs.length ||
+      results.some(({ verdict }) => verdict === "unproven")
+    ) {
+      reasonCodes.push("probe_unreadable");
+    }
+    const verdict = verdictOf(reasonCodes);
+    if (verdict === "failed" || results.length === due.jobs.length) {
+      await checks.record({
+        details: {
+          due,
+          nodePorts: [...new Set(results.flatMap((r) => r.nodePorts))],
+          reached: [...new Set(results.flatMap((r) => r.reached))],
+        },
+        fingerprint: last.fingerprint,
+        kind: "worker",
+        podUid,
+        reasonCodes,
+        verdict,
       });
     }
-    await recordWorkerChecks(checks, finished);
-    seen = uids;
+    seen = podUid;
   };
 }
+
+const madeAt = ({ metadata }: Pod): number =>
+  Date.parse(metadata.creationTimestamp ?? "");
 
 /**
  * The scheduler's isolation checks, in its loop process: the chart's check
@@ -346,22 +362,24 @@ export function startIsolationChecks(options: {
   image: string;
   db: Database;
   logger: StructuredLogger;
+  /** The cluster; by default the one the environment names. */
+  cluster?: KubernetesClient;
 }): { stop: () => Promise<void> } | null {
   const { environment, execution, image, logger } = options;
   if (execution.backend !== "kubernetes") return null;
   const config = execution.kubernetes;
-  // The chart's own name for its check Job, where it runs one.
-  const job = environment.EXECUTION_K8S_ISOLATION_CHECK_JOB?.trim() || null;
+  // Named by the chart where it runs the check of a worker Pod.
+  const worker = Boolean(environment.EXECUTION_K8S_ISOLATION_CHECK_JOB?.trim());
   const docker = config.docker ?? null;
-  if (job === null && docker === null) return null;
+  if (!worker && docker === null) return null;
 
   const checks = createPostgresIsolationChecks(options.db);
-  const connection = kubernetesConnectionFromEnv({ ...environment });
+  const client = (async () =>
+    options.cluster ??
+    new KubernetesClient(await kubernetesConnectionFromEnv(environment), {
+      timeoutMs: config.requestTimeoutMs,
+    }))();
   // Answered where it is awaited; unread, a rejection would end the process.
-  connection.catch(() => undefined);
-  const client = connection.then(
-    (c) => new KubernetesClient(c, { timeoutMs: config.requestTimeoutMs }),
-  );
   client.catch(() => undefined);
   const gate =
     docker === null
@@ -378,6 +396,7 @@ export function startIsolationChecks(options: {
                 image,
                 signal,
               }),
+            complete: DOCKER_CHECK_COMPLETE,
             fingerprint: dockerFingerprintOf(config),
             remove: async (pod) => deleteDockerSessionPod(await client, pod),
             sessionPods: async () =>
@@ -386,8 +405,9 @@ export function startIsolationChecks(options: {
           logger,
         });
 
-  const readWorkerChecks =
-    job === null ? null : workerCheckReader(checks, config.namespace, job);
+  const readWorkerChecks = worker
+    ? workerCheckReader(checks, config.namespace)
+    : null;
 
   let stopped = false;
   let failing = false;

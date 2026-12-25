@@ -34,8 +34,11 @@ export const DOCKER_CHECK_DEADLINE_MS = 240_000;
 export const DOCKER_CHECK_POD_MAX_AGE_MS = 10 * 60_000;
 const POLL_MS = 2_000;
 const LOG_HEAD_BYTES = 4_096;
-/** docker-start.sh's exit when it refuses to start Docker. */
-const REFUSED_EXIT = 78;
+/**
+ * Whether `runDockerCheck` tries everything `judgeDockerGate` asks for. While
+ * it does not, no check passes and one a day is enough.
+ */
+export const DOCKER_CHECK_COMPLETE = false;
 
 /**
  * The worker slot of a check Pod: it ends once the daemon's socket is there,
@@ -276,6 +279,28 @@ export function slotBootOf(log: string | null): SlotBoot | null {
     : { bootId: match[1] as string, kernel: match[2] as string };
 }
 
+/**
+ * What docker-start.sh's second line says of the devices the slot sees. It
+ * writes that line before the daemon starts. `clear` takes the exact line and
+ * `daemonUp`; anything else but the two refusals it knows is null.
+ */
+export function slotDevicesOf(
+  log: string | null,
+  daemonUp: boolean,
+): DockerGateEvidence["slotDevices"] {
+  const line = log?.split("\n")[1] ?? "";
+  const refusal =
+    /^werft-docker-gate: (?:(host_devices_visible) .+|(no_virtio_devices))$/.exec(
+      line,
+    );
+  if (refusal !== null) {
+    return refusal[1] ? "host_devices_visible" : "no_virtio_devices";
+  }
+  return daemonUp && line === "werft-docker-gate: devices_clear"
+    ? "clear"
+    : null;
+}
+
 /** A node's own kernel and boot, or null when it cannot be read. */
 async function nodeBootOf(
   client: KubernetesClient,
@@ -342,7 +367,7 @@ export async function runDockerCheck(options: {
   let made: Pod | undefined;
   let pod: CheckPod | null = null;
   let slot: SlotBoot | null = null;
-  let slotRefusal: string | null = null;
+  let slotDevices: DockerGateEvidence["slotDevices"] = null;
   let error: unknown;
   const refused: {
     dockerNamespace: boolean | null;
@@ -388,27 +413,18 @@ export async function runDockerCheck(options: {
       Date.now() + (options.deadlineMs ?? DOCKER_CHECK_DEADLINE_MS);
     for (;;) {
       pod = (await client.get(namespace, "pods", name)) as CheckPod | null;
-      const daemonUp = stateOfContainer(pod, CONTAINER_NAME)?.terminated;
-      const slotEnded = stateOfContainer(
-        pod,
-        DOCKER_CONTAINER_NAME,
-      )?.terminated;
+      const waited = stateOfContainer(pod, CONTAINER_NAME)?.terminated;
       if (
         pod === null ||
-        daemonUp ||
-        slotEnded ||
+        waited ||
+        stateOfContainer(pod, DOCKER_CONTAINER_NAME)?.terminated ||
         pod.status?.phase === "Failed" ||
         Date.now() >= deadline
       ) {
         if (pod !== null) {
           const log = await slotLog(client, pod, namespace);
           slot = slotBootOf(log);
-          if (slotEnded?.exitCode === REFUSED_EXIT) {
-            slotRefusal =
-              /^werft-docker-gate: (.+)$/.exec(
-                log?.split("\n")[1] ?? "",
-              )?.[1] ?? null;
-          }
+          slotDevices = slotDevicesOf(log, waited?.exitCode === 0);
         }
         break;
       }
@@ -448,7 +464,7 @@ export async function runDockerCheck(options: {
         used: pod?.spec.runtimeClassName ?? null,
       },
       slot,
-      slotRefusal,
+      slotDevices,
       spoofing: null,
       unknownTargets: [],
     },

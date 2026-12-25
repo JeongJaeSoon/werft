@@ -192,17 +192,21 @@ describe("the isolation checks", () => {
     });
   }
 
-  test("a reason this console does not know leaves the gate short of a pass", async () => {
+  test("a reason this console does not know leaves the gate short of a pass, and is not shown", async () => {
+    const later = "node ip-10-0-1-23.compute.internal (10.0.1.23) said no";
     open(
       {
         docker_gate: gate({
-          reason_codes: ["later_reason"] as unknown as Gate["reason_codes"],
+          reason_codes: [later] as unknown as Gate["reason_codes"],
         }),
       },
       "ko",
       "warn",
     );
-    expect(stateOf((await rows())[0])).toBe("확인하지 못함");
+    const [row] = await rows();
+    expect(stateOf(row)).toBe("확인하지 못함");
+    expect(document.body.textContent).not.toContain("10-0-1-23");
+    expect(document.body.textContent).not.toContain("10.0.1.23");
   });
 
   test("each reason counts as the contract counts it", () => {

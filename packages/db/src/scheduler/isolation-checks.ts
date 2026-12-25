@@ -8,7 +8,7 @@ import { isolationChecks } from "../schema.ts";
 export type NewIsolationCheck = Omit<StoredIsolationCheck, "checkedAt"> & {
   readonly kind: IsolationCheckKind;
   readonly node?: string | null;
-  /** The Pod the result was read from: a second write for it is dropped. */
+  /** The Pods the result was read from: a second write for them is dropped. */
   readonly podUid?: string;
 };
 

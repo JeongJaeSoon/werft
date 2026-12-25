@@ -70,6 +70,17 @@ test("the results stand as the contract tells them", async () => {
   ).toBe(true);
 });
 
+test("a Docker result from a day ago is told as it was, not as one to check again", async () => {
+  const checkedAt = new Date(now.getTime() - 25 * 60 * 60_000);
+  const { docker_gate } = await read(DOCKER, {
+    docker: { ...stored.docker, checkedAt },
+  });
+  expect(docker_gate).toMatchObject({
+    checked_at: checkedAt.toISOString(),
+    reason_codes: ["probe_unreadable"],
+  });
+});
+
 test("no result, and another version's, are not checked", async () => {
   const none = await read({ ...VERSION, ...JOB, ...DOCKER }, {});
   expect(none.worker_isolation_check?.state).toBe("not_checked");
