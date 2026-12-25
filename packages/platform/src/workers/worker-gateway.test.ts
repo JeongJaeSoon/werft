@@ -5,6 +5,7 @@ import {
   GITHUB_FEATURES_NONE,
   githubPermissionsFor,
   runtimeConfigSchema,
+  WAITS_FOR_SESSION_REASON,
   WORKER_HEARTBEAT_INTERVAL_MS,
   WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
@@ -2343,6 +2344,7 @@ describe("WorkerGateway", () => {
     expect(claimed.workspace).toEqual({ repository: null });
     expect(claimed.runtime_config).not.toHaveProperty("project_settings");
     expect(claimed.repository_access?.token).toStartWith("wer_");
+    expect(claimed.object_prefix).toBe(`sessions/${claimed.session_id}/`);
     expect(bootstrapClaimResponseSchema.safeParse(claimed).success).toBe(true);
     const [egress] = issued;
     if (!egress) throw new Error("claim was not asked to issue egress tokens");
@@ -2418,6 +2420,31 @@ describe("WorkerGateway", () => {
       status: 409,
       code: "CATALOG_MISMATCH",
       retryable: false,
+    });
+  });
+
+  test("only a worker started ahead of a session is told to wait for one", async () => {
+    const answered = async (outcome: "no_session" | "waits_for_session") =>
+      gateway({ claimAtomic: async () => ({ outcome }) })
+        .instance.bootstrapClaim(
+          { kind: "bootstrap" },
+          {
+            execution_id: "exec-1",
+            execution_generation: 0,
+            credential: { kind: "launch_nonce", nonce: "nonce" },
+          },
+        )
+        .then(
+          () => null,
+          (error: WorkerGatewayError) => error,
+        );
+    const nothing = { status: 404, code: "NOT_FOUND", retryable: true };
+    const unlaunched = await answered("no_session");
+    expect(unlaunched).toMatchObject(nothing);
+    expect(unlaunched?.reasonCode).toBeUndefined();
+    expect(await answered("waits_for_session")).toMatchObject({
+      ...nothing,
+      reasonCode: WAITS_FOR_SESSION_REASON,
     });
   });
 
@@ -2569,6 +2596,7 @@ describe("WorkerGateway", () => {
 
   test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
     let workspaceLimit = 10 * 1024 ** 3;
+    let lightWrite = false;
     const instance = createWorkerGateway({
       work: work({
         async checkpointStateAtomic() {
@@ -2601,6 +2629,7 @@ describe("WorkerGateway", () => {
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },
         checkpointWorkspaceLimitBytes: async () => workspaceLimit,
+        checkpointLightWrite: async () => lightWrite,
         leaseTtlMs: 30_000,
       },
     });
@@ -2612,9 +2641,12 @@ describe("WorkerGateway", () => {
     expect(await ask()).toMatchObject({
       checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });
+    expect(await ask()).not.toHaveProperty("remote_base");
     workspaceLimit = 20 * 1024 ** 3;
+    lightWrite = true;
     expect(await ask()).toMatchObject({
       checkpoint_workspace_limit_bytes: 20 * 1024 ** 3,
+      remote_base: true,
     });
   });
 

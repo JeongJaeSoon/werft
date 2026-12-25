@@ -109,7 +109,7 @@ type Operation = {
 };
 
 const NAMES_AN_AGENT =
-  /(^|_)(agents?|releases?)(_(ids?|names?|identity))?$|^agents_left/;
+  /(^|_)(agents?|releases?)(_(ids?|names?|identity))?$|^agents_left|(^|_)settings_id$/;
 
 /** The fields that hold an agent, a release or a name of one, by path. */
 function namingFields(schema: Schema, root: unknown = schema): string[] {

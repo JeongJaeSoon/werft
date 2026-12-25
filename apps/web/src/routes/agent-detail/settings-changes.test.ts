@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentCard, AgentRelease } from "@werft-ai/contracts";
+import type { AgentCard, SavedSettings } from "@werft-ai/contracts";
 import {
-  previousRelease,
-  releaseChanges,
+  previousSettings,
   rollbackChanges,
-} from "./release-changes.ts";
+  settingsChanges,
+} from "./settings-changes.ts";
 
 const FEATURES = {
   workflows: false,
@@ -22,7 +22,7 @@ const card = (over: Partial<AgentCard> = {}): AgentCard => ({
   ...over,
 });
 
-const release = (over: Partial<AgentRelease> = {}): AgentRelease => ({
+const saved = (over: Partial<SavedSettings> = {}): SavedSettings => ({
   id: "sha256:a",
   agent_id: "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d",
   version_id: "v1",
@@ -60,8 +60,8 @@ const release = (over: Partial<AgentRelease> = {}): AgentRelease => ({
   ...over,
 });
 
-const before = release();
-const after = release({
+const before = saved();
+const after = saved({
   id: "sha256:b",
   version_id: "v2",
   card_sha256: "b".repeat(64),
@@ -94,9 +94,9 @@ const cards = new Map([
   ["v2", card({ model: "claude-opus-5" })],
 ]);
 
-describe("releaseChanges", () => {
-  test("two releases: what the second changed, by area, and nothing it kept", () => {
-    expect(releaseChanges(before, after, (id) => cards.get(id))).toEqual([
+describe("settingsChanges", () => {
+  test("two settings: what the second changed, by area, and nothing it kept", () => {
+    expect(settingsChanges(before, after, (id) => cards.get(id))).toEqual([
       {
         area: "repositories",
         field: { key: "repositories" },
@@ -144,8 +144,8 @@ describe("releaseChanges", () => {
   });
 
   test("a rollback lists what it brings back, and leaves out the GitHub settings it does not", () => {
-    const withGitHub = (item: AgentRelease, on: boolean) =>
-      release({
+    const withGitHub = (item: SavedSettings, on: boolean) =>
+      saved({
         ...item,
         policy_pins: {
           ...item.policy_pins,
@@ -159,7 +159,7 @@ describe("releaseChanges", () => {
       });
     const target = withGitHub(before, false);
     const current = withGitHub(after, true);
-    const github = (changes: ReturnType<typeof releaseChanges>) =>
+    const github = (changes: ReturnType<typeof settingsChanges>) =>
       changes.filter(
         ({ area, field }) =>
           area === "repositories" ||
@@ -167,7 +167,7 @@ describe("releaseChanges", () => {
             ? field.path.startsWith("github.")
             : field.key === "actionsAllow"),
       );
-    const all = releaseChanges(current, target, (id) => cards.get(id));
+    const all = settingsChanges(current, target, (id) => cards.get(id));
     expect(github(all).length).toBeGreaterThan(2);
     const kept = rollbackChanges(current, target, (id) => cards.get(id));
     expect(github(kept)).toEqual([]);
@@ -181,9 +181,9 @@ describe("releaseChanges", () => {
     });
   });
 
-  test("the MCP server and its tools are agent settings, so a release does not list them", () => {
+  test("the MCP server and its tools belong to the agent, so saved settings do not list them", () => {
     const side = (id: string, server: string) => ({
-      release: release({
+      settings: saved({
         id,
         version_id: id,
         effective_tools: {
@@ -199,7 +199,7 @@ describe("releaseChanges", () => {
       ["ra", a.card],
       ["rb", b.card],
     ]);
-    const changes = releaseChanges(a.release, b.release, (id) =>
+    const changes = settingsChanges(a.settings, b.settings, (id) =>
       cardsById.get(id),
     );
     const keys = changes.map((change) =>
@@ -212,7 +212,7 @@ describe("releaseChanges", () => {
 
   test("a credential shows as changed without its reference", () => {
     const shown = JSON.stringify(
-      releaseChanges(before, after, (id) => cards.get(id)).filter(
+      settingsChanges(before, after, (id) => cards.get(id)).filter(
         (change) => change.area === "secrets",
       ),
     );
@@ -222,13 +222,13 @@ describe("releaseChanges", () => {
 
   test("a credential reference inside a list shows as changed, without the list", () => {
     const withRef = (name: string) =>
-      release({
+      saved({
         runtime_config_snapshot: {
           model: "m",
           project_settings: { integrations: [{ api_key_ref: `env:${name}` }] },
         },
       });
-    const changes = releaseChanges(
+    const changes = settingsChanges(
       withRef("OLD_NAME"),
       withRef("NEW_NAME"),
       () => undefined,
@@ -248,14 +248,14 @@ describe("releaseChanges", () => {
       (name: string) => ({ slackBotToken_ref: `env:${name}` }),
       (name: string) => ({ env: { HOOK: `env:${name}` } }),
     ]) {
-      const changes = releaseChanges(
-        release({
+      const changes = settingsChanges(
+        saved({
           runtime_config_snapshot: {
             model: "m",
             project_settings: settings("OLD_NAME"),
           },
         }),
-        release({
+        saved({
           runtime_config_snapshot: {
             model: "m",
             project_settings: settings("NEW_NAME"),
@@ -272,7 +272,7 @@ describe("releaseChanges", () => {
 
   test("no GitHub pin compares as its defaults: an explicit default pin changes only the repositories", () => {
     const { github: _dropped, ...unpinned } = before.policy_pins;
-    const defaults = release({
+    const defaults = saved({
       policy_pins: {
         ...unpinned,
         github: {
@@ -284,16 +284,16 @@ describe("releaseChanges", () => {
       },
     });
     expect(
-      releaseChanges(release({ policy_pins: unpinned }), defaults, (id) =>
+      settingsChanges(saved({ policy_pins: unpinned }), defaults, (id) =>
         cards.get(id),
       ).map((change) => change.field),
     ).toEqual([{ key: "repositories" }]);
   });
 
-  test("a snapshot path the release builder does not write shows no value", () => {
-    const changes = releaseChanges(
-      release({ runtime_config_snapshot: { model: "m", region: "a-1" } }),
-      release({ runtime_config_snapshot: { model: "m", region: "b-2" } }),
+  test("a snapshot path the settings builder does not write shows no value", () => {
+    const changes = settingsChanges(
+      saved({ runtime_config_snapshot: { model: "m", region: "a-1" } }),
+      saved({ runtime_config_snapshot: { model: "m", region: "b-2" } }),
       () => undefined,
     );
     expect(changes).toEqual([
@@ -302,9 +302,11 @@ describe("releaseChanges", () => {
   });
 
   test("a judgment model picked or cleared is a model change of its own", () => {
-    const changes = releaseChanges(
-      release({ runtime_config_snapshot: { model: "m" } }),
-      release({ runtime_config_snapshot: { model: "m", judgment_model: "s" } }),
+    const changes = settingsChanges(
+      saved({ runtime_config_snapshot: { model: "m" } }),
+      saved({
+        runtime_config_snapshot: { model: "m", judgment_model: "s" },
+      }),
       () => undefined,
     );
     expect(changes).toEqual([
@@ -321,7 +323,7 @@ describe("releaseChanges", () => {
   test("no GitHub pin reads as the workspace's range, not as no repository", () => {
     const { github: _dropped, ...unpinned } = before.policy_pins;
     expect(
-      releaseChanges(release({ policy_pins: unpinned }), before, (id) =>
+      settingsChanges(saved({ policy_pins: unpinned }), before, (id) =>
         cards.get(id),
       ).filter((change) => change.area === "repositories"),
     ).toEqual([
@@ -335,13 +337,13 @@ describe("releaseChanges", () => {
     ]);
   });
 
-  test("two releases that differ only in the agent's instructions show one instructions row with both texts", () => {
-    const next = release({ id: "sha256:c", version_id: "v3" });
+  test("two history that differ only in the agent's instructions show one instructions row with both texts", () => {
+    const next = saved({ id: "sha256:c", version_id: "v3" });
     const cardsOf = new Map([
       ["v1", card()],
       ["v3", card({ agents_md: "표로 답한다.\n출처를 단다." })],
     ]);
-    expect(releaseChanges(before, next, (id) => cardsOf.get(id))).toEqual([
+    expect(settingsChanges(before, next, (id) => cardsOf.get(id))).toEqual([
       {
         area: "instructions",
         field: { key: "agentsMd" },
@@ -354,36 +356,32 @@ describe("releaseChanges", () => {
 
   test("a card change no row reads is still reported", () => {
     expect(
-      releaseChanges(
+      settingsChanges(
         before,
-        release({ id: "sha256:c", card_sha256: "c".repeat(64) }),
+        saved({ id: "sha256:c", card_sha256: "c".repeat(64) }),
         () => card(),
       ),
     ).toEqual([{ area: "settings", field: { key: "card" }, kind: "changed" }]);
   });
 });
 
-describe("previousRelease", () => {
-  test("a release's own repository_id is not a change: sessions start without a repository", () => {
-    const moved = release({ id: "sha256:b", repository_id: "other-app" });
-    expect(releaseChanges(release(), moved, () => undefined)).toEqual([]);
+describe("previousSettings", () => {
+  test("the settings' own repository_id is not a change: sessions start without a repository", () => {
+    const moved = saved({ id: "sha256:b", repository_id: "other-app" });
+    expect(settingsChanges(saved(), moved, () => undefined)).toEqual([]);
     expect(
-      releaseChanges(
-        release({ repository_id: null }),
-        release(),
-        () => undefined,
-      ),
+      settingsChanges(saved({ repository_id: null }), saved(), () => undefined),
     ).toEqual([]);
   });
 
-  test("is the release made just before, whatever order the list is in", () => {
-    const middle = release({
+  test("is the settings made just before, whatever order the list is in", () => {
+    const middle = saved({
       id: "sha256:m",
       created_at: "2026-11-04T01:30:00.000Z",
     });
-    const releases = [after, before, middle];
-    expect(previousRelease(releases, after)?.id).toBe("sha256:m");
-    expect(previousRelease(releases, middle)?.id).toBe("sha256:a");
-    expect(previousRelease(releases, before)).toBeUndefined();
+    const history = [after, before, middle];
+    expect(previousSettings(history, after)?.id).toBe("sha256:m");
+    expect(previousSettings(history, middle)?.id).toBe("sha256:a");
+    expect(previousSettings(history, before)).toBeUndefined();
   });
 });

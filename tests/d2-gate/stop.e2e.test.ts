@@ -233,23 +233,18 @@ async function rollout(state: string): Promise<string> {
 describe.skipIf(env === null)("no model call once a stop is accepted", () => {
   beforeAll(async () => {
     if (!env) return;
-    api = new PublicApi(
-      env.apiUrl,
-      env.apiKey,
-      env.releaseId,
-      env.approveCookie,
-    );
+    api = new PublicApi(env.apiUrl, env.apiKey, env.agentId, env.approveCookie);
     db = database(env.databaseUrl);
     messages = new Messages(env.messagesUrl);
     chaos = new Chaos(env.chaosUrl);
     workers = new Workers(env.installation, env.out);
     slack = await Slack.signIn(env);
-    const [agent] = await rows<{ agent_id: string; workspace_id: string }>(
-      "SELECT r.agent_id, a.workspace_id FROM agent_releases r JOIN agents a ON a.id = r.agent_id WHERE r.id = $1",
-      [env.releaseId],
+    const [agent] = await rows<{ workspace_id: string }>(
+      "SELECT workspace_id FROM agents WHERE id = $1",
+      [env.agentId],
     );
-    if (!agent) throw new Error("the gate's release names no agent");
-    installed = await slack.install(agent.workspace_id, agent.agent_id);
+    if (!agent) throw new Error("the gate's agent is not there");
+    installed = await slack.install(agent.workspace_id, env.agentId);
   }, 120_000);
 
   afterAll(async () => {

@@ -753,7 +753,7 @@ function sharedChannelHandler(options: {
       closedWork: async () => null,
     },
     agentDetails: {
-      get: async () => ({ active_release: { id: releaseId } }),
+      get: async () => ({ active_settings: { id: releaseId } }),
     },
     mentionTurns: {
       start: async (request: MentionTurnRequest) => {

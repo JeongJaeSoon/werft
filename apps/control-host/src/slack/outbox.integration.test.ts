@@ -279,12 +279,16 @@ async function agentInSlack({
     }),
   });
   const agentId = created.agent.id;
-  const { release } = await agentsService.createRelease(owner, agentId, {
-    version_id: created.versions[0]?.id ?? "",
-    connection_id: "main",
-  });
+  const { settings: release } = await agentsService.createRelease(
+    owner,
+    agentId,
+    {
+      version_id: created.versions[0]?.id ?? "",
+      connection_id: "main",
+    },
+  );
   await agentsService.activateAgent(owner, agentId, {
-    release_id: release.id,
+    settings_id: release.id,
     expected_revision: -1,
   });
   const slackAppId = randomUUID();

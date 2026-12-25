@@ -230,6 +230,7 @@ describe("에이전트 지침 구역", () => {
     expect(patches[0]).toEqual({
       card: { ...draftCard, agents_md: "표로 답한다. 짧게." },
       connection_id: "anthropic-fast",
+      activate: true,
     });
   });
 
@@ -260,6 +261,7 @@ describe("에이전트 지침 구역", () => {
       {
         card: { ...CARD, agents_md: "표로 답한다." },
         connection_id: "anthropic-main",
+        activate: true,
       },
     ]);
   });

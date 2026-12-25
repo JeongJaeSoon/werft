@@ -77,4 +77,23 @@ describe("scopedCheckpointObjectStore", () => {
       "plain key prefix",
     );
   });
+
+  test("a scope named later confines from then on, and is checked as one named at once", async () => {
+    const inner = createMemoryCheckpointObjectStore();
+    let scope = "sessions/s1";
+    const store = scopedCheckpointObjectStore(inner, () => scope);
+    const foreign = "sessions/s2/a";
+    await expect(store.get("sessions/s1/a")).rejects.toThrow(
+      'must end with "/"',
+    );
+    await expect(store.list("sessions/s1/")).rejects.toThrow(
+      'must end with "/"',
+    );
+
+    scope = SCOPE;
+    await store.putImmutable(`${SCOPE}a`, encode("x"));
+    expect(await store.list(SCOPE)).toEqual([`${SCOPE}a`]);
+    await expect(store.get(foreign)).rejects.toThrow(ObjectScopeError);
+    await expect(store.list("sessions/s2/")).rejects.toThrow(ObjectScopeError);
+  });
 });

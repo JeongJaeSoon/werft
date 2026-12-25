@@ -38,10 +38,10 @@ function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
 const agent = (archived = false) => ({
   id: crypto.randomUUID(),
   name: AGENT,
-  release_version_no: 1,
-  release_label: null,
-  release_is_active: true,
-  release_unapplied_reason: null,
+  settings_version_no: 1,
+  settings_label: null,
+  settings_is_active: true,
+  settings_unapplied_reason: null,
   archived,
 });
 

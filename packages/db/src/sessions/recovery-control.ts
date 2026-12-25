@@ -93,6 +93,11 @@ import {
   callerLimitedRefusal,
   carriedTurnRefusal,
 } from "./turn-caller-limit.ts";
+import {
+  pointerWorkspace,
+  volumeIsStale,
+  workspaceDamaged,
+} from "./workspace-volume.ts";
 
 const RECOVERY_DECISION = "recovery_decision";
 // The terminal reason of an unknown turn a start_fresh runs again as a new turn.
@@ -181,6 +186,7 @@ export async function resumableFromStopped(
     | "checkpointPendingReason"
     | "contextResetCheckpointRevision"
     | "contextResetTurnSequence"
+    | "unsavedTurnSequence"
   >,
 ): Promise<boolean> {
   return (
@@ -914,6 +920,10 @@ async function startFresh(
     clearedPendingReason: session.checkpointPendingReason,
   };
   const queued = await queuedTurnCount(tx, session.id);
+  const staleRevision =
+    (await volumeIsStale(tx, session)) && !(await workspaceDamaged(tx, session))
+      ? await pointerWorkspace(tx, session)
+      : null;
   const retired = await retireContext(tx, session, reset.turnSequence, now);
   await tx
     .update(sessions)
@@ -924,8 +934,11 @@ async function startFresh(
       status: queued > 0 ? "queued" : "idle",
       ...retired,
       // The operator's decision restores nothing, not a workspace either,
-      // and stands in for a restart still asked for.
+      // and stands in for a restart still asked for: the next worker goes on
+      // from the session's volume. One behind the workspace is written over
+      // with the pointer's.
       ...CONTEXT_RESTART_CLEARED,
+      workspaceRestoreRevision: staleRevision,
       updatedAt: now,
       workspaceReclaimedAt: null,
     })

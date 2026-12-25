@@ -215,7 +215,7 @@ function harness(
             )
           ).rows[0]?.dm_enabled,
         },
-        active_release: release,
+        active_settings: release,
       }),
     } as never,
     rollouts: { rolloutOf: (place) => schema.rolloutOf(db, place) },

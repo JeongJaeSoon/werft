@@ -1,6 +1,8 @@
 import {
+  type CheckpointBlockReason,
   CONVERSATION_TURN_PRIORITY_CLASS_VALUES,
   type ConversationTurnPriorityClass,
+  checkpointBlockReasonSchema,
   ENDED_ADMISSION_STATES,
   TOOL_AUDIT_BASIS_VALUES,
   TOOL_AUDIT_BASIS_VERDICT,
@@ -58,11 +60,14 @@ import {
 } from "../schema.ts";
 import {
   actionableKindsBySession,
+  holdsExecutionSlot,
   INSTALLATION_STORAGE_SCOPE,
   readSchedulerPassTotals,
+  readWarmSeats,
   readWorkerStartupTotals,
   type SchedulerPassTotals,
   type SETTLED_TURN_STATUSES,
+  type WarmSeatState,
   type WorkerStartupTotals,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -222,6 +227,10 @@ export type PlatformMetricsSnapshot = {
   outcomeUnknownTurns: number;
   /** Open launches whose worker waits for room no node has. */
   waitingForCapacity: number;
+  /** Workers started ahead that no session was given, by how far they came. */
+  warmSeats: Record<WarmSeatState, number>;
+  /** Sessions holding a slot whose last save failed, every reason, 0 for none. */
+  unsavedSessions: { reason: CheckpointBlockReason; count: number }[];
   /**
    * Replies held for their work's judgment (`m1_to_task`) M1 spoke to that
    * neither an unasked turn nor a session's turn took, ten minutes on.
@@ -348,6 +357,8 @@ export async function readPlatformMetrics(
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
+    warmSeats,
+    unsavedSessions,
     heldRepliesUnanswered,
     slackUninstallPurgesOverdue,
     slackOutbox,
@@ -374,6 +385,8 @@ export async function readPlatformMetrics(
     readSettledTurns(db, options.buckets),
     readOutcomeUnknownTurns(db),
     readWaitingForCapacity(db),
+    readWarmSeats(db),
+    readUnsavedSessions(db),
     readHeldRepliesUnanswered(db),
     readSlackUninstallPurgesOverdue(db),
     readSlackOutboxState(db),
@@ -403,6 +416,8 @@ export async function readPlatformMetrics(
     settledTurns,
     outcomeUnknownTurns,
     waitingForCapacity,
+    warmSeats,
+    unsavedSessions,
     heldRepliesUnanswered,
     slackUninstallPurgesOverdue,
     slackOutbox,
@@ -753,7 +768,8 @@ async function readWaitingForCapacity(db: Database) {
     .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
     .where(
       and(
-        isNull(workerLaunches.slotReleasedAt),
+        // No session waits for a warm worker's room.
+        holdsExecutionSlot(),
         isNotNull(workerLaunches.capacityWaitSince),
         // A worker that claimed it is no longer waiting, cleared or not.
         isNull(workerLaunches.claimedAttemptId),
@@ -761,6 +777,27 @@ async function readWaitingForCapacity(db: Database) {
       ),
     );
   return row?.count ?? 0;
+}
+
+async function readUnsavedSessions(db: Database) {
+  const rows = await db
+    .select({
+      reason: sessions.checkpointPendingReason,
+      count: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(workerLaunches)
+    .innerJoin(sessions, eq(sessions.executionId, workerLaunches.executionId))
+    .where(
+      and(
+        isNull(workerLaunches.slotReleasedAt),
+        isNotNull(sessions.checkpointPendingReason),
+      ),
+    )
+    .groupBy(sessions.checkpointPendingReason);
+  return checkpointBlockReasonSchema.options.map((reason) => ({
+    reason,
+    count: rows.find((row) => row.reason === reason)?.count ?? 0,
+  }));
 }
 
 // By post: a post held twice is one reply, answered by an unasked turn of

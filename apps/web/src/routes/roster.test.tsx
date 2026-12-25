@@ -372,8 +372,8 @@ describe("에이전트 명단 (/dm)", () => {
       waiting: 1,
       summary: {
         cost_usd: "132.75",
-        release_model: "claude-opus-5-5",
-        release_label: "2026-12-10_09:30:00",
+        settings_model: "claude-opus-5-5",
+        settings_label: "2026-12-10_09:30:00",
         session_count: 74,
         connection_counts: { slack_channels: 3, github_repositories: 2 },
         routine_count: 3,

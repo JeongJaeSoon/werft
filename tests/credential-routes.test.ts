@@ -9,6 +9,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { BootstrapClaimResponse } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  createPostgresRoutineStore,
   createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
@@ -37,8 +38,10 @@ import {
 } from "@werft-ai/testkit/fake-anthropic";
 import { type FakeMcp, startFakeMcp } from "@werft-ai/testkit/fake-mcp";
 import {
+  commitAll,
   createServedRepository,
   type GitHttpServer,
+  runTestGit,
   startGitHttpServer,
 } from "@werft-ai/testkit/git-http";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -85,6 +88,8 @@ import {
   SecretScrubber,
 } from "../apps/worker/src/secret-scrubber.ts";
 import { GitWorkspace } from "../apps/worker/src/workspace.ts";
+import { attemptReadsOnly } from "../packages/db/src/github/index.ts";
+import { routineInput } from "../packages/db/src/testing/routines.ts";
 
 /**
  * Credential routes end to end in one process: the real gateway issues a claim,
@@ -1230,6 +1235,92 @@ describe("credential routes end to end", () => {
       await onlyFetches(shape, token, { cwd: checkout, env });
     }, 60_000);
 
+    test("a look-around run's git clones the attached repository and fetches what came to it since", async () => {
+      const shape = await topology();
+      const { claim, credentialRelay, repositoryUrl } = shape;
+      const token = claim.workspace.repository?.access?.token;
+      if (token === undefined || client === undefined || !repository) {
+        throw new Error("no topology");
+      }
+      const db = drizzle(client, { schema });
+      const sessionId = claim.session_id;
+      const [agent] = await db
+        .select({ id: schema.agentReleases.agentId })
+        .from(schema.sessions)
+        .innerJoin(
+          schema.agentReleases,
+          eq(schema.agentReleases.id, schema.sessions.agentReleaseId),
+        )
+        .where(eq(schema.sessions.id, sessionId));
+      if (agent === undefined) throw new Error("no agent");
+      // The Slack install a routine hangs from is not under test.
+      await client.exec("SET session_replication_role = replica");
+      const routine = routineInput(
+        {
+          workspaceId: TEST_OWNER,
+          agentId: agent.id,
+          installationId: crypto.randomUUID(),
+          sessionId,
+        },
+        {
+          kind: "look_around",
+          sources: [
+            { id: crypto.randomUUID(), kind: "code", repositoryId: "app" },
+          ],
+        },
+      );
+      await createPostgresRoutineStore(db).create(routine);
+      await db
+        .update(schema.turns)
+        .set({
+          status: "running",
+          attemptId: claim.attempt_id,
+          requesterKind: "routine",
+          requesterId: routine.id,
+        })
+        .where(eq(schema.turns.sessionId, sessionId));
+      expect(
+        await attemptReadsOnly(db, {
+          sessionId,
+          attemptId: claim.attempt_id,
+          agentId: agent.id,
+        }),
+      ).toBe(true);
+
+      scratch = await mkdtemp(join(tmpdir(), "look-around-git-"));
+      const home = join(scratch, "home");
+      await writeRepositoryRoutes(
+        home,
+        credentialRelay.originFor(token),
+        claim.workspace,
+      );
+      const env = {
+        PATH: process.env.PATH ?? "",
+        HOME: home,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_TERMINAL_PROMPT: "0",
+      };
+      expect(
+        (await git(["clone", repositoryUrl, "checkout"], scratch, env)).status,
+      ).toBe(0);
+      const checkout = join(scratch, "checkout");
+      const other = join(scratch, "other");
+      const served = join(repository.root, "app.git");
+      await runTestGit(["clone", "-q", served, other], scratch);
+      await Bun.write(join(other, "README.md"), "changed\n");
+      await commitAll(other, "since the clone");
+      await runTestGit(["push", "-q", "origin", "main"], other);
+      expect((await git(["fetch", "origin"], checkout, env)).status).toBe(0);
+      expect(
+        (await git(["show", "origin/main:README.md"], checkout, env)).stdout,
+      ).toBe("changed\n");
+      expect(
+        repository.requests.filter(({ path }) =>
+          path.endsWith("/git-upload-pack"),
+        ).length,
+      ).toBeGreaterThan(1);
+    }, 60_000);
+
     test("the worker's Git children use the relay without carrying an attempt token", async () => {
       const shape = await topology();
       const { claim, bootstrapNonce, credentialRelay } = shape;
@@ -2044,8 +2135,8 @@ describe("WebFetch on an address the proxy reads request by request", () => {
           },
           settingSources: [],
           tools: ["WebFetch", "Bash"],
-          // The proxy asks about an address only for a report token's call.
-          egressReportToken: ["wed", crypto.randomUUID()].join("_"),
+          // The proxy asks about an address only for a call with a trace ID.
+          egressTraceId: `egress-trace-${crypto.randomUUID()}`,
           trustedCaBundle: authorities,
           combinedCaBundle: authorities,
           skipWebFetchPreflight: true,

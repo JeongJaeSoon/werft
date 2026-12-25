@@ -111,10 +111,10 @@ export function wireM1JudgmentRunner(deps: Deps) {
     agentId: string;
   }): Promise<M1Release> {
     const agent = await deps.agents.get(subject.workspaceId, subject.agentId);
-    if (!agent?.active_release) return { outcome: "no_active_release" };
+    if (!agent?.active_settings) return { outcome: "no_active_release" };
     return m1ReleaseOf(
       deps.catalog,
-      agent.active_release,
+      agent.active_settings,
       agent.versions,
       installedRuntimeKinds,
     );

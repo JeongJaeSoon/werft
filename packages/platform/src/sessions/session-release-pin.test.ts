@@ -4,7 +4,6 @@ import {
   type AgentGitHub,
   type AgentGitHubSettingsRow,
   type AuthorizationRequest,
-  type CreateSessionRequest,
   GITHUB_FEATURES_NONE,
   listSessionsQuerySchema,
   type RepositoryCeiling,
@@ -36,6 +35,7 @@ import {
   attachmentContext,
   memoryAttachmentStore,
 } from "../testing/repository-attachment-fakes.ts";
+import type { SessionStartRequest } from "./named-release.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import type { SessionStartChannels } from "./ports/session-start-channels.ts";
 import {
@@ -482,10 +482,10 @@ describe("a session pinned to an agent release", () => {
       agent: {
         id: AGENT,
         name: "Reviewer",
-        release_version_no: 1,
-        release_label: null,
-        release_is_active: true,
-        release_unapplied_reason: null,
+        settings_version_no: 1,
+        settings_label: null,
+        settings_is_active: true,
+        settings_unapplied_reason: null,
         archived: false,
       },
     };
@@ -681,7 +681,7 @@ describe("a session pinned to an agent release", () => {
       // An undefined value in `sent` leaves the key out.
       const merged = JSON.parse(
         JSON.stringify({ ...body, ...sent }),
-      ) as CreateSessionRequest;
+      ) as SessionStartRequest;
       return {
         ...target,
         result: target.service
@@ -1457,7 +1457,7 @@ describe("which policy a new session runs on", () => {
   };
   const start = async (
     options: Parameters<typeof setup>[0],
-    sent: Partial<CreateSessionRequest> = {},
+    sent: Partial<SessionStartRequest> = {},
     release = "rel-1",
   ) => {
     const run = setup(options);

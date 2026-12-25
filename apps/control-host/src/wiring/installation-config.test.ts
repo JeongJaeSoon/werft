@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
-import { INSTALLATION_CONFIG } from "@werft-ai/contracts";
+import {
+  INSTALLATION_CONFIG,
+  INSTALLATION_CONFIG_KEYS,
+  installationConfigRemovedEnvOf,
+} from "@werft-ai/contracts";
 import type { InstallationConfigStore } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import {
@@ -53,467 +57,89 @@ function memoryStore(initial: Record<string, unknown> = {}) {
   };
 }
 
-const carried = (name: string) =>
-  `${name} was carried into Settings > System > Session rules and is no longer read; remove it`;
-const IGNORED = "Ignored removed settings: SLACK_ROLE_INPUT_HOLD_SEC";
-
-/** The variables carried first, from v0.4.0, and carried no more. */
-const FIRST_CARRIED = [
-  "PENDING_REQUEST_TTL_SEC",
-  "STORAGE_LIMIT_BYTES",
-  "SESSION_COST_LIMIT_USD",
-  "SESSION_TOKEN_LIMIT",
-  "WORKSPACE_ENFORCE",
-  "MAX_TURN_SECONDS",
-  "PROVIDER_MAX_RETRIES",
-  "SESSION_ARCHIVE_AFTER_DAYS",
-  "SESSION_ARCHIVE_DRY_RUN",
-  "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
-  "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
-];
-
 describe("carryInstallationConfig", () => {
-  test("nothing set reads nothing", async () => {
-    const memory = memoryStore();
-    expect(await carryInstallationConfig({}, memory.store)).toEqual({
-      warnings: [],
-    });
-    expect(memory.calls.readAll).toBe(0);
-  });
+  const REMOVED = INSTALLATION_CONFIG_KEYS.flatMap(
+    (key) => installationConfigRemovedEnvOf(key) ?? [],
+  );
+  const CARRIED = ["TRACE_CONTENT_MODE", "PACKAGES_MIN_RELEASE_AGE_DAYS"];
 
-  test("a blank variable is one nobody set", async () => {
-    const memory = memoryStore();
-    expect(
-      await carryInstallationConfig(
-        { SESSION_COST_LIMIT_USD: "", WORKSPACE_ENFORCE: "  " },
-        memory.store,
-      ),
-    ).toEqual({ warnings: [] });
-    expect(memory.saved).toEqual({});
-  });
-
-  test("a valid value with nothing saved is carried in once; after that it is ignored", async () => {
-    const memory = memoryStore();
-    const env = { SLACK_ROLE_INPUT_HOLD_SEC: " 90 " };
-    expect(await carryInstallationConfig(env, memory.store)).toEqual({
-      warnings: [carried("SLACK_ROLE_INPUT_HOLD_SEC")],
-    });
-    expect(memory.saved).toEqual({ slack_input_hold_sec: 90 });
-    expect(await carryInstallationConfig(env, memory.store)).toEqual({
-      warnings: [IGNORED],
-    });
-  });
-
-  test("the eleven first carried are carried no more: any value, even one once refused, is only named as ignored, and each key runs on its default", async () => {
-    for (const raw of ["0", "600", "0.5", "true", "fail", "-1", "30m"]) {
+  test("every variable carried no more is named as ignored in one line, whatever it holds, and its value is not", async () => {
+    for (const raw of ["0", "metadata", "-1", "objects.example.com:443"]) {
       const memory = memoryStore();
+      const env = Object.fromEntries(REMOVED.map((name) => [name, raw]));
       expect(
         await carryInstallationConfig(
-          {
-            QUEUED_INPUT_LIMIT_PER_SESSION: "5",
-            ...Object.fromEntries(FIRST_CARRIED.map((name) => [name, raw])),
-          },
+          { ...env, QUEUED_INPUT_LIMIT: "5" },
           memory.store,
         ),
-      ).toEqual({
-        warnings: [`Ignored removed settings: ${FIRST_CARRIED.join(", ")}`],
-      });
+      ).toEqual([`Ignored removed settings: ${REMOVED.join(", ")}`]);
       expect(memory.saved).toEqual({});
-      expect(memory.calls.readAll).toBe(0);
-      expect(memory.calls.importValue).toBe(0);
-      const view = await sourceOver(memory).source.view();
-      for (const key of [
-        "pending_request_ttl_sec",
-        "storage_limit_bytes",
-        "session_cost_limit_usd",
-        "session_token_limit",
-        "workspace_enforce",
-        "max_turn_seconds",
-        "provider_max_retries",
-        "session_archive_after_days",
-        "session_archive_dry_run",
-        "workspace_stopped_ttl_sec",
-        "workspace_paused_ttl_sec",
-        "workspace_detached_ttl_sec",
-      ] as const) {
-        const entry: Record<string, unknown> = { key, ...view[key] };
-        expect(entry).toEqual({
-          key,
-          value: INSTALLATION_CONFIG[key].default,
-          default: INSTALLATION_CONFIG[key].default,
-          saved: false,
-          blocked: false,
-        });
-      }
     }
-    // Compose passed `${X:-}` through; a blank one was set by nobody.
+  });
+
+  test("one unset or blank, as Compose hands an unset one on, is neither named nor carried", async () => {
+    const memory = memoryStore();
+    expect(await carryInstallationConfig({}, memory.store)).toEqual([]);
     for (const raw of ["", " ", "\t"]) {
-      const memory = memoryStore();
       expect(
         await carryInstallationConfig(
-          Object.fromEntries(FIRST_CARRIED.map((name) => [name, raw])),
+          Object.fromEntries(
+            [...REMOVED, ...CARRIED].map((name) => [name, raw]),
+          ),
           memory.store,
         ),
-      ).toEqual({ warnings: [] });
+      ).toEqual([]);
     }
+    expect(memory.calls.importValue).toBe(0);
   });
 
-  test("one of the eleven saved stays as saved, and its old variable is only named", async () => {
-    const memory = memoryStore({
-      pending_request_ttl_sec: 600,
-      session_cost_limit_usd: 3,
-    });
-    expect(
-      await carryInstallationConfig(
-        { SESSION_COST_LIMIT_USD: "8", PENDING_REQUEST_TTL_SEC: "nonsense" },
-        memory.store,
-      ),
-    ).toEqual({
-      warnings: [
-        "Ignored removed settings: PENDING_REQUEST_TTL_SEC, SESSION_COST_LIMIT_USD",
-      ],
-    });
-    expect(memory.saved).toEqual({
-      pending_request_ttl_sec: 600,
-      session_cost_limit_usd: 3,
-    });
-  });
-
-  test("the replay page and trace sizes are carried in as the API read them: a number for the page, digits alone for the trace sizes", async () => {
+  test("the trace content mode and the package age are carried in once; after that they are only named", async () => {
     const memory = memoryStore();
-    const { warnings } = await carryInstallationConfig(
-      {
-        SSE_REPLAY_MAX_BYTES: "6.4e4",
-        TRACE_CONTENT_MODE: " metadata ",
-        TRACE_CONTENT_MAX_BYTES: " 1000 ",
-        TRACE_INGEST_MAX_REQUEST_BYTES: "2097152",
-        TRACE_INGEST_MAX_BYTES_PER_MIN: "1048576",
-        TRACE_MAX_BYTES_PER_TRACE: "4194304",
-      },
-      memory.store,
+    const env = {
+      TRACE_CONTENT_MODE: " metadata ",
+      PACKAGES_MIN_RELEASE_AGE_DAYS: " 0030 ",
+    };
+    expect(await carryInstallationConfig(env, memory.store)).toEqual(
+      CARRIED.map(
+        (name) =>
+          `${name} was carried into Settings > System > Session rules and is no longer read; remove it`,
+      ),
     );
     expect(memory.saved).toEqual({
-      event_replay_batch_bytes: 64_000,
       trace_content_mode: "metadata",
-      trace_content_bytes: 1000,
-      trace_ingest_request_bytes: 2_097_152,
-      trace_ingest_bytes_per_minute: 1_048_576,
-      trace_bytes_per_trace: 4_194_304,
+      packages_min_release_age_days: 30,
     });
-    expect(warnings).toEqual(
-      [
-        "SSE_REPLAY_MAX_BYTES",
-        "TRACE_CONTENT_MODE",
-        "TRACE_CONTENT_MAX_BYTES",
-        "TRACE_INGEST_MAX_REQUEST_BYTES",
-        "TRACE_INGEST_MAX_BYTES_PER_MIN",
-        "TRACE_MAX_BYTES_PER_TRACE",
-      ].map(carried),
-    );
+    expect(await carryInstallationConfig(env, memory.store)).toEqual([
+      `Ignored removed settings: ${CARRIED.join(", ")}`,
+    ]);
   });
 
-  test("an empty replay page size, or a blank trace key, is unset, as the API read it", async () => {
-    const memory = memoryStore();
-    expect(
-      await carryInstallationConfig(
-        {
-          SSE_REPLAY_MAX_BYTES: "",
-          TRACE_CONTENT_MODE: "  ",
-          TRACE_CONTENT_MAX_BYTES: "",
-          TRACE_INGEST_MAX_REQUEST_BYTES: " ",
-          TRACE_INGEST_MAX_BYTES_PER_MIN: "\t",
-          TRACE_MAX_BYTES_PER_TRACE: "",
-        },
-        memory.store,
-      ),
-    ).toEqual({ warnings: [] });
-    expect(memory.saved).toEqual({});
-  });
-
-  test("the Slack waits and the package age are carried in as their roles read them, up to each range's ends", async () => {
-    for (const [env, saved] of [
-      [
-        {
-          SLACK_ROLE_INPUT_HOLD_SEC: "1",
-          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "0",
-          PACKAGES_MIN_RELEASE_AGE_DAYS: "0",
-        },
-        {
-          slack_input_hold_sec: 1,
-          slack_task_reply_wait_sec: 0,
-          packages_min_release_age_days: 0,
-        },
-      ],
-      [
-        {
-          SLACK_ROLE_INPUT_HOLD_SEC: "86400",
-          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "3600",
-          PACKAGES_MIN_RELEASE_AGE_DAYS: "3650",
-        },
-        {
-          slack_input_hold_sec: 86_400,
-          slack_task_reply_wait_sec: 3600,
-          packages_min_release_age_days: 3650,
-        },
-      ],
-      // The slack role read a number with `Number`; the API took one to
-      // four digits around blanks.
-      [
-        {
-          SLACK_ROLE_INPUT_HOLD_SEC: "1.2e3",
-          SLACK_ROLE_TASK_REPLY_WAIT_SEC: " 45 ",
-          PACKAGES_MIN_RELEASE_AGE_DAYS: " 0014 ",
-        },
-        {
-          slack_input_hold_sec: 1200,
-          slack_task_reply_wait_sec: 45,
-          packages_min_release_age_days: 14,
-        },
-      ],
-    ] as const) {
-      const memory = memoryStore();
-      const { warnings } = await carryInstallationConfig(env, memory.store);
+  test("a saved value wins over its old variable, whatever that holds", async () => {
+    const saved = { trace_content_mode: "full" };
+    const memory = memoryStore(saved);
+    for (const raw of ["metadata", "nonsense"]) {
+      expect(
+        await carryInstallationConfig(
+          { TRACE_CONTENT_MODE: raw },
+          memory.store,
+        ),
+      ).toEqual(["Ignored removed settings: TRACE_CONTENT_MODE"]);
       expect(memory.saved).toEqual(saved);
-      expect(warnings).toEqual(
-        [
-          "SLACK_ROLE_INPUT_HOLD_SEC",
-          "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
-          "PACKAGES_MIN_RELEASE_AGE_DAYS",
-        ].map(carried),
-      );
     }
   });
 
-  test("an empty Slack wait, or a blank package age, is unset, as Compose and the API read it", async () => {
-    const memory = memoryStore();
-    expect(
-      await carryInstallationConfig(
-        {
-          SLACK_ROLE_INPUT_HOLD_SEC: "",
-          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "",
-          PACKAGES_MIN_RELEASE_AGE_DAYS: "  ",
-        },
-        memory.store,
-      ),
-    ).toEqual({ warnings: [] });
-    expect(memory.saved).toEqual({});
-  });
-
-  test("a saved Slack wait or package age wins over its old variable", async () => {
-    const memory = memoryStore({
-      slack_input_hold_sec: 600,
-      slack_task_reply_wait_sec: 5,
-      packages_min_release_age_days: 3,
-    });
-    expect(
-      await carryInstallationConfig(
-        {
-          SLACK_ROLE_INPUT_HOLD_SEC: "7200",
-          SLACK_ROLE_TASK_REPLY_WAIT_SEC: "60",
-          PACKAGES_MIN_RELEASE_AGE_DAYS: "14",
-        },
-        memory.store,
-      ),
-    ).toEqual({
-      warnings: [
-        "Ignored removed settings: SLACK_ROLE_INPUT_HOLD_SEC, SLACK_ROLE_TASK_REPLY_WAIT_SEC, PACKAGES_MIN_RELEASE_AGE_DAYS",
-      ],
-    });
-    expect(memory.saved).toEqual({
-      slack_input_hold_sec: 600,
-      slack_task_reply_wait_sec: 5,
-      packages_min_release_age_days: 3,
-    });
-  });
-
-  test("a saved trace content mode wins over TRACE_CONTENT_MODE", async () => {
-    const memory = memoryStore({ trace_content_mode: "metadata" });
-    expect(
-      await carryInstallationConfig(
-        { TRACE_CONTENT_MODE: "full" },
-        memory.store,
-      ),
-    ).toEqual({ warnings: ["Ignored removed settings: TRACE_CONTENT_MODE"] });
-    expect(memory.saved).toEqual({ trace_content_mode: "metadata" });
-  });
-
-  test("the GC age, the three switches and the worker idle time are carried no more: any value, even one once refused, is only named as ignored", async () => {
-    const names = [
-      "WORKER_IDLE_TIMEOUT_SEC",
-      "CHECKPOINT_GC_DRY_RUN",
-      "RECONCILER_DRY_RUN",
-      "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC",
-      "SLACK_ROLE_CLOSE_LINKS",
-    ];
-    for (const raw of ["0", "600", "true", "-1", "yes"]) {
-      const memory = memoryStore();
-      expect(
-        await carryInstallationConfig(
-          Object.fromEntries(names.map((name) => [name, raw])),
-          memory.store,
-        ),
-      ).toEqual({
-        warnings: [
-          "Ignored removed settings: WORKER_IDLE_TIMEOUT_SEC, CHECKPOINT_GC_DRY_RUN, RECONCILER_DRY_RUN, EXECUTION_WORKSPACE_GC_MIN_AGE_SEC, SLACK_ROLE_CLOSE_LINKS",
-        ],
-      });
-      expect(memory.saved).toEqual({});
-      expect(memory.calls.readAll).toBe(0);
-    }
-    // Compose passed `${X:-}` through; a blank one was set by nobody.
-    const memory = memoryStore();
-    expect(
-      await carryInstallationConfig(
-        Object.fromEntries(names.map((name) => [name, " "])),
-        memory.store,
-      ),
-    ).toEqual({ warnings: [] });
-  });
-
-  test("a saved GC age or switch stays as saved, and its old variable is only named", async () => {
-    const memory = memoryStore({
-      reconciler_dry_run: false,
-      workspace_gc_min_age_sec: 600,
-      worker_idle_sec: 900,
-    });
-    expect(
-      await carryInstallationConfig(
-        { RECONCILER_DRY_RUN: "true", WORKER_IDLE_TIMEOUT_SEC: "600" },
-        memory.store,
-      ),
-    ).toEqual({
-      warnings: [
-        "Ignored removed settings: WORKER_IDLE_TIMEOUT_SEC, RECONCILER_DRY_RUN",
-      ],
-    });
-    expect(memory.saved).toEqual({
-      reconciler_dry_run: false,
-      workspace_gc_min_age_sec: 600,
-      worker_idle_sec: 900,
-    });
-  });
-
-  test("a saved value wins over the env, whatever it holds", async () => {
-    const memory = memoryStore({ slack_input_hold_sec: 600 });
-    expect(
-      await carryInstallationConfig(
-        { SLACK_ROLE_INPUT_HOLD_SEC: "nonsense" },
-        memory.store,
-      ),
-    ).toEqual({ warnings: [IGNORED] });
-    expect(memory.saved).toEqual({ slack_input_hold_sec: 600 });
-  });
-
-  // What the earlier env parser took (`Number`), so an upgrade keeps it.
-  for (const [raw, value] of [
-    ["1800.0", 1800],
-    ["+1800", 1800],
-    ["1e3", 1000],
-  ] as const) {
-    test(`${JSON.stringify(raw)} is carried in as ${value}, as the earlier release read it`, async () => {
-      const memory = memoryStore();
-      expect(
-        await carryInstallationConfig(
-          { SLACK_ROLE_INPUT_HOLD_SEC: raw },
-          memory.store,
-        ),
-      ).toEqual({ warnings: [carried("SLACK_ROLE_INPUT_HOLD_SEC")] });
-      expect(memory.saved).toEqual({ slack_input_hold_sec: value });
-    });
-  }
-
-  test("the packages redirect variable is carried no more: only named as ignored, nothing read or saved", async () => {
-    for (const raw of ["objects.example.com:443", "objects.example.com"]) {
-      const memory = memoryStore();
-      expect(
-        await carryInstallationConfig(
-          { EGRESS_PACKAGES_REDIRECT_ALLOWLIST: raw },
-          memory.store,
-        ),
-      ).toEqual({
-        warnings: [
-          "Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
-        ],
-      });
-      expect(memory.saved).toEqual({});
-      expect(memory.calls.readAll).toBe(0);
-    }
-    const memory = memoryStore();
-    expect(
-      await carryInstallationConfig(
-        { EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "  " },
-        memory.store,
-      ),
-    ).toEqual({ warnings: [] });
-  });
-
-  test("the packages redirect variable is named after the ones a saved value outlived", async () => {
-    const memory = memoryStore({ slack_input_hold_sec: 60 });
-    expect(
-      await carryInstallationConfig(
-        {
-          SLACK_ROLE_INPUT_HOLD_SEC: "90",
-          EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "objects.example.com:443",
-        },
-        memory.store,
-      ),
-    ).toEqual({
-      warnings: [
-        "Ignored removed settings: SLACK_ROLE_INPUT_HOLD_SEC, EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
-      ],
-    });
-    expect(memory.saved).toEqual({ slack_input_hold_sec: 60 });
-  });
-
-  // The values that used to stop a role at start.
-  for (const [name, key, raw] of [
-    // A blank one stopped the API; only an unset one was the default.
-    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "  "],
-    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "25O"],
-    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "1.5"],
-    ["TRACE_CONTENT_MODE", "trace_content_mode", "partial"],
+  test.each([
     ["TRACE_CONTENT_MODE", "trace_content_mode", "FULL"],
-    // The tracing parser took digits alone.
-    ["TRACE_CONTENT_MAX_BYTES", "trace_content_bytes", "1e3"],
-    ["TRACE_CONTENT_MAX_BYTES", "trace_content_bytes", "+5"],
-    ["TRACE_INGEST_MAX_REQUEST_BYTES", "trace_ingest_request_bytes", "4.0"],
-    ["TRACE_INGEST_MAX_BYTES_PER_MIN", "trace_ingest_bytes_per_minute", "0"],
-    ["TRACE_MAX_BYTES_PER_TRACE", "trace_bytes_per_trace", "-1"],
-    // Past the console's range, though the earlier parsers had no top.
-    ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "16777217"],
-    ["TRACE_CONTENT_MAX_BYTES", "trace_content_bytes", "1048577"],
-    [
-      "TRACE_INGEST_MAX_REQUEST_BYTES",
-      "trace_ingest_request_bytes",
-      "67108865",
-    ],
-    [
-      "TRACE_INGEST_MAX_BYTES_PER_MIN",
-      "trace_ingest_bytes_per_minute",
-      "1073741825",
-    ],
-    ["TRACE_MAX_BYTES_PER_TRACE", "trace_bytes_per_trace", "1073741825"],
-    // The slack role stopped on these; a blank one too, only "" was unset.
-    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "0"],
-    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "1.5"],
-    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "  "],
-    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "-1"],
-    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "30s"],
-    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "\t"],
-    // Past the console's range, though the slack role's parser had no top.
-    ["SLACK_ROLE_INPUT_HOLD_SEC", "slack_input_hold_sec", "86401"],
-    ["SLACK_ROLE_TASK_REPLY_WAIT_SEC", "slack_task_reply_wait_sec", "3601"],
-    // The API stopped on these: one to four digits, 3650 at most.
+    ["TRACE_CONTENT_MODE", "trace_content_mode", "partial"],
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "-1"],
-    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "1.5"],
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "7d"],
-    ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "+7"],
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "00007"],
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "3651"],
-  ] as const) {
-    test(`${name}=${JSON.stringify(raw)} is kept as a refusal, and the warning never carries it`, async () => {
+  ] as const)(
+    "%s, as %s, blocks its key on %p until a value is saved, and the warning never carries it",
+    async (name, key, raw) => {
       const memory = memoryStore();
-      const { warnings } = await carryInstallationConfig(
+      const warnings = await carryInstallationConfig(
         { [name]: raw },
         memory.store,
       );
@@ -521,8 +147,11 @@ describe("carryInstallationConfig", () => {
       expect(warnings[0]).toStartWith(`${name} was not carried in`);
       expect(warnings[0]).not.toContain(raw);
       expect(memory.saved).toEqual({ [key]: { refused_env: name } });
-    });
-  }
+      await expect(sourceOver(memory).source.get(key)).rejects.toBeInstanceOf(
+        InstallationConfigUnavailableError,
+      );
+    },
+  );
 });
 
 function sourceOver(memory: ReturnType<typeof memoryStore>) {
@@ -546,6 +175,16 @@ function sourceOver(memory: ReturnType<typeof memoryStore>) {
 }
 
 describe("createInstallationConfigSource", () => {
+  // What a rollback leaves: a row of a key the older release does not have.
+  test("a saved key this build does not know is passed over", async () => {
+    const { source, warnings } = sourceOver(
+      memoryStore({ a_later_switch_enabled: true }),
+    );
+    expect(await source.get("pending_request_ttl_sec")).toBe(1800);
+    expect(await source.view()).not.toHaveProperty("a_later_switch_enabled");
+    expect(warnings).toEqual([]);
+  });
+
   test("nothing saved is the default", async () => {
     const { source } = sourceOver(memoryStore());
     expect(await source.get("pending_request_ttl_sec")).toBe(1800);
@@ -1043,7 +682,18 @@ describe("migrateStep", () => {
     const client = await migratedPGlite();
     try {
       const db = drizzle(client, { schema }) as unknown as schema.Database;
-      await migrateStep(db, {}, false);
+      // An old variable carried no more gets its key no row; one still
+      // carried does.
+      await migrateStep(
+        db,
+        { TRACE_CONTENT_MODE: "metadata", TRACE_CONTENT_MAX_BYTES: "1000" },
+        false,
+      );
+      const rows = await db.select().from(schema.installationConfig);
+      expect(rows.map(({ key }) => key).sort()).toEqual([
+        "model_rates_carried",
+        "trace_content_mode",
+      ]);
       await db.insert(schema.providerConnections).values(litellm);
       expect(await migrateStep(db, {}, true)).toEqual([]);
     } finally {

@@ -77,6 +77,7 @@ Requests under way while the egress proxy is replaced are handled by **the versi
 
 - Upgrading from `v0.6.16` or earlier: the old proxy cuts its connections as it stops, so a turn under way at that moment can fail. Upgrade outside working hours.
 - Upgrading from `v0.6.17` or later: a stopping proxy takes no new request and waits up to `120` seconds in all for what is under way. It waits for the model calls and the git calls to configured repositories first; CONNECT tunnels (git to hosts that are not configured, package downloads, addresses the workspace allows) and plain HTTP connections then get up to `10` more seconds of what is left before they are cut, and the proxy logs how many it cut. Only a call that ended within the limit is written to the ledger with its usage. A call cut at the limit has no actual usage recorded, so its cost can differ from what was billed: the reserved amount stays, is marked as of unknown end after `300` seconds, and for an ended turn is settled as estimated after `1` hour (see the storage reference, [budget reservations of unknown end](/run-server/self-hosting/reference/storage)). An old Pod stays `Terminating` for up to `140` seconds.
+- A turn can still fail when you upgrade from `v0.6.17` or later. A call that does not end within the `120` seconds above is cut. When the running proxy is `v0.6.19` or earlier and the model connection is on a private network (an internal LiteLLM, for example), a model call that starts in the few seconds while a proxy or api Pod is replaced can fail too. Mentions and direct messages are tried again on their own, so those answers come late, and a line saying the agent is trying again may appear first. The proxy of the release after `v0.6.19` waits up to `20` seconds and then sends such a call. On any release and with any model connection, a waiting call fails once the api has not answered for more than `20` seconds.
 
 3. Upgrade the control plane. Do not take the response server down: it keeps answering on its current image, and its Pods are replaced one at a time when step `2` moves it to the new worker image. With `conversationRuntime.replicas` at `2` or more another runtime answers during the replacement; with `1`, answers to mentions and DMs are late until the new Pod is Ready.
 
@@ -232,6 +233,10 @@ The migrate Job of the release after `v0.6.19` drops the tables of the retired u
 - You can upgrade directly when no old server is running, but this is not recommended on Kubernetes. Even with replicas scaled to `0`, the first `helm upgrade` can start servers of the old image again.
 - **If you already upgraded directly**, go straight on to the `helm upgrade` that replaces the control plane.
 
+### Release that renames agent settings in the API and sizes the api's DB connections [#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스]
+
+From the release after `v0.6.19`, agent settings have new names in the API, and the api sizes its DB pool from `max_connections` and its largest replica count. While a rolling upgrade has the new console in front of an earlier api, publishing, reverting or previewing an agent may be refused with `400`. Reload open console tabs once the rollout is over, or after you roll back to `v0.6.19`. For the programs to change and how to roll back, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스).
+
 ### Release that opens `git push` inside sessions [#세션-안의-git-push가-열리는-릴리스]
 
 From the release after `v0.6.18`, an agent with GitHub turned on can push to GitHub with `git push` inside a shared session. Earlier releases refused every such push. **Before you upgrade, put the branches you want to protect in a [GitHub ruleset](/integrations/github#default-branch-protection).** For what the server refuses and how to block pushes, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스).
@@ -291,7 +296,7 @@ When the api stops with notice (an upgrade, a Pod replacement), a turn that make
 
 The api's stop wait grew by those 3 seconds (Compose `stop_grace_period` 50 seconds, Helm `api.terminationGracePeriodSeconds` 55). If you set your own value, do not go below it.
 
-In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `maxSurge: 1`). An old Pod goes only after its replacement is ready, so during the rollout one more api Pod runs and opens up to 15 more database connections. An install with one api still has none while that Pod restarts outside a rollout or its node is drained. If no node has room for the new Pod (the api requests 250m CPU and 512Mi), the rollout can stall, and the old Pods stay up.
+In a Helm install an api rollout takes no Pod down first (`maxUnavailable: 0`, `maxSurge: 1`). An old Pod goes only after its replacement is ready, so during the rollout one more api Pod runs with database connections of its own ([the size of the api's pool](/run-server/self-hosting/reference/database) counts that Pod). An install with one api still has none while that Pod restarts outside a rollout or its node is drained. If no node has room for the new Pod (the api requests 250m CPU and 512Mi), the rollout can stall, and the old Pods stay up.
 
 ### Release where the response server is on by default [#대화-런타임이-기본으로-켜지는-릴리스]
 
@@ -411,6 +416,8 @@ kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-
 helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
+
+For `<revision>`, use the last revision in `helm history` whose `APP VERSION` is the version you are going back to (for example `v0.6.18`) and whose `STATUS` is `superseded`. Do not pick the revision just before the current one. Upgrading by the steps above replaces the egress proxy, the control plane, and the workers in turn and leaves three revisions of the new version. In the one just before the current one the control plane is already the new version, so going back to it does not roll it back. Run `upgrade-check.ts` from step `3` with this revision's values too.
 
 Rollback does not run migrate hooks and leaves the database on the newer schema. Roll back only after verifying the rollback floor in [Pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트) and running manual `upgrade-check.ts` from step `3`. Once an agent has read another channel, in a conversation or a look-around, do not roll back to a version older than `v0.6.18`. Prefer rolling forward.
 

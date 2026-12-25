@@ -129,6 +129,7 @@ For an address with at least one entry that picks methods or sets path patterns 
 - An address written as an IP address cannot be opened, so narrowing it refuses its HTTPS. To read HTTPS, Werft must make a certificate for the address's name, and none can be made for an IP address. Keep an IP address as **All methods** with no paths. The console's add and allow windows say so under the form when an IP address is on **Read-only** (the default) or **Custom**, or has a path pattern.
 - Java and JVM tools (Maven, Gradle) and tools that pin certificates fail at an address Werft opens. Do not narrow an address such tools use. Per-tool behavior is in the table under [HTTPS inspection](#https-inspection).
 - When refused, the tool gets `403` and one line (such as `egress denied: method POST is not allowed (example.com:443)`). Open connections are checked again every 30 seconds and closed if the address's entries now point to different methods or paths than when the connection opened.
+- Of what an address's entries open, a [look-around run](/agents/permissions) sends only requests that read. During a run, even an address you did not narrow is opened to check this, so the limits above on websocket, IP addresses, and JVM tools apply to it.
 
 ### Open git fetch only [#git-fetch-only]
 
@@ -168,7 +169,7 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `not_connected` | An API connection's address with no connection on |
 | `foreign_key` | A key slot of an API connection held a value Werft did not give this session |
 | `keyless` | The address opens only to requests carrying the key Werft gave |
-| `look_around` | No API connection key is used in a look-around run |
+| `look_around` | A look-around run only sends requests that read, and uses no API connection key |
 | `two_connections` | One request carried the keys of two connections |
 | `place` | No key is used where guests or other organizations may take part |
 | `no_key` | No key is stored for the connection |

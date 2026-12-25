@@ -198,23 +198,32 @@ export async function resumeSealedVolume(
     );
   }
   const { captureWorkspace: capture, limits } = options;
-  const now = await workspaceFingerprint(
-    {
-      root,
-      signal,
-      ...(limits === undefined ? {} : { limits }),
-      ...(current?.pins.pin === undefined
-        ? {}
-        : { instructions: current.pins.pin }),
-      ...(repository === null ? { markNewFiles: true } : {}),
-      keepBranches: true,
-      instructionFiles,
-    },
-    capture,
-  );
-  if (now.status !== "captured" || now.fingerprint !== seal.fingerprint) {
-    return declined("workspace_changed");
-  }
+  const sealedHead = async (light: boolean) => {
+    const now = await workspaceFingerprint(
+      {
+        root,
+        signal,
+        ...(limits === undefined ? {} : { limits }),
+        ...(current?.pins.pin === undefined
+          ? {}
+          : { instructions: current.pins.pin }),
+        ...(repository === null ? { markNewFiles: true } : {}),
+        keepBranches: true,
+        instructionFiles,
+        writeIndex: light,
+        writeStash: light,
+      },
+      capture,
+    );
+    return now.status === "captured" && now.fingerprint === seal.fingerprint
+      ? now.headCommit
+      : undefined;
+  };
+  // A light checkpoint's seal covers the index and the stash too. Which kind
+  // it was is not said where the bundle came out whole, so the other is tried.
+  const light = manifest.workspace.remoteBase !== undefined;
+  const head = (await sealedHead(light)) ?? (await sealedHead(!light));
+  if (head === undefined) return declined("workspace_changed");
   await removePlacedInstructions({
     root,
     files: instructionFiles,
@@ -244,6 +253,10 @@ export async function resumeSealedVolume(
     bound: {
       instructions: current?.pins ?? InstructionsPins.of(undefined),
       remote: commit === undefined ? from.remote : [commit, ...from.remote],
+      history: {
+        merged: manifest.workspace.remoteBase?.merged,
+        restored: head,
+      },
       committed: {
         revision: restoring.revision,
         links: [],

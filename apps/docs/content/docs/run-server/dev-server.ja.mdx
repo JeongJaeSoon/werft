@@ -62,16 +62,16 @@ scripts/local.sh status
 API=http://127.0.0.1:3000
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
-echo "${KEY:0:4}…"
+echo "${KEY:0:6}…"
 ```
 
 ```text
 key_id …
 expires_at …
-csp_…
+werft_…
 ```
 
-`demo-key` は `up` が作成したデモ owner の Web ログインセッションで `POST /v1/api-keys` を呼び、その owner の個人キーを発行する。`key_id` と有効期限は stderr に、キー本体は stdout に一度だけ出力される。再び見ることはできないので、変数にだけ保持する。このキーで作成したセッションはデモ owner のものになる。セッション作成に使うデモエージェントの release id は `scripts/local.sh demo-release release-notes` が出力する。scope は [API キー](/api-keys) にある。
+`demo-key` は `up` が作成したデモ owner の Web ログインセッションで `POST /v1/api-keys` を呼び、その owner の個人キーを発行する。`key_id` と有効期限は stderr に、キー本体は stdout に一度だけ出力される。再び見ることはできないので、変数にだけ保持する。このキーで作成したセッションはデモ owner のものになる。セッション作成に使うデモエージェントの ID は `scripts/local.sh demo-agent release-notes` が出力する。scope は [API キー](/api-keys) にある。
 
 HTTP API の例は `API` と `KEY` を同じターミナルで引き続き使う。
 

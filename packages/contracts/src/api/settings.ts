@@ -45,6 +45,8 @@ export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_MAX = 1024 ** 4;
 export const QUEUE_OWNER_SHARE_PERCENT_DEFAULT = 10;
 /** Seconds a session keeps its slot before it competes for it again. */
 export const QUEUE_SLOT_HOLD_SEC_DEFAULT = 120;
+/** Each one holds a worker's memory on a node while no session uses it. */
+export const WARM_SEATS_MAX = 100;
 /** Seconds a turn is open before it is long work. */
 export const QUEUE_LONG_TURN_SEC_DEFAULT = 300;
 /** Read by nothing; kept with its key for two releases. */
@@ -143,11 +145,11 @@ function installationSettings<
 
 /**
  * The settings of the whole installation an owner keeps in the console, by
- * key. `env` is the variable they were read from before: migrate carries it
- * in once, while the key has no saved value, and nothing reads it again. A
- * key born in the console has none. `removedEnv` is such a variable a
- * release on carries no more: migrate only says it ignored it, and a row it
- * refused before still names it.
+ * key. `env` is the variable a key was read from before: migrate carries it in
+ * once, while the key has no saved value, and nothing reads it again.
+ * `removedEnv` is such a variable carried no more: migrate only says it
+ * ignored it, and a row an earlier migrate refused still names it. A key born
+ * in the console has neither.
  */
 export const INSTALLATION_CONFIG = installationSettings({
   /** How long a registered permission or question takes answers. */
@@ -341,6 +343,21 @@ export const INSTALLATION_CONFIG = installationSettings({
     applies: "next_session",
   },
   /**
+   * Whether a checkpoint leaves out the history the repository has, and
+   * carries the index and stash. Read at each capture. Once on, do not roll
+   * back to a release before this setting: turn it off first, and sessions
+   * saved while it was on may not open on the older release. Turned off, what
+   * was saved while on still restores.
+   */
+  checkpoint_light_write_enabled: {
+    schema: z.boolean(),
+    default: false,
+    applies: "now",
+    // Each installation turns it on once it will not go back to an older
+    // release, which a file from another one cannot know.
+    move: { file: false, why: "this_installation" },
+  },
+  /**
    * A permission or question unanswered this long parks its turn and frees
    * the worker; sooner when every slot is taken and a session waits for
    * one. A session's own `park_after_seconds` only shortens it; one no
@@ -438,6 +455,16 @@ export const INSTALLATION_CONFIG = installationSettings({
   queue_slot_hold_sec: {
     schema: z.number().int().min(0).max(86_400),
     default: QUEUE_SLOT_HOLD_SEC_DEFAULT,
+    applies: "now",
+  },
+  /**
+   * Workers a Kubernetes installation keeps started ahead of any session,
+   * beside its execution slots; a new session takes one instead of waiting
+   * for its own to start. 0 keeps none.
+   */
+  warm_seats: {
+    schema: z.number().int().min(0).max(WARM_SEATS_MAX),
+    default: 0,
     applies: "now",
   },
   /**
@@ -539,7 +566,7 @@ export const INSTALLATION_CONFIG = installationSettings({
    * event; read when a stream opens.
    */
   event_replay_batch_bytes: {
-    env: "SSE_REPLAY_MAX_BYTES",
+    removedEnv: "SSE_REPLAY_MAX_BYTES",
     schema: z.number().int().min(1).max(EVENT_REPLAY_BATCH_BYTES_MAX),
     default: MIB,
     applies: "next_call",
@@ -556,14 +583,14 @@ export const INSTALLATION_CONFIG = installationSettings({
   },
   /** Bytes of one content attribute on a span; read at each claim. */
   trace_content_bytes: {
-    env: "TRACE_CONTENT_MAX_BYTES",
+    removedEnv: "TRACE_CONTENT_MAX_BYTES",
     schema: z.number().int().min(1).max(TRACE_CONTENT_BYTES_MAX),
     default: 32_768,
     applies: "next_turn",
   },
   /** Bytes of one request the trace ingest takes; read at each request. */
   trace_ingest_request_bytes: {
-    env: "TRACE_INGEST_MAX_REQUEST_BYTES",
+    removedEnv: "TRACE_INGEST_MAX_REQUEST_BYTES",
     schema: z.number().int().min(1).max(TRACE_INGEST_REQUEST_BYTES_MAX),
     default: 4 * MIB,
     applies: "next_call",
@@ -573,7 +600,7 @@ export const INSTALLATION_CONFIG = installationSettings({
    * answers 429 with Retry-After. Read at each request.
    */
   trace_ingest_bytes_per_minute: {
-    env: "TRACE_INGEST_MAX_BYTES_PER_MIN",
+    removedEnv: "TRACE_INGEST_MAX_BYTES_PER_MIN",
     schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
     default: 32 * MIB,
     applies: "next_call",
@@ -583,7 +610,7 @@ export const INSTALLATION_CONFIG = installationSettings({
    * them its spans go on without it. Read at each request.
    */
   trace_bytes_per_trace: {
-    env: "TRACE_MAX_BYTES_PER_TRACE",
+    removedEnv: "TRACE_MAX_BYTES_PER_TRACE",
     schema: z.number().int().min(1).max(TRACE_INGEST_BYTES_MAX),
     default: 20 * MIB,
     applies: "next_call",
@@ -593,7 +620,7 @@ export const INSTALLATION_CONFIG = installationSettings({
    * place that post before it closes unsent. Read at each Slack pass.
    */
   slack_input_hold_sec: {
-    env: "SLACK_ROLE_INPUT_HOLD_SEC",
+    removedEnv: "SLACK_ROLE_INPUT_HOLD_SEC",
     schema: z.number().int().min(1).max(SLACK_INPUT_HOLD_SEC_MAX),
     default: 3600,
     applies: "now",
@@ -604,7 +631,7 @@ export const INSTALLATION_CONFIG = installationSettings({
    * turn that answers it; 0 waits for none. Read at each Slack pass.
    */
   slack_task_reply_wait_sec: {
-    env: "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
+    removedEnv: "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
     schema: z.number().int().min(0).max(SLACK_TASK_REPLY_WAIT_SEC_MAX),
     default: 30,
     applies: "now",

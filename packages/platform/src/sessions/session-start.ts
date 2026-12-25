@@ -1,6 +1,5 @@
 import {
   type ConversationId,
-  type CreateSessionRequest,
   type CreateSessionResponse,
   newSessionGitHubPolicy,
   normalizeSessionTitle,
@@ -27,7 +26,7 @@ import { sessionExtensionsOf } from "../extensions/index.ts";
 import { operatorUnmetered } from "../limits/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { deriveSessionTitle } from "../titles/index.ts";
-import { namedRelease } from "./named-release.ts";
+import { namedRelease, type SessionStartRequest } from "./named-release.ts";
 import { notRunnable } from "./not-runnable.ts";
 import type {
   AcceptSessionTask,
@@ -62,7 +61,7 @@ export function sessionStart(
   // answers a release that is not there.
   async function pinnedRelease(
     actor: Caller,
-    body: CreateSessionRequest,
+    body: SessionStartRequest,
   ): Promise<
     | {
         hidden: false;
@@ -120,7 +119,7 @@ export function sessionStart(
   // earlier acceptance of the same key is answered otherwise.
   async function hiddenStart(
     actor: Caller,
-    input: { idempotencyKey: string; body: CreateSessionRequest },
+    input: { idempotencyKey: string; body: SessionStartRequest },
     target: { agentId: string; releaseId: string },
   ): Promise<CreateSessionResponse> {
     await requirePermitted(authorization, actor, "session.submit", {
@@ -152,7 +151,7 @@ export function sessionStart(
       actor: Caller,
       input: {
         idempotencyKey: string;
-        body: CreateSessionRequest;
+        body: SessionStartRequest;
         /** What a derived title is cut from; absent, `body.message`. */
         titleFrom?: string;
         /** private_channel needs the channel's conversation as the parent. */

@@ -38,7 +38,6 @@ import {
   DRAIN_STOP_REASON,
   LONG_RUN_STOP_REASON,
 } from "./boundary-stop.ts";
-import { WORKER_CAPABILITIES } from "./capabilities.ts";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
 import { LEASE_SAFETY_MARGIN_MS } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
@@ -69,12 +68,13 @@ import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, stallClock, watchStall } from "./turn-stall.ts";
 import { settledWithin, until } from "./waits.ts";
 import { TurnApprovals } from "./worker-host-approvals.ts";
-import { idleStopReason, OwedCapture } from "./worker-host-capture.ts";
+import { OwedCapture } from "./worker-host-capture.ts";
 import { WorkerStartup } from "./worker-host-startup.ts";
 import {
   type Captured,
   CLAIM_RETRY_MS,
   type ClaimedLease,
+  claimRequestOf,
   clearTurnTimers,
   concernsTurn,
   countStop,
@@ -102,6 +102,7 @@ import {
   unsavedTerminal,
   type WorkerHostOptions,
   type WorkerRunSummary,
+  waitsForSession,
 } from "./worker-host-types.ts";
 import { WakeupNotices } from "./worker-host-wakeups.ts";
 import { WorkspaceQuota } from "./workspace-quota.ts";
@@ -406,7 +407,8 @@ export class WorkerHost {
         claim,
         execution: {
           id: this.options.execution.id,
-          generation: this.options.execution.generation,
+          // The session's: a worker started ahead of it booted under another.
+          generation: claim.execution_generation,
         },
         masker: { mask: (text) => this.scrubber.scrub(text) },
       });
@@ -566,7 +568,7 @@ export class WorkerHost {
             ...environment,
             ...(claim.egress_report === undefined
               ? {}
-              : { egressReportToken: claim.egress_report.token }),
+              : { egressTraceId: claim.egress_report.token }),
             ...(claim.remaining_budget_usd === null
               ? {}
               : { maxBudgetUsd: claim.remaining_budget_usd }),
@@ -799,7 +801,10 @@ export class WorkerHost {
         claim.workspace_enforce ??
         DEFAULT_WORKSPACE_ENFORCE;
       this.options.gateway.useCredential(claim.session_credential);
-      this.options.objectStoreAccess?.useToken(claim.object_store.access.token);
+      this.options.objectStoreAccess?.useToken(
+        claim.object_store.access.token,
+        claim.object_prefix,
+      );
       this.scopeValue = {
         session_id: claim.session_id,
         turn_id: null,
@@ -953,38 +958,24 @@ export class WorkerHost {
     return { outcome, reason, turns: [] };
   }
 
-  /** The claim, with the monotonic instant the request that won it went out. */
+  /**
+   * The claim, with the monotonic instant the request that won it went out.
+   * A worker started ahead of its session asks for as long as the gateway says
+   * it waits for one: how long that is, is the launch's credential.
+   */
   private async claim(): Promise<{
     claim: BootstrapClaimResponse;
     sentAt: number;
   } | null> {
-    const deadline = performance.now() + this.options.timeouts.claimTimeoutMs;
+    let deadline = performance.now() + this.options.timeouts.claimTimeoutMs;
     let retriedUnauthorized = false;
+    let waited = false;
     for (;;) {
       if (this.stopping !== undefined) return null;
       const sentAt = performance.now();
       try {
         const claimed = await this.untilStopGraceSpent(
-          this.options.gateway.bootstrapClaim({
-            capabilities: WORKER_CAPABILITIES,
-            execution_id: this.options.execution.id,
-            execution_generation: this.options.execution.generation,
-            credential: {
-              kind: "launch_nonce",
-              nonce: this.options.execution.bootstrapNonce,
-            },
-            ...(this.options.imageRuntime === undefined
-              ? {}
-              : {
-                  image_runtime: {
-                    engine: this.options.imageRuntime.engine,
-                    sdk_version: this.options.imageRuntime.sdkVersion,
-                    cli_version: this.options.imageRuntime.cliVersion,
-                    profile_digest_scheme:
-                      this.options.imageRuntime.profileDigestScheme,
-                  },
-                }),
-          }),
+          this.options.gateway.bootstrapClaim(claimRequestOf(this.options)),
         );
         if (claimed === undefined) {
           // Past this point the SIGKILL would take the release away anyway;
@@ -1003,6 +994,9 @@ export class WorkerHost {
           retriedUnauthorized = true;
           continue;
         }
+        // No session came while its credential lived; the launcher takes the
+        // worker down and starts another.
+        if (error.code === "UNAUTHORIZED" && waited) return null;
         // The session was waiting, but on an operator rather than a worker:
         // its turns have no checkpoint this worker could restore.
         // Nothing went wrong here, so the worker leaves as one with nothing
@@ -1020,7 +1014,11 @@ export class WorkerHost {
           return null;
         }
         if (!error.retryable) throw error;
-        if (performance.now() >= deadline) {
+        if (waitsForSession(error)) {
+          if (!waited) this.logger.info("worker.claim.waiting_for_session");
+          waited = true;
+          deadline = performance.now() + this.options.timeouts.claimTimeoutMs;
+        } else if (performance.now() >= deadline) {
           // Nothing was waiting for this worker: KEDA-style launchers must see
           // it leave rather than sit on a slot.
           if (error.code === "NOT_FOUND") return null;
@@ -1091,25 +1089,19 @@ export class WorkerHost {
         }
         const { timeouts } = this.options;
         const idleFor = performance.now() - lastInputAt;
-        const asked = this.owedCapture.stopAskedBy(next);
         if (this.wakeups.idledOut(run, idleFor, timeouts, next)) {
-          const ready = await this.owedCapture.readyToIdleOut(
+          const stop = await this.owedCapture.idleStop(
             run,
-            asked ?? idleFor - timeouts.idleTimeoutMs,
+            next,
+            lastInputAt,
+            timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
-          if (ready === "uncovered") {
-            // Tried again one idle timeout on, not on every poll: a capture
-            // the workspace refuses costs a full read of it each time.
-            lastInputAt = performance.now();
-            continue;
+          if (stop === "stay") continue;
+          if (stop !== null) {
+            this.stop(stop);
+            return;
           }
-          if (ready === "wait") continue;
-          this.stop({
-            kind: "idle",
-            reason: idleStopReason(asked, performance.now() - lastInputAt),
-          });
-          return;
         }
         await this.owedCapture.captureOwedWhenQuiet(run, "between_turns");
         continue;
@@ -3003,8 +2995,10 @@ export class WorkerHost {
     }
     const releasable = await this.settleBeforeRelease();
     // Under the lease still: the server seals nothing for an attempt without.
-    // Nor is a disk this attempt did not build anything to vouch for.
-    const vouched = !this.startup.leftoverDisk;
+    // Nor is a disk this attempt did not build anything to vouch for, or one
+    // that holds what no checkpoint does.
+    const unsaved = this.stopping?.unsaved;
+    const vouched = !this.startup.leftoverDisk && unsaved === undefined;
     if (releasable && vouched && !this.ownerLost && !this.released) {
       const within = this.withinGrace(this.options.timeouts.requestTimeoutMs);
       await sealBeforeRelease(this.options, this.scope, this.logger, within);
@@ -3027,6 +3021,7 @@ export class WorkerHost {
       turn_id: null,
       // The session shows it when a restore keeps failing.
       reason: this.scrubber.scrub(this.stopping?.reason ?? "loop ended"),
+      ...(unsaved && { unsaved }),
     };
     // A startup a signal cut short is not a failed one.
     const releasing = this.releaseCarrying(

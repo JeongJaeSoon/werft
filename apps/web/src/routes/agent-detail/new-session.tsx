@@ -4,10 +4,10 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   Agent,
   AgentDetail,
-  AgentRelease,
   ConnectionOption,
   CreateSessionResponse,
   NewSessionShareScope,
+  SavedSettings,
 } from "@werft-ai/contracts";
 import {
   agentSessionListsFilter,
@@ -45,6 +45,7 @@ import { connectionsQuery, queryKeys } from "../../api/queries.ts";
 import { isRestricted, useMe, useScopeReason } from "../../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { ReasonButton } from "../../auth/reason-button.tsx";
+import { published } from "../../components/agent-state.tsx";
 import { FormError } from "../../components/auth-page.tsx";
 import {
   budgetZeroRefusal,
@@ -52,35 +53,35 @@ import {
 } from "../../components/budget-zero.tsx";
 import { runsModel } from "../../components/connection-options.tsx";
 import { reasonCode } from "../../components/refusal.ts";
-import { releaseLine } from "../../components/release-id.tsx";
+import { settingsLine } from "../../components/settings-id.tsx";
 import { errorKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 
 const utf8 = new TextEncoder();
 
-type AgentBlock = "archived" | "paused" | "emergencyStopped" | "noRelease";
-type ReleaseBlock = "connection";
+type AgentBlock = "archived" | "paused" | "emergencyStopped" | "noSettings";
+type SettingsBlock = "connection";
 
 function consolePolicyBlock(
-  agent: Pick<Agent, "status" | "active_release_id" | "emergency_stop">,
+  agent: Pick<Agent, "status" | "active_settings_id" | "emergency_stop">,
 ): AgentBlock | null {
   if (agent.status === "paused" && agent.emergency_stop)
     return "emergencyStopped";
   if (agent.status !== "active") return agent.status;
-  return agent.active_release_id === null ? "noRelease" : null;
+  return published(agent) ? null : "noSettings";
 }
 
 // Only the connection is foreseen here. Whether a session starts without a
-// repository, or on its release's, depends on the agent's GitHub settings
+// repository, or on its settings' one, depends on the agent's GitHub settings
 // row, which this screen does not read, so the server's refusal says so.
 function foreseenServerRefusal(
-  release: Pick<AgentRelease, "connection_id" | "runtime_config_snapshot">,
+  settings: Pick<SavedSettings, "connection_id" | "runtime_config_snapshot">,
   connections: readonly ConnectionOption[] | undefined,
-): ReleaseBlock | null {
+): SettingsBlock | null {
   if (connections === undefined) return null;
   const connection = connections.find(
-    (listed) => listed.id === release.connection_id,
+    (listed) => listed.id === settings.connection_id,
   );
-  const model = release.runtime_config_snapshot.model;
+  const model = settings.runtime_config_snapshot.model;
   return connection === undefined ||
     (typeof model === "string" && !runsModel(connection, model))
     ? "connection"
@@ -88,46 +89,47 @@ function foreseenServerRefusal(
 }
 
 /**
- * The active release this build cannot read: the detail still names it, but
- * carries no release or lists it among the unreadable rows.
+ * The active settings this build cannot read: the detail still names them, but
+ * carries none or lists them among the unreadable rows.
  */
-export function unreadableActiveRelease(detail: AgentDetail): string | null {
-  const id = detail.agent.active_release_id;
+export function unreadableActiveSettings(detail: AgentDetail): string | null {
+  const id = detail.agent.active_settings_id;
   if (id === null) return null;
   // `?? false`: an API from before the field omits it mid-rollout.
   const listed =
-    detail.unreadable_releases?.some((row) => row.id === id) ?? false;
-  return detail.active_release === null || listed ? id : null;
+    detail.unreadable_settings?.some((row) => row.id === id) ?? false;
+  return detail.active_settings === null || listed ? id : null;
 }
 
 export interface NewSessionStart {
-  /** The release a start would send; null while there is none to send. */
-  readonly releaseId: string | null;
+  /** The agent a start would name; null while it has no settings to run. */
+  readonly agentId: string | null;
   readonly reason: ReactNode | undefined;
-  /** The same reason where a button may sit in it: a release id is copyable. */
+  /** The same reason where a button may sit in it: a settings id is copyable. */
   readonly line: ReactNode | undefined;
-  /** The Release tab is where the reason is fixed. */
-  readonly fixedOnReleaseTab: boolean;
+  /** The change history is where the reason is fixed. */
+  readonly fixedInHistory: boolean;
 }
 
 export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
   const { t } = useI18n();
   const { client } = useWerft();
   const scopeReason = useScopeReason("sessions:write");
-  const release = detail.active_release;
+  const settings = detail.active_settings;
   const connections = useQuery({
     ...connectionsQuery(client),
-    enabled: release !== null,
+    enabled: settings !== null,
   });
   const stopped = consolePolicyBlock(detail.agent);
   const budgetZero = useBudgetZeroReason(detail.agent);
-  const unreadable = unreadableActiveRelease(detail);
-  const releaseId = unreadable === null ? (release?.id ?? null) : null;
+  const unreadable = unreadableActiveSettings(detail);
+  const agentId =
+    unreadable === null && settings !== null ? detail.agent.id : null;
   const blocked = (reason: string | undefined) => ({
-    releaseId,
+    agentId,
     reason,
     line: reason,
-    fixedOnReleaseTab: false,
+    fixedInHistory: false,
   });
   // One reason at a time, in this order: the next shows once it is lifted.
   if (scopeReason !== undefined) return blocked(scopeReason);
@@ -140,34 +142,34 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
     };
   if (unreadable !== null) {
     const say = (copy: boolean) =>
-      releaseLine(
-        (vars) => t("newSession.releaseUnreadable", vars),
+      settingsLine(
+        (vars) => t("newSession.settingsUnreadable", vars),
         unreadable,
         { copy },
       );
     return {
-      releaseId,
+      agentId,
       reason: say(false),
       line: say(true),
-      fixedOnReleaseTab: true,
+      fixedInHistory: true,
     };
   }
-  const refused = release
-    ? foreseenServerRefusal(release, connections.data?.items)
+  const refused = settings
+    ? foreseenServerRefusal(settings, connections.data?.items)
     : null;
-  return blocked(refused === null ? undefined : t(RELEASE_REASONS[refused]));
+  return blocked(refused === null ? undefined : t(SETTINGS_REASONS[refused]));
 }
 
 const AGENT_REASONS = {
   archived: "agent.newSession.blocked.archived",
   paused: "agent.newSession.blocked.paused",
   emergencyStopped: "agent.estop.newSessionBlocked",
-  noRelease: "agent.newSession.blocked.noRelease",
+  noSettings: "agent.newSession.blocked.noSettings",
 } as const satisfies Record<AgentBlock, Parameters<Translate>[0]>;
 
-const RELEASE_REASONS = {
+const SETTINGS_REASONS = {
   connection: "agent.newSession.blocked.connection",
-} as const satisfies Record<ReleaseBlock, Parameters<Translate>[0]>;
+} as const satisfies Record<SettingsBlock, Parameters<Translate>[0]>;
 
 export function NewSessionReason({
   reason,
@@ -185,7 +187,7 @@ export function NewSessionReason({
 }
 
 type CreateBody = {
-  agent_release_id: string;
+  agent_id: string;
   message: string;
   share_scope: NewSessionShareScope;
   remember_share_scope?: false;
@@ -289,8 +291,8 @@ function skillRefusalOf(
   };
 }
 
-/** The release id a start was refused for as one this build cannot read. */
-function unreadableReleaseOf(error: ApiError): string | null {
+/** The settings id a start was refused for as one this build cannot read. */
+function unreadableSettingsOf(error: ApiError): string | null {
   if (error.code !== "RELEASE_SPEC_UNAVAILABLE") return null;
   const details = error.details as { release_id?: unknown } | null;
   return reasonCode(error) === "release_unreadable" &&
@@ -315,10 +317,10 @@ export function newSessionRefusal(
       : skill.reason === "skill_tool_not_allowed"
         ? t("newSession.skillToolMissing", { name: skill.bundle })
         : t("newSession.skillRefused", { name: skill.bundle });
-  const unreadable = unreadableReleaseOf(error);
+  const unreadable = unreadableSettingsOf(error);
   if (unreadable !== null)
-    return releaseLine(
-      (vars) => t("newSession.releaseUnreadable", vars),
+    return settingsLine(
+      (vars) => t("newSession.settingsUnreadable", vars),
       unreadable,
     );
   if (reasonCode(error) === "agent_budget_zero") return budgetZeroRefusal(t);
@@ -345,7 +347,7 @@ export function NewSessionButton({
   /** Drawn as the way on in a stopped session's band. */
   readonly inBand?: boolean;
 }) {
-  const { releaseId, reason, line } = start;
+  const { agentId, reason, line } = start;
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -367,8 +369,8 @@ export function NewSessionButton({
   // The server's limit is UTF-8 bytes, so a character count would not match.
   const tooLong = utf8.encode(message).length > MESSAGE_MAX_BYTES;
   // An answer that never came may still have made the session. Sending the
-  // same key and the same body gets that session back; the release may have
-  // changed by then, and the server hashes the whole body.
+  // same key and the same body gets that session back, also once the agent
+  // has no settings to start on.
   const unanswered = useRef<Attempt | null>(null);
   const create = useMutation<CreateSessionResponse, ApiError, Attempt>({
     mutationFn: ({ key, body }) =>
@@ -404,8 +406,7 @@ export function NewSessionButton({
     },
   });
   const refusal = (error: ApiError) => newSessionRefusal(error, t, locale);
-  // The release is left out of the match on purpose: see `unanswered`. A
-  // changed choice is another request, under a key of its own.
+  // A changed choice is another request, under a key of its own.
   const sameAsUnanswered = () => {
     const sent = unanswered.current;
     return sent?.body.message === message &&
@@ -413,9 +414,9 @@ export function NewSessionButton({
       ? sent
       : null;
   };
-  // The detail may be read again while the dialog is open and carry no release
+  // The detail may be read again while the dialog is open and carry no settings
   // for a new request: say why. An unanswered one still sends as it was.
-  const nothingToSend = releaseId === null && sameAsUnanswered() === null;
+  const nothingToSend = agentId === null && sameAsUnanswered() === null;
   const error =
     nothingToSend && !create.isPending
       ? line
@@ -432,12 +433,12 @@ export function NewSessionButton({
     if (tooLong) return;
     const next =
       sameAsUnanswered() ??
-      (releaseId === null
+      (agentId === null
         ? null
         : {
             key: crypto.randomUUID(),
             body: {
-              agent_release_id: releaseId,
+              agent_id: agentId,
               message,
               share_scope: shareScope,
               // Only a choice made in the new-session window is kept.

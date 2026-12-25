@@ -13,15 +13,15 @@ import {
   agentPackagesKo,
 } from "./agent-packages.ts";
 import {
-  agentReleasesEn,
-  agentReleasesJa,
-  agentReleasesKo,
-} from "./agent-releases.ts";
-import {
   agentSettingsEn,
   agentSettingsJa,
   agentSettingsKo,
 } from "./agent-settings.ts";
+import {
+  agentSettingsHistoryEn,
+  agentSettingsHistoryJa,
+  agentSettingsHistoryKo,
+} from "./agent-settings-history.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import {
   skillLibraryEn,
@@ -57,7 +57,7 @@ const parts = {
     agentListKo,
     agentNewKo,
     agentSettingsKo,
-    agentReleasesKo,
+    agentSettingsHistoryKo,
     agentPackagesKo,
     agentOverviewKo,
     agentAdminsKo,
@@ -72,7 +72,7 @@ const parts = {
     agentListEn,
     agentNewEn,
     agentSettingsEn,
-    agentReleasesEn,
+    agentSettingsHistoryEn,
     agentPackagesEn,
     agentOverviewEn,
     agentAdminsEn,
@@ -87,7 +87,7 @@ const parts = {
     agentListJa,
     agentNewJa,
     agentSettingsJa,
-    agentReleasesJa,
+    agentSettingsHistoryJa,
     agentPackagesJa,
     agentOverviewJa,
     agentAdminsJa,

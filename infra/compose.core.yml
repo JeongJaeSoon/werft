@@ -26,8 +26,7 @@ x-logging: &logging
 # start without them, and read them with one parser, so both services take
 # this one block. This is a local default, not a recommendation: size it
 # per installation. The session limits, the turn time and the provider
-# retries are the owner's, in Settings > System > Session rules;
-# migrate carries a value set the old way in (below).
+# retries are the owner's, in Settings > System > Session rules.
 x-installation-limits: &installation-limits
   EXECUTION_SLOT_LIMIT: ${EXECUTION_SLOT_LIMIT:-10}
 
@@ -173,8 +172,10 @@ services:
       # else, after every migration.
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-dev-app}
       SETTINGS_DOCUMENT: ${SETTINGS_DOCUMENT-}
-      # Read by no role any more. A value set the old way is carried into
-      # the console once, while that key has nothing saved; blank is unset.
+      # Nor read by any role: the console holds them. Passed one release more
+      # for migrate, which carries TRACE_CONTENT_MODE and
+      # PACKAGES_MIN_RELEASE_AGE_DAYS into the console once, while the key has
+      # nothing saved, and names any other as ignored; blank is unset.
       TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}
       TRACE_CONTENT_MAX_BYTES: ${TRACE_CONTENT_MAX_BYTES:-}
       TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}
@@ -183,8 +184,6 @@ services:
       SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-}
       SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-}
       PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-}
-      # Carried no more, nor read by any role: the console holds them.
-      # Passed one release more so migrate names a set one as ignored.
       PENDING_REQUEST_TTL_SEC: ${PENDING_REQUEST_TTL_SEC:-}
       STORAGE_LIMIT_BYTES: ${STORAGE_LIMIT_BYTES:-}
       SESSION_COST_LIMIT_USD: ${SESSION_COST_LIMIT_USD:-}
@@ -401,9 +400,6 @@ services:
       # workers reach the credential routes at is refused.
       EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
       EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
-      # Read by this release's API no more: migrate carries it into the
-      # console once. Kept for the release before, which a rollback starts.
-      PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}
       # Read by this release's API only as it starts, to keep a connection,
       # repository or MCP server from before its network was written down
       # as private when its host:port is named here; it opens nothing. The
@@ -450,6 +446,9 @@ services:
       JUDGMENT_BUFFER_DISK_MB: ${JUDGMENT_BUFFER_DISK_MB:-1024}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: "3000"
+      # This one container, which sizes its database pool to its share of
+      # max_connections. Not a value to set.
+      API_MAX_REPLICAS: "1"
       INTERNAL_API_PORT: *internal-api-port
       PLATFORM_SECRET_KEY:
       # The console's public origin, the one source of the addresses people
@@ -500,14 +499,6 @@ services:
       TRACE_INSTALL_TENANT: ${TRACE_INSTALL_TENANT:-}
       TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}
       TRACE_INGEST_PORT: ${TRACE_INGEST_PORT:-}
-      # Read by this release's API no more: migrate carries them into the
-      # console once. Kept for an API of the release before, which a
-      # rollback starts.
-      TRACE_CONTENT_MODE: ${TRACE_CONTENT_MODE:-}
-      TRACE_CONTENT_MAX_BYTES: ${TRACE_CONTENT_MAX_BYTES:-}
-      TRACE_INGEST_MAX_REQUEST_BYTES: ${TRACE_INGEST_MAX_REQUEST_BYTES:-}
-      TRACE_INGEST_MAX_BYTES_PER_MIN: ${TRACE_INGEST_MAX_BYTES_PER_MIN:-}
-      TRACE_MAX_BYTES_PER_TRACE: ${TRACE_MAX_BYTES_PER_TRACE:-}
     healthcheck:
       test: ["CMD", "bun", "-e", "const r = await fetch('http://127.0.0.1:3000/readyz'); if (!r.ok) process.exit(1)"]
       interval: 5s
@@ -823,11 +814,6 @@ services:
       start_period: 30s
     environment:
       DATABASE_URL: *app-database-url
-      # Read by this release's slack role no more: migrate carries them into
-      # the console once. Kept for the release before, which a rollback
-      # starts.
-      SLACK_ROLE_INPUT_HOLD_SEC: ${SLACK_ROLE_INPUT_HOLD_SEC:-3600}
-      SLACK_ROLE_TASK_REPLY_WAIT_SEC: ${SLACK_ROLE_TASK_REPLY_WAIT_SEC:-30}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime
       WORKER_IMAGES: *worker-images

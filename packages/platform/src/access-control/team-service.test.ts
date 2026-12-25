@@ -21,7 +21,6 @@ import type {
 import type { DecisionLog } from "./ports/decision-log.ts";
 import type {
   Team,
-  TeamBudgetUsage,
   TeamListItem,
   TeamMember,
   TeamStore,
@@ -142,15 +141,6 @@ const keys: IdentityReader = {
   },
 };
 
-const USAGE: TeamBudgetUsage = {
-  periodStart: "2026-12-01",
-  timeZone: "UTC",
-  agentStopPercent: 80,
-  estimatedCallCount: 2,
-  costUsd: { spent: 41.6, reserved: 0.5, agentStopped: true },
-  tokens: { spent: 1200, reserved: 30, agentStopped: null },
-};
-
 const TEAM_ROW: Team = {
   id: TEAM,
   workspaceId: WORKSPACE,
@@ -234,18 +224,6 @@ function recordingStore() {
       calls.push(`get:${teamId}`);
       return { ...TEAM_ROW, members: PEOPLE };
     },
-    async getBudgetLimit(_workspaceId, teamId) {
-      calls.push(`budget:${teamId}`);
-      return {
-        limit: { costUsd: 50, tokens: null },
-        revision: "1",
-        usage: USAGE,
-      };
-    },
-    async setBudgetLimit(input) {
-      calls.push(`set_budget:${input.actor.userId}`);
-      return { outcome: "set", limit: input.limit, revision: "2" };
-    },
     async listJoined(workspaceId, userId, query) {
       calls.push(`joined:${workspaceId}:${userId}:${JSON.stringify(query)}`);
       return { items: [{ ...TEAM_ROW, role: "lead" }], nextCursor: null };
@@ -313,11 +291,6 @@ const CHANGES = {
     s.teams.addTeamMember(c, TEAM, USERS.member),
   remove: (s: ReturnType<typeof services>, c: Caller) =>
     s.teams.removeTeamMember(c, TEAM, USERS.team_member),
-  "set the budget limit of": (s: ReturnType<typeof services>, c: Caller) =>
-    s.teams.putTeamBudgetLimit(c, TEAM, { cost_usd: 50, tokens: null }),
-  // A team's own members do not read what its agents may spend.
-  "read the budget limit of": (s: ReturnType<typeof services>, c: Caller) =>
-    s.teams.getTeamBudgetLimit(c, TEAM),
 };
 
 describe("team.manage by role", () => {
@@ -406,86 +379,6 @@ describe("team.manage by role", () => {
     expect(
       await teams.renameTeam(owner, TEAM, { name: "research" }),
     ).toMatchObject({ receipt_id: null });
-  });
-});
-
-test("a team's budget reads its limit and its account this month in the API's words", async () => {
-  const { store } = recordingStore();
-  const teams = createTeamService({
-    authorization: createAuthorizationPolicy({ agents }),
-    store,
-  });
-  expect(await teams.getTeamBudgetLimit(caller("admin"), TEAM)).toEqual({
-    team_id: TEAM,
-    limit: { cost_usd: 50, tokens: null },
-    revision: "1",
-    usage: {
-      period_start: "2026-12-01",
-      time_zone: "UTC",
-      agent_stop_percent: 80,
-      estimated_call_count: 2,
-      cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
-      tokens: { spent: 1200, reserved: 30, agent_stopped: null },
-    },
-  });
-});
-
-test("a team's budget limit: what is set, unchanged, changed since read and a gone team", async () => {
-  const { store } = recordingStore();
-  let outcome:
-    | "set"
-    | "unchanged"
-    | "not_found"
-    | "actor_inactive"
-    | "revision_conflict" = "set";
-  const expected: unknown[] = [];
-  const teams = createTeamService({
-    authorization: createAuthorizationPolicy({ agents }),
-    newId: () => "019a0000-0000-7000-8000-0000000000e1",
-    store: {
-      ...store,
-      async setBudgetLimit(input) {
-        expected.push(input.expectedRevision);
-        return outcome === "set" || outcome === "unchanged"
-          ? { outcome, limit: input.limit, revision: "7" }
-          : { outcome };
-      },
-      async getBudgetLimit() {
-        return null;
-      },
-    },
-  });
-  const owner = caller("admin");
-  const ask = () =>
-    teams.putTeamBudgetLimit(owner, TEAM, { cost_usd: 12.5, tokens: 1000 });
-  expect(await ask()).toEqual({
-    team_id: TEAM,
-    limit: { cost_usd: 12.5, tokens: 1000 },
-    revision: "7",
-    receipt_id: "019a0000-0000-7000-8000-0000000000e1",
-  });
-  // The revision asked for reaches the store; left out, none is expected.
-  for (const revision of ["6", null]) {
-    await teams.putTeamBudgetLimit(owner, TEAM, {
-      cost_usd: 1,
-      tokens: null,
-      expected_revision: revision,
-    });
-  }
-  expect(expected).toEqual([undefined, "6", null]);
-  outcome = "revision_conflict";
-  expect(await refusal(ask())).toMatchObject({ code: "REVISION_CONFLICT" });
-  outcome = "unchanged";
-  expect(await ask()).toMatchObject({ receipt_id: null });
-  outcome = "not_found";
-  expect(await refusal(ask())).toMatchObject({ code: "NOT_FOUND" });
-  outcome = "actor_inactive";
-  expect(await refusal(ask())).toEqual({
-    code: "FORBIDDEN",
-    details: { reason_code: "role" },
-  });
-  expect(await refusal(teams.getTeamBudgetLimit(owner, TEAM))).toMatchObject({
-    code: "NOT_FOUND",
   });
 });
 
@@ -1149,11 +1042,6 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       (t: TeamService, c: Caller) =>
         t.setTeamMemberRole(c, TEAM, USERS.member, { role: "lead" }),
     ],
-    budget: [
-      "setBudgetLimit",
-      (t: TeamService, c: Caller) =>
-        t.putTeamBudgetLimit(c, TEAM, { cost_usd: 1, tokens: null }),
-    ],
   } as const;
 
   const error = (
@@ -1208,11 +1096,6 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     409,
     { agent_ids: AGENT_IDS },
   );
-  const LIMIT_CHANGED = error(
-    "REVISION_CONFLICT",
-    "The team's budget limit changed since expected_revision; read it again",
-    409,
-  );
   const ARCHIVE_RACED = error(
     "REVISION_CONFLICT",
     "Agents changed who may use them while the team was archived; try again",
@@ -1224,7 +1107,6 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     409,
     { agent_ids: AGENT_IDS },
   );
-  const LIMIT = { limit: { costUsd: 1, tokens: null }, revision: "2" };
 
   const ROWS: [keyof typeof RUN, Record<string, unknown>, unknown][] = [
     ["create", { outcome: "created", team: TEAM_ROW }, { receipt_id: RECEIPT }],
@@ -1284,11 +1166,6 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       { outcome: "managing_team_emptied", agentIds: AGENT_IDS },
       EMPTIED,
     ],
-    ["budget", { outcome: "set", ...LIMIT }, { receipt_id: RECEIPT }],
-    ["budget", { outcome: "unchanged", ...LIMIT }, { receipt_id: null }],
-    ["budget", { outcome: "not_found" }, NOT_FOUND],
-    ["budget", { outcome: "actor_inactive" }, OUTRANKED],
-    ["budget", { outcome: "revision_conflict" }, LIMIT_CHANGED],
   ];
 
   for (const [method, result, expected] of ROWS) {

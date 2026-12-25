@@ -41,7 +41,7 @@ describe("a mention's conversation turn", () => {
         statuses: { releaseReset: async () => {} },
         agents: {
           get: async () => ({
-            active_release: {
+            active_settings: {
               id: RELEASE,
               connection_id: "anthropic",
               runtime_config_snapshot: {
@@ -112,7 +112,7 @@ describe("a mention's conversation turn", () => {
       statuses: { releaseReset: async () => {} },
       agents: {
         get: async () => ({
-          active_release: {
+          active_settings: {
             id: RELEASE,
             connection_id: "anthropic",
             runtime_config_snapshot: { model: "claude-haiku-5" },
@@ -200,7 +200,7 @@ describe("a mention's conversation turn", () => {
         statuses: { releaseReset: async () => {} },
         agents: {
           get: async () => ({
-            active_release: {
+            active_settings: {
               id: RELEASE,
               connection_id: "anthropic",
               runtime_config_snapshot: { model: "claude-haiku-5" },
@@ -284,7 +284,7 @@ describe("a mention's conversation turn", () => {
         statuses: { releaseReset: async () => {} },
         agents: {
           get: async () => ({
-            active_release: {
+            active_settings: {
               id: RELEASE,
               connection_id: "anthropic",
               runtime_config_snapshot: { model: "claude-haiku-5" },

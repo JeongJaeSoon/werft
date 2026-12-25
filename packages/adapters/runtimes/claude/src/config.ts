@@ -76,11 +76,14 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    */
   disallowedTools?: readonly string[];
   /**
-   * The fixed answer language, given to the engine as its `language` setting
-   * (the engine adds it to the message stream, not the system prompt). Not
-   * part of the checkpoint fingerprint: a resumed session gets it fresh.
+   * The fixed answer language. The engine gets it as its `language` setting,
+   * which alone loses to an agent's instructions that name another one, so
+   * `answerLanguage` also says it in the system prompt and ahead of a
+   * resume's first input. Not part of the checkpoint fingerprint.
    */
   responseLanguage?: "ko" | "en" | "ja";
+  /** No fixed one: only `answerLanguage` says so. Not in the fingerprint. */
+  followUserLanguage?: boolean;
   /**
    * The agent's instructions, appended to the system prompt after
    * `appendSystemPrompt` and before the repository's. Not part of the
@@ -110,8 +113,8 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * as it is.
    */
   shellEnvironment?: Readonly<Record<string, string>>;
-  /** The userinfo of the engine's proxy variables (`proxyUrlWithReportToken`). */
-  egressReportToken?: string;
+  /** The userinfo of the engine's proxy variables (`proxyUrlWithTraceId`). */
+  egressTraceId?: string;
   /**
    * Required for every plugin and for every MCP server that is not plain
    * data; a run missing one is refused before it starts, because no

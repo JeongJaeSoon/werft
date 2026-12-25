@@ -1,4 +1,4 @@
-import type { AgentRelease } from "@werft-ai/contracts";
+import type { SavedSettings } from "@werft-ai/contracts";
 import {
   Badge,
   Button,
@@ -22,80 +22,80 @@ import { RevisionDiff } from "../../components/revision-diff.tsx";
 import { withNodes } from "../../components/with-nodes.tsx";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import {
-  RELEASE_AREAS,
-  type ReleaseArea,
-  type ReleaseChange,
-} from "./release-changes.ts";
+  SETTINGS_AREAS,
+  type SettingsArea,
+  type SettingsChange,
+} from "./settings-changes.ts";
 
-const AREA: Record<ReleaseArea, MessageKey> = {
-  repositories: "agent.releases.area.repositories",
-  model: "agent.releases.area.model",
-  instructions: "agent.releases.area.instructions",
-  tools: "agent.releases.area.tools",
-  settings: "agent.releases.area.settings",
-  secrets: "agent.releases.area.secrets",
+const AREA: Record<SettingsArea, MessageKey> = {
+  repositories: "agent.settingsHistory.area.repositories",
+  model: "agent.settingsHistory.area.model",
+  instructions: "agent.settingsHistory.area.instructions",
+  tools: "agent.settingsHistory.area.tools",
+  settings: "agent.settingsHistory.area.settings",
+  secrets: "agent.settingsHistory.area.secrets",
 };
 
 const FIELD: Record<string, MessageKey> = {
-  repositories: "agent.releases.field.repositories",
-  model: "agent.releases.field.model",
-  judgmentModel: "agent.releases.field.judgmentModel",
-  agentsMd: "agent.releases.area.instructions",
-  tools: "agent.releases.field.tools",
-  toolPolicy: "agent.releases.field.toolPolicy",
-  connection: "agent.releases.field.connection",
-  actionsAllow: "agent.releases.field.actionsAllow",
-  rules: "agent.releases.field.rules",
-  language: "agent.releases.field.language",
-  card: "agent.releases.field.card",
+  repositories: "agent.settingsHistory.field.repositories",
+  model: "agent.settingsHistory.field.model",
+  judgmentModel: "agent.settingsHistory.field.judgmentModel",
+  agentsMd: "agent.settingsHistory.area.instructions",
+  tools: "agent.settingsHistory.field.tools",
+  toolPolicy: "agent.settingsHistory.field.toolPolicy",
+  connection: "agent.settingsHistory.field.connection",
+  actionsAllow: "agent.settingsHistory.field.actionsAllow",
+  rules: "agent.settingsHistory.field.rules",
+  language: "agent.settingsHistory.field.language",
+  card: "agent.settingsHistory.field.card",
 };
 
 // What a missing value means differs by field: no pin is the workspace's range.
 const ABSENT: Record<string, MessageKey> = {
-  repositories: "agent.releases.absent.workspaceRepositories",
+  repositories: "agent.settingsHistory.absent.workspaceRepositories",
 };
 
 // A badge keeps to one line by default; a long repository name must wrap.
 const WRAP = "h-auto min-h-5 max-w-full shrink whitespace-normal wrap-anywhere";
 
-const fieldKey = (change: ReleaseChange) =>
+const fieldKey = (change: SettingsChange) =>
   "key" in change.field ? change.field.key : "";
 
 /** The changed areas on one line, the dialog's trigger in the table. */
-export function ReleaseChangesSummary({
-  release,
+export function SettingsChangesSummary({
+  settings,
   previous,
   changes,
   by,
 }: {
-  readonly release: AgentRelease;
-  /** Undefined for the agent's first release. */
-  readonly previous: AgentRelease | undefined;
-  readonly changes: readonly ReleaseChange[];
+  readonly settings: SavedSettings;
+  /** Undefined for the agent's first settings. */
+  readonly previous: SavedSettings | undefined;
+  readonly changes: readonly SettingsChange[];
   readonly by: string;
 }) {
   const { t, locale } = useI18n();
   if (previous === undefined)
     return (
       <Text as="span" variant="meta">
-        {t("agent.releases.changesFirst")}
+        {t("agent.settingsHistory.changesFirst")}
       </Text>
     );
   if (changes.length === 0)
     return (
       <Text as="span" variant="meta">
-        {t("agent.releases.changesNone")}
+        {t("agent.settingsHistory.changesNone")}
       </Text>
     );
-  const areas = RELEASE_AREAS.filter((area) =>
+  const areas = SETTINGS_AREAS.filter((area) =>
     changes.some((change) => change.area === area),
   )
     .map((area) => t(AREA[area]))
     .join(" · ");
   // `??`: an API from before the label omits it mid-rollout.
-  const pair = [previous.label ?? "", release.label ?? ""];
+  const pair = [previous.label ?? "", settings.label ?? ""];
   const before = formatSettingLabel(previous.label, locale, pair);
-  const after = formatSettingLabel(release.label, locale, pair);
+  const after = formatSettingLabel(settings.label, locale, pair);
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -105,23 +105,28 @@ export function ReleaseChangesSummary({
           size="sm"
           className="h-auto min-w-0 justify-start whitespace-normal px-0 text-left text-caption"
         >
-          {t("agent.releases.changesSummary", { areas })}
+          {t("agent.settingsHistory.changesSummary", { areas })}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[40rem]">
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[var(--werft-layout-reading-width)]">
         <DialogHeader>
           <DialogTitle>
-            {t("agent.releases.changesTitle", { release: after })}
+            {t("agent.settingsHistory.changesTitle", { settings: after })}
           </DialogTitle>
           <DialogDescription>
-            {withNodes((vars) => t("agent.releases.changesAgainst", vars), {
-              previous: <Code>{before}</Code>,
-              by,
-              at: <RelativeTime value={release.created_at} locale={locale} />,
-            })}
+            {withNodes(
+              (vars) => t("agent.settingsHistory.changesAgainst", vars),
+              {
+                previous: <Code>{before}</Code>,
+                by,
+                at: (
+                  <RelativeTime value={settings.created_at} locale={locale} />
+                ),
+              },
+            )}
           </DialogDescription>
         </DialogHeader>
-        <ReleaseChangeList
+        <SettingsChangeList
           changes={changes}
           beforeLabel={before}
           afterLabel={after}
@@ -129,7 +134,7 @@ export function ReleaseChangesSummary({
         <DialogFooter>
           <DialogClose asChild>
             <Button type="button" variant="outline">
-              {t("agent.releases.changesClose")}
+              {t("agent.settingsHistory.changesClose")}
             </Button>
           </DialogClose>
         </DialogFooter>
@@ -139,31 +144,31 @@ export function ReleaseChangesSummary({
 }
 
 /** Each changed field with its value before and after, by area. */
-export function ReleaseChangeList({
+export function SettingsChangeList({
   changes,
   beforeLabel,
   afterLabel,
 }: {
-  readonly changes: readonly ReleaseChange[];
+  readonly changes: readonly SettingsChange[];
   readonly beforeLabel: string;
   readonly afterLabel: string;
 }) {
   const { t } = useI18n();
-  const absent = (change: ReleaseChange) =>
-    t(ABSENT[fieldKey(change)] ?? "agent.releases.absent.none");
-  const shownValue = (change: ReleaseChange): ReactNode => {
+  const absent = (change: SettingsChange) =>
+    t(ABSENT[fieldKey(change)] ?? "agent.settingsHistory.absent.none");
+  const shownValue = (change: SettingsChange): ReactNode => {
     switch (change.kind) {
       case "list":
         return (
           <div className="flex min-w-0 flex-wrap gap-1">
             {change.added.map((item) => (
               <Badge key={`+${item}`} variant="green" className={WRAP}>
-                {t("agent.releases.added", { item })}
+                {t("agent.settingsHistory.added", { item })}
               </Badge>
             ))}
             {change.removed.map((item) => (
               <Badge key={`-${item}`} variant="red" className={WRAP}>
-                {t("agent.releases.removed", { item })}
+                {t("agent.settingsHistory.removed", { item })}
               </Badge>
             ))}
           </div>
@@ -173,7 +178,7 @@ export function ReleaseChangeList({
           value === null ? absent(change) : value;
         return (
           <div className="flex min-w-0 flex-wrap items-center gap-x-1">
-            {withNodes((vars) => t("agent.releases.valueChange", vars), {
+            {withNodes((vars) => t("agent.settingsHistory.valueChange", vars), {
               before: (
                 <Code className="wrap-anywhere">{shown(change.before)}</Code>
               ),
@@ -194,12 +199,14 @@ export function ReleaseChangeList({
           />
         );
       case "changed":
-        return <Badge variant="amber">{t("agent.releases.changed")}</Badge>;
+        return (
+          <Badge variant="amber">{t("agent.settingsHistory.changed")}</Badge>
+        );
     }
   };
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {RELEASE_AREAS.map((area) => {
+      {SETTINGS_AREAS.map((area) => {
         const mine = changes.filter((change) => change.area === area);
         if (mine.length === 0) return null;
         return (
@@ -213,7 +220,7 @@ export function ReleaseChangeList({
             </Heading>
             {area === "secrets" ? (
               <Text as="div" variant="meta">
-                {t("agent.releases.secretsHidden")}
+                {t("agent.settingsHistory.secretsHidden")}
               </Text>
             ) : null}
             <KeyValueList
@@ -225,7 +232,10 @@ export function ReleaseChangeList({
                   "path" in change.field ? (
                     <Code className="wrap-anywhere">{change.field.path}</Code>
                   ) : (
-                    t(FIELD[change.field.key] ?? "agent.releases.field.card")
+                    t(
+                      FIELD[change.field.key] ??
+                        "agent.settingsHistory.field.card",
+                    )
                   ),
                 value: shownValue(change),
               }))}

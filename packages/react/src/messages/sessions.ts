@@ -9,6 +9,11 @@ import {
   budgetRefusalsJa,
   budgetRefusalsKo,
 } from "./budget-refusals.ts";
+import {
+  lostBranchesEn,
+  lostBranchesJa,
+  lostBranchesKo,
+} from "./lost-branches.ts";
 import { remindersEn, remindersJa, remindersKo } from "./reminders.ts";
 import {
   repositoryConfigEn,
@@ -268,23 +273,23 @@ export const sessionsKo = {
     "담당 팀이 보기(담당 팀, 에이전트 관리자, 어드민)",
   "session.share.failed": "공유 범위를 확인하지 못했습니다.",
   "session.share.retry": "다시 시도",
-  "session.release.title": "이 세션이 쓰는 설정",
-  "session.release.notActive": "지금 설정 아님",
-  "session.release.unapplied.engineChanged":
+  "session.settings.title": "이 세션이 쓰는 설정",
+  "session.settings.notActive": "지금 설정 아님",
+  "session.settings.unapplied.engineChanged":
     "새 설정을 적용하지 못함: 엔진이 다름",
-  "session.release.unapplied.connectionMissing":
+  "session.settings.unapplied.connectionMissing":
     "새 설정을 적용하지 못함: 모델 연결이 꺼졌거나 없음",
-  "session.release.unapplied.modelRemoved":
+  "session.settings.unapplied.modelRemoved":
     "새 설정을 적용하지 못함: 모델이 연결의 사용할 모델에서 빠짐",
-  "session.release.unapplied.runtimeUnshipped":
+  "session.settings.unapplied.runtimeUnshipped":
     "새 설정을 적용하지 못함: worker 이미지에 그 런타임 버전이 없음",
-  "session.release.unapplied.credentialUnbound":
+  "session.settings.unapplied.credentialUnbound":
     "새 설정을 적용하지 못함: 자격 증명이 에이전트에 연결되지 않음",
-  "session.release.unapplied.callerLimited":
+  "session.settings.unapplied.callerLimited":
     "새 설정을 적용하지 못함: 세션을 시작한 사람이나 기다리는 메시지를 보낸 사람의 호출자 제한이 새 설정을 막음",
-  "session.release.unapplied.specUnverified":
+  "session.settings.unapplied.specUnverified":
     "새 설정을 적용하지 못함: 설정을 확인하지 못함",
-  "session.release.unapplied.skillsUnresolved":
+  "session.settings.unapplied.skillsUnresolved":
     "새 설정을 적용하지 못함: 스킬을 실을 수 없음",
   "session.controls.title": "세션 조작",
   "session.composer.placeholder": "이 세션에 메시지",
@@ -439,9 +444,9 @@ export const sessionsKo = {
     "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 어드민에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
     "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
-  "session.event.agentReleaseChanged":
+  "session.event.agentSettingsChanged":
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
-  "session.event.agentReleaseChangedModel":
+  "session.event.agentSettingsChangedModel":
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
@@ -455,9 +460,18 @@ export const sessionsKo = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "저장 지점에서 작업 공간을 되살리면서 .gitignore로 빠진 경로는 되살리지 않았습니다. 필요하면 다시 만들어야 합니다: 보일 수 없는 이름의 파일 {count}개",
   "session.event.workspaceBaseMissing":
-    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개입니다.",
+    "세션이 시작한 커밋이 저장소에서 사라져 브랜치의 지금 코드에 바꾼 것을 합쳤습니다. 충돌 {conflicts}곳, 브랜치의 것을 둔 파일 {kept}개, 지금 브랜치에 없어 커밋하지 않은 변경이 된 커밋 {commits}개입니다. 옮기지 않은 것은 다른 브랜치 {branches}개, stash {stashes}개입니다.",
+  ...lostBranchesKo,
+  "session.event.workspaceStartedOver":
+    "마지막 작업 폴더가 남아 있지 않고 되살릴 저장 지점도 없어 새 작업 폴더에서 시작했습니다. 전에 만든 파일이 필요하면 다시 만들어야 합니다.",
+  "session.event.workspaceStartedOver.damaged":
+    "마지막 작업 폴더가 남아 있지 않고 저장 지점은 손상되어 되살리지 못했습니다. 새 작업 폴더에서 시작했습니다. 전에 만든 파일이 필요하면 다시 만들어야 합니다.",
   "session.event.workspaceStashNotRestored":
     "저장 지점에 싣지 못한 stash {count}개는 되살리지 못했습니다. .gitignore로 빠지는 파일이 든 것 {ignored}개, 크기 한도 때문에 뺀 것 {overLimit}개, git이 받지 않은 것 {skipped}개입니다. 필요하면 다시 만들어야 합니다.",
+  "session.event.unsavedWorkDropped":
+    "저장이 계속 실패해서 이 작업을 멈춰 두었습니다. 다시 말을 걸면 마지막으로 저장한 때({savedAt})부터 이어 갑니다. 그 뒤에 바꾼 파일과 커밋, 나눈 이야기는 에이전트에게 남아 있지 않습니다. 이미 GitHub에 올린 것은 그대로 있습니다.",
+  "session.event.unsavedWorkDropped.neverSaved":
+    "저장이 계속 실패해서 이 작업을 멈춰 두었습니다. 저장된 것이 없어서, 다시 말을 걸면 새로 시작합니다. 하던 작업은 기억하지 못하고, 바꾼 파일은 남아 있지 않을 수 있습니다. 이미 GitHub에 올린 것은 그대로 있습니다.",
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -754,23 +768,23 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Responsible team (the team, agent admins and admins)",
   "session.share.failed": "Could not read who this session is shared with.",
   "session.share.retry": "Try again",
-  "session.release.title": "Settings this session uses",
-  "session.release.notActive": "Not the current settings",
-  "session.release.unapplied.engineChanged":
+  "session.settings.title": "Settings this session uses",
+  "session.settings.notActive": "Not the current settings",
+  "session.settings.unapplied.engineChanged":
     "New settings not applied: they run on another engine",
-  "session.release.unapplied.connectionMissing":
+  "session.settings.unapplied.connectionMissing":
     "New settings not applied: their model connection is disabled or gone",
-  "session.release.unapplied.modelRemoved":
+  "session.settings.unapplied.modelRemoved":
     "New settings not applied: their model is off the connection's models in use",
-  "session.release.unapplied.runtimeUnshipped":
+  "session.settings.unapplied.runtimeUnshipped":
     "New settings not applied: the worker images do not ship their runtime version",
-  "session.release.unapplied.credentialUnbound":
+  "session.settings.unapplied.credentialUnbound":
     "New settings not applied: a credential they use is not bound to the agent",
-  "session.release.unapplied.callerLimited":
+  "session.settings.unapplied.callerLimited":
     "New settings not applied: the caller limit of whoever started the session or sent a waiting message blocks them",
-  "session.release.unapplied.specUnverified":
+  "session.settings.unapplied.specUnverified":
     "New settings not applied: they could not be verified",
-  "session.release.unapplied.skillsUnresolved":
+  "session.settings.unapplied.skillsUnresolved":
     "New settings not applied: their skills cannot be loaded",
   "session.controls.title": "Session controls",
   "session.composer.placeholder": "Message this session",
@@ -927,9 +941,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an administrator to restore it, or start a new session on settings that use another connection.",
   "session.event.modelMigrated":
     "{from} left the allowed list, so the session moved to {to}, the next model of the same series. It runs on {to} from this turn on.",
-  "session.event.agentReleaseChanged":
+  "session.event.agentSettingsChanged":
     "The agent's settings changed. The session runs with the new settings from this turn on.",
-  "session.event.agentReleaseChangedModel":
+  "session.event.agentSettingsChangedModel":
     "The agent's settings changed. The session runs with the new settings from this turn on. Model: {from} → {to}",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
@@ -944,9 +958,18 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "The workspace was restored from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: {count} file with a name that cannot be shown",
   "session.event.workspaceBaseMissing":
-    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}.",
+    "The commit the session started from is gone from the repository, so its changes were merged onto the branch as it is now. Conflicts: {conflicts}. Files kept as the branch has them: {kept}. Commits not on the branch now, left as uncommitted changes: {commits}. Not carried: other branches {branches}, stash entries {stashes}.",
+  ...lostBranchesEn,
+  "session.event.workspaceStartedOver":
+    "The last workspace is gone and there was no checkpoint to bring it back from, so the session started on a new one. Make earlier files again if they are needed.",
+  "session.event.workspaceStartedOver.damaged":
+    "The last workspace is gone and its checkpoint is damaged and could not be brought back, so the session started on a new one. Make earlier files again if they are needed.",
   "session.event.workspaceStashNotRestored":
     "{count} stash entries the checkpoint did not carry could not be brought back: {ignored} hold files .gitignore leaves out, {overLimit} were left out to keep the checkpoint under its size limit, {skipped} were refused by git. Make them again if they are needed.",
+  "session.event.unsavedWorkDropped":
+    "This work was stopped because it kept failing to save. Send a message and it goes on from the last save ({savedAt}). The agent no longer has the files and commits changed or the conversation held after that. What was already pushed to GitHub is still there.",
+  "session.event.unsavedWorkDropped.neverSaved":
+    "This work was stopped because it kept failing to save. Nothing was saved, so your next message makes a new start. The agent won't remember what it was doing, and the files it changed may be gone. What was already pushed to GitHub is still there.",
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -1238,23 +1261,23 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "担当チーム（担当チーム、エージェント管理者、管理者）",
   "session.share.failed": "共有範囲を確認できませんでした。",
   "session.share.retry": "再試行",
-  "session.release.title": "このセッションが使う設定",
-  "session.release.notActive": "現在の設定ではない",
-  "session.release.unapplied.engineChanged":
+  "session.settings.title": "このセッションが使う設定",
+  "session.settings.notActive": "現在の設定ではない",
+  "session.settings.unapplied.engineChanged":
     "新しい設定は未適用: 別のエンジンで動く",
-  "session.release.unapplied.connectionMissing":
+  "session.settings.unapplied.connectionMissing":
     "新しい設定は未適用: モデル接続が無効か、なくなっている",
-  "session.release.unapplied.modelRemoved":
+  "session.settings.unapplied.modelRemoved":
     "新しい設定は未適用: モデルが接続の「使用するモデル」から外れている",
-  "session.release.unapplied.runtimeUnshipped":
+  "session.settings.unapplied.runtimeUnshipped":
     "新しい設定は未適用: ランタイムのバージョンが worker イメージに入っていない",
-  "session.release.unapplied.credentialUnbound":
+  "session.settings.unapplied.credentialUnbound":
     "新しい設定は未適用: 認証情報がエージェントに紐づいていない",
-  "session.release.unapplied.callerLimited":
+  "session.settings.unapplied.callerLimited":
     "新しい設定は未適用: セッションを開始した人または待機中のメッセージの送信者の呼び出し元制限が新しい設定を妨げている",
-  "session.release.unapplied.specUnverified":
+  "session.settings.unapplied.specUnverified":
     "新しい設定は未適用: 設定を確認できなかった",
-  "session.release.unapplied.skillsUnresolved":
+  "session.settings.unapplied.skillsUnresolved":
     "新しい設定は未適用: スキルを読み込めない",
   "session.controls.title": "セッション操作",
   "session.composer.placeholder": "このセッションにメッセージ",
@@ -1405,9 +1428,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
   "session.event.modelMigrated":
     "{from} が許可リストから外れたため、同じシリーズの {to} に切り替えました。このターンから {to} で実行されます。",
-  "session.event.agentReleaseChanged":
+  "session.event.agentSettingsChanged":
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。",
-  "session.event.agentReleaseChangedModel":
+  "session.event.agentSettingsChangedModel":
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。モデル: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
@@ -1422,9 +1445,18 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workspacePathsNotRestoredUnnamed.one":
     "保存ポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: 表示できない名前のファイル {count} 件",
   "session.event.workspaceBaseMissing":
-    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件です。",
+    "セッションが始まったコミットがリポジトリになくなったため、ブランチの今のコードに変更を合わせました。競合 {conflicts} か所、ブランチの内容のままのファイル {kept} 件、今のブランチにないため未コミットの変更になったコミット {commits} 件です。移していないのは、他のブランチ {branches} 件と stash {stashes} 件です。",
+  ...lostBranchesJa,
+  "session.event.workspaceStartedOver":
+    "最後の作業スペースが残っておらず、戻せる保存ポイントもないため、新しい作業スペースで始めました。前に作ったファイルが必要なら作り直してください。",
+  "session.event.workspaceStartedOver.damaged":
+    "最後の作業スペースが残っておらず、保存ポイントは破損していて戻せなかったため、新しい作業スペースで始めました。前に作ったファイルが必要なら作り直してください。",
   "session.event.workspaceStashNotRestored":
     "保存ポイントに載せられなかった stash {count} 件は戻せていません。.gitignore で除外されるファイルを含むもの {ignored} 件、サイズ上限のため外したもの {overLimit} 件、git が受け付けなかったもの {skipped} 件です。必要なら作り直してください。",
+  "session.event.unsavedWorkDropped":
+    "保存に失敗し続けたため、この作業を止めました。もう一度話しかけると、最後に保存した時点（{savedAt}）から続けます。その後に変更したファイルとコミット、やり取りした内容はエージェントに残っていません。すでに GitHub に push したものはそのまま残っています。",
+  "session.event.unsavedWorkDropped.neverSaved":
+    "保存に失敗し続けたため、この作業を止めました。保存されたものがないため、もう一度話しかけると新しく始めます。これまでの作業は覚えておらず、変更したファイルは残っていないことがあります。すでに GitHub に push したものはそのまま残っています。",
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",
   "session.event.approvalCheckpointFailed.capture_failed":

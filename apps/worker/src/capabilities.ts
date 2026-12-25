@@ -12,6 +12,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // composition.ts hands `runtime_config.response_language` to the runtime,
   // and the Claude adapter appends its instruction.
   response_language: true,
+  // composition.ts hands `runtime_config.follow_user_language` to the runtime,
+  // and the Claude adapter appends the sentence to the system prompt.
+  follow_user_language: true,
   // composition.ts hands `runtime_config.skip_web_fetch_preflight` to the
   // runtime, and the Claude adapter sets the engine's skipWebFetchPreflight.
   web_fetch_preflight: true,
@@ -57,14 +60,17 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts judges a `boundary_stop` before each tool of the turn it
   // names (boundary-stop.ts), and declines it on a later poll.
   boundary_stop: true,
-  // The gateway client binds the claim's `egress_report` token through the
-  // egress proxy before the claim reaches the host, and hands the host a
-  // claim without the token when that fails (egress-bind.ts).
+  // The gateway client binds the claim's egress trace ID through the egress
+  // proxy before the claim reaches the host, and hands the host a claim
+  // without the ID when that fails (egress-bind.ts).
   egress_start_bind: true,
   // session-checkpoints.ts brings the claim's `workspace_restore` back, its
   // workspace alone, where the volume holds none, and starts a new engine
   // session either way.
   workspace_restore: true,
+  // session-checkpoints.ts keeps nothing of a volume the claim calls
+  // `workspace_stale`: written over, or cleared before the preparer runs.
+  workspace_stale: true,
   // egress-trust.ts writes the claim's `egress_trust` under home, and the
   // Claude adapter points the engine's TLS variables at those files.
   egress_trust: true,
@@ -75,6 +81,10 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // session-environment.ts keeps a repository's values out of the engine's
   // environment, and the Claude adapter hands them to Bash commands alone.
   session_shell_environment: true,
+  // The Claude adapter asks for an attached repository's values once the
+  // attach call ends (session-environment.ts), and sets them for the commands
+  // run while that repository is checked out.
+  attached_environment: true,
   // session-checkpoints.ts fetches what a light checkpoint leaves out before
   // it opens the bundles, or merges its changes onto a fresh clone.
   remote_base_restore: true,

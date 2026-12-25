@@ -56,7 +56,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 
 ## Web で決めるセッションルール [#웹에서-정하는-실행-한도]
 
-下の値は env ではなく管理者が **設定 > システム設定 > セッションルール**で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません。アップグレード時に migrate が一度だけ移行するのは、イベント再送のまとまり・トレース五つ・Web 入力の Slack 投稿待ち・作業中の返信の判断待ち・新しいパッケージ版の保留の旧 env だけです。それ以外の旧 env は migrate も読まず、値が残っていれば無視したという警告だけを出します。
+下の値は env ではなく管理者が **設定 > システム設定 > セッションルール**で保存します。設置全体に共通で、保存すると応答 API は即時、他の replica やループ役割は `10` 秒以内、保守 job は次回実行から反映されます。カッコ内の旧 env はどの役割も読みません。`TRACE_CONTENT_MODE` と `PACKAGES_MIN_RELEASE_AGE_DAYS` は `v0.6.19` のすぐ次のリリースまで、保存した値がないときに migrate が一度だけ移します。残りは、値が残っていれば migrate が無視したという警告だけを出します。
 
 | 設定（キー / 旧 env） | 既定値 | 範囲・単位 | 超過・ブロック時の動作 |
 | --- | --- | --- | --- |
@@ -67,12 +67,14 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 1セッションの最大コスト（`SESSION_COST_LIMIT_USD`） | `25` | `0` 超 `1000000` 以下 USD | `BUDGET_EXCEEDED`、新ターン保留・スロット返却 |
 | 1セッションの最大トークン数（`SESSION_TOKEN_LIMIT`） | `0`（トークン数は見ない） | `0`–`9007199254740991` トークン | `BUDGET_EXCEEDED`、セッション費用と同様 |
 | 1人・1エージェントの枠の割合（`queue_owner_share_percent`） | `10` | `1`–`100`% | 基準超過の所有者がスロット不足時にターン末で優先譲与 |
+| ウォームシート（`warm_seats`） | `0` | `0`–`100` | セッションなしで先に起動しておく worker Pod の数。Kubernetes のインストールでだけ適用（[ウォームシート](/run-server/self-hosting/capacity#데운-자리선택)） |
 | もらった枠を続けて使う時間（`queue_slot_hold_sec`） | `120` | `0`–`86400` 秒 | 経過後のターン末で待機中セッションへスロット移行 |
 | 長い作業とみなす基準（`queue_long_turn_sec`） | `300` | `1`–`604800` 秒 | 直近 `24` 時間の最終ターンが超過すると短処理の後ろに整列 |
 | 長い作業に枠を譲るよう依頼（`turn_yield_enabled`） | `true` | `true`・`false` | スロット満杯時に長ターンが `interrupted(slot_yielded)` で譲与 |
 | 受け取ったメッセージの保存容量（`STORAGE_LIMIT_BYTES`） | `1073741824`（`1` GiB） | `1`–`9007199254740991` bytes | `413 STORAGE_LIMIT_EXCEEDED`（`retryable:false`） |
 | 作業領域が容量を超えたら（`WORKSPACE_ENFORCE`） | `warn` | `warn`・`fail`・`off` | `warn` ログ、`fail` ターン停止、`off` 計測なし |
 | 作業の保存データの最大サイズ（`checkpoint_workspace_limit_bytes`） | `10737418240`（`10` GiB） | `268435456`–`1099511627776` bytes | checkpoint 保存スキップ・Slack スレッド警告 |
+| 軽いチェックポイント（`checkpoint_light_write_enabled`、API 専用） | `false` | `true`・`false` | 有効にすると、リモートリポジトリにある履歴を除いて保存し、`git add` した状態と stash も保存する。巻き戻しの制約は表の下 |
 | この期間動きのないセッションの記録を移す（`SESSION_ARCHIVE_AFTER_DAYS`） | `180` | `0`（オフ）または `30`–`3650` 日 | 経過セッションイベントを bucket へ保管（[セッションイベント保管](/run-server/self-hosting/reference/storage#세션-이벤트-보관)） |
 | 移動処理の動作（`SESSION_ARCHIVE_DRY_RUN`） | `true`（件数のみ） | `true`・`false` | `true` は移動せず件数のみ記録 |
 | 保存データの整理: 削除せず数えるだけ（`CHECKPOINT_GC_DRY_RUN`） | `false` | `true`・`false` | `true` は削除せず対象のみ集計（[checkpoint GC](/run-server/self-hosting/backup-and-restore#3-checkpoint-gc)） |
@@ -110,6 +112,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 - **単価不明モデル遮断と呼び出し予約**: 課金接続（`billing: none` 以外）では単価不明モデルを `BUDGET_EXCEEDED`（`unknown_price_tokens`）で拒否します。egress proxy は各 `/v1/messages` 送信前にリクエストバイト数と `max_tokens` で保守予約を開いて予算を超えないか確認します（API が `5` 秒以内に返答しないと `503`）。
 - **Slack チャンネル種別の確認**: Slack で公開・非公開を切り替えた通知を取りこぼした場合に備え、slack role は指定の時刻ごとに、セッションのあるチャンネルが公開か非公開かを Slack にもう一度問い合わせ、セッションをチャンネルに合わせます。時刻は 1970-01-01 の確認時刻から間隔ごとに数えます。チャンネルは一つずつ、`1.2` 秒以上空けて問い合わせます。Slack が答えないチャンネルはそのままにし（公開範囲は広げません）、ログ `slack.channel_kind_check` の `unconfirmed_channels` に数えます。ただし Slack がそのチャンネルを見つけられないと答えた場合（アプリが外された非公開チャンネルや削除されたチャンネル）は、非公開とみなして公開範囲を狭めます。時刻を変えても、前回の確認から `50` 分が経つまでは次の確認を始めません。一回の確認は `50` 分を超えず、届かなかったチャンネルは `channels_left` に数えます。チャンネルごとに最後に確認した時刻を DB に残すため、次回は、どの replica でも再起動の後でも、最も長く確認していないチャンネル（一度も確認していないものが先）から続けます。チャンネルが多いと、数日かけてすべてのチャンネルに届きます。Slack が答えなかったチャンネルも確認済みとして残ります。この確認は自動で動くため、運用者コマンド `private-channel-sessions` を手で実行する場面は減りました。
 - **設定が読めないとき（fail-closed）**: 範囲外の移行値や `60` 秒超の DB 障害でキーがブロックされると既定値に戻らず対象機能のみ拒否されます（`503 BACKEND_UNAVAILABLE`、トレース内容は `metadata` へ縮退、ループ役割は `3` 回連続失敗で再起動）。コンソールで有効値を保存すると解除されます。
+- **軽いチェックポイントを有効にした後の巻き戻し**: 設定を無効にすると、次の保存から以前と同じように保存し、有効だった間の保存もそのまま復元できます。この設定がないリリースには戻さないでください。有効だった間に保存したセッションを、そのリリースが開けないことがあります。どうしても戻す場合は、先に設定を無効にします。
 
 ## scheduler・worker コンテナ・egress 設定 [#schedulerworker-컨테이너egress-설정]
 
@@ -235,7 +238,8 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `worker.ephemeralStorageMb` | 既定 `1024` |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 既定 `false`、Node 読取 ClusterRole 作成 |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv`（`slack.extraEnv` 優先） | api・slack 共通カタログ設定 |
-| 移行済みセッションルールの旧 env | `config.limits`, `*.extraEnv`, `slack.inputHoldSec` | migrate Job が `1` 度移行（大きな `TRACE_*` 数値は文字列引用必須） |
+| migrate がこのリリースまで移す旧 env: `TRACE_CONTENT_MODE`, `PACKAGES_MIN_RELEASE_AGE_DAYS` | `config.limits`, `api.extraEnv` | 保存した値がなければ migrate Job が一度だけ移します。移した後は消して、値はコンソールのセッションルールに置きます |
+| 読む箇所のない旧 env: `SSE_REPLAY_MAX_BYTES`, `TRACE_CONTENT_MAX_BYTES`, `TRACE_INGEST_MAX_REQUEST_BYTES`, `TRACE_INGEST_MAX_BYTES_PER_MIN`, `TRACE_MAX_BYTES_PER_TRACE`, `SLACK_ROLE_INPUT_HOLD_SEC`, `SLACK_ROLE_TASK_REPLY_WAIT_SEC` | `config.limits`, `api.extraEnv`, `slack.extraEnv`, `slack.inputHoldSec` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
 | 読む箇所のない旧 env: `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `MAX_TURN_SECONDS`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC` | `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays`・`dryRun` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
 | 読む箇所のない旧 env: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | 値が残っていれば migrate Job が無視したという警告だけを出します。消して、値はコンソールのセッションルールに置きます |
 

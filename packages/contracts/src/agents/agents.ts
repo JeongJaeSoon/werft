@@ -12,6 +12,7 @@ import {
   agentReleaseIdSchema,
   agentVersionIdSchema,
   canonicalJsonOfJson,
+  formerly,
   INT4_MAX,
   PAGE_LIMIT_MAX,
   pageSchema,
@@ -21,6 +22,7 @@ import {
   sha256HexSchema,
   timestampSchema,
   userIdSchema,
+  withFormerNames,
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { providerKindSchema } from "../shared/provider-kind.ts";
@@ -160,7 +162,12 @@ export const agentSchema = z
         description:
           "Set while the agent's monthly budget is 0: up to two workspace admins to ask, and how many more there are.",
       }),
-    active_release_id: agentReleaseIdSchema.nullable(),
+    /** The saved settings the agent runs, or null before any activation. */
+    active_settings_id: agentReleaseIdSchema.nullable(),
+    active_release_id: formerly(
+      agentReleaseIdSchema.nullable(),
+      "active_settings_id",
+    ),
     activation_revision: activationRevisionSchema,
     /**
      * Always false: nothing moves an agent off a model that left its
@@ -214,7 +221,8 @@ export const agentSchema = z
     created_at: timestampSchema,
     updated_at: timestampSchema,
   })
-  .strict();
+  .strict()
+  .overwrite(withFormerNames({ active_settings_id: "active_release_id" }));
 
 /** Insert-only. `content_sha256` is sha256 over the canonical JSON of the card. */
 export const agentVersionSchema = z
@@ -331,17 +339,33 @@ export const agentDetailSchema = z
      */
     standard_runtime_available: z.boolean().optional(),
     versions: z.array(agentVersionSchema),
-    /** The rows this build reads; the rest are in `unreadable_releases`. */
-    releases: z.array(agentReleaseSchema),
-    /** Null also while the active release is one of `unreadable_releases`. */
-    active_release: agentReleaseSchema.nullable(),
-    unreadable_releases: z.array(unreadableReleaseSchema),
+    /**
+     * Every settings saved for the agent, newest first: the rows this build
+     * reads, with the rest in `unreadable_settings`.
+     */
+    settings_history: z.array(agentReleaseSchema),
+    releases: formerly(z.array(agentReleaseSchema), "settings_history"),
+    /** Null also while the active settings are among `unreadable_settings`. */
+    active_settings: agentReleaseSchema.nullable(),
+    active_release: formerly(agentReleaseSchema.nullable(), "active_settings"),
+    unreadable_settings: z.array(unreadableReleaseSchema),
+    unreadable_releases: formerly(
+      z.array(unreadableReleaseSchema),
+      "unreadable_settings",
+    ),
     /** Bumped by every intent to change what the agent does. */
     behavior_revision: z.number().int().min(0).max(INT4_MAX),
     draft: agentDraftSchema.nullable(),
     effective_behavior: effectiveBehaviorSchema,
   })
-  .strict();
+  .strict()
+  .overwrite(
+    withFormerNames({
+      settings_history: "releases",
+      active_settings: "active_release",
+      unreadable_settings: "unreadable_releases",
+    }),
+  );
 
 export const RELEASE_STATUS_VALUES = [
   "applied",
@@ -353,24 +377,27 @@ export const RELEASE_STATUS_VALUES = [
 export const releaseStatusSchema = z.enum(RELEASE_STATUS_VALUES);
 
 /**
- * How a save ended for the release it asked for. `superseded` is not a
+ * How a save ended for the settings it asked for. `superseded` is not a
  * failure: a newer save took over and this one changed nothing. `saved` is
- * a save sent with `activate: false`: its release was made and not activated,
- * and the agent's draft holds it.
+ * a save sent with `activate: false`: its settings were made and not
+ * activated, and the agent's draft holds them.
  */
-export const saveReleaseSchema = z
+export const settingsSaveSchema = z
   .object({
     status: releaseStatusSchema,
     reason: z.string().min(1).max(128).nullable(),
-    release_id: agentReleaseIdSchema.nullable(),
+    settings_id: agentReleaseIdSchema.nullable(),
+    release_id: formerly(agentReleaseIdSchema.nullable(), "settings_id"),
     /** The version this save wrote or resolved to; null when it sent no card. */
     version_id: agentVersionIdSchema.nullable(),
   })
-  .strict();
+  .strict()
+  .overwrite(withFormerNames({ settings_id: "release_id" }));
 
 export const saveAgentResponseSchema = agentDetailSchema
   .extend({
-    release: saveReleaseSchema,
+    settings_save: settingsSaveSchema,
+    release: formerly(settingsSaveSchema, "settings_save"),
     warnings: z
       .array(z.enum(AGENT_SAVE_WARNING_VALUES))
       .min(1)
@@ -387,7 +414,8 @@ export const saveAgentResponseSchema = agentDetailSchema
         description: `The line numbers (counting from 1) of the card's \`agents_md\` that look like a secret, such as an API token, a password after its name or a login in a URL. Only the first ${SECRET_LINES_MAX} are listed. The save still stores them, so move the secret to a connection's settings and save again. Only numbers are sent, never the lines. Present exactly when \`warnings\` holds \`agents_md_secret_lines\`.`,
       }),
   })
-  .strict();
+  .strict()
+  .overwrite(withFormerNames({ settings_save: "release" }));
 
 export const deleteAgentResponseSchema = z
   .object({ receipt_id: receiptIdSchema })
@@ -436,18 +464,20 @@ export const agentSummarySchema = z
         mcp_servers: z.array(mcpServerIdSchema),
       })
       .strict(),
-    /** The active release's connection, or null before any activation. */
+    /** The active settings' connection, or null before any activation. */
     connection_id: z.string().min(1).max(128).nullable(),
-    /** The active release's, or null before any activation. */
-    release_label: releaseLabelSchema.nullable(),
+    /** The active settings', or null before any activation. */
+    settings_label: releaseLabelSchema.nullable(),
+    release_label: formerly(releaseLabelSchema.nullable(), "settings_label"),
     /**
-     * The model the active release runs, or null before any activation. A
+     * The model the active settings run, or null before any activation. A
      * screen compares it with its connection's model list to warn when the
      * model has left it.
      */
-    release_model: z.string().min(1).nullable(),
+    settings_model: z.string().min(1).nullable(),
+    release_model: formerly(z.string().min(1).nullable(), "settings_model"),
     /**
-     * The model the newest draft names while there is no active release, else
+     * The model the newest draft names while no settings are active, else
      * null. Absent from a server older than the field.
      */
     draft_model: z.string().min(1).nullable().optional(),
@@ -533,13 +563,19 @@ export const agentSummarySchema = z
      */
     channels: z.array(z.enum(AGENT_CHANNEL_VALUES)),
   })
-  .strict();
+  .strict()
+  .overwrite(
+    withFormerNames({
+      settings_label: "release_label",
+      settings_model: "release_model",
+    }),
+  );
 
 /**
  * Which `GET /v1/agents/counts` bucket the agent is in: `active` (status
- * `active` with an `active_release_id`: people can talk to it), `draft`
- * (not archived, no `active_release_id` yet), or `inactive` (everything
- * else: paused with a release, or archived). Clients read a value they do
+ * `active` with an `active_settings_id`: people can talk to it), `draft`
+ * (not archived, no `active_settings_id` yet), or `inactive` (everything
+ * else: paused with active settings, or archived). Clients read a value they do
  * not know as not switched on.
  */
 export const AGENT_ACTIVATION_INACTIVE = "inactive";
@@ -552,17 +588,17 @@ export const agentActivationSchema = z.enum(AGENT_ACTIVATION_VALUES);
 export type AgentActivation = z.infer<typeof agentActivationSchema>;
 
 export function agentActivationOf(
-  agent: Pick<Agent, "status" | "active_release_id">,
+  agent: Pick<Agent, "status" | "active_settings_id">,
 ): AgentActivation {
-  if (agent.status === "active" && agent.active_release_id !== null)
+  if (agent.status === "active" && agent.active_settings_id !== null)
     return "active";
-  if (agent.status !== "archived" && agent.active_release_id === null)
+  if (agent.status !== "archived" && agent.active_settings_id === null)
     return "draft";
   return AGENT_ACTIVATION_INACTIVE;
 }
 
 export const agentListItemSchema = agentSchema
-  .extend({
+  .safeExtend({
     status: agentStatusSchema.meta({
       description:
         "The record's state, as before: a draft that was never switched on is `active` too. Do not read it as switched on; read `activation`.",
@@ -636,15 +672,15 @@ export const countAgentsResponseSchema = z.object({
       }),
       active: agentCountSchema.meta({
         description:
-          "How many of `all` are `active` with an `active_release_id`: the agents people can talk to.",
+          "How many of `all` are `active` with an `active_settings_id`: the agents people can talk to.",
       }),
       draft: agentCountSchema.meta({
         description:
-          "How many of `all` are not `archived` and have no `active_release_id` yet.",
+          "How many of `all` are not `archived` and have no `active_settings_id` yet.",
       }),
       inactive: agentCountSchema.meta({
         description:
-          "How many of `all` are in neither `active` nor `draft`: paused with an `active_release_id`, or archived. `active`, `draft` and `inactive` add up to `all`.",
+          "How many of `all` are in neither `active` nor `draft`: paused with an `active_settings_id`, or archived. `active`, `draft` and `inactive` add up to `all`.",
       }),
       ownerless: agentCountSchema.meta({
         description:
@@ -664,7 +700,7 @@ export const countAgentsResponseSchema = z.object({
 
 const saveActivateSchema = z.boolean().optional().meta({
   description:
-    "Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`release.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved.",
+    "Whether a save that changes what the agent does activates the settings it makes. Omitted, true. False is for an agent not published yet, one with no active settings, which only its admins and the workspace's admins see: the settings are made but not activated (`settings_save.status: saved`), the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. A published agent runs what is saved, so false answers 400 with `details.reason_code` `agent_published` and nothing is saved.",
 });
 
 /** Creates the agent and its first version; nothing is released. */
@@ -733,31 +769,47 @@ export const createAgentReleaseRequestSchema = z
     version_id: agentVersionIdSchema,
     connection_id: z.string().min(1).max(128),
     repository_id: z.string().min(1).max(128).optional(),
-    /** Absent: the active release's, unless this one has no repository. */
+    /** Absent: the active settings', unless these have no repository. */
     github: agentGitHubInputSchema.optional(),
   })
   .strict();
-/** `created: false` when the same content was released before. */
+/** `created: false` when the same content was saved before. */
 export const createAgentReleaseResponseSchema = z
-  .object({ release: agentReleaseSchema, created: z.boolean() })
-  .strict();
+  .object({
+    settings: agentReleaseSchema,
+    release: formerly(agentReleaseSchema, "settings"),
+    created: z.boolean(),
+  })
+  .strict()
+  .overwrite(withFormerNames({ settings: "release" }));
 
 /** CAS: a stale `expected_revision` answers 409 REVISION_CONFLICT. */
 export const activateAgentRequestSchema = z
   .object({
-    release_id: agentReleaseIdSchema,
+    settings_id: agentReleaseIdSchema,
     expected_revision: activationRevisionSchema,
   })
   .strict();
-/** `receipt_id` is null when the release was already active (a no-op). */
+/** `receipt_id` is null when the settings were already active (a no-op). */
 export const activateAgentResponseSchema = z
   .object({
-    active_release_id: agentReleaseIdSchema,
-    previous_release_id: agentReleaseIdSchema.nullable(),
+    active_settings_id: agentReleaseIdSchema,
+    active_release_id: formerly(agentReleaseIdSchema, "active_settings_id"),
+    previous_settings_id: agentReleaseIdSchema.nullable(),
+    previous_release_id: formerly(
+      agentReleaseIdSchema.nullable(),
+      "previous_settings_id",
+    ),
     activation_revision: activationRevisionSchema,
     receipt_id: receiptIdSchema.nullable(),
   })
-  .strict();
+  .strict()
+  .overwrite(
+    withFormerNames({
+      active_settings_id: "active_release_id",
+      previous_settings_id: "previous_release_id",
+    }),
+  );
 
 /**
  * GET /v1/connections: the provider connections an agent release may name,
@@ -792,7 +844,7 @@ export type CreateAgentRequest = z.infer<typeof createAgentRequestSchema>;
 export type UpdateAgentRequest = z.infer<typeof updateAgentRequestSchema>;
 export type AgentDetail = z.infer<typeof agentDetailSchema>;
 export type BehaviorValues = z.infer<typeof behaviorValuesSchema>;
-export type SaveRelease = z.infer<typeof saveReleaseSchema>;
+export type SettingsSave = z.infer<typeof settingsSaveSchema>;
 export type SaveAgentResponse = z.infer<typeof saveAgentResponseSchema>;
 export type ListAgentsQuery = z.infer<typeof listAgentsQuerySchema>;
 export type ListAgentsResponse = z.infer<typeof listAgentsResponseSchema>;

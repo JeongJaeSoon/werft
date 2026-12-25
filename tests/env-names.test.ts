@@ -376,23 +376,16 @@ const SEEN = [
   "SLACK_OIDC_REDIRECT_URI",
   "SLACK_ROLE_BATCH_SIZE",
   "SLACK_ROLE_HEALTH_STALE_SEC",
-  "SLACK_ROLE_INPUT_HOLD_SEC",
   "SLACK_ROLE_INTERVAL_SEC",
   "SLACK_ROLE_LEASE_SEC",
   "SLACK_ROLE_MAX_CONSECUTIVE_FAILURES",
   "SLACK_ROLE_PASS_TIMEOUT_SEC",
-  "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
-  "SSE_REPLAY_MAX_BYTES",
   "TOKEN",
-  "TRACE_CONTENT_MAX_BYTES",
   "TRACE_CONTENT_MODE",
   "TRACE_FENCED_GRACE_SEC",
-  "TRACE_INGEST_MAX_BYTES_PER_MIN",
-  "TRACE_INGEST_MAX_REQUEST_BYTES",
   "TRACE_INGEST_PORT",
   "TRACE_INGEST_URL",
   "TRACE_INSTALL_TENANT",
-  "TRACE_MAX_BYTES_PER_TRACE",
   "TRACE_TENANT_HEADER",
   "TRACE_TENANT_HEADERS_FILE",
   "UPGRADE_APPROVED_SESSIONS",
@@ -485,6 +478,8 @@ const DOCKER_SLOT =
 
 /** Each name added since, with why it cannot be a setting or a code constant. */
 const ADDED: Readonly<Record<string, string>> = {
+  API_MAX_REPLICAS:
+    "a fact of the deployment, not a behavior switch: the most apis there may be, which the chart fills in from `api.replicas` or the autoscaler's `maxReplicas` and Compose writes as 1. The api sizes its database pool by it before it can read a setting, and one api cannot count the others that may yet start. No operator sets it",
   CURL_CA_BUNDLE: TOOL_TRUST,
   EXECUTION_K8S_DOCKER_CPUS: DOCKER_SESSIONS,
   EXECUTION_K8S_DOCKER_DISK_MB: DOCKER_SESSIONS,
@@ -508,7 +503,7 @@ const ADDED: Readonly<Record<string, string>> = {
   EXECUTION_WORKER_LOWEST_ISOLATION:
     "an installation setting, not a behavior switch: the chart's `worker.lowestIsolation` value reaches the scheduler Pod and the api Pod through it, by the path EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS takes, because the level below which no worker of the cluster runs is the cluster operator's install-time choice, made before any setting is read and next to the runtimes it needs; Compose passes the same value to both",
   GIT_HTTP_PROXY_AUTHMETHOD:
-    "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
+    "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress trace ID to the proxy with its first request. Its value is a code constant, and no operator sets it",
   GIT_SSL_CAINFO: TOOL_TRUST,
   PGPASSWORD:
     "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
@@ -636,25 +631,20 @@ describe("environment variable names", () => {
     expect(passing).toEqual(NOT_NAMES_PASSED);
   }, 60_000);
 
-  test("the Slack waits and the package age are read only where migrate carries them from", () => {
+  test("the package age is read only where migrate carries it from", () => {
     const files = Bun.spawnSync(["git", "ls-files", "apps", "packages"], {
       cwd: root,
     })
       .stdout.toString()
       .split("\n")
       .filter(isServiceFile);
-    for (const name of [
-      "SLACK_ROLE_INPUT_HOLD_SEC",
-      "SLACK_ROLE_TASK_REPLY_WAIT_SEC",
-      "PACKAGES_MIN_RELEASE_AGE_DAYS",
-    ]) {
-      expect([
-        name,
-        files.filter((path) =>
-          namesRead(readFileSync(join(root, path), "utf8"), path).has(name),
+    expect(
+      files.filter((path) =>
+        namesRead(readFileSync(join(root, path), "utf8"), path).has(
+          "PACKAGES_MIN_RELEASE_AGE_DAYS",
         ),
-      ]).toEqual([name, [CARRIED_TABLE]]);
-    }
+      ),
+    ).toEqual([CARRIED_TABLE]);
   }, 60_000);
 
   test("each read form gives its name", () => {

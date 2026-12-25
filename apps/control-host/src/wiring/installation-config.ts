@@ -33,8 +33,6 @@ import {
   type WorkspaceTtls,
 } from "@werft-ai/platform";
 
-export const SETTINGS_PAGE = "Settings > System > Session rules";
-
 /** Every role reads on the same clock, so a save reaches them all alike. */
 export const INSTALLATION_CONFIG_TIMING = {
   refreshMs: CATALOG_REFRESH_MS,
@@ -42,107 +40,53 @@ export const INSTALLATION_CONFIG_TIMING = {
   maxStaleMs: 60_000,
 };
 
-// The tracing parser took digits alone, around blanks it trimmed.
-const DIGITS_ONLY: ReadonlySet<InstallationConfigKey> = new Set([
-  "trace_content_bytes",
-  "trace_ingest_request_bytes",
-  "trace_ingest_bytes_per_minute",
-  "trace_bytes_per_trace",
-]);
+const SETTINGS_PAGE = "Settings > System > Session rules";
+
+/** A carried variable as the API read it: the package age took digits alone. */
+const envValueOf = (key: InstallationConfigKey, raw: string): unknown =>
+  key === "packages_min_release_age_days" && /^\d{1,4}$/.test(raw)
+    ? Number(raw)
+    : raw;
 
 /**
- * An env value as the parser that read it before read it: a value an
- * earlier release ran on is carried in, not blocked, and one it refused is
- * not carried in. Most read a number with `Number` (so `1800.0`, `+1800`
- * and `1e3` too); the trace sizes and the package age took digits alone.
- */
-function envValueOf(key: InstallationConfigKey, raw: string): unknown {
-  if (DIGITS_ONLY.has(key)) {
-    const trimmed = raw.trim();
-    return /^\d+$/.test(trimmed) ? Number(trimmed) : trimmed;
-  }
-  // The API's parser took one to four digits around blanks it trimmed.
-  if (key === "packages_min_release_age_days") {
-    const trimmed = raw.trim();
-    return /^\d{1,4}$/.test(trimmed) ? Number(trimmed) : trimmed;
-  }
-  const trimmed = raw.trim();
-  const number = Number(trimmed);
-  return trimmed !== "" && Number.isFinite(number) ? number : trimmed;
-}
-
-/**
- * Keys whose earlier parser refused a blank value: only "" was unset there,
- * the one Compose's `${X:-…}` replaced, so a blank one is carried as refused.
- */
-const ONLY_EMPTY_IS_UNSET: ReadonlySet<InstallationConfigKey> = new Set([
-  "event_replay_batch_bytes",
-  "slack_input_hold_sec",
-  "slack_task_reply_wait_sec",
-]);
-
-/** Unset as the earlier parser saw it. */
-function envUnset(key: InstallationConfigKey, raw: string): boolean {
-  return ONLY_EMPTY_IS_UNSET.has(key) ? raw === "" : raw.trim() === "";
-}
-
-/**
- * Migrate's carry-over, before any role starts: the old env variables are
- * read here once and nowhere else, so every role sees the same rows. A key
- * with no saved value takes a valid one in. A wrong one is kept as a row no
- * rule accepts, which every role reads as blocked until an admin saves a
- * value, rather than running under a default nobody chose. A blank variable
- * is one nobody set: Compose passes `${X:-}` through. A variable no longer
- * carried is only named as ignored. The warnings never carry a value.
+ * Migrate's step over the old env variables, before any role starts; no role
+ * reads one. A key still carried takes a valid value in while it has none
+ * saved. A wrong one is kept as a row no rule accepts, which every role reads
+ * as blocked until an admin saves a value, rather than running under a
+ * default nobody chose. Any other variable still set is only named as
+ * ignored. A blank one was set by nobody: Compose passes `${X:-}` through.
+ * The warnings never carry a value.
  */
 export async function carryInstallationConfig(
   env: Record<string, string | undefined>,
-  store: Pick<InstallationConfigStore, "readAll" | "importValue">,
-): Promise<{ warnings: string[] }> {
-  const rawOf = (name: string) => env[name] ?? "";
-  const present = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
-    const name = installationConfigEnvOf(key);
-    return name !== undefined && !envUnset(key, rawOf(name))
-      ? [{ key, name }]
-      : [];
-  });
-  const removed = INSTALLATION_CONFIG_KEYS.flatMap((key) => {
-    const name = installationConfigRemovedEnvOf(key);
-    return name !== undefined && rawOf(name).trim() !== "" ? [name] : [];
-  });
+  store: Pick<InstallationConfigStore, "importValue">,
+): Promise<string[]> {
   const warnings: string[] = [];
   const ignored: string[] = [];
-  const saved = present.length === 0 ? {} : await store.readAll();
-  for (const { key, name } of present) {
-    const { schema } = INSTALLATION_CONFIG[key];
-    if (key in saved) {
+  for (const key of INSTALLATION_CONFIG_KEYS) {
+    const carried = installationConfigEnvOf(key);
+    const name = carried ?? installationConfigRemovedEnvOf(key);
+    const raw = name === undefined ? undefined : env[name]?.trim();
+    if (name === undefined || !raw) continue;
+    if (carried === undefined) {
       ignored.push(name);
       continue;
     }
-    const parsed = schema.safeParse(envValueOf(key, rawOf(name)));
-    if (!parsed.success) {
-      if (await store.importValue(key, { refused_env: name })) {
-        warnings.push(
-          `${name} was not carried in: it is outside what ${SETTINGS_PAGE} accepts. Until a value is saved there, what it sets is refused; then remove it`,
-        );
-      } else {
-        ignored.push(name);
-      }
-      continue;
-    }
-    if (await store.importValue(key, parsed.data)) {
+    const parsed = INSTALLATION_CONFIG[key].schema.safeParse(
+      envValueOf(key, raw),
+    );
+    const value = parsed.success ? parsed.data : { refused_env: name };
+    if (!(await store.importValue(key, value))) ignored.push(name);
+    else
       warnings.push(
-        `${name} was carried into ${SETTINGS_PAGE} and is no longer read; remove it`,
+        parsed.success
+          ? `${name} was carried into ${SETTINGS_PAGE} and is no longer read; remove it`
+          : `${name} was not carried in: it is outside what ${SETTINGS_PAGE} accepts. Until a value is saved there, what it sets is refused; then remove it`,
       );
-    } else {
-      ignored.push(name);
-    }
   }
-  ignored.push(...removed);
-  if (ignored.length > 0) {
+  if (ignored.length > 0)
     warnings.push(`Ignored removed settings: ${ignored.join(", ")}`);
-  }
-  return { warnings };
+  return warnings;
 }
 
 /** One read of every key; a decision takes all it needs from one. */
@@ -381,6 +325,19 @@ export function createInstallationConfigSource(options: {
         stoppedTtlMs: read.get("workspace_stopped_ttl_sec") * 1_000,
         pausedTtlMs: read.get("workspace_paused_ttl_sec") * 1_000,
         detachedTtlMs: read.get("workspace_detached_ttl_sec") * 1_000,
+      };
+    },
+
+    /** What the gateway hands a worker about its workspace, each its own read. */
+    checkpointSettings() {
+      const read =
+        <K extends InstallationConfigKey>(key: K) =>
+        async () =>
+          readOf(await saved()).get(key);
+      return {
+        workspaceEnforce: read("workspace_enforce"),
+        checkpointWorkspaceLimitBytes: read("checkpoint_workspace_limit_bytes"),
+        checkpointLightWrite: read("checkpoint_light_write_enabled"),
       };
     },
 

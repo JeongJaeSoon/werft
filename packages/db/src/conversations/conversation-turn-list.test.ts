@@ -26,7 +26,6 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memberTeams } from "../schema.ts";
@@ -229,12 +228,6 @@ describe("an agent's conversation turns, for its admins", () => {
       name: "agent",
     });
     const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "team", teamId },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
     const calls = createPostgresConversationCalls(db);

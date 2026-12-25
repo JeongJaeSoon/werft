@@ -58,7 +58,7 @@ import {
 import {
   AUTHORIZER_ADDRESS_MEMORY_MS,
   addressMemory,
-  denyOf,
+  deniedNow,
   EGRESS_FEATURES,
   type EgressGrant,
   type ExchangeSince,
@@ -584,37 +584,6 @@ export function startCredentialProxy(
     return { kind: "granted", grant };
   }
 
-  /**
-   * The installation's own hosts as the authorizer tells them now, or null
-   * when it does not: asked once a connection to a registered private
-   * upstream stands. No token goes with it, so a call whose one grant used
-   * its token up (a session title) is asked about as any other.
-   */
-  async function deniedNow(): Promise<string[] | null> {
-    try {
-      const response = await fetch(privateDenyUrl, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${options.authorizer.token}`,
-          "content-type": "application/json",
-        },
-        body: "{}",
-        redirect: "error",
-        signal: AbortSignal.timeout(askMs),
-      });
-      if (response.status !== 200) {
-        await response.body?.cancel();
-        return null;
-      }
-      const body: unknown = await response.json().catch(() => null);
-      const deny = denyOf((body as { deny?: unknown } | null)?.deny);
-      // A list that names nothing is not one: the API always holds itself.
-      return deny === null || deny.length === 0 ? null : deny;
-    } catch {
-      return null;
-    }
-  }
-
   // A billed call's open in the exchange ledger: "open" lets it go upstream, a budget's refusal comes back as its body, and
   // anything else, an older API's 404 included, is "failed".
   async function openLedger(
@@ -957,6 +926,19 @@ export function startCredentialProxy(
           dialled = at;
           break;
         } catch (error) {
+          if (error instanceof UnrenewedAtConnection) {
+            // Waited for with no connection open, which an upstream closes
+            // when it stays silent, and judged afresh on the next one.
+            since?.sending?.(false);
+            if (!(await since?.told?.())) throw error;
+            const next = await dialUpstream();
+            if (next instanceof Response) {
+              ledger?.release();
+              return next;
+            }
+            at = next;
+            continue;
+          }
           // Only a connection that never took a byte is dialled again, and
           // against a fresh lookup: the replaced container has a new address.
           if (!retryable || !failedBeforeRequest(error) || signal.aborted) {
@@ -1788,6 +1770,14 @@ export function startCredentialProxy(
           clock.ended,
           turnLine.holdMs(place),
         );
+        const renewed = async () => {
+          const bearer = options.authorizer.token;
+          const now = await deniedNow(privateDenyUrl, bearer, askMs);
+          if (ended || now === null) return { kind: "undecided" } as const;
+          for (const host of now) deniedSince.add(host);
+          return { kind: "granted" } as const;
+        };
+        let untoldAt: number | undefined;
         const sent = () =>
           exchange(
             request,
@@ -1802,11 +1792,17 @@ export function startCredentialProxy(
             {
               denied: () => [...deniedSince],
               unsure: () => unsure,
-              again: async () => {
-                const now = await deniedNow();
-                if (ended || now === null) return false;
-                for (const host of now) deniedSince.add(host);
-                return true;
+              again: async () => (await renewed()).kind === "granted",
+              // Held as its grant is: an API that is being replaced tells
+              // its hosts again within seconds, and a conversation's engine
+              // sends no second try.
+              told: async () => {
+                if (route.purpose !== "provider") return false;
+                untoldAt ??= performance.now();
+                const ms = holdMs - (performance.now() - untoldAt);
+                const hold = { ms, backoffMs: undecidedBackoffMs };
+                const held = await decidedWithin(renewed, hold, clock);
+                return held.kind === "granted";
               },
               line: waited.take,
               sending: (may) => {

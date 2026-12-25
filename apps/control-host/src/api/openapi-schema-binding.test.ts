@@ -235,6 +235,12 @@ describe("handler schemas and the OpenAPI declarations", () => {
         kind: "body",
         why: "local setupTokenOnlySchema",
       },
+      // The declared body, also taking the former release_id for one release.
+      {
+        operationId: "activateAgent",
+        kind: "body",
+        why: "local activateBodySchema",
+      },
       {
         // The declared document, or any later version's, which it refuses by
         // name; the document promises no such version.

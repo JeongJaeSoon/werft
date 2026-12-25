@@ -27,6 +27,7 @@ import {
 import type {
   ExecutionResources,
   LaunchIntent,
+  WarmLaunchIntent,
 } from "./ports/execution-backend.ts";
 import {
   launchRuntimeOf,
@@ -36,6 +37,12 @@ import type {
   SchedulerPassRecord,
   StoredLaunchIntent,
 } from "./ports/scheduler-store.ts";
+import {
+  bootGeneration,
+  type StoredWarmLaunch,
+  WARM_BOOT_GENERATION,
+  warmSeats,
+} from "./ports/warm-launch-store.ts";
 import { reconcileRows } from "./reconcile.ts";
 import { collectWorkspaces } from "./workspaces.ts";
 
@@ -248,6 +255,10 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     heldRetired: [],
     waitingForEngine: [],
     launched: [],
+    warmGiven: [],
+    warmStarted: [],
+    warmFailed: [],
+    warmRetired: [],
     moreToLaunch: false,
     launchesBackingOff: [],
     launchesQuarantined: [],
@@ -339,9 +350,15 @@ async function pass(
     options.resources.workerLimits ?? null,
   );
   const idle = await workerSettingOf(options.workerIdleSec, null);
+  const warm = await workerSettingOf(
+    backend.ensureWarm === undefined ? undefined : options.warmSeats,
+    0,
+  );
   // A launch with limits of its own starts with them; one reserved before
   // they were pinned starts with this pass's.
-  const resourcesOf = (stored: StoredLaunchIntent): ExecutionResources => {
+  const resourcesOf = (
+    stored: Pick<StoredLaunchIntent, "resources">,
+  ): ExecutionResources => {
     const resources = stored.resources ?? options.resources;
     if (resources.workerLimits !== undefined || limits.value === null) {
       return resources;
@@ -351,15 +368,15 @@ async function pass(
   // `attempt` is the one `openAttempt` opened for this ensure: the credential
   // is issued only while no later attempt has been opened, so a pass that
   // lost its lock cannot rotate out the one a newer attempt just launched.
-  const intentOf = (
-    stored: StoredLaunchIntent,
+  const workerOf = (
+    stored: Omit<StoredLaunchIntent, "sessionId">,
     attempt: number,
-  ): LaunchIntent => ({
+  ): Omit<LaunchIntent, "sessionId"> => ({
     bootstrapCredentialState: () =>
       store.bootstrapCredentialState(refOf(stored)),
     executionId: stored.executionId,
     forPerson: launchForPerson(stored.queueOwner),
-    generation: stored.generation,
+    generation: bootGeneration(stored),
     // A launch reserved before the spec was stored runs on the host's
     // current settings, as every launch used to.
     image: stored.image ?? options.image,
@@ -372,7 +389,20 @@ async function pass(
     operationId: stored.operationId,
     resources: resourcesOf(stored),
     runtime: launchRuntimeOf(stored),
+  });
+  const intentOf = (
+    stored: StoredLaunchIntent,
+    attempt: number,
+  ): LaunchIntent => ({
+    ...workerOf(stored, attempt),
     sessionId: stored.sessionId,
+    ...(stored.warm ? { warm: true } : {}),
+  });
+  // Its reservation is its one attempt: one that fails is not built again.
+  const warmIntentOf = (stored: StoredWarmLaunch): WarmLaunchIntent => ({
+    ...workerOf({ ...stored, generation: WARM_BOOT_GENERATION }, 0),
+    sessionId: null,
+    warm: true,
   });
   const summary = { ...emptySummary(options.slotLimit), ...planning };
   const ctx: PassContext = {
@@ -390,6 +420,8 @@ async function pass(
     stopDeadlineMs: options.stopDeadlineMs ?? DEFAULT_STOP_DEADLINE_MS,
     store,
     summary,
+    warmIntentOf,
+    warmSeats: warm.value === null ? null : warmSeats(warm.value),
     workerLimits: limits.value,
     workerLimitsUnread: limits.unread,
     workerIdleSec: idle.value,
@@ -418,6 +450,12 @@ async function pass(
     await reconcileNetworks(options, summary);
     phaseMs.reconcile = lap();
 
+    if (warm.unread) {
+      summary.settingsUnread = true;
+      logger.warn("No worker started ahead: the warm seats cannot be read", {
+        setting: warm.key,
+      });
+    }
     // 3. Fill free slots: reserve (commit) then ensure, never inside the
     // transaction. Limits that cannot be read stop only the launches; what
     // is running is still stopped and reclaimed.
@@ -475,7 +513,7 @@ async function pass(
     await store.recordPass({
       durationMs,
       outcome,
-      launches: summary.launched.length,
+      launches: summary.launched.length + summary.warmGiven.length,
       reconciled: summary.activeBefore,
       idleStops: summary.idleWorkersStopped.length,
       workspacesScanned: summary.workspacesScanned,
@@ -527,6 +565,10 @@ async function pass(
     launch_plans_held_count: summary.launchPlansHeld.length,
     launch_plans_written_count: summary.launchPlansWritten.length,
     launched_count: summary.launched.length,
+    warm_given_count: summary.warmGiven.length,
+    warm_started_count: summary.warmStarted.length,
+    warm_failed_count: summary.warmFailed.length,
+    warm_retired_count: summary.warmRetired.length,
     more_to_launch: summary.moreToLaunch,
     network_failed_count: summary.networksFailed.length,
     network_reclaimed_count: summary.networksReclaimed.length,

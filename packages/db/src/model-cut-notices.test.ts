@@ -8,6 +8,8 @@ import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   drainHeldNoticeText,
   remoteBaseRefusedNoticeText,
+  savesFailingNoticeText,
+  unsavedWorkNoticeText,
   workspaceReplacedNoticeText,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -44,9 +46,13 @@ import {
   warnNearTranscriptLimit,
 } from "./sessions/worker-unit-of-work.ts";
 import {
+  enqueueCheckpointStorageLimitNotices,
   enqueueDrainHeldNotice,
   enqueueModelCutNotices,
+  enqueueUnsavedWorkNotice,
   slackSessionThreadNotices,
+  tellNotSaved,
+  tellSavesFailing,
 } from "./surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
@@ -1532,6 +1538,186 @@ describe("a session stopped at a claim because its model left the list", () => {
     // PGlite hands notices over after the statement that committed them.
     await client.query("SELECT 1");
     expect(woken).toEqual(["outbox"]);
+  });
+});
+
+describe("a session whose saves keep failing", () => {
+  const failing = (sessionId: string) =>
+    tellSavesFailing(db, { sessionId, pointerRevision: 1, unsavedTurn: null });
+  const notSaved = (
+    sessionId: string,
+    more: Partial<Parameters<typeof tellNotSaved>[1]> = {},
+  ) =>
+    tellNotSaved(db, {
+      sessionId,
+      pointerRevision: 1,
+      unsavedTurn: null,
+      tooLarge: false,
+      repository: true,
+      ...more,
+    });
+  /** Starts sending every queued post, and gives those that may go. */
+  async function sending() {
+    const store = createPostgresSlackOutboxStore(db);
+    const claims: Awaited<ReturnType<typeof store.claim>> = [];
+    for (const claim of await store.claim({ limit: 10, leaseMs: 30_000 })) {
+      const begun = await store.beginSend(claim);
+      if (begun !== false && typeof begun !== "string") claims.push(claim);
+    }
+    return {
+      texts: claims.map((claim) => claim.body.text),
+      taken: async (slackTs: string) => {
+        for (const claim of claims) {
+          await store.settle(claim, { status: "sent", slackTs });
+        }
+      },
+    };
+  }
+
+  test.each([{}, { muted: true }])(
+    "counts as told from when Slack took the one post, a muted thread's too (%p)",
+    async (flags) => {
+      const w = await world();
+      const creator = await w.person("creator", { locale: "en" });
+      await w.startSession(creator);
+      await w.thread(creator, flags);
+
+      expect(await failing(w.sessionId)).toBeNull();
+      expect(await failing(w.sessionId)).toBeNull();
+      const post = await sending();
+      expect(post.texts).toEqual([savesFailingNoticeText("en")]);
+      // On its way: not known to have arrived.
+      expect(await failing(w.sessionId)).toBeNull();
+
+      const sentAt = new Date("2026-11-09T01:00:00Z");
+      await post.taken(`${sentAt.getTime() / 1_000}.000100`);
+      const told = await failing(w.sessionId);
+      expect(Math.round((told?.getTime() ?? 0) / 1_000)).toBe(
+        sentAt.getTime() / 1_000,
+      );
+      expect(await w.outbox()).toHaveLength(1);
+    },
+  );
+
+  test("a post Slack refused for good, and a session with no thread, count as told now", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    expect(await failing(w.sessionId)).toBeInstanceOf(Date);
+    expect(await w.outbox()).toEqual([]);
+
+    await w.thread(creator);
+    expect(await failing(w.sessionId)).toBeNull();
+    await db.update(slackOutbox).set({ status: "failed" });
+    expect(await failing(w.sessionId)).toBeInstanceOf(Date);
+  });
+
+  test.each([
+    [
+      "ko",
+      true,
+      "작업을 저장하지 못하고 있어요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 GitHub에 올리거나 여기에 보내 달라고 말해 주세요.",
+    ],
+    [
+      "ko",
+      false,
+      "작업을 저장하지 못하고 있어요. 계속 다시 시도할게요. 그 전에 작업이 끊기면 저장하지 못한 변경은 사라질 수 있으니, 중요한 것은 지금 여기에 보내 달라고 말해 주세요.",
+    ],
+    [
+      "en",
+      true,
+      "I can't save this work right now. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to push it to GitHub or post it here now.",
+    ],
+    [
+      "en",
+      false,
+      "I can't save this work right now. I'll keep trying. If the work is interrupted before then, unsaved changes may be lost, so if anything is important, ask me to post it here now.",
+    ],
+    [
+      "ja",
+      true,
+      "現在、作業を保存できていません。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐGitHubにプッシュするか、ここに投稿するよう伝えてください。",
+    ],
+    [
+      "ja",
+      false,
+      "現在、作業を保存できていません。引き続き再試行します。その前に作業が中断されると、保存されていない変更が失われる可能性があります。大切なものは、今すぐここに投稿するよう伝えてください。",
+    ],
+  ] as const)(
+    "says once a stretch that nothing is saved, in a muted thread too (%s, repository: %p)",
+    async (locale, repository, text) => {
+      const w = await world();
+      const creator = await w.person("creator", { locale });
+      await w.startSession(creator);
+      await w.thread(creator, { muted: true });
+      await notSaved(w.sessionId, { repository });
+      const post = await sending();
+      expect(post.texts).toEqual([text]);
+      await post.taken("1762650000.000100");
+      await notSaved(w.sessionId, { repository });
+      expect(await w.outbox()).toHaveLength(1);
+
+      // Saved since, and failing again.
+      await notSaved(w.sessionId, { repository, pointerRevision: 2 });
+      expect((await sending()).texts).toEqual([text]);
+    },
+  );
+
+  test("no other line about a failed save counts as the warning that work is given up", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "en" });
+    await w.startSession(creator);
+    await w.thread(creator);
+    await notSaved(w.sessionId);
+    await enqueueCheckpointStorageLimitNotices(db, {
+      sessionId: w.sessionId,
+      pointerRevision: 1,
+      limitBytes: 10 * 1024 ** 3,
+    });
+    const earlier = await sending();
+    expect(earlier.texts).toHaveLength(2);
+    await earlier.taken("1762650000.000100");
+
+    expect(await failing(w.sessionId)).toBeNull();
+    expect((await sending()).texts).toEqual([savesFailingNoticeText("en")]);
+  });
+
+  test("a workspace over its limit has said so by its own line, for that reason only", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+    await db
+      .update(sessions)
+      .set({ checkpointRevision: 1 })
+      .where(eq(sessions.id, w.sessionId));
+    await w.thread(creator);
+    await createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
+      fence: await bind(w.sessionId, "att-1"),
+      now: NOW,
+      pendingReason: "workspace_too_large",
+      workspaceLimitBytes: 10 * 1024 ** 3,
+    });
+    expect(await w.outbox()).toHaveLength(1);
+
+    await notSaved(w.sessionId, { tooLarge: true });
+    expect(await w.outbox()).toHaveLength(1);
+    // A worker that went without its work since began another stretch.
+    await notSaved(w.sessionId, { tooLarge: true, unsavedTurn: 2 });
+    expect(await w.outbox()).toHaveLength(2);
+    await notSaved(w.sessionId);
+    expect(await w.outbox()).toHaveLength(3);
+  });
+
+  test("once given up, the thread hears from when it goes on, once for the turn", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await w.thread(creator, { muted: true });
+    const input = { sessionId: w.sessionId, turnSequence: 4, savedAt: NOW };
+    await enqueueUnsavedWorkNotice(db, input);
+    await enqueueUnsavedWorkNotice(db, input);
+    expect((await sending()).texts).toEqual([unsavedWorkNoticeText("ko", NOW)]);
   });
 });
 

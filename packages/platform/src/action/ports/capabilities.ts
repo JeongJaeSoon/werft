@@ -45,6 +45,17 @@ export type ReviewReadable = Pick<
   "listPullRequestReviews" | "getRepositoryPermission"
 >;
 
+/** What changed in a repository since someone last looked. */
+export type ChangeReadable = Pick<
+  GitHubApi,
+  | "lastChangedItem"
+  | "listItemTimeline"
+  | "listItemEdits"
+  | "listWorkflowRuns"
+  | "checkedByActionsAlone"
+  | "listOpenPullRequestHeads"
+>;
+
 /** A run's jobs and a job's log. */
 export type WorkflowLogReadable = Pick<
   GitHubApi,

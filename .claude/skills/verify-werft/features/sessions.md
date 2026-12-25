@@ -25,7 +25,7 @@
 
 Preconditions:
 
-- `KEY`가 워크스페이스 구성원의 개인 key이고 `sessions:read,sessions:write`(제어에는 `sessions:control`, 복구에는 `sessions:recover`)를 가진다. 세션은 워크스페이스의 에이전트 release로 돈다([api-keys.md](./api-keys.md)).
+- `KEY`가 워크스페이스 구성원의 개인 key이고 `sessions:read,sessions:write`(제어에는 `sessions:control`, 복구에는 `sessions:recover`)를 가진다. 세션은 워크스페이스의 에이전트로 돈다([api-keys.md](./api-keys.md)).
 - owner가 [web-login.md](./web-login.md)로 login했다.
 
 ```sh
@@ -33,8 +33,8 @@ Preconditions:
 U=scripts/verify/web-user.mjs
 node $U <run id> key owner personal sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover   # 201, secret은 keys/owner에만
 ap_as owner                                   # acting as owner (cookie, key of N chars)
-REL=<활성 release id>   # procedures.md P-API-AGENTS의 REL
-body() { jq -nc --arg m "$1" --arg r "$REL" '{agent_release_id:$r, repository_id:"sample-app", message:$m}'; }
+AID=<게시한 에이전트 id>   # procedures.md P-API-AGENTS의 AID
+body() { jq -nc --arg m "$1" --arg a "$AID" '{agent_id:$a, repository_id:"sample-app", message:$m}'; }
 ```
 
 - **생성.** `created=$(ap_post /v1/sessions "$(body 'GATE-SPEC {"id":"v1","steps":[],"final":"hello from verify"}')"); SID=$(echo "$created" | head -1 | jq -r .session_id)` → `201`, `status: "queued"`, `turn_id: "1"`.
@@ -74,7 +74,7 @@ ap_web GET /v1/sessions | head -1 | jq -c '[.items[] | {id, status}]'   # member
 - 응답 마지막 줄이 상태 코드다. jq에 넘길 때는 `| head -1`.
 - worker 컨테이너는 끝나면 scheduler가 지운다. 로그가 필요하면 `docs/quickstart.md`의 "로그 보기" 루프에서 label을 `werft.installation=$EXECUTION_INSTALLATION_ID`로 바꿔 건다.
 - `finalDelayMs`로 느린 turn을 만들 수 있다(interrupt·terminate 시험용).
-- 본문의 `agent_release_id`는 언제나 필요하고 세션은 그 에이전트 release에 묶인다(빠지면 `400`). 에이전트 key는 자기 에이전트 release로만 만들고 읽는다(나머지는 `403` `agent_ceiling`, [access-control.md](./access-control.md) d).
+- 본문의 `agent_id`는 언제나 필요하고 세션은 그 에이전트의 지금 설정으로 시작한다(빠지면 `400`). 에이전트 key는 자기 에이전트로만 만들고 읽는다(나머지는 `403` `agent_ceiling`, [access-control.md](./access-control.md) d).
 - 세션 POST는 인증 방식과 상관없이 `Idempotency-Key`가 없으면 `400`, 같은 key에 다른 본문이면 `409 IDEMPOTENCY_CONFLICT`다.
 
 현재 화면·필터·모델 검증은 [procedures.md](procedures.md)의 P-API-SESSIONS-LIST·P-WEB-SESSIONS를 따른다. 소스: `packages/contracts/src/api/session.ts`, `apps/web/src/routes/sessions.tsx`, `packages/react/src/blocks/session-detail.tsx`.

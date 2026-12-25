@@ -77,6 +77,7 @@ egress proxy の入れ替え中に処理していたリクエストは、**今�
 
 - `v0.6.16` 以前から上げる場合: 古い proxy は停止と同時に接続を切るため、その瞬間に進行中だったターンは失敗することがあります。業務時間外に上げてください。
 - `v0.6.17` 以降から上げる場合: 停止する proxy は新しいリクエストを受けず、進行中のものを合わせて最大 `120` 秒待ちます。先にモデル呼び出しと設定済みリポジトリへの git 呼び出しを待ち、その後、CONNECT トンネル（設定にない host への git、パッケージのダウンロード、ワークスペースが許可したアドレス）と平文 HTTP の接続は残り時間の範囲で最大 `10` 秒だけ残して切ります。proxy は切った数をログに残します。上限内に終わった呼び出しだけが台帳の記録と使用量の報告まで済みます。上限で切られた呼び出しは実際の使用量が記録されないため、その費用は実際と異なることがあります。予約した金額は残り、`300` 秒後に終わりが分からない予約になり、終了したターンの分は `1` 時間後に推定で確定します（[storage リファレンス](/run-server/self-hosting/reference/storage)）。古い Pod は最大 `140` 秒間 `Terminating` のまま残ります。
+- `v0.6.17` 以降から上げても、失敗するターンが出ることがあります。上の `120` 秒以内に終わらない呼び出しは切れます。今動いている proxy が `v0.6.19` 以前で、モデル接続がプライベートネットワークのアドレス（社内の LiteLLM など）の場合は、proxy や api の Pod が入れ替わる数秒の間に始まったモデル呼び出しも失敗することがあります。メンションと DM は自動で再試行して応答するため、その応答が遅れ、もう一度試すという案内が先に出ることがあります。`v0.6.19` の次の版の proxy は、こうした呼び出しを最大 `20` 秒待ってから送ります。どの版でも、どのモデル接続でも、api が `20` 秒を超えて応答できなければ、待っていた呼び出しは失敗します。
 
 3. 制御領域を更新します。応答サーバーは停止しません。今のイメージのまま応答を続け、手順 `2` で新 worker イメージに切り替わるときに Pod が 1 台ずつ入れ替わります。`conversationRuntime.replicas` が `2` 以上なら入れ替え中も別のランタイムが応答し、`1` なら新しい Pod が Ready になるまでメンション・DM への応答が遅れます。
 
@@ -232,6 +233,10 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 - 古いサーバーが一つも動いていなければ直接上げられますが、Kubernetes では勧めません。replica を `0` にしておいても、最初の `helm upgrade` が古いイメージのサーバーをもう一度起動することがあります。
 - **すでに直接上げた場合は**、制御領域を交換する `helm upgrade` まで続けて実行します。
 
+### エージェント設定の API 名と api の DB 接続数が変わるリリース [#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스]
+
+`v0.6.19` の次の版から、エージェント設定の API 名が変わり、api が `max_connections` と最大台数から DB プールの大きさを決めます。rolling の間に新しいコンソールが前の版の api に当たると、エージェントの公開・差し戻し・プレビューが `400` で拒否されることがあります。rollout が終わった後、または `v0.6.19` に戻した後に、開いているコンソールを再読み込みします。直すプログラムと戻し方は[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#에이전트-설정의-api-이름과-api의-db-연결-수가-바뀌는-릴리스)を参照してください。
+
 ### セッション内の `git push` が使えるようになるリリース [#세션-안의-git-push가-열리는-릴리스]
 
 `v0.6.18` の次の版から、GitHub をオンにしたエージェントは、共有セッション内の `git push` で GitHub に push できます。前の版はすべて拒否していました。**上げる前に、守りたいブランチを [GitHub ruleset](/integrations/github#default-branch-protection) に入れます。** サーバーが拒否するものと push を止める方法は、[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#세션-안의-git-push가-열리는-릴리스)を参照してください。
@@ -291,7 +296,7 @@ api が予告して止まるとき（upgrade、Pod の入れ替え）、api が�
 
 api の停止待ちはこの 3 秒だけ延びました（Compose の `stop_grace_period` は 50 秒、Helm の `api.terminationGracePeriodSeconds` は 55）。自分で値を決めている場合は、これを下回らないようにします。
 
-Helm のインストールでは、api の rolling はどの Pod も先に落としません（`maxUnavailable: 0`、`maxSurge: 1`）。新しい Pod が ready になってから古い Pod が落ちるため、rolling 中は api Pod が 1 つ多く動き、DB 接続を最大 15 個多く開きます。api が 1 台のインストールでは、rolling 以外の Pod の再起動やノードの drain の間は api がありません。ノードに新しい Pod を起動する余裕（api のリクエスト 250m、512Mi）がないと rollout が止まることがあり、その場合も古い Pod は残ります。
+Helm のインストールでは、api の rolling はどの Pod も先に落としません（`maxUnavailable: 0`、`maxSurge: 1`）。新しい Pod が ready になってから古い Pod が落ちるため、rolling 中は api Pod が 1 つ多く動き、DB 接続もその 1 つ分多く開きます（[api のプールの大きさ](/run-server/self-hosting/reference/database)はこの 1 つを含めて決まります）。api が 1 台のインストールでは、rolling 以外の Pod の再起動やノードの drain の間は api がありません。ノードに新しい Pod を起動する余裕（api のリクエスト 250m、512Mi）がないと rollout が止まることがあり、その場合も古い Pod は残ります。
 
 ### 応答サーバーが既定で有効になるリリース [#대화-런타임이-기본으로-켜지는-릴리스]
 
@@ -411,6 +416,8 @@ kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-
 helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
+
+`<revision>` には、`helm history` で `APP VERSION` が戻す先の版（例: `v0.6.18`）で、`STATUS` が `superseded` の revision のうち最後のものを入れます。すぐ前の revision は選びません。上の手順どおりにアップグレードすると、egress proxy、制御系、worker を順に入れ替え、新しい版の revision が 3 つできます。すぐ前のものは制御系がすでに新しい版なので、そこへ戻しても元に戻りません。手順 `3` の `upgrade-check.ts` も、この revision の値で実行します。
 
 ロールバックでは migrate hook が走らず DB は新 schema のまま残ります。[実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)のロールバック下限と手順 `3` の手動 `upgrade-check.ts` 結果を確認した後にのみ戻してください。エージェントがほかのチャンネルを一度でも読んだ後(会話でも見回りでも)は、`v0.6.18` より前の版に戻さないでください。ロールフォワードを優先します。
 

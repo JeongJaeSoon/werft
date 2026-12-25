@@ -166,7 +166,7 @@ export function createDirectMessageReads(deps: ReadDeps) {
     record: AgentRecord | null,
     rollout: ConversationRollout | null,
   ): Omit<WebInputTurnStanding, "tooLong"> {
-    const release = record?.active_release ?? null;
+    const release = record?.active_settings ?? null;
     return {
       agent:
         record === null || rollout === null

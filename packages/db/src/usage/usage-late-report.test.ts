@@ -124,7 +124,7 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
       db,
       workspaceId,
       { kind: "agent", agentId: agent.agentId },
-      { costUsd, tokens: null },
+      { costUsd },
     );
 
   const issue = (model: string) =>

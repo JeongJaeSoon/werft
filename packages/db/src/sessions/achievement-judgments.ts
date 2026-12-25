@@ -279,7 +279,7 @@ function achievementOf({
     id: row.id,
     session_id: row.sessionId,
     agent_id: row.agentId,
-    agent_release_id: row.agentReleaseId,
+    agent_settings_id: row.agentReleaseId,
     rule_id: row.ruleId,
     rule_family_id: row.ruleFamilyId,
     type_id: row.typeId,

@@ -175,7 +175,7 @@ export function createChannelIntroductionWakes(deps: {
   const now = deps.now ?? (() => new Date());
   return async (intro, how) => {
     const detail = await deps.agents.get(intro.workspaceId, intro.agentId);
-    const release = detail?.active_release ?? null;
+    const release = detail?.active_settings ?? null;
     if (detail === null || release === null) return { outcome: "wait" };
     const budget = agentWorkBudget(
       await deps.budgets.get(intro.workspaceId, intro.agentId),

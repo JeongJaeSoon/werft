@@ -11,8 +11,11 @@ import type { Database } from "../queries.ts";
 import { attempts, events, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { routineTurnClosed } from "./attempt-requesters.ts";
+import { contextCoverage } from "./context-gap.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import { cutTurnTrace } from "./cut-turn-trace.ts";
+import type { SessionRow } from "./fence.ts";
+import { hasRestorePoint } from "./pause-policy.ts";
 import type { PrependSkipReason } from "./prepend-skip-reasons.ts";
 import {
   lostWakeupLine,
@@ -56,6 +59,21 @@ export function stoppedBackgroundLine(
  */
 export const NEW_WORKER_LINE =
   "This session goes on in a new machine. Files outside the workspace folder (your home folder, /tmp) and the programs that were running are not there any more: make or start them again if you need them.";
+
+/**
+ * What goes before the first input a new worker takes of a session whose last
+ * worker went without its last save: the engine has no memory of that work.
+ * Unlike a cut-off request it was done, so it is not asked for again.
+ */
+export function unsavedWorkLine(everSaved: boolean): string {
+  const back = everSaved
+    ? "The work after this session's last save was finished but could not be saved: the conversation and the workspace folder are back as they were at that save."
+    : "This session's work so far was finished but could not be saved: the conversation starts over. The workspace folder may still hold files from that work, so check what is there first.";
+  return `${back} What it did outside the workspace (pushes, messages, changes in other systems) still stands, so look there before you do any of it again.`;
+}
+
+/** Between `unsavedWorkLine` and the input of the last turn of that work. */
+export const UNSAVED_REQUEST_LINE = "The last request of that work was:";
 
 /** Stands for a cut-off request whose message was edited since: neither text. */
 export const EDITED_INPUT_LINE =
@@ -120,6 +138,7 @@ export async function deliveredTurnInput(
     attemptId: string;
     workspaceId: string | null;
     redelivery: boolean;
+    unsaved?: UnsavedWork | null;
   },
   sources: InputSources,
 ): Promise<DeliveredInput> {
@@ -129,19 +148,83 @@ export async function deliveredTurnInput(
   const { text, record, edited } = await cutOffInput(tx, input, sources);
   const stopped = await stoppedBackground(tx, input.turn);
   const lost = await lostWakeups(tx, input.turn);
+  const moved = await onNewWorker(tx, input.turn, input.attemptId);
+  const unsaved =
+    moved && input.unsaved
+      ? await unsavedWork(tx, input.turn, input, input.unsaved, sources)
+      : null;
   const message =
     text === null
       ? edited
         ? `${EDITED_INPUT_LINE}\n\n${NEW_REQUEST_LINE}\n\n${own}`
-        : own
+        : unsaved?.quotes
+          ? `${NEW_REQUEST_LINE}\n\n${own}`
+          : own
       : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${NEW_REQUEST_LINE}\n\n${own}`;
-  const moved = await onNewWorker(tx, input.turn, input.attemptId);
   const lines = [
+    ...(unsaved === null ? [] : [unsaved.text]),
     ...(moved ? [NEW_WORKER_LINE] : []),
     ...(lost.length === 0 ? [] : [lostWakeupLine(lost)]),
     ...(stopped === null ? [] : [stoppedBackgroundLine(stopped, moved)]),
   ];
   return { message: [...lines, message].join("\n\n"), record };
+}
+
+/** The work a session goes on without: its last turn, and what it goes on from. */
+export type UnsavedWork = { turn: number; everSaved: boolean };
+
+/**
+ * The work the engine restored for this session does not have, when a worker
+ * went without its last save: null once a later checkpoint or a start afresh
+ * settled it.
+ */
+export async function workLeftUnsaved(
+  tx: Database,
+  session: SessionRow,
+): Promise<UnsavedWork | null> {
+  const turn = session.unsavedTurnSequence;
+  if (turn === null || turn <= (session.contextResetTurnSequence ?? 0)) {
+    return null;
+  }
+  const { checkpointedTurn } = await contextCoverage(tx, session);
+  if (turn <= (checkpointedTurn ?? 0)) return null;
+  return { turn, everSaved: hasRestorePoint(session) };
+}
+
+/**
+ * What the new worker is told of that work, with its last request where that
+ * can still be read. A message edited or deleted since is only left out: the
+ * work was done on it, and nobody is to be asked for it again.
+ */
+async function unsavedWork(
+  tx: Database,
+  turn: DeliveredTurn,
+  input: { workspaceId: string | null },
+  unsaved: UnsavedWork,
+  sources: InputSources,
+): Promise<{ text: string; quotes: boolean }> {
+  const line = unsavedWorkLine(unsaved.everSaved);
+  const [last] = await tx
+    .select({
+      sessionId: turns.sessionId,
+      sequence: turns.sequence,
+      message: turns.message,
+      sources: turns.sources,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, turn.sessionId),
+        eq(turns.sequence, unsaved.turn),
+      ),
+    );
+  const read = last && (await readCutOff(tx, last, input.workspaceId, sources));
+  return read !== undefined && "text" in read
+    ? {
+        text: `${line} ${UNSAVED_REQUEST_LINE}\n\n${read.text}`,
+        quotes: true,
+      }
+    : { text: line, quotes: false };
 }
 
 /**

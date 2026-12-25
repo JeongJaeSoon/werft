@@ -27,7 +27,7 @@
 | 옮기지 않는 까닭 | 뜻 |
 | --- | --- |
 | `secret` | 키, 토큰, 로그인 정보, 개인 키 |
-| `this_installation` | 이 설치의 주소나 이 설치에 등록한 앱을 가리킴 |
+| `this_installation` | 이 설치의 주소나 이 설치에 등록한 앱을 가리키거나, 이 설치가 거쳐 온 릴리스에 달려 있음 |
 | `people_agents` | 사람, 팀, 에이전트를 가리킴 |
 | `state` | 설정이 아니라 지금 상태 |
 | `has_files` | 값 말고 파일이 따로 있음 |
@@ -110,6 +110,7 @@
 | `workspace_detached_ttl_sec` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `workspace_gc_min_age_sec` | `installation_config` | `installation.settings.manage` | `next_run` | `update_installation_config` | ○ |
 | `checkpoint_workspace_limit_bytes` | `installation_config` | `installation.settings.manage` | `next_session` | `update_installation_config` | ○ |
+| `checkpoint_light_write_enabled` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | × `this_installation` |
 | `pending_request_park_after_sec` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `parked_request_ttl_sec` | `installation_config` | `installation.settings.manage` | `next_call` | `update_installation_config` | ○ |
 | `slack_events_global_per_minute` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
@@ -120,6 +121,7 @@
 | `turn_stall_after_sec` | `installation_config` | `installation.settings.manage` | `next_turn` | `update_installation_config` | ○ |
 | `queue_owner_share_percent` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_slot_hold_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
+| `warm_seats` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_long_turn_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |
 | `queue_long_session_sec` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | × `retired` |
 | `turn_yield_enabled` | `installation_config` | `installation.settings.manage` | `now` | `update_installation_config` | ○ |

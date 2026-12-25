@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { formatClockTime } from "@werft-ai/ui";
 import {
   backgroundStopsEn,
   backgroundStopsJa,
@@ -24,3 +25,17 @@ test.each([
     ).toBe(words[key].replace("{commands}", named));
   },
 );
+
+test("the time of a save reads on the reader's clock, not as an instant", () => {
+  const savedAt = "2026-12-25T03:04:00.000Z";
+  const t: BlockText = (_, vars) => String(vars?.savedAt);
+  const read = (locale: "ko" | "en") =>
+    turnEventText(
+      t,
+      { key: "session.event.unsavedWorkDropped", params: { savedAt } },
+      locale,
+    );
+  expect(read("ko")).toBe(formatClockTime(savedAt, "ko", true));
+  expect(read("en")).toBe(formatClockTime(savedAt, "en", true));
+  expect(read("ko")).not.toBe(read("en"));
+});

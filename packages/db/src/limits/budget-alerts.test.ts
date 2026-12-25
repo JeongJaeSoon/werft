@@ -122,11 +122,10 @@ describe("the lines a reserve of an agent's account keeps", () => {
     expect(await lines()).toEqual([]);
   });
 
-  test("an account that is no agent's keeps no line, past its limit or not", async () => {
+  test("an account that is no agent's keeps no line, refused or not", async () => {
     const team = { kind: "team" as const, teamId: randomUUID() };
-    await saveBudgetLimit(db, workspaceId, team, { costUsd: 10 });
     await reserve(9, "user", team);
-    expect(await reserve(5, "user", team)).toMatchObject({
+    expect(await reserve(5, "none", team)).toMatchObject({
       outcome: "refused",
     });
     expect(await lines()).toEqual([]);
