@@ -4,7 +4,6 @@ import type {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
-  conversationSessionSourceParticipation,
   createPostgresTaskProposalStore,
   dropBufferedMessage,
   dropChannelSummaryLinesOf,
@@ -29,6 +28,7 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { dropSlackPostAuthors } from "./slack-post-authors.ts";
+import { slackSourceDeletionParticipation } from "./source-deletion-participation.ts";
 
 /**
  * How long a mark of a message nothing points at is kept: the judgment
@@ -187,7 +187,7 @@ export function createPostgresSlackSourceMarkStore(
       await stopSessionsOnDeletedSource(
         db,
         mark,
-        conversationSessionSourceParticipation,
+        slackSourceDeletionParticipation,
       );
       return recorded;
     },
