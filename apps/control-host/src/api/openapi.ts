@@ -1486,6 +1486,12 @@ export type RouteDeclaration = {
 };
 
 const CONFLICTS = [400, 401, 404, 409];
+const WRITTEN_TO_GITHUB_NOTES = {
+  BAD_REQUEST:
+    "Also when the text holds what looks like a secret (`refusal: secret_found`): `details.places` names the field and line of each, never the value, and nothing was sent.",
+  BACKEND_UNAVAILABLE:
+    "Here: the check of the text for secrets did not finish and nothing was sent (`refusal: secret_check_unfinished`), or GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
+};
 const GITHUB_WRITE_MEMBERS_ONLY =
   "With `reason_code: member_approval_only` when a guest, or someone who can't be confirmed as a member, asks for it in a session that counts as a member's work, signed in or with a personal key.";
 // Every sign-in route that takes a token (setup, invite, reset, provider).
@@ -6641,8 +6647,7 @@ export const API_ROUTE_DECLARATIONS = [
       REVISION_CONFLICT:
         "Here: the branch holds another commit than the one the session pushed (`refusal: head_moved`), or its pull request is open into another branch than `base` (`base_differs`).",
       CATALOG_MISMATCH: "Here: the repository is no longer registered.",
-      BACKEND_UNAVAILABLE:
-        "Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
+      ...WRITTEN_TO_GITHUB_NOTES,
     },
   },
   {
@@ -6686,8 +6691,7 @@ export const API_ROUTE_DECLARATIONS = [
       PULL_REQUEST_MISSING:
         "Here: the session has no pull request of that number in the repository.",
       CATALOG_MISMATCH: "Here: the repository is no longer registered.",
-      BACKEND_UNAVAILABLE:
-        "Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
+      ...WRITTEN_TO_GITHUB_NOTES,
     },
   },
   {
@@ -6733,8 +6737,7 @@ export const API_ROUTE_DECLARATIONS = [
       PULL_REQUEST_MISSING:
         "Here: the session has no pull request of that number in the repository.",
       CATALOG_MISMATCH: "Here: the repository is no longer registered.",
-      BACKEND_UNAVAILABLE:
-        "Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
+      ...WRITTEN_TO_GITHUB_NOTES,
     },
   },
   {

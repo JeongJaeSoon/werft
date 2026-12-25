@@ -27,19 +27,26 @@ export type SessionPushUpdateReason =
 export const sessionPushSchema = z.object({
   id: z.uuid(),
   session_id: sessionIdSchema,
-  // The turn that ran the push; null for one an earlier version made.
-  turn_id: z.string().nullable(),
+  turn_id: z.string().nullable().meta({
+    description:
+      "The turn that ran the push. Null for one an earlier version made.",
+  }),
   repository_id: z.string().min(1),
-  // `refs/heads/<branch>` or `refs/tags/<tag>`.
-  ref: z.string().min(1),
-  // What the ref held before; null when the push made it.
-  previous_commit: z.string().nullable(),
-  // Null when the push deleted the ref, or an update ended it before it had one.
-  commit: z.string().nullable(),
+  ref: z.string().min(1).meta({
+    description: "`refs/heads/<branch>` or `refs/tags/<tag>`.",
+  }),
+  previous_commit: z.string().nullable().meta({
+    description: "What the ref held before. Null when the push made it.",
+  }),
+  commit: z.string().nullable().meta({
+    description:
+      "What the push put there. Null when it deleted the ref, or an update ended it before it had one.",
+  }),
   state: sessionPushStateSchema,
-  // Why GitHub did not take it, as the session's client was told, or one of
-  // SESSION_PUSH_UPDATE_REASON_VALUES.
-  reason: z.string().nullable(),
+  reason: z.string().nullable().meta({
+    description:
+      "Why GitHub did not take it, as `git push` printed it, or how an update ended it.",
+  }),
   sent_at: timestampSchema,
 });
 export type SessionPush = z.infer<typeof sessionPushSchema>;

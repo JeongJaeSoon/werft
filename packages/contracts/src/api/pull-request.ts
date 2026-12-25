@@ -130,18 +130,24 @@ export const pullRequestParamsSchema = sessionIdParamsSchema.extend({
     .pipe(pullRequestNumberSchema),
 });
 
-/** The repository a call is about; left out, the session's own. */
-const inRepository = { repository_id: z.string().min(1).max(128).optional() };
+const inRepository = {
+  repository_id: z.string().min(1).max(128).optional().meta({
+    description:
+      "The repository the call is about. Left out, the session's own.",
+  }),
+};
 
 export const openPullRequestRequestSchema = z
   .object({
     ...inRepository,
-    // The branch the session pushed, by short name.
-    head: z.string().min(1).max(255),
+    head: z.string().min(1).max(255).meta({
+      description: "The branch the session pushed, by short name.",
+    }),
     ...pullRequestContentShape,
-    // The branch the person said to merge into, by short name. Left out: the
-    // branch registered for the repository, or the open pull request's own.
-    base: z.string().min(1).max(255).optional(),
+    base: z.string().min(1).max(255).optional().meta({
+      description:
+        "The branch to merge into, by short name. Left out, the branch registered for the repository, or the open pull request's own.",
+    }),
   })
   .strict()
   .superRefine(checkContent);
@@ -156,8 +162,9 @@ export const updatePullRequestRequestSchema = z
   .object({
     ...inRepository,
     ...pullRequestContentShape,
-    // Closes it without merging, or opens it again.
-    state: pullRequestStateSchema.optional(),
+    state: pullRequestStateSchema.optional().meta({
+      description: "`closed` closes it without merging, `open` opens it again.",
+    }),
   })
   .strict()
   .superRefine(checkContent)
@@ -186,10 +193,16 @@ export type PullRequestMergeMethod = z.infer<
 export const mergePullRequestRequestSchema = z
   .object({
     ...inRepository,
-    // The head commit whose checks and changes were looked at.
-    commit_sha: z.string().regex(/^[0-9a-f]{40}$/),
-    // Left out: squash, or what the repository allows when squash is off.
-    method: pullRequestMergeMethodSchema.optional(),
+    commit_sha: z
+      .string()
+      .regex(/^[0-9a-f]{40}$/)
+      .meta({
+        description: "The head commit whose checks and changes were looked at.",
+      }),
+    method: pullRequestMergeMethodSchema.optional().meta({
+      description:
+        "Left out, squash, or what the repository allows when squash is off.",
+    }),
   })
   .strict();
 export type MergePullRequestRequest = z.infer<
@@ -252,9 +265,14 @@ export const commentPullRequestRequestSchema = z
   .object({
     ...inRepository,
     body: z.string().trim().min(1).max(PULL_REQUEST_TEXT_REQUEST_MAX),
-    // Left out: a comment of its own. The session's comment with the same
-    // marker is edited instead of a second one posted.
-    marker: z.string().regex(PULL_REQUEST_COMMENT_MARKER_PATTERN).optional(),
+    marker: z
+      .string()
+      .regex(PULL_REQUEST_COMMENT_MARKER_PATTERN)
+      .optional()
+      .meta({
+        description:
+          "The comment the session posted with the same marker is edited, and no second one posted. Left out, every call posts a comment of its own.",
+      }),
   })
   .strict();
 

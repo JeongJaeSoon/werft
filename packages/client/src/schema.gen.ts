@@ -9763,7 +9763,9 @@ export interface components {
             decision: "retry_restore";
         };
         OpenPullRequestRequest: {
+            /** @description The repository the call is about. Left out, the session's own. */
             repository_id?: string;
+            /** @description The branch the session pushed, by short name. */
             head: string;
             title?: string;
             summary?: string;
@@ -9777,9 +9779,11 @@ export interface components {
                 closes?: boolean;
             }[];
             body?: string;
+            /** @description The branch to merge into, by short name. Left out, the branch registered for the repository, or the open pull request's own. */
             base?: string;
         };
         UpdatePullRequestRequest: {
+            /** @description The repository the call is about. Left out, the session's own. */
             repository_id?: string;
             title?: string;
             summary?: string;
@@ -9793,12 +9797,17 @@ export interface components {
                 closes?: boolean;
             }[];
             body?: string;
-            /** @enum {string} */
+            /**
+             * @description `closed` closes it without merging, `open` opens it again.
+             * @enum {string}
+             */
             state?: "open" | "closed";
         };
         CommentPullRequestRequest: {
+            /** @description The repository the call is about. Left out, the session's own. */
             repository_id?: string;
             body: string;
+            /** @description The comment the session posted with the same marker is edited, and no second one posted. Left out, every call posts a comment of its own. */
             marker?: string;
         };
         DispatchWorkflowRequest: {
@@ -13337,13 +13346,18 @@ export interface components {
                 id: string;
                 /** Format: uuid */
                 session_id: string;
+                /** @description The turn that ran the push. Null for one an earlier version made. */
                 turn_id: string | null;
                 repository_id: string;
+                /** @description `refs/heads/<branch>` or `refs/tags/<tag>`. */
                 ref: string;
+                /** @description What the ref held before. Null when the push made it. */
                 previous_commit: string | null;
+                /** @description What the push put there. Null when it deleted the ref, or an update ended it before it had one. */
                 commit: string | null;
                 /** @enum {string} */
                 state: "sent" | "pushed" | "refused";
+                /** @description Why GitHub did not take it, as `git push` printed it, or how an update ended it. */
                 reason: string | null;
                 /** Format: date-time */
                 sent_at: string;
@@ -44212,7 +44226,7 @@ export interface operations {
                     "application/json": components["schemas"]["OpenPullRequestResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. Also when the text holds what looks like a secret (`refusal: secret_found`): `details.places` names the field and line of each, never the value, and nothing was sent. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -44326,7 +44340,7 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries). */
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: the check of the text for secrets did not finish and nothing was sent (`refusal: secret_check_unfinished`), or GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries). */
             503: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -44398,7 +44412,7 @@ export interface operations {
                     "application/json": components["schemas"]["UpdatePullRequestResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. Also when the text holds what looks like a secret (`refusal: secret_found`): `details.places` names the field and line of each, never the value, and nothing was sent. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -44512,7 +44526,7 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries). */
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: the check of the text for secrets did not finish and nothing was sent (`refusal: secret_check_unfinished`), or GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries). */
             503: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -44588,7 +44602,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommentPullRequestResponse"];
                 };
             };
-            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. Also when the text holds what looks like a secret (`refusal: secret_found`): `details.places` names the field and line of each, never the value, and nothing was sent. */
             400: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -44701,7 +44715,7 @@ export interface operations {
                 };
             };
             500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries). */
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: the check of the text for secrets did not finish and nothing was sent (`refusal: secret_check_unfinished`), or GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries). */
             503: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

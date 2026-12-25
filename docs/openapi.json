@@ -3815,6 +3815,7 @@
         "type": "object",
         "properties": {
           "repository_id": {
+            "description": "The repository the call is about. Left out, the session's own.",
             "type": "string",
             "minLength": 1,
             "maxLength": 128
@@ -3822,7 +3823,8 @@
           "head": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 255
+            "maxLength": 255,
+            "description": "The branch the session pushed, by short name."
           },
           "title": {
             "type": "string",
@@ -3885,6 +3887,7 @@
             "maxLength": 60000
           },
           "base": {
+            "description": "The branch to merge into, by short name. Left out, the branch registered for the repository, or the open pull request's own.",
             "type": "string",
             "minLength": 1,
             "maxLength": 255
@@ -3899,6 +3902,7 @@
         "type": "object",
         "properties": {
           "repository_id": {
+            "description": "The repository the call is about. Left out, the session's own.",
             "type": "string",
             "minLength": 1,
             "maxLength": 128
@@ -3964,6 +3968,7 @@
             "maxLength": 60000
           },
           "state": {
+            "description": "`closed` closes it without merging, `open` opens it again.",
             "type": "string",
             "enum": [
               "open",
@@ -3977,6 +3982,7 @@
         "type": "object",
         "properties": {
           "repository_id": {
+            "description": "The repository the call is about. Left out, the session's own.",
             "type": "string",
             "minLength": 1,
             "maxLength": 128
@@ -3987,6 +3993,7 @@
             "maxLength": 60000
           },
           "marker": {
+            "description": "The comment the session posted with the same marker is edited, and no second one posted. Left out, every call posts a comment of its own.",
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
           }
@@ -19722,6 +19729,7 @@
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                 },
                 "turn_id": {
+                  "description": "The turn that ran the push. Null for one an earlier version made.",
                   "type": [
                     "string",
                     "null"
@@ -19733,15 +19741,18 @@
                 },
                 "ref": {
                   "type": "string",
-                  "minLength": 1
+                  "minLength": 1,
+                  "description": "`refs/heads/<branch>` or `refs/tags/<tag>`."
                 },
                 "previous_commit": {
+                  "description": "What the ref held before. Null when the push made it.",
                   "type": [
                     "string",
                     "null"
                   ]
                 },
                 "commit": {
+                  "description": "What the push put there. Null when it deleted the ref, or an update ended it before it had one.",
                   "type": [
                     "string",
                     "null"
@@ -19756,6 +19767,7 @@
                   ]
                 },
                 "reason": {
+                  "description": "Why GitHub did not take it, as `git push` printed it, or how an update ended it.",
                   "type": [
                     "string",
                     "null"
@@ -119581,7 +119593,7 @@
             }
           },
           "400": {
-            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. Also when the text holds what looks like a secret (`refusal: secret_found`): `details.places` names the field and line of each, never the value, and nothing was sent.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -119833,7 +119845,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: the check of the text for secrets did not finish and nothing was sent (`refusal: secret_check_unfinished`), or GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -119975,7 +119987,7 @@
             }
           },
           "400": {
-            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. Also when the text holds what looks like a secret (`refusal: secret_found`): `details.places` names the field and line of each, never the value, and nothing was sent.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -120227,7 +120239,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: the check of the text for secrets did not finish and nothing was sent (`refusal: secret_check_unfinished`), or GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -120373,7 +120385,7 @@
             }
           },
           "400": {
-            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. Also when the text holds what looks like a secret (`refusal: secret_found`): `details.places` names the field and line of each, never the value, and nothing was sent.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -120624,7 +120636,7 @@
             "$ref": "#/components/responses/InternalError"
           },
           "503": {
-            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here: the check of the text for secrets did not finish and nothing was sent (`refusal: secret_check_unfinished`), or GitHub refused or failed the call, after waiting out any rate limit it named (at most two retries).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
