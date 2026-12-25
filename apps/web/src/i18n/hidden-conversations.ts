@@ -224,7 +224,7 @@ export const hiddenConversationsKo = {
   "hiddenConversations.releasedTag": "삭제 예약 풀림",
   "hiddenConversations.released": "{at}에 삭제 예약이 풀렸습니다",
   "hiddenConversations.releasedHint":
-    "대화는 삭제되지 않았고 숨긴 채로 있습니다. 필요하면 다시 예약하세요.",
+    "대화는 삭제되지 않았고 숨긴 채로 있습니다. 삭제가 필요하면 다시 예약하세요.",
   "hiddenConversations.deleting": "삭제하는 중",
   "hiddenConversations.booked": "{at}에 대화의 글을 삭제합니다",
   "hiddenConversations.bookedHint":
@@ -487,13 +487,13 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.identity": "Confirm it is you",
   "hiddenConversations.signIn": "Sign in again and delete in 7 days",
   "hiddenConversations.signInHint":
-    "To delete a conversation for real, sign in again to confirm it is you. Signing in books the deletion at once, and opens the page that says when it happens and lets you cancel.",
+    "To delete a conversation for real, sign in again to confirm it is you. Signing in schedules the deletion at once, and opens the page that says when it happens and lets you cancel.",
   "hiddenConversations.password": "Current password",
   "hiddenConversations.passwordHint":
     "To delete a conversation for real, confirm it is you with your current password.",
   "hiddenConversations.passwordNeeded": "Enter your current password.",
   "hiddenConversations.passwordWrong":
-    "The password is wrong. The deletion was not booked.",
+    "The password is wrong. The deletion was not scheduled.",
   "hiddenConversations.deleteReason.personal_data": "Holds personal data",
   "hiddenConversations.deleteReason.secret": "Holds a secret",
   "hiddenConversations.deleteReason.requested":
@@ -527,9 +527,10 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.deleteAction": "Delete in 7 days",
   "hiddenConversations.deleteTag": "Deletes from {at}",
   "hiddenConversations.releasedTag": "Deletion called off",
-  "hiddenConversations.released": "The booked deletion was called off on {at}",
+  "hiddenConversations.released":
+    "The scheduled deletion was called off on {at}",
   "hiddenConversations.releasedHint":
-    "The conversation was not deleted and stays hidden. Book the deletion again if you still need to.",
+    "The conversation was not deleted and stays hidden. Schedule the deletion again if you still want it deleted.",
   "hiddenConversations.deleting": "Deleting",
   "hiddenConversations.booked": "The words will be deleted on {at}",
   "hiddenConversations.bookedHint":
@@ -541,7 +542,7 @@ export const hiddenConversationsEn: Record<
   "hiddenConversations.undoOf": "Cancel deletion: {id}",
   "hiddenConversations.undone":
     "Deletion cancelled. The conversation stays hidden.",
-  "hiddenConversations.refusedTitle": "The deletion was not booked",
+  "hiddenConversations.refusedTitle": "The deletion was not scheduled",
   "hiddenConversations.refusedKept": "The conversation stays hidden.",
   "hiddenConversations.unproven":
     "Your sign-in service does not confirm that you just signed in again, so it cannot be known that it is you.",
@@ -828,10 +829,10 @@ export const hiddenConversationsJa: Record<
     "確認のために残してある作業領域のファイルも一緒に削除します。確認が必要なら、削除する前に済ませてください。",
   "hiddenConversations.deleteAction": "7日後に削除",
   "hiddenConversations.deleteTag": "{at} から削除",
-  "hiddenConversations.releasedTag": "削除予約の解除",
+  "hiddenConversations.releasedTag": "削除予約 解除済み",
   "hiddenConversations.released": "{at} に削除の予約が解除されました",
   "hiddenConversations.releasedHint":
-    "会話は削除されず、非表示のままです。必要なら、もう一度予約してください。",
+    "会話は削除されず、非表示のままです。削除が必要なら、もう一度予約してください。",
   "hiddenConversations.deleting": "削除中",
   "hiddenConversations.booked": "{at} に会話のメッセージを削除します",
   "hiddenConversations.bookedHint":

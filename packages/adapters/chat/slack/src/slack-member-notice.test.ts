@@ -184,12 +184,12 @@ describe("what a notice says", () => {
     [
       { kind: "conversation_deletions_released", facts: { count: 2 } },
       "ko",
-      "예약한 대화 삭제가 풀렸습니다\n예약한 대화 삭제 2개가 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 필요하면 다시 예약하세요.",
+      "예약한 대화 삭제가 풀렸습니다\n예약한 대화 삭제 2개가 풀렸습니다. 대화는 삭제되지 않았고 숨긴 채로 있습니다. 삭제가 필요하면 다시 예약하세요.",
     ],
     [
       { kind: "conversation_deletions_released", facts: { count: 1 } },
       "en",
-      "Booked deletions were called off\n1 booked conversation deletion was called off. The conversation was not deleted and stays hidden. Book it again if you still need to.",
+      "Scheduled deletion called off\n1 scheduled conversation deletion was called off. The conversation was not deleted and stays hidden. Schedule it again if you still want it deleted.",
     ],
     [
       {
