@@ -18,8 +18,10 @@ export type WireValueShape = {
   /** How a new value starts. Empty for one known only by where it is sent. */
   prefix: string;
   /**
-   * How else a value may start. A new prefix is listed here a release before
-   * it is made, so that every running version reads and masks it by then.
+   * How else a value may start: a new prefix from before it is made, so that
+   * every running version reads it by then, and the former one until no
+   * running version makes it. A version masks by shape only what its own
+   * list has; the rest by the value it was handed.
    */
   reads?: readonly string[];
   /** Kept out of logs. One without a prefix is not recognized by its shape. */
@@ -42,7 +44,8 @@ export const WIRE_VALUES = {
   },
 
   // Held by a person or a customer's program.
-  apiKey: { kind: "token", prefix: "csp_", reads: ["werft_"], masked: true },
+  // `csp_` stays read: keys issued with it still work, some with no expiry.
+  apiKey: { kind: "token", prefix: "werft_", reads: ["csp_"], masked: true },
   webLoginToken: { kind: "token", prefix: "aps_", masked: true },
   passwordResetToken: { kind: "token", prefix: "apr_", masked: true },
   inviteToken: { kind: "token", prefix: "apv_", masked: true },
