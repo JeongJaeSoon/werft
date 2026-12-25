@@ -117,6 +117,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   pause_routine: "루틴 멈춤",
   resume_routine: "루틴 다시 켜기",
   save_routine_instructions: "루틴 지시 저장",
+  edit_routine: "루틴 고치기",
+  run_routine: "루틴 지금 실행",
   delete_routine: "루틴 삭제",
   set_routine_channels: "둘러보기가 볼 채널 변경",
   cancel_follow_up: "다시 확인 끄기",

@@ -846,6 +846,8 @@ const agentSettings = agentSettingRoutes({
   channelMembers: slackChannelMembers,
   channelSharing: slackChannelKinds,
   slackBindings,
+  slackApps: slackStores.apps,
+  catalog,
   deletionRecords,
   logger,
 });

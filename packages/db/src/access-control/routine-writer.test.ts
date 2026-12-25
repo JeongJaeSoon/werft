@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SlackUserKind } from "@werft-ai/contracts";
 import {
@@ -8,6 +9,7 @@ import {
   type RoutineStore,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { Glob } from "bun";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -167,10 +169,16 @@ const saved = (
   principal: Principal,
   instructions = "list last week's pull requests",
 ) =>
-  store.saveInstructionsAudited(world.workspaceId, routineId, instructions, {
-    principal,
-    receiptId: randomUUID(),
-  });
+  store.saveAudited(
+    world.workspaceId,
+    routineId,
+    { instructions },
+    {
+      principal,
+      receiptId: randomUUID(),
+      operation: "save_routine_instructions",
+    },
+  );
 
 /** A routine from before who wrote it was kept. */
 const older = async (createdByUserId: string | null) => {
@@ -234,8 +242,9 @@ describe("what a routine keeps of who wrote its instructions", () => {
     await saved(id, by(SAVER), "something else");
     expect(await kept(id)).toEqual({ by: SAVER, kind: "guest" });
     expect(await store.holdOf(id)).toBe("guest_instructions");
-    const again = await saved(id, by(MAKER), "something else");
-    expect(again?.routine.instructions).toBe("something else");
+    expect(await saved(id, by(MAKER), "something else")).toMatchObject({
+      routine: { instructions: "something else" },
+    });
     expect(await kept(id)).toEqual({ by: MAKER, kind: "member" });
     expect(await store.holdOf(id)).toBeNull();
     const receipts = await db
@@ -280,13 +289,48 @@ describe("what a routine keeps of who wrote its instructions", () => {
   test("another workspace's routine is not saved, nor one deleted", async () => {
     const id = await made(by(MAKER));
     expect(
-      await store.saveInstructionsAudited(randomUUID(), id, "x", {
-        principal: by(SAVER),
-        receiptId: randomUUID(),
-      }),
+      await store.saveAudited(
+        randomUUID(),
+        id,
+        { instructions: "x" },
+        {
+          principal: by(SAVER),
+          receiptId: randomUUID(),
+          operation: "save_routine_instructions",
+        },
+      ),
     ).toBeNull();
     await store.remove(id);
     expect(await saved(id, by(SAVER))).toBeNull();
+  });
+
+  test("an edit keeps its writer too: one statement saves instructions, with who wrote them", async () => {
+    const id = await made(by(MAKER, "member"));
+    await store.saveAudited(
+      world.workspaceId,
+      id,
+      { instructions: "list last week's pull requests", name: "renamed" },
+      {
+        principal: by(SAVER, "guest"),
+        receiptId: randomUUID(),
+        operation: "edit_routine",
+      },
+    );
+    expect(await kept(id)).toEqual({ by: SAVER, kind: "guest" });
+
+    const updates: string[] = [];
+    const root = join(import.meta.dir, "..");
+    for await (const file of new Glob("**/*.ts").scan(root)) {
+      if (/\.test\.ts$|^testing\//.test(file)) continue;
+      const text = await Bun.file(join(root, file)).text();
+      for (const [update] of text.matchAll(
+        /UPDATE routines\b[^`]*|\.update\(routines\)[^;]*/g,
+      )) {
+        if (/\binstructions\b\s*[=:]/.test(update)) updates.push(update);
+      }
+    }
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toContain("instructions_by_user_id =");
   });
 });
 

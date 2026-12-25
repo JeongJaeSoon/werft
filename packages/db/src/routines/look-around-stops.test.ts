@@ -445,6 +445,20 @@ describe("look-around standings", () => {
     const first = await run(routine.id);
     const second = await run(routine.id);
     const quiet = await run(routine.id);
+    // One a person started counts for nothing here.
+    const store = createPostgresRoutineStore(db);
+    const own = await store.runNowAudited(
+      world.workspaceId,
+      routine.id,
+      { block: null },
+      {
+        principal: { ownerId: world.workspaceId },
+        receiptId: crypto.randomUUID(),
+      },
+    );
+    if (own === null || "block" in own) throw new Error("no run");
+    await store.finishRun(own.runId, "ended");
+    await propose(own.runId, "expired");
     await propose(first, "expired");
     await propose(first, "withdrawn");
     await propose(second, "started");

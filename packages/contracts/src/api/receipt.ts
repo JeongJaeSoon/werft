@@ -468,6 +468,11 @@ export const RECEIPT_OPERATION_VALUES = [
   "pause_routine",
   "resume_routine",
   "save_routine_instructions",
+  // Its name, instructions or schedule saved: which of them changed, never
+  // what they say.
+  "edit_routine",
+  // A run started by a person: the run, or why none opened.
+  "run_routine",
   "delete_routine",
   // The public channels a look-around routine watches, changed by a person:
   // their ids before and after.

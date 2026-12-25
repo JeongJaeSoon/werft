@@ -8,7 +8,6 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
-  createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBotTalkFacts,
@@ -58,7 +57,6 @@ import {
   getSlackAppSettings,
   lookAroundRead,
   newSessionGitHubReaders,
-  providerRefused,
   raiseToAnswering,
   rolloutOf,
   sendNoticesAfterCommit,
@@ -90,8 +88,6 @@ import {
   registryCatalog,
   repositoryView,
   routeConversationTurn,
-  routineRunPlaces,
-  routineRunThreads,
   runRoutinePass,
   type SecretKey,
   type SurfaceInboundEventStore,
@@ -155,6 +151,7 @@ import {
 } from "../wiring/installation-config.ts";
 import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
 import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
+import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import {
   slackApiOptions,
   wireSlackChannelMembers,
@@ -837,7 +834,6 @@ export function slackRoutineRuns(deps: {
     }),
   );
   const apps = createPostgresSlackAppStore(db, deps.secretKey);
-  const bindings = createPostgresSurfaceBindingStore(db);
   const pass: Parameters<typeof runRoutinePass>[0] = {
     store,
     threadFinder: wireSlackRoutineThreadFinder({
@@ -846,21 +842,10 @@ export function slackRoutineRuns(deps: {
       appStore: createPostgresSlackAppStore(db, deps.secretKey),
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
     }),
-    placeOf: routineRunPlaces({
-      holdOf: store.holdOf,
-      agents: createPostgresAgentStore(db),
-      identities: createPostgresAgentIdentityStore(db),
-      bindings,
-      places: createPostgresJudgmentBufferStore(db),
+    placeOf: wireRoutineRunPlaces({
+      db,
+      authorization,
       apps,
-      thread: routineRunThreads({
-        threads,
-        work: createPostgresBoundReplyStore(db),
-        sessions: store,
-        authorization,
-      }),
-      budgets: createPostgresAgentBudgetStore(db),
-      providerRefused: (call) => providerRefused(db, call),
       sharingOf: slackSharingNow({
         db,
         secretKey: deps.secretKey,

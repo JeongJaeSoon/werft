@@ -88,6 +88,7 @@ function routineOf(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     nextRunAt: DUE,
     consecutiveMisses: 0,
     makerChecked: true,
+    revision: 0,
     createdAt: DUE - DAY,
     deletedAt: null,
     ...overrides,
@@ -639,6 +640,7 @@ function stage(
             id: crypto.randomUUID(),
             routineId: routine.id,
             scheduledAt: at,
+            manual: false,
             state: decision.start === null ? "skipped" : "open",
             reason: decision.skipped?.reason ?? null,
             missedCount:
@@ -1107,6 +1109,65 @@ describe("runRoutinePass", () => {
       expect(world.noticed).toEqual([]);
       expect(world.opened).toEqual([]);
       expect(world.routine.consecutiveMisses).toBe(1);
+    },
+  );
+
+  const manualRun = (
+    routineId: string,
+    scheduledAt: number,
+  ): RoutineRunRecord => ({
+    id: crypto.randomUUID(),
+    routineId,
+    scheduledAt,
+    manual: true,
+    state: "open",
+    reason: null,
+    missedCount: 0,
+    noticeTs: null,
+    sessionId: null,
+    turnSequence: null,
+    sessionTokensAtStart: null,
+    sessionTokensAtEnd: null,
+    endedAt: null,
+  });
+
+  test("a one-time routine's time that comes while a run a person started is open waits, and opens once when that one is over", async () => {
+    const date = parseRoutineLocalDate("2026-12-14");
+    const time = parseRoutineLocalTime("09:00");
+    if (date === null || time === null) throw new Error("fixture");
+    const { world, pass } = stage();
+    world.routine.schedule = { kind: "once", date, time };
+    world.runs.push(manualRun(world.routine.id, DUE - 60_000));
+    world.turns = ["running"];
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    world.nowMs = DUE + 60 * 60_000;
+    world.routine.nextRunAt = world.nowMs;
+    expect(await pass()).toEqual(NOTHING);
+    expect(world.runs).toHaveLength(1);
+
+    world.turns = ["completed"];
+    expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    world.nowMs = world.routine.nextRunAt ?? 0;
+    world.notice = { ts: "1792972800.000100" };
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.runs.map((run) => [run.manual, run.state])).toEqual([
+      [true, "ended"],
+      [false, "open"],
+    ]);
+    expect(world.routine.nextRunAt).toBeNull();
+  });
+
+  test.each([
+    ["paused", true, { started: 1 }],
+    ["paused", false, { failed: 1 }],
+    ["deleted", true, { failed: 1 }],
+  ] as const)(
+    "an open run of a %s routine, started by a person: %s",
+    async (state, manual, came) => {
+      const { world, pass } = stage();
+      Object.assign(world.routine, { state, nextRunAt: DUE + DAY });
+      world.runs.push({ ...manualRun(world.routine.id, DUE), manual });
+      expect(await pass()).toEqual({ ...NOTHING, ...came });
     },
   );
 
@@ -1877,6 +1938,7 @@ describe("runRoutinePass", () => {
         id: crypto.randomUUID(),
         routineId: world.routine.id,
         scheduledAt: DUE - (3 - index) * DAY,
+        manual: false,
         state: "open",
         reason: null,
         missedCount: 0,

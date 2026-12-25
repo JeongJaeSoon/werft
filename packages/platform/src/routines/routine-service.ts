@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import type {
   CreateRoutineRequest,
   DeleteRoutineResponse,
+  EditRoutineRequest,
   GetRoutineQuery,
   ListRoutinesResponse,
   LookAroundSource,
@@ -14,6 +16,7 @@ import type {
   RoutineSchedule,
   RoutineScheduleInput,
   RoutineTimeZone,
+  RunRoutineResponse,
   SaveRoutineInstructionsRequest,
   SetRoutineChannelsRequest,
   SetRoutineChannelsResponse,
@@ -45,8 +48,10 @@ import { watchedChannels } from "./look-around-channels.ts";
 import type {
   RoutineRecord,
   RoutineRunRead,
+  RoutineSave,
   RoutineStore,
 } from "./ports/routine-store.ts";
+import type { RoutinePassDeps } from "./routine-pass.ts";
 import {
   nextRunAt,
   readRoutineSchedule,
@@ -190,6 +195,7 @@ function routineView(
     consecutive_misses: routine.consecutiveMisses,
     created_by_user_id: routine.createdByUserId,
     created_at: iso(routine.createdAt),
+    revision: routine.revision,
   };
 }
 
@@ -199,8 +205,9 @@ function routineView(
  * `routine.manage` on its agent and the person who made it, who need no
  * channel; turning one on again is for those with `routine.manage` and for its
  * maker while they may still make one in its channel; deleting it is for those with `routine.manage` and its maker.
- * In a private channel only one who is in it makes one, or turns their own on
- * again. Its runs go on when its maker leaves. Reading,
+ * Whoever may turn it on again and sees its agent also edits it and runs it
+ * now. In a private channel only one who is in it does any of these, or makes
+ * one. Its runs go on when its maker leaves. Reading,
  * instructions included, is for whoever sees the agent. A look-around
  * routine is made only by whoever also sees the agent, and watches only what
  * the agent may read when it is made: a repository its GitHub settings turn
@@ -224,6 +231,8 @@ export function createRoutineService(deps: {
     caller: Caller,
     channel: WatchedChannel,
   ): Promise<RoutineChannelRefusal | null>;
+  /** What a scheduled run is judged by, for one a person starts. */
+  runs: Pick<RoutinePassDeps, "placeOf" | "watched">;
   now?: () => number;
 }) {
   const { authorization, store, bindings, github, workspaceMcp } = deps;
@@ -261,37 +270,42 @@ export function createRoutineService(deps: {
       kind: "agent",
       id: agentId,
     });
-    const channels = new Map<string, Promise<SurfaceBindingRecord | null>>();
-    /** The routine's live channel, when the caller may make routines there. */
-    const routinesIn = (routine: RoutineRecord) => {
+    type LiveChannel = {
+      binding: SurfaceBindingRecord | null;
+      /** The caller may make routines there. */
+      makes: boolean;
+    };
+    const channels = new Map<string, Promise<LiveChannel>>();
+    const channelNow = (routine: RoutineRecord) => {
       const key = `${routine.installationId} ${routine.channelId}`;
       let known = channels.get(key);
       if (known === undefined) {
         known = bindings
           .findLiveSlackChannel(routine.installationId, routine.channelId)
-          .then(async (binding) =>
-            binding !== null &&
-            (await wouldAllow(authorization, caller, "session.submit", {
-              kind: "surface_binding",
-              id: binding.id,
-              channel_change: true,
-            }))
-              ? binding
-              : null,
-          );
+          .then(async (binding) => ({
+            binding,
+            makes:
+              binding !== null &&
+              (await wouldAllow(authorization, caller, "session.submit", {
+                kind: "surface_binding",
+                id: binding.id,
+                channel_change: true,
+              })),
+          }));
         channels.set(key, known);
       }
       return known;
     };
-    const makerMayResume = async (routine: RoutineRecord) => {
-      const userId = personOf(caller);
-      if (userId === null || userId !== routine.createdByUserId) return false;
-      const binding = await routinesIn(routine);
-      if (binding === null || binding.agentId.toLowerCase() !== agentId) {
+    const mayResume = async (routine: RoutineRecord) => {
+      const { binding, makes } = await channelNow(routine);
+      const live = binding?.agentId.toLowerCase() === agentId ? binding : null;
+      if (!resumer && !(live !== null && makes && madeBy(caller, routine))) {
         return false;
       }
+      if (live?.channelKind !== "private_channel") return true;
+      const userId = personOf(caller);
       return (
-        binding.channelKind !== "private_channel" ||
+        userId !== null &&
         (await deps.members.cachedMembership({
           workspaceId: caller.ownerId,
           agentId,
@@ -315,15 +329,18 @@ export function createRoutineService(deps: {
           resume: false,
           delete: owner,
           save_instructions: false,
+          edit: false,
         };
       }
-      const resume = resumer || (await makerMayResume(routine));
+      const resume = await mayResume(routine);
+      const edit = reader && resume;
       return {
         ...channels,
-        pause: owner || (await routinesIn(routine)) !== null,
+        pause: owner || (await channelNow(routine)).makes,
         resume,
         delete: owner,
-        save_instructions: reader && resume,
+        save_instructions: edit,
+        edit,
       };
     };
   };
@@ -375,7 +392,7 @@ export function createRoutineService(deps: {
 
   /**
    * A private channel's routine posts there whether or not its maker stays,
-   * so only one who is in it turns it on.
+   * so only one who is in it turns it on, says what it does, or runs it.
    */
   const requireInPrivateChannel = async (
     caller: Caller,
@@ -407,7 +424,7 @@ export function createRoutineService(deps: {
     if (answer !== "member") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only a member of the private channel turns a routine on there",
+        "Only a member of the private channel turns on, edits or runs a routine there",
         undefined,
         { reason_code: "not_channel_member" },
       );
@@ -636,6 +653,75 @@ export function createRoutineService(deps: {
     receiptId: crypto.randomUUID(),
   });
 
+  /** The routine, for whoever may edit it and run it now. */
+  const editable = async (caller: Caller, routineId: string) => {
+    const routine = await liveRoutine(caller, routineId);
+    await requirePermitted(authorization, caller, "agent.read", {
+      kind: "agent",
+      id: routine.agentId,
+    });
+    await requireToResume(caller, routine);
+    if (routine.state === "ended") {
+      throw badRequest("no_run_left", "The schedule's one run is past");
+    }
+    return routine;
+  };
+
+  const save = async (
+    caller: Caller,
+    routine: RoutineRecord,
+    changes: RoutineSave,
+    operation: Parameters<RoutineStore["saveAudited"]>[3]["operation"],
+  ): Promise<RoutineReceiptResponse> => {
+    const saved = await store.saveAudited(caller.ownerId, routine.id, changes, {
+      ...audit(caller),
+      operation,
+    });
+    if (saved === null) throw NOT_FOUND();
+    if (saved === "moved") {
+      throw new SessionServiceError(
+        "REVISION_CONFLICT",
+        "Someone saved the routine since you read it: read it again",
+        undefined,
+        { reason_code: "routine_changed" },
+      );
+    }
+    const view = await viewFor(caller, routine.agentId);
+    return {
+      routine: {
+        ...view(saved.routine),
+        held_reason: await heldReason(saved.routine),
+      },
+      receipt_id: saved.receiptId,
+    };
+  };
+
+  /**
+   * Why a run a person starts may not open, as a scheduled one is judged; a
+   * look-around opens though nothing it watches changed.
+   */
+  const runWay = async (
+    routine: RoutineRecord,
+  ): Promise<Parameters<RoutineStore["runNowAudited"]>[2]> => {
+    const { block } = await deps.runs.placeOf(routine);
+    if (block !== null) return { block };
+    const { threadTs } = routine;
+    if (
+      threadTs !== null &&
+      (await deps.threads.find({ ...routine, threadTs })) === "not_found"
+    ) {
+      return { block: "place_unreachable" };
+    }
+    if (routine.kind !== "look_around") return { block };
+    const marks = await deps.runs.watched(routine);
+    return marks === "unreadable"
+      ? { block: "source_unreadable" }
+      : {
+          block,
+          marks: marks.map(({ sourceId, mark }) => ({ sourceId, mark })),
+        };
+  };
+
   return {
     async list(
       caller: Caller,
@@ -792,6 +878,7 @@ export function createRoutineService(deps: {
           state: run.state,
           reason: run.reason,
           missed_count: run.missedCount,
+          manual: run.manual,
           session_id: run.sessionId,
           tokens_used: runTokensUsed({
             state: run.state,
@@ -924,30 +1011,63 @@ export function createRoutineService(deps: {
       routineId: string,
       body: SaveRoutineInstructionsRequest,
     ): Promise<RoutineReceiptResponse> {
-      const routine = await liveRoutine(caller, routineId);
-      await requirePermitted(authorization, caller, "agent.read", {
-        kind: "agent",
-        id: routine.agentId,
-      });
-      await requireToResume(caller, routine);
-      if (routine.state === "ended") {
-        throw badRequest("no_run_left", "The schedule's one run is past");
+      const routine = await editable(caller, routineId);
+      return save(caller, routine, body, "save_routine_instructions");
+    },
+
+    /**
+     * Its name, instructions and schedule; the instructions are the caller's
+     * word from then on, whichever of them changed. Its next time moves only
+     * with its schedule, and a paused one stays paused.
+     */
+    async edit(
+      caller: Caller,
+      routineId: string,
+      body: EditRoutineRequest,
+    ): Promise<RoutineReceiptResponse> {
+      const routine = await editable(caller, routineId);
+      const { schedule, timeZone } = scheduleOf(body.schedule, body.time_zone);
+      const changes: RoutineSave = {
+        name: normalizeSessionTitle(body.name),
+        instructions: body.instructions,
+        revision: body.revision,
+      };
+      if (
+        timeZone !== routine.timeZone ||
+        !isDeepStrictEqual(schedule, routine.schedule)
+      ) {
+        const next = nextRunAt(schedule, timeZone, now());
+        if (next === null) {
+          throw badRequest("no_run_left", "The schedule's one run is past");
+        }
+        changes.times = { schedule, timeZone, nextRunAt: next };
       }
-      const saved = await store.saveInstructionsAudited(
+      return save(caller, routine, changes, "edit_routine");
+    },
+
+    /** One run now, whether it is on or paused; its next time is as it was. */
+    async runNow(
+      caller: Caller,
+      routineId: string,
+    ): Promise<RunRoutineResponse> {
+      const routine = await editable(caller, routineId);
+      const receipt = audit(caller);
+      const opened = await store.runNowAudited(
         caller.ownerId,
         routine.id,
-        body.instructions,
-        audit(caller),
+        await runWay(routine),
+        receipt,
       );
-      if (saved === null) throw NOT_FOUND();
-      const view = await viewFor(caller, routine.agentId);
-      return {
-        routine: {
-          ...view(saved.routine),
-          held_reason: await heldReason(saved.routine),
-        },
-        receipt_id: saved.receiptId,
-      };
+      if (opened === null) throw NOT_FOUND();
+      if ("block" in opened) {
+        throw new SessionServiceError(
+          "AGENT_NOT_RUNNABLE",
+          "No run of the routine opens now",
+          undefined,
+          { reason_code: opened.block },
+        );
+      }
+      return { run_id: opened.runId, receipt_id: receipt.receiptId };
     },
 
     async remove(

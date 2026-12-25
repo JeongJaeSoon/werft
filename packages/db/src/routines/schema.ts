@@ -118,6 +118,9 @@ export const routines = pgTable(
     // on a routine from before they were kept, whose maker wrote them.
     instructionsByUserId: uuid("instructions_by_user_id"),
     instructionsByKind: text("instructions_by_kind").$type<PersonKind>(),
+    // Counts the saves of what a person edits, so one of an older read is
+    // refused.
+    revision: integer().notNull().default(0),
     schedule: jsonb().$type<RoutineSchedule>().notNull(),
     timeZone: text("time_zone").$type<RoutineTimeZone>().notNull(),
     installationId: uuid("installation_id").notNull(),
@@ -261,8 +264,8 @@ export const routineProposals = pgTable(
 );
 
 /**
- * One scheduled time of a routine: run, or skipped with its reason. One row
- * per scheduled time, and one `open` run per routine at most.
+ * One scheduled time of a routine: run, or skipped with its reason; or a run
+ * a person started. One row per time, and one `open` run per routine at most.
  */
 export const routineRuns = pgTable(
   "routine_runs",
@@ -272,6 +275,9 @@ export const routineRuns = pgTable(
       .notNull()
       .references(() => routines.id, { onDelete: "cascade" }),
     scheduledAt: timestamp("scheduled_at", { withTimezone: true }).notNull(),
+    // Started by a person, at `scheduled_at`: it is no time of the schedule,
+    // so how it goes neither ends the routine nor counts toward stopping it.
+    manual: boolean().notNull().default(false),
     state: text().$type<RoutineRunState>().notNull(),
     reason: text().$type<RoutineSkipReason>(),
     missedCount: integer("missed_count").notNull().default(0),

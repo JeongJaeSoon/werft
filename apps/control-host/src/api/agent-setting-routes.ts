@@ -41,6 +41,8 @@ import {
   type RoutineThreadFinder,
   type SurfaceBindingService,
 } from "@werft-ai/platform";
+import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
+import { wireRoutineRunPlaces } from "../wiring/routine-run-places.ts";
 import type { ApiRouter } from "./app.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
@@ -74,6 +76,8 @@ export function agentSettingRoutes(deps: {
   channelMembers: ChannelMemberCheckable;
   channelSharing: ChannelSharingReadable;
   slackBindings: Pick<SurfaceBindingService, "watchSlackChannel">;
+  slackApps: Parameters<typeof wireRoutineRunPlaces>[0]["apps"];
+  catalog: Parameters<typeof wireLookAroundWatch>[0]["catalog"];
   deletionRecords: DeletionRecords;
   logger: StructuredLogger;
 }): (router: ApiRouter) => void {
@@ -103,6 +107,7 @@ export function agentSettingRoutes(deps: {
     authorization,
     store: createPostgresAgentPublicWebReadStore(db),
   });
+  const sharingOf = channelSharingNow({ sharing: deps.channelSharing });
   const routines = createRoutineService({
     authorization,
     store: createPostgresRoutineStore(db),
@@ -111,8 +116,17 @@ export function agentSettingRoutes(deps: {
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     threads: deps.routineThreads,
     members: deps.channelMembers,
-    sharingOf: channelSharingNow({ sharing: deps.channelSharing }),
+    sharingOf,
     watchChannel: deps.slackBindings.watchSlackChannel,
+    runs: {
+      placeOf: wireRoutineRunPlaces({
+        db,
+        authorization,
+        apps: deps.slackApps,
+        sharingOf,
+      }),
+      watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
+    },
   });
   const emergencyStop = createAgentEmergencyStopService({
     authorization,

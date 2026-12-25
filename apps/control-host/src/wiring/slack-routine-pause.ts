@@ -76,7 +76,7 @@ export function slackRoutinePauser(deps: {
   consoleOrigin: string | null;
 }): RoutinePauser {
   const store = createPostgresRoutineStore(deps.db);
-  // A create through it would answer 503. Only a resume asks whether one is
+  // A create through it would answer 503, and no run opens. Only a resume asks whether one is
   // in a private channel, and only of its presser `inChannel`, whose press
   // came from that channel.
   const routinesFor = (inChannel: string | null) =>
@@ -94,6 +94,10 @@ export function slackRoutinePauser(deps: {
       },
       sharingOf: async () => null,
       watchChannel: async () => "not_in_channel",
+      runs: {
+        placeOf: async () => ({ block: "place_unreachable" }),
+        watched: async () => "unreadable",
+      },
     });
   const routineOf = async (pressed: RoutinePress) => {
     const routine = await store.find(pressed.workspaceId, pressed.routineId);

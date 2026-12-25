@@ -1,6 +1,6 @@
 {
-  "id": "f9c2dc62-4758-4f70-a620-0b24c04ebce4",
-  "prevId": "e886ff37-a44d-4267-aa55-61bd5b2f7369",
+  "id": "1cd8213c-9f1d-4d92-99ce-04c6990ddda6",
+  "prevId": "f9c2dc62-4758-4f70-a620-0b24c04ebce4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -20434,6 +20434,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "manual": {
+          "name": "manual",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "state": {
           "name": "state",
           "type": "text",
@@ -20665,6 +20672,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "schedule": {
           "name": "schedule",
