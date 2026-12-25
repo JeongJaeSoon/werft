@@ -23,7 +23,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { generateDrizzleJson } from "drizzle-kit/api";
 import { MIGRATIONS_FOLDER, stamp } from "../src/migration-journal.ts";
 
@@ -122,7 +122,9 @@ try {
     "drizzle-kit",
     [
       "generate",
-      ...["--dialect", "postgresql", "--schema", "src/schema.ts", "--out", out],
+      ...["--dialect", "postgresql", "--schema", "src/schema.ts"],
+      // drizzle-kit puts "./" before the path, so an absolute one is lost.
+      ...["--out", relative(packageDir, out)],
       ...process.argv.slice(2),
     ],
     { cwd: packageDir, stdio: "inherit" },
